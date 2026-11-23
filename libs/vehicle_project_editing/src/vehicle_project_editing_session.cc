@@ -16,6 +16,7 @@
 #include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 #include "vehicle_definition_validation.h"
+#include "vehicle_project_body_geometry.h"
 #include "vehicle_project_element_creation.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
@@ -154,9 +155,20 @@ VehicleProjectEditingSession::RemoveElement(const ElementReference& element) {
     return removed;
 }
 
-std::expected<std::vector<ElementReference>, SubjectEditRefusal>
+std::expected<RemovalConsequences, SubjectEditRefusal>
 VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference& element) const {
-    return internal::CollectElementsRemovedWith(project_, element);
+    auto removed = internal::CollectElementsRemovedWith(project_, element);
+    if (!removed.has_value()) {
+        return std::unexpected(std::move(removed.error()));
+    }
+    vehicle_project::VehicleProject edited = project_;
+    internal::RemoveElements(edited, *removed);
+    RemovalConsequences consequences{.removed_elements = std::move(*removed)};
+    if (internal::RestoreDefaultCubes(project_, edited)) {
+        consequences.note =
+            Title{.en = "The body will regain its default cube.", .zh = "刚体将恢复默认立方体。"};
+    }
+    return consequences;
 }
 
 void VehicleProjectEditingSession::AdvanceRevision(bool visual_only) {
@@ -170,6 +182,7 @@ void VehicleProjectEditingSession::AdvanceRevision(bool visual_only) {
 
 void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited,
                                              bool visual_only) {
+    internal::RestoreDefaultCubes(project_, edited);
     // The redo history goes, and with it the saved state when it lay there.
     if (saved_state_position_.has_value() && *saved_state_position_ > undo_snapshots_.size()) {
         saved_state_position_.reset();

@@ -358,6 +358,7 @@
 //     wheel-pair station list, its placement and its parts' owner. References
 //     the project already holds are not judged here, physical plausibility and the
 //     layout's own consistency neither; check judges them.
+//     Moving a body's last solid shape restores its default cube in the same edit.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
 //                 "properties": {"<property name>": <value>, ...},
@@ -375,8 +376,8 @@
 //     body is attached as set_attachment attaches one, in the same edit, a
 //     joint's end on the body naming the new body and left out of the joint's
 //     properties. The properties only a free body has are set once the body
-//     is attached, so a body attached by a joint is refused them. A new rigid
-//     body has no shapes.
+//     is attached, so a body attached by a joint is refused them. A new body has
+//     a unit cube and defaults to the mass and inertia of a uniform 1 kg cube.
 //
 //   set_attachment  {"body": <element>, "attachment": <attachment choice>}
 //     result: {"joint": <element> or null}, the joint the body hangs on
@@ -408,11 +409,13 @@
 //     Removes the element and every element holding a reference to one
 //     removed, transitively, with their station layout entries, placements,
 //     display references and group memberships; groups stay. removed_elements lists
-//     everything removed, the element included, in outline order.
+//     everything removed, the element included, in outline order. A surviving
+//     body that loses its last solid shape receives a default cube.
 //
 //   get_removal_consequences  {"element": <element>}
 //     result: {"removed_elements": [<element>, ...]}
-//     What remove_element would remove, or its refusal. Changes nothing.
+//     Applies the removal to a copy. The optional "note" is a <title> shown
+//     in the confirmation when the removal restores a default cube.
 //
 //   set_property, add_element, set_attachment and remove_element are each one
 //   edit: one undo step and one revision. After any edit, undo, redo or
@@ -1427,11 +1430,16 @@ Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSes
 
 Json GetRemovalConsequences(const Json& id, const Json& request,
                             const VehicleProjectEditingSession& session) {
-    const auto removed = session.CollectRemovalConsequences(DecodeElement(request.at("element")));
-    if (!removed.has_value()) {
-        return RefusedEdit(id, removed.error());
+    const auto consequences =
+        session.CollectRemovalConsequences(DecodeElement(request.at("element")));
+    if (!consequences.has_value()) {
+        return RefusedEdit(id, consequences.error());
     }
-    return Accepted(id, session, Json{{"removed_elements", EncodeElements(*removed)}});
+    Json result{{"removed_elements", EncodeElements(consequences->removed_elements)}};
+    if (consequences->note) {
+        result["note"] = EncodeTitle(*consequences->note);
+    }
+    return Accepted(id, session, std::move(result));
 }
 
 // The response to one request line. Whatever a command throws becomes a

@@ -651,6 +651,8 @@ def verify_new_project_from_template(executable, templates, work_directory):
     geometry = service.accepted("get_visual_geometry")["result"]
     assert [part["body"] for part in geometry["parts"]] == [body], geometry
     assert geometry["wheel_section"] is None and not geometry["problems"], geometry
+    consequence = service.accepted("get_removal_consequences", element=geometry["parts"][0]["element"])
+    assert is_title(consequence["result"]["note"])
 
     # Save needs a project file; Save As names the project, which then opens
     # as it was saved, under the name given.
@@ -938,7 +940,8 @@ def verify_saving_and_reopening(executable, gz18, irw, work_directory):
 
     # The same for a project left failing its check.
     service.accepted("open_vehicle", **gz18)
-    service.accepted("add_element", kind="rigid_body", name="body_of_zero_mass", properties={},
+    service.accepted("add_element", kind="rigid_body", name="body_of_zero_mass",
+                     properties={"mass_kilograms": 0},
                      attachment={"free": True})
     assert not service.accepted("check")["result"]["passed"]
     service.accepted("save_vehicle_project_as", directory=str(projects), name="unfinished_gz18")
@@ -1024,6 +1027,7 @@ def verify_visual_editing(service, templates):
                                   (cylinder, "radius_meters", 0), (sphere, "appearance", "unlisted")):
         service.refused("set_property", subject={"element": element}, property=key, value=invalid)
     assert get_parts() == before
+    assert "note" not in service.accepted("get_removal_consequences", element=sphere)["result"]
     assert service.accepted("remove_element", element=sphere)["result"]["removed_elements"] == [sphere]
     assert get_parts() == [p for p in before if p["element"] != sphere]
     service.accepted("undo")
@@ -1331,12 +1335,11 @@ def main():
     assert renamed_body in outline_elements() and body not in outline_elements()
 
     assert service.accepted("check")["result"]["passed"]
-    owners = {part["body"]["name"] for part in service.accepted("get_visual_geometry")["result"]["parts"]}
-    assert "carbody" in owners and renamed_body["name"] not in owners
+    cube = {"kind": "visual_box", "name": "service_box_cube"}
 
     revision_before_query = service.accepted("get_outline")["revision"]
     consequences = service.accepted("get_removal_consequences", element=renamed_body)
-    assert consequences["result"] == {"removed_elements": [renamed_body, frame, spring]}
+    assert consequences["result"] == {"removed_elements": [renamed_body, frame, spring, cube]}
     assert consequences["revision"] == revision_before_query
     removed = service.accepted("remove_element", element=renamed_body)
     assert removed["result"] == consequences["result"]
@@ -1420,7 +1423,7 @@ def main():
     assert irw_preview["project_revision"] == 0
     require_drawings_name_outline_elements(irw_preview, irw_outline)
 
-    for arguments, count in ((gz18, 48), (irw, 76)):
+    for arguments, count in ((gz18, 50), (irw, 78)):
         verify_visual_assets(service, arguments, work_directory, count)
     verify_visual_editing(service, templates)
     verify_visual_references(service, gz18, work_directory)

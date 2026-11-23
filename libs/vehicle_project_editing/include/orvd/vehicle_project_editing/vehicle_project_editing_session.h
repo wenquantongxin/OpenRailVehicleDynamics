@@ -16,6 +16,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
+#include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
 
 // The command layer a graphical modelling tool drives over one vehicle
 // project: the project being edited, the project file it is associated with if
@@ -30,7 +31,8 @@
 // how a rigid body is attached, creates an element or removes one. Each is
 // made on a copy of the project, which becomes the project only when the
 // whole edit is accepted: one undo step and one new revision. A refused edit
-// changes neither the project, the history nor the revision.
+// changes neither the project, the history nor the revision. A body that loses
+// its last solid shape receives a default cube in the same edit.
 //
 // An edit introduces no reference to an element the project does not contain,
 // but it does not judge the references the project already holds: a project
@@ -54,6 +56,11 @@
 // it makes it unreachable, so the changes stay unsaved until the next save.
 
 namespace orvd::vehicle_project_editing {
+
+struct RemovalConsequences {
+    std::vector<vehicle_project::ElementReference> removed_elements;
+    std::optional<Title> note{};
+};
 
 class VehicleProjectEditingSession {
   public:
@@ -146,6 +153,8 @@ class VehicleProjectEditingSession {
     // therefore not given. One edit, the joint included. The properties only a
     // free body has, its station offset and placement offsets, are set once it
     // is attached, so that a body attached by a joint has none to set.
+    // Its initial shape is a 1 m cube; omitted mass properties are those of a
+    // uniform 1 kg cube centered at the body origin.
     //
     // Refused as AddElement refuses an element's name and properties, as
     // SetRigidBodyAttachment refuses taking the joint, and when the joint's
@@ -192,10 +201,9 @@ class VehicleProjectEditingSession {
     [[nodiscard]] std::expected<std::vector<vehicle_project::ElementReference>, SubjectEditRefusal>
     RemoveElement(const vehicle_project::ElementReference& element);
 
-    // What RemoveElement would remove, or why it would be refused. Changes
-    // nothing.
-    [[nodiscard]] std::expected<std::vector<vehicle_project::ElementReference>, SubjectEditRefusal>
-    CollectRemovalConsequences(const vehicle_project::ElementReference& element) const;
+    // Lists what RemoveElement would remove, with a note if it would restore a default cube.
+    [[nodiscard]] std::expected<RemovalConsequences, SubjectEditRefusal> CollectRemovalConsequences(
+        const vehicle_project::ElementReference& element) const;
 
     // Returns to the project before the most recent step of the undo history
     // and moves that step to the redo history.

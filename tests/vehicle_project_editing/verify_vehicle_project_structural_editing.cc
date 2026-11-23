@@ -39,7 +39,7 @@
 // the check and is drawn with two more wheels; an optional reference is set
 // and cleared; a new damper's empty curve is judged by the check until a curve
 // is set; a project whose contact record does not fit is repaired one edit at
-// a time; a body created in the session has no shapes; and every axis token is
+// a time; new bodies and bodies losing their last shape get a cube; and every axis token is
 // one the check accepts.
 
 namespace {
@@ -252,9 +252,9 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
                                 }),
             what + " is not referred to by everything this test expects to go with it");
 
-    const std::vector<ElementReference> consequences = RequireAccepted(
-        session.CollectRemovalConsequences(body), "asking what removing " + what + " takes");
-    Require(consequences == expected,
+    const auto consequences = RequireAccepted(session.CollectRemovalConsequences(body),
+                                              "asking what removing " + what + " takes");
+    Require(consequences.removed_elements == expected,
             "the consequences of removing " + what + " are not exactly what refers to it");
     Require(
         SameProject(opened, session.project()) && session.revision() == 0 && !session.can_undo(),
@@ -262,8 +262,9 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
 
     const std::vector<ElementReference> removed =
         RequireAccepted(session.RemoveElement(body), "removing " + what);
-    Require(removed == consequences && session.revision() == 1 && session.can_undo(),
-            "removing " + what + " did not take what its consequences listed, as one edit");
+    Require(
+        removed == consequences.removed_elements && session.revision() == 1 && session.can_undo(),
+        "removing " + what + " did not take what its consequences listed, as one edit");
     std::vector<ElementReference> remaining = Outline(opened);
     std::erase_if(remaining, [&removed](const ElementReference& element) {
         return std::ranges::find(removed, element) != removed.end();
@@ -768,24 +769,52 @@ void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
             "the check stopped reporting the contact record's remaining mismatches");
 }
 
-// A new body has no visual parts.
-void VerifyCreatedBodyHasNoShapes(const ReferenceVehicle& gz18) {
+void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
     VehicleProject project = PlacedProjectWithContact(gz18);
-    project.visual_definition.emplace().spheres.push_back(
-        {.name = "roof_light", .body_name = "carbody"});
-    const auto visual_before = project.visual_definition;
+    auto& visual = project.visual_definition.emplace();
+    const ElementReference sphere{ElementKind::kVisualSphere, "cargo_cube"};
+    visual.spheres.push_back({.name = sphere.name, .body_name = "carbody", .radius_meters = 0.2});
+    visual.axes.push_back({.name = "body_axes", .body_name = "carbody", .part_order = 1});
     VehicleProjectEditingSession session(std::move(project));
-    const ElementReference body{ElementKind::kRigidBody, "created_box"};
+    RequireAccepted(session.AddRigidBody("cargo", {}, FreeInWorldAttachment{}), "creating cargo");
     RequireAccepted(
-        session.AddRigidBody(body.name,
-                             {{"mass_kilograms", 1.0},
-                              {"inertia_moments_about_center_of_mass_kilogram_square_meters",
-                               Eigen::Vector3d::Ones().eval()}},
-                             FreeInWorldAttachment{}),
-        "creating a free body");
-    Require(session.project().visual_definition == visual_before,
-            "creating a rigid body also created or changed its geometry");
-    RequireCheckPasses(session, "GZ18 with a created body");
+        session.AddRigidBody("payload", {{"mass_kilograms", 3.0}}, FreeInWorldAttachment{}),
+        "creating a body with an explicit mass");
+    const VehicleProject created = session.project();
+    const auto& payload = Named(created.vehicle_definition.rigid_bodies, "payload");
+    Require(payload.mass_kilograms == 3.0 &&
+                payload.inertia_moments_about_center_of_mass_kilogram_square_meters ==
+                    Eigen::Vector3d::Constant(1.0 / 6.0),
+            "a supplied mass must keep the default inertia when none is given");
+    const auto& body = Named(created.vehicle_definition.rigid_bodies, "cargo");
+    Require(body.mass_kilograms == 1.0 && body.center_of_mass_in_body_frame_meters.isZero() &&
+                body.inertia_moments_about_center_of_mass_kilogram_square_meters ==
+                    Eigen::Vector3d::Constant(1.0 / 6.0) &&
+                body.inertia_products_about_center_of_mass_kilogram_square_meters.isZero(),
+            "a name-only body does not have the mass and inertia of the unit cube");
+    const auto& cube = Named(created.visual_definition->boxes, "cargo_cube_2");
+    Require(cube.body_name == "cargo" && cube.size_meters == Eigen::Vector3d::Ones() &&
+                cube.center_in_body_frame_meters.isZero() &&
+                cube.corner_radius_meters.value_or(0.0) == 0.0 && cube.appearance == "structure",
+            "wrong default cube");
+    RequireCheckPasses(session, "GZ18 with a name-only body");
+
+    RequireAccepted(session.RemoveElement(sphere), "removing the last solid beside a set of axes");
+    Require(
+        Named(session.project().visual_definition->boxes, "carbody_cube").body_name == "carbody",
+        "removing the last solid did not restore the owner's cube");
+    session.Undo();
+    Require(SameProject(created, session.project()), "undo did not restore the original sphere");
+
+    RequireAccepted(session.SetSubjectProperty(sphere, "body_name", ReferencedElementName{"cargo"}),
+                    "moving the sole solid to cargo");
+    const auto moved = *session.project().visual_definition;
+    Require(Named(moved.spheres, sphere.name).body_name == "cargo" &&
+                Named(moved.boxes, "carbody_cube").body_name == "carbody",
+            "moving the last solid failed to restore the original owner's cube");
+    RequireAccepted(session.RemoveElement(sphere), "removing one of two cargo shapes");
+    Require(session.project().visual_definition->boxes == moved.boxes,
+            "removing an extra shape changed the remaining cubes");
 }
 
 // Every axis token is one the check accepts.
@@ -830,7 +859,7 @@ int main(int argc, char** argv) {
         VerifyOptionalReference(gz18);
         VerifyCurve(gz18);
         VerifyRepairingAMismatchedContactRecord(gz18, irw);
-        VerifyCreatedBodyHasNoShapes(gz18);
+        VerifyDefaultBodyGeometry(gz18);
         VerifyAxisTokensPassTheCheck(gz18);
         std::puts(
             "vehicle project structural editing: creation, removal, renaming, reconnection, "

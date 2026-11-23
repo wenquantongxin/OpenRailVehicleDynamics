@@ -1,5 +1,3 @@
-#include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
-
 #include <expected>
 #include <optional>
 #include <string>
@@ -7,6 +5,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 
 static_assert(std::is_constructible_v<orvd::vehicle_project_editing::VehicleProjectEditingSession,
                                       orvd::vehicle_project::VehicleProject>);
@@ -79,7 +79,7 @@ static_assert(
         decltype(std::declval<const orvd::vehicle_project_editing::VehicleProjectEditingSession&>()
                      .CollectRemovalConsequences(
                          std::declval<const orvd::vehicle_project::ElementReference&>())),
-        std::expected<std::vector<orvd::vehicle_project::ElementReference>,
+        std::expected<orvd::vehicle_project_editing::RemovalConsequences,
                       orvd::vehicle_project_editing::SubjectEditRefusal>>);
 static_assert(std::is_same_v<
               decltype(std::declval<orvd::vehicle_project_editing::VehicleProjectEditingSession&>()

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "vehicle_project_body_geometry.h"
 #include "vehicle_project_element_creation.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
@@ -194,6 +195,9 @@ std::expected<ElementReference, SubjectEditRefusal> CreateRigidBodyWithAttachmen
              : record_properties)
             .emplace(property_name, value);
     }
+    record_properties.try_emplace("mass_kilograms", 1.0);
+    record_properties.try_emplace("inertia_moments_about_center_of_mass_kilogram_square_meters",
+                                  Eigen::Vector3d::Constant(1.0 / 6.0).eval());
     const std::expected<ElementReference, SubjectEditRefusal> created =
         CreateElement(project, ElementKind::kRigidBody, name, record_properties);
     if (!created.has_value()) {
@@ -225,6 +229,7 @@ std::expected<ElementReference, SubjectEditRefusal> CreateRigidBodyWithAttachmen
             return assigned;
         }
     }
+    AddDefaultCube(project, name);
     return body;
 }
 

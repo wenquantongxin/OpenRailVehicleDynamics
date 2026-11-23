@@ -51,6 +51,8 @@
     {"name": "carbody_window_band", "body_name": "carbody", "shape": "box", "appearance": "glass", "center_in_body_frame_meters": [0.0, 0.0, 2.55], "size_meters": [20.4, 2.664, 0.92]},
     {"name": "carbody_floor", "body_name": "carbody", "shape": "box", "appearance": "floor", "center_in_body_frame_meters": [0.0, 0.0, 1.03], "size_meters": [21.6, 2.55, 0.06]},
     {"name": "carbody_axes", "body_name": "carbody", "shape": "axes", "origin_in_body_frame_meters": [0.0, 0.0, 0.0], "length_meters": 2.0},
+    {"name": "dum_front_sphere", "body_name": "dum_front", "shape": "sphere", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.0, 0.0], "radius_meters": 0.1},
+    {"name": "dum_rear_sphere", "body_name": "dum_rear", "shape": "sphere", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.0, 0.0], "radius_meters": 0.1},
     {"name": "frame_front_transom", "body_name": "frame_front", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.0, 0.26], "size_meters": [0.4, 2.32, 0.2], "corner_radius_meters": 0.03, "label": {"en": "Bogie frame · end 1", "zh": "一位端构架", "anchor_in_body_frame_meters": [0.0, 1.1, 0.36]}},
     {"name": "frame_front_side_beam_left", "body_name": "frame_front", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.45, 0.26], "size_meters": [3.5, 0.16, 0.2], "corner_radius_meters": 0.03},
     {"name": "frame_front_side_beam_right", "body_name": "frame_front", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [0.0, -0.45, 0.26], "size_meters": [3.5, 0.16, 0.2], "corner_radius_meters": 0.03},

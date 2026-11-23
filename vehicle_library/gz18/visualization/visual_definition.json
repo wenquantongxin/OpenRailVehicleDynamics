@@ -49,6 +49,8 @@
   "parts": [
     {"name": "carbody_shell", "body_name": "carbody", "shape": "box", "appearance": "shell", "center_in_body_frame_meters": [0.0, 0.0, -2.45], "size_meters": [22.0, 3.0, 2.7], "corner_radius_meters": 0.3, "label": {"en": "Carbody", "zh": "车体", "anchor_in_body_frame_meters": [7.0, -0.9, -3.8]}},
     {"name": "carbody_axes", "body_name": "carbody", "shape": "axes", "origin_in_body_frame_meters": [0.0, 0.0, 0.0], "length_meters": 2.0},
+    {"name": "front_carbody_interface_body_sphere", "body_name": "front_carbody_interface_body", "shape": "sphere", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.0, 0.0], "radius_meters": 0.1},
+    {"name": "rear_carbody_interface_body_sphere", "body_name": "rear_carbody_interface_body", "shape": "sphere", "appearance": "structure", "center_in_body_frame_meters": [0.0, 0.0, 0.0], "radius_meters": 0.1},
     {"name": "front_bogie_frame_side_beam_right_mid", "body_name": "front_bogie_frame", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [0.0, 1.0, -0.548], "size_meters": [2.0, 0.24, 0.18], "corner_radius_meters": 0.03},
     {"name": "front_bogie_frame_side_beam_right_end_leading", "body_name": "front_bogie_frame", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [1.3, 1.0, -0.728], "size_meters": [0.7, 0.24, 0.18], "corner_radius_meters": 0.03},
     {"name": "front_bogie_frame_side_beam_right_end_trailing", "body_name": "front_bogie_frame", "shape": "box", "appearance": "structure", "center_in_body_frame_meters": [-1.3, 1.0, -0.728], "size_meters": [0.7, 0.24, 0.18], "corner_radius_meters": 0.03},
