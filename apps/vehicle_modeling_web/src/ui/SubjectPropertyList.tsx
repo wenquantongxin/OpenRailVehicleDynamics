@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { sameElement, sameSubject, subjectElement, subjectKey, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
-import { BilingualTitleText } from './BilingualTitleText.tsx';
-import { propertySections } from './property_section_rules.ts';
+import { PropertySections } from './PropertySections.tsx';
 import { SubjectPropertyRow } from './SubjectPropertyRow.tsx';
 
 // The selected subject's properties, in the service's order and in the
@@ -49,28 +48,21 @@ export function SubjectPropertyList(props: {
 
   return (
     <div className="property-list" ref={body}>
-      {propertySections(props.properties).map((section, index) => (
-        <section className="property-section" key={index}>
-          {section.title !== null && (
-            <h3 className="property-section-title">
-              <BilingualTitleText title={section.title} />
-            </h3>
-          )}
-          {section.properties.map((property) => (
-            <SubjectPropertyRow
-              key={`${subjectKey(selection)}/${property.name}`}
-              subject={selection}
-              property={property}
-              elements={props.elements}
-              kinds={props.kinds}
-              refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}
-              frozen={beingRenamed && property.valueKind !== 'element_name'}
-              onCommit={props.onCommit}
-              onDismissRefusal={props.onDismissRefusal}
-            />
-          ))}
-        </section>
-      ))}
+      <PropertySections properties={props.properties}>
+        {(property) => (
+          <SubjectPropertyRow
+            key={`${subjectKey(selection)}/${property.name}`}
+            subject={selection}
+            property={property}
+            elements={props.elements}
+            kinds={props.kinds}
+            refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}
+            frozen={beingRenamed && property.valueKind !== 'element_name'}
+            onCommit={props.onCommit}
+            onDismissRefusal={props.onDismissRefusal}
+          />
+        )}
+      </PropertySections>
     </div>
   );
 }

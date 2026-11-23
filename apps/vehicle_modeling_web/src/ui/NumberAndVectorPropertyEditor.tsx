@@ -15,6 +15,7 @@ import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 export function NumberAndVectorPropertyEditor(props: {
   subject: PropertySubject;
   propertyName: string;
+  label: string;
   /** One number, or the three of a vector; null where the subject holds no value yet. */
   current: readonly (number | null)[];
   refusal: EditRefusal | null;
@@ -44,7 +45,7 @@ export function NumberAndVectorPropertyEditor(props: {
       }}
     >
       <NumberTextInputs
-        propertyName={propertyName}
+        label={props.label}
         texts={texts}
         changed={texts.map((text, position) => field.entry !== null && text !== shown[position])}
         unreadableAt={field.unreadableAt}

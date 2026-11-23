@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 
-import type { Appearance } from '../visual/read_vehicle_visual_definition.ts';
 
 // Every colour of the 3D view, in one place. The view is flat and cool: a
 // light grey stage, a quiet grid, geometry in neutral greys of different depth
@@ -73,7 +72,7 @@ function matte(color: string, extra: THREE.MeshStandardMaterialParameters = {}):
 }
 
 export interface ModelPalette {
-  byAppearance: Record<Appearance, THREE.Material>;
+  byAppearance: Record<string, THREE.Material>;
   /** Every solid part when the parts are shown as x-ray. */
   ghost: THREE.Material;
   wheelBody: THREE.Material;

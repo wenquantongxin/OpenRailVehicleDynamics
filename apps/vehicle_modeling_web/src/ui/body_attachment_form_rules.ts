@@ -65,9 +65,9 @@ function entryOfReading(reading: PropertyReading): FormEntry | null {
     case 'element_reference':
       return { valueKind: 'element_reference', description: reading, chosen: reading.value };
     case 'token':
-      return reading.value === null ? null : { valueKind: 'token', choices: reading.choices, chosen: reading.value };
+      return reading.value === null ? null : { valueKind: 'token', choices: reading.choices, choiceTitles: reading.choiceTitles, chosen: reading.value };
     case curveValueKind:
-      return reading.value === null ? null : { valueKind: curveValueKind, rowFields: reading.rowFields, rows: curveEntryOf(reading.value, reading.rowFields) };
+      return reading.value === null ? null : { valueKind: curveValueKind, rowFields: reading.rowFields, rowFieldTitles: reading.rowFieldTitles, rows: curveEntryOf(reading.value, reading.rowFields) };
     case 'rotation':
       return reading.value?.rollPitchYawRadians == null ? null : { valueKind: 'rotation', texts: reading.value.rollPitchYawRadians.map(String) };
     case 'text':

@@ -36,15 +36,11 @@ export function VehicleModelingStartPage(props: {
         <div className="open-columns">
           <section className="open-column">
             <h2 className="open-column-title">
-              New project <span className="zh">新建工程</span>
+              New from template <span className="zh">从模板新建</span>
             </h2>
-            <p className="open-column-note">
-              A starting point is read and never written: what you build on it is saved as a project of your own.
-              <span className="zh">起点只读不写；在其上建立的内容另存为自己的工程。</span>
-            </p>
             {props.startingPoints !== null && props.startingPoints.length === 0 && (
               <p className="open-empty">
-                The server was started without starting points. <span className="zh">服务器启动时未给出起点。</span>
+                No templates available. <span className="zh">暂无可用模板。</span>
               </p>
             )}
             {startingPointsByCategory(props.startingPoints ?? []).map(({ category, startingPoints }) => (
@@ -73,12 +69,11 @@ export function VehicleModelingStartPage(props: {
               Your projects <span className="zh">我的工程</span>
             </h2>
             <p className="open-column-note">
-              Saved in <span className="projects-folder">{props.vehicleProjectsDirectory ?? '—'}</span>
-              <span className="zh">保存在上述工程文件夹中。</span>
+              Folder <span className="zh">文件夹</span> <span className="projects-folder">{props.vehicleProjectsDirectory ?? '—'}</span>
             </p>
             {props.vehicleProjects !== null && props.vehicleProjects.length === 0 && (
               <p className="open-empty">
-                No project has been saved in the folder yet. <span className="zh">文件夹中尚无已保存的工程。</span>
+                No saved projects. <span className="zh">暂无已保存的工程。</span>
               </p>
             )}
             {props.vehicleProjects !== null && props.vehicleProjects.length > 0 && (

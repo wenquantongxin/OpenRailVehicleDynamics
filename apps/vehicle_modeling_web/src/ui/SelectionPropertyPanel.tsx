@@ -114,9 +114,9 @@ export function SelectionPropertyPanel(props: {
       </>
     );
   } else if (selection === null) {
-    shown = (
+    shown = state.vehicle !== null && (
       <p className="panel-empty">
-        Select a row of the model tree, or an element in the 3D view. <span className="zh">在模型树中选择一行，或在三维视图中选择元素。</span>
+        Select a tree item or a 3D object. <span className="zh">选择模型树条目或三维对象。</span>
       </p>
     );
   } else if (selectedElement !== null) {
@@ -149,7 +149,7 @@ export function SelectionPropertyPanel(props: {
           kindTitle={elementKindTitle(state.elementKinds, selectedElement.kind)}
           removalPending={state.pendingRemoval !== null}
           refusal={state.commandRefusal !== null && sameSubject(state.commandRefusal.subject, selection) ? state.commandRefusal : null}
-          onRemove={() => props.onRequestRemoval(selectedElement)}
+          onRemove={state.properties.some((reading) => reading.editable) ? () => props.onRequestRemoval(selectedElement) : null}
         />
         {below}
       </>

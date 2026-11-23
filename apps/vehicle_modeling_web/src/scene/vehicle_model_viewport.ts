@@ -3,11 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import type { ElementReference, Preview } from '../service/vehicle_modeling_service_protocol.ts';
-import type { VisualDefinition } from '../visual/read_vehicle_visual_definition.ts';
+import type { VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { presetPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
-import { drawsAnything, VehiclePreviewScene, type Drawing, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { drawsAnything, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
 // preview, with picking. It renders only when something changed: a camera
@@ -18,9 +18,9 @@ const clickTolerancePixels = 4;
 
 export interface ViewportCallbacks {
   /** A click hit this drawing, or nothing. */
-  pick: (drawing: Drawing | null) => void;
+  pick: (element: ElementReference | null) => void;
   /** The text shown beside the pointer over a drawing. */
-  describe: (drawing: Drawing) => string;
+  describe: (element: ElementReference) => string;
 }
 
 export class VehicleModelViewport {
@@ -96,14 +96,14 @@ export class VehicleModelViewport {
    * Replaces the drawing. Fitting also lays a new ground grid under it and
    * frames it in the overview; without anything drawn there is no grid.
    */
-  showPreview(preview: Preview | null, visualDefinition: VisualDefinition | null, fit: boolean): void {
+  showPreview(preview: Preview | null, visualGeometry: VisualGeometry | null, fit: boolean): void {
     if (this.preview !== null) {
       this.scene.remove(this.preview.root);
       this.preview.dispose();
       this.preview = null;
     }
     if (preview !== null) {
-      const drawn = new VehiclePreviewScene(preview, visualDefinition, this.palette);
+      const drawn = new VehiclePreviewScene(preview, visualGeometry, this.palette);
       drawn.setDisplay(this.display);
       drawn.setHighlight(this.highlighted);
       this.scene.add(drawn.root);
@@ -183,7 +183,7 @@ export class VehicleModelViewport {
     }
   };
 
-  private drawingAt(clientX: number, clientY: number): Drawing | null {
+  private drawingAt(clientX: number, clientY: number): ElementReference | null {
     if (this.preview === null) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);

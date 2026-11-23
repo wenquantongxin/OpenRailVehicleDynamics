@@ -1,10 +1,8 @@
 import type { KeyboardEvent } from 'react';
 
-import { identifierLabel } from './identifier_display_labels.ts';
-
 /** The input of a number, or the three of a vector, as texts. */
 export function NumberTextInputs(props: {
-  propertyName: string;
+  label: string;
   texts: readonly string[];
   /** Whether each input's text differs from the value shown. */
   changed: readonly boolean[];
@@ -14,7 +12,7 @@ export function NumberTextInputs(props: {
   onText: (position: number, text: string) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {
-  const label = identifierLabel(props.propertyName);
+  const { label } = props;
   return (
     <>
       {props.texts.map((text, position) => (

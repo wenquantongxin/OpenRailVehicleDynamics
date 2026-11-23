@@ -125,6 +125,8 @@ export interface CheckReport {
 }
 
 /** One row of a curve: a number for each of the property's row fields. */
+export type ItemTitles = Readonly<Record<string, BilingualTitle>>;
+
 export type CurvePoint = Readonly<Record<string, number>>;
 
 /** The value kind of a curve, a list of rows of numbers. */
@@ -143,13 +145,14 @@ export type PropertyValue =
   /** The element's own name; setting it renames the element. */
   | { valueKind: 'element_name'; value: string | null }
   | { valueKind: 'element_reference'; referencedKinds: string[]; optional: boolean; value: string | null }
-  | { valueKind: 'token'; choices: string[]; value: string | null }
-  | { valueKind: typeof curveValueKind; rowFields: string[]; value: CurvePoint[] | null }
+  | { valueKind: 'token'; choices: string[]; choiceTitles: ItemTitles; value: string | null }
+  | { valueKind: typeof curveValueKind; rowFields: string[]; rowFieldTitles: ItemTitles; value: CurvePoint[] | null }
   /** A text shown as it is: never an element's own name and never a reference. */
   | { valueKind: 'text'; value: string | null };
 
 export type PropertyReading = {
   name: string;
+  title: BilingualTitle;
   editable: boolean;
   /** The section the property is shown in; consecutive properties with the same section form one. */
   section: BilingualTitle | null;
@@ -219,9 +222,33 @@ export interface PosedDrawing {
   originInDrawingFrameMeters: Vector3;
 }
 
-export interface RigidBodyDrawing extends PosedDrawing {
-  /** The body name its shapes are stated under in a visual definition; null for a body that has no shapes. */
-  visualDefinitionBodyName: string | null;
+interface PartReference {
+  element: ElementReference;
+  body: ElementReference;
+}
+
+export type VisualPart = PartReference & (
+  | { kind: 'box'; appearance: string; centerInBodyFrameMeters: Vector3; sizeMeters: Vector3; cornerRadiusMeters: number }
+  | { kind: 'cylinder'; appearance: string; startInBodyFrameMeters: Vector3; endInBodyFrameMeters: Vector3; radiusMeters: number }
+  | { kind: 'sphere'; appearance: string; centerInBodyFrameMeters: Vector3; radiusMeters: number }
+  | { kind: 'axes'; originInBodyFrameMeters: Vector3; lengthMeters: number }
+);
+
+export interface WheelSectionSizes {
+  widthMeters: number;
+  backFaceOffsetMeters: number;
+  flangeHeightMeters: number;
+  flangeThicknessMeters: number;
+  rimDepthMeters: number;
+  webThicknessMeters: number;
+  hubRadiusMeters: number;
+  hubLengthMeters: number;
+}
+
+export interface VisualGeometry {
+  parts: VisualPart[];
+  wheelSection: WheelSectionSizes | null;
+  problems: string[];
 }
 
 export interface JointDrawing {
@@ -258,7 +285,7 @@ export interface WheelDrawing {
  */
 export interface Preview {
   projectRevision: number;
-  rigidBodies: RigidBodyDrawing[];
+  rigidBodies: PosedDrawing[];
   fixedFrames: PosedDrawing[];
   revoluteJoints: RevoluteJointDrawing[];
   ballRpyJoints: JointDrawing[];
@@ -386,9 +413,41 @@ export function readVehicleProjectNames(result: unknown): string[] {
   return texts(field(result, 'vehicle_projects', 'list_vehicle_projects'), 'list_vehicle_projects.vehicle_projects');
 }
 
-/** The visual definition document the project carries, unread: a JSON object, or null where it carries none. */
-export function readVisualDefinitionDocument(result: unknown): unknown {
-  return field(result, 'visual_definition', 'get_visual_definition');
+function readVisualPart(part: unknown): VisualPart {
+  const element = readElement(field(part, 'element', 'visual part'), 'visual part.element');
+  const body = readElement(field(part, 'body', 'visual part'), 'visual part.body');
+  const kind = text(field(part, 'shape', 'visual part'), 'visual part.shape');
+  const point = (key: string) => vector(field(part, key, element.name), key);
+  const length = (key: string) => number(field(part, key, element.name), key);
+  if (kind === 'axes') return { element, body, kind, originInBodyFrameMeters: point('origin_in_body_frame_meters'), lengthMeters: length('length_meters') };
+  const appearance = text(field(part, 'appearance', element.name), 'visual part.appearance');
+  switch (kind) {
+    case 'box':
+      return { element, body, kind, appearance, centerInBodyFrameMeters: point('center_in_body_frame_meters'), sizeMeters: point('size_meters'), cornerRadiusMeters: length('corner_radius_meters') };
+    case 'cylinder':
+      return { element, body, kind, appearance, startInBodyFrameMeters: point('start_in_body_frame_meters'), endInBodyFrameMeters: point('end_in_body_frame_meters'), radiusMeters: length('radius_meters') };
+    case 'sphere':
+      return { element, body, kind, appearance, centerInBodyFrameMeters: point('center_in_body_frame_meters'), radiusMeters: length('radius_meters') };
+    default:
+      throw new Error(`modelling service answer: unknown drawing primitive '${kind}'`);
+  }
+}
+
+/** Drawable geometry at the current edit, including parts on bodies without a preview pose. */
+export function readVisualGeometry(result: unknown): VisualGeometry {
+  return {
+    parts: list(field(result, 'parts', 'get_visual_geometry'), 'parts').map(readVisualPart),
+    wheelSection: nullable(field(result, 'wheel_section', 'get_visual_geometry'), (wheel) => {
+      const length = (key: string) => number(field(wheel, key, 'wheel_section'), key);
+      return {
+        widthMeters: length('width_meters'), backFaceOffsetMeters: length('back_face_offset_meters'),
+        flangeHeightMeters: length('flange_height_meters'), flangeThicknessMeters: length('flange_thickness_meters'),
+        rimDepthMeters: length('rim_depth_meters'), webThicknessMeters: length('web_thickness_meters'),
+        hubRadiusMeters: length('hub_radius_meters'), hubLengthMeters: length('hub_length_meters'),
+      };
+    }),
+    problems: texts(field(result, 'problems', 'get_visual_geometry'), 'problems'),
+  };
 }
 
 export function readOutline(result: unknown): Outline {
@@ -412,11 +471,17 @@ function curve(value: unknown, rowFields: readonly string[], what: string): Curv
   return list(value, what).map((row) => Object.fromEntries(rowFields.map((rowField) => [rowField, number(field(row, rowField, what), `${what}.${rowField}`)])));
 }
 
+function readItemTitles(property: unknown, key: string, items: readonly string[], name: string): ItemTitles {
+  const titles = field(property, key, name);
+  return Object.fromEntries(items.map((item) => [item, readTitle(field(titles, item, key), item)]));
+}
+
 function propertyDescription(property: unknown): PropertyDescription {
   const name = text(field(property, 'name', 'property'), 'property.name');
   const valueKind = text(field(property, 'value_kind', name), `${name}.value_kind`);
   const described = {
     name,
+    title: readTitle(field(property, 'title', name), name),
     editable: truth(field(property, 'editable', name), `${name}.editable`),
     section: nullable(field(property, 'section', name), (section) => readTitle(section, `${name}.section`)),
   };
@@ -434,10 +499,14 @@ function propertyDescription(property: unknown): PropertyDescription {
         referencedKinds: texts(field(property, 'referenced_kinds', name), `${name}.referenced_kinds`),
         optional: truth(field(property, 'optional', name), `${name}.optional`),
       };
-    case 'token':
-      return { ...described, valueKind, choices: texts(field(property, 'choices', name), `${name}.choices`) };
-    case curveValueKind:
-      return { ...described, valueKind, rowFields: texts(field(property, 'row_fields', name), `${name}.row_fields`) };
+    case 'token': {
+      const choices = texts(field(property, 'choices', name), `${name}.choices`);
+      return { ...described, valueKind, choices, choiceTitles: readItemTitles(property, 'choice_titles', choices, name) };
+    }
+    case curveValueKind: {
+      const rowFields = texts(field(property, 'row_fields', name), `${name}.row_fields`);
+      return { ...described, valueKind, rowFields, rowFieldTitles: readItemTitles(property, 'row_field_titles', rowFields, name) };
+    }
     default:
       throw new Error(`modelling service answer: ${name} has the value kind '${valueKind}', which the interface cannot show`);
   }
@@ -573,12 +642,7 @@ export function readPreview(result: unknown): Preview | null {
   const drawings = (key: string) => list(field(preview, key, 'preview'), `preview.${key}`);
   return {
     projectRevision: number(field(preview, 'project_revision', 'preview'), 'preview.project_revision'),
-    rigidBodies: drawings('rigid_bodies').map((body) => ({
-      ...posed(body, 'rotation_drawing_from_body', 'rigid body drawing'),
-      visualDefinitionBodyName: nullable(field(body, 'visual_definition_body_name', 'rigid body drawing'), (name) =>
-        text(name, 'rigid body drawing.visual_definition_body_name'),
-      ),
-    })),
+    rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({
       ...joint(revolute, 'revolute joint drawing'),

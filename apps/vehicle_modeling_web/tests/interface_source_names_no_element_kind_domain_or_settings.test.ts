@@ -34,6 +34,10 @@ const elementKinds = [
   'point_to_point_hysteretic_spring',
   'contact_carrier',
   'contact_interface',
+  'visual_box',
+  'visual_cylinder',
+  'visual_sphere',
+  'visual_axes',
 ];
 
 const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation'];
@@ -101,8 +105,7 @@ const titles = [
   ['Wheel-rail contact', '轮轨接触'],
   ['Simulation settings', '仿真设置'],
   ['Attachment', '挂接'],
-  ['Free in the world', '相对世界自由'],
-  ['Moves freely in the world', '相对世界自由'],
+  ['6 DOF', '六自由度'],
   ['Not attached', '未接入'],
   ['Attachment unclear', '挂接不明'],
   ['Joint', '铰'],

@@ -14,10 +14,10 @@ import {
   readRemovedElements,
   readServiceSessionDescription,
   readVehicleProjectNames,
-  readVisualDefinitionDocument,
+  readVisualGeometry,
   rotationByAngles,
 } from '../src/service/vehicle_modeling_service_protocol.ts';
-import { fakeVehicle } from './fake_vehicle_modeling_service.ts';
+import { described, fakeTitle, fakeVehicle } from './fake_vehicle_modeling_service.ts';
 
 // Answers are read leniently, but what the interface uses must be there.
 
@@ -31,7 +31,7 @@ function without(object: object, key: string): Record<string, unknown> {
 function describedKinds() {
   return fakeVehicle().kinds.map((kind) => ({
     ...kind,
-    properties: kind.properties.map((property) => ({ ...property, section: property.section ?? null })),
+    properties: kind.properties.map(described),
     attachment: kind.attachment ?? null,
   }));
 }
@@ -65,33 +65,44 @@ test('get_session says whether a vehicle is open and with which project file, if
   assert.throws(() => readServiceSessionDescription({ open: true, vehicle_project_file: { directory: '/somewhere/projects' } }), /name is missing/);
 });
 
-test('a folder lists its project names as given, and a visual definition is passed on unread, or null', () => {
+test('a folder lists its project names as given', () => {
   assert.deepEqual(readVehicleProjectNames({ vehicle_projects: ['a', 'b.c', 'd-e'] }), ['a', 'b.c', 'd-e']);
   assert.throws(() => readVehicleProjectNames({ vehicle_projects: [1] }), /not a string/);
-  const document = { anything: ['the service', { does: 'not read' }] };
-  assert.equal(readVisualDefinitionDocument({ visual_definition: document }), document);
-  assert.equal(readVisualDefinitionDocument({ visual_definition: null }), null);
-  assert.throws(() => readVisualDefinitionDocument({}), /visual_definition is missing/);
 });
+
+test('visual geometry gives the drawable parts, their current owners and any problems by name', () => {
+  const element = { kind: 'sculpture', name: 'figure' };
+  const body = { kind: 'kind_body', name: 'body' };
+  const wire = { element, body, shape: 'axes', origin_in_body_frame_meters: [1, 2, 3], length_meters: 1.5 };
+  assert.deepEqual(readVisualGeometry({ parts: [wire], wheel_section: null, problems: ['missing owner'] }), {
+    parts: [{ element, body, kind: 'axes', originInBodyFrameMeters: [1, 2, 3], lengthMeters: 1.5 }], wheelSection: null, problems: ['missing owner'],
+  });
+  assert.throws(() => readVisualGeometry({ parts: [{ ...wire, body: undefined }], wheel_section: null, problems: [] }), /body.kind is missing/);
+});
+
+const title = { en: 'Quantity', zh: '量' };
+const sideTitles = { left: { en: 'Left', zh: '左侧' }, right: { en: 'Right', zh: '右侧' } };
+const curveTitles = { speed: { en: 'Speed', zh: '速度' }, push: { en: 'Force', zh: '力' } };
 
 test('every value kind is read with its shape and what its description says, and an absent value is null', () => {
   const sectioned = { section: { en: 'A section', zh: '一节' } };
   const properties = readProperties({
     properties: [
-      { name: 'n', value_kind: 'number', editable: true, section: null, value: 1.5e-12 },
-      { name: 'absent', value_kind: 'number', editable: false, section: null, value: null },
-      { name: 'v', value_kind: 'vector3', editable: true, section: null, value: [1, 2, 3] },
-      { name: 'r', value_kind: 'rotation', editable: true, section: null, value: { matrix_rows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], roll_pitch_yaw_radians: [0, 0, 1.5] } },
-      { name: 'own', value_kind: 'element_name', editable: true, section: null, value: 'frame_a' },
-      { name: 'to', value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
-      { name: 'maybe', value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_c'], optional: true, value: null },
-      { name: 't', value_kind: 'token', editable: true, section: null, choices: ['left', 'right'], value: 'right' },
-      { name: 'c', value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], value: [{ push: 30, speed: 0.1, extra: 1 }] },
-      { name: 'empty', value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], value: [] },
-      { name: 'words', value_kind: 'text', editable: false, ...sectioned, value: 'shown as it is: /a/path.txt' },
-      { name: 'no_words', value_kind: 'text', editable: false, ...sectioned, value: null },
+      { name: 'n', title, value_kind: 'number', editable: true, section: null, value: 1.5e-12 },
+      { name: 'absent', title, value_kind: 'number', editable: false, section: null, value: null },
+      { name: 'v', title, value_kind: 'vector3', editable: true, section: null, value: [1, 2, 3] },
+      { name: 'r', title, value_kind: 'rotation', editable: true, section: null, value: { matrix_rows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], roll_pitch_yaw_radians: [0, 0, 1.5] } },
+      { name: 'own', title, value_kind: 'element_name', editable: true, section: null, value: 'frame_a' },
+      { name: 'to', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
+      { name: 'maybe', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_c'], optional: true, value: null },
+      { name: 't', title, value_kind: 'token', editable: true, section: null, choices: ['left', 'right'], choice_titles: sideTitles, value: 'right' },
+      { name: 'c', title, value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], row_field_titles: curveTitles, value: [{ push: 30, speed: 0.1, extra: 1 }] },
+      { name: 'empty', title, value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], row_field_titles: curveTitles, value: [] },
+      { name: 'words', title, value_kind: 'text', editable: false, ...sectioned, value: 'shown as it is: /a/path.txt' },
+      { name: 'no_words', title, value_kind: 'text', editable: false, ...sectioned, value: null },
     ],
   });
+  assert.deepEqual(properties[0]?.title, title);
   assert.deepEqual(
     properties.slice(-2).map(({ name, section }) => [name, section]),
     [
@@ -100,7 +111,7 @@ test('every value kind is read with its shape and what its description says, and
     ],
   );
   assert.deepEqual(
-    properties.map(({ name: _, editable: __, section: ___, ...rest }) => rest),
+    properties.map(({ name: _, title: _title, editable: __, section: ___, ...rest }) => rest),
     [
       { valueKind: 'number', value: 1.5e-12 },
       { valueKind: 'number', value: null },
@@ -109,9 +120,9 @@ test('every value kind is read with its shape and what its description says, and
       { valueKind: 'element_name', value: 'frame_a' },
       { valueKind: 'element_reference', referencedKinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
       { valueKind: 'element_reference', referencedKinds: ['kind_c'], optional: true, value: null },
-      { valueKind: 'token', choices: ['left', 'right'], value: 'right' },
-      { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], value: [{ speed: 0.1, push: 30 }] },
-      { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], value: [] },
+      { valueKind: 'token', choices: ['left', 'right'], choiceTitles: sideTitles, value: 'right' },
+      { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rowFieldTitles: curveTitles, value: [{ speed: 0.1, push: 30 }] },
+      { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rowFieldTitles: curveTitles, value: [] },
       { valueKind: 'text', value: 'shown as it is: /a/path.txt' },
       { valueKind: 'text', value: null },
     ],
@@ -119,22 +130,26 @@ test('every value kind is read with its shape and what its description says, and
 });
 
 test('a value kind the interface cannot show, a missing description field or a value of the wrong shape fails loudly', () => {
+  const option = { name: 't', title, value_kind: 'token', editable: true, section: null, choices: ['left'], value: 'left' };
+  assert.throws(() => readProperties({ properties: [without(option, 'title')] }), /title is missing/);
+  assert.throws(() => readProperties({ properties: [option] }), /choice_titles is missing/);
+  assert.throws(() => readProperties({ properties: [{ ...option, choice_titles: {} }] }), /left is missing/);
   // A boolean is gone with the one property that held one: no property is true or false any more.
   for (const gone of ['wheel_side', 'quaternion', 'boolean']) {
-    assert.throws(() => readProperties({ properties: [{ name: 'q', value_kind: gone, editable: false, section: null, value: 'a' }] }), new RegExp(gone));
+    assert.throws(() => readProperties({ properties: [{ name: 'q', title, value_kind: gone, editable: false, section: null, value: 'a' }] }), new RegExp(gone));
   }
-  assert.throws(() => readProperties({ properties: [{ name: 'n', value_kind: 'number', editable: true, value: 1 }] }), /section is missing/);
-  assert.throws(() => readProperties({ properties: [{ name: 'v', value_kind: 'vector3', editable: true, section: null, value: [1, 2] }] }), /three entries/);
-  assert.throws(() => readProperties({ properties: [{ name: 'n', value_kind: 'number', section: null, value: 1 }] }), /editable is missing/);
-  assert.throws(() => readProperties({ properties: [{ name: 'to', value_kind: 'element_reference', editable: true, section: null, optional: false, value: 'a' }] }), /referenced_kinds is missing/);
-  assert.throws(() => readProperties({ properties: [{ name: 't', value_kind: 'token', editable: true, section: null, value: 'left' }] }), /choices is missing/);
-  const curve = { name: 'c', value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'] };
+  assert.throws(() => readProperties({ properties: [{ name: 'n', title, value_kind: 'number', editable: true, value: 1 }] }), /section is missing/);
+  assert.throws(() => readProperties({ properties: [{ name: 'v', title, value_kind: 'vector3', editable: true, section: null, value: [1, 2] }] }), /three entries/);
+  assert.throws(() => readProperties({ properties: [{ name: 'n', title, value_kind: 'number', section: null, value: 1 }] }), /editable is missing/);
+  assert.throws(() => readProperties({ properties: [{ name: 'to', title, value_kind: 'element_reference', editable: true, section: null, optional: false, value: 'a' }] }), /referenced_kinds is missing/);
+  assert.throws(() => readProperties({ properties: [{ name: 't', title, value_kind: 'token', editable: true, section: null, value: 'left' }] }), /choices is missing/);
+  const curve = { name: 'c', title, value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], row_field_titles: curveTitles };
   assert.throws(() => readProperties({ properties: [{ ...curve, value: [{ speed: 1 }] }] }), /push is missing/);
-  assert.throws(() => readProperties({ properties: [{ name: 'c', value_kind: curve.value_kind, editable: true, section: null, value: [] }] }), /row_fields is missing/);
+  assert.throws(() => readProperties({ properties: [{ name: 'c', title, value_kind: curve.value_kind, editable: true, section: null, value: [] }] }), /row_fields is missing/);
 });
 
 test('a rotation is read as its matrix and the three angles in radians that give it, either part null where the record holds no rotation', () => {
-  const rotation = (value: unknown) => ({ name: 'r', value_kind: 'rotation', editable: true, section: null, value });
+  const rotation = (value: unknown) => ({ name: 'r', title, value_kind: 'rotation', editable: true, section: null, value });
   const quarterTurn = [
     [0, -1, 0],
     [1, 0, 0],
@@ -186,6 +201,7 @@ test('the element kinds are read with their titles and property descriptions, in
   assert.deepEqual(interfaceKind.title, { en: 'Made-up interface', zh: '虚构接口' });
   assert.deepEqual(interfaceKind.properties.find((property) => property.name === 'hinge_ref'), {
     name: 'hinge_ref',
+    title: fakeTitle('hinge_ref'),
     editable: true,
     section: null,
     valueKind: 'element_reference',
@@ -333,24 +349,15 @@ test('a creation names the element it made, an edit the subject it leaves, and a
   assert.throws(() => readRemovedElements({}), /removed_elements is missing/);
 });
 
-test('every drawing of a preview names its element, and a rigid body the name its shapes are stated under', () => {
+test('every drawing of a preview names its element', () => {
   const vehicle = fakeVehicle();
   assert.equal(readPreview({ preview: null }), null);
   const preview = readPreview({ preview: { project_revision: 7, ...vehicle.drawings } })!;
   assert.equal(preview.projectRevision, 7);
   assert.deepEqual(
-    preview.rigidBodies.map((body) => [body.element, body.visualDefinitionBodyName]),
-    [
-      [{ kind: 'kind_body', name: 'body_a' }, 'body_a'],
-      [{ kind: 'kind_body', name: 'body_b' }, 'body_b'],
-      [{ kind: 'kind_body', name: 'body_c' }, null],
-    ],
+    preview.rigidBodies.map((body) => body.element),
+    ['body_a', 'body_b', 'body_c'].map((name) => ({ kind: 'kind_body', name })),
   );
-  const [first] = vehicle.drawings['rigid_bodies'] as Record<string, unknown>[];
-  const created = readPreview({ preview: { ...vehicle.drawings, project_revision: 1, rigid_bodies: [{ ...first, visual_definition_body_name: null }] } })!;
-  assert.equal(created.rigidBodies[0]?.visualDefinitionBodyName, null);
-  const { visual_definition_body_name: _, ...withoutShapeName } = first!;
-  assert.throws(() => readPreview({ preview: { ...vehicle.drawings, project_revision: 1, rigid_bodies: [withoutShapeName] } }), /visual_definition_body_name is missing/);
   assert.deepEqual(preview.forceElements[0]?.element, { kind: 'kind_spring', name: 'spring_a' });
   assert.deepEqual(
     preview.wheels.map((wheel) => [wheel.element.name, wheel.wheelBody.name, wheel.outwardSpinAxisInDrawingFrame[1]]),

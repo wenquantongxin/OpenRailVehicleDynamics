@@ -2,8 +2,7 @@ import type { AttachmentDescription, ElementKindDescription, ElementReference } 
 import { formProperties, type FormEntries, type FormEntry } from './element_creation_form_rules.ts';
 import { ElementCreationPropertyInput } from './ElementCreationPropertyInput.tsx';
 import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
-import { identifierLabel } from './identifier_display_labels.ts';
-import { valueKindLabel } from './SubjectPropertyRow.tsx';
+import { PropertyHeading } from './PropertyHeading.tsx';
 import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 
 // The fields of the joint a body is to hang on, as its kind asks for them: its
@@ -34,10 +33,7 @@ export function JointFormFields(props: {
     <div className="joint-fields">
       {formProperties(props.jointKind).map((property) => (
         <div className="property" data-property={property.name} key={property.name}>
-          <div className="property-head">
-            <span className="property-name">{identifierLabel(property.name)}</span>
-            <span className="property-kind">{valueKindLabel(property)}</span>
-          </div>
+          <PropertyHeading title={property.title} />
           <ElementCreationPropertyInput
             property={property}
             entry={props.entries[property.name]!}

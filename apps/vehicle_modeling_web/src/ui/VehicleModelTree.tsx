@@ -93,13 +93,7 @@ export function VehicleModelTree(props: {
         <input type="search" placeholder="Filter by name · 按名称筛选" value={filter} spellCheck={false} onChange={(event) => setFilter(event.target.value)} disabled={tree === null} />
       </div>
       <div className="tree" ref={list}>
-        {tree === null ? (
-          <p className="panel-empty">
-            Start or open a project to see its model tree. <span className="zh">新建或打开工程后显示其模型树。</span>
-          </p>
-        ) : (
-          tree.map((row) => <ModelTreeRow key={row.key} row={row} parent={null} depth={0} surroundings={surroundings} />)
-        )}
+        {tree?.map((row) => <ModelTreeRow key={row.key} row={row} parent={null} depth={0} surroundings={surroundings} />)}
       </div>
     </nav>
   );

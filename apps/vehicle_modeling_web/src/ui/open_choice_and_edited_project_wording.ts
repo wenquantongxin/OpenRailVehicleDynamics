@@ -17,7 +17,7 @@ export function openChoiceName(choice: OpenChoice): string {
 /** The choice in a sentence, saying whether it is a starting point or a project. */
 export function openChoiceInSentence(choice: OpenChoice): BilingualText {
   const name = openChoiceName(choice);
-  return choice.source === 'starting_point' ? { en: `the starting point ${name}`, zh: `起点 ${name}` } : { en: `the project ${name}`, zh: `工程 ${name}` };
+  return choice.source === 'starting_point' ? { en: `the template ${name}`, zh: `模板 ${name}` } : { en: `the project ${name}`, zh: `工程 ${name}` };
 }
 
 /** What the session edits, in a sentence: the project of its file, otherwise the new project by the outline's name. */

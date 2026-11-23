@@ -1,4 +1,4 @@
-import { curveValueKind, rotationByAngles, type ElementKindDescription, type PropertyDescription, type PropertyReading, type Refusal, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
+import { curveValueKind, rotationByAngles, type ItemTitles, type ElementKindDescription, type PropertyDescription, type PropertyReading, type Refusal, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditValue } from '../session/vehicle_editing_session.ts';
 import { numberFromText } from './decimal_number_text_reading.ts';
 import { readCurveEntry, type CurveEntry } from './editable_curve_table_rules.ts';
@@ -21,8 +21,8 @@ export type FormEntry =
   | { valueKind: 'number' | 'vector3' | 'rotation'; texts: readonly string[] }
   | { valueKind: 'element_name'; text: string }
   | { valueKind: 'element_reference'; description: ReferenceDescription; chosen: string | null | undefined }
-  | { valueKind: 'token'; choices: readonly string[]; chosen: string | undefined }
-  | { valueKind: typeof curveValueKind; rowFields: readonly string[]; rows: CurveEntry };
+  | { valueKind: 'token'; choices: readonly string[]; choiceTitles: ItemTitles; chosen: string | undefined }
+  | { valueKind: typeof curveValueKind; rowFields: readonly string[]; rowFieldTitles: ItemTitles; rows: CurveEntry };
 
 /** The form's fields by property name. */
 export type FormEntries = Readonly<Record<string, FormEntry>>;
@@ -52,9 +52,9 @@ function blankEntry(property: PropertyDescription): FormEntry {
     case 'element_reference':
       return { valueKind: 'element_reference', description: property, chosen: undefined };
     case 'token':
-      return { valueKind: 'token', choices: property.choices, chosen: undefined };
+      return { valueKind: 'token', choices: property.choices, choiceTitles: property.choiceTitles, chosen: undefined };
     case curveValueKind:
-      return { valueKind: curveValueKind, rowFields: property.rowFields, rows: [] };
+      return { valueKind: curveValueKind, rowFields: property.rowFields, rowFieldTitles: property.rowFieldTitles, rows: [] };
     case 'text':
       throw new Error(`${property.name}: a text is described as editable, which the creation form cannot enter`);
   }

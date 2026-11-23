@@ -1,4 +1,4 @@
-import type { CurvePoint, PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import type { CurvePoint, ItemTitles, PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { curveEntryOf, readCurveEntry, withCellText, withRowAdded, withRowRemoved, type CurveEntry } from './editable_curve_table_rules.ts';
 import { EditableCurveTable } from './EditableCurveTable.tsx';
@@ -14,6 +14,8 @@ import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 export function CurvePropertyEditor(props: {
   subject: PropertySubject;
   propertyName: string;
+  label: string;
+  titles: ItemTitles;
   rowFields: readonly string[];
   current: readonly CurvePoint[];
   refusal: EditRefusal | null;
@@ -41,7 +43,8 @@ export function CurvePropertyEditor(props: {
       }}
     >
       <EditableCurveTable
-        propertyName={propertyName}
+        label={props.label}
+        titles={props.titles}
         rowFields={rowFields}
         entry={entry}
         changed={(row, column) => field.entry !== null && entry[row]?.[column] !== shown[row]?.[column]}

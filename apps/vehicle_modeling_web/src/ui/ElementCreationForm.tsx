@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import type { AttachmentSetting, ElementKindDescription, ElementReference, Refusal } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditValue } from '../session/vehicle_editing_session.ts';
@@ -8,10 +8,10 @@ import { attachmentChoices, bodyKindAsked, entriesCarriedOver, jointKindAsked, r
 import { blankEntries, fixedPropertyReading, formProperties, readCreationForm, refusedField, type FixedProperties, type FormEntries } from './element_creation_form_rules.ts';
 import { ElementCreationPropertyInput } from './ElementCreationPropertyInput.tsx';
 import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
-import { identifierLabel } from './identifier_display_labels.ts';
 import { JointFormFields } from './JointFormFields.tsx';
+import { PropertyHeading } from './PropertyHeading.tsx';
+import { PropertySections } from './PropertySections.tsx';
 import { ReadOnlyPropertyValue } from './ReadOnlyPropertyValue.tsx';
-import { valueKindLabel } from './SubjectPropertyRow.tsx';
 import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 
 // The form that creates an element of a kind: its name and every property the
@@ -120,46 +120,38 @@ export function ElementCreationForm(props: {
     >
       <div className="property-list">
         <p className="form-note">
-          Only what is filled in is sent; the service&rsquo;s defaults stand for the rest.
-          <span className="zh">只发送已填写的项，其余取服务的默认值。</span>
+          Leave optional fields blank to use their defaults.
+          <span className="zh">可选项留空使用默认值。</span>
         </p>
-        {formProperties(askedKind).map((property) => (
-          <div className="creation-field" key={property.name}>
-            {property.name in fixedProperties ? (
-              <div className="property read-only fixed" data-property={property.name}>
-                <div className="property-head">
-                  <span className="property-name">{identifierLabel(property.name)}</span>
-                  <span className="property-kind">{valueKindLabel(property)}</span>
+        <PropertySections properties={formProperties(askedKind)}>
+          {(property) => {
+            const fixed = property.name in fixedProperties;
+            return (
+              <Fragment key={property.name}>
+                <div className={fixed ? 'property read-only fixed' : 'property'} data-property={property.name}>
+                  <PropertyHeading title={property.title} readOnly={fixed} />
+                  {fixed ? (
+                    <ReadOnlyPropertyValue property={fixedPropertyReading(property, fixedProperties)} />
+                  ) : (
+                    <ElementCreationPropertyInput
+                      property={property}
+                      entry={entries[property.name]!}
+                      elements={props.elements}
+                      kinds={kinds}
+                      disabled={sending}
+                      unreadableAt={unreadable?.ofJoint === false && unreadable.property === property.name ? unreadable.at : null}
+                      refused={refusedAt === property.name}
+                      onEntry={(entry) => setEntries((previous) => ({ ...previous, [property.name]: entry }))}
+                    />
+                  )}
+                  {unreadable?.ofJoint === false && unreadable.property === property.name && <UnreadableNumberMessage />}
+                  {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} />}
                 </div>
-                <ReadOnlyPropertyValue property={fixedPropertyReading(property, fixedProperties)} />
-                <p className="fixed-note">
-                  Fixed by the row it is created under <span className="zh">由所在行确定</span>
-                </p>
-                {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} />}
-              </div>
-            ) : (
-              <div className="property" data-property={property.name}>
-                <div className="property-head">
-                  <span className="property-name">{identifierLabel(property.name)}</span>
-                  <span className="property-kind">{valueKindLabel(property)}</span>
-                </div>
-                <ElementCreationPropertyInput
-                  property={property}
-                  entry={entries[property.name]!}
-                  elements={props.elements}
-                  kinds={kinds}
-                  disabled={sending}
-                  unreadableAt={unreadable?.ofJoint === false && unreadable.property === property.name ? unreadable.at : null}
-                  refused={refusedAt === property.name}
-                  onEntry={(entry) => setEntries((previous) => ({ ...previous, [property.name]: entry }))}
-                />
-                {unreadable?.ofJoint === false && unreadable.property === property.name && <UnreadableNumberMessage />}
-                {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} />}
-              </div>
-            )}
-            {property.valueKind === 'element_name' && attachmentFields}
-          </div>
-        ))}
+                {property.valueKind === 'element_name' && attachmentFields}
+              </Fragment>
+            );
+          }}
+        </PropertySections>
       </div>
       <div className="form-actions">
         {refusal !== null && !aboutJoint && refusedAt === null && (

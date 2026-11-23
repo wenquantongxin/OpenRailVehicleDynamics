@@ -8,7 +8,7 @@ import { propertySections } from '../src/ui/property_section_rules.ts';
 // service's order; section titles are made up.
 
 function property(name: string, section: BilingualTitle | null): PropertyReading {
-  return { name, editable: true, section, valueKind: 'number', value: 1 };
+  return { name, title: { en: name, zh: name }, editable: true, section, valueKind: 'number', value: 1 };
 }
 
 const first = { en: 'First', zh: '一' };

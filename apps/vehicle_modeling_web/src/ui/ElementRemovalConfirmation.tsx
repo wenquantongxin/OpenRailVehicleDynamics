@@ -6,11 +6,6 @@ import { ElementsRemovedWithElementList } from './ElementsRemovedWithElementList
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { kindTitleInASentence } from './kind_title_in_a_sentence.ts';
 
-// The question every removal asks: what would go, and a choice between
-// removing and keeping it. An element nothing refers to goes alone, and the
-// question says so; otherwise everything that goes with it is listed. Cancel
-// has the focus, and Escape cancels.
-
 export function ElementRemovalConfirmation(props: { removal: PendingRemoval; kinds: readonly ElementKindDescription[]; onConfirm: () => void; onCancel: () => void }) {
   const { element, removedElements } = props.removal;
   const kindTitle = elementKindTitle(props.kinds, element.kind);
@@ -31,15 +26,9 @@ export function ElementRemovalConfirmation(props: { removal: PendingRemoval; kin
     >
       <div id={questionId} className="removal-what">
         {alone ? (
-          <>
-            <p className="removal-question">
-              Remove this {kindTitleInASentence(kindTitle)}? Nothing refers to it, so it goes alone.
-              <span className="zh">删除该{kindTitle.zh}？没有其他元素引用它，只删除它本身。</span>
-            </p>
-            <p className="removal-note">
-              Undo brings it back. <span className="zh">撤销可恢复。</span>
-            </p>
-          </>
+          <p className="removal-question">
+            Remove this {kindTitleInASentence(kindTitle)}? <span className="zh">删除此{kindTitle.zh}？</span>
+          </p>
         ) : (
           <ElementsRemovedWithElementList element={element} removedElements={removedElements} kinds={props.kinds} />
         )}

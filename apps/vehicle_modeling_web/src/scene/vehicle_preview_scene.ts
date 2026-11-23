@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import { elementKey, sameElement, type ElementReference, type MatrixRows, type Preview, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
-import type { VisualDefinition, VisualPart, WheelSectionSizes } from '../visual/read_vehicle_visual_definition.ts';
+import type { VisualGeometry, VisualPart, WheelSectionSizes } from '../service/vehicle_modeling_service_protocol.ts';
 import { buildWheelSection, standardWheelSectionSizes, type WheelSection } from './schematic_wheel_section_geometry.ts';
 import { viewColors, type ModelPalette } from './vehicle_model_view_colors_and_materials.ts';
 import { axesLines, cylinderBetween, roundedBoxOutline, solidPartMesh } from './visual_definition_part_meshes.ts';
@@ -62,8 +62,10 @@ interface PartMesh {
   /** A see-through role (shell, glass, floor): drawn as it is in x-ray mode too. */
   translucent: boolean;
   usual: THREE.Material;
-  /** The element the part also stands for on its own: a wheel's contact interface. */
-  ownElement: ElementReference | null;
+  /** A solid's project element or a wheel's contact interface, used for highlighting. */
+  ownElement: ElementReference;
+  /** Only project solids are selected by clicking inside an already selected body. */
+  selectablePart: boolean;
 }
 
 /** A small shape standing for a body, joint, force element or frame; a bar grows only in thickness. */
@@ -87,7 +89,7 @@ export interface Drawing {
 
 /** A shape drawn now, which a ray can therefore pick, and how it meets the ray. */
 interface PickTarget {
-  drawing: Drawing;
+  element: ElementReference;
   /** A selected mark: drawn over everything, so it comes before whatever is in front of it. */
   overEverything: boolean;
   /** A part drawn see-through while the parts are not shown solid: the ray goes on to what is drawn behind it. */
@@ -125,22 +127,12 @@ export function drawsAnything(preview: Preview): boolean {
   );
 }
 
-/**
- * The visual definition's parts by the drawn rigid body they hang on, keyed by
- * the body's element key, and the parts no drawn body takes: their body is not
- * drawable, or no longer exists. A body takes the parts stated under the name
- * the preview gives for its shapes, which a rename leaves as it was; a body
- * without that name takes none.
- */
-export function assignPartsToDrawnBodies(visualDefinition: VisualDefinition | null, preview: Preview): { byBody: Map<string, VisualPart[]>; withoutBody: VisualPart[] } {
+/** Groups parts by their current owner and reports those whose body has no drawing. */
+export function assignPartsToDrawnBodies(visualGeometry: VisualGeometry | null, preview: Preview): { byBody: Map<string, VisualPart[]>; withoutBody: VisualPart[] } {
   const byBody = new Map<string, VisualPart[]>(preview.rigidBodies.map((body) => [elementKey(body.element), []]));
-  const byShapeName = new Map<string, VisualPart[]>();
-  for (const body of preview.rigidBodies) {
-    if (body.visualDefinitionBodyName !== null) byShapeName.set(body.visualDefinitionBodyName, byBody.get(elementKey(body.element))!);
-  }
   const withoutBody: VisualPart[] = [];
-  for (const part of visualDefinition?.parts ?? []) {
-    const parts = byShapeName.get(part.bodyName);
+  for (const part of visualGeometry?.parts ?? []) {
+    const parts = byBody.get(elementKey(part.body));
     if (parts === undefined) withoutBody.push(part);
     else parts.push(part);
   }
@@ -155,18 +147,18 @@ export class VehiclePreviewScene {
   private readonly pickTargets = new Map<THREE.Object3D, PickTarget>();
   private readonly bodyDrawings = new Map<string, Drawing>();
   /** The visual definition's own axes parts, shown with the frames. */
-  private readonly bodyAxes: THREE.Object3D[] = [];
+  private readonly bodyAxes: { lines: THREE.LineSegments; element: ElementReference }[] = [];
   /** Each fixed frame's axis lines, by its drawing. */
   private readonly frameAxes = new Map<Drawing, THREE.LineSegments>();
   private readonly palette: ModelPalette;
   private display: SceneDisplay = { parts: 'solid', frames: false };
   private highlighted: ElementReference | null = null;
 
-  constructor(preview: Preview, visualDefinition: VisualDefinition | null, palette: ModelPalette) {
+  constructor(preview: Preview, visualGeometry: VisualGeometry | null, palette: ModelPalette) {
     this.palette = palette;
     this.root.rotation.x = Math.PI / 2;
-    this.drawBodies(preview, assignPartsToDrawnBodies(visualDefinition, preview).byBody, new Set(preview.wheels.map((wheel) => elementKey(wheel.wheelBody))));
-    this.drawWheels(preview, visualDefinition?.wheelSection ?? standardWheelSectionSizes);
+    this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody, new Set(preview.wheels.map((wheel) => elementKey(wheel.wheelBody))));
+    this.drawWheels(preview, visualGeometry?.wheelSection ?? standardWheelSectionSizes);
     this.drawFrames(preview);
     this.drawJoints(preview);
     this.drawForceElements(preview);
@@ -192,13 +184,14 @@ export class VehiclePreviewScene {
           const axes = axesLines(part.lengthMeters, [viewColors.axisX, viewColors.axisY, viewColors.axisZ], this.palette.frameAxes);
           axes.position.set(...part.originInBodyFrameMeters);
           group.add(axes);
-          this.bodyAxes.push(axes);
+          this.bodyAxes.push({ lines: axes, element: part.element });
           continue;
         }
         const usual = this.palette.byAppearance[part.appearance];
+        if (usual === undefined) throw new Error(`no material for appearance '${part.appearance}'`);
         const mesh = solidPartMesh(part, usual);
-        const translucent = part.appearance === 'shell' || part.appearance === 'glass' || part.appearance === 'floor';
-        drawing.parts.push({ mesh, translucent, usual, ownElement: null });
+        const translucent = mesh.renderOrder > 0;
+        drawing.parts.push({ mesh, translucent, usual, ownElement: part.element, selectablePart: true });
         if (part.kind === 'box' && part.appearance === 'shell') {
           const outline = new THREE.LineSegments(roundedBoxOutline(part.sizeMeters, part.cornerRadiusMeters), this.palette.shellOutline);
           outline.position.set(...part.centerInBodyFrameMeters);
@@ -239,7 +232,7 @@ export class VehiclePreviewScene {
       ] as const) {
         const mesh = new THREE.Mesh(geometry, usual);
         group.add(mesh);
-        body.parts.push({ mesh, translucent: false, usual, ownElement: wheel.element });
+        body.parts.push({ mesh, translucent: false, usual, ownElement: wheel.element, selectablePart: false });
       }
     }
   }
@@ -330,10 +323,10 @@ export class VehiclePreviewScene {
    * selected mark first, since it is drawn over everything. While the parts are shown as x-ray or hidden, a part
    * drawn see-through lets the ray on to what is drawn behind it, and is picked only where nothing is.
    */
-  pick(raycaster: THREE.Raycaster): Drawing | null {
+  pick(raycaster: THREE.Raycaster): ElementReference | null {
     const hits = raycaster.intersectObjects([...this.pickTargets.keys()], false).map((hit) => this.pickTargets.get(hit.object)!);
     const picked = hits.find((hit) => hit.overEverything) ?? hits.find((hit) => !hit.letsRayThrough) ?? hits[0];
-    return picked?.drawing ?? null;
+    return picked?.element ?? null;
   }
 
   /** Grows every mark, and a selected frame's axes, to its least size on screen for this camera; call before rendering. */
@@ -366,20 +359,24 @@ export class VehiclePreviewScene {
     for (const drawing of this.drawings) {
       const visible = this.shown(drawing);
       const selected = sameElement(drawing.element, this.highlighted);
+      const picksParts = selected || drawing.parts.some((part) => part.selectablePart && sameElement(part.ownElement, this.highlighted));
       for (const part of drawing.parts) {
         const partSelected = selected || sameElement(part.ownElement, this.highlighted);
         const seeThrough = part.translucent || xray;
         part.mesh.visible = visible || partSelected;
         if (partSelected) part.mesh.material = seeThrough ? palette.selectedTranslucentPart : palette.selectedPart;
         else part.mesh.material = xray && !part.translucent ? palette.ghost : part.usual;
-        if (part.mesh.visible) this.pickTargets.set(part.mesh, { drawing, overEverything: false, letsRayThrough: seeThrough && !partsSolid });
+        if (part.mesh.visible) {
+          const element = picksParts && part.selectablePart ? part.ownElement : drawing.element;
+          this.pickTargets.set(part.mesh, { element, overEverything: false, letsRayThrough: seeThrough && !partsSolid });
+        }
       }
       for (const each of drawing.marks) {
         each.mesh.visible = visible;
         each.mesh.material = selected ? palette.selectedMark : each.usual;
         // A selected mark is drawn last, over everything.
         each.mesh.renderOrder = selected ? 10 : 0;
-        if (visible) this.pickTargets.set(each.proxy, { drawing, overEverything: selected, letsRayThrough: false });
+        if (visible) this.pickTargets.set(each.proxy, { element: drawing.element, overEverything: selected, letsRayThrough: false });
       }
       for (const companion of drawing.companions) companion.visible = visible;
       const axes = this.frameAxes.get(drawing);
@@ -388,7 +385,12 @@ export class VehiclePreviewScene {
         axes.renderOrder = selected ? 10 : 0;
       }
     }
-    for (const axes of this.bodyAxes) axes.visible = this.display.frames;
+    for (const { lines, element } of this.bodyAxes) {
+      const selected = sameElement(element, this.highlighted);
+      lines.visible = this.display.frames || selected;
+      lines.material = selected ? palette.selectedFrameAxes : palette.frameAxes;
+      lines.renderOrder = selected ? 10 : 0;
+    }
   }
 
   /** The bounding box of everything drawn, in three's world. */

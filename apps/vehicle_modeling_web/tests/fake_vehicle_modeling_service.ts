@@ -148,7 +148,7 @@ interface ProjectState {
 /** A project as saved: the vehicle as it was then, and the visual definition document it carries. */
 export interface FakeSavedProject {
   vehicle: FakeVehicle;
-  visualDefinition: unknown;
+  visualGeometry: unknown;
 }
 
 type Refused = { refused: { subject: unknown; property: unknown; message: string } };
@@ -211,8 +211,19 @@ function defaultValue(property: FakePropertyDescription): unknown {
 }
 
 /** A description as the service states it: every field it has, a section of null included. */
-function described(property: FakePropertyDescription): Record<string, unknown> {
-  return { ...property, section: property.section ?? null };
+export function fakeTitle(name: string): FakeTitle {
+  return { en: `Label for ${name}`, zh: `标签（${name}）` };
+}
+
+export function described(property: FakePropertyDescription) {
+  const titles = (names: string[]) => Object.fromEntries(names.map((name) => [name, fakeTitle(name)]));
+  return {
+    ...property,
+    title: fakeTitle(property.name),
+    section: property.section ?? null,
+    ...(property.choices && { choice_titles: titles(property.choices) }),
+    ...(property.row_fields && { row_field_titles: titles(property.row_fields) }),
+  };
 }
 
 export class FakeVehicleModelingService {
@@ -222,7 +233,7 @@ export class FakeVehicleModelingService {
   /** Whether saving into the folder succeeds; a folder that cannot be written refuses every save. */
   projectsDirectoryWritable = true;
   private readonly vehicles: ReadonlyMap<string, FakeVehicle>;
-  private readonly visualDefinitions: ReadonlyMap<string, unknown>;
+  private readonly visualGeometries: ReadonlyMap<string, unknown>;
   private readonly projectsDirectory: string;
   /** Templates by the path of their project file. */
   private readonly templates: ReadonlyMap<string, FakeSavedProject>;
@@ -235,7 +246,7 @@ export class FakeVehicleModelingService {
   private stateNumbersGiven = 0;
   /** The state last saved or, before any save, opened. */
   private savedStateNumber = 0;
-  private visualDefinition: unknown = null;
+  private visualGeometry: unknown = null;
   private projectFile: { directory: string; name: string } | null = null;
   private revision = 0;
   private undoSteps: ProjectState[] = [];
@@ -250,10 +261,10 @@ export class FakeVehicleModelingService {
    */
   constructor(
     vehicles: Record<string, FakeVehicle>,
-    options: { visualDefinitions?: Record<string, unknown>; projectsDirectory?: string; templates?: Record<string, FakeSavedProject> } = {},
+    options: { visualGeometries?: Record<string, unknown>; projectsDirectory?: string; templates?: Record<string, FakeSavedProject> } = {},
   ) {
     this.vehicles = new Map(Object.entries(vehicles));
-    this.visualDefinitions = new Map(Object.entries(options.visualDefinitions ?? {}));
+    this.visualGeometries = new Map(Object.entries(options.visualGeometries ?? {}));
     this.projectsDirectory = options.projectsDirectory ?? '/fake/projects';
     this.templates = new Map(Object.entries(options.templates ?? {}));
   }
@@ -279,12 +290,12 @@ export class FakeVehicleModelingService {
   }
 
   /** Makes the given project the open one: revision 0, no history, no preview, nothing unsaved. */
-  private openProject(vehicle: FakeVehicle, visualDefinition: unknown, projectFile: { directory: string; name: string } | null): void {
+  private openProject(vehicle: FakeVehicle, visualGeometry: unknown, projectFile: { directory: string; name: string } | null): void {
     this.vehicle = structuredClone(vehicle);
     this.vehicleName = vehicle.vehicleName;
     this.elements = structuredClone(vehicle.elements);
     this.settings = structuredClone(vehicle.settings);
-    this.visualDefinition = structuredClone(visualDefinition);
+    this.visualGeometry = structuredClone(visualGeometry);
     this.projectFile = projectFile;
     this.stateNumber = ++this.stateNumbersGiven;
     this.savedStateNumber = this.stateNumber;
@@ -297,7 +308,7 @@ export class FakeVehicleModelingService {
   /** Writes the open project as the named one; the caller has checked the folder and the name. */
   private saveProject(name: string, vehicleName: string): void {
     const vehicle = { ...this.vehicle!, vehicleName, elements: this.elements, settings: this.settings };
-    this.savedProjects.set(name, structuredClone({ vehicle, visualDefinition: this.visualDefinition }));
+    this.savedProjects.set(name, structuredClone({ vehicle, visualGeometry: this.visualGeometry }));
   }
 
   private refused(message: string, subject: Subject | null = null, property: unknown = null): Refused {
@@ -421,9 +432,9 @@ export class FakeVehicleModelingService {
         if (opened === undefined) return this.refused(`cannot read '${path}'`);
         if (!('visual_definition_path' in commandArguments)) return this.refused('visual_definition_path is missing');
         const visualPath = commandArguments['visual_definition_path'];
-        const visualDefinition = visualPath === null ? null : this.visualDefinitions.get(String(visualPath));
-        if (visualDefinition === undefined) return this.refused(`cannot read '${String(visualPath)}'`);
-        this.openProject(opened, visualDefinition, null);
+        const visualGeometry = visualPath === null ? null : this.visualGeometries.get(String(visualPath));
+        if (visualGeometry === undefined) return this.refused(`cannot read '${String(visualPath)}'`);
+        this.openProject(opened, visualGeometry, null);
         return this.accepted({});
       }
       case 'open_vehicle_project': {
@@ -433,14 +444,14 @@ export class FakeVehicleModelingService {
         const saved = this.savedProjects.get(name);
         if (unreadable !== null) return this.refused(unreadable);
         if (saved === undefined) return this.refused(`the folder holds no project named '${name}'`);
-        this.openProject(saved.vehicle, saved.visualDefinition, { directory, name });
+        this.openProject(saved.vehicle, saved.visualGeometry, { directory, name });
         return this.accepted({});
       }
       case 'new_project_from_template': {
         const path = `${String(commandArguments['directory'])}/${String(commandArguments['name'])}.vehicle_project.json`;
         const template = this.templates.get(path);
         if (template === undefined) return this.refused(`cannot read '${path}'`);
-        this.openProject(template.vehicle, template.visualDefinition, null);
+        this.openProject(template.vehicle, template.visualGeometry, null);
         return this.accepted({});
       }
       default:
@@ -479,8 +490,8 @@ export class FakeVehicleModelingService {
         this.savedStateNumber = this.stateNumber;
         return this.accepted({});
       }
-      case 'get_visual_definition':
-        return this.accepted({ visual_definition: this.visualDefinition });
+      case 'get_visual_geometry':
+        return this.accepted(this.visualGeometry ?? { parts: [], wheel_section: null, problems: [] });
       case 'describe_element_kinds':
         return this.accepted({
           element_kinds: this.vehicle.kinds.map((kind) => ({ ...kind, properties: kind.properties.map(described), attachment: kind.attachment ?? null })),
@@ -1138,9 +1149,9 @@ export function fakeVehicle(): FakeVehicle {
     ],
     drawings: {
       rigid_bodies: [
-        { element: { kind: 'kind_body', name: 'body_a' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1], visual_definition_body_name: 'body_a' },
-        { element: { kind: 'kind_body', name: 'body_b' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [5, 0, -0.5], visual_definition_body_name: 'body_b' },
-        { element: { kind: 'kind_body', name: 'body_c' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-5, 0, -1], visual_definition_body_name: null },
+        { element: { kind: 'kind_body', name: 'body_a' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1] },
+        { element: { kind: 'kind_body', name: 'body_b' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [5, 0, -0.5] },
+        { element: { kind: 'kind_body', name: 'body_c' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-5, 0, -1] },
       ],
       fixed_frames: [{ element: { kind: 'kind_frame', name: 'frame_a' }, rotation_drawing_from_frame: identity, origin_in_drawing_frame_meters: [0, 0, -1] }],
       revolute_joints: [{ element: { kind: 'kind_hinge', name: 'hinge_b' }, location_in_drawing_frame_meters: [5, 0, -0.5], axis_in_drawing_frame: [0, 1, 0] }],

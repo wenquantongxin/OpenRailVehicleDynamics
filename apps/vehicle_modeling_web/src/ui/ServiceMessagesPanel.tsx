@@ -1,13 +1,11 @@
 import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
-import { elementKey, subjectElement, type ElementReference } from '../service/vehicle_modeling_service_protocol.ts';
+import { elementKey, subjectElement, type ElementReference, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SessionState } from '../session/vehicle_editing_session.ts';
-import type { VisualPart } from '../visual/read_vehicle_visual_definition.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { ElementLinkButton } from './ElementLinkButton.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
-import { identifierLabel } from './identifier_display_labels.ts';
 import { openChoiceInSentence } from './open_choice_and_edited_project_wording.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
@@ -33,7 +31,7 @@ export function ServiceMessagesPanel(props: {
   const refusedSettingsTitle = state.editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], state.editRefusal.subject)?.at(-1)?.title ?? null);
   return (
     <section className="panel messages-panel" aria-label="Messages">
-      <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check === null ? undefined : `check at revision ${state.check.revision}`} />
+      <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check && state.check.revision !== state.revision ? `Checked revision · 检查修订 ${state.check.revision}` : undefined} />
       <div className="messages">
         {state.failure !== null && (
           <div className="message failure" role="alert">
@@ -57,26 +55,20 @@ export function ServiceMessagesPanel(props: {
         {state.linkNotFollowed !== null && (
           <div className="message notice" role="status">
             <b>
-              Link not followed <span className="zh">链接未执行</span>
+              Project resumed <span className="zh">已恢复打开的工程</span>
             </b>
             <span>
-              The page was opened with a link to {openChoiceInSentence(state.linkNotFollowed).en}, but the service had a session open; it has been
-              resumed as it was.
+              To open {openChoiceInSentence(state.linkNotFollowed).en}, choose New / Open.
             </span>
-            <span className="zh">页面链接要求打开{openChoiceInSentence(state.linkNotFollowed).zh}，但服务中已有打开的会话，已按原样恢复。</span>
+            <span className="zh">如需打开{openChoiceInSentence(state.linkNotFollowed).zh}，请选择「新建/打开」。</span>
           </div>
         )}
-        {state.vehicle !== null && state.vehicle.visualDefinitionProblem !== null && (
-          <div className="message notice" role="status">
-            <b>
-              Visual definition not drawn <span className="zh">外观定义无法绘制</span>
-            </b>
-            <span>{state.vehicle.visualDefinitionProblem}</span>
-            <span className="hint">
-              The bodies are drawn as their markers; editing goes on as usual. <span className="zh">刚体以标记绘制，编辑照常进行。</span>
-            </span>
+        {state.visualGeometry?.problems.map((problem, index) => (
+          <div className="message notice" role="status" key={index}>
+            <b>Visual geometry <span className="zh">显示几何</span></b>
+            <span>{problem}</span>
           </div>
-        )}
+        ))}
         {state.removedElements !== null && (
           <section className="message-group">
             <h3 className="group-title">
@@ -89,9 +81,6 @@ export function ServiceMessagesPanel(props: {
                 </span>
               ))}
             </p>
-            <p className="removal-note">
-              Undo brings them back. <span className="zh">撤销可恢复。</span>
-            </p>
           </section>
         )}
         {state.editRefusal !== null && (
@@ -101,7 +90,8 @@ export function ServiceMessagesPanel(props: {
             </b>
             <span className="refused-target">
               {refusedElement !== null && <WrappableElementName name={refusedElement.name} />}
-              {refusedSettingsTitle !== null && <BilingualTitleText title={refusedSettingsTitle} />} · {identifierLabel(state.editRefusal.property)}
+              {refusedSettingsTitle !== null && <BilingualTitleText title={refusedSettingsTitle} />}
+              {state.editRefusal.title && <> · <BilingualTitleText title={state.editRefusal.title} /></>}
             </span>
             <span>{state.editRefusal.message}</span>
           </button>
@@ -132,7 +122,7 @@ export function ServiceMessagesPanel(props: {
                 </ul>
               </section>
             )}
-            <CollapsibleMessageGroup en="What the check covers" zh="检查范围" count={report.coverageStatements.length}>
+            <CollapsibleMessageGroup en="Check scope" zh="检查范围" count={report.coverageStatements.length}>
               <ul className="coverage">
                 {report.coverageStatements.map((statement, index) => (
                   <li key={index}>{statement}</li>
@@ -157,17 +147,12 @@ export function ServiceMessagesPanel(props: {
           <CollapsibleMessageGroup en="Visual parts without a drawn body" zh="外形部件无对应刚体" count={props.partsWithoutBody.length}>
             <ul className="parts-without-body">
               {props.partsWithoutBody.map((part) => (
-                <li key={part.name}>
-                  <WrappableElementName name={part.name} /> <span className="part-body">on {part.bodyName}</span>
+                <li key={part.element.name}>
+                  <WrappableElementName name={part.element.name} /> <span className="part-body">on {part.body.name}</span>
                 </li>
               ))}
             </ul>
           </CollapsibleMessageGroup>
-        )}
-        {state.vehicle === null && state.failure === null && state.commandRefusal === null && (
-          <p className="panel-empty">
-            Check results appear here once a project is open. <span className="zh">打开工程后在此显示检查结果。</span>
-          </p>
         )}
       </div>
     </section>

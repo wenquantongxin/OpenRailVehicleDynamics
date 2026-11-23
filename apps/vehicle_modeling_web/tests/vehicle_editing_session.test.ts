@@ -53,7 +53,7 @@ function madeUpTemplateProject(): FakeSavedProject {
   const vehicle = fakeVehicle();
   vehicle.vehicleName = 'made_up';
   vehicle.elements = vehicle.elements.filter((element) => element.name === 'body_c');
-  return { vehicle, visualDefinition: null };
+  return { vehicle, visualGeometry: null };
 }
 
 /** The fake vehicle and another by their files, and the template by its project file. */
@@ -112,7 +112,7 @@ function elementsAskedAbout(service: FakeVehicleModelingService, since: number):
   });
 }
 
-const openingCommands = ['describe_element_kinds', 'get_visual_definition', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
+const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
 
 test('with nothing open, the start lists the folder, follows the link and then selects what it names; it runs once', async () => {
   const service = serviceWithTwoVehicles();
@@ -136,7 +136,7 @@ test('with nothing open, a link to a saved project opens it from the folder, tie
   const service = serviceWithTwoVehicles();
   const saved = fakeVehicle();
   saved.vehicleName = 'mine';
-  service.savedProjects.set('mine', { vehicle: saved, visualDefinition: null });
+  service.savedProjects.set('mine', { vehicle: saved, visualGeometry: null });
   const session = new VehicleEditingSession(service.send);
   await session.start(projectsDirectory, { open: project('mine'), select: body });
   assert.deepEqual(commands(service), ['get_session', 'list_vehicle_projects', 'open_vehicle_project', ...openingCommands, 'get_properties']);
@@ -163,7 +163,8 @@ test('opening sends the given open arguments unread, then reads the kinds, the v
   assert.equal(state.revision, 0);
   assert.equal(checkStatus(state), 'passed');
   assert.equal(state.preview?.projectRevision, 0);
-  assert.deepEqual(state.vehicle, { visualDefinition: null, visualDefinitionProblem: null });
+  assert.equal(typeof state.vehicle, 'symbol');
+  assert.deepEqual(state.visualGeometry, { parts: [], wheelSection: null, problems: [] });
   assert.deepEqual(
     state.elementKinds.map((kind) => kind.kind),
     fakeVehicle().kinds.map((kind) => kind.kind),
@@ -257,7 +258,7 @@ test('Save without a file asks for a name; Save as writes, renames the vehicle a
 
   sent = service.log.length;
   await session.saveAs('mine', false);
-  assert.deepEqual(commandsSince(service, sent), ['list_vehicle_projects', 'save_vehicle_project_as', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties', 'list_vehicle_projects']);
+  assert.deepEqual(commandsSince(service, sent), ['list_vehicle_projects', 'save_vehicle_project_as', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties', 'list_vehicle_projects']);
   assert.deepEqual(service.log[sent + 1]?.commandArguments, { directory: projectsDirectory, name: 'mine' });
   let state = session.state;
   assert.equal(state.saveAs, null);
@@ -447,24 +448,24 @@ test('a saved project opens as it was saved, tied to its file; one its check ref
   assert.deepEqual(state.vehicleProjectFile, { directory: projectsDirectory, name: 'refused_by_check' }, 'a refused open keeps the session');
 });
 
-test('a visual definition the view cannot draw from is reported, the bodies are drawn as markers, and editing goes on', async () => {
+test('the service supplies drawable geometry and visual diagnostics, independently of mechanical checks', async () => {
   const wheelVisual = { width_meters: 0.1, back_face_offset_meters: 0.05, flange_height_meters: 0.02, flange_thickness_meters: 0.02, rim_depth_meters: 0.03, web_thickness_meters: 0.02, hub_radius_meters: 0.1, hub_length_meters: 0.1 };
   const service = serviceWithTwoVehicles({
-    visualDefinitions: { '/fake/visual.json': { length_unit: 'meter', parts: [], wheel_visual: wheelVisual }, '/fake/unusable.json': { length_unit: 'meter', parts: 'none' } },
+    visualGeometries: { '/fake/visual.json': { parts: [], wheel_section: wheelVisual, problems: [] }, '/fake/unusable.json': { parts: [], wheel_section: null, problems: ['broken tube has coincident endpoints'] } },
   });
   const drawable = { ...vehicle, openArguments: { ...vehicle.openArguments, visual_definition_path: '/fake/visual.json' } };
   const session = new VehicleEditingSession(service.send);
   await session.start(projectsDirectory, { open: startingAt(drawable), select: null });
-  assert.notEqual(session.state.vehicle?.visualDefinition, null);
-  assert.equal(session.state.vehicle?.visualDefinitionProblem, null);
+  assert.equal(session.state.visualGeometry?.wheelSection?.hubRadiusMeters, 0.1);
+  assert.deepEqual(session.state.visualGeometry?.problems, []);
 
   await session.open(startingAt({ ...vehicle, openArguments: { ...vehicle.openArguments, visual_definition_path: '/fake/unusable.json' } }));
-  assert.equal(session.state.vehicle?.visualDefinition, null);
-  assert.match(session.state.vehicle?.visualDefinitionProblem ?? '', /parts is not an array/);
+  assert.equal(session.state.visualGeometry?.wheelSection, null);
+  assert.match(session.state.visualGeometry?.problems[0] ?? '', /broken tube/);
   assert.equal(session.state.failure, null);
   assert.equal(await session.setProperty(subject(body), 'size_quantity', 3), true);
   assert.equal(session.state.revision, 1);
-  assert.match(session.state.vehicle?.visualDefinitionProblem ?? '', /parts is not an array/, 'the problem stays with the project it is about');
+  assert.match(session.state.visualGeometry?.problems[0] ?? '', /broken tube/, 'the problem stays with the project it is about');
 });
 
 test('selecting reads the elementâ€™s properties; an element the model tree does not have is not asked about and leaves nothing selected', async () => {
@@ -487,7 +488,7 @@ test('an accepted edit is followed by check, preview, outline and the selectionâ
   await session.select(subject(body));
   const sent = service.log.length;
   assert.equal(await session.setProperty(subject(body), 'size_quantity', 12.5), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_property', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   const state = session.state;
   assert.equal(state.revision, 1);
   assert.equal(state.canUndo, true);
@@ -528,7 +529,7 @@ test('an orientation is set by its three angles in radians, shown as the service
   assert.deepEqual(aligned.rollPitchYawRadians, [0, 0, 0]);
   const sent = service.log.length;
   assert.equal(await session.setProperty(subject(frame), 'frame_turn', rotationByAngles([0, 0, 3 * quarterTurn])), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_property', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.deepEqual(service.log[sent]?.commandArguments, { subject: subject(frame), property: 'frame_turn', value: { roll_pitch_yaw_radians: [0, 0, 3 * quarterTurn] } });
   const turned = valueOf(session.state, 'frame_turn') as RotationReading;
   assert.deepEqual(turned, await answeredNow(service, subject(frame), 'frame_turn'), 'what the service holds, not what was typed');
@@ -574,7 +575,7 @@ test('an edit the check refuses keeps the older preview, which is then stale', a
   await session.select(subject(spring));
   const sent = service.log.length;
   assert.equal(await session.setProperty(subject(spring), 'rate_quantity', [-1, 2, 3]), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_property', 'check', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_outline', 'get_model_tree', 'get_properties']);
   const state = session.state;
   assert.equal(checkStatus(state), 'failed');
   assert.equal(state.check?.report.refusals.length, 1);
@@ -639,7 +640,7 @@ test('undo and redo add revisions and are followed by the same reading as an edi
   await session.setProperty(subject(body), 'size_quantity', 20);
   const sent = service.log.length;
   await session.undo();
-  assert.deepEqual(commandsSince(service, sent), ['undo', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['undo', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.equal(session.state.revision, 2);
   assert.deepEqual([session.state.canUndo, session.state.canRedo], [false, true]);
   assert.equal(session.state.hasUnsavedChanges, false, 'undo went back to the state it was opened in');
@@ -657,7 +658,7 @@ test('undo or redo drops a selection the project no longer has, and asks nothing
   let sent = service.log.length;
   await session.undo();
   assert.equal(session.state.selection, null);
-  assert.deepEqual(commandsSince(service, sent), ['undo', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
+  assert.deepEqual(commandsSince(service, sent), ['undo', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
   assert.ok(outlineHas(session.state, body));
   await session.select(subject(body));
   sent = service.log.length;
@@ -696,7 +697,7 @@ test('creating sends what is given beside what the row fixes, then selects the e
   assert.equal(session.state.selection, null);
   const sent = service.log.length;
   assert.equal(await session.createElement(offer.kind, 'frame_b', { ...(offer.fixedProperties as Record<string, string>) }, null), null);
-  assert.deepEqual(commandsSince(service, sent), ['add_element', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['add_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.deepEqual(service.log[sent]?.commandArguments, { kind: 'kind_frame', name: 'frame_b', properties: { body_ref: 'body_b' } });
   const created = { kind: 'kind_frame', name: 'frame_b' };
   assert.deepEqual(session.state.selection, subject(created));
@@ -749,7 +750,7 @@ test('a removal that takes the element alone also waits to be confirmed, and und
   assert.ok(outlineHas(session.state, spring));
   sent = service.log.length;
   await session.confirmRemoval();
-  assert.deepEqual(commandsSince(service, sent), ['remove_element', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
+  assert.deepEqual(commandsSince(service, sent), ['remove_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
   assert.equal(session.state.selection, null);
   assert.deepEqual(session.state.removedElements, [spring]);
   assert.equal(outlineHas(session.state, spring), false);
@@ -781,7 +782,7 @@ test('a removal that takes more waits to be confirmed: cancelling keeps everythi
   await session.requestRemoval(otherBody);
   sent = service.log.length;
   await session.confirmRemoval();
-  assert.deepEqual(commandsSince(service, sent), ['remove_element', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
+  assert.deepEqual(commandsSince(service, sent), ['remove_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
   assert.deepEqual(session.state.removedElements, goes);
   assert.ok(goes.every((element) => !outlineHas(session.state, element)));
   assert.equal(session.state.selection, null);
@@ -821,7 +822,7 @@ test('actions asked for together run one after another', async () => {
   const { service, session } = await openedSession();
   const sent = service.log.length;
   await Promise.all([session.select(subject(body)), session.setProperty(subject(body), 'size_quantity', 3), session.select(subject(spring))]);
-  assert.deepEqual(commandsSince(service, sent), ['get_properties', 'set_property', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['get_properties', 'set_property', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties', 'get_properties']);
   assert.deepEqual(session.state.selection, subject(spring));
 });
 
@@ -854,7 +855,7 @@ test('nothing asked for against the shown project while another vehicle opens is
   let gate: Promise<void> | null = null;
   let releaseOpen = (): void => {};
   const session = new VehicleEditingSession(async (command, commandArguments) => {
-    if (command === 'get_visual_definition') await gate;
+    if (command === 'get_visual_geometry') await gate;
     return service.send(command, commandArguments);
   });
   await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
@@ -902,7 +903,7 @@ test('actions asked for before an open still run first, against the project they
   await opening;
   assert.deepEqual(commandsSince(service, sent), [
     'set_property',
-    'check',
+    'get_visual_geometry', 'check',
     'get_preview',
     'get_outline', 'get_model_tree',
     'get_properties',
@@ -943,7 +944,7 @@ test('settings are selected and edited like an element, one undo step each, and 
 
   sent = service.log.length;
   assert.equal(await session.setProperty(constant, 'constant_quantity', 9.81), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_property', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.deepEqual(service.log[sent]?.commandArguments, { subject: constant, property: 'constant_quantity', value: 9.81 });
   assert.deepEqual([session.state.revision, session.state.canUndo, session.state.hasUnsavedChanges], [1, true, true]);
   assert.equal(valueOf(session.state, 'constant_quantity'), 9.81);
@@ -968,7 +969,7 @@ test('a refused settings edit is kept at its field, about the settings, and chan
   const sent = service.log.length;
   assert.equal(await session.setProperty(identity, 'identity_text', 'other'), false);
   assert.deepEqual(commandsSince(service, sent), ['set_property']);
-  assert.deepEqual(session.state.editRefusal, { subject: identity, property: 'identity_text', value: 'other', message: "'identity_text' is read-only" });
+  assert.deepEqual(session.state.editRefusal, { subject: identity, property: 'identity_text', title: session.state.properties[0]!.title, value: 'other', message: "'identity_text' is read-only" });
   assert.equal(session.state.revision, 0);
   assert.deepEqual(session.state.selection, identity);
 });
@@ -1031,7 +1032,7 @@ test('a body is created free or hanging on a joint, each in one edit, and is the
   await session.startCreation(bodies.key, bodies.creates);
   sent = service.log.length;
   assert.equal(await session.createElement('kind_body', 'body_held', { size_quantity: 2 }, jointSetting('kind_weld', 'weld_held', { end_parent: 'frame_a', gap_quantity: 2 })), null);
-  assert.deepEqual(commandsSince(service, sent), ['add_element', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['add_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.equal(session.state.revision, 2, 'the body and its joint are one edit');
   assert.deepEqual(session.state.selection, subject({ kind: 'kind_body', name: 'body_held' }));
   assert.deepEqual(session.state.attachment?.joint, { kind: 'kind_weld', name: 'weld_held' });
@@ -1050,7 +1051,7 @@ test('a free body takes a joint in one edit and stays selected; undo makes it fr
   const sent = service.log.length;
   const setting = jointSetting('kind_hinge', 'hinge_c', { end_parent: 'frame_a', end_child: 'body_c', axis_quantity: [1, 0, 0] });
   assert.equal(await session.setAttachment(setting), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_attachment', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_attachment', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   assert.deepEqual(service.log[sent]?.commandArguments, { body: freeBody, attachment: setting });
   assert.deepEqual([session.state.selection, session.state.attachmentChange, session.state.revision], [subject(freeBody), null, 1]);
   assert.deepEqual(session.state.attachment?.joint, { kind: 'kind_hinge', name: 'hinge_c' });

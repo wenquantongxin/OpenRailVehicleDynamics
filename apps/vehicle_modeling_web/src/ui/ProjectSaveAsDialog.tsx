@@ -51,8 +51,8 @@ export function ProjectSaveAsDialog(props: {
         }}
       >
         <p className="dialog-note">
-          The project is saved in the folder of projects under this name, and its identity takes the name too.
-          <span className="zh">工程以此名称保存到工程文件夹，其标识也随之改用此名称。</span>
+          This name also sets the model name and mechanical definition identifier.
+          <span className="zh">模型名称和力学定义标识也将使用此名称。</span>
         </p>
         <label className="dialog-field">
           <span className="dialog-field-label">
@@ -83,8 +83,8 @@ export function ProjectSaveAsDialog(props: {
         {dialog.replaceQuestion ? (
           <div className="replace-question">
             <p className="removal-question">
-              <b>{dialog.name}</b> is already a project in the folder. Saving replaces it with this one.
-              <span className="zh">文件夹中已有工程 {dialog.name}；保存将以当前工程替换它。</span>
+              Replace the existing project <b>{dialog.name}</b>?
+              <span className="zh">覆盖已有工程 {dialog.name}？</span>
             </p>
             <div className="form-buttons">
               <button type="button" className="chip danger" onClick={() => props.onSave(dialog.name, true)}>

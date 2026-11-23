@@ -3,7 +3,7 @@ import { withCellText, withRowAdded, withRowRemoved } from './editable_curve_tab
 import { EditableCurveTable } from './EditableCurveTable.tsx';
 import type { FormEntry } from './element_creation_form_rules.ts';
 import { ElementReferencePicker } from './ElementReferencePicker.tsx';
-import { identifierLabel } from './identifier_display_labels.ts';
+import { titleText } from './BilingualTitleText.tsx';
 import { NumberTextInputs } from './NumberTextInputs.tsx';
 import { RollPitchYawAngleInputs } from './RollPitchYawAngleInputs.tsx';
 import { TokenChoiceSelect } from './TokenChoiceSelect.tsx';
@@ -28,7 +28,7 @@ export function ElementCreationPropertyInput(props: {
             type="text"
             spellCheck={false}
             autoComplete="off"
-            aria-label={identifierLabel(property.name)}
+            aria-label={titleText(property.title)}
             aria-invalid={refused}
             readOnly={disabled}
             value={entry.text}
@@ -41,7 +41,7 @@ export function ElementCreationPropertyInput(props: {
       return (
         <div className={`number-fields count-${entry.texts.length}`}>
           <NumberTextInputs
-            propertyName={property.name}
+            label={titleText(property.title)}
             texts={entry.texts}
             changed={entry.texts.map(() => false)}
             unreadableAt={props.unreadableAt}
@@ -79,8 +79,9 @@ export function ElementCreationPropertyInput(props: {
     case 'token':
       return (
         <TokenChoiceSelect
-          propertyName={property.name}
+          label={titleText(property.title)}
           choices={entry.choices}
+          titles={entry.choiceTitles}
           value={entry.chosen}
           disabled={disabled}
           refused={refused}
@@ -90,8 +91,9 @@ export function ElementCreationPropertyInput(props: {
     case curveValueKind:
       return (
         <EditableCurveTable
-          propertyName={property.name}
+          label={titleText(property.title)}
           rowFields={entry.rowFields}
+          titles={entry.rowFieldTitles}
           entry={entry.rows}
           changed={() => false}
           unreadableAt={props.unreadableAt}

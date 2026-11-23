@@ -81,7 +81,7 @@ test('only a preview that draws something frames the camera, and only once per o
       project_revision: 1,
       ...lists,
       rigid_bodies: [
-        { element: { kind: 'kind_body', name: 'placed' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1], visual_definition_body_name: null },
+        { element: { kind: 'kind_body', name: 'placed' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1] },
       ],
       not_drawable_elements: [],
     },

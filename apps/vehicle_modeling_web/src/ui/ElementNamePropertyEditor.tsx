@@ -1,7 +1,6 @@
 import type { PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
-import { identifierLabel } from './identifier_display_labels.ts';
 import { useTypedFieldCommit } from './property_field_commit_hooks.ts';
 import { takesTyping } from './typed_property_field_commit_rules.ts';
 
@@ -12,6 +11,7 @@ import { takesTyping } from './typed_property_field_commit_rules.ts';
 export function ElementNamePropertyEditor(props: {
   subject: PropertySubject;
   propertyName: string;
+  label: string;
   current: string;
   refusal: EditRefusal | null;
   onCommit: SetProperty;
@@ -33,7 +33,7 @@ export function ElementNamePropertyEditor(props: {
         type="text"
         spellCheck={false}
         autoComplete="off"
-        aria-label={identifierLabel(propertyName)}
+        aria-label={props.label}
         aria-invalid={refusal !== null}
         className={field.entry !== null && text !== current ? 'changed' : ''}
         readOnly={!takesTyping(field)}

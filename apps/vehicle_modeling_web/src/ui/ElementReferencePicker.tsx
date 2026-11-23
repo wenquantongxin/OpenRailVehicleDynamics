@@ -4,7 +4,7 @@ import { elementKey, sameElement, type ElementKindDescription, type ElementRefer
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { choicesShowKind, referenceChoices, type ReferenceDescription } from './element_reference_picker_rules.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
-import { identifierLabel } from './identifier_display_labels.ts';
+import { titleText } from './BilingualTitleText.tsx';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
 // A reference field: the name of an element the property may name, chosen
@@ -62,7 +62,7 @@ export function ElementReferencePicker(props: {
         <input
           type="text"
           role="combobox"
-          aria-label={identifierLabel(description.name)}
+          aria-label={titleText(description.title)}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"

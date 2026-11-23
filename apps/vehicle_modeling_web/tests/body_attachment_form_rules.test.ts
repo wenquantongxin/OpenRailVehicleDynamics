@@ -13,7 +13,7 @@ import {
   withReferenceChosen,
 } from '../src/ui/body_attachment_form_rules.ts';
 import { blankEntries, formProperties, readCreationForm } from '../src/ui/element_creation_form_rules.ts';
-import { FakeVehicleModelingService, fakeVehicle } from './fake_vehicle_modeling_service.ts';
+import { FakeVehicleModelingService, described, fakeVehicle } from './fake_vehicle_modeling_service.ts';
 
 // What the fields stating how a body is attached ask for, and where they
 // start: free or a joint kind; the joint's fields without its end on a body
@@ -24,7 +24,7 @@ import { FakeVehicleModelingService, fakeVehicle } from './fake_vehicle_modeling
 const kinds = readElementKinds({
   element_kinds: fakeVehicle().kinds.map((kind) => ({
     ...kind,
-    properties: kind.properties.map((property) => ({ ...property, section: property.section ?? null })),
+    properties: kind.properties.map(described),
     attachment: kind.attachment ?? null,
   })),
 });
@@ -98,12 +98,12 @@ test('a rotation starts from another’s angles and is kept across kinds as a ve
     title: { en: kind, zh: kind },
     attachment: null,
     properties: [
-      { name: 'name', valueKind: 'element_name', editable: true, section: null },
-      { name: 'turn', valueKind: 'rotation', editable: true, section: null },
+      { name: 'name', title: { en: 'Name', zh: '名称' }, valueKind: 'element_name', editable: true, section: null },
+      { name: 'turn', title: { en: 'Turn', zh: '转角' }, valueKind: 'rotation', editable: true, section: null },
     ],
   });
-  const named: PropertyReading = { name: 'name', valueKind: 'element_name', editable: true, section: null, value: 'turned' };
-  const turn = (value: RotationReading): PropertyReading => ({ name: 'turn', valueKind: 'rotation', editable: true, section: null, value });
+  const named: PropertyReading = { name: 'name', title: { en: 'Name', zh: '名称' }, valueKind: 'element_name', editable: true, section: null, value: 'turned' };
+  const turn = (value: RotationReading): PropertyReading => ({ name: 'turn', title: { en: 'Turn', zh: '转角' }, valueKind: 'rotation', editable: true, section: null, value });
   const quarterTurn: RotationReading = { matrixRows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], rollPitchYawRadians: [0, 0, 1.5] };
   const started = entriesStartingFrom(turnable('kind_a'), [named, turn(quarterTurn)]);
   const sent = { outcome: 'ready', name: 'turned', properties: { turn: { roll_pitch_yaw_radians: [0, 0, 1.5] } } };

@@ -14,12 +14,14 @@ import {
   readRemovedElements,
   readServiceSessionDescription,
   readVehicleProjectNames,
-  readVisualDefinitionDocument,
+  readVisualGeometry,
+  type VisualGeometry,
   sameSubject,
   subjectElement,
   type Accepted,
   type Attachment,
   type AttachmentSetting,
+  type BilingualTitle,
   type CheckReport,
   type CreationOffer,
   type CurvePoint,
@@ -36,7 +38,6 @@ import {
   type Vector3,
   type VehicleProjectFile,
 } from '../service/vehicle_modeling_service_protocol.ts';
-import { readVisualDefinition, type VisualDefinition } from '../visual/read_vehicle_visual_definition.ts';
 
 // The editing session as the interface shows it. The service's project is the
 // only editable truth: this holds the service's latest answers, beside the
@@ -75,12 +76,8 @@ import { readVisualDefinition, type VisualDefinition } from '../visual/read_vehi
 // lists; the selection stays where it was. A body is created with its
 // attachment.
 
-/** A vehicle the session has open and what it is drawn with: a new one for every open and every resumption. */
-export interface OpenedVehicle {
-  visualDefinition: VisualDefinition | null;
-  /** Why the visual definition the project carries cannot be drawn from; the bodies are then drawn as their markers. */
-  visualDefinitionProblem: string | null;
-}
+/** Identifies one opening of a project; stable while its contents are edited. */
+export type OpenedVehicle = symbol;
 
 /**
  * What can be opened: a new project from a starting point, by the command the
@@ -117,6 +114,7 @@ export interface CheckOutcome {
 export type EditValue = number | Vector3 | string | null | readonly CurvePoint[] | RotationByAngles;
 
 export interface EditRefusal {
+  title: BilingualTitle | null;
   subject: PropertySubject;
   property: string;
   value: EditValue;
@@ -176,6 +174,7 @@ export interface SessionState {
   vehicleProjects: string[] | null;
   /** Null while no vehicle is open. */
   vehicle: OpenedVehicle | null;
+  visualGeometry: VisualGeometry | null;
   /** The project file the session is associated with: the one it was opened from or last saved as. */
   vehicleProjectFile: VehicleProjectFile | null;
   /** The project differs from the state it was last saved in or, before any save, the state it was opened in. */
@@ -228,6 +227,7 @@ const closedSession: SessionState = {
   vehicleProjectsDirectory: null,
   vehicleProjects: null,
   vehicle: null,
+  visualGeometry: null,
   vehicleProjectFile: null,
   hasUnsavedChanges: false,
   revision: 0,
@@ -278,18 +278,6 @@ export function checkStatus(state: SessionState): CheckStatus {
 /** The preview shows an older project than the current revision. */
 export function previewIsStale(state: SessionState): boolean {
   return state.preview !== null && state.preview.projectRevision < state.revision;
-}
-
-/** The vehicle as drawn with the document it carries: one the view cannot draw from is a display problem, and the bodies are drawn as markers. */
-function vehicleDrawnWith(document: unknown): OpenedVehicle {
-  if (document === null) {
-    return { visualDefinition: null, visualDefinitionProblem: null };
-  }
-  try {
-    return { visualDefinition: readVisualDefinition(document), visualDefinitionProblem: null };
-  } catch (error) {
-    return { visualDefinition: null, visualDefinitionProblem: error instanceof Error ? error.message : String(error) };
-  }
 }
 
 export class VehicleEditingSession {
@@ -548,13 +536,16 @@ export class VehicleEditingSession {
   setProperty(subject: PropertySubject, property: string, value: EditValue): Promise<boolean> {
     let accepted = false;
     const element = subjectElement(subject);
+    const title = sameSubject(this.current.selection, subject)
+      ? this.current.properties.find((field) => field.name === property)?.title ?? null
+      : null;
     const renames = this.pendingOpens === 0 && element !== null && this.isOwnName(element.kind, property);
     if (renames) this.publish({ renaming: element });
     return this.enqueueOnShownProject(async () => {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
       const answer = await this.send('set_property', { subject, property, value });
       if (!answer.ok) {
-        this.publish({ editRefusal: { subject, property, value, message: answer.refusal.message }, commandRefusal: null });
+        this.publish({ editRefusal: { subject, property, title, value, message: answer.refusal.message }, commandRefusal: null });
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
@@ -673,7 +664,7 @@ export class VehicleEditingSession {
    */
   private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null): Promise<SessionState> {
     const elementKinds = readElementKinds((await this.accepted('describe_element_kinds')).result);
-    const vehicle = vehicleDrawnWith(readVisualDefinitionDocument((await this.accepted('get_visual_definition')).result));
+    const visualGeometry = readVisualGeometry((await this.accepted('get_visual_geometry')).result);
     const checked = await this.accepted('check');
     const preview = readPreview((await this.accepted('get_preview')).result);
     const outlined = await this.accepted('get_outline');
@@ -686,7 +677,8 @@ export class VehicleEditingSession {
       vehicleProjectsDirectory,
       vehicleProjects,
       opening,
-      vehicle,
+      vehicle: Symbol(),
+      visualGeometry,
       vehicleProjectFile,
       elementKinds,
       check: { revision: openSession(checked).revision, report: readCheckReport(checked.result) },
@@ -734,6 +726,7 @@ export class VehicleEditingSession {
    * still has the selection.
    */
   private async readProject(selection: PropertySubject | null, keptPreview: Preview | null): Promise<Partial<SessionState>> {
+    const visualGeometry = readVisualGeometry((await this.accepted('get_visual_geometry')).result);
     const checked = await this.accepted('check');
     const report = readCheckReport(checked.result);
     const preview = report.passed ? readPreview((await this.accepted('get_preview')).result) : keptPreview;
@@ -749,7 +742,7 @@ export class VehicleEditingSession {
       properties = readProperties(last.result);
       attachment = readAttachment(last.result);
     }
-    return { ...envelope(last), check: { revision: openSession(checked).revision, report }, preview, outline, modelTree, selection: kept, properties, attachment };
+    return { ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report }, preview, outline, modelTree, selection: kept, properties, attachment };
   }
 
   /** A command the service has no reason to refuse; a refusal means the interface and the service disagree. */

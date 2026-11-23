@@ -62,7 +62,7 @@ export function RotationAnglesPropertyEditor(props: {
         {field.unreadableAt !== null && <UnreadableNumberMessage />}
         {refusal !== null && <FieldRefusalMessage message={refusal.message} />}
       </div>
-      {current !== null && <RotationRecordAsHeld reading={current} />}
+      {current !== null && <RotationRecordAsHeld reading={current} editable />}
     </>
   );
 }

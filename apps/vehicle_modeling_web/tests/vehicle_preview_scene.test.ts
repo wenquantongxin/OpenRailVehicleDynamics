@@ -4,8 +4,7 @@ import * as THREE from 'three';
 
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
-import { readPreview, sameElement, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
-import { readVisualDefinition, type VisualDefinition } from '../src/visual/read_vehicle_visual_definition.ts';
+import { readPreview, readVisualGeometry, sameElement, type VisualGeometry, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
 
 // The drawing is built from the preview alone: poses, parts in their body's
 // frame, marks at the drawn places, each drawing showing the element the
@@ -39,10 +38,10 @@ const bearing = { kind: 'kind_hinge', name: 'own_wheel_bearing' };
 const previewJson = {
   project_revision: 2,
   rigid_bodies: [
-    { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2], visual_definition_body_name: 'turned' },
-    { element: { kind: 'kind_body', name: 'bare' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-3, 0, -0.5], visual_definition_body_name: 'bare' },
-    { element: wheelset, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [8, 0, -0.43], visual_definition_body_name: 'wheelset' },
-    { element: ownWheelBody, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [12, 0.75, -0.43], visual_definition_body_name: 'own_wheel' },
+    { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },
+    { element: { kind: 'kind_body', name: 'bare' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-3, 0, -0.5] },
+    { element: wheelset, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [8, 0, -0.43] },
+    { element: ownWheelBody, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [12, 0.75, -0.43] },
   ],
   fixed_frames: [{ element: frameNamedLikeBody, rotation_drawing_from_frame: identity, origin_in_drawing_frame_meters: [4, 1, -1] }],
   revolute_joints: [
@@ -64,15 +63,15 @@ const previewJson = {
 };
 
 const visualJson = {
-  length_unit: 'meter',
+  problems: [],
   parts: [
-    { name: 'nose', body_name: 'turned', shape: 'sphere', appearance: 'structure', center_in_body_frame_meters: [1, 0, 0], radius_meters: 0.2 },
-    { name: 'skin', body_name: 'turned', shape: 'box', appearance: 'shell', center_in_body_frame_meters: [0, 0, -1], size_meters: [2, 1, 1] },
-    { name: 'away', body_name: 'unplaced', shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
-    { name: 'gone', body_name: 'removed', shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
-    { name: 'axle', body_name: 'wheelset', shape: 'cylinder', appearance: 'dark', start_in_body_frame_meters: [0, -0.8, 0], end_in_body_frame_meters: [0, 0.8, 0], radius_meters: 0.08 },
+    { element: { kind: 'part_sphere', name: 'nose' }, body: { kind: 'kind_body', name: 'turned' }, shape: 'sphere', appearance: 'structure', center_in_body_frame_meters: [1, 0, 0], radius_meters: 0.2 },
+    { element: { kind: 'part_box', name: 'skin' }, body: { kind: 'kind_body', name: 'turned' }, shape: 'box', appearance: 'shell', center_in_body_frame_meters: [0, 0, -1], size_meters: [2, 1, 1], corner_radius_meters: 0 },
+    { element: { kind: 'part_sphere', name: 'away' }, body: { kind: 'kind_body', name: 'unplaced' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
+    { element: { kind: 'part_sphere', name: 'gone' }, body: { kind: 'kind_body', name: 'removed' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
+    { element: { kind: 'part_cylinder', name: 'axle' }, body: { kind: 'kind_body', name: 'wheelset' }, shape: 'cylinder', appearance: 'dark', start_in_body_frame_meters: [0, -0.8, 0], end_in_body_frame_meters: [0, 0.8, 0], radius_meters: 0.08 },
   ],
-  wheel_visual: {
+  wheel_section: {
     width_meters: 0.135,
     back_face_offset_meters: 0.07,
     flange_height_meters: 0.028,
@@ -90,10 +89,10 @@ function world(x: number, y: number, z: number): THREE.Vector3 {
 }
 
 const preview = readPreview({ preview: previewJson })!;
-const visualDefinition = readVisualDefinition(visualJson);
+const visualGeometry = readVisualGeometry(visualJson);
 
 function build(palette = createModelPalette()) {
-  return new VehiclePreviewScene(preview, visualDefinition, palette);
+  return new VehiclePreviewScene(preview, visualGeometry, palette);
 }
 
 function drawingOf(scene: VehiclePreviewScene, element: ElementReference) {
@@ -124,9 +123,9 @@ test('a body without parts is drawn as one marker at its origin', () => {
 });
 
 test('parts whose body is not drawn are left out of the drawing and listed', () => {
-  const { withoutBody } = assignPartsToDrawnBodies(visualDefinition, preview);
+  const { withoutBody } = assignPartsToDrawnBodies(visualGeometry, preview);
   assert.deepEqual(
-    withoutBody.map((part) => part.name),
+    withoutBody.map((part) => part.element.name),
     ['away', 'gone'],
   );
   const scene = build();
@@ -137,7 +136,7 @@ test('parts whose body is not drawn are left out of the drawing and listed', () 
   );
 });
 
-test('a body takes the parts stated under the name its shapes keep, not its present name, and a body without that name takes none', () => {
+test('parts use their current owning element after renaming, even after another body takes the old name', () => {
   // The turned body was renamed, and a body created afterwards took its old name.
   const renamed = { kind: 'kind_body', name: 'renamed' };
   const createdUnderOldName = { kind: 'kind_body', name: 'turned' };
@@ -145,15 +144,16 @@ test('a body takes the parts stated under the name its shapes keep, not its pres
   const afterRename = readPreview({
     preview: {
       ...previewJson,
-      rigid_bodies: [{ ...turned, element: renamed }, { ...turned, element: createdUnderOldName, visual_definition_body_name: null }, ...wheelBodies],
+      rigid_bodies: [{ ...turned, element: renamed }, { ...turned, element: createdUnderOldName }, ...wheelBodies],
     },
   })!;
-  const scene = new VehiclePreviewScene(afterRename, visualDefinition, createModelPalette());
+  const geometryAfterRename = { ...visualGeometry, parts: visualGeometry.parts.map((part) => sameElement(part.body, turnedBody) ? { ...part, body: renamed } : part) };
+  const scene = new VehiclePreviewScene(afterRename, geometryAfterRename, createModelPalette());
   assert.equal(drawingOf(scene, renamed).parts.length, 2);
   assert.equal(drawingOf(scene, createdUnderOldName).parts.length, 0);
   assert.equal(drawingOf(scene, createdUnderOldName).marks.length, 1, 'a body without shapes is drawn as a marker');
   assert.deepEqual(
-    assignPartsToDrawnBodies(visualDefinition, afterRename).withoutBody.map((part) => part.name),
+    assignPartsToDrawnBodies(geometryAfterRename, afterRename).withoutBody.map((part) => part.element.name),
     ['away', 'gone'],
   );
 });
@@ -208,13 +208,35 @@ test('a click picks what it hits; through x-ray parts, a mark comes before the b
   const raycaster = new THREE.Raycaster();
   // Straight down onto the marker of 'bare'.
   raycaster.set(world(-3, 0, -5), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster)?.element, { kind: 'kind_body', name: 'bare' });
+  assert.deepEqual(scene.pick(raycaster), { kind: 'kind_body', name: 'bare' });
   // Through the shell of the turned body (drawing x 3.5..4.5, y 0.5..1.5, z -3.5..-2.5) onto the frame inside it.
   scene.setDisplay({ parts: 'solid', frames: true });
   raycaster.set(world(4, 1, -10), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster)?.element, turnedBody);
+  assert.deepEqual(scene.pick(raycaster), turnedBody);
   scene.setDisplay({ parts: 'xray', frames: true });
-  assert.deepEqual(scene.pick(raycaster)?.element, frameNamedLikeBody);
+  assert.deepEqual(scene.pick(raycaster), frameNamedLikeBody);
+});
+
+test('with a body or one of its solids selected, another solid on that body is picked directly', () => {
+  const palette = createModelPalette();
+  const scene = build(palette);
+  const nose = { kind: 'part_sphere', name: 'nose' };
+  const skin = { kind: 'part_box', name: 'skin' };
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  // Approach the nose along drawing y, clear of the shell above it.
+  ray.set(world(4, 5, -2), new THREE.Vector3(0, 0, -1));
+  assert.deepEqual(scene.pick(ray), turnedBody);
+  scene.setHighlight(turnedBody);
+  assert.deepEqual(scene.pick(ray), nose);
+  scene.setHighlight(nose);
+  const meshes = drawingOf(scene, turnedBody).parts;
+  assert.equal(meshes.find((part) => sameElement(part.ownElement, nose))?.mesh.material, palette.selectedPart);
+  assert.notEqual(meshes.find((part) => sameElement(part.ownElement, skin))?.mesh.material, palette.selectedTranslucentPart);
+  ray.set(world(4, 1, -10), down);
+  assert.deepEqual(scene.pick(ray), skin);
+  ray.set(world(-3, 0, -5), down);
+  assert.deepEqual(scene.pick(ray), { kind: 'kind_body', name: 'bare' });
 });
 
 test('marks are never drawn smaller than their least size on screen, and never smaller than they are', () => {
@@ -271,9 +293,9 @@ test('a wheel is a part of the body it turns with: a rigid wheelset and its two 
   assert.ok(left.length > 0 && right.length > 0);
   assert.deepEqual(
     new Set(drawing.parts.map((part) => part.mesh)),
-    new Set([...drawing.parts.filter((part) => part.ownElement === null).map((part) => part.mesh), ...left, ...right]),
+    new Set([...drawing.parts.filter((part) => part.selectablePart).map((part) => part.mesh), ...left, ...right]),
   );
-  assert.equal(drawing.parts.filter((part) => part.ownElement === null).length, 1, 'the axle');
+  assert.equal(drawing.parts.filter((part) => part.selectablePart).length, 1, 'the axle');
 });
 
 test('a wheel stands on its datum, turned about its outward spin axis, and a body of wheels alone has no marker', () => {
@@ -292,16 +314,16 @@ test('a wheel stands on its datum, turned about its outward spin axis, and a bod
 });
 
 test('a visual definition that states no wheel section draws the wheels as for a project with no visual definition', () => {
-  const { wheel_visual: _, ...withoutWheelSection } = visualJson;
-  const wheelSize = (definition: VisualDefinition | null): number[] => {
+  const withoutWheelSection = { ...visualJson, wheel_section: null };
+  const wheelSize = (definition: VisualGeometry | null): number[] => {
     const geometry = wheelMeshes(new VehiclePreviewScene(preview, definition, createModelPalette()), leftWheel)[0]!.geometry;
     geometry.computeBoundingBox();
     return geometry.boundingBox!.getSize(new THREE.Vector3()).toArray();
   };
   const usual = wheelSize(null);
-  assert.deepEqual(wheelSize(readVisualDefinition(withoutWheelSection)), usual);
-  const wide = { ...visualJson, wheel_visual: { ...visualJson.wheel_visual, width_meters: 0.3, back_face_offset_meters: 0.15 } };
-  assert.notDeepEqual(wheelSize(readVisualDefinition(wide)), usual, 'a section that is stated is drawn as stated');
+  assert.deepEqual(wheelSize(readVisualGeometry(withoutWheelSection)), usual);
+  const wide = { ...visualJson, wheel_section: { ...visualJson.wheel_section, width_meters: 0.3, back_face_offset_meters: 0.15 } };
+  assert.notDeepEqual(wheelSize(readVisualGeometry(wide)), usual, 'a section that is stated is drawn as stated');
 });
 
 test('a click on a wheel picks the body it turns with', () => {
@@ -309,9 +331,9 @@ test('a click on a wheel picks the body it turns with', () => {
   const raycaster = new THREE.Raycaster();
   // Straight down onto the top of the independently rotating wheel's tread.
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster)?.element, ownWheelBody);
+  assert.deepEqual(scene.pick(raycaster), ownWheelBody);
   raycaster.set(world(8, -0.75, -2), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster)?.element, wheelset);
+  assert.deepEqual(scene.pick(raycaster), wheelset);
 });
 
 test('what is drawn is what a ray can pick: a wheel highlighted while parts are hidden hides the joint behind it and picks its body', () => {
@@ -320,9 +342,9 @@ test('what is drawn is what a ray can pick: a wheel highlighted while parts are 
   // Straight down onto the top of the independently rotating wheel, with its bearing behind it.
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
   scene.setDisplay({ parts: 'hidden', frames: false });
-  assert.deepEqual(scene.pick(raycaster)?.element, bearing, 'the hidden wheel is passed through');
+  assert.deepEqual(scene.pick(raycaster), bearing, 'the hidden wheel is passed through');
   scene.setHighlight(ownWheel);
-  assert.deepEqual(scene.pick(raycaster)?.element, ownWheelBody, 'the highlighted wheel is drawn, solid, in front of the bearing');
+  assert.deepEqual(scene.pick(raycaster), ownWheelBody, 'the highlighted wheel is drawn, solid, in front of the bearing');
   // A wheel that is not drawn cannot be picked.
   raycaster.set(world(8, -0.75, -2), new THREE.Vector3(0, -1, 0));
   assert.equal(scene.pick(raycaster), null);
@@ -330,7 +352,7 @@ test('what is drawn is what a ray can pick: a wheel highlighted while parts are 
   scene.setDisplay({ parts: 'solid', frames: false });
   scene.setHighlight(bearing);
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster)?.element, bearing);
+  assert.deepEqual(scene.pick(raycaster), bearing);
 });
 
 test('selecting a contact interface highlights its wheel alone, also while parts are hidden; selecting the body highlights all its wheels', () => {

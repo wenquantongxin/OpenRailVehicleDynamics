@@ -1,16 +1,21 @@
 import { checkStatus, type SessionState } from '../session/vehicle_editing_session.ts';
 import { openChoiceName } from './open_choice_and_edited_project_wording.ts';
 
-// Title; New / Open, Save and Save as; what is being edited: the project's name
-// when the session has a file, otherwise the new project's with a plain
-// statement that it is not saved to a file, and a mark while there are unsaved
-// changes; undo and redo; and the check status with the project revision.
-
 const checkStatusNames = {
   passed: { en: 'Check passed', zh: '检查通过' },
   failed: { en: 'Check failed', zh: '检查未通过' },
   not_checked: { en: 'Not checked', zh: '未检查' },
 };
+
+function HistoryArrow({ redo = false }: { redo?: boolean }) {
+  return (
+    <svg className="history-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path transform={redo ? 'translate(24 0) scale(-1 1)' : undefined}
+        d="M20 17a8 8 0 0 0-13-8l-3 3m0-7v7h7" />
+    </svg>
+  );
+}
 
 export function VehicleModelingTopBar(props: {
   state: SessionState;
@@ -36,16 +41,11 @@ export function VehicleModelingTopBar(props: {
           </span>
           <span>ORVD</span>
         </div>
-        <div className="titles">
-          <div className="overline">
-            ORVD · Modelling interface <span className="zh">建模界面</span>
-          </div>
-          <h1 className="title">
-            Multibody modelling
-            <span className="slash">/</span>
-            <span className="zh">多体建模</span>
-          </h1>
-        </div>
+        <h1 className="title">
+          Multibody modelling
+          <span className="slash">/</span>
+          <span className="zh">多体建模</span>
+        </h1>
       </div>
       <div className="top-vehicle">
         <div className="file-actions">
@@ -62,31 +62,23 @@ export function VehicleModelingTopBar(props: {
             <span className="zh">另存为</span>
           </button>
         </div>
-        <span className="meta edited-project">
-          {file !== null ? (
+        {opened && (
+          <span className="meta edited-project">
             <span className="k">
-              Project <span className="zh">工程</span>
+              {file === null ? 'New project' : 'Project'} <span className="zh">{file === null ? '新工程' : '工程'}</span>
             </span>
-          ) : opened ? (
-            <span className="k">
-              New project, not saved to a file <span className="zh">新工程，未保存为文件</span>
+            <span className="v">
+              <span className="edited-name">{file?.name ?? state.outline?.vehicleName}</span>
+              {state.hasUnsavedChanges && (
+                <span className="unsaved-mark" role="status">
+                  <span className="dot" />
+                  <span className="en">Unsaved changes</span>
+                  <span className="zh">未保存的更改</span>
+                </span>
+              )}
             </span>
-          ) : (
-            <span className="k">
-              Project <span className="zh">工程</span>
-            </span>
-          )}
-          <span className="v">
-            <span className="edited-name">{file?.name ?? state.outline?.vehicleName ?? '—'}</span>
-            {opened && state.hasUnsavedChanges && (
-              <span className="unsaved-mark" role="status">
-                <span className="dot" />
-                <span className="en">Unsaved changes</span>
-                <span className="zh">未保存的更改</span>
-              </span>
-            )}
           </span>
-        </span>
+        )}
         {state.opening !== null && (
           <span className="opening-chip" role="status">
             <span className="en">Opening {openChoiceName(state.opening)}</span>
@@ -97,27 +89,31 @@ export function VehicleModelingTopBar(props: {
       <div className="top-session">
         <div className="history">
           <button type="button" className="chip" disabled={!state.canUndo || busy} onClick={props.onUndo} title="Ctrl+Z">
+            <HistoryArrow />
             <span className="en">Undo</span>
             <span className="zh">撤销</span>
           </button>
           <button type="button" className="chip" disabled={!state.canRedo || busy} onClick={props.onRedo} title="Ctrl+Shift+Z · Ctrl+Y">
+            <HistoryArrow redo />
             <span className="en">Redo</span>
             <span className="zh">重做</span>
           </button>
         </div>
         {opened && (
-          <span className={`check-chip ${status}`} role="status">
-            <span className="dot" />
-            <span className="en">{checkStatusNames[status].en}</span>
-            <span className="zh">{checkStatusNames[status].zh}</span>
-          </span>
+          <>
+            <span className={`check-chip ${status}`} role="status">
+              <span className="dot" />
+              <span className="en">{checkStatusNames[status].en}</span>
+              <span className="zh">{checkStatusNames[status].zh}</span>
+            </span>
+            <span className="meta">
+              <span className="k">
+                Revision <span className="zh">修订</span>
+              </span>
+              <span className="v">{state.revision}</span>
+            </span>
+          </>
         )}
-        <span className="meta">
-          <span className="k">
-            Revision <span className="zh">修订</span>
-          </span>
-          <span className="v">{opened ? state.revision : '—'}</span>
-        </span>
       </div>
     </header>
   );

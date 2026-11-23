@@ -1,6 +1,9 @@
 import type { BilingualTitle } from '../service/vehicle_modeling_service_protocol.ts';
 
-/** A title the service gives, English with its Chinese subtitle. */
+export function titleText(title: BilingualTitle): string {
+  return `${title.en} ${title.zh}`;
+}
+
 export function BilingualTitleText({ title }: { title: BilingualTitle }) {
   return (
     <>

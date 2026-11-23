@@ -89,8 +89,8 @@ export function VehicleModelingInterface() {
   }, [session]);
 
   const partsWithoutBody = useMemo(
-    () => (state.preview === null ? [] : assignPartsToDrawnBodies(state.vehicle?.visualDefinition ?? null, state.preview).withoutBody),
-    [state.vehicle, state.preview],
+    () => (state.preview === null ? [] : assignPartsToDrawnBodies(state.visualGeometry, state.preview).withoutBody),
+    [state.visualGeometry, state.preview],
   );
   const open = useCallback((choice: OpenChoice) => void session.open(choice), [session]);
   const select = useCallback((subject: PropertySubject | null) => void session.select(subject), [session]);
@@ -134,6 +134,7 @@ export function VehicleModelingInterface() {
         />
         <VehicleModelView
           vehicle={state.vehicle}
+          visualGeometry={state.visualGeometry}
           preview={state.preview}
           revision={state.revision}
           selection={subjectElement(state.selection)}

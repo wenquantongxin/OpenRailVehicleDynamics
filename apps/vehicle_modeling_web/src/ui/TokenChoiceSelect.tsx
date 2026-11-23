@@ -1,4 +1,5 @@
-import { identifierLabel } from './identifier_display_labels.ts';
+import type { ItemTitles } from '../service/vehicle_modeling_service_protocol.ts';
+import { titleText } from './BilingualTitleText.tsx';
 import { shownChoice } from './token_choice_select_rules.ts';
 
 // The input of a token: a select of the choices the service names, taking a
@@ -6,7 +7,8 @@ import { shownChoice } from './token_choice_select_rules.ts';
 // choice; undefined is a creation form's field with no choice yet.
 
 export function TokenChoiceSelect(props: {
-  propertyName: string;
+  label: string;
+  titles: ItemTitles;
   choices: readonly string[];
   value: string | null | undefined;
   disabled: boolean;
@@ -17,7 +19,7 @@ export function TokenChoiceSelect(props: {
   return (
     <select
       className={`token-select ${shown === undefined ? 'unchosen' : ''}`}
-      aria-label={identifierLabel(props.propertyName)}
+      aria-label={props.label}
       aria-invalid={props.refused}
       value={shown ?? ''}
       disabled={props.disabled}
@@ -30,7 +32,7 @@ export function TokenChoiceSelect(props: {
       )}
       {props.choices.map((choice) => (
         <option key={choice} value={choice}>
-          {choice}
+          {titleText(props.titles[choice]!)}
         </option>
       ))}
     </select>

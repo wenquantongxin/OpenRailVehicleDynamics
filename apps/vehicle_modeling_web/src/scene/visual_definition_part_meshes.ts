@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-import type { AxesPart, VisualPart } from '../visual/read_vehicle_visual_definition.ts';
+import type { VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 
 // Meshes for the visual definition's parts, built in their body's frame as the
 // scene viewer builds them (apps/scene_viewer_web/src/scene/scene_builder.ts),
 // without shadows and labels.
 
-export type SolidPart = Exclude<VisualPart, AxesPart>;
+// Draw the translucent materials after opaque parts, in floor, glass, shell order.
+const translucentOrder: Readonly<Record<string, number>> = { floor: 1, glass: 2, shell: 3 };
+
+export type SolidPart = Exclude<VisualPart, { kind: 'axes' }>;
 
 /** A cylinder whose axis runs from start to end. */
 export function cylinderBetween(start: THREE.Vector3, end: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {
@@ -27,7 +30,7 @@ export function solidPartMesh(part: SolidPart, material: THREE.Material): THREE.
   switch (part.kind) {
     case 'box': {
       const [x, y, z] = part.sizeMeters;
-      const radius = Math.min(part.cornerRadiusMeters, 0.5 * Math.min(x, y, z) - 1e-4);
+      const radius = part.cornerRadiusMeters;
       const geometry =
         radius > 0 ? new RoundedBoxGeometry(x, y, z, part.appearance === 'shell' ? 8 : 3, radius) : new THREE.BoxGeometry(x, y, z);
       mesh = new THREE.Mesh(geometry, material);
@@ -42,15 +45,13 @@ export function solidPartMesh(part: SolidPart, material: THREE.Material): THREE.
       mesh.position.set(...part.centerInBodyFrameMeters);
       break;
   }
-  // Draw the see-through roles after everything else, floor first.
-  mesh.renderOrder = { shell: 3, glass: 2, floor: 1, structure: 0, accent: 0, dark: 0 }[part.appearance];
+  mesh.renderOrder = translucentOrder[part.appearance] ?? 0;
   return mesh;
 }
 
 /** Thin outline of a rounded box: both end sections and the four long edges, as in a line drawing (from the scene viewer). */
-export function roundedBoxOutline(size: [number, number, number], cornerRadius: number): THREE.BufferGeometry {
+export function roundedBoxOutline(size: [number, number, number], radius: number): THREE.BufferGeometry {
   const [length, width, height] = size;
-  const radius = Math.min(cornerRadius, 0.5 * Math.min(...size) - 1e-4);
   const points: number[] = [];
   const section = (x: number): void => {
     const loop: [number, number][] = [];

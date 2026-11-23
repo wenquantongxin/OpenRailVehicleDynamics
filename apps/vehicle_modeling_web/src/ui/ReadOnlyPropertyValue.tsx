@@ -1,4 +1,5 @@
 import { curveValueKind, type PropertyReading } from '../service/vehicle_modeling_service_protocol.ts';
+import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { ReadOnlyCurveTable } from './ReadOnlyCurveTable.tsx';
 import { rollPitchYawCaptions } from './roll_pitch_yaw_angle_captions.ts';
 import { RollPitchYawAngleCaption } from './RollPitchYawAngleCaption.tsx';
@@ -27,12 +28,15 @@ export function ReadOnlyPropertyValue({ property }: { property: PropertyReading 
       );
     case 'element_name':
     case 'element_reference':
-    case 'token':
       return (
         <span className="value">
           <WrappableElementName name={property.value} />
         </span>
       );
+    case 'token': {
+      const title = property.choiceTitles[property.value];
+      return <span className="value">{title ? <BilingualTitleText title={title} /> : property.value}</span>;
+    }
     case 'rotation': {
       const angles = property.value.rollPitchYawRadians;
       return (
@@ -52,7 +56,7 @@ export function ReadOnlyPropertyValue({ property }: { property: PropertyReading 
       );
     }
     case curveValueKind:
-      return <ReadOnlyCurveTable rowFields={property.rowFields} rows={property.value} />;
+      return <ReadOnlyCurveTable rowFields={property.rowFields} titles={property.rowFieldTitles} rows={property.value} />;
     case 'text':
       return <span className="value text">{property.value}</span>;
   }

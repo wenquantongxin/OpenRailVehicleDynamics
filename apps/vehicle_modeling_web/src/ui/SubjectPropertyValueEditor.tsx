@@ -1,5 +1,6 @@
 import { curveValueKind, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
+import { titleText } from './BilingualTitleText.tsx';
 import { CurvePropertyEditor } from './CurvePropertyEditor.tsx';
 import { ElementNamePropertyEditor } from './ElementNamePropertyEditor.tsx';
 import { ElementReferencePropertyEditor } from './ElementReferencePropertyEditor.tsx';
@@ -31,7 +32,7 @@ export interface SubjectPropertyRowProps {
 export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
   const { property } = props;
   const committing = { subject: props.subject, refusal: props.refusal, onCommit: props.onCommit };
-  const typing = { ...committing, propertyName: property.name, onDismissRefusal: props.onDismissRefusal };
+  const typing = { ...committing, propertyName: property.name, label: titleText(property.title), onDismissRefusal: props.onDismissRefusal };
   const { frozen } = props;
   if (!property.editable) return <ReadOnlyPropertyValue property={property} />;
   switch (property.valueKind) {
@@ -44,9 +45,9 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case 'element_reference':
       return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={props.elements} kinds={props.kinds} />;
     case 'token':
-      return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} choices={property.choices} value={property.value} />;
+      return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} label={titleText(property.title)} choices={property.choices} titles={property.choiceTitles} value={property.value} />;
     case curveValueKind:
-      return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} current={property.value ?? []} />;
+      return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} titles={property.rowFieldTitles} current={property.value ?? []} />;
     case 'rotation':
       return <RotationAnglesPropertyEditor {...typing} frozen={frozen} current={property.value} />;
     case 'text':

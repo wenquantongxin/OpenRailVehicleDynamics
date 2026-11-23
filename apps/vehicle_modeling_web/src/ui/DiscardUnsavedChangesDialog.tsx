@@ -16,10 +16,8 @@ export function DiscardUnsavedChangesDialog(props: { edited: BilingualText; chos
     <CenteredModalDialog en="Unsaved changes" zh="未保存的更改" className="discard-dialog" onDismiss={props.onKeepEditing}>
       <div className="dialog-body">
         <p className="removal-question">
-          The changes to {props.edited.en} are not saved. Opening {props.chosen.en} loses them.
-          <span className="zh">
-            {props.edited.zh} 的更改尚未保存；打开{props.chosen.zh} 将丢失这些更改。
-          </span>
+          Opening {props.chosen.en} will discard the changes to {props.edited.en}.
+          <span className="zh">打开{props.chosen.zh}将丢弃{props.edited.zh}的未保存更改。</span>
         </p>
         <div className="form-buttons">
           <button type="button" className="chip danger" onClick={props.onDiscard}>

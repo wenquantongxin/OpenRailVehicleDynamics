@@ -178,7 +178,8 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   assert.equal(state.revision, 0);
   assert.equal(state.hasUnsavedChanges, false);
   // The visual definition comes from the service, and the interface can draw from it.
-  assert.ok(state.vehicle?.visualDefinition, `${vehicle.name} opens without a visual definition: ${state.vehicle?.visualDefinitionProblem}`);
+  assert.ok(state.visualGeometry?.parts.length, `${vehicle.name} opens without drawable geometry`);
+  assert.deepEqual(state.visualGeometry.problems, []);
   assert.equal(checkStatus(state), 'passed', `${vehicle.name} does not pass its check when opened: ${state.check?.report.refusals.join('; ')}`);
   const kinds = [...new Set(outline.elements.map((element) => element.kind))];
   // The outline lists the elements kind by kind: each kind is one run.
@@ -201,12 +202,12 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   // The drawing: every drawing shows one outline element and no element is drawn twice; the visual parts all find their body.
   const preview = state.preview ?? fail('no preview after a passed check');
   assert.equal(preview.projectRevision, state.revision);
-  const drawn = new VehiclePreviewScene(preview, state.vehicle?.visualDefinition ?? null, createModelPalette());
+  const drawn = new VehiclePreviewScene(preview, state.visualGeometry, createModelPalette());
   const outlineKeys = new Set(outline.elements.map(elementKey));
   const drawnKeys = drawn.drawings.map((drawing) => elementKey(drawing.element));
   assert.ok(drawnKeys.length > 0 && drawnKeys.every((key) => outlineKeys.has(key)));
   assert.equal(new Set(drawnKeys).size, drawnKeys.length);
-  assert.deepEqual(assignPartsToDrawnBodies(state.vehicle?.visualDefinition ?? null, preview).withoutBody, []);
+  assert.deepEqual(assignPartsToDrawnBodies(state.visualGeometry, preview).withoutBody, []);
   const sharedNames = drawn.drawings.filter((drawing) =>
     outline.elements.some((element) => element.name === drawing.element.name && element.kind !== drawing.element.kind),
   ).length;
@@ -644,11 +645,13 @@ async function checkSingleBody(origin: string, startingPoint: ProjectStartingPoi
   const outline = state.outline ?? fail('no outline after starting');
   const attachedKind = state.elementKinds.find((kind) => kind.attachment !== null) ?? fail('no kind is described as attached');
   assert.deepEqual(
-    outline.elements.map((element) => element.kind),
-    [attachedKind.kind],
-    `${startingPoint.name} does not start with one rigid body alone`,
+    outline.elements.filter((element) => element.kind !== attachedKind.kind),
+    state.visualGeometry?.parts.map((part) => part.element),
+    'every other element of the single body is a visual part',
   );
-  const body = outline.elements[0]!;
+  const bodies = outline.elements.filter((element) => element.kind === attachedKind.kind);
+  assert.equal(bodies.length, 1);
+  const body = bodies[0]!;
   assert.equal(checkStatus(state), 'passed', `${startingPoint.name} does not pass its check: ${state.check?.report.refusals.join('; ')}`);
   assert.deepEqual([state.vehicleProjectFile, state.hasUnsavedChanges, state.revision, state.canUndo], [null, false, 0, false]);
   assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: null });
@@ -657,7 +660,8 @@ async function checkSingleBody(origin: string, startingPoint: ProjectStartingPoi
   state = await settled(session, session.select({ element: body }));
   assert.ok(readsFree(state.attachment), `${body.name} does not move freely`);
 
-  const visualDefinition = state.vehicle?.visualDefinition ?? fail(`${startingPoint.name} starts without a visual definition the view can draw: ${state.vehicle?.visualDefinitionProblem}`);
+  const visualDefinition = state.visualGeometry ?? fail(`${startingPoint.name} starts without drawable geometry`);
+  assert.deepEqual(visualDefinition.problems, []);
   assert.equal(visualDefinition.wheelSection, null, 'the single body states a wheel section');
   const preview = state.preview ?? fail('no preview after a passed check');
   assert.deepEqual(

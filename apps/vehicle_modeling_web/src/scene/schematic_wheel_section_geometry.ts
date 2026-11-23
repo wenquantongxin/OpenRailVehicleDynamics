@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import type { WheelSectionSizes } from '../visual/read_vehicle_visual_definition.ts';
+import type { WheelSectionSizes } from '../service/vehicle_modeling_service_protocol.ts';
 
 // A schematic railway wheel turned about its spin axis, built as the scene
 // viewer builds it (apps/scene_viewer_web/src/scene/wheel_geometry.ts), without

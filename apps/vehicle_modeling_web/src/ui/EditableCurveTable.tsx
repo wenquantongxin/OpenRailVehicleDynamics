@@ -1,14 +1,16 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 
 import type { CurveEntry } from './editable_curve_table_rules.ts';
-import { identifierLabel } from './identifier_display_labels.ts';
+import type { ItemTitles } from '../service/vehicle_modeling_service_protocol.ts';
+import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 
 // A curve as a small table: a column for each row field the service names, a
 // row per point, a button to remove each row and one to add a row at the end,
 // also the first row of an empty curve. A row added takes the focus.
 
 export function EditableCurveTable(props: {
-  propertyName: string;
+  label: string;
+  titles: ItemTitles;
   rowFields: readonly string[];
   entry: CurveEntry;
   /** Whether a cell's text differs from the curve shown. */
@@ -30,7 +32,6 @@ export function EditableCurveTable(props: {
     if (entry.length > rowsBefore.current) table.current?.querySelector<HTMLInputElement>('tbody tr:last-child input')?.focus();
     rowsBefore.current = entry.length;
   }, [entry.length]);
-  const label = identifierLabel(props.propertyName);
 
   return (
     <div className="curve-rows">
@@ -43,7 +44,7 @@ export function EditableCurveTable(props: {
           <thead>
             <tr>
               {rowFields.map((rowField) => (
-                <th key={rowField}>{identifierLabel(rowField)}</th>
+                <th key={rowField}><BilingualTitleText title={props.titles[rowField]!} /></th>
               ))}
               <th aria-hidden="true" />
             </tr>
@@ -58,7 +59,7 @@ export function EditableCurveTable(props: {
                       inputMode="decimal"
                       spellCheck={false}
                       autoComplete="off"
-                      aria-label={`${label} · ${identifierLabel(rowFields[column]!)} [${row}]`}
+                      aria-label={`${props.label} · ${titleText(props.titles[rowFields[column]!]!)} [${row}]`}
                       aria-invalid={props.unreadableAt === row * rowFields.length + column || props.refused}
                       className={props.changed(row, column) ? 'changed' : ''}
                       readOnly={props.readOnly}

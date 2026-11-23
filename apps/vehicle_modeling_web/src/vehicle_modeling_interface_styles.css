@@ -179,10 +179,6 @@ input {
   font-size: 12px;
 }
 
-.messages .panel-empty {
-  margin: 2px 0;
-}
-
 /* ---------- buttons, toggles and the segmented control ---------- */
 
 .chip {
@@ -345,22 +341,8 @@ input {
   transform: skewX(-22deg);
 }
 
-.titles {
-  margin-left: 14px;
-}
-
-.overline {
-  font-size: 11px;
-  color: var(--ink2);
-}
-
-.overline .zh {
-  margin-left: 3px;
-  font-size: 11px;
-}
-
 .title {
-  margin: 1px 0 0;
+  margin: 0 0 0 14px;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.2;
@@ -393,6 +375,16 @@ input {
 
 .history {
   gap: 6px;
+}
+
+.history .chip {
+  align-items: center;
+}
+
+.history-arrow {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 
 .top-session {
@@ -917,19 +909,27 @@ button.row-label {
   margin-bottom: 5px;
 }
 
-.property-name {
-  font: 400 12px/1.4 var(--mono);
+.property-name,
+.attachment-title,
+.attachment-links dt {
+  font: 500 14px/1.4 var(--sans);
+  color: var(--ink0);
+}
+
+.property-read-only {
+  flex: none;
+  font-size: 13px;
   color: var(--ink1);
 }
 
-.property-kind {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--ink2);
-}
-
-.property-kind .zh {
-  margin-left: 3px;
+.property .zh,
+.property-section-title .zh,
+.attachment-links dt .zh,
+.attachment-label .zh,
+.attachment-note .zh,
+.attachment-consequence .zh,
+.form-note .zh {
+  color: inherit;
 }
 
 .value {
@@ -949,39 +949,27 @@ button.row-label {
   gap: 3px 10px;
 }
 
-/* A rotation: three angles, one to a line, each after its caption, the axis
-   in the colour it has in the 3D view, so that an angle in radians shows
-   with all its digits; under them, quiet, what the record holds. */
+/* Each angle sits above its input in the same order as the fixed rotation axes. */
 .angle-fields,
 .value.angle-values {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 5px;
 }
 
 .angle-field {
-  display: contents;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
 }
 
 .angle-caption {
   display: flex;
   align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--ink2);
-  white-space: nowrap;
-}
-
-.angle-caption .zh {
-  font-size: 11px;
-}
-
-.angle-caption .unit {
-  margin-left: 2px;
-  font: 400 11px var(--mono);
+  gap: 3px;
+  font: 500 13px/1.35 var(--sans);
+  color: var(--ink0);
 }
 
 .axis-letter {
@@ -1003,9 +991,9 @@ button.row-label {
 .angle-order-note {
   grid-column: 1 / -1;
   margin: 0 0 1px;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--ink2);
+  color: var(--ink1);
 }
 
 .angle-order-note .zh {
@@ -1018,9 +1006,9 @@ button.row-label {
 
 .rotation-record-note {
   margin: 0 0 5px;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--ink2);
+  color: var(--ink1);
 }
 
 .rotation-record-note .zh {
@@ -1030,8 +1018,8 @@ button.row-label {
 .rotation-record-caption {
   display: block;
   margin-bottom: 2px;
-  font-size: 11px;
-  color: var(--ink2);
+  font-size: 13px;
+  color: var(--ink1);
 }
 
 .rotation-record-caption .zh {
@@ -1065,10 +1053,8 @@ table.value.curve {
   padding: 0 6px 3px 0;
   text-align: right;
   vertical-align: bottom;
-  font-weight: 400;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--ink2);
+  font: 500 13px/1.35 var(--sans);
+  color: var(--ink0);
   border-bottom: 1px solid var(--line-strong);
 }
 
@@ -1096,6 +1082,10 @@ table.value.curve {
   padding: 4px 7px;
   font: 400 12.5px var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+.token-select {
+  font: 400 13px var(--sans);
 }
 
 /* A commit of the field is on its way; the field takes no typing until it is answered. */
@@ -1129,21 +1119,21 @@ table.value.curve {
 .field-message {
   grid-column: 1 / -1;
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--ink1);
 }
 
 .field-message .zh {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: inherit;
 }
 
 .field-hint {
   margin: 4px 0 0;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--ink2);
+  color: var(--ink1);
 }
 
 .field-hint .zh {
@@ -1274,8 +1264,8 @@ table.value.curve {
 .curve-table th {
   padding: 0 6px 3px 0;
   text-align: left;
-  font: 400 11px/1.3 var(--mono);
-  color: var(--ink2);
+  font: 500 13px/1.35 var(--sans);
+  color: var(--ink0);
   border-bottom: 1px solid var(--line-strong);
 }
 
@@ -1331,26 +1321,14 @@ table.value.curve {
 .form-note {
   margin: 0;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
-  color: var(--ink2);
+  color: var(--ink1);
   border-bottom: 1px solid var(--line);
 }
 
 .form-note .zh {
   display: block;
-}
-
-/* Under a property the row's offer fixes: a quiet line, so that the head keeps the room of every other head. */
-.fixed-note {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--ink2);
-}
-
-.fixed-note .zh {
-  font-size: 11px;
 }
 
 .form-actions {
@@ -1413,8 +1391,7 @@ table.value.curve {
   scrollbar-width: thin;
 }
 
-.removal-confirmation .form-buttons,
-.removal-note {
+.removal-confirmation .form-buttons {
   flex: none;
 }
 
@@ -1451,16 +1428,6 @@ table.value.curve {
   font-weight: 600;
 }
 
-.removal-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink2);
-}
-
-.removal-note .zh {
-  margin-left: 4px;
-}
-
 /* A subject's properties in the sections their descriptions state: a quiet title over each titled run. The English
    and the Chinese of a title are each kept whole on a line when they fit: a Chinese title that does not fit after
    the English starts the next line, level with the English, as the tree's titles do. */
@@ -1471,17 +1438,12 @@ table.value.curve {
   column-gap: 7px;
   margin: 0;
   padding: 8px 12px 4px;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--ink2);
+  color: var(--ink0);
   border-bottom: 1px solid var(--line);
   background: var(--panel);
-}
-
-.property-section-title .zh {
-  font-weight: 400;
-  font-size: 11px;
 }
 
 .property-section + .property-section .property-section-title {
@@ -1580,21 +1542,16 @@ table.value.curve {
 }
 
 .attachment-summary .zh {
-  font-size: 12px;
-  color: var(--ink1);
+  font-size: inherit;
+  color: inherit;
 }
 
 .attachment-note,
 .attachment-consequence {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--ink2);
-}
-
-.attachment-note .zh,
-.attachment-consequence .zh {
-  font-size: 11.5px;
+  color: var(--ink1);
 }
 
 /* The joint a body hangs on and the frame it is held at: a column of titles and a column of links, a link's name
@@ -1614,13 +1571,6 @@ table.value.curve {
 /* A title stands on its link's first line: a link's own baseline would be its last. */
 .attachment-links dt {
   padding-top: 4px;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--ink2);
-}
-
-.attachment-links dt .zh {
-  font-size: 11px;
 }
 
 .attachment-links dd {
@@ -1660,12 +1610,8 @@ table.value.curve {
 
 .attachment-label {
   margin: 0;
-  font-size: 11.5px;
-  color: var(--ink2);
-}
-
-.attachment-label .zh {
-  font-size: 11px;
+  font-size: 13px;
+  color: var(--ink1);
 }
 
 /* The choice of free or a joint kind: one pressed at a time, wrapping as the panel narrows. */
@@ -1688,7 +1634,7 @@ table.value.curve {
 }
 
 .attachment-choice .zh {
-  font-size: 12px;
+  font-size: inherit;
   white-space: nowrap;
 }
 
@@ -1714,16 +1660,8 @@ table.value.curve {
   gap: 6px;
 }
 
-.attachment-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink1);
-}
-
 .attachment-title .zh {
   margin-left: 4px;
-  font-weight: 400;
-  font-size: 11.5px;
 }
 
 .attachment-field .joint-fields {
@@ -2214,7 +2152,7 @@ table.value.curve {
   color: var(--ink2);
 }
 
-.open-column-note .zh {
+.open-column-note .projects-folder {
   display: block;
 }
 
@@ -2422,11 +2360,8 @@ table.value.curve {
   gap: 10px;
 }
 
-/* Narrow windows: the overline and the toolbars' labels give way. */
+/* Compact controls on narrow windows. */
 @media (max-width: 1400px) {
-  .overline {
-    display: none;
-  }
   .top-bar .chip {
     flex-direction: column;
     align-items: center;
@@ -2437,6 +2372,14 @@ table.value.curve {
   }
   .top-bar .chip .zh {
     font-size: 11px;
+  }
+  .history .chip {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 5px;
+  }
+  .history-arrow {
+    grid-row: span 2;
   }
   .top-bar {
     gap: 14px;

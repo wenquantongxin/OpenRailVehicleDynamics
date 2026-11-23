@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { framesCamera, viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
 import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
 import { drawsAnything, type PartsDisplay, type SceneDisplay } from '../scene/vehicle_preview_scene.ts';
-import type { ElementKindDescription, ElementReference, Preview } from '../service/vehicle_modeling_service_protocol.ts';
+import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
 
@@ -14,7 +14,7 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 // work as before.
 
 const presetNames: Record<ViewPreset, { en: string; zh: string }> = {
-  overview: { en: 'Overview', zh: '整车' },
+  overview: { en: 'Overview', zh: '全景' },
   side: { en: 'Side', zh: '侧视' },
   plan: { en: 'Plan', zh: '俯视' },
   front: { en: 'Front', zh: '正面' },
@@ -28,6 +28,7 @@ const partsModes: { mode: PartsDisplay; en: string; zh: string }[] = [
 
 export function VehicleModelView(props: {
   vehicle: OpenedVehicle | null;
+  visualGeometry: VisualGeometry | null;
   preview: Preview | null;
   revision: number;
   selection: ElementReference | null;
@@ -39,7 +40,7 @@ export function VehicleModelView(props: {
   /** Shown over the view, such as the choice of what to open. */
   children?: ReactNode;
 }) {
-  const { vehicle, preview } = props;
+  const { vehicle, preview, visualGeometry } = props;
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<VehicleModelViewport | null>(null);
   const fittedVehicle = useRef<OpenedVehicle | null>(null);
@@ -56,8 +57,8 @@ export function VehicleModelView(props: {
     try {
       created = new VehicleModelViewport(container.current!, {
         // A click on empty space clears the selection.
-        pick: (drawing) => onPick.current(drawing === null ? null : drawing.element),
-        describe: (drawing) => `${elementKindTitle(kinds.current, drawing.element.kind).en} · ${drawing.element.name}`,
+        pick: (element) => onPick.current(element),
+        describe: (element) => `${elementKindTitle(kinds.current, element.kind).en} · ${element.name}`,
       });
     } catch (error) {
       setViewFailure(error instanceof Error ? error.message : String(error));
@@ -76,14 +77,14 @@ export function VehicleModelView(props: {
     if (view === null) return;
     const fit = framesCamera(preview, fittedVehicle.current === vehicle);
     try {
-      view.showPreview(preview, vehicle?.visualDefinition ?? null, fit);
+      view.showPreview(preview, visualGeometry, fit);
       setDrawingFailure(null);
       if (fit) fittedVehicle.current = vehicle;
     } catch (error) {
       view.showPreview(null, null, false);
       setDrawingFailure(error instanceof Error ? error.message : String(error));
     }
-  }, [vehicle, preview]);
+  }, [vehicle, preview, visualGeometry]);
 
   useEffect(() => {
     viewport.current?.setHighlight(props.selection);
@@ -99,8 +100,7 @@ export function VehicleModelView(props: {
       <div className="viewport" ref={container} />
       {viewFailure !== null && (
         <div className="view-notice failure" role="alert">
-          The 3D view cannot start. The tree, the properties and the messages work without it.
-          <span className="zh">三维视图无法启动；组件树、属性与消息不受影响。</span>
+          3D view unavailable. <span className="zh">三维视图不可用。</span>
           <span className="detail">{viewFailure}</span>
         </div>
       )}
@@ -147,7 +147,7 @@ export function VehicleModelView(props: {
               <span className="en">Stale</span>
               <span className="zh">预览已过期</span>
               <span className="detail">
-                drawing of revision {preview.projectRevision} · project at revision {props.revision}
+                Preview {preview.projectRevision} · Model {props.revision}
               </span>
             </div>
           )}
@@ -179,8 +179,7 @@ export function VehicleModelView(props: {
       )}
       {viewFailure === null && vehicle !== null && preview === null && (
         <div className="view-notice no-drawing">
-          No drawing until the check passes: since it was opened, the check has refused this project.
-          <span className="zh">检查通过之前没有图形：本工程自打开以来未通过检查。</span>
+          Preview requires a successful model check. <span className="zh">模型检查通过后可预览。</span>
           {props.checkRefusals.length > 0 && (
             <ul className="notice-refusals">
               {props.checkRefusals.map((refusal, index) => (
@@ -192,9 +191,11 @@ export function VehicleModelView(props: {
       )}
       {viewFailure === null && preview !== null && !drawsAnything(preview) && (
         <div className="view-notice">
-          Nothing can be drawn: the preview lists every element as not drawable. A free body without a placement is not drawn, nor is anything
-          jointed to it or mounted on it; the list is in the messages below.
-          <span className="zh">无可绘制内容：预览将所有元素列为无法绘制。没有放置位置的自由刚体及与之相连的一切均无法绘制，清单见下方消息。</span>
+          {preview.notDrawableElements.length > 0 ? (
+            <>See Messages for the elements missing from the preview. <span className="zh">未绘制的元素列在「消息」中。</span></>
+          ) : (
+            <>No objects to display. <span className="zh">没有可显示的对象。</span></>
+          )}
         </div>
       )}
       {viewFailure === null && drawingFailure !== null && (

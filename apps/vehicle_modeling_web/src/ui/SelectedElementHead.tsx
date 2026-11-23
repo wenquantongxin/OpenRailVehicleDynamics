@@ -6,7 +6,7 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 // its name, the control that removes it, and the service's reason when it
 // refused to remove it.
 
-export function SelectedElementHead(props: { selection: ElementReference; kindTitle: BilingualTitle; removalPending: boolean; refusal: Refusal | null; onRemove: () => void }) {
+export function SelectedElementHead(props: { selection: ElementReference; kindTitle: BilingualTitle; removalPending: boolean; refusal: Refusal | null; onRemove: (() => void) | null }) {
   return (
     <div className="selection-head">
       <div className="selection-title">
@@ -17,10 +17,12 @@ export function SelectedElementHead(props: { selection: ElementReference; kindTi
           <WrappableElementName name={props.selection.name} />
         </span>
       </div>
-      <button type="button" className="chip remove-button" disabled={props.removalPending} onClick={props.onRemove}>
-        <span className="en">Remove</span>
-        <span className="zh">删除</span>
-      </button>
+      {props.onRemove !== null && (
+        <button type="button" className="chip remove-button" disabled={props.removalPending} onClick={props.onRemove}>
+          <span className="en">Remove</span>
+          <span className="zh">删除</span>
+        </button>
+      )}
       {props.refusal !== null && (
         <p className="field-message refused head-refusal" role="alert">
           {props.refusal.message}

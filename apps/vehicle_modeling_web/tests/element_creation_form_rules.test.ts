@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { readElementKinds } from '../src/service/vehicle_modeling_service_protocol.ts';
 import { blankEntries, fixedPropertyReading, formProperties, readCreationForm, refusedField, type FormEntries } from '../src/ui/element_creation_form_rules.ts';
-import { fakeVehicle } from './fake_vehicle_modeling_service.ts';
+import { described, fakeVehicle } from './fake_vehicle_modeling_service.ts';
 
 // The creation form asks for the name and every editable property, starts
 // empty, and sends only what is filled in, beside what the row's offer fixes.
@@ -11,7 +11,7 @@ import { fakeVehicle } from './fake_vehicle_modeling_service.ts';
 const kinds = readElementKinds({
   element_kinds: fakeVehicle().kinds.map((kind) => ({
     ...kind,
-    properties: kind.properties.map((property) => ({ ...property, section: property.section ?? null })),
+    properties: kind.properties.map(described),
     attachment: kind.attachment ?? null,
   })),
 });
@@ -37,8 +37,8 @@ test('what is filled in is sent by property, the name on its own', () => {
     name: { valueKind: 'element_name', text: 'spring_b' },
     end_a: { ...(blank['end_a'] as Extract<FormEntries[string], { valueKind: 'element_reference' }>), chosen: 'frame_a' },
     rate_quantity: { valueKind: 'vector3', texts: ['1', '2.5e3', '-3'] },
-    axis_choice: { valueKind: 'token', choices: ['axis_x', 'axis_y', 'axis_z'], chosen: 'axis_y' },
-    curve_quantity: { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rows: [['0.1', '30']] },
+    axis_choice: { ...(blank.axis_choice as Extract<FormEntries[string], { valueKind: 'token' }>), chosen: 'axis_y' },
+    curve_quantity: { ...(blank.curve_quantity as Extract<FormEntries[string], { valueKind: 'saturated_piecewise_linear_damper_curve' }>), rows: [['0.1', '30']] },
   };
   assert.deepEqual(readCreationForm(springKind, {}, entries), {
     outcome: 'ready',
@@ -68,9 +68,10 @@ test('a property the row fixes is shown with its value, takes no entry, and is a
 test('a field filled in only in part, or with a text that is no number, is pointed at and nothing is sent', () => {
   const partVector = readCreationForm(springKind, {}, { ...blankEntries(springKind, {}), rate_quantity: { valueKind: 'vector3', texts: ['1', '', '3'] } });
   assert.deepEqual(partVector, { outcome: 'unreadable', property: 'rate_quantity', at: 1 });
+  const blank = blankEntries(springKind, {});
   const badRow = readCreationForm(springKind, {}, {
-    ...blankEntries(springKind, {}),
-    curve_quantity: { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rows: [['0.1', '30'], ['fast', '40']] },
+    ...blank,
+    curve_quantity: { ...(blank.curve_quantity as Extract<FormEntries[string], { valueKind: 'saturated_piecewise_linear_damper_curve' }>), rows: [['0.1', '30'], ['fast', '40']] },
   });
   assert.deepEqual(badRow, { outcome: 'unreadable', property: 'curve_quantity', at: 2 });
 });

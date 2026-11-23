@@ -4,7 +4,6 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 import { kindTitleInASentence } from './kind_title_in_a_sentence.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
-/** What a removal takes besides the element: how many elements refer to it, each of them listed, and that undo brings them back. */
 export function ElementsRemovedWithElementList(props: { element: ElementReference; removedElements: readonly ElementReference[]; kinds: readonly ElementKindDescription[] }) {
   const { element, removedElements, kinds } = props;
   const others = removedElements.length - 1;
@@ -12,9 +11,8 @@ export function ElementsRemovedWithElementList(props: { element: ElementReferenc
   return (
     <>
       <p className="removal-question">
-        Removing this {kindTitleInASentence(kindTitle)} also removes the {others} {others === 1 ? 'element' : 'elements'} that refer to it, directly or
-        through one another.
-        <span className="zh">删除该{kindTitle.zh}将一并删除直接或间接引用它的 {others} 个元素。</span>
+        Removing this {kindTitleInASentence(kindTitle)} will also remove {others} linked {others === 1 ? 'element' : 'elements'}.
+        <span className="zh">删除此{kindTitle.zh}也会删除 {others} 个关联元素。</span>
       </p>
       <ul className="removed-list">
         {removedElements.map((each) => (
@@ -28,9 +26,6 @@ export function ElementsRemovedWithElementList(props: { element: ElementReferenc
           </li>
         ))}
       </ul>
-      <p className="removal-note">
-        Undo brings them all back. <span className="zh">撤销可全部恢复。</span>
-      </p>
     </>
   );
 }
