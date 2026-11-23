@@ -74,19 +74,8 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
     Require(!project.contact_record &&
                 !project.gravitational_acceleration_meters_per_second_squared &&
                 project.free_body_placements.empty() && project.element_groups.empty() &&
-                project.visual_definition_document.empty(),
+                !project.visual_definition,
             vehicle_name + ": an imported project holds more than its vehicle definition");
-    // A visual definition made for the vehicle states each body's shapes under
-    // the body's own name.
-    Require(
-        std::ranges::equal(project.visual_definition_body_names, reference.definition.rigid_bodies,
-                           [](const vehicle_project::VisualDefinitionBodyName& named,
-                              const configuration::VehicleRigidBodyDefinition& body) {
-                               return named.body_name == body.name &&
-                                      named.visual_definition_body_name == body.name;
-                           }),
-        vehicle_name +
-            ": an imported project does not state every body's shapes under its own name");
     vehicle_project::RequireVehicleProjectInvariants(project);
     Require(Same(reference.definition, vehicle_project::GenerateVehicleDefinition(project)),
             vehicle_name +
@@ -218,33 +207,6 @@ void VerifyPlacementRefusals(const VehicleProject& placed) {
                    vehicle_name + ": a rotation that is not a unit quaternion");
 }
 
-void VerifyVisualDefinitionBodyNameRefusals(const VehicleProject& opened) {
-    const std::string& vehicle_name = opened.vehicle_definition.vehicle_name;
-    VehicleProject project = opened;
-    const auto check_project = [&project] {
-        vehicle_project::RequireVehicleProjectInvariants(project);
-    };
-
-    project.visual_definition_body_names.push_back(
-        {.body_name = "absent_body", .visual_definition_body_name = "absent_body"});
-    RequireRefusal(check_project, "visual_definition_body_names['absent_body']",
-                   vehicle_name + ": shapes stated for a body the vehicle does not declare");
-
-    const vehicle_project::VisualDefinitionBodyName& first =
-        opened.visual_definition_body_names.front();
-    project = opened;
-    project.visual_definition_body_names.push_back(first);
-    RequireRefusal(check_project, "repeats '" + first.body_name + "'",
-                   vehicle_name + ": a second shape name for one body");
-
-    project = opened;
-    project.visual_definition_body_names.front().visual_definition_body_name.clear();
-    RequireRefusal(
-        check_project,
-        "visual_definition_body_names['" + first.body_name + "'].visual_definition_body_name",
-        vehicle_name + ": an empty shape name");
-}
-
 // A carrier and its body share a name; as members of different kinds they are
 // different elements and may sit in different groups.
 std::vector<ElementGroup> MakeElementGroups(const VehicleProject& project) {
@@ -354,7 +316,6 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
     vehicle_project::PlaceFreeBodiesAtStartupPoses(project, reference.startup_state);
     VerifyStartupPosesPlaceEveryFreeBody(project, reference);
     VerifyPlacementRefusals(project);
-    VerifyVisualDefinitionBodyNameRefusals(project);
 
     project.contact_record = reference.contact_record;
     VerifyGroupingOnlyOrganises(project);

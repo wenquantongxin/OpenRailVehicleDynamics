@@ -368,8 +368,18 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
         Require(ElementsOf(markers->children) == expected,
                 vehicle_name + ": the markers of " + Describe(body_element) +
                     " are not the fixed frames naming it");
-        Require(ChildTitled(row, "Geometry")->note.has_value(),
-                vehicle_name + ": the geometry of " + Describe(body_element) + " has no note");
+        const auto& geometry = *ChildTitled(row, "Geometry");
+        const std::array editable_shapes{ElementKind::kVisualBox, ElementKind::kVisualCylinder,
+                                         ElementKind::kVisualSphere};
+        Require(std::ranges::equal(geometry.creates, editable_shapes, {},
+                                   &ModelTreeCreationOffer::kind) &&
+                    std::ranges::all_of(geometry.creates,
+                                        [&](const auto& offer) {
+                                            return std::get<ReferencedElementName>(
+                                                       offer.fixed_properties.at("body_name"))
+                                                       .name == body.name;
+                                        }),
+                vehicle_name + ": geometry creation is not scoped to its rigid body");
     }
     Require(ChildTitled(bodies, "Owner not found") == nullptr,
             vehicle_name + ": every marker's body exists, yet some are under 'Owner not found'");
@@ -636,7 +646,7 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
     const ModelTreeNode& wheel_rail = DomainTitled(tree_without_contact, "Wheel-rail");
     Require(wheel_rail.children.empty() && wheel_rail.creates.empty() &&
                 wheel_rail.note.has_value() &&
-                wheel_rail.note->en.find("contact record") != std::string::npos,
+                wheel_rail.note->en == "Not configured" && wheel_rail.note->zh == "未配置",
             "the wheel-rail domain of a project without a contact record has rows or no note");
 
     // A project failing its check has the same tree.

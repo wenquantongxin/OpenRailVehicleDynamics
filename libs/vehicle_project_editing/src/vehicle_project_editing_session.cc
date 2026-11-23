@@ -11,11 +11,13 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 #include "vehicle_definition_validation.h"
 #include "vehicle_project_element_creation.h"
+#include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
 #include "vehicle_project_element_removal.h"
 #include "vehicle_project_preview_computation.h"
@@ -35,13 +37,40 @@ void GiveProjectNames(vehicle_project::VehicleProject& project, const std::strin
     project.vehicle_definition.mechanical_definition_identifier = name;
 }
 
+// Check a shape after all the fields of an edit have been assigned. A
+// cylinder creation can, for example, move both endpoints together.
+std::expected<ElementReference, SubjectEditRefusal> ValidateEditedElement(
+    const vehicle_project::VehicleProject& project, const ElementReference& element,
+    std::optional<std::string> property_name) {
+    return vehicle_project::VisitElementKind(
+        element.kind,
+        [&]<typename KindRecords>(
+            KindRecords) -> std::expected<ElementReference, SubjectEditRefusal> {
+            if constexpr (requires(const typename KindRecords::Record& record) {
+                              RequireValidVisualPart(record);
+                          }) {
+                try {
+                    RequireValidVisualPart(
+                        *vehicle_project::FindElementRecord<KindRecords>(project, element.name));
+                } catch (const std::invalid_argument& failure) {
+                    return std::unexpected(
+                        SubjectEditRefusal{element, property_name, failure.what()});
+                }
+            }
+            return element;
+        });
+}
+
 // Sets one property of `subject` in `project`, through the element tables or
 // the settings tables.
 std::expected<PropertySubject, SubjectEditRefusal> AssignSubjectProperty(
     vehicle_project::VehicleProject& project, const PropertySubject& subject,
     std::string_view property_name, const PropertyValue& value) {
     if (const auto* const element = std::get_if<ElementReference>(&subject)) {
-        return internal::AssignElementProperty(project, *element, property_name, value);
+        return internal::AssignElementProperty(project, *element, property_name, value)
+            .and_then([&](const ElementReference& assigned) {
+                return ValidateEditedElement(project, assigned, std::string(property_name));
+            });
     }
     return internal::AssignSettingsProperty(project, std::get<ProjectSettings>(subject),
                                             property_name, value)
@@ -64,7 +93,8 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
     std::expected<PropertySubject, SubjectEditRefusal> assigned =
         AssignSubjectProperty(edited, subject, property_name, value);
     if (assigned.has_value()) {
-        AdoptEdit(std::move(edited));
+        const auto* const element = std::get_if<ElementReference>(&subject);
+        AdoptEdit(std::move(edited), element && internal::IsVisualPart(element->kind));
     }
     return assigned;
 }
@@ -78,9 +108,12 @@ std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession
     }
     vehicle_project::VehicleProject edited = project_;
     std::expected<ElementReference, SubjectEditRefusal> created =
-        internal::CreateElement(edited, kind, name, properties);
+        internal::CreateElement(edited, kind, name, properties)
+            .and_then([&](const ElementReference& element) {
+                return ValidateEditedElement(edited, element, std::nullopt);
+            });
     if (created.has_value()) {
-        AdoptEdit(std::move(edited));
+        AdoptEdit(std::move(edited), internal::IsVisualPart(kind));
     }
     return created;
 }
@@ -116,7 +149,7 @@ VehicleProjectEditingSession::RemoveElement(const ElementReference& element) {
     if (removed.has_value()) {
         vehicle_project::VehicleProject edited = project_;
         internal::RemoveElements(edited, *removed);
-        AdoptEdit(std::move(edited));
+        AdoptEdit(std::move(edited), internal::IsVisualPart(element.kind));
     }
     return removed;
 }
@@ -126,35 +159,47 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference&
     return internal::CollectElementsRemovedWith(project_, element);
 }
 
-void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited) {
+void VehicleProjectEditingSession::AdvanceRevision(bool visual_only) {
+    ++revision_;
+    if (!visual_only) {
+        mechanical_check_.reset();
+    } else if (mechanical_check_ && mechanical_check_->refusals.empty()) {
+        preview_->project_revision = revision_;
+    }
+}
+
+void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited,
+                                             bool visual_only) {
     // The redo history goes, and with it the saved state when it lay there.
     if (saved_state_position_.has_value() && *saved_state_position_ > undo_snapshots_.size()) {
         saved_state_position_.reset();
     }
-    undo_snapshots_.push_back(std::move(project_));
+    undo_snapshots_.push_back({std::move(project_), visual_only});
     project_ = std::move(edited);
     redo_snapshots_.clear();
-    ++revision_;
+    AdvanceRevision(visual_only);
 }
 
 void VehicleProjectEditingSession::Undo() {
     if (undo_snapshots_.empty()) {
         throw std::logic_error("vehicle project editing: there is no step to undo");
     }
-    redo_snapshots_.push_back(std::move(project_));
-    project_ = std::move(undo_snapshots_.back());
+    HistoryStep& step = undo_snapshots_.back();
+    redo_snapshots_.push_back({std::move(project_), step.visual_only});
+    project_ = std::move(step.project);
+    AdvanceRevision(step.visual_only);
     undo_snapshots_.pop_back();
-    ++revision_;
 }
 
 void VehicleProjectEditingSession::Redo() {
     if (redo_snapshots_.empty()) {
         throw std::logic_error("vehicle project editing: there is no step to redo");
     }
-    undo_snapshots_.push_back(std::move(project_));
-    project_ = std::move(redo_snapshots_.back());
+    HistoryStep& step = redo_snapshots_.back();
+    undo_snapshots_.push_back({std::move(project_), step.visual_only});
+    project_ = std::move(step.project);
+    AdvanceRevision(step.visual_only);
     redo_snapshots_.pop_back();
-    ++revision_;
 }
 
 void VehicleProjectEditingSession::SaveVehicleProject() {
@@ -176,14 +221,14 @@ void VehicleProjectEditingSession::SaveVehicleProjectAs(
     // takes them, and no step is added.
     if (project_.vehicle_definition.vehicle_name != file.name ||
         project_.vehicle_definition.mechanical_definition_identifier != file.name) {
-        ++revision_;
+        AdvanceRevision(false);
     }
     project_ = std::move(renamed);
-    for (vehicle_project::VehicleProject& snapshot : undo_snapshots_) {
-        GiveProjectNames(snapshot, file.name);
+    for (HistoryStep& snapshot : undo_snapshots_) {
+        GiveProjectNames(snapshot.project, file.name);
     }
-    for (vehicle_project::VehicleProject& snapshot : redo_snapshots_) {
-        GiveProjectNames(snapshot, file.name);
+    for (HistoryStep& snapshot : redo_snapshots_) {
+        GiveProjectNames(snapshot.project, file.name);
     }
     associated_file_ = file;
     saved_state_position_ = undo_snapshots_.size();
@@ -196,7 +241,13 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     } catch (const std::exception& refusal) {
         report.refusals.emplace_back(refusal.what());
     }
-    // Placements, shape names and groups take no part in generation or
+    const bool project_invariants_hold = report.refusals.empty();
+    if (project_invariants_hold && mechanical_check_) {
+        return *mechanical_check_;
+    }
+    report.coverage_statements.emplace_back(
+        "Model identifiers, references, groups, free-body placements and station offsets.");
+    // Placements and groups take no part in generation or
     // assembly, so a refusal above does not keep the assembly from being
     // checked. The declaration rules of a vehicle file come first, on the
     // definition assembly would receive, at the place it holds in a project
@@ -220,6 +271,12 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     }
     std::unique_ptr<configuration::AssembledVehicleSystem> system;
     if (assembly_attempted) {
+        report.coverage_statements.emplace_back(
+            "Multibody assembly: bodies, joints, force elements and gravity.");
+        if (project_.contact_record) {
+            report.coverage_statements.emplace_back(
+                "Wheel-rail contact declarations: carriers and interfaces.");
+        }
         try {
             system = configuration::AssembleVehicleSystem(
                 vehicle, *gravity,
@@ -230,17 +287,19 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     }
 
     for (const std::string& body_name : vehicle_project::CollectUnplacedFreeBodyNames(project_)) {
-        report.information.push_back("free body '" + body_name +
-                                     "' is not placed; the preview draws neither it nor any "
-                                     "body jointed to it");
-    }
-    if (!project_.contact_record.has_value()) {
-        report.information.emplace_back("the project has no wheel-rail contact record yet");
+        report.information.push_back("Set the placement of free body '" + body_name +
+                                     "' to preview it and its attached bodies.");
     }
 
     if (report.refusals.empty()) {
         preview_ =
             internal::ComputeVehicleProjectPreview(project_, vehicle, system->model(), revision_);
+    }
+    // Group membership can depend on a visual part; recheck those invariants independently.
+    if (project_invariants_hold) {
+        mechanical_check_ = report;
+    } else {
+        mechanical_check_.reset();
     }
     return report;
 }

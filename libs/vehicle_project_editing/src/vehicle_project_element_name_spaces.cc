@@ -19,9 +19,9 @@ constexpr std::array kBodyAndFrameNameSpace{ElementKind::kRigidBody, ElementKind
 constexpr std::array kContactCarrierNameSpace{ElementKind::kContactCarrier};
 constexpr std::array kContactInterfaceNameSpace{ElementKind::kContactInterface};
 
-constexpr std::array<std::span<const ElementKind>, 5> kNameSpaces{
-    kBodyAndFrameNameSpace, kJointKinds, kForceElementKinds, kContactCarrierNameSpace,
-    kContactInterfaceNameSpace};
+constexpr std::array<std::span<const ElementKind>, 6> kNameSpaces{
+    kBodyAndFrameNameSpace,     kJointKinds,     kForceElementKinds, kContactCarrierNameSpace,
+    kContactInterfaceNameSpace, kVisualPartKinds};
 
 // The name the multibody model gives the world's own body and frame
 // (libs/multibody_model/src/multibody_model.cc), which it exports no constant

@@ -32,7 +32,7 @@
 // body takes exactly what refers to it, transitively, as the consequences said
 // beforehand, with the records that followed it; renaming a body renames it
 // wherever it is referred to, its contact carrier of the same name keeping its
-// own name, and its station layout entry, placement, shape name and group
+// own name, and its station layout entry, placement, visual parts and group
 // membership follow, by kind, and GZ18 with its car body renamed passes the
 // check; every edit the contract refuses is refused by element and property
 // and changes nothing; edits alone give a GZ18 bogie a third axle that passes
@@ -90,13 +90,6 @@ const vehicle_project::FreeBodyPlacement* FindPlacement(const VehicleProject& pr
     const auto found = std::ranges::find(project.free_body_placements, body_name,
                                          &vehicle_project::FreeBodyPlacement::body_name);
     return found == project.free_body_placements.end() ? nullptr : std::to_address(found);
-}
-
-const vehicle_project::VisualDefinitionBodyName* FindVisualDefinitionName(
-    const VehicleProject& project, const std::string& body_name) {
-    const auto found = std::ranges::find(project.visual_definition_body_names, body_name,
-                                         &vehicle_project::VisualDefinitionBodyName::body_name);
-    return found == project.visual_definition_body_names.end() ? nullptr : std::to_address(found);
 }
 
 // Every element of the project in outline order.
@@ -231,6 +224,12 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
             taken.push_back({ElementKind::kContactInterface, interface.interface_name});
         }
     }
+    if (project.visual_definition) {
+        for (const auto& box : project.visual_definition->boxes) {
+            if (box.body_name == body)
+                taken.push_back({ElementKind::kVisualBox, box.name});
+        }
+    }
     return taken;
 }
 
@@ -241,8 +240,10 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
 void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& body_name,
                          const std::vector<ElementReference>& required) {
     const std::string what = reference.definition.vehicle_name + " body '" + body_name + "'";
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
-    const VehicleProject opened = session.project();
+    VehicleProject opened = PlacedProjectWithContact(reference);
+    opened.visual_definition.emplace().boxes.push_back(
+        {.name = "body_box", .body_name = body_name});
+    VehicleProjectEditingSession session(opened);
     const ElementReference body{ElementKind::kRigidBody, body_name};
     const std::vector<ElementReference> expected = ExpectedRemovalOfBody(opened, body_name);
     Require(std::ranges::all_of(required,
@@ -277,8 +278,8 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
                 std::ranges::find(layout.wheel_pair_station_reference_body_names, body_name) ==
                     layout.wheel_pair_station_reference_body_names.end() &&
                 FindPlacement(session.project(), body_name) == nullptr &&
-                FindVisualDefinitionName(session.project(), body_name) == nullptr,
-            "removing " + what + " left its station layout entry, placement or shape name");
+                session.project().visual_definition->boxes.empty(),
+            "removing " + what + " left its station layout entry, placement or visual part");
 
     session.Undo();
     Require(SameProject(opened, session.project()),
@@ -402,17 +403,19 @@ void SubstituteBodyName(configuration::VehicleDefinition& vehicle, const std::st
 
 // Renaming GZ18's first wheelset body renames it wherever it is referred to;
 // its contact carrier of the same name keeps its own name and names the
-// renamed body; the station layout, the placement and the shape name follow,
-// the shape name still being the one the body had; the check still passes.
+// renamed body; the station layout, placement and visual parts follow.
 void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
-    const VehicleProject opened = session.project();
     const configuration::VehicleContactCarrierDeclaration& carrier =
         gz18.contact_record.declaration.carriers.front();
     Require(carrier.carrier_name == carrier.body_name,
             "GZ18's first contact carrier no longer shares its body's name");
     const std::string old_name = carrier.body_name;
     const std::string new_name = old_name + "_renamed";
+
+    VehicleProject opened = PlacedProjectWithContact(gz18);
+    opened.visual_definition.emplace().boxes.push_back(
+        {.name = "wheel_mark", .body_name = old_name});
+    VehicleProjectEditingSession session(opened);
 
     const auto renamed = std::get<ElementReference>(RequireAccepted(
         session.SetSubjectProperty(ElementReference{ElementKind::kRigidBody, old_name}, "name",
@@ -462,18 +465,16 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
                      old_placement->vertical_offset_in_local_track_frame_meters},
                 *new_placement),
         "the renamed body's placement did not follow it");
-    const vehicle_project::VisualDefinitionBodyName* const shapes =
-        FindVisualDefinitionName(session.project(), new_name);
-    Require(shapes != nullptr && shapes->visual_definition_body_name == old_name &&
-                FindVisualDefinitionName(session.project(), old_name) == nullptr,
-            "the renamed body does not keep the name its shapes are stated under");
-
+    auto expected_visual = *opened.visual_definition;
+    expected_visual.boxes.front().body_name = new_name;
+    Require(session.project().visual_definition == expected_visual,
+            "the wheelset's shape did not keep its name while following its owner");
     RequireCheckPasses(session, "GZ18 with a renamed wheelset body");
-    const VehicleProjectPreview& preview = *session.preview();
-    const auto drawn = std::ranges::find(preview.rigid_bodies, new_name,
-                                         &vehicle_project_editing::RigidBodyDrawing::body_name);
-    Require(drawn != preview.rigid_bodies.end() && drawn->visual_definition_body_name == old_name,
-            "the renamed body is not drawn with the shapes it had");
+    const auto& bodies = session.preview()->rigid_bodies;
+    Require(
+        std::ranges::find(bodies, new_name,
+                          &vehicle_project_editing::RigidBodyDrawing::body_name) != bodies.end(),
+        "the preview does not draw the renamed wheelset");
 }
 
 // GZ18's car body renamed: it is renamed wherever it is referred to, its
@@ -767,10 +768,13 @@ void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
             "the check stopped reporting the contact record's remaining mismatches");
 }
 
-// A body created in the session has no shapes; the bodies the vehicle opened
-// with have the shapes stated under their own names.
+// A new body has no visual parts.
 void VerifyCreatedBodyHasNoShapes(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProject project = PlacedProjectWithContact(gz18);
+    project.visual_definition.emplace().spheres.push_back(
+        {.name = "roof_light", .body_name = "carbody"});
+    const auto visual_before = project.visual_definition;
+    VehicleProjectEditingSession session(std::move(project));
     const ElementReference body{ElementKind::kRigidBody, "created_box"};
     RequireAccepted(
         session.AddRigidBody(body.name,
@@ -779,16 +783,9 @@ void VerifyCreatedBodyHasNoShapes(const ReferenceVehicle& gz18) {
                                Eigen::Vector3d::Ones().eval()}},
                              FreeInWorldAttachment{}),
         "creating a free body");
-    Require(FindVisualDefinitionName(session.project(), body.name) == nullptr,
-            "a body created in the session has a name its shapes are stated under");
+    Require(session.project().visual_definition == visual_before,
+            "creating a rigid body also created or changed its geometry");
     RequireCheckPasses(session, "GZ18 with a created body");
-    for (const vehicle_project_editing::RigidBodyDrawing& drawing :
-         session.preview()->rigid_bodies) {
-        const std::optional<std::string> expected =
-            drawing.body_name == body.name ? std::nullopt : std::optional(drawing.body_name);
-        Require(drawing.visual_definition_body_name == expected,
-                "body '" + drawing.body_name + "' is drawn with other shapes than its own");
-    }
 }
 
 // Every axis token is one the check accepts.

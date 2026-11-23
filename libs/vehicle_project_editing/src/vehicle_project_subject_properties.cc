@@ -35,7 +35,6 @@ using vehicle_project::ElementReference;
 using vehicle_project::VehicleProject;
 using vehicle_project::VisitElementKind;
 
-// Every element property can be edited.
 PropertyDescription Described(std::string_view name, PropertyValueKind value_kind) {
     return {.name = name, .value_kind = value_kind, .editable = true};
 }
@@ -44,6 +43,11 @@ PropertyDescription Described(std::string_view name, PropertyValueKind value_kin
 
 template <typename Record>
 PropertyDescription DescribeMember(std::string_view name, double Record::*) {
+    return Described(name, PropertyValueKind::kNumber);
+}
+
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, std::optional<double> Record::*) {
     return Described(name, PropertyValueKind::kNumber);
 }
 
@@ -76,6 +80,7 @@ template <typename Record>
 PropertyDescription DescribeMember(std::string_view name, const TextTokenMember<Record>& token) {
     PropertyDescription description = Described(name, PropertyValueKind::kToken);
     description.choices = token.tokens;
+    description.choice_titles = token.titles;
     return description;
 }
 
@@ -84,6 +89,7 @@ PropertyDescription DescribeMember(std::string_view name,
                                    const ValueTokenMember<Record, Value>& token) {
     PropertyDescription description = Described(name, PropertyValueKind::kToken);
     description.choices = token.tokens;
+    description.choice_titles = token.titles;
     return description;
 }
 
@@ -126,7 +132,11 @@ std::span<const PropertyDescription> Descriptions() {
             described.push_back(std::visit(
                 [&property](const auto& member) { return DescribeMember(property.name, member); },
                 property.member));
+            described.back().title = property.title;
             described.back().section = DescribeSection(property.section);
+            if constexpr (std::is_same_v<Record, vehicle_project::VisualAxes>) {
+                described.back().editable = false;
+            }
         }
         if constexpr (std::is_same_v<Record, VehicleRigidBodyDefinition>) {
             for (const internal::BodyKeyedProperty& property : kBodyKeyedProperties) {
@@ -135,6 +145,7 @@ std::span<const PropertyDescription> Descriptions() {
                         return Described(property.name, BodyKeyedValueKind(member));
                     },
                     property.member));
+                described.back().title = property.title;
                 described.back().section = DescribeSection(property.section);
             }
         }
@@ -148,6 +159,12 @@ std::span<const PropertyDescription> Descriptions() {
 template <typename Record, typename Value>
 PropertyValue ReadMember(const Record& record, Value Record::* member) {
     return PropertyValue(std::in_place_type<Value>, record.*member);
+}
+
+// An omitted box corner radius draws square corners.
+template <typename Record>
+PropertyValue ReadMember(const Record& record, std::optional<double> Record::* member) {
+    return (record.*member).value_or(0.0);
 }
 
 // A carrier's basis and a marker's matrix, the only other record's matrix, are
@@ -277,7 +294,10 @@ PropertyDescription DescribeSettingsMember(std::string_view name,
 template <typename Record, typename Value>
 PropertyDescription DescribeSettingsMember(std::string_view name,
                                            const SettingsTokenMember<Record, Value>& token) {
-    return {.name = name, .value_kind = PropertyValueKind::kToken, .choices = token.tokens};
+    return {.name = name,
+            .value_kind = PropertyValueKind::kToken,
+            .choices = token.tokens,
+            .choice_titles = token.titles};
 }
 
 template <typename Records>
@@ -295,6 +315,7 @@ std::span<const PropertyDescription> SettingsDescriptions() {
                         held));
                 },
                 property.member);
+            described.back().title = property.title;
             described.back().editable = property.editable();
         }
         return described;

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -28,6 +29,23 @@ std::size_t DeclarationIndex(const VehicleProject& project, const ElementReferen
         });
 }
 
+// A display carrier names the body of a carrier with a remaining wheel position.
+std::set<std::string> BodiesWithWheelPositions(const VehicleProject& project) {
+    std::set<std::string> bodies;
+    if (project.visual_definition && project.contact_record) {
+        const auto& declaration = project.contact_record->declaration;
+        for (const auto& carrier : declaration.carriers) {
+            if (std::ranges::find(
+                    declaration.interfaces, carrier.carrier_name,
+                    &configuration::VehicleContactInterfaceDeclaration::carrier_name) !=
+                declaration.interfaces.end()) {
+                bodies.insert(carrier.body_name);
+            }
+        }
+    }
+    return bodies;
+}
+
 }  // namespace
 
 std::expected<std::vector<ElementReference>, SubjectEditRefusal> CollectElementsRemovedWith(
@@ -37,6 +55,10 @@ std::expected<std::vector<ElementReference>, SubjectEditRefusal> CollectElements
     };
     if (!vehicle_project::ContainsElement(project, element)) {
         return refuse("this project contains no " + vehicle_project::DescribeElement(element));
+    }
+
+    if (element.kind == vehicle_project::ElementKind::kVisualAxes) {
+        return refuse("visual axes follow their body and are read-only");
     }
 
     std::vector<ElementReference> removed{element};
@@ -54,6 +76,7 @@ std::expected<std::vector<ElementReference>, SubjectEditRefusal> CollectElements
 }
 
 void RemoveElements(VehicleProject& project, std::span<const ElementReference> elements) {
+    const auto before = BodiesWithWheelPositions(project);
     for (const ElementReference& element : elements) {
         vehicle_project::VisitElementKind(
             element.kind, [&project, &element]<typename KindRecords>(KindRecords) {
@@ -62,6 +85,14 @@ void RemoveElements(VehicleProject& project, std::span<const ElementReference> e
                 });
             });
         RemoveRecordsFollowingElement(project, element);
+    }
+    if (!before.empty()) {
+        const auto after = BodiesWithWheelPositions(project);
+        for (const std::string& body_name : before) {
+            if (!after.contains(body_name)) {
+                RemoveVisualCarrierBinding(*project.visual_definition, body_name);
+            }
+        }
     }
 }
 

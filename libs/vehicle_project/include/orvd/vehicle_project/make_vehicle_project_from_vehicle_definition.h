@@ -5,11 +5,7 @@
 
 namespace orvd::vehicle_project {
 
-// The project a vehicle definition is opened as: the definition, and for every
-// rigid body its own name as the name its shapes are stated under, since a
-// visual definition made for this vehicle states each body's shapes under the
-// body's name in this definition. It has no contact record, no placements and
-// no groups yet.
+// A new project containing the supplied mechanical definition.
 [[nodiscard]] VehicleProject MakeVehicleProject(
     configuration::VehicleDefinition vehicle_definition);
 

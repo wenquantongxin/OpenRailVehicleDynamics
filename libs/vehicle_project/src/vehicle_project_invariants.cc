@@ -62,23 +62,6 @@ void RequirePlacementInvariants(const VehicleProject& project) {
     }
 }
 
-void RequireVisualDefinitionBodyNameInvariants(const VehicleProject& project) {
-    std::unordered_set<std::string> named_body_names;
-    for (const VisualDefinitionBodyName& named : project.visual_definition_body_names) {
-        const std::string what = "visual_definition_body_names['" + named.body_name + "']";
-        if (FindElementRecord<ElementKindRecords<ElementKind::kRigidBody>>(
-                project, named.body_name) == nullptr) {
-            Reject(what + " names a body this vehicle definition does not declare");
-        }
-        if (!named_body_names.insert(named.body_name).second) {
-            Reject("visual_definition_body_names repeats '" + named.body_name + "'");
-        }
-        if (named.visual_definition_body_name.empty()) {
-            Reject(what + ".visual_definition_body_name is empty");
-        }
-    }
-}
-
 // Checks one level of the grouping tree and everything below it. `path`
 // locates `groups` in the project. `containing_group_of_element` maps every
 // member met so far, by kind and name, to the path of its group.
@@ -118,7 +101,6 @@ void RequireGroupInvariants(
 
 void RequireVehicleProjectInvariants(const VehicleProject& project) {
     RequirePlacementInvariants(project);
-    RequireVisualDefinitionBodyNameInvariants(project);
     std::map<std::pair<ElementKind, std::string>, std::string> containing_group_of_element;
     RequireGroupInvariants(project, project.element_groups, "element_groups",
                            containing_group_of_element);

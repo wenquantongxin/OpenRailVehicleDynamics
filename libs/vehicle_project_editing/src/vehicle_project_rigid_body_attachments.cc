@@ -283,7 +283,7 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
     RigidBodyAttachment attachment{.state = reading.state};
     switch (reading.state) {
         case RigidBodyAttachmentState::kFree:
-            attachment.summary = {.en = "Moves freely in the world", .zh = "相对世界自由"};
+            attachment.summary = {.en = "6 DOF", .zh = "六自由度"};
             attachment.can_take_joint = true;
             break;
         case RigidBodyAttachmentState::kHangsOnJoint:
@@ -318,7 +318,7 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
 
 RigidBodyAttachmentDescription DescribeRigidBodyAttachment() {
     return {.title = {.en = "Attachment", .zh = "挂接"},
-            .free_title = {.en = "Free in the world", .zh = "相对世界自由"},
+            .free_title = {.en = "6 DOF", .zh = "六自由度"},
             .joint_title = {.en = "Joint", .zh = "铰"},
             .held_at_title = {.en = "Held at", .zh = "挂接在"},
             .joint_kinds = internal::kJointKinds,

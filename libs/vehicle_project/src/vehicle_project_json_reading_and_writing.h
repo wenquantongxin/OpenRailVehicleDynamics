@@ -12,8 +12,6 @@
 //                              {"w", "x", "y", "z"},
 //                              "lateral_offset_in_local_track_frame_meters",
 //                              "vertical_offset_in_local_track_frame_meters"}, ...],
-//    "visual_definition_body_names": [{"body_name",
-//                                      "visual_definition_body_name"}, ...],
 //    "element_groups": [{"name", "members": [{"kind", "name"}, ...],
 //                        "subgroups": [<group>, ...]}, ...],
 //    "visual_definition": <object> or null}
@@ -29,8 +27,7 @@ namespace orvd::vehicle_project::internal {
 // The document of `project`.
 //
 // Throws std::invalid_argument, naming the place in the document, when a
-// number is not finite, when the project states no gravitational acceleration,
-// and when its visual definition is not the text of a JSON object.
+// number is not finite or the project states no gravitational acceleration.
 [[nodiscard]] configuration::strict_json::Json EncodeVehicleProjectToJson(
     const VehicleProject& project);
 

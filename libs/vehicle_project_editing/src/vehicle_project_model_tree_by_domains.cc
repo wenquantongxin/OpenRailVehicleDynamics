@@ -100,16 +100,14 @@ ModelTreeNode DescribeGlobals() {
         }};
 }
 
-// The name a body's shapes are stated under, or that none are.
-Title DescribeGeometry(const VehicleProject& project, const std::string& body_name) {
-    const auto named = std::ranges::find(project.visual_definition_body_names, body_name,
-                                         &vehicle_project::VisualDefinitionBodyName::body_name);
-    if (named == project.visual_definition_body_names.end()) {
-        return {.en = "No shapes are stated for it.", .zh = "未记述它的形状。"};
+std::map<std::string, std::vector<ElementReference>> GeometryByBody(const VehicleProject& project) {
+    std::map<std::string, std::vector<ElementReference>> by_body;
+    if (project.visual_definition) {
+        VisitVisualPartsInOrder(*project.visual_definition, [&](const auto& part) {
+            by_body[part.body_name].push_back({VisualPartKind(part), part.name});
+        });
     }
-    return {.en = "Its shapes are stated under '" + named->visual_definition_body_name +
-                  "' in the visual definition.",
-            .zh = "其形状在显示定义中以“" + named->visual_definition_body_name + "”记述。"};
+    return by_body;
 }
 
 // Every rigid body with its markers and geometry, then the markers whose body
@@ -121,6 +119,7 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
                          .creates = {{.kind = ElementKind::kRigidBody}}};
     const auto& frames = project.vehicle_definition.fixed_frames;
     std::vector<bool> listed(frames.size(), false);
+    auto parts_by_body = GeometryByBody(project);
     for (const configuration::VehicleRigidBodyDefinition& body :
          project.vehicle_definition.rigid_bodies) {
         ModelTreeNode body_row = ElementRow(keys, {ElementKind::kRigidBody, body.name});
@@ -143,20 +142,37 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
             }
         }
         body_row.children.push_back(std::move(markers));
-        body_row.children.push_back({.key = "geometry:" + body_row.key,
-                                     .title = Title{.en = "Geometry", .zh = "几何"},
-                                     .note = DescribeGeometry(project, body.name)});
+        ModelTreeNode geometry{.key = "geometry:" + body_row.key,
+                               .title = Title{.en = "Geometry", .zh = "几何"}};
+        for (const ElementKind kind :
+             {ElementKind::kVisualBox, ElementKind::kVisualCylinder, ElementKind::kVisualSphere}) {
+            geometry.creates.push_back(
+                {.kind = kind,
+                 .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
+        }
+        if (const auto found = parts_by_body.find(body.name); found != parts_by_body.end()) {
+            for (const ElementReference& part : found->second) {
+                geometry.children.push_back(ElementRow(keys, part));
+            }
+            parts_by_body.erase(found);
+        }
+        body_row.children.push_back(std::move(geometry));
         bodies.children.push_back(std::move(body_row));
     }
     ModelTreeNode owner_not_found{
         .key = "markers_owner_not_found",
         .title = Title{.en = "Owner not found", .zh = "归属未解析"},
-        .note = Title{.en = "Markers naming a body this project does not have.",
-                      .zh = "所指刚体不在本工程中的标记点。"}};
+        .note = Title{.en = "Markers and shapes naming a body this project does not have.",
+                      .zh = "所指刚体不在本工程中的标记点和外形。"}};
     for (std::size_t index = 0; index < frames.size(); ++index) {
         if (!listed[index]) {
             owner_not_found.children.push_back(
                 ElementRow(keys, {ElementKind::kFixedFrame, frames[index].name}));
+        }
+    }
+    for (const auto& [owner, parts] : parts_by_body) {
+        for (const ElementReference& part : parts) {
+            owner_not_found.children.push_back(ElementRow(keys, part));
         }
     }
     if (!owner_not_found.children.empty()) {
@@ -255,8 +271,7 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
 ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& keys) {
     ModelTreeNode wheel_rail{.key = "wheel_rail", .title = Title{.en = "Wheel-rail", .zh = "轮轨"}};
     if (!project.contact_record.has_value()) {
-        wheel_rail.note = Title{.en = "The project has no wheel-rail contact record yet.",
-                                .zh = "本工程尚无轮轨接触记录。"};
+        wheel_rail.note = Title{.en = "Not configured", .zh = "未配置"};
         return wheel_rail;
     }
     wheel_rail.children.push_back(
@@ -324,6 +339,14 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-to-point linear spring-damper", .zh = "点对点线性弹簧阻尼"};
         case ElementKind::kPointToPointHystereticSpring:
             return {.en = "Point-to-point hysteretic spring", .zh = "点对点迟滞弹簧"};
+        case ElementKind::kVisualBox:
+            return {.en = "Box", .zh = "长方体"};
+        case ElementKind::kVisualCylinder:
+            return {.en = "Cylinder", .zh = "圆柱"};
+        case ElementKind::kVisualSphere:
+            return {.en = "Sphere", .zh = "球"};
+        case ElementKind::kVisualAxes:
+            return {.en = "Axes", .zh = "坐标轴"};
         case ElementKind::kContactCarrier:
             return {.en = "Contact carrier", .zh = "接触承载体"};
         case ElementKind::kContactInterface:

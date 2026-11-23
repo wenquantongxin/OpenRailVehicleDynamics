@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <expected>
 #include <span>
@@ -32,6 +33,14 @@ inline constexpr std::array kForceElementKinds{
     vehicle_project::ElementKind::kPointToPointLinearSpringDamper,
     vehicle_project::ElementKind::kPointToPointHystereticSpring,
 };
+
+inline constexpr std::array kVisualPartKinds{
+    vehicle_project::ElementKind::kVisualBox, vehicle_project::ElementKind::kVisualCylinder,
+    vehicle_project::ElementKind::kVisualSphere, vehicle_project::ElementKind::kVisualAxes};
+
+inline bool IsVisualPart(vehicle_project::ElementKind kind) {
+    return std::ranges::find(kVisualPartKinds, kind) != kVisualPartKinds.end();
+}
 
 // Whether the project holds an element of one of `kinds` named `name`.
 [[nodiscard]] bool ContainsElementOfKinds(const vehicle_project::VehicleProject& project,

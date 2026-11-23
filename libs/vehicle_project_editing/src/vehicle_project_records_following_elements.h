@@ -11,8 +11,7 @@
 // The records that follow an element without being elements, kept in step by
 // every edit that touches the element: its memberships in groups, and for a
 // rigid body its entry in the mechanical track station layout, the layout's
-// wheel-pair station reference list, its drawing placement and the name its
-// shapes are stated under.
+// wheel-pair station reference list, its drawing placement and display roles.
 
 namespace orvd::vehicle_project_editing::internal {
 

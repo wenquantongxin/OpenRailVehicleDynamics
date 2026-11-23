@@ -68,6 +68,18 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     return {};
 }
 
+template <typename Record>
+std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
+                                              std::optional<double> Record::* member,
+                                              const PropertyValue& value) {
+    const double number = std::get<double>(value);
+    if (!std::isfinite(number)) {
+        return std::unexpected(edit.quoted_property_name + " must be finite");
+    }
+    edit.record.*member = number;
+    return {};
+}
+
 // A rotation matrix holds the rotation the edit's three angles give.
 template <typename Record>
 std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,

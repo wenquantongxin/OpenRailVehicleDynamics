@@ -45,12 +45,18 @@ namespace orvd::vehicle_project_editing::internal {
 // kernel exports no list of.
 inline constexpr ValueTokens<wheel_rail_contact::RailProfileOriginMode, 2>
     kRailProfileOriginModeTokens{
-        .tokens = {"track_station", "profile_coordinate"},
+        .choices = TokenChoices(std::to_array<TitledChoice>({
+            {"track_station", {"Track station", "线路里程"}},
+            {"profile_coordinate", {"Profile coordinate", "型面坐标"}},
+        })),
         .values = {wheel_rail_contact::RailProfileOriginMode::kTrackStation,
                    wheel_rail_contact::RailProfileOriginMode::kProfileCoordinate}};
 
 inline constexpr ValueTokens<wheel_rail_contact::OutsideTableRule, 2> kOutsideTableRuleTokens{
-    .tokens = {"refuse", "asymptotic"},
+    .choices = TokenChoices(std::to_array<TitledChoice>({
+        {"refuse", {"Reject", "拒绝表外值"}},
+        {"asymptotic", {"Asymptotic", "渐近计算"}},
+    })),
     .values = {wheel_rail_contact::OutsideTableRule::kRefuse,
                wheel_rail_contact::OutsideTableRule::kAsymptotic}};
 
@@ -67,6 +73,7 @@ template <typename Record, typename Value>
 struct SettingsTokenMember {
     SettingsRecordMember<Record, Value> member;
     std::span<const std::string_view> tokens;
+    std::span<const PropertyTitle> titles;
     std::span<const Value> values;
 };
 
@@ -89,6 +96,7 @@ using EditableSettingsMember =
 template <typename Record>
 struct SettingsRecordProperty {
     std::string_view name;
+    PropertyTitle title;
     std::variant<ReadOnlySettingsMember<Record>, EditableSettingsMember<Record>> member;
 
     [[nodiscard]] constexpr bool editable() const {
@@ -130,7 +138,7 @@ constexpr auto SettingsMember() {
 template <typename Record, typename Value, std::size_t count>
 constexpr SettingsTokenMember<Record, Value> SettingsToken(
     SettingsRecordMember<Record, Value> member, const ValueTokens<Value, count>& tokens) {
-    return {member, tokens.tokens, tokens.values};
+    return {member, tokens.choices.tokens, tokens.choices.titles, tokens.values};
 }
 
 // Every member of each settings record, in declaration order.
@@ -139,6 +147,7 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Ve
     using Record = vehicle_project::VehicleProject;
     return std::to_array<SettingsRecordProperty<Record>>({
         {"gravitational_acceleration_meters_per_second_squared",
+         {"Gravitational acceleration", "重力加速度"},
          EditableSettingsMember<Record>(
              SettingsMember<&Record::gravitational_acceleration_meters_per_second_squared>())},
     });
@@ -147,8 +156,11 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Ve
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::VehicleDefinition>) {
     using Record = configuration::VehicleDefinition;
     return std::to_array<SettingsRecordProperty<Record>>({
-        {"vehicle_name", ReadOnlySettingsMember<Record>(SettingsMember<&Record::vehicle_name>())},
+        {"vehicle_name",
+         {"Model name", "模型名称"},
+         ReadOnlySettingsMember<Record>(SettingsMember<&Record::vehicle_name>())},
         {"mechanical_definition_identifier",
+         {"Mechanical definition identifier", "力学定义标识"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::mechanical_definition_identifier>())},
     });
@@ -160,13 +172,18 @@ constexpr auto PropertiesOfSettingsRecord(
     using Profile = configuration::ContactProfileReference;
     return std::to_array<SettingsRecordProperty<Record>>({
         {"profile.profile_identifier",
+         {"Profile identifier", "型面标识"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::profile, &Profile::profile_identifier>())},
-        {"profile.profile_path", ReadOnlySettingsMember<Record>(
-                                     SettingsMember<&Record::profile, &Profile::profile_path>())},
+        {"profile.profile_path",
+         {"Profile file", "型面文件"},
+         ReadOnlySettingsMember<Record>(
+             SettingsMember<&Record::profile, &Profile::profile_path>())},
         {"nominal_rolling_radius_meters",
+         {"Nominal rolling radius", "名义滚动半径"},
          EditableSettingsMember<Record>(SettingsMember<&Record::nominal_rolling_radius_meters>())},
         {"wheel_lateral_datum_magnitude_meters",
+         {"Lateral wheel datum distance", "车轮横向基准距离"},
          EditableSettingsMember<Record>(
              SettingsMember<&Record::wheel_lateral_datum_magnitude_meters>())},
     });
@@ -178,19 +195,27 @@ constexpr auto PropertiesOfSettingsRecord(
     using Profile = configuration::ContactProfileReference;
     return std::to_array<SettingsRecordProperty<Record>>({
         {"profile.profile_identifier",
+         {"Profile identifier", "型面标识"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::profile, &Profile::profile_identifier>())},
-        {"profile.profile_path", ReadOnlySettingsMember<Record>(
-                                     SettingsMember<&Record::profile, &Profile::profile_path>())},
+        {"profile.profile_path",
+         {"Profile file", "型面文件"},
+         ReadOnlySettingsMember<Record>(
+             SettingsMember<&Record::profile, &Profile::profile_path>())},
         {"track_gauge_meters",
+         {"Track gauge", "轨距"},
          EditableSettingsMember<Record>(SettingsMember<&Record::track_gauge_meters>())},
         {"gauge_measuring_depth_meters",
+         {"Gauge measuring depth", "轨距测量深度"},
          EditableSettingsMember<Record>(SettingsMember<&Record::gauge_measuring_depth_meters>())},
         {"pose_rail_cant_radians",
+         {"Rail cant for positioning", "钢轨定位轨底坡角"},
          EditableSettingsMember<Record>(SettingsMember<&Record::pose_rail_cant_radians>())},
         {"geometry_rail_cant_radians",
+         {"Rail cant for contact geometry", "接触几何轨底坡角"},
          EditableSettingsMember<Record>(SettingsMember<&Record::geometry_rail_cant_radians>())},
         {"profile_origin_mode",
+         {"Profile origin", "型面原点定位方式"},
          EditableSettingsMember<Record>(SettingsToken(
              SettingsMember<&Record::profile_origin_mode>(), kRailProfileOriginModeTokens))},
     });
@@ -208,72 +233,94 @@ constexpr auto PropertiesOfSettingsRecord(
     using Preprocessing = wheel_rail_contact::WheelProfilePreprocessingConfiguration;
     return std::to_array<SettingsRecordProperty<Record>>({
         {"contact_strategy_identifier",
+         {"Contact strategy", "接触策略"},
          ReadOnlySettingsMember<Record>(SettingsMember<&Record::contact_strategy_identifier>())},
         {"material.youngs_modulus_pascals",
+         {"Young’s modulus", "杨氏模量"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::material, &Material::youngs_modulus_pascals>())},
         {"material.poisson_ratio",
+         {"Poisson’s ratio", "泊松比"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::material, &Material::poisson_ratio>())},
         {"geometry.envelope_bin_width_meters",
+         {"Envelope bin width", "包络分箱宽度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::envelope_bin_width_meters>())},
         {"geometry.outline_sample_count",
+         {"Outline sample count", "轮廓采样点数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::outline_sample_count>())},
         {"geometry.contact_gap_epsilon_meters",
+         {"Contact gap tolerance", "接触间隙容差"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::contact_gap_epsilon_meters>())},
         {"geometry.island_merge_gap_tolerance_meters",
+         {"Contact island merging tolerance", "接触区域合并间隙容差"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::island_merge_gap_tolerance_meters>())},
         {"geometry.island_quadrature_stations",
+         {"Integration stations per contact island", "每个接触区域的积分站数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::island_quadrature_stations>())},
         {"normal.penetration_equivalence_factor",
+         {"Equivalent penetration factor", "等效压入系数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::normal, &Normal::penetration_equivalence_factor>())},
         {"normal.reference_damping_newton_seconds_per_meter",
+         {"Reference normal damping", "法向参考阻尼"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::normal,
                             &Normal::reference_damping_newton_seconds_per_meter>())},
         {"normal.reference_stiffness_newtons_per_meter",
+         {"Reference normal stiffness", "法向参考刚度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::normal, &Normal::reference_stiffness_newtons_per_meter>())},
         {"normal.damping_activation_penetration_meters",
+         {"Damping activation penetration", "阻尼激活压入量"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::normal, &Normal::damping_activation_penetration_meters>())},
         {"creepage.minimum_reference_speed_meters_per_second",
+         {"Minimum creepage reference speed", "蠕滑率最小参考速度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::creepage,
                             &Creepage::minimum_reference_speed_meters_per_second>())},
         {"friction.static_coefficient",
+         {"Static friction coefficient", "静摩擦系数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::friction, &Friction::static_coefficient>())},
         {"friction.limiting_fraction",
+         {"Limiting friction fraction", "极限摩擦系数比"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::friction, &Friction::limiting_fraction>())},
         {"friction.decay_per_meter_per_second",
+         {"Friction decay rate with speed", "摩擦系数随速度衰减率"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::friction, &Friction::decay_per_meter_per_second>())},
         {"friction.minimum_reference_speed_meters_per_second",
+         {"Minimum friction reference speed", "摩擦最小参考速度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::friction,
                             &Friction::minimum_reference_speed_meters_per_second>())},
         {"tangential.longitudinal_cells",
+         {"Longitudinal cells", "纵向网格数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::tangential, &Tangential::longitudinal_cells>())},
         {"tangential.lateral_strips",
+         {"Lateral strips", "横向条带数"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::tangential, &Tangential::lateral_strips>())},
         {"tangential.refinement_width",
+         {"Refinement width", "加密宽度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::tangential, &Tangential::refinement_width>())},
         {"creep_coefficients_outside_table",
+         {"Creep coefficients outside the table", "表外蠕滑系数处理"},
          ReadOnlySettingsMember<Record>(
              SettingsToken(SettingsMember<&Record::creep_coefficients_outside_table>(),
                            kOutsideTableRuleTokens))},
         {"wheel_profile_preprocessing.equal_arc_length_rescan_step_meters",
+         {"Wheel profile resampling step", "车轮型面等弧长重采样步长"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::wheel_profile_preprocessing,
                             &Preprocessing::equal_arc_length_rescan_step_meters>())},
@@ -376,7 +423,7 @@ inline std::string_view DescribeProjectSettings(ProjectSettings settings) {
 // Why the project holds no record for the settings, which only the wheel, the
 // rail and the contact computation can lack, with the contact record.
 inline std::string DescribeMissingSettingsRecord(ProjectSettings settings) {
-    return "this project has no wheel-rail contact record yet, so it has no " +
+    return "wheel-rail contact record required for " +
            std::string(DescribeProjectSettings(settings));
 }
 

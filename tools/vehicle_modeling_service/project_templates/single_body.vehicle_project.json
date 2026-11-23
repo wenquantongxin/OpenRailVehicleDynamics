@@ -83,11 +83,5 @@
         ]
       }
     ]
-  },
-  "visual_definition_body_names": [
-    {
-      "body_name": "body",
-      "visual_definition_body_name": "body"
-    }
-  ]
+  }
 }

@@ -43,7 +43,7 @@ using vehicle_project_editing::Title;
 
 // The texts the contract gives a reading.
 struct ContractTexts {
-    Title free{.en = "Moves freely in the world", .zh = "相对世界自由"};
+    Title free{.en = "6 DOF", .zh = "六自由度"};
     Title hanging{.en = "Hangs on a joint", .zh = "由铰挂接"};
     Title not_attached{.en = "Not attached", .zh = "未接入"};
     Title not_attached_note{.en = "Neither free nor held by a joint",

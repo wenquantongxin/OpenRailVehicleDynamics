@@ -23,6 +23,12 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
     const std::string kind_description(vehicle_project::DescribeElementKind(kind));
     const std::span<const PropertyDescription> descriptions = DescribeElementProperties(kind);
 
+    if (kind == vehicle_project::ElementKind::kVisualAxes) {
+        return refuse(std::nullopt, "visual axes follow their body and are read-only");
+    }
+    if (IsVisualPart(kind) && !project.visual_definition) {
+        project.visual_definition.emplace();
+    }
     const bool has_records =
         vehicle_project::VisitElementKind(kind, [&project]<typename KindRecords>(KindRecords) {
             return KindRecords::Records(project) != nullptr;
@@ -65,6 +71,9 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
     vehicle_project::VisitElementKind(kind, [&project, &name]<typename KindRecords>(KindRecords) {
         typename KindRecords::Record record{};
         record.*KindRecords::kElementName = name;
+        if constexpr (requires { record.part_order; }) {
+            record.part_order = NextVisualPartOrder(*project.visual_definition);
+        }
         KindRecords::Records(project)->push_back(std::move(record));
     });
     for (const PropertyDescription& description : descriptions) {

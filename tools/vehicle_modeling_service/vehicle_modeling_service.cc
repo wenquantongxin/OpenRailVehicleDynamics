@@ -108,10 +108,11 @@
 //     wheel, rail,         every member of the wheel-rail contact record's
 //     contact_computation  three configuration records
 //   A property is described as
-//     {"name": "<name>", "value_kind": "<value kind>", "editable": <bool>,
+//     {"name": "<name>", "title": <title>, "value_kind": "<value kind>", "editable": <bool>,
 //      "section": <title> or null,
 //      "referenced_kinds": [<element kind>, ...], "optional": <bool>,
-//      "choices": ["<token>", ...], "row_fields": ["<field name>", ...]}
+//      "choices": ["<token>", ...], "choice_titles": {"<token>": <title>, ...},
+//      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
 //   where referenced_kinds and optional are given only for an
 //   element_reference, choices only for a token and row_fields only for a
 //   saturated_piecewise_linear_damper_curve, and holds a value of its value
@@ -193,10 +194,9 @@
 //                  "visual_definition_path": "<path>" or null}
 //     Loads the three records with the strict loaders. The start-up record
 //     supplies drawing placements and the gravity the project is checked
-//     under; contact declaration problems are reported by check. The visual
-//     definition file must hold a JSON object, which becomes the project's
-//     visual definition; with null the project has none. Every rigid body's
-//     shapes are stated under its name in the vehicle definition. Opens a new
+//     under; contact declaration problems are reported by check. When given,
+//     the visual definition supplies named parts in their owning bodies' frames
+//     and the optional wheel section. Opens a new
 //     session: revision 0, empty history, no preview, no project file and
 //     nothing unsaved. A refused open keeps the session that was open.
 //     result: {}
@@ -240,10 +240,8 @@
 //                       are measured from and which no record names, a node
 //                       selecting nothing; initial conditions, views and
 //                       simulation settings, not provided
-//       Bodies          every rigid body, with its markers (the fixed frames
-//                       naming it) and its geometry (a note on the name its
-//                       shapes are stated under); fixed frames naming a body
-//                       the project does not have are under "Owner not found"
+//       Bodies          every rigid body with its markers and visual parts;
+//                       items naming a missing body are under "Owner not found"
 //       Joints          one list of the joints, in outline order
 //       Force elements  one list of the force elements, in outline order
 //       Constraints     not provided
@@ -357,9 +355,8 @@
 //     empty and taken by no other element of the element's name space.
 //     Renaming changes every reference to the element and its group
 //     memberships, and for a rigid body its station layout entry, the layout's
-//     wheel-pair station list and its placement; the name its shapes are
-//     stated under stays. References the project
-//     already holds are not judged here, physical plausibility and the
+//     wheel-pair station list, its placement and its parts' owner. References
+//     the project already holds are not judged here, physical plausibility and the
 //     layout's own consistency neither; check judges them.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
@@ -410,7 +407,7 @@
 //     result: {"removed_elements": [<element>, ...]}
 //     Removes the element and every element holding a reference to one
 //     removed, transitively, with their station layout entries, placements,
-//     shape names and group memberships; groups stay. removed_elements lists
+//     display references and group memberships; groups stay. removed_elements lists
 //     everything removed, the element included, in outline order.
 //
 //   get_removal_consequences  {"element": <element>}
@@ -457,10 +454,13 @@
 //     covered and what passing means. A check that passes replaces the preview
 //     with one of the current revision.
 //
-//   get_visual_definition
-//     result: {"visual_definition": <object> or null}
-//     The visual definition the project's bodies are drawn with, as the JSON
-//     object it is; null when the project has none.
+//   get_visual_geometry
+//     result: {"parts": [<drawing>, ...], "wheel_section": <sizes> or null,
+//              "problems": ["<message>", ...]}
+//     Each part names its element and body, its shape and its local geometry
+//     in metres. Solids also name their appearance. The optional wheel section
+//     supplies its eight lengths. The drawings follow the project's part order
+//     and are available independently of a mechanical check.
 //
 //   get_preview
 //     result: {"preview": null} before any check has passed, otherwise
@@ -468,8 +468,7 @@
 //       "project_revision": <integer>,
 //       "rigid_bodies": [{"element": <element>,
 //                         "rotation_drawing_from_body": <rotation>,
-//                         "origin_in_drawing_frame_meters": <vector>,
-//                         "visual_definition_body_name": "<name>" or null},
+//                         "origin_in_drawing_frame_meters": <vector>},
 //                        ...],
 //       "fixed_frames": [{"element": <element>,
 //                         "rotation_drawing_from_frame": <rotation>,
@@ -503,10 +502,7 @@
 //     forward along increasing station, +y to the right, +z downward, lengths
 //     in metres. A placed free body is drawn at x = its station offset and at
 //     y and z = its placement offsets, turned by its placement's rotation.
-//     visual_definition_body_name is the name a rigid body's shapes are
-//     stated under: its name when the vehicle was opened, kept through
-//     renames, and null for a body created since, which has no shapes. A
-//     revolute joint's axis is a unit vector.
+//     A revolute joint's axis is a unit vector.
 //     A wheel is drawn for each contact interface of the contact record, in
 //     its declaration's interface order; a project without a contact record
 //     has no wheels. A wheel's element is its contact interface and its
@@ -555,12 +551,12 @@
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
-#include "orvd/vehicle_project/read_visual_definition_document_from_file.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
 #include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/visual_definition.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_model_tree_by_domains.h"
@@ -686,7 +682,7 @@ Json EncodeSubject(const PropertySubject& subject) {
                                  std::get<ProjectSettings>(subject)))}};
 }
 
-Json EncodeTitle(const Title& title) {
+Json EncodeTitle(const auto& title) {
     return Json{{"en", title.en}, {"zh", title.zh}};
 }
 
@@ -853,6 +849,7 @@ PropertySubject DecodeSubject(const Json& subject) {
 
 Json EncodeDescription(const PropertyDescription& description) {
     Json encoded{{"name", std::string(description.name)},
+                 {"title", EncodeTitle(description.title)},
                  {"value_kind", NameOfValueKind(description.value_kind)},
                  {"editable", description.editable},
                  {"section", EncodeOptionalTitle(description.section)}};
@@ -866,17 +863,24 @@ Json EncodeDescription(const PropertyDescription& description) {
     }
     if (description.value_kind == PropertyValueKind::kToken) {
         Json choices = Json::array();
-        for (const std::string_view token : description.choices) {
+        Json titles = Json::object();
+        for (std::size_t i = 0; i < description.choices.size(); ++i) {
+            const auto token = description.choices[i];
             choices.push_back(std::string(token));
+            titles[token] = EncodeTitle(description.choice_titles[i]);
         }
         encoded["choices"] = std::move(choices);
+        encoded["choice_titles"] = std::move(titles);
     }
     if (description.value_kind == PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve) {
         Json row_fields = Json::array();
+        Json titles = Json::object();
         for (const CurveRowField& field : description.row_fields) {
             row_fields.push_back(std::string(field.name));
+            titles[field.name] = EncodeTitle(field.title);
         }
         encoded["row_fields"] = std::move(row_fields);
+        encoded["row_field_titles"] = std::move(titles);
     }
     return encoded;
 }
@@ -1028,10 +1032,7 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
         rigid_bodies.push_back(Json{
             {"element", EncodeElement({ElementKind::kRigidBody, body.body_name})},
             {"rotation_drawing_from_body", EncodeRotation(body.rotation_drawing_from_body)},
-            {"origin_in_drawing_frame_meters", EncodeVector(body.origin_in_drawing_frame_meters)},
-            {"visual_definition_body_name", body.visual_definition_body_name.has_value()
-                                                ? Json(*body.visual_definition_body_name)
-                                                : Json(nullptr)}});
+            {"origin_in_drawing_frame_meters", EncodeVector(body.origin_in_drawing_frame_meters)}});
     }
     Json fixed_frames = Json::array();
     for (const auto& frame : preview->fixed_frames) {
@@ -1138,9 +1139,8 @@ VehicleProjectEditingSession OpenVehicle(const Json& request) {
         request.at("contact_record_path").get<std::string>());
     if (const Json& visual_definition_path = request.at("visual_definition_path");
         !visual_definition_path.is_null()) {
-        project.visual_definition_document =
-            orvd::vehicle_project::ReadVisualDefinitionDocumentFromFile(
-                visual_definition_path.get<std::string>());
+        project.visual_definition = orvd::vehicle_project::ReadVisualDefinitionFromFile(
+            visual_definition_path.get<std::string>());
     }
     return VehicleProjectEditingSession(std::move(project));
 }
@@ -1184,10 +1184,84 @@ Json ListVehicleProjects(const Json& id, const Json& request,
                                       request.at("directory").get<std::string>())}});
 }
 
-Json EncodeVisualDefinition(const VehicleProject& project) {
-    return Json{{"visual_definition", project.visual_definition_document.empty()
-                                          ? Json(nullptr)
-                                          : Json::parse(project.visual_definition_document)}};
+Json EncodePart(const orvd::vehicle_project::VisualBox& box) {
+    return Json{{"shape", "box"},
+                {"appearance", box.appearance},
+                {"center_in_body_frame_meters", EncodeVector(box.center_in_body_frame_meters)},
+                {"size_meters", EncodeVector(box.size_meters)},
+                {"corner_radius_meters", box.corner_radius_meters.value_or(0.0)}};
+}
+
+Json EncodePart(const orvd::vehicle_project::VisualCylinder& cylinder) {
+    return Json{{"shape", "cylinder"},
+                {"appearance", cylinder.appearance},
+                {"start_in_body_frame_meters", EncodeVector(cylinder.start_in_body_frame_meters)},
+                {"end_in_body_frame_meters", EncodeVector(cylinder.end_in_body_frame_meters)},
+                {"radius_meters", cylinder.radius_meters}};
+}
+
+Json EncodePart(const orvd::vehicle_project::VisualSphere& sphere) {
+    return Json{{"shape", "sphere"},
+                {"appearance", sphere.appearance},
+                {"center_in_body_frame_meters", EncodeVector(sphere.center_in_body_frame_meters)},
+                {"radius_meters", sphere.radius_meters}};
+}
+
+Json EncodePart(const orvd::vehicle_project::VisualAxes& axes) {
+    return Json{{"shape", "axes"},
+                {"origin_in_body_frame_meters", EncodeVector(axes.origin_in_body_frame_meters)},
+                {"length_meters", axes.length_meters}};
+}
+
+Json EncodeWheelSection(const orvd::vehicle_project::VisualWheelSection& wheel) {
+    return Json{{"width_meters", wheel.width_meters},
+                {"back_face_offset_meters", wheel.back_face_offset_meters},
+                {"flange_height_meters", wheel.flange_height_meters},
+                {"flange_thickness_meters", wheel.flange_thickness_meters},
+                {"rim_depth_meters", wheel.rim_depth_meters},
+                {"web_thickness_meters", wheel.web_thickness_meters},
+                {"hub_radius_meters", wheel.hub_radius_meters},
+                {"hub_length_meters", wheel.hub_length_meters}};
+}
+
+Json EncodeVisualGeometry(const VehicleProject& project) {
+    Json parts = Json::array();
+    Json problems = Json::array();
+    Json wheel_section = nullptr;
+    if (project.visual_definition) {
+        const auto& visual = *project.visual_definition;
+        orvd::vehicle_project::VisitVisualPartsInOrder(visual, [&](const auto& part) {
+            try {
+                orvd::vehicle_project::RequireValidVisualPart(part);
+            } catch (const std::invalid_argument& reason) {
+                problems.push_back(reason.what());
+                return;
+            }
+            if (std::ranges::none_of(
+                    project.vehicle_definition.rigid_bodies,
+                    [&](const auto& body) { return body.name == part.body_name; })) {
+                problems.push_back("visual part '" + part.name + "' names unknown rigid body '" +
+                                   part.body_name + "'");
+                return;
+            }
+            Json drawing = EncodePart(part);
+            drawing["element"] =
+                EncodeElement({orvd::vehicle_project::VisualPartKind(part), part.name});
+            drawing["body"] = EncodeElement({ElementKind::kRigidBody, part.body_name});
+            parts.push_back(std::move(drawing));
+        });
+        if (visual.wheel_section) {
+            try {
+                orvd::vehicle_project::RequireValidVisualWheelSection(*visual.wheel_section);
+                wheel_section = EncodeWheelSection(*visual.wheel_section);
+            } catch (const std::invalid_argument& reason) {
+                problems.push_back(reason.what());
+            }
+        }
+    }
+    return Json{{"parts", std::move(parts)},
+                {"wheel_section", std::move(wheel_section)},
+                {"problems", std::move(problems)}};
 }
 
 Json GetProperties(const Json& id, const Json& request,
@@ -1437,8 +1511,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             open_session.SaveVehicleProjectAs(DecodeVehicleProjectFileLocation(request));
             return Accepted(id, open_session, Json::object());
         }
-        if (command == "get_visual_definition") {
-            return Accepted(id, open_session, EncodeVisualDefinition(open_session.project()));
+        if (command == "get_visual_geometry") {
+            return Accepted(id, open_session, EncodeVisualGeometry(open_session.project()));
         }
         if (command == "check") {
             return Accepted(id, open_session, EncodeCheckReport(open_session.CheckMechanics()));

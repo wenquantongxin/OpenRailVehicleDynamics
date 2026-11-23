@@ -11,6 +11,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_definition_json_reading_and_writing.h"
+#include "visual_definition_json.h"
 
 namespace orvd::vehicle_project::internal {
 namespace {
@@ -56,19 +57,6 @@ FreeBodyPlacement DecodePlacement(const Json& value, const std::string& path) {
             .vertical_offset_in_local_track_frame_meters =
                 RequireFiniteNumber(value.at("vertical_offset_in_local_track_frame_meters"),
                                     path + ".vertical_offset_in_local_track_frame_meters")};
-}
-
-Json EncodeVisualDefinitionBodyName(const VisualDefinitionBodyName& named) {
-    return {{"body_name", named.body_name},
-            {"visual_definition_body_name", named.visual_definition_body_name}};
-}
-
-VisualDefinitionBodyName DecodeVisualDefinitionBodyName(const Json& value,
-                                                        const std::string& path) {
-    RequireExactKeys(value, path, {"body_name", "visual_definition_body_name"});
-    return {.body_name = RequireString(value.at("body_name"), path + ".body_name"),
-            .visual_definition_body_name = RequireString(value.at("visual_definition_body_name"),
-                                                         path + ".visual_definition_body_name")};
 }
 
 Json EncodeGroups(const std::vector<ElementGroup>& groups) {
@@ -119,23 +107,6 @@ std::vector<ElementGroup> DecodeGroups(const Json& value, const std::string& pat
     return groups;
 }
 
-// The visual definition the project carries as text, as the value the
-// document holds: a JSON object, or null when there is none.
-Json EncodeVisualDefinition(const std::string& document) {
-    const std::string path = "$.visual_definition";
-    if (document.empty()) {
-        return nullptr;
-    }
-    Json value;
-    try {
-        value = configuration::strict_json::ParseStrictJson(document);
-    } catch (const std::invalid_argument& refusal) {
-        throw std::invalid_argument(path + " is not the text of a JSON object: " + refusal.what());
-    }
-    RequireObject(value, path);
-    return value;
-}
-
 template <typename Element, typename Encode>
 Json EncodeArray(const std::vector<Element>& elements, Encode encode) {
     Json encoded = Json::array();
@@ -174,10 +145,11 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
                                : Json(nullptr)},
         {kGravityKey, *project.gravitational_acceleration_meters_per_second_squared},
         {"free_body_placements", EncodeArray(project.free_body_placements, EncodePlacement)},
-        {"visual_definition_body_names",
-         EncodeArray(project.visual_definition_body_names, EncodeVisualDefinitionBodyName)},
         {"element_groups", EncodeGroups(project.element_groups)},
-        {"visual_definition", EncodeVisualDefinition(project.visual_definition_document)}};
+        {"visual_definition",
+         project.visual_definition
+             ? EncodeVisualDefinition(*project.visual_definition, "$.visual_definition")
+             : Json(nullptr)}};
     // The configuration encoders check their own records; these are the
     // numbers this document adds.
     configuration::strict_json::RequireFiniteJsonNumbers(document.at(kGravityKey), gravity_path);
@@ -189,7 +161,7 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
 VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     RequireExactKeys(document, "$",
                      {"vehicle_definition", "contact_record", kGravityKey, "free_body_placements",
-                      "visual_definition_body_names", "element_groups", "visual_definition"});
+                      "element_groups", "visual_definition"});
     VehicleProject project{.vehicle_definition =
                                configuration::internal::DecodeVehicleDefinitionFromJson(
                                    document.at("vehicle_definition"), "$.vehicle_definition")};
@@ -201,13 +173,11 @@ VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
         RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
     project.free_body_placements = DecodeArray<FreeBodyPlacement>(
         document.at("free_body_placements"), "$.free_body_placements", DecodePlacement);
-    project.visual_definition_body_names = DecodeArray<VisualDefinitionBodyName>(
-        document.at("visual_definition_body_names"), "$.visual_definition_body_names",
-        DecodeVisualDefinitionBodyName);
     project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");
     const Json& visual_definition = document.at("visual_definition");
     if (visual_definition.is_object()) {
-        project.visual_definition_document = visual_definition.dump();
+        project.visual_definition =
+            DecodeVisualDefinition(visual_definition, "$.visual_definition");
     } else if (!visual_definition.is_null()) {
         configuration::strict_json::ThrowExpected("$.visual_definition", "a JSON object or null");
     }

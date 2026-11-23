@@ -22,10 +22,9 @@
 //   bodies' station offsets are measured from and which no record names, a
 //   row selecting nothing; initial conditions, views and simulation settings,
 //   not provided yet.
-// - Bodies: every rigid body, with its markers, the fixed frames naming it,
-//   and its geometry, a note on the name its shapes are stated under. An
+// - Bodies: every rigid body, with its markers (fixed frames) and visual parts. An
 //   unattached or conflicting body's row carries its attachment's note
-//   (vehicle_project_rigid_body_attachments.h). Fixed frames naming a body the
+//   (vehicle_project_rigid_body_attachments.h). Markers and shapes naming a body the
 //   project does not have are listed under "Owner not found", where they can
 //   be seen and repaired.
 // - Joints and force elements: each one list, in outline order. A kind is a
@@ -41,7 +40,7 @@
 //   rows and a note saying so.
 // - Track and substructures: not provided yet.
 // A row's offers say what its "+" creates and with which properties fixed: a
-// marker on its body, a contact interface on its carrier. A row with neither
+// marker or shape on its body, a contact interface on its carrier. A row with neither
 // offers nor bodies to attach has no "+".
 //
 // A row keeps its key across edits; an element row's key follows its

@@ -111,13 +111,11 @@ class VehicleProjectEditingSession {
     // - a token is one of its choices;
     // - a new name is not empty, is not `world` for a rigid body or a fixed
     //   frame, and is held by no other element of the element's name space,
-    //   which rigid bodies and fixed frames share, as the three joint kinds and
-    //   the eight force element kinds do.
+    //   shared respectively by bodies and frames, joints, force elements, or visual parts.
     // Renaming changes every reference to the element and every record that
     // follows it: its group memberships and, for a rigid body, its station
-    // layout entry and the layout's wheel-pair station list, its placement and
-    // the name its shapes are stated under, which keeps naming the shapes it
-    // named. Whether a rigid body moves freely is
+    // layout entry, the layout's wheel-pair station list, its placement and the
+    // owner of each of its visual parts. Whether a rigid body moves freely is
     // no property: SetRigidBodyAttachment changes it. Settings are judged no
     // further: the check judges the gravity, and a run the wheel and rail
     // values it assembles.
@@ -246,21 +244,29 @@ class VehicleProjectEditingSession {
   private:
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
-    void AdoptEdit(vehicle_project::VehicleProject edited);
+    void AdoptEdit(vehicle_project::VehicleProject edited, bool visual_only = false);
+    void AdvanceRevision(bool visual_only);
+
+    struct HistoryStep {
+        vehicle_project::VehicleProject project;
+        bool visual_only;
+    };
 
     vehicle_project::VehicleProject project_;
     std::optional<vehicle_project::VehicleProjectFileLocation> associated_file_;
     // Whole-project snapshots, the most recent last: the project before each
     // step that can be undone, and the project after each step that can be
     // redone.
-    std::vector<vehicle_project::VehicleProject> undo_snapshots_;
-    std::vector<vehicle_project::VehicleProject> redo_snapshots_;
+    std::vector<HistoryStep> undo_snapshots_;
+    std::vector<HistoryStep> redo_snapshots_;
     // Where in the history the saved state is: the number of undo snapshots
     // while it is the current project. Absent once an edit has discarded the
     // redo history it was in.
     std::optional<std::size_t> saved_state_position_{0};
     std::uint64_t revision_{0};
     std::optional<VehicleProjectPreview> preview_;
+    // A visual-only revision can reuse these results and the checked poses.
+    std::optional<MechanicalCheckReport> mechanical_check_;
 };
 
 }  // namespace orvd::vehicle_project_editing

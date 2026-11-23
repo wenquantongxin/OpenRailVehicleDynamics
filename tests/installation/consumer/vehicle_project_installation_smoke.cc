@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         }
 
         project.gravitational_acceleration_meters_per_second_squared = 9.81;
-        project.visual_definition_document = R"({"parts": []})";
+        project.visual_definition.emplace();
         const vehicle_project::VehicleProjectFileLocation file{argv[1], "smoke_vehicle"};
         vehicle_project::WriteVehicleProjectFile(project, file);
         const vehicle_project::VehicleProject read = vehicle_project::ReadVehicleProjectFile(file);
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
             read.free_body_placements[0].vertical_offset_in_local_track_frame_meters == -1.0 &&
             read.element_groups.size() == 1 &&
             read.gravitational_acceleration_meters_per_second_squared == 9.81 &&
-            !read.visual_definition_document.empty();
+            read.visual_definition.has_value();
 
         if (!unplaced_after_import ||
             !vehicle_project::CollectUnplacedFreeBodyNames(project).empty() ||

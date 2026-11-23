@@ -49,6 +49,9 @@ void ErasePlacement(VehicleProject& project, const std::string& body_name) {
 void RenameRecordsFollowingElement(VehicleProject& project, const ElementReference& element,
                                    const std::string& new_name) {
     RenameGroupMembers(project.element_groups, element, new_name);
+    if (project.visual_definition && element.kind == ElementKind::kContactInterface) {
+        RenameVisualInterfaceLabel(*project.visual_definition, element.name, new_name);
+    }
     if (element.kind != ElementKind::kRigidBody) {
         return;
     }
@@ -66,13 +69,16 @@ void RenameRecordsFollowingElement(VehicleProject& project, const ElementReferen
     for (vehicle_project::FreeBodyPlacement& placement : project.free_body_placements) {
         rename(placement.body_name);
     }
-    for (vehicle_project::VisualDefinitionBodyName& named : project.visual_definition_body_names) {
-        rename(named.body_name);
+    if (project.visual_definition) {
+        RenameVisualBodyReferences(*project.visual_definition, element.name, new_name);
     }
 }
 
 void RemoveRecordsFollowingElement(VehicleProject& project, const ElementReference& element) {
     RemoveGroupMembers(project.element_groups, element);
+    if (project.visual_definition && element.kind == ElementKind::kContactInterface) {
+        RemoveVisualInterfaceLabel(*project.visual_definition, element.name);
+    }
     if (element.kind != ElementKind::kRigidBody) {
         return;
     }
@@ -81,10 +87,9 @@ void RemoveRecordsFollowingElement(VehicleProject& project, const ElementReferen
                    .wheel_pair_station_reference_body_names,
                element.name);
     ErasePlacement(project, element.name);
-    std::erase_if(project.visual_definition_body_names,
-                  [&element](const vehicle_project::VisualDefinitionBodyName& named) {
-                      return named.body_name == element.name;
-                  });
+    if (project.visual_definition) {
+        RemoveVisualBodyReferences(*project.visual_definition, element.name);
+    }
 }
 
 void AddFreeBodyRecords(VehicleProject& project, const std::string& body_name) {

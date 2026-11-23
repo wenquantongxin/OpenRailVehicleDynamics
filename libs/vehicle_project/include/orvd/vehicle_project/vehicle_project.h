@@ -7,6 +7,7 @@
 
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/vehicle_project/visual_definition.h"
 
 // The document a graphical modelling tool edits for one rail vehicle, and
 // saves as one project file (vehicle_project_file_reading_and_writing.h).
@@ -17,11 +18,9 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
-// - where each free body is drawn, the name each rigid body's shapes are
-//   stated under, and how the elements are organised into groups;
-// - the visual definition its bodies are drawn with, a document of the
-//   drawing's own that this library keeps as text and does not interpret.
-// Placements, shape names, groups and the visual definition exist only for the
+// - where each free body is drawn, its visual parts and how the elements
+//   are organised into groups.
+// Placements, visual geometry and groups exist only for the
 // person editing. None of them reaches the solver side, so redrawing or
 // reorganising a vehicle cannot change a number the dynamics sees.
 //
@@ -58,16 +57,6 @@ struct FreeBodyPlacement {
     double vertical_offset_in_local_track_frame_meters{0.0};
 };
 
-// The name one rigid body's shapes are stated under. A visual definition,
-// which only a drawing reads, states the shapes of a vehicle's bodies under
-// the bodies' names in the vehicle definition it was made for. This record
-// keeps that name for a body, so that the shapes stay with the body when it
-// is renamed.
-struct VisualDefinitionBodyName {
-    std::string body_name;
-    std::string visual_definition_body_name;
-};
-
 // Every kind of element a project contains: each element family of
 // configuration::VehicleDefinition, named there by `name`, and the carriers and
 // interfaces of the contact record's declaration, named by `carrier_name` and
@@ -88,7 +77,27 @@ enum class ElementKind {
     kPointToPointHystereticSpring,
     kContactCarrier,
     kContactInterface,
+    kVisualBox,
+    kVisualCylinder,
+    kVisualSphere,
+    kVisualAxes,
 };
+
+[[nodiscard]] constexpr ElementKind VisualPartKind(const VisualBox&) {
+    return ElementKind::kVisualBox;
+}
+
+[[nodiscard]] constexpr ElementKind VisualPartKind(const VisualCylinder&) {
+    return ElementKind::kVisualCylinder;
+}
+
+[[nodiscard]] constexpr ElementKind VisualPartKind(const VisualSphere&) {
+    return ElementKind::kVisualSphere;
+}
+
+[[nodiscard]] constexpr ElementKind VisualPartKind(const VisualAxes&) {
+    return ElementKind::kVisualAxes;
+}
 
 // One element, identified by its kind and by the name its declaring record
 // gives it. A name alone does not identify an element: GZ18's contact carriers
@@ -136,20 +145,10 @@ struct VehicleProject {
     // yet.
     std::vector<FreeBodyPlacement> free_body_placements{};
 
-    // At most one per rigid body. A project made from a vehicle definition
-    // (make_vehicle_project_from_vehicle_definition.h) gives every body its
-    // own name; renaming the body keeps the name its shapes are stated under,
-    // and a body without one, such as a body created later, has no shapes.
-    std::vector<VisualDefinitionBodyName> visual_definition_body_names{};
-
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};
 
-    // The visual definition the bodies are drawn with: the text of a JSON
-    // object a drawing reads, which this library carries and does not
-    // interpret (read_visual_definition_document_from_file.h). Empty when the
-    // project has none.
-    std::string visual_definition_document{};
+    std::optional<VisualDefinition> visual_definition{};
 };
 
 }  // namespace orvd::vehicle_project

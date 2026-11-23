@@ -1533,7 +1533,7 @@ add_executable(verify_vehicle_project
     vehicle_project/make_vehicle_project_from_vehicle_definition_header_self_containment.cc
     vehicle_project/vehicle_project_files_in_directory_header_self_containment.cc
     vehicle_project/vehicle_project_file_reading_and_writing_header_self_containment.cc
-    vehicle_project/read_visual_definition_document_from_file_header_self_containment.cc
+    vehicle_project/visual_definition_header_self_containment.cc
     vehicle_project/verify_vehicle_project.cc)
 orvd_configure_first_party_target(verify_vehicle_project)
 target_link_libraries(verify_vehicle_project PRIVATE orvd_vehicle_project)

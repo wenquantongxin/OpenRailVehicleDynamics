@@ -21,12 +21,12 @@
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
-#include "orvd/vehicle_project/read_visual_definition_document_from_file.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
 #include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/visual_definition.h"
 #include "vehicle_project_comparison.h"
 
 // Vehicle projects saved as files of a directory of projects. Both bundled
@@ -128,16 +128,9 @@ VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files) 
         startup_state.gravitational_acceleration_meters_per_second_squared;
     project.contact_record =
         configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record);
-    project.visual_definition_document =
-        vehicle_project::ReadVisualDefinitionDocumentFromFile(files.visual_definition);
+    project.visual_definition =
+        vehicle_project::ReadVisualDefinitionFromFile(files.visual_definition);
     return project;
-}
-
-bool SameVisualDefinition(const std::string& expected, const std::string& actual) {
-    if (expected.empty() || actual.empty()) {
-        return expected.empty() && actual.empty();
-    }
-    return Json::parse(expected) == Json::parse(actual);
 }
 
 // Writes `project` at `location` and reads it back: the same project, its
@@ -150,14 +143,7 @@ VehicleProject RequireReadBackAsWritten(const VehicleProject& project,
     const std::filesystem::path path = vehicle_project::VehicleProjectFilePath(location);
     const std::string written = ReadBytes(path);
     const VehicleProject read = vehicle_project::ReadVehicleProjectFile(location);
-    Require(
-        SameVisualDefinition(project.visual_definition_document, read.visual_definition_document),
-        what + ": the visual definition read back is not the one written");
-    VehicleProject read_with_written_visual_definition_text = read;
-    read_with_written_visual_definition_text.visual_definition_document =
-        project.visual_definition_document;
-    Require(SameProject(project, read_with_written_visual_definition_text),
-            what + ": the project read back is not the one written");
+    Require(SameProject(project, read), what + ": the project read back is not the one written");
     vehicle_project::WriteVehicleProjectFile(read, location);
     Require(ReadBytes(path) == written,
             what + ": writing the project read back did not give the same bytes again");
@@ -180,13 +166,9 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
     }
     std::ranges::sort(keys);
     const std::vector<std::string> expected_keys = {
-        "contact_record",
-        "element_groups",
-        "free_body_placements",
-        "gravitational_acceleration_meters_per_second_squared",
-        "vehicle_definition",
-        "visual_definition",
-        "visual_definition_body_names"};
+        "contact_record",       "element_groups",
+        "free_body_placements", "gravitational_acceleration_meters_per_second_squared",
+        "vehicle_definition",   "visual_definition"};
     Require(keys == expected_keys, what + ": the document does not hold exactly the project keys");
     for (const std::string& key : expected_keys) {
         Require(text.find("\n  \"" + key + "\": ") != std::string::npos,
@@ -232,20 +214,23 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
     Require(opened.gravitational_acceleration_meters_per_second_squared.has_value() &&
                 opened.contact_record.has_value() && !opened.free_body_placements.empty(),
             vehicle_name + " did not open with its gravity, contact record and placements");
-    // The visual definition a project takes in is the file's JSON object.
-    Require(Json::parse(opened.visual_definition_document) ==
-                Json::parse(ReadBytes(files.visual_definition)),
-            vehicle_name + ": the visual definition opened is not the object its file holds");
-
+    const Json public_visual = Json::parse(ReadBytes(files.visual_definition));
     const VehicleProjectFileLocation location{directory, "reference_" + vehicle_name};
     const VehicleProject read =
         RequireReadBackAsWritten(opened, location, vehicle_name + " opened from its files");
-    // The visual definition a project file gives back is the text reading
-    // its file gives.
-    Require(read.visual_definition_document == opened.visual_definition_document,
-            vehicle_name +
-                ": the visual definition text differs between opening its file and "
-                "reading the project file");
+    const auto path = vehicle_project::VehicleProjectFilePath(location);
+    Require(Json::parse(ReadBytes(path)).at("visual_definition") == public_visual,
+            vehicle_name + ": storing the visual parts changed the public asset's values");
+
+    VehicleProject edited = read;
+    auto& box = edited.visual_definition->boxes.front();
+    box.size_meters.x() += 0.125;
+    vehicle_project::WriteVehicleProjectFile(edited, location);
+    Json expected = public_visual;
+    expected["parts"][box.part_order]["size_meters"][0] = box.size_meters.x();
+    Require(Json::parse(ReadBytes(path)).at("visual_definition") == expected,
+            vehicle_name + ": changing one box affected another visual field");
+
     RequireProjectFileLayout(vehicle_project::VehicleProjectFilePath(location), files.startup_state,
                              vehicle_name);
 }
@@ -297,7 +282,7 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     unfinished_gz18.free_body_placements.erase(unfinished_gz18.free_body_placements.begin());
     unfinished_gz18.element_groups = NestedGroupsOfEveryKind();
     unfinished_gz18.contact_record.reset();
-    unfinished_gz18.visual_definition_document.clear();
+    unfinished_gz18.visual_definition.reset();
     const VehicleProject read_gz18 = RequireReadBackAsWritten(
         unfinished_gz18, {directory, "unfinished_gz18"}, "the unfinished GZ18 project");
     Require(vehicle_project::CollectUnplacedFreeBodyNames(read_gz18) ==
@@ -481,8 +466,11 @@ void VerifyFailedWritesLeaveTheDirectoryAsItWas(const VehicleProject& project,
         "$.gravitational_acceleration_meters_per_second_squared", "no gravity");
     RequireSpoiledWriteRefused(
         project, location,
-        [](VehicleProject& spoiled) { spoiled.visual_definition_document = "[\"wheel\"]"; },
-        "$.visual_definition", "a visual definition that is not an object's text");
+        [](VehicleProject& spoiled) {
+            spoiled.visual_definition->boxes.front().size_meters.x() =
+                std::numeric_limits<double>::infinity();
+        },
+        "$.visual_definition.parts", "a box side that is not finite");
 
     const std::filesystem::path missing_directory = directory / "missing_directory";
     const std::vector<std::string> entries = EntriesOf(directory);
@@ -517,7 +505,7 @@ void VerifyVisualDefinitionFilesAreReadStrictly(const std::filesystem::path& dir
         const std::filesystem::path path = directory / "visual_definition.json";
         WriteBytes(path, text);
         RequireRefusal<std::invalid_argument>(
-            [&] { (void)vehicle_project::ReadVisualDefinitionDocumentFromFile(path); }, {place},
+            [&] { (void)vehicle_project::ReadVisualDefinitionFromFile(path); }, {place},
             "a visual definition file holding " + what);
     };
     require_refused("[{\"name\": \"carbody\"}]", "$", "an array");
@@ -525,7 +513,7 @@ void VerifyVisualDefinitionFilesAreReadStrictly(const std::filesystem::path& dir
     require_refused("{\"parts\": [1e999]}", "$.parts[0]", "a number binary64 cannot hold");
     const std::filesystem::path missing_file = directory / "missing_visual_definition.json";
     RequireRefusal<std::runtime_error>(
-        [&] { (void)vehicle_project::ReadVisualDefinitionDocumentFromFile(missing_file); },
+        [&] { (void)vehicle_project::ReadVisualDefinitionFromFile(missing_file); },
         {missing_file.string()}, "a visual definition file that does not exist");
 }
 

@@ -125,12 +125,6 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
         return model.CalcPoseInWorld(*context, model.GetFrameByName(frame_name));
     };
 
-    std::unordered_map<std::string, std::string> visual_definition_name_of_body;
-    for (const vehicle_project::VisualDefinitionBodyName& named :
-         project.visual_definition_body_names) {
-        visual_definition_name_of_body.emplace(named.body_name, named.visual_definition_body_name);
-    }
-
     VehicleProjectPreview preview{.project_revision = project_revision};
     for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
         if (!drawable(body.name)) {
@@ -139,12 +133,7 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
         }
         const multibody_model::RigidPose pose =
             model.CalcPoseInWorld(*context, model.GetRigidBodyByName(body.name));
-        const auto visual_definition_name = visual_definition_name_of_body.find(body.name);
-        preview.rigid_bodies.push_back(
-            {body.name, pose.rotation(), pose.translation(),
-             visual_definition_name == visual_definition_name_of_body.end()
-                 ? std::nullopt
-                 : std::optional(visual_definition_name->second)});
+        preview.rigid_bodies.push_back({body.name, pose.rotation(), pose.translation()});
     }
     for (const configuration::VehicleFixedFrameDefinition& frame : vehicle.fixed_frames) {
         if (!drawable(frame.name)) {

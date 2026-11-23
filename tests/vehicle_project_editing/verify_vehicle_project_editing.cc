@@ -924,11 +924,6 @@ void VerifyStationOffsetWritesItsLayoutEntry(const VehicleProject& probe) {
             "writing the probe body's station offset changed more than its layout entry");
 }
 
-// A rigid body's properties are shown in the contract's sections, in the order
-// its properties are listed: its name in none, then mass and inertia, its
-// station along the track from the vehicle layout zero and its preview
-// placement, the placement's rotation after its two offsets. No other kind's
-// property, and no settings property, is in a section.
 void VerifyPropertySections() {
     const std::vector<std::pair<std::string_view, std::optional<std::string_view>>>
         rigid_body_sections = {
@@ -969,9 +964,12 @@ void VerifyPropertySections() {
         }
         for (const PropertyDescription& description :
              vehicle_project_editing::DescribeElementProperties(kind)) {
-            Require(!description.section.has_value(),
-                    "a " + std::string(vehicle_project::DescribeElementKind(kind)) +
-                        " property is in a section");
+            const bool in_appearance =
+                description.name == "appearance" || description.name == "corner_radius_meters";
+            const auto appearance =
+                vehicle_project_editing::Title{.en = "Appearance", .zh = "外观"};
+            Require(in_appearance ? description.section == appearance : !description.section,
+                    "unexpected section for " + std::string(description.name));
         }
     }
     for (const vehicle_project_editing::ProjectSettings settings :
@@ -1169,10 +1167,8 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
     const MechanicalCheckReport report = session.CheckMechanics();
     Require(report.refusals.empty(), vehicle_name + " did not pass the mechanical check: " +
                                          (report.refusals.empty() ? "" : report.refusals.front()));
-    // Every free body is placed, so the absent contact record is all there is
-    // to report.
-    Require(report.information.size() == 1,
-            vehicle_name + ": the check reports other information than the absent contact record");
+    Require(report.information.empty(),
+            vehicle_name + ": a placed model without contact has an unexpected notice");
     Require(
         !report.coverage_statements.empty() &&
             std::ranges::none_of(report.coverage_statements,

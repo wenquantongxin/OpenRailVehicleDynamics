@@ -51,6 +51,10 @@ inline constexpr std::array kElementKinds{
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kContactCarrier,
     ElementKind::kContactInterface,
+    ElementKind::kVisualBox,
+    ElementKind::kVisualCylinder,
+    ElementKind::kVisualSphere,
+    ElementKind::kVisualAxes,
 };
 static_assert(
     [] {
@@ -241,6 +245,50 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
     }
 };
 
+template <>
+struct ElementKindRecords<ElementKind::kVisualBox> {
+    using Record = VisualBox;
+    static constexpr std::string_view kKindDescription = "visual box";
+    static constexpr std::string_view kKindWord = "visual_box";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+        return project.visual_definition ? &project.visual_definition->boxes : nullptr;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kVisualCylinder> {
+    using Record = VisualCylinder;
+    static constexpr std::string_view kKindDescription = "visual cylinder";
+    static constexpr std::string_view kKindWord = "visual_cylinder";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+        return project.visual_definition ? &project.visual_definition->cylinders : nullptr;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kVisualSphere> {
+    using Record = VisualSphere;
+    static constexpr std::string_view kKindDescription = "visual sphere";
+    static constexpr std::string_view kKindWord = "visual_sphere";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+        return project.visual_definition ? &project.visual_definition->spheres : nullptr;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kVisualAxes> {
+    using Record = VisualAxes;
+    static constexpr std::string_view kKindDescription = "visual axes";
+    static constexpr std::string_view kKindWord = "visual_axes";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+        return project.visual_definition ? &project.visual_definition->axes : nullptr;
+    }
+};
+
 // Calls `visitor` with ElementKindRecords<kind>{} for the `kind` given at run
 // time and returns what it returns, which must be one type for every kind.
 //
@@ -280,6 +328,14 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kContactCarrier>{});
         case ElementKind::kContactInterface:
             return visitor(ElementKindRecords<ElementKind::kContactInterface>{});
+        case ElementKind::kVisualBox:
+            return visitor(ElementKindRecords<ElementKind::kVisualBox>{});
+        case ElementKind::kVisualCylinder:
+            return visitor(ElementKindRecords<ElementKind::kVisualCylinder>{});
+        case ElementKind::kVisualSphere:
+            return visitor(ElementKindRecords<ElementKind::kVisualSphere>{});
+        case ElementKind::kVisualAxes:
+            return visitor(ElementKindRecords<ElementKind::kVisualAxes>{});
     }
     throw std::invalid_argument("vehicle project element kind " +
                                 std::to_string(std::to_underlying(kind)) +

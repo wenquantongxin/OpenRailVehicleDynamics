@@ -149,15 +149,23 @@ using PropertyValue =
 // Property values by property name, as a new element is given them.
 using PropertyValuesByName = std::map<std::string, PropertyValue, std::less<>>;
 
+// Display text backed by the editing layer's static property tables.
+struct PropertyTitle {
+    std::string_view en;
+    std::string_view zh;
+};
+
 // One field of a curve's rows: the name a row states it under, and the member
 // of a curve point that holds it.
 struct CurveRowField {
     std::string_view name;
+    PropertyTitle title;
     double configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition::* member;
 };
 
 struct PropertyDescription {
     std::string_view name;
+    PropertyTitle title{};
     PropertyValueKind value_kind{PropertyValueKind::kNumber};
     // Whether the property can be set: in a description of an element kind's
     // or a settings' properties, whether it can be edited at all, a property
@@ -170,6 +178,7 @@ struct PropertyDescription {
     bool may_name_none{false};
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
+    std::span<const PropertyTitle> choice_titles{};
     // A curve's row fields, in the order a row states them. Empty for any
     // other property.
     std::span<const CurveRowField> row_fields{};

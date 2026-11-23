@@ -22,6 +22,7 @@ interface reads of it as it was saved; follows the session and its unsaved
 changes throughout, the names Save As gives surviving undo and redo; and finds
 the reference vehicles' files unchanged.
 """
+from copy import deepcopy
 import json
 import math
 from pathlib import Path
@@ -35,8 +36,9 @@ ELEMENT_KINDS = [
     "point_to_point_series_spring_bilinear_damper", "saturated_piecewise_linear_damper",
     "reference_frame_linear_bushing", "point_to_point_linear_spring_damper",
     "point_to_point_hysteretic_spring", "contact_carrier", "contact_interface",
+    "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
-CONTACT_ELEMENT_KINDS = ELEMENT_KINDS[13:]
+CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 FORCE_ELEMENT_KINDS = set(ELEMENT_KINDS[5:13])
 # The preview lists, each with the element kinds its drawings show.
 DRAWING_LIST_KINDS = {
@@ -56,7 +58,7 @@ CURVE = "saturated_piecewise_linear_damper_curve"
 DESCRIPTION_FIELDS_OF_VALUE_KIND = {
     "number": set(), "vector3": set(), "rotation": set(), "text": set(),
     "element_name": set(), "element_reference": {"referenced_kinds", "optional"},
-    "token": {"choices"}, CURVE: {"row_fields"},
+    "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
 }
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
@@ -134,16 +136,26 @@ def is_title(value):
             and all(isinstance(text, str) and text for text in value.values()))
 
 
-def require_description(description):
+def is_property_title(title):
+    return (is_title(title) and title["en"][0].isupper()
+            and any("\u4e00" <= char <= "\u9fff" for char in title["zh"]))
+
+
+def require_description(description, kind=None):
     """A property description has the fields its value kind gives it: a
     reference the kinds it may name and whether it may name none, a token its
-    choices, a curve its row fields. Every element property is editable."""
+    choices, a curve its row fields. Visual axes have read-only properties."""
     value_kind = description["value_kind"]
     assert value_kind in DESCRIPTION_FIELDS_OF_VALUE_KIND, description
-    assert set(description) - {"value"} == ({"name", "value_kind", "editable", "section"} |
+    assert set(description) - {"value"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
+    assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
-    assert description["editable"], description
+    assert isinstance(description["editable"], bool), description
+    if kind == "visual_axes":
+        assert not description["editable"], description
+    elif kind is not None and not kind.startswith("visual_"):
+        assert description["editable"], description
     if value_kind == "element_reference":
         assert description["referenced_kinds"], description
         assert all(kind in ELEMENT_KINDS for kind in description["referenced_kinds"]), description
@@ -151,7 +163,11 @@ def require_description(description):
     if value_kind == "token":
         assert description["choices"] and all(
             isinstance(choice, str) for choice in description["choices"]), description
+        assert description["choice_titles"].keys() == set(description["choices"]), description
+        assert all(map(is_property_title, description["choice_titles"].values())), description
     if value_kind == CURVE:
+        assert description["row_field_titles"].keys() == set(description["row_fields"]), description
+        assert all(map(is_property_title, description["row_field_titles"].values())), description
         assert description["row_fields"] and all(
             isinstance(field, str) for field in description["row_fields"]), description
 
@@ -162,11 +178,9 @@ def require_drawings_name_outline_elements(preview, outline):
     with; no element is drawn twice; and the drawn elements with those not
     drawable are exactly the outline's elements of the kinds with drawings."""
     assert all(set(body) == {"element", "rotation_drawing_from_body",
-                             "origin_in_drawing_frame_meters", "visual_definition_body_name"}
+                             "origin_in_drawing_frame_meters"}
                and is_rotation(body["rotation_drawing_from_body"])
                and is_vector(body["origin_in_drawing_frame_meters"])
-               and (body["visual_definition_body_name"] is None
-                    or isinstance(body["visual_definition_body_name"], str))
                for body in preview["rigid_bodies"])
     assert all(set(frame) == {"element", "rotation_drawing_from_frame",
                               "origin_in_drawing_frame_meters"}
@@ -347,7 +361,7 @@ def verify_attachments(executable, gz18, irw):
     description = kinds[0]["attachment"]
     assert description == {
         "title": {"en": "Attachment", "zh": "挂接"},
-        "free_title": {"en": "Free in the world", "zh": "相对世界自由"},
+        "free_title": {"en": "6 DOF", "zh": "六自由度"},
         "joint_title": {"en": "Joint", "zh": "铰"},
         "held_at_title": {"en": "Held at", "zh": "挂接在"},
         "joint_kinds": JOINT_KINDS, "body_end_property": "child_frame_name",
@@ -389,7 +403,7 @@ def verify_attachments(executable, gz18, irw):
     car_body = attachment_of("carbody")
     assert (car_body["summary"], car_body["note"], car_body["joint"], car_body["held_at"],
             car_body["can_become_free"], car_body["can_take_joint"]) == (
-        {"en": "Moves freely in the world", "zh": "相对世界自由"}, None, None, None, False,
+        {"en": "6 DOF", "zh": "六自由度"}, None, None, None, False,
         True), car_body
     carrier = "front_leading_right_axlebox_carrier"
     pivot = {"kind": "revolute_joint", "name": carrier + "_pivot"}
@@ -612,12 +626,13 @@ def verify_new_project_from_template(executable, templates, work_directory):
 
     outline = service.accepted("get_outline")["result"]
     body = {"kind": "rigid_body", "name": "body"}
-    assert outline == {"vehicle_name": "single_body", "elements": [body], "element_groups": [],
+    assert outline == {"vehicle_name": "single_body", "elements": [body, {"kind": "visual_box", "name": "body_cube"}],
+                       "element_groups": [],
                        "unplaced_free_bodies": [], "contact_record_present": False}, outline
     reading = service.accepted("get_properties", subject={"element": body})["result"]
     values = {prop["name"]: prop["value"] for prop in reading["properties"]}
     assert (reading["attachment"]["summary"], reading["attachment"]["joint"]) == (
-        {"en": "Moves freely in the world", "zh": "相对世界自由"}, None), reading["attachment"]
+        {"en": "6 DOF", "zh": "六自由度"}, None), reading["attachment"]
     assert values == {
         "name": "body", "mass_kilograms": 1.0,
         "center_of_mass_in_body_frame_meters": [0.0, 0.0, 0.0],
@@ -628,15 +643,14 @@ def verify_new_project_from_template(executable, templates, work_directory):
                              "roll_pitch_yaw_radians": [0.0, 0.0, 0.0]}}, values
     gravity = service.accepted("get_properties", subject={"settings": "gravity"})["result"]
     assert gravity["properties"][0]["value"] == 9.81, gravity
-    assert service.accepted("check")["result"]["passed"]
+    check = service.accepted("check")["result"]
+    assert check["passed"] and not check["information"], check
     wheel_rail = next(node for node in service.accepted("get_model_tree")["result"]["nodes"]
                       if node["title"]["en"] == "Wheel-rail")
-    assert wheel_rail["children"] == [] and "contact record" in wheel_rail["note"]["en"], (
-        wheel_rail)
-    visual_definition = service.accepted("get_visual_definition")["result"]["visual_definition"]
-    assert [part["body_name"] for part in visual_definition["parts"]] == ["body"], (
-        visual_definition)
-    assert "wheel_visual" not in visual_definition, visual_definition
+    assert wheel_rail["children"] == [] and wheel_rail["note"] == {"en": "Not configured", "zh": "未配置"}, wheel_rail
+    geometry = service.accepted("get_visual_geometry")["result"]
+    assert [part["body"] for part in geometry["parts"]] == [body], geometry
+    assert geometry["wheel_section"] is None and not geometry["problems"], geometry
 
     # Save needs a project file; Save As names the project, which then opens
     # as it was saved, under the name given.
@@ -803,9 +817,9 @@ def everything_read_of(service):
     preview = service.accepted("get_preview")["result"]["preview"]
     if preview is not None:
         preview = {key: value for key, value in preview.items() if key != "project_revision"}
-    visual_definition = service.accepted("get_visual_definition")["result"]["visual_definition"]
+    geometry = service.accepted("get_visual_geometry")["result"]
     return {"outline": outline, "properties": properties, "check": check, "preview": preview,
-            "visual_definition": visual_definition}
+            "geometry": geometry}
 
 
 def verify_saving_and_reopening(executable, gz18, irw, work_directory):
@@ -823,7 +837,7 @@ def verify_saving_and_reopening(executable, gz18, irw, work_directory):
     assert nothing_open["result"] == {"open": False} and session_of(nothing_open) == NOTHING_OPEN
     listed = service.accepted("list_vehicle_projects", directory=str(projects))
     assert listed["result"] == {"vehicle_projects": []} and session_of(listed) == NOTHING_OPEN
-    for command in ("save_vehicle_project", "get_visual_definition"):
+    for command in ("save_vehicle_project", "get_visual_geometry"):
         service.refused(command)
     service.refused("list_vehicle_projects", directory=str(projects / "missing_directory"))
 
@@ -831,8 +845,6 @@ def verify_saving_and_reopening(executable, gz18, irw, work_directory):
     assert session_of(opened) == (0, False, False, False)
     assert service.accepted("get_session")["result"] == {"open": True,
                                                          "vehicle_project_file": None}
-    visual_definition = service.accepted("get_visual_definition")["result"]["visual_definition"]
-    assert visual_definition == json.loads(Path(gz18["visual_definition_path"]).read_text())
 
     # Opening needs a visual definition path, which may be null, and a file
     # holding a JSON object; a refused open keeps the open session.
@@ -914,7 +926,8 @@ def verify_saving_and_reopening(executable, gz18, irw, work_directory):
     assert session_of(other) == (0, False, False, False)
     assert service.accepted("get_session")["result"] == {"open": True,
                                                          "vehicle_project_file": None}
-    assert service.accepted("get_visual_definition")["result"] == {"visual_definition": None}
+    assert service.accepted("get_visual_geometry")["result"] == {
+        "parts": [], "problems": [], "wheel_section": None}
     service.refused("open_vehicle_project", directory=str(projects), name="absent_project")
     assert service.accepted("get_outline")["result"]["vehicle_name"] == "IRW"
     reopened = service.accepted("open_vehicle_project", **project_file)
@@ -942,6 +955,144 @@ def verify_saving_and_reopening(executable, gz18, irw, work_directory):
     assert sorted(path.name for path in projects.iterdir()) == [
         "edited_gz18.vehicle_project.json", "unfinished_gz18.vehicle_project.json"]
     service.finish()
+
+
+def verify_visual_assets(service, arguments, projects, expected_count):
+    """Check drawing data, lossless storage and the scope of a visual edit."""
+    source = json.loads(Path(arguments["visual_definition_path"]).read_text())
+    service.accepted("open_vehicle", **arguments)
+    geometry = service.accepted("get_visual_geometry")["result"]
+    assert not geometry["problems"]
+    assert len(geometry["parts"]) == len(source["parts"]) == expected_count
+    for drawing, part in zip(geometry["parts"], source["parts"], strict=True):
+        expected = {key: value for key, value in part.items()
+                    if key not in ("label", "name", "body_name")}
+        expected["body"] = {"kind": "rigid_body", "name": part["body_name"]}
+        expected["element"] = {"kind": "visual_" + part["shape"], "name": part["name"]}
+        if part["shape"] == "box":
+            expected.setdefault("corner_radius_meters", 0)
+        assert drawing == expected, part["name"]
+    assert geometry["wheel_section"] == {
+        key: value for key, value in source["wheel_visual"].items() if key.endswith("_meters")}
+
+    name = source["vehicle_name"].lower()
+    location = {"name": name, "directory": str(projects)}
+    project_file = projects / (name + ".vehicle_project.json")
+    service.accepted("save_vehicle_project_as", **location)
+    original = json.loads(project_file.read_text())
+    assert original["visual_definition"] == source
+    service.accepted("open_vehicle_project", **location)
+    assert service.accepted("get_visual_geometry")["result"] == geometry
+
+    first = next(part for part in geometry["parts"] if part["shape"] == "box")
+    size = [value * 2 for value in first["size_meters"]]
+    service.accepted("set_property", subject={"element": first["element"]},
+                     property="size_meters", value=size)
+    service.accepted("save_vehicle_project")
+    edited = json.loads(project_file.read_text())
+    original_part = next(part for part in original["visual_definition"]["parts"]
+                         if part["name"] == first["element"]["name"])
+    original_part["size_meters"] = size
+    assert edited == original, "a visual edit changed another part or engineering input"
+
+
+def verify_visual_editing(service, templates):
+    service.accepted("new_project_from_template", directory=str(templates), name="single_body")
+    assert service.accepted("check")["result"]["passed"]
+
+    def get_parts():
+        return service.accepted("get_visual_geometry")["result"]["parts"]
+
+    original = get_parts()
+    box = original[0]["element"]
+    properties = {"body_name": "body"}
+    sphere = {"kind": "visual_sphere", "name": "body"}  # Separate from the body's namespace.
+    added = service.accepted("add_element", **sphere, properties={**properties, "radius_meters": 0.17})
+    assert service.accepted("get_preview")["result"]["preview"]["project_revision"] == added["revision"]
+    assert get_parts()[-1]["element"] == sphere
+    service.refused("add_element", kind="visual_cylinder", name=sphere["name"], properties=properties)
+    service.refused("set_property", subject={"element": box}, property="name", value=sphere["name"])
+    zero_ends = {"start_in_body_frame_meters": [1, 0, 0], "end_in_body_frame_meters": [1, 0, 0]}
+    cylinder = {"kind": "visual_cylinder", "name": "tube"}
+    service.refused("add_element", **cylinder, properties={**properties, **zero_ends})
+    service.accepted("add_element", **cylinder, properties={**properties, **zero_ends,
+                     "end_in_body_frame_meters": [1, 2, 0], "appearance": "accent"})
+    service.accepted("set_property", subject={"element": box}, property="corner_radius_meters", value=0.5)
+    before = get_parts()
+    assert before[-1]["appearance"] == "accent" and before[0]["corner_radius_meters"] == 0.5
+    for element, key, invalid in ((box, "size_meters", [1, 0.9, 1]),
+                                  (cylinder, "radius_meters", 0), (sphere, "appearance", "unlisted")):
+        service.refused("set_property", subject={"element": element}, property=key, value=invalid)
+    assert get_parts() == before
+    assert service.accepted("remove_element", element=sphere)["result"]["removed_elements"] == [sphere]
+    assert get_parts() == [p for p in before if p["element"] != sphere]
+    service.accepted("undo")
+    assert get_parts() == before
+
+    # Styling an unfinished mechanical model must not certify its last good poses as current.
+    good_revision = service.accepted("get_preview")["result"]["preview"]["project_revision"]
+    service.accepted("set_property", subject={"element": original[0]["body"]},
+                     property="mass_kilograms", value=0)
+    assert not service.accepted("check")["result"]["passed"]
+    service.accepted("set_property", subject={"element": sphere}, property="appearance", value="dark")
+    assert service.accepted("get_preview")["result"]["preview"]["project_revision"] == good_revision
+
+
+def verify_visual_references(service, gz18, projects):
+    """Renaming/deleting a display reference changes that role, not its human-readable labels."""
+    service.accepted("open_vehicle", **gz18)
+    location = {"directory": str(projects), "name": "display_roles"}
+    service.accepted("save_vehicle_project_as", **location)
+    project_file = projects / "display_roles.vehicle_project.json"
+
+    def saved_visual():
+        service.accepted("save_vehicle_project")
+        return json.loads(project_file.read_text())["visual_definition"]
+
+    original = saved_visual()
+    car = original["display_bindings"]["carbody"]["body_name"]
+    car_element = {"kind": "rigid_body", "name": car}
+    axes = next(p for p in original["parts"] if p["shape"] == "axes" and p["body_name"] == car)
+    axes_element = {"kind": "visual_axes", "name": axes["name"]}
+    service.refused("remove_element", element=axes_element)
+    service.refused("set_property", subject={"element": axes_element}, property="length_meters", value=1)
+    renamed = {**car_element, "name": "passenger_body"}
+    service.accepted("set_property", subject={"element": car_element}, property="name", value=renamed["name"])
+    expected = deepcopy(original)
+    expected["display_bindings"]["carbody"]["body_name"] = renamed["name"]
+    for part in expected["parts"]:
+        if part["body_name"] == car:
+            part["body_name"] = renamed["name"]
+    assert saved_visual() == expected
+    service.accepted("open_vehicle_project", **location)
+    assert axes_element in service.accepted("remove_element", element=renamed)["result"]["removed_elements"]
+    remaining = saved_visual()
+    assert not remaining["display_bindings"].get("carbody")
+    assert remaining["parts"] == [p for p in expected["parts"] if p["body_name"] != renamed["name"]]
+    service.accepted("undo")
+    assert saved_visual() == expected
+
+    declaration = json.loads(Path(gz18["contact_record_path"]).read_text())["declaration"]
+    carrier = declaration["carriers"][0]
+    old = carrier["carrier_name"]
+    service.accepted("set_property", subject={"element": {"kind": "contact_carrier", "name": old}},
+                     property="carrier_name", value="renamed_carrier")
+    assert saved_visual() == expected  # The display binding refers to its body, not the carrier name.
+    wheels = [i["interface_name"] for i in declaration["interfaces"] if i["carrier_name"] == old]
+    interface = {"kind": "contact_interface", "name": wheels[0]}
+    service.accepted("set_property", subject={"element": interface}, property="interface_name", value="renamed_wheel")
+    for label in expected["wheel_visual"]["labels"]:
+        if label["interface_name"] == interface["name"]:
+            label["interface_name"] = "renamed_wheel"
+    assert saved_visual() == expected
+    service.accepted("remove_element", element={"kind": "contact_carrier", "name": "renamed_carrier"})
+    remaining = saved_visual()
+    assert remaining["display_bindings"]["carriers"] == [row for row in expected["display_bindings"]["carriers"]
+                                                        if row["carrier_body_name"] != carrier["body_name"]]
+    assert remaining["wheel_visual"]["labels"] == [label for label in expected["wheel_visual"]["labels"]
+                                                  if label["interface_name"] not in ["renamed_wheel", *wheels]]
+    service.accepted("undo")
+    assert saved_visual() == expected
 
 
 def main():
@@ -978,21 +1129,31 @@ def main():
     described = {kind["kind"]: kind["properties"] for kind in kinds}
     # A rigid body's properties are shown in sections, each one run of
     # consecutive properties: mass and inertia, station along the track and
-    # preview placement; its name and every other kind's properties in none.
+    # preview placement.
     body_sections = [prop["section"]["en"] if prop["section"] else None
                      for prop in described["rigid_body"]]
     assert body_sections[0] is None and all(body_sections[1:]), body_sections
     runs = [section for index, section in enumerate(body_sections[1:], start=1)
             if section != body_sections[index - 1]]
     assert len(runs) == len(set(runs)) == 3, body_sections
-    assert all(prop["section"] is None for kind, properties in described.items()
-               if kind != "rigid_body" for prop in properties)
-    for properties in described.values():
+    appearance_fields = {"visual_box": ["appearance", "corner_radius_meters"],
+                         "visual_cylinder": ["appearance"], "visual_sphere": ["appearance"]}
+    for kind, properties in described.items():
+        if kind != "rigid_body":
+            grouped = [prop for prop in properties if prop["section"] is not None]
+            assert [prop["name"] for prop in grouped] == appearance_fields.get(kind, [])
+            assert all(prop["section"] == {"en": "Appearance", "zh": "外观"} for prop in grouped)
+
+    for kind, properties in described.items():
         assert properties
         for description in properties:
-            require_description(description)
+            require_description(description, kind)
         # Exactly one property is the element's own name.
         assert [prop["value_kind"] for prop in properties].count("element_name") == 1
+    for word in SETTINGS_WORDS:
+        settings = service.accepted("get_properties", subject={"settings": word})["result"]
+        for prop in settings["properties"]:
+            require_description(prop)
     suspension_kind = {prop["name"]: prop for prop in described["translational_spring_damper"]}
     assert suspension_kind["stiffness_newtons_per_meter"]["value_kind"] == "vector3"
     assert suspension_kind["name"]["value_kind"] == "element_name"
@@ -1105,10 +1266,6 @@ def main():
     assert preview["project_revision"] == 1
     require_drawings_name_outline_elements(preview, outline)
     assert preview["not_drawable_elements"] == []  # every free body is placed
-    # Every body of the opened vehicle has its shapes under its own name.
-    assert all(body["visual_definition_body_name"] == body["element"]["name"]
-               for body in preview["rigid_bodies"])
-
     undone = service.accepted("undo")
     assert (undone["revision"], undone["can_undo"], undone["can_redo"]) == (2, False, True)
     assert properties_of(suspension)["stiffness_newtons_per_meter"] == stiffness
@@ -1174,10 +1331,8 @@ def main():
     assert renamed_body in outline_elements() and body not in outline_elements()
 
     assert service.accepted("check")["result"]["passed"]
-    drawn_bodies = {drawing["element"]["name"]: drawing for drawing in
-                    service.accepted("get_preview")["result"]["preview"]["rigid_bodies"]}
-    assert drawn_bodies[renamed_body["name"]]["visual_definition_body_name"] is None
-    assert drawn_bodies["carbody"]["visual_definition_body_name"] == "carbody"
+    owners = {part["body"]["name"] for part in service.accepted("get_visual_geometry")["result"]["parts"]}
+    assert "carbody" in owners and renamed_body["name"] not in owners
 
     revision_before_query = service.accepted("get_outline")["revision"]
     consequences = service.accepted("get_removal_consequences", element=renamed_body)
@@ -1265,6 +1420,10 @@ def main():
     assert irw_preview["project_revision"] == 0
     require_drawings_name_outline_elements(irw_preview, irw_outline)
 
+    for arguments, count in ((gz18, 48), (irw, 76)):
+        verify_visual_assets(service, arguments, work_directory, count)
+    verify_visual_editing(service, templates)
+    verify_visual_references(service, gz18, work_directory)
     service.finish()
 
     verify_model_tree_and_settings(executable, gz18, irw)
