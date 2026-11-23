@@ -618,6 +618,13 @@ export function readRemovedElements(result: unknown): ElementReference[] {
   return list(field(result, 'removed_elements', 'removal'), 'removal.removed_elements').map((element) => readElement(element, 'removed element'));
 }
 
+export function readRemovalConsequences(result: unknown): { removedElements: ElementReference[]; note?: BilingualTitle } {
+  const removedElements = readRemovedElements(result);
+  return typeof result === 'object' && result !== null && 'note' in result
+    ? { removedElements, note: readTitle(result.note, 'get_removal_consequences.note') }
+    : { removedElements };
+}
+
 function posed(value: unknown, rotationKey: string, what: string): PosedDrawing {
   return {
     element: readElement(field(value, 'element', what), `${what}.element`),

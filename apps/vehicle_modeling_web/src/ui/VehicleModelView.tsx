@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { framesCamera, viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
+import { viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
 import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
-import { drawsAnything, type PartsDisplay, type SceneDisplay } from '../scene/vehicle_preview_scene.ts';
+import type { PartsDisplay, SceneDisplay } from '../scene/vehicle_preview_scene.ts';
 import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
@@ -43,13 +43,14 @@ export function VehicleModelView(props: {
   const { vehicle, preview, visualGeometry } = props;
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<VehicleModelViewport | null>(null);
-  const fittedVehicle = useRef<OpenedVehicle | null>(null);
+  const shownVehicle = useRef<OpenedVehicle | null>(null);
   const onPick = useRef(props.onPick);
   onPick.current = props.onPick;
   const kinds = useRef(props.kinds);
   kinds.current = props.kinds;
   const [display, setDisplay] = useState<SceneDisplay>({ parts: 'solid', frames: false });
   const [viewFailure, setViewFailure] = useState<string | null>(null);
+  const [hasDrawing, setHasDrawing] = useState(false);
   const [drawingFailure, setDrawingFailure] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,20 +69,20 @@ export function VehicleModelView(props: {
     return () => {
       created.dispose();
       viewport.current = null;
-      fittedVehicle.current = null;
+      shownVehicle.current = null;
     };
   }, []);
 
   useEffect(() => {
     const view = viewport.current;
     if (view === null) return;
-    const fit = framesCamera(preview, fittedVehicle.current === vehicle);
     try {
-      view.showPreview(preview, visualGeometry, fit);
+      setHasDrawing(view.showPreview(preview, visualGeometry, shownVehicle.current !== vehicle));
       setDrawingFailure(null);
-      if (fit) fittedVehicle.current = vehicle;
+      shownVehicle.current = vehicle;
     } catch (error) {
       view.showPreview(null, null, false);
+      setHasDrawing(false);
       setDrawingFailure(error instanceof Error ? error.message : String(error));
     }
   }, [vehicle, preview, visualGeometry]);
@@ -104,7 +105,7 @@ export function VehicleModelView(props: {
           <span className="detail">{viewFailure}</span>
         </div>
       )}
-      {viewFailure === null && preview !== null && drawsAnything(preview) && (
+      {viewFailure === null && preview !== null && hasDrawing && (
         <>
           <div className="view-toolbar left">
             <span className="toolbar-label">
@@ -161,10 +162,6 @@ export function VehicleModelView(props: {
               Joint mark <span className="zh">铰点</span>
             </span>
             <span>
-              <i className="swatch body" />
-              Body without parts <span className="zh">无外形刚体</span>
-            </span>
-            <span>
               <i className="swatch selected" />
               Selected <span className="zh">选中</span>
             </span>
@@ -189,7 +186,7 @@ export function VehicleModelView(props: {
           )}
         </div>
       )}
-      {viewFailure === null && preview !== null && !drawsAnything(preview) && (
+      {viewFailure === null && preview !== null && !hasDrawing && drawingFailure === null && (
         <div className="view-notice">
           {preview.notDrawableElements.length > 0 ? (
             <>See Messages for the elements missing from the preview. <span className="zh">未绘制的元素列在「消息」中。</span></>

@@ -39,7 +39,6 @@ const previewJson = {
   project_revision: 2,
   rigid_bodies: [
     { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },
-    { element: { kind: 'kind_body', name: 'bare' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-3, 0, -0.5] },
     { element: wheelset, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [8, 0, -0.43] },
     { element: ownWheelBody, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [12, 0.75, -0.43] },
   ],
@@ -115,13 +114,6 @@ test('parts hang under their body at its pose, in the body’s own frame', () =>
   near(nose.mesh.getWorldPosition(new THREE.Vector3()), world(4, 2, -2), 'nose');
 });
 
-test('a body without parts is drawn as one marker at its origin', () => {
-  const bare = drawingOf(build(), { kind: 'kind_body', name: 'bare' });
-  assert.equal(bare.parts.length, 0);
-  assert.equal(bare.marks.length, 1);
-  near(bare.marks[0]!.mesh.getWorldPosition(new THREE.Vector3()), world(-3, 0, -0.5), 'marker');
-});
-
 test('parts whose body is not drawn are left out of the drawing and listed', () => {
   const { withoutBody } = assignPartsToDrawnBodies(visualGeometry, preview);
   assert.deepEqual(
@@ -140,7 +132,7 @@ test('parts use their current owning element after renaming, even after another 
   // The turned body was renamed, and a body created afterwards took its old name.
   const renamed = { kind: 'kind_body', name: 'renamed' };
   const createdUnderOldName = { kind: 'kind_body', name: 'turned' };
-  const [turned, , ...wheelBodies] = previewJson.rigid_bodies;
+  const [turned, ...wheelBodies] = previewJson.rigid_bodies;
   const afterRename = readPreview({
     preview: {
       ...previewJson,
@@ -151,7 +143,6 @@ test('parts use their current owning element after renaming, even after another 
   const scene = new VehiclePreviewScene(afterRename, geometryAfterRename, createModelPalette());
   assert.equal(drawingOf(scene, renamed).parts.length, 2);
   assert.equal(drawingOf(scene, createdUnderOldName).parts.length, 0);
-  assert.equal(drawingOf(scene, createdUnderOldName).marks.length, 1, 'a body without shapes is drawn as a marker');
   assert.deepEqual(
     assignPartsToDrawnBodies(geometryAfterRename, afterRename).withoutBody.map((part) => part.element.name),
     ['away', 'gone'],
@@ -206,9 +197,6 @@ test('selecting a body recolours all its parts and nothing else, not even a fram
 test('a click picks what it hits; through x-ray parts, a mark comes before the body around it', () => {
   const scene = build();
   const raycaster = new THREE.Raycaster();
-  // Straight down onto the marker of 'bare'.
-  raycaster.set(world(-3, 0, -5), new THREE.Vector3(0, -1, 0));
-  assert.deepEqual(scene.pick(raycaster), { kind: 'kind_body', name: 'bare' });
   // Through the shell of the turned body (drawing x 3.5..4.5, y 0.5..1.5, z -3.5..-2.5) onto the frame inside it.
   scene.setDisplay({ parts: 'solid', frames: true });
   raycaster.set(world(4, 1, -10), new THREE.Vector3(0, -1, 0));
@@ -235,8 +223,8 @@ test('with a body or one of its solids selected, another solid on that body is p
   assert.notEqual(meshes.find((part) => sameElement(part.ownElement, skin))?.mesh.material, palette.selectedTranslucentPart);
   ray.set(world(4, 1, -10), down);
   assert.deepEqual(scene.pick(ray), skin);
-  ray.set(world(-3, 0, -5), down);
-  assert.deepEqual(scene.pick(ray), { kind: 'kind_body', name: 'bare' });
+  ray.set(world(8, -0.75, -5), down);
+  assert.deepEqual(scene.pick(ray), wheelset);
 });
 
 test('marks are never drawn smaller than their least size on screen, and never smaller than they are', () => {
@@ -298,10 +286,9 @@ test('a wheel is a part of the body it turns with: a rigid wheelset and its two 
   assert.equal(drawing.parts.filter((part) => part.selectablePart).length, 1, 'the axle');
 });
 
-test('a wheel stands on its datum, turned about its outward spin axis, and a body of wheels alone has no marker', () => {
+test('wheels are drawn on their owning body, at the datum and about the outward spin axis', () => {
   const scene = build();
   const own = drawingOf(scene, ownWheelBody);
-  assert.equal(own.marks.length, 0);
   assert.deepEqual(new Set(own.parts.map((part) => part.mesh)), new Set(wheelMeshes(scene, ownWheel)));
   for (const [wheel, datum, outward] of [
     [leftWheel, world(8, -0.75, -0.43), world(0, -1, 0)],

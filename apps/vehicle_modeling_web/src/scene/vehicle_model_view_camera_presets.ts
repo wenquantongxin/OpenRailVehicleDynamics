@@ -1,8 +1,5 @@
 import * as THREE from 'three';
 
-import type { Preview } from '../service/vehicle_modeling_service_protocol.ts';
-import { drawsAnything } from './vehicle_preview_scene.ts';
-
 // Camera presets that frame the drawn vehicle. A preset is a viewing
 // direction, a field of view and a margin; the target is the centre of the
 // drawing's bounding box and the distance is the smallest at which all eight
@@ -108,9 +105,4 @@ export function presetPlacement(preset: ViewPreset, bounds: THREE.Box3, aspect: 
   const distance = fitDistanceMeters(corners, target, spec.direction, spec.fov, aspect, spec.margin);
   const position = target.clone().addScaledVector(new THREE.Vector3(...spec.direction).normalize(), distance);
   return { position: worldFromLocal(position), target: worldFromLocal(target), fov: spec.fov };
-}
-
-/** Whether showing a preview frames the camera: the first preview of an opened vehicle that draws anything does. */
-export function framesCamera(preview: Preview | null, framedAlready: boolean): boolean {
-  return preview !== null && !framedAlready && drawsAnything(preview);
 }

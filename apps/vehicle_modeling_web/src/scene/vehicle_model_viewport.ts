@@ -7,7 +7,7 @@ import type { VisualGeometry } from '../service/vehicle_modeling_service_protoco
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { presetPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
-import { drawsAnything, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
 // preview, with picking. It renders only when something changed: a camera
@@ -93,10 +93,9 @@ export class VehicleModelViewport {
   }
 
   /**
-   * Replaces the drawing. Fitting also lays a new ground grid under it and
-   * frames it in the overview; without anything drawn there is no grid.
+   * Frames the first geometry in a project and returns whether the view has a drawing.
    */
-  showPreview(preview: Preview | null, visualGeometry: VisualGeometry | null, fit: boolean): void {
+  showPreview(preview: Preview | null, visualGeometry: VisualGeometry | null, newProject: boolean): boolean {
     if (this.preview !== null) {
       this.scene.remove(this.preview.root);
       this.preview.dispose();
@@ -109,17 +108,19 @@ export class VehicleModelViewport {
       this.scene.add(drawn.root);
       this.preview = drawn;
     }
-    if (this.grid !== null && (fit || preview === null || !drawsAnything(preview))) {
+    const bounds = this.preview?.bounds() ?? null;
+    if (this.grid !== null && (newProject || bounds === null)) {
       this.scene.remove(this.grid);
       disposeGroundGrid(this.grid);
       this.grid = null;
     }
-    if (fit && this.preview !== null) {
-      this.grid = buildGroundGrid(this.preview.bounds());
+    if (bounds !== null && this.grid === null) {
+      this.grid = buildGroundGrid(bounds);
       this.scene.add(this.grid);
-      this.applyPreset('overview');
+      this.applyPreset('overview', bounds);
     }
     this.needsRender = true;
+    return bounds !== null;
   }
 
   setDisplay(display: SceneDisplay): void {
@@ -134,9 +135,9 @@ export class VehicleModelViewport {
     this.needsRender = true;
   }
 
-  applyPreset(preset: ViewPreset): void {
-    if (this.preview === null) return;
-    const placement = presetPlacement(preset, this.preview.bounds(), this.camera.aspect);
+  applyPreset(preset: ViewPreset, bounds = this.preview?.bounds()): void {
+    if (!bounds) return;
+    const placement = presetPlacement(preset, bounds, this.camera.aspect);
     this.camera.position.copy(placement.position);
     this.camera.fov = placement.fov;
     this.camera.updateProjectionMatrix();

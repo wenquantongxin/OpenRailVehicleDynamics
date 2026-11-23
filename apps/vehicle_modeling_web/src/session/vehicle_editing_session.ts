@@ -11,6 +11,7 @@ import {
   readOutline,
   readPreview,
   readProperties,
+  readRemovalConsequences,
   readRemovedElements,
   readServiceSessionDescription,
   readVehicleProjectNames,
@@ -163,6 +164,7 @@ export interface PendingRemoval {
   element: ElementReference;
   /** Everything the removal takes, the element itself included, in outline order. */
   removedElements: ElementReference[];
+  note?: BilingualTitle;
 }
 
 export interface SessionState {
@@ -566,7 +568,7 @@ export class VehicleEditingSession {
         this.publish({ ...nothingPending, commandRefusal: answer.refusal });
         return;
       }
-      this.publish({ ...nothingPending, pendingRemoval: { element, removedElements: readRemovedElements(answer.result) } });
+      this.publish({ ...nothingPending, pendingRemoval: { element, ...readRemovalConsequences(answer.result) } });
     });
   }
 

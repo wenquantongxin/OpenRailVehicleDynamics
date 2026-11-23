@@ -2,12 +2,13 @@ import { useEffect, useId, useRef } from 'react';
 
 import type { ElementKindDescription } from '../service/vehicle_modeling_service_protocol.ts';
 import type { PendingRemoval } from '../session/vehicle_editing_session.ts';
+import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { ElementsRemovedWithElementList } from './ElementsRemovedWithElementList.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { kindTitleInASentence } from './kind_title_in_a_sentence.ts';
 
 export function ElementRemovalConfirmation(props: { removal: PendingRemoval; kinds: readonly ElementKindDescription[]; onConfirm: () => void; onCancel: () => void }) {
-  const { element, removedElements } = props.removal;
+  const { element, removedElements, note } = props.removal;
   const kindTitle = elementKindTitle(props.kinds, element.kind);
   const alone = removedElements.length === 1;
   const cancel = useRef<HTMLButtonElement>(null);
@@ -32,6 +33,7 @@ export function ElementRemovalConfirmation(props: { removal: PendingRemoval; kin
         ) : (
           <ElementsRemovedWithElementList element={element} removedElements={removedElements} kinds={props.kinds} />
         )}
+        {note && <p><BilingualTitleText title={note} /></p>}
       </div>
       <div className="form-buttons">
         <button type="button" className="chip danger" onClick={props.onConfirm}>

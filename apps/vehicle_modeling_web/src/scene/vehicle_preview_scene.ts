@@ -14,8 +14,7 @@ import { axesLines, cylinderBetween, roundedBoxOutline, solidPartMesh } from './
 // definition parts in its own frame. A wheel is a part of the body it turns
 // with, standing at its datum: a rigid wheelset's axle and both its wheels are
 // one drawing, each independently rotating wheel its own; selecting a wheel's
-// contact interface highlights that wheel alone. A body with neither parts
-// nor wheels gets a small neutral marker. Joints and force elements are marks
+// contact interface highlights that wheel alone. Joints and force elements are marks
 // at their drawn places; fixed frames are small triads, shown on request.
 // Every drawing shows the element the preview names for it.
 //
@@ -34,7 +33,6 @@ export interface SceneDisplay {
 
 /** Schematic sizes of the marks, in metres. */
 const markSizes = {
-  bodyMarkerRadius: 0.07,
   forceBarRadius: 0.014,
   forcePointRadius: 0.045,
   revoluteHalfLength: 0.2,
@@ -68,7 +66,7 @@ interface PartMesh {
   selectablePart: boolean;
 }
 
-/** A small shape standing for a body, joint, force element or frame; a bar grows only in thickness. */
+/** A small shape standing for a joint, force element or frame; a bar grows only in thickness. */
 interface Mark {
   mesh: THREE.Mesh;
   /** An invisible, slightly larger copy of the shape that clicks have to hit. */
@@ -120,13 +118,6 @@ function mark(mesh: THREE.Mesh, shape: Mark['shape'], radiusMeters: number, usua
 
 const markWorldPosition = new THREE.Vector3();
 
-/** Whether a preview draws anything: one that draws nothing has no extent to frame or to lay a grid under. */
-export function drawsAnything(preview: Preview): boolean {
-  return [preview.rigidBodies, preview.fixedFrames, preview.revoluteJoints, preview.ballRpyJoints, preview.weldJoints, preview.forceElements, preview.wheels].some(
-    (drawings) => drawings.length > 0,
-  );
-}
-
 /** Groups parts by their current owner and reports those whose body has no drawing. */
 export function assignPartsToDrawnBodies(visualGeometry: VisualGeometry | null, preview: Preview): { byBody: Map<string, VisualPart[]>; withoutBody: VisualPart[] } {
   const byBody = new Map<string, VisualPart[]>(preview.rigidBodies.map((body) => [elementKey(body.element), []]));
@@ -157,7 +148,7 @@ export class VehiclePreviewScene {
   constructor(preview: Preview, visualGeometry: VisualGeometry | null, palette: ModelPalette) {
     this.palette = palette;
     this.root.rotation.x = Math.PI / 2;
-    this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody, new Set(preview.wheels.map((wheel) => elementKey(wheel.wheelBody))));
+    this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
     this.drawWheels(preview, visualGeometry?.wheelSection ?? standardWheelSectionSizes);
     this.drawFrames(preview);
     this.drawJoints(preview);
@@ -174,7 +165,7 @@ export class VehiclePreviewScene {
     this.drawings.push(drawing);
   }
 
-  private drawBodies(preview: Preview, partsByBody: Map<string, VisualPart[]>, bodiesWithWheels: ReadonlySet<string>): void {
+  private drawBodies(preview: Preview, partsByBody: Map<string, VisualPart[]>): void {
     for (const body of preview.rigidBodies) {
       const group = posedGroup(body.rotationDrawingFromLocal, body.originInDrawingFrameMeters);
       this.root.add(group);
@@ -198,10 +189,6 @@ export class VehiclePreviewScene {
           outline.renderOrder = 4;
           drawing.companions.push(outline);
         }
-      }
-      if (drawing.parts.length === 0 && !bodiesWithWheels.has(elementKey(body.element))) {
-        const marker = new THREE.Mesh(new THREE.SphereGeometry(markSizes.bodyMarkerRadius, 16, 12), this.palette.bodyMarker);
-        drawing.marks.push(mark(marker, 'point', markSizes.bodyMarkerRadius, this.palette.bodyMarker));
       }
       this.add(drawing, group);
       this.bodyDrawings.set(elementKey(body.element), drawing);
@@ -393,9 +380,10 @@ export class VehiclePreviewScene {
     }
   }
 
-  /** The bounding box of everything drawn, in three's world. */
-  bounds(): THREE.Box3 {
-    return new THREE.Box3().setFromObject(this.root);
+  /** Bounds of the scene geometry in three's world; null until there is geometry to frame. */
+  bounds(): THREE.Box3 | null {
+    const bounds = new THREE.Box3().setFromObject(this.root);
+    return bounds.isEmpty() ? null : bounds;
   }
 
   dispose(): void {

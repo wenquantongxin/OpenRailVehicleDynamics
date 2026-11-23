@@ -19,7 +19,6 @@ export const viewColors = {
   direction: '#5d6976',
   forceElement: '#4b8480',
   joint: '#7767a0',
-  bodyMarker: '#87919b',
   selection: '#3776b8',
   axisX: '#c0564a',
   axisY: '#4f9668',
@@ -77,7 +76,6 @@ export interface ModelPalette {
   ghost: THREE.Material;
   wheelBody: THREE.Material;
   wheelTread: THREE.Material;
-  bodyMarker: THREE.Material;
   forceElement: THREE.Material;
   joint: THREE.Material;
   frameDot: THREE.Material;
@@ -107,7 +105,6 @@ export function createModelPalette(): ModelPalette {
     ghost: createXrayMaterial('#6f7a85', 0.035, 0.42, 2.2),
     wheelBody: matte('#5a646f'),
     wheelTread: matte('#8b959f'),
-    bodyMarker: matte(viewColors.bodyMarker),
     forceElement: matte(viewColors.forceElement),
     joint: matte(viewColors.joint),
     frameDot: matte('#5d6976'),
@@ -123,7 +120,6 @@ export function createModelPalette(): ModelPalette {
     palette.ghost,
     palette.wheelBody,
     palette.wheelTread,
-    palette.bodyMarker,
     palette.forceElement,
     palette.joint,
     palette.frameDot,

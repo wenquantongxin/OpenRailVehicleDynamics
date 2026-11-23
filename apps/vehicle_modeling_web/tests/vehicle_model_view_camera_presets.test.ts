@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 
-import { framedBox, framesCamera, presetPlacement, viewPresets } from '../src/scene/vehicle_model_view_camera_presets.ts';
+import { framedBox, presetPlacement, viewPresets } from '../src/scene/vehicle_model_view_camera_presets.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
-import { readPreview } from '../src/service/vehicle_modeling_service_protocol.ts';
+import { readPreview, readVisualGeometry } from '../src/service/vehicle_modeling_service_protocol.ts';
 
 // Each preset is checked the way the view uses it: a real perspective camera
 // placed where the preset says, looking at its target with the vertical up.
@@ -68,29 +68,32 @@ test('the plan looks down with forward to the right of the picture', () => {
   assert.ok(ahead.x > centre.x + 0.1 && Math.abs(ahead.y - centre.y) < 0.05);
 });
 
-test('only a preview that draws something frames the camera, and only once per opened vehicle', () => {
-  const lists = { rigid_bodies: [], fixed_frames: [], revolute_joints: [], ball_rpy_joints: [], weld_joints: [], force_elements: [], wheels: [] };
-  const drawsNothing = readPreview({ preview: { project_revision: 0, ...lists, not_drawable_elements: [{ kind: 'kind_body', name: 'unplaced' }] } })!;
-  const identity = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ];
-  const drawsABody = readPreview({
+test('an empty body gains camera bounds with its first solid shape', () => {
+  const body = { kind: 'kind_body', name: 'placed' };
+  const preview = readPreview({
     preview: {
-      project_revision: 1,
-      ...lists,
-      rigid_bodies: [
-        { element: { kind: 'kind_body', name: 'placed' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1] },
-      ],
-      not_drawable_elements: [],
+      project_revision: 0,
+      rigid_bodies: [{
+        element: body,
+        rotation_drawing_from_body: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        origin_in_drawing_frame_meters: [10, 0, 0],
+      }],
+      fixed_frames: [], revolute_joints: [], ball_rpy_joints: [], weld_joints: [],
+      force_elements: [], wheels: [], not_drawable_elements: [],
     },
   })!;
-  // Nothing drawn has no extent: framing it would put the camera at non-finite numbers.
-  assert.ok(new VehiclePreviewScene(drawsNothing, null, createModelPalette()).bounds().isEmpty());
-  assert.equal(framesCamera(null, false), false);
-  assert.equal(framesCamera(drawsNothing, false), false);
-  // The first later preview that draws something is framed as a newly opened vehicle is.
-  assert.equal(framesCamera(drawsABody, false), true);
-  assert.equal(framesCamera(drawsABody, true), false);
+  const palette = createModelPalette();
+  assert.equal(new VehiclePreviewScene(preview, null, palette).bounds(), null);
+  const geometry = readVisualGeometry({
+    parts: [{
+      element: { kind: 'part_box', name: 'box' }, body, shape: 'box', appearance: 'structure',
+      center_in_body_frame_meters: [0, 0, 0], size_meters: [1, 1, 1], corner_radius_meters: 0,
+    }],
+    wheel_section: null, problems: [],
+  });
+  const bounds = new VehiclePreviewScene(preview, geometry, palette).bounds();
+  assert.ok(bounds);
+  const view = presetPlacement('overview', bounds, 1);
+  assert.deepEqual(view.target.toArray(), [10, 0, 0]);
+  assert.ok(view.position.toArray().every(Number.isFinite));
 });

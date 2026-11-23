@@ -5,9 +5,8 @@
    status and staleness. English with Chinese subtitles. Monospace only for
    identifiers and numbers. Platform fonts only: macOS, Windows 10/11 and
    Ubuntu 24.04. Light only. The 3D view's colours are in
-   src/scene/vehicle_model_view_colors_and_materials.ts; force, joint, body
-   marker, selection and a frame's three axes repeat them here, for the legend
-   and the angles of a rotation. */
+   src/scene/vehicle_model_view_colors_and_materials.ts; the legend and rotation fields repeat the
+   force, joint, selection and axis colours. */
 
 :root {
   --bg: #eef0f2;
@@ -36,7 +35,6 @@
   --unsaved: #7a5c25;
   --force: #4b8480;
   --joint: #7767a0;
-  --body-marker: #87919b;
   --axis-x: #c0564a;
   --axis-y: #4f9668;
   --axis-z: #4a72b8;
@@ -2014,11 +2012,6 @@ table.value.curve {
 
 .swatch.joint {
   background: var(--joint);
-}
-
-.swatch.body {
-  background: var(--body-marker);
-  border-radius: 50%;
 }
 
 .swatch.selected {
