@@ -1,19 +1,16 @@
 import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
-import { elementKey, subjectElement, type ElementReference, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
+import { elementKey, subjectElement, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SessionState } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
-import { ElementLinkButton } from './ElementLinkButton.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { openChoiceInSentence } from './open_choice_and_edited_project_wording.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
-// What the service said: the latest check (refusals first, then information,
-// then what the check covers), the latest refused edit and command, what the
-// latest removal took, and what the preview could not draw; and the visual
-// parts left without a body to hang on. Check refusals are the kernel's
-// sentences and are shown as they are. Besides, two notices of the session's
+// The latest check (refusals and scope), refused edits and commands, removed
+// elements and visual parts without a body. Check refusals carry the kernel's
+// wording. Besides, two notices of the session's
 // own: a link the page was opened with that was not followed because a
 // session was open, and a visual definition the view cannot draw from.
 
@@ -21,12 +18,10 @@ export function ServiceMessagesPanel(props: {
   state: SessionState;
   /** Visual definition parts whose body the drawing does not have. */
   partsWithoutBody: VisualPart[];
-  onSelect: (element: ElementReference) => void;
   onShowRefusal: (refusal: EditRefusal) => void;
 }) {
   const { state } = props;
   const report = state.check?.report ?? null;
-  const notDrawable = state.preview?.notDrawableElements ?? [];
   const refusedElement = subjectElement(state.editRefusal?.subject ?? null);
   const refusedSettingsTitle = state.editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], state.editRefusal.subject)?.at(-1)?.title ?? null);
   return (
@@ -110,18 +105,6 @@ export function ServiceMessagesPanel(props: {
                 </ul>
               </section>
             )}
-            {report.information.length > 0 && (
-              <section className="message-group">
-                <h3 className="group-title">
-                  Information <span className="zh">信息</span>
-                </h3>
-                <ul className="check-information">
-                  {report.information.map((line, index) => (
-                    <li key={index}>{line}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
             <CollapsibleMessageGroup en="Check scope" zh="检查范围" count={report.coverageStatements.length}>
               <ul className="coverage">
                 {report.coverageStatements.map((statement, index) => (
@@ -130,18 +113,6 @@ export function ServiceMessagesPanel(props: {
               </ul>
             </CollapsibleMessageGroup>
           </>
-        )}
-        {notDrawable.length > 0 && (
-          <section className="message-group">
-            <h3 className="group-title">
-              Not drawable <span className="zh">无法绘制</span> <span className="count">{notDrawable.length}</span>
-            </h3>
-            <div className="element-links">
-              {notDrawable.map((element) => (
-                <ElementLinkButton key={elementKey(element)} element={element} kindTitle={elementKindTitle(state.elementKinds, element.kind)} onSelect={props.onSelect} />
-              ))}
-            </div>
-          </section>
         )}
         {props.partsWithoutBody.length > 0 && (
           <CollapsibleMessageGroup en="Visual parts without a drawn body" zh="外形部件无对应刚体" count={props.partsWithoutBody.length}>

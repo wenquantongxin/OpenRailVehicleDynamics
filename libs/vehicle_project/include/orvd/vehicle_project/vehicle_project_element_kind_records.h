@@ -82,6 +82,16 @@ struct ElementKindRecords;
 template <>
 struct ElementKindRecords<ElementKind::kRigidBody> {
     using Record = configuration::VehicleRigidBodyDefinition;
+    using InitialPosition = configuration::FreeBodyInitialPose;
+    static constexpr auto kInitialPositions = &configuration::InitialPositions::free_bodies;
+    static constexpr auto kInitialName = &InitialPosition::body_name;
+    static constexpr char kInitialPositionsKey[] = "free_bodies";
+    static constexpr bool HasIndependentInitialPosition(const Record& record) {
+        return record.moves_freely_in_world;
+    }
+    static InitialPosition DefaultInitialPosition(const Record& record) {
+        return {.body_name = record.name};
+    }
     static constexpr std::string_view kKindDescription = "rigid body";
     static constexpr std::string_view kKindWord = "rigid_body";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -104,6 +114,14 @@ struct ElementKindRecords<ElementKind::kFixedFrame> {
 template <>
 struct ElementKindRecords<ElementKind::kRevoluteJoint> {
     using Record = configuration::VehicleRevoluteJointDefinition;
+    using InitialPosition = configuration::RevoluteJointInitialPosition;
+    static constexpr auto kInitialPositions = &configuration::InitialPositions::revolute_joints;
+    static constexpr auto kInitialName = &InitialPosition::joint_name;
+    static constexpr char kInitialPositionsKey[] = "revolute_joints";
+    static constexpr bool HasIndependentInitialPosition(const Record&) { return true; }
+    static InitialPosition DefaultInitialPosition(const Record& record) {
+        return {.joint_name = record.name};
+    }
     static constexpr std::string_view kKindDescription = "revolute joint";
     static constexpr std::string_view kKindWord = "revolute_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -115,6 +133,15 @@ struct ElementKindRecords<ElementKind::kRevoluteJoint> {
 template <>
 struct ElementKindRecords<ElementKind::kBallRpyJoint> {
     using Record = configuration::VehicleBallRpyJointDefinition;
+    using InitialPosition = configuration::BallRpyJointInitialPosition;
+    static constexpr auto kInitialPositions = &configuration::InitialPositions::ball_rpy_joints;
+    static constexpr auto kInitialName = &InitialPosition::joint_name;
+    static constexpr char kInitialPositionsKey[] = "ball_rpy_joints";
+    static constexpr bool HasIndependentInitialPosition(const Record&) { return true; }
+    static InitialPosition DefaultInitialPosition(const Record& record) {
+        return {.joint_name = record.name,
+                .roll_pitch_yaw_angles_radians = record.default_roll_pitch_yaw_angles_radians};
+    }
     static constexpr std::string_view kKindDescription = "Ball-RPY joint";
     static constexpr std::string_view kKindWord = "ball_rpy_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -340,6 +367,28 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
     throw std::invalid_argument("vehicle project element kind " +
                                 std::to_string(std::to_underlying(kind)) +
                                 " is none of the element kinds");
+}
+
+template <typename Kind>
+concept KindWithInitialPosition = requires { typename Kind::InitialPosition; };
+
+template <typename Visitor>
+void VisitInitialPositionKinds(Visitor&& visitor) {
+    for (const ElementKind kind : kElementKinds) {
+        VisitElementKind(kind, [&]<typename Kind>(Kind records) {
+            if constexpr (KindWithInitialPosition<Kind>) {
+                visitor(records);
+            }
+        });
+    }
+}
+
+template <KindWithInitialPosition Kind>
+void AddDefaultInitialPosition(VehicleProject& project, const typename Kind::Record& record) {
+    if (Kind::HasIndependentInitialPosition(record)) {
+        (project.initial_state.positions.*Kind::kInitialPositions)
+            .push_back(Kind::DefaultInitialPosition(record));
+    }
 }
 
 // The record of the element of KindRecords' kind named `name`, sharing the

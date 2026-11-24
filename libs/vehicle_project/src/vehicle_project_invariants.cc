@@ -22,42 +22,56 @@ constexpr double kUnitQuaternionNormTolerance = 1.0e-12;
     throw std::invalid_argument("vehicle project." + detail);
 }
 
-void RequireFinite(double value, const std::string& what) {
-    if (!std::isfinite(value)) {
-        Reject(what + " is " + std::to_string(value) + ", which is not finite");
+void CheckCoordinates(const configuration::FreeBodyInitialPose& pose, const std::string& entry) {
+    if (!pose.position_meters.allFinite()) {
+        Reject(entry + ".position_meters must be finite");
+    }
+    if (!(std::abs(pose.rotation_reference_from_body.norm() - 1.0) <=
+          kUnitQuaternionNormTolerance)) {
+        Reject(entry + ".rotation_reference_from_body must be a unit quaternion");
     }
 }
 
-void RequirePlacementInvariants(const VehicleProject& project) {
-    std::unordered_set<std::string> free_body_names;
-    for (const configuration::VehicleRigidBodyDefinition& body :
-         project.vehicle_definition.rigid_bodies) {
-        if (body.moves_freely_in_world) {
-            free_body_names.insert(body.name);
+void CheckCoordinates(const configuration::RevoluteJointInitialPosition& pose,
+                      const std::string& entry) {
+    if (!std::isfinite(pose.position_radians)) {
+        Reject(entry + ".position_radians must be finite");
+    }
+}
+
+void CheckCoordinates(const configuration::BallRpyJointInitialPosition& pose,
+                      const std::string& entry) {
+    if (!pose.roll_pitch_yaw_angles_radians.allFinite()) {
+        Reject(entry + ".roll_pitch_yaw_angles_radians must be finite");
+    }
+}
+
+template <KindWithInitialPosition Kind>
+void CheckInitialPositions(const VehicleProject& project) {
+    const std::string path = std::string("initial_state.positions.") + Kind::kInitialPositionsKey;
+    std::map<std::string, bool> has_initial_record;
+    for (const auto& record : *Kind::Records(project)) {
+        if (Kind::HasIndependentInitialPosition(record)) {
+            has_initial_record.emplace(record.*Kind::kElementName, false);
         }
     }
-
-    std::unordered_set<std::string> placed_body_names;
-    for (const FreeBodyPlacement& placement : project.free_body_placements) {
-        const std::string what = "free_body_placements['" + placement.body_name + "']";
-        if (!free_body_names.contains(placement.body_name)) {
-            Reject(what +
-                   " names a body this vehicle definition does not declare as moving freely in "
-                   "the world");
+    for (const auto& pose : project.initial_state.positions.*Kind::kInitialPositions) {
+        const std::string& name = pose.*Kind::kInitialName;
+        const std::string entry = path + "['" + name + "']";
+        const auto found = has_initial_record.find(name);
+        if (found == has_initial_record.end()) {
+            Reject(entry + " names no " + std::string(Kind::kKindDescription) +
+                   " with independent initial coordinates");
         }
-        if (!placed_body_names.insert(placement.body_name).second) {
-            Reject("free_body_placements repeats '" + placement.body_name + "'");
+        if (found->second) {
+            Reject(path + " repeats '" + name + "'");
         }
-        RequireFinite(placement.lateral_offset_in_local_track_frame_meters,
-                      what + ".lateral_offset_in_local_track_frame_meters");
-        RequireFinite(placement.vertical_offset_in_local_track_frame_meters,
-                      what + ".vertical_offset_in_local_track_frame_meters");
-        if (!(std::abs(placement.rotation_local_track_from_body.norm() - 1.0) <=
-              kUnitQuaternionNormTolerance)) {
-            Reject(what +
-                   ".rotation_local_track_from_body is not a unit quaternion; it is refused "
-                   "rather than normalised, because normalising would draw a rotation nobody "
-                   "stated");
+        found->second = true;
+        CheckCoordinates(pose, entry);
+    }
+    for (const auto& [name, present] : has_initial_record) {
+        if (!present) {
+            Reject(path + " omits '" + name + "'");
         }
     }
 }
@@ -100,7 +114,8 @@ void RequireGroupInvariants(
 }  // namespace
 
 void RequireVehicleProjectInvariants(const VehicleProject& project) {
-    RequirePlacementInvariants(project);
+    VisitInitialPositionKinds(
+        [&project]<typename Kind>(Kind) { CheckInitialPositions<Kind>(project); });
     std::map<std::pair<ElementKind, std::string>, std::string> containing_group_of_element;
     RequireGroupInvariants(project, project.element_groups, "element_groups",
                            containing_group_of_element);

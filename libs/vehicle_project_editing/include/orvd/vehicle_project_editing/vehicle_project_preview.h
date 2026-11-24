@@ -10,28 +10,10 @@
 
 // What a 3D view draws for one revision of a vehicle project.
 //
-// Everything is expressed in the drawing frame: the local track frame at the
-// layout reference station of a straight, level line. Its origin is on the
-// track centre line at that station, +x points forward along increasing track
-// station, +y to the right of an observer facing forward and +z downward
-// (track_geometry/track_inertial_frame.h), so a body above the track plane has
-// a negative z. Lengths are in metres. A rotation named R_drawing_from_body
-// takes body-frame components to drawing-frame components.
-//
-// Every pose is evaluated by the vehicle's assembled multibody model, so the
-// drawing is what the solver side would see. A placed free body sits at
-// x = its mechanical station offset, y = its placement's lateral offset and
-// z = its placement's vertical offset, turned by its placement's rotation:
-// the start-up assembly's composition on a straight, level line with the
-// layout reference station at the origin. Every jointed body takes the joint
-// positions the vehicle definition gives as defaults: zero for a revolute
-// joint, the stated default angles for a Ball-RPY joint. There are no
-// velocities, no track geometry and no start-up state.
-//
-// A free body without a placement has no pose. It, every body jointed to it
-// directly or through other bodies, every fixed frame, joint and force element
-// on one of those bodies, and every wheel turning with one of them are
-// reported as not drawable rather than drawn at the origin.
+// Poses are evaluated in the world frame from the project's initial body and
+// joint coordinates. For a track-referenced project the drawing uses a level
+// tangent with layout zero at the origin (+x forward, +y right, +z down).
+// A rotation R_drawing_from_body takes body components to this frame.
 
 namespace orvd::vehicle_project_editing {
 
@@ -108,10 +90,6 @@ struct VehicleProjectPreview {
     std::vector<JointLocationDrawing> weld_joints{};
     std::vector<ForceElementDrawing> force_elements{};
     std::vector<WheelDrawing> wheels{};
-    // Every body, fixed frame, joint and force element that has no pose to
-    // draw, and the contact interface of every wheel whose wheel body has
-    // none, in the order of the lists above.
-    std::vector<vehicle_project::ElementReference> not_drawable_elements{};
 };
 
 }  // namespace orvd::vehicle_project_editing

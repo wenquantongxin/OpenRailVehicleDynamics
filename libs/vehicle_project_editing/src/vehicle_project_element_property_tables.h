@@ -142,7 +142,7 @@ struct ValueTokenMember {
 template <typename Record>
 using RecordMember =
     std::variant<double Record::*, std::optional<double> Record::*, Eigen::Vector3d Record::*,
-                 Eigen::Matrix3d Record::*, std::string Record::*,
+                 Eigen::Matrix3d Record::*, Eigen::Quaterniond Record::*, std::string Record::*,
                  ReferenceMember<Record, std::string>,
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
@@ -152,24 +152,17 @@ using RecordMember =
 enum class PropertySection {
     kMassAndInertia,
     kAppearance,
-    // Its station offset along the track from the vehicle layout zero, which
-    // the dynamics use.
-    kStationAlongTheTrack,
-    // Its placement offsets and rotation, which only place it in the drawing.
-    kPreviewPlacement,
+    kInitialPose,
 };
 
-inline Title DescribePropertySection(PropertySection section) {
+inline std::optional<Title> DescribePropertySection(PropertySection section) {
     switch (section) {
+        case PropertySection::kInitialPose:
+            return std::nullopt;
         case PropertySection::kAppearance:
-            return {.en = "Appearance", .zh = "外观"};
+            return Title{"Appearance", "外观"};
         case PropertySection::kMassAndInertia:
-            return {.en = "Mass and inertia", .zh = "质量与惯量"};
-        case PropertySection::kStationAlongTheTrack:
-            return {.en = "Station along the track, from the vehicle layout zero",
-                    .zh = "沿线路的站位（相对车辆布局零点）"};
-        case PropertySection::kPreviewPlacement:
-            return {.en = "Preview placement", .zh = "预览摆放"};
+            return Title{"Mass and inertia", "质量与惯量"};
     }
     throw std::logic_error("a property section no enumerator of PropertySection names");
 }
@@ -182,6 +175,7 @@ struct RecordProperty {
     PropertyTitle title;
     RecordMember<Record> member;
     std::optional<PropertySection> section{};
+    std::span<const PropertyTitle> component_titles{};
 };
 
 template <typename Record, typename Name, std::size_t count>
@@ -267,6 +261,8 @@ constexpr auto PropertiesOfRecord(
     });
 }
 
+inline constexpr PropertyTitle kAngleAxes[]{{"Roll", "滚转"}, {"Pitch", "俯仰"}, {"Yaw", "偏航"}};
+
 constexpr auto PropertiesOfRecord(
     std::type_identity<configuration::VehicleBallRpyJointDefinition>) {
     using Record = configuration::VehicleBallRpyJointDefinition;
@@ -278,7 +274,9 @@ constexpr auto PropertiesOfRecord(
          Reference(&Record::child_frame_name, kReferencedFrame)},
         {"default_roll_pitch_yaw_angles_radians",
          {"Default roll, pitch and yaw", "默认滚转、俯仰和偏航角"},
-         &Record::default_roll_pitch_yaw_angles_radians},
+         &Record::default_roll_pitch_yaw_angles_radians,
+         {},
+         kAngleAxes},
     });
 }
 
@@ -535,6 +533,36 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualAxes
     });
 }
 
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::FreeBodyInitialPose>) {
+    using Pose = configuration::FreeBodyInitialPose;
+    return std::to_array<RecordProperty<Pose>>({
+        {"initial_state.position_meters",
+         {"Position", "位置"},
+         &Pose::position_meters,
+         PropertySection::kInitialPose},
+        {"initial_state.rotation_reference_from_body",
+         {"Orientation", "朝向"},
+         &Pose::rotation_reference_from_body,
+         PropertySection::kInitialPose},
+    });
+}
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::RevoluteJointInitialPosition>) {
+    using Pose = configuration::RevoluteJointInitialPosition;
+    return std::to_array<RecordProperty<Pose>>({
+        {"initial_state.position_radians", {"Initial angle", "初始角度"}, &Pose::position_radians},
+    });
+}
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJointInitialPosition>) {
+    using Pose = configuration::BallRpyJointInitialPosition;
+    return std::to_array<RecordProperty<Pose>>({
+        {"initial_state.roll_pitch_yaw_angles_radians",
+         {"Initial angles", "初始角度"},
+         &Pose::roll_pitch_yaw_angles_radians,
+         {},
+         kAngleAxes},
+    });
+}
+
 template <typename Record>
 inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<Record>{});
 
@@ -554,45 +582,5 @@ consteval bool ListsOwnNameAsTheOnlyPlainText() {
     }
     return plain_text_members == 1;
 }
-
-// The rigid-body properties held outside the body's own record, each in a
-// record keyed by the body's name (vehicle_project_records_following_elements.h): its station
-// offset in the vehicle definition's mechanical track station layout, and the
-// lateral and vertical offsets and the rotation of its drawing placement, so
-// that they state where along, across and above the track the body is and
-// how it is turned in the drawing. Each is named after its record's member,
-// prefixed with where that record lives.
-using BodyKeyedMember =
-    std::variant<double configuration::VehicleFreeBodyStationOffsetDefinition::*,
-                 double vehicle_project::FreeBodyPlacement::*,
-                 Eigen::Quaterniond vehicle_project::FreeBodyPlacement::*>;
-
-struct BodyKeyedProperty {
-    std::string_view name;
-    PropertyTitle title;
-    BodyKeyedMember member;
-    PropertySection section;
-};
-
-inline constexpr std::array kBodyKeyedProperties{
-    BodyKeyedProperty{"mechanical_track_station_layout.station_offset_meters",
-                      {"Distance along track", "沿线距离"},
-                      &configuration::VehicleFreeBodyStationOffsetDefinition::station_offset_meters,
-                      PropertySection::kStationAlongTheTrack},
-    BodyKeyedProperty{
-        "placement.lateral_offset_in_local_track_frame_meters",
-        {"Lateral displacement", "横向位移"},
-        &vehicle_project::FreeBodyPlacement::lateral_offset_in_local_track_frame_meters,
-        PropertySection::kPreviewPlacement},
-    BodyKeyedProperty{
-        "placement.vertical_offset_in_local_track_frame_meters",
-        {"Vertical displacement", "垂向位移"},
-        &vehicle_project::FreeBodyPlacement::vertical_offset_in_local_track_frame_meters,
-        PropertySection::kPreviewPlacement},
-    BodyKeyedProperty{"placement.rotation_local_track_from_body",
-                      {"Orientation", "朝向"},
-                      &vehicle_project::FreeBodyPlacement::rotation_local_track_from_body,
-                      PropertySection::kPreviewPlacement},
-};
 
 }  // namespace orvd::vehicle_project_editing::internal

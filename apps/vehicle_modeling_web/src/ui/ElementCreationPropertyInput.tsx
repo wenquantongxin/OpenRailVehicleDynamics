@@ -42,6 +42,7 @@ export function ElementCreationPropertyInput(props: {
         <div className={`number-fields count-${entry.texts.length}`}>
           <NumberTextInputs
             label={titleText(property.title)}
+            componentTitles={property.valueKind === 'vector3' ? property.componentTitles : undefined}
             texts={entry.texts}
             changed={entry.texts.map(() => false)}
             unreadableAt={props.unreadableAt}

@@ -8,7 +8,7 @@
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 
 // The installed vehicle project used through its public headers and archive
@@ -36,9 +36,7 @@ int main(int argc, char** argv) {
             {.body_name = "carbody", .vertical_offset_in_local_track_frame_meters = -1.0});
 
         vehicle_project::VehicleProject project{.vehicle_definition = vehicle};
-        const bool unplaced_after_import =
-            vehicle_project::CollectUnplacedFreeBodyNames(project).size() == 1;
-        vehicle_project::PlaceFreeBodiesAtStartupPoses(project, startup_state);
+        vehicle_project::ImportInitialPositions(project, startup_state);
         project.element_groups.push_back(
             {.name = "car", .members = {{vehicle_project::ElementKind::kRigidBody, "carbody"}}});
         vehicle_project::RequireVehicleProjectInvariants(project);
@@ -59,15 +57,13 @@ int main(int argc, char** argv) {
             vehicle_project::ListVehicleProjectNames(file.directory) ==
                 std::vector<std::string>{file.name} &&
             read.vehicle_definition.rigid_bodies.size() == 1 &&
-            read.free_body_placements.size() == 1 &&
-            read.free_body_placements[0].vertical_offset_in_local_track_frame_meters == -1.0 &&
+            read.initial_state.positions.free_bodies.size() == 1 &&
+            read.initial_state.positions.free_bodies[0].position_meters.z() == -1.0 &&
             read.element_groups.size() == 1 &&
             read.gravitational_acceleration_meters_per_second_squared == 9.81 &&
             read.visual_definition.has_value();
 
-        if (!unplaced_after_import ||
-            !vehicle_project::CollectUnplacedFreeBodyNames(project).empty() ||
-            project.free_body_placements[0].vertical_offset_in_local_track_frame_meters != -1.0 ||
+        if (project.initial_state.positions.free_bodies[0].position_meters.z() != -1.0 ||
             generated.rigid_bodies.size() != 1 || generated.rigid_bodies[0].name != "carbody" ||
             !contact_record_refused || !saved_and_read_back) {
             std::fprintf(stderr,

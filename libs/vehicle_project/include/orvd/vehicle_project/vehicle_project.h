@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "orvd/configuration/initial_positions.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/visual_definition.h"
@@ -18,11 +19,7 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
-// - where each free body is drawn, its visual parts and how the elements
-//   are organised into groups.
-// Placements, visual geometry and groups exist only for the
-// person editing. None of them reaches the solver side, so redrawing or
-// reorganising a vehicle cannot change a number the dynamics sees.
+// - named initial body and joint positions, visual parts and element groups.
 //
 // Like the vehicle definition it carries, this is deliberately a mutable value
 // record: a caller may build any part of it directly and edit it in place.
@@ -34,27 +31,11 @@
 
 namespace orvd::vehicle_project {
 
-// Where the person editing puts one free body: its lateral and vertical
-// offsets and its rotation in the local track frame at the body's own station,
-// with the conventions of configuration::FreeBodyStartupState. That frame has
-// +y to the right of an observer facing increasing track station and +z
-// downward, so a body above the track plane has a negative vertical offset.
-//
-// The longitudinal place is deliberately absent. A body's station is the
-// layout reference station plus the body's mechanical station offset, and the
-// vehicle definition stays the single authority for that offset; unlike a
-// start-up state, a placement carries no resolved correction to it either.
-//
-// A placement is not a start-up state. It is read for drawing and editing only,
-// carries no velocity, takes no part in dynamics, and nothing generated from a
-// project depends on it.
-struct FreeBodyPlacement {
-    std::string body_name;
-    // The rotation taking body-frame components to local-track-frame
-    // components.
-    Eigen::Quaterniond rotation_local_track_from_body{Eigen::Quaterniond::Identity()};
-    double lateral_offset_in_local_track_frame_meters{0.0};
-    double vertical_offset_in_local_track_frame_meters{0.0};
+enum class PositionReferenceFrame { kWorld, kTrack };
+
+struct ProjectInitialState {
+    PositionReferenceFrame reference_frame{PositionReferenceFrame::kWorld};
+    configuration::InitialPositions positions;
 };
 
 // Every kind of element a project contains: each element family of
@@ -141,9 +122,7 @@ struct VehicleProject {
     // is judged.
     std::optional<double> gravitational_acceleration_meters_per_second_squared{};
 
-    // At most one per free body. A free body without one has not been placed
-    // yet.
-    std::vector<FreeBodyPlacement> free_body_placements{};
+    ProjectInitialState initial_state{};
 
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};

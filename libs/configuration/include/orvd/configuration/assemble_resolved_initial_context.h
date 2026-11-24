@@ -19,10 +19,8 @@ struct ResolvedBodyPlacement {
 // Where one left/right wheel pair ended up, and what its two wheels are
 // resolved to carry.
 //
-// The station is derived here rather than stated in the record: it is the
-// vehicle's placement plus that body's mechanical offset plus whatever the
-// resolution moved. A later goal seeding a per-axle observer reads it from
-// here, so the placement is computed once and no second party repeats the sum.
+// The station combines the instance's layout zero with the body's initial
+// longitudinal position. Wheel observations use this same resolved station.
 //
 // The station reference is the rigid wheelset body for GZ18 and the axle body
 // for IRW. It does not say which rigid bodies receive the contact wrenches.
@@ -109,10 +107,8 @@ class ResolvedInitialContext {
 //
 // The vehicle layout zero is a static point of the line whose station is this
 // run's argument. It belongs to no body and does not move with the vehicle.
-// Every free body's initial station is that argument plus its vehicle instance
-// offset, its mechanical offset from the vehicle definition, and its resolved
-// start-up correction. The same start-up state can be placed at any finite
-// station without changing these offsets.
+// Every free body starts at the run layout station plus its instance offset
+// and its longitudinal position in the initial state.
 //
 // Everything is checked before anything is written, and the context is not the
 // caller's until all of it succeeded. A failure part-way therefore leaves no

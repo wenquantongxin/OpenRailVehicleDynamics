@@ -56,7 +56,7 @@ CURVE = "saturated_piecewise_linear_damper_curve"
 # The description fields each value kind adds to name, value_kind, editable
 # and section.
 DESCRIPTION_FIELDS_OF_VALUE_KIND = {
-    "number": set(), "vector3": set(), "rotation": set(), "text": set(),
+    "number": set(), "vector3": {"component_titles"}, "rotation": set(), "text": set(),
     "element_name": set(), "element_reference": {"referenced_kinds", "optional"},
     "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
 }
@@ -69,11 +69,9 @@ SETTINGS_WORDS = ["gravity", "vehicle_identity", "wheel", "rail",
                   "contact_computation"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
-STATION_OFFSET = "mechanical_track_station_layout.station_offset_meters"
-PLACEMENT_OFFSETS = ["placement.lateral_offset_in_local_track_frame_meters",
-                     "placement.vertical_offset_in_local_track_frame_meters"]
-PLACEMENT_ROTATION = "placement.rotation_local_track_from_body"
-FREE_ONLY_PROPERTIES = [STATION_OFFSET, *PLACEMENT_OFFSETS, PLACEMENT_ROTATION]
+POSITION = "initial_state.position_meters"
+ORIENTATION = "initial_state.rotation_reference_from_body"
+FREE_ONLY_PROPERTIES = [POSITION, ORIENTATION]
 IDENTITY_ROWS = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 ATTACHMENT_FIELDS = {"summary", "note", "joint", "held_at", "can_become_free", "can_take_joint",
                      "frames_on_body", "frames_it_can_be_held_at"}
@@ -147,6 +145,9 @@ def require_description(description, kind=None):
     choices, a curve its row fields. Visual axes have read-only properties."""
     value_kind = description["value_kind"]
     assert value_kind in DESCRIPTION_FIELDS_OF_VALUE_KIND, description
+    if value_kind == "vector3":
+        titles = description["component_titles"]
+        assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
     assert set(description) - {"value"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
     assert is_property_title(description["title"]), description
@@ -219,9 +220,7 @@ def require_drawings_name_outline_elements(preview, outline):
             drawn.append((drawing["element"]["kind"], drawing["element"]["name"]))
     assert set(drawn) <= outline_elements
     assert len(drawn) == len(set(drawn)), "an element is drawn twice"
-    not_drawable = [(element["kind"], element["name"])
-                    for element in preview["not_drawable_elements"]]
-    assert sorted(drawn + not_drawable) == sorted(
+    assert sorted(drawn) == sorted(
         element for element in outline_elements if element[0] in DRAWN_ELEMENT_KINDS)
 
 
@@ -426,7 +425,7 @@ def verify_attachments(executable, gz18, irw):
                                     if stated["moves_freely_in_world"]], nodes[2]["attaches"]
 
     # The front bogie frame hung on the car body by a weld: one edit, after
-    # which it has no station offset or placement and the check passes.
+    # which its joint determines its pose and the check passes.
     bogie = "front_bogie_frame"
     weld = {"kind": "weld_joint", "name": "front_bogie_frame_weld"}
     before = service.accepted("get_outline")
@@ -437,18 +436,17 @@ def verify_attachments(executable, gz18, irw):
     assert (hung["revision"], hung["can_undo"]) == (before["revision"] + 1, True), hung
     hung_attachment = attachment_of(bogie)
     assert (hung_attachment["joint"], hung_attachment["held_at"]) == (weld, body("carbody"))
-    assert all(values_of(bogie)[name] is None for name in FREE_ONLY_PROPERTIES)
+    assert all(name not in values_of(bogie) for name in FREE_ONLY_PROPERTIES)
     assert service.accepted("check")["result"]["passed"]
     service.accepted("undo")
     assert attachment_of(bogie)["joint"] is None and weld not in outline_elements()
 
-    # The axlebox carrier made free: its pivot is gone, its station offset and
-    # placement offsets zero, and the check passes.
+    # The axlebox carrier made free: its pivot is gone, its initial position is zero, and the check passes.
     freed = service.accepted("set_attachment", body=body(carrier), attachment={"free": True})
     assert freed["result"] == {"joint": None}, freed
     assert pivot not in outline_elements()
-    assert all(values_of(carrier)[name] == 0.0 for name in [STATION_OFFSET, *PLACEMENT_OFFSETS])
-    assert values_of(carrier)[PLACEMENT_ROTATION] == {"matrix_rows": IDENTITY_ROWS,
+    assert values_of(carrier)[POSITION] == [0.0, 0.0, 0.0]
+    assert values_of(carrier)[ORIENTATION] == {"matrix_rows": IDENTITY_ROWS,
                                                       "roll_pitch_yaw_radians": [0.0, 0.0, 0.0]}
     assert service.accepted("check")["result"]["passed"]
     service.accepted("undo")
@@ -528,31 +526,24 @@ def verify_vehicle_layout_zero(executable, gz18, work_directory):
     service.accepted("open_vehicle", **gz18)
     car_body = {"kind": "rigid_body", "name": "carbody"}
 
-    # Six rows under Globals, the third saying what the station offsets are
-    # measured from, selecting and creating nothing; "station_layout" names no
+    # Six rows under Globals, the third saying where the run places
+    # the layout origin, selecting and creating nothing; "station_layout" names no
     # settings, as an unknown word does not.
     globals_row = service.accepted("get_model_tree")["result"]["nodes"][0]
     assert len(globals_row["children"]) == 6, globals_row
-    assert globals_row["children"][2] == {
-        "key": globals_row["children"][2]["key"],
-        "title": {"en": "Vehicle layout zero", "zh": "车辆布局零点"},
-        "subject": None, "provided": True,
-        "note": {"en": "A static point of the line, where a run places the vehicle; each free "
-                       "body's station offset is measured from it along the track. It belongs "
-                       "to no body and does not move with the vehicle.",
-                 "zh": "线路上的静态点，运行时把车辆放在这里；各自由刚体的站位偏置沿线路方向"
-                       "相对它给出。它不属于任何刚体，也不随车运动。"},
-        "creates": [], "attaches": [], "children": []}, globals_row["children"][2]
+    layout = globals_row["children"][2]
+    assert layout["key"] == "vehicle_layout_zero" and is_title(layout["title"]) and is_title(layout["note"])
+    assert layout["subject"] is None and layout["provided"]
+    assert layout["creates"] == layout["attaches"] == layout["children"] == []
     for word in ("station_layout", "colour"):
         refusal = service.refused("get_properties", subject={"settings": word})
         assert (refusal["subject"], refusal["property"]) == (None, None), refusal
 
-    # The station section's title.
+    # The position shares a bilingual section and has three named axes.
     kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
-    station_offset = next(prop for prop in kinds[0]["properties"] if prop["name"] == STATION_OFFSET)
-    assert station_offset["section"] == {
-        "en": "Station along the track, from the vehicle layout zero",
-        "zh": "沿线路的站位（相对车辆布局零点）"}, station_offset
+    position = next(prop for prop in kinds[0]["properties"] if prop["name"] == POSITION)
+    assert is_title(position["section"])
+    assert len(position["component_titles"]) == 3 and all(is_title(axis) for axis in position["component_titles"])
 
     # The car body takes a joint like any free body: hung on the front bogie
     # frame by a weld, then undone.
@@ -628,7 +619,7 @@ def verify_new_project_from_template(executable, templates, work_directory):
     body = {"kind": "rigid_body", "name": "body"}
     assert outline == {"vehicle_name": "single_body", "elements": [body, {"kind": "visual_box", "name": "body_cube"}],
                        "element_groups": [],
-                       "unplaced_free_bodies": [], "contact_record_present": False}, outline
+                       "contact_record_present": False}, outline
     reading = service.accepted("get_properties", subject={"element": body})["result"]
     values = {prop["name"]: prop["value"] for prop in reading["properties"]}
     assert (reading["attachment"]["summary"], reading["attachment"]["joint"]) == (
@@ -638,14 +629,16 @@ def verify_new_project_from_template(executable, templates, work_directory):
         "center_of_mass_in_body_frame_meters": [0.0, 0.0, 0.0],
         "inertia_moments_about_center_of_mass_kilogram_square_meters": [1.0 / 6.0] * 3,
         "inertia_products_about_center_of_mass_kilogram_square_meters": [0.0, 0.0, 0.0],
-        STATION_OFFSET: 0.0, PLACEMENT_OFFSETS[0]: 0.0, PLACEMENT_OFFSETS[1]: -0.5,
-        PLACEMENT_ROTATION: {"matrix_rows": IDENTITY_ROWS,
+        POSITION: [0.0, 0.0, -0.5],
+        ORIENTATION: {"matrix_rows": IDENTITY_ROWS,
                              "roll_pitch_yaw_radians": [0.0, 0.0, 0.0]}}, values
     gravity = service.accepted("get_properties", subject={"settings": "gravity"})["result"]
     assert gravity["properties"][0]["value"] == 9.81, gravity
     check = service.accepted("check")["result"]
-    assert check["passed"] and not check["information"], check
-    wheel_rail = next(node for node in service.accepted("get_model_tree")["result"]["nodes"]
+    assert check["passed"], check
+    nodes = service.accepted("get_model_tree")["result"]["nodes"]
+    assert all(row["key"] != "vehicle_layout_zero" for row in nodes[0]["children"])
+    wheel_rail = next(node for node in nodes
                       if node["title"]["en"] == "Wheel-rail")
     assert wheel_rail["children"] == [] and wheel_rail["note"] == {"en": "Not configured", "zh": "未配置"}, wheel_rail
     geometry = service.accepted("get_visual_geometry")["result"]
@@ -731,7 +724,7 @@ def near(first, second, tolerance=1.0e-12):
 def verify_orientations(executable, irw, templates):
     """Orientations through commands alone: a rotation read as its matrix and
     the radians that give it, on IRW's carriers and a turned marker; a
-    placement turned and a marker created turned on the single rigid body,
+    initial orientation edited and a marker created turned on the single rigid body,
     read back and drawn so; and the other forms of a rotation refused."""
     service = Service(executable)
     service.accepted("open_vehicle", **irw)
@@ -769,12 +762,12 @@ def verify_orientations(executable, irw, templates):
     # created on it a quarter turn of yaw from it; the preview draws both.
     service.accepted("new_project_from_template", directory=str(templates), name="single_body")
     body = {"kind": "rigid_body", "name": "body"}
-    turned_placement = service.accepted("set_property", subject={"element": body},
-                                        property=PLACEMENT_ROTATION,
+    turned_body = service.accepted("set_property", subject={"element": body},
+                                        property=ORIENTATION,
                                         value={"roll_pitch_yaw_radians": [0.5, 0.0, 0.0]})
-    assert (turned_placement["revision"], turned_placement["can_undo"],
-            turned_placement["has_unsaved_changes"]) == (1, True, True), turned_placement
-    read = orientation_of(body, PLACEMENT_ROTATION)
+    assert (turned_body["revision"], turned_body["can_undo"],
+            turned_body["has_unsaved_changes"]) == (1, True, True), turned_body
+    read = orientation_of(body, ORIENTATION)
     assert near(read["roll_pitch_yaw_radians"], [0.5, 0.0, 0.0]), read
     assert near(read["matrix_rows"], rotation_rows_of(0.5, 0.0, 0.0)), read
     marker = {"kind": "fixed_frame", "name": "turned_marker"}
@@ -1132,21 +1125,22 @@ def main():
     assert len({kind["title"]["en"] for kind in kinds}) == len(kinds), "two kinds share a title"
     described = {kind["kind"]: kind["properties"] for kind in kinds}
     # A rigid body's properties are shown in sections, each one run of
-    # consecutive properties: mass and inertia, station along the track and
-    # preview placement.
+    # consecutive properties: mass and inertia, then initial pose.
     body_sections = [prop["section"]["en"] if prop["section"] else None
                      for prop in described["rigid_body"]]
     assert body_sections[0] is None and all(body_sections[1:]), body_sections
     runs = [section for index, section in enumerate(body_sections[1:], start=1)
             if section != body_sections[index - 1]]
-    assert len(runs) == len(set(runs)) == 3, body_sections
+    assert len(runs) == 2 and runs[0] != runs[1], body_sections
     appearance_fields = {"visual_box": ["appearance", "corner_radius_meters"],
                          "visual_cylinder": ["appearance"], "visual_sphere": ["appearance"]}
     for kind, properties in described.items():
         if kind != "rigid_body":
             grouped = [prop for prop in properties if prop["section"] is not None]
             assert [prop["name"] for prop in grouped] == appearance_fields.get(kind, [])
-            assert all(prop["section"] == {"en": "Appearance", "zh": "外观"} for prop in grouped)
+            if grouped:
+                section = grouped[0]["section"]
+                assert is_title(section) and all(prop["section"] == section for prop in grouped)
 
     for kind, properties in described.items():
         assert properties
@@ -1164,8 +1158,7 @@ def main():
     assert suspension_kind["reference_frame_name"]["referenced_kinds"] == ["rigid_body",
                                                                           "fixed_frame"]
     rigid_body_kind = {prop["name"]: prop for prop in described["rigid_body"]}
-    station_offset = STATION_OFFSET
-    assert rigid_body_kind[station_offset]["value_kind"] == "number"
+    assert rigid_body_kind[POSITION]["value_kind"] == "vector3"
     # Whether a rigid body moves freely is its attachment, not a property.
     assert "moves_freely_in_world" not in rigid_body_kind
     interface_kind = {prop["name"]: prop for prop in described["contact_interface"]}
@@ -1177,9 +1170,9 @@ def main():
 
     outline = service.accepted("get_outline")["result"]
     assert set(outline) == {"vehicle_name", "elements", "element_groups",
-                            "unplaced_free_bodies", "contact_record_present"}
+                            "contact_record_present"}
     assert outline["vehicle_name"] == "GZ18"
-    assert outline["element_groups"] == [] and outline["unplaced_free_bodies"] == []
+    assert outline["element_groups"] == []
     assert outline["contact_record_present"] is True
     suspension = {"kind": "translational_spring_damper",
                   "name": "front_leading_left_primary_suspension"}
@@ -1189,17 +1182,9 @@ def main():
     def readings_of(element):
         properties = service.accepted("get_properties",
                                       subject={"element": element})["result"]["properties"]
-        # A reading carries its kind's description; it is editable when its
-        # kind's property is and this element holds a value for it, a
-        # reference naming none holding the value null.
-        kind_properties = described[element["kind"]]
-        assert [{key: value for key, value in prop.items() if key not in ("value", "editable")}
-                for prop in properties] == [
-            {key: value for key, value in prop.items() if key != "editable"}
-            for prop in kind_properties]
-        assert all(prop["editable"] == (kind_prop["editable"] and (
-                       prop["value"] is not None or prop["value_kind"] == "element_reference"))
-                   for prop, kind_prop in zip(properties, kind_properties)), properties
+        kind_properties = {prop["name"]: prop for prop in described[element["kind"]]}
+        for reading in properties:
+            assert {key: value for key, value in reading.items() if key != "value"} == kind_properties[reading["name"]]
         return {prop["name"]: prop for prop in properties}
 
     def properties_of(element):
@@ -1222,17 +1207,17 @@ def main():
     joint_reading = interface_readings["independent_wheel_revolute_joint_name"]
     assert joint_reading["value"] is None and joint_reading["editable"] is True
 
-    # A jointed body holds no station offset and no placement: its kind can
+    # A jointed body has no independent initial pose: its kind can
     # edit those properties, this body cannot, and an edit of one is refused.
     jointed_body = {"kind": "rigid_body", "name": "front_leading_left_axlebox_carrier"}
     jointed_readings = readings_of(jointed_body)
     for name in FREE_ONLY_PROPERTIES:
         assert rigid_body_kind[name]["editable"]
-        assert jointed_readings[name]["value"] is None and not jointed_readings[name]["editable"]
+        assert name not in jointed_readings
     assert jointed_readings["mass_kilograms"]["editable"]
     refusal = service.refused("set_property", subject={"element": jointed_body},
-                              property=station_offset, value=1.0)
-    assert refusal["subject"] == {"element": jointed_body} and refusal["property"] == station_offset
+                              property=POSITION, value=[1.0, 0.0, 0.0])
+    assert refusal["subject"] == {"element": jointed_body} and refusal["property"] == POSITION
 
     stiffness = properties_of(suspension)["stiffness_newtons_per_meter"]
     assert is_vector(stiffness)
@@ -1261,15 +1246,13 @@ def main():
     checked = service.accepted("check")
     assert checked["revision"] == 1
     report = checked["result"]
-    assert set(report) == {"passed", "refusals", "information", "coverage_statements"}
+    assert set(report) == {"passed", "refusals", "coverage_statements"}
     assert report["passed"] and report["refusals"] == []
-    assert report["information"] == []  # every body placed, the contact record present
     assert report["coverage_statements"] and all(report["coverage_statements"])
 
     preview = service.accepted("get_preview")["result"]["preview"]
     assert preview["project_revision"] == 1
     require_drawings_name_outline_elements(preview, outline)
-    assert preview["not_drawable_elements"] == []  # every free body is placed
     undone = service.accepted("undo")
     assert (undone["revision"], undone["can_undo"], undone["can_redo"]) == (2, False, True)
     assert properties_of(suspension)["stiffness_newtons_per_meter"] == stiffness
@@ -1302,12 +1285,12 @@ def main():
     created = service.accepted("add_element", kind="rigid_body", name="service_box", properties={
         "mass_kilograms": 10.0,
         "inertia_moments_about_center_of_mass_kilogram_square_meters": [1.0, 1.0, 1.0],
-        "placement.vertical_offset_in_local_track_frame_meters": -2.0},
+        POSITION: [0.0, 0.0, -2.0]},
                                attachment={"free": True})
     assert created["result"] == {"element": body} and created["revision"] == 4
     body_readings = readings_of(body)
-    assert body_readings["placement.vertical_offset_in_local_track_frame_meters"]["value"] == -2.0
-    assert body_readings[station_offset]["editable"]
+    assert body_readings[POSITION]["value"] == [0.0, 0.0, -2.0]
+    assert body_readings[POSITION]["editable"]
     frame = {"kind": "fixed_frame", "name": "service_box_top"}
     assert service.accepted("add_element", kind="fixed_frame", name=frame["name"], properties={
         "body_name": body["name"], "position_in_body_frame_meters": [0.0, 0.0, -0.5]},

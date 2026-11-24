@@ -18,10 +18,9 @@
 // them, and every element of the outline is one row of it, exactly once. Its
 // first level is the domains, in this order:
 // - Globals: the gravity and the model identity, which are the gravity and
-//   the vehicle identity settings; the vehicle layout zero, which the free
-//   bodies' station offsets are measured from and which no record names, a
-//   row selecting nothing; initial conditions, views and simulation settings,
-//   not provided yet.
+//   the vehicle identity settings; for track coordinates, the vehicle layout
+//   zero, an informational row; initial conditions, views and simulation
+//   settings, not provided yet.
 // - Bodies: every rigid body, with its markers (fixed frames) and visual parts. An
 //   unattached or conflicting body's row carries its attachment's note
 //   (vehicle_project_rigid_body_attachments.h). Markers and shapes naming a body the

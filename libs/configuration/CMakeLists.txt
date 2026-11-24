@@ -9,6 +9,7 @@ add_library(orvd_configuration STATIC
     src/assembled_vehicle_system.cc
     src/configuration_identifier_validation.cc
     src/gz18_wheel_rail_contact.cc
+    src/initial_positions.cc
     src/irw_full_state_control_event_session.cc
     src/irw_full_state_control_observation_binding.cc
     src/irw_longitudinal_cruise_event_session.cc

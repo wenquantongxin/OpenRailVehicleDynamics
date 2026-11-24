@@ -171,7 +171,7 @@ export function VehicleModelingInterface() {
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
-        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onSelect={selectElement} onShowRefusal={showRefusal} />
+        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onShowRefusal={showRefusal} />
       </div>
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

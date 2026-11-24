@@ -18,17 +18,12 @@
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 
-// For both bundled vehicles: a project made from the vehicle definition states
-// every body's shapes under its own name and generates that definition again,
-// field by field; with the reference contact record the wheel-pair stations
-// come from the contact carriers; the reference start-up poses place every
-// free body, and a start-up state bound to another vehicle is refused;
-// nesting, moving and renaming groups changes neither generated record; and
-// inconsistent placements, shape names and groups are refused with a message
-// naming the offender.
+// Both bundled vehicles generate their original mechanical records. Free bodies
+// start at the origin and contact carriers supply the wheel-pair stations.
+// Exercise group edits, invalid initial coordinates and start-up bindings.
 
 namespace {
 
@@ -73,8 +68,7 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
     const VehicleProject project = vehicle_project::MakeVehicleProject(reference.definition);
     Require(!project.contact_record &&
                 !project.gravitational_acceleration_meters_per_second_squared &&
-                project.free_body_placements.empty() && project.element_groups.empty() &&
-                !project.visual_definition,
+                project.element_groups.empty() && !project.visual_definition,
             vehicle_name + ": an imported project holds more than its vehicle definition");
     vehicle_project::RequireVehicleProjectInvariants(project);
     Require(Same(reference.definition, vehicle_project::GenerateVehicleDefinition(project)),
@@ -82,18 +76,12 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
                 ": the definition generated from the imported project differs from "
                 "the loaded one");
 
-    // The layout places every free body exactly once, so it lists the bodies
-    // an imported project has not placed.
-    std::vector<std::string> free_body_names;
-    for (const configuration::VehicleFreeBodyStationOffsetDefinition& offset :
-         reference.definition.mechanical_track_station_layout.free_body_station_offsets) {
-        free_body_names.push_back(offset.body_name);
+    for (const auto& pose : project.initial_state.positions.free_bodies) {
+        Require(
+            pose.position_meters.isZero(0) && pose.rotation_reference_from_body.coeffs() ==
+                                                  Eigen::Quaterniond::Identity().coeffs(),
+            vehicle_name + ": initial pose of '" + pose.body_name + "' differs from the origin");
     }
-    std::vector<std::string> unplaced = vehicle_project::CollectUnplacedFreeBodyNames(project);
-    std::ranges::sort(free_body_names);
-    std::ranges::sort(unplaced);
-    Require(unplaced == free_body_names,
-            vehicle_name + ": the imported project does not report every free body as unplaced");
 
     RequireRefusal([&project] { (void)vehicle_project::GenerateVehicleContactRecord(project); },
                    "wheel-rail contact record",
@@ -124,86 +112,59 @@ void VerifyContactCarriersProvideStations(const ReferenceVehicle& reference) {
             vehicle_name + ": the generated contact record differs from the project's");
 }
 
-void RequirePlacedAtStartupPoses(const VehicleProject& project, const ReferenceVehicle& reference) {
-    const std::string& vehicle_name = reference.definition.vehicle_name;
-    for (const configuration::VehicleRigidBodyDefinition& body :
-         reference.definition.rigid_bodies) {
-        if (!body.moves_freely_in_world) {
-            continue;
-        }
-        const auto state =
-            std::ranges::find(reference.startup_state.free_body_startup_states, body.name,
-                              &configuration::FreeBodyStartupState::body_name);
-        const auto placement = std::ranges::find(project.free_body_placements, body.name,
-                                                 &vehicle_project::FreeBodyPlacement::body_name);
-        Require(state != reference.startup_state.free_body_startup_states.end(),
-                vehicle_name + ": the reference start-up state has no pose for free body '" +
-                    body.name + "'");
-        Require(
-            placement != project.free_body_placements.end() &&
-                placement->rotation_local_track_from_body.coeffs() ==
-                    state->rotation_local_track_from_body.coeffs() &&
-                placement->lateral_offset_in_local_track_frame_meters ==
-                    state->lateral_offset_in_local_track_frame_meters &&
-                placement->vertical_offset_in_local_track_frame_meters ==
-                    state->vertical_offset_in_local_track_frame_meters,
-            vehicle_name + ": free body '" + body.name + "' is not placed at its start-up pose");
-    }
-}
-
-void VerifyStartupPosesPlaceEveryFreeBody(const VehicleProject& placed,
-                                          const ReferenceVehicle& reference) {
-    const std::string& vehicle_name = reference.definition.vehicle_name;
-    RequirePlacedAtStartupPoses(placed, reference);
-    Require(vehicle_project::CollectUnplacedFreeBodyNames(placed).empty(),
-            vehicle_name + ": a free body is unplaced after placing at the start-up poses");
-    vehicle_project::RequireVehicleProjectInvariants(placed);
-    Require(Same(reference.definition, vehicle_project::GenerateVehicleDefinition(placed)),
-            vehicle_name + ": placements changed the generated definition");
-
-    VehicleProject project = placed;
-    const std::string removed_body_name = project.free_body_placements.back().body_name;
-    project.free_body_placements.pop_back();
-    Require(vehicle_project::CollectUnplacedFreeBodyNames(project) ==
-                std::vector<std::string>{removed_body_name},
-            vehicle_name + ": removing the placement of '" + removed_body_name +
-                "' did not leave exactly that body unplaced");
-}
-
-void VerifyPlacementRefusals(const VehicleProject& placed) {
+void VerifyInitialPositionRefusals(const VehicleProject& placed) {
     const std::string& vehicle_name = placed.vehicle_definition.vehicle_name;
     VehicleProject project = placed;
     const auto check_project = [&project] {
         vehicle_project::RequireVehicleProjectInvariants(project);
     };
 
+    const auto require_missing_record = [&](auto& coordinates, const auto name_member) {
+        if (!coordinates.empty()) {
+            const auto last = coordinates.back();
+            coordinates.pop_back();
+            RequireRefusal(check_project, "omits '" + last.*name_member + "'",
+                           vehicle_name + ": missing initial coordinate");
+            coordinates.push_back(last);
+        }
+    };
+    require_missing_record(project.initial_state.positions.free_bodies,
+                           &configuration::FreeBodyInitialPose::body_name);
+    require_missing_record(project.initial_state.positions.revolute_joints,
+                           &configuration::RevoluteJointInitialPosition::joint_name);
+    require_missing_record(project.initial_state.positions.ball_rpy_joints,
+                           &configuration::BallRpyJointInitialPosition::joint_name);
+
     const auto jointed_body =
         std::ranges::find(placed.vehicle_definition.rigid_bodies, false,
                           &configuration::VehicleRigidBodyDefinition::moves_freely_in_world);
     Require(jointed_body != placed.vehicle_definition.rigid_bodies.end(),
             vehicle_name + " has no body that is not free");
-    project.free_body_placements.push_back({.body_name = jointed_body->name});
-    RequireRefusal(check_project, "free_body_placements['" + jointed_body->name + "']",
-                   vehicle_name + ": a placement of a body that does not move freely");
+    project.initial_state.positions.free_bodies.push_back({.body_name = jointed_body->name});
+    RequireRefusal(check_project,
+                   "initial_state.positions.free_bodies['" + jointed_body->name + "']",
+                   vehicle_name + ": a pose of a body that does not move freely");
 
-    const vehicle_project::FreeBodyPlacement& first = placed.free_body_placements.front();
+    const configuration::FreeBodyInitialPose& first =
+        placed.initial_state.positions.free_bodies.front();
     project = placed;
-    project.free_body_placements.push_back(first);
+    project.initial_state.positions.free_bodies.push_back(first);
     RequireRefusal(check_project, "repeats '" + first.body_name + "'",
-                   vehicle_name + ": a second placement of one body");
+                   vehicle_name + ": a second pose of one body");
 
     project = placed;
-    project.free_body_placements.front().lateral_offset_in_local_track_frame_meters =
+    project.initial_state.positions.free_bodies.front().position_meters.y() =
         std::numeric_limits<double>::quiet_NaN();
     RequireRefusal(check_project,
-                   "free_body_placements['" + first.body_name +
-                       "'].lateral_offset_in_local_track_frame_meters",
-                   vehicle_name + ": a lateral offset that is not finite");
+                   "initial_state.positions.free_bodies['" + first.body_name + "'].position_meters",
+                   vehicle_name + ": a nonfinite initial position");
 
     project = placed;
-    project.free_body_placements.front().rotation_local_track_from_body.coeffs() *= 2.0;
+    project.initial_state.positions.free_bodies.front().rotation_reference_from_body.coeffs() *=
+        2.0;
     RequireRefusal(check_project,
-                   "free_body_placements['" + first.body_name + "'].rotation_local_track_from_body",
+                   "initial_state.positions.free_bodies['" + first.body_name +
+                       "'].rotation_reference_from_body",
                    vehicle_name + ": a rotation that is not a unit quaternion");
 }
 
@@ -313,9 +274,8 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
     VerifyContactCarriersProvideStations(reference);
 
     VehicleProject project = vehicle_project::MakeVehicleProject(reference.definition);
-    vehicle_project::PlaceFreeBodiesAtStartupPoses(project, reference.startup_state);
-    VerifyStartupPosesPlaceEveryFreeBody(project, reference);
-    VerifyPlacementRefusals(project);
+    vehicle_project::ImportInitialPositions(project, reference.startup_state);
+    VerifyInitialPositionRefusals(project);
 
     project.contact_record = reference.contact_record;
     VerifyGroupingOnlyOrganises(project);
@@ -325,21 +285,17 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
 
 void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehicle& irw) {
     VehicleProject project{.vehicle_definition = irw.definition};
-    vehicle_project::PlaceFreeBodiesAtStartupPoses(project, irw.startup_state);
-    RequireRefusal(
-        [&] { vehicle_project::PlaceFreeBodiesAtStartupPoses(project, gz18.startup_state); },
-        "'" + gz18.startup_state.vehicle_binding.vehicle_name + "'",
-        "placing the IRW project at the GZ18 start-up poses");
-    RequirePlacedAtStartupPoses(project, irw);
+    vehicle_project::ImportInitialPositions(project, irw.startup_state);
+    RequireRefusal([&] { vehicle_project::ImportInitialPositions(project, gz18.startup_state); },
+                   "'" + gz18.startup_state.vehicle_binding.vehicle_name + "'",
+                   "placing the IRW project at the GZ18 start-up poses");
 
     // The mechanical definition identifier binds as well as the vehicle name.
     configuration::ResolvedStartupState other_mechanics = irw.startup_state;
     other_mechanics.vehicle_binding.mechanical_definition_identifier = "edited_irw_mechanics";
-    RequireRefusal(
-        [&] { vehicle_project::PlaceFreeBodiesAtStartupPoses(project, other_mechanics); },
-        "'edited_irw_mechanics'",
-        "placing the IRW project at poses resolved for another mechanical definition");
-    RequirePlacedAtStartupPoses(project, irw);
+    RequireRefusal([&] { vehicle_project::ImportInitialPositions(project, other_mechanics); },
+                   "'edited_irw_mechanics'",
+                   "placing the IRW project at poses resolved for another mechanical definition");
 }
 
 }  // namespace
@@ -371,7 +327,7 @@ int main(int argc, char** argv) {
         VerifyReferenceVehicle(irw);
         VerifyStartupStateBinding(gz18, irw);
         std::puts(
-            "vehicle project import, generation, start-up placement, grouping and "
+            "vehicle project import, generation, start-up pose, grouping and "
             "refusals passed for GZ18 and IRW");
         return 0;
     } catch (const std::exception& error) {

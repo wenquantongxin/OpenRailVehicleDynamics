@@ -1,12 +1,11 @@
 #pragma once
 
+#include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
-
-#include <Eigen/Core>
-#include <Eigen/Geometry>
 
 // A start-up state somebody else already resolved.
 //
@@ -26,11 +25,7 @@
 // angular velocity and its two wheel-to-axle joint rates are separate state.
 //
 // Second, nothing carries absolute mileage. Where the vehicle sits on a line is
-// a property of the run, not of the resolved state, so a body's longitudinal
-// place is written as an offset from the vehicle's mechanical layout, and the
-// layout itself belongs to the vehicle definition. The same resolved identity
-// can then be assembled at any finite station; only the bundled straight,
-// level demonstration carries reference-tool qualification.
+// selected by the run. Each free body states its complete station relative to the layout zero.
 //
 // The state is expressed in the local track frame at each body's own station,
 // because that is the frame a human author can write down and check. The
@@ -83,14 +78,7 @@ struct CommonWheelSpinGeneration {
 // One free body's resolved place and motion, in the local track frame at that
 // body's own station.
 //
-// The station itself is not here. It is
-//
-//     vehicle layout reference station
-//   + the body's mechanical station offset, from the vehicle definition
-//   + `resolved_track_station_offset_from_mechanical_layout_meters`
-//
-// so the mechanical layout keeps its single authority and this record states
-// only what the resolution moved.
+// The absolute station adds the run and vehicle instance offsets to the recorded station.
 //
 // The explicit angular velocity is an inertial angular velocity expressed in
 // the body frame. When the record has a common wheel-spin generation, the
@@ -108,7 +96,7 @@ struct FreeBodyStartupState {
     // order a library stores a quaternion in.
     Eigen::Quaterniond rotation_local_track_from_body{
         Eigen::Quaterniond::Identity()};
-    double resolved_track_station_offset_from_mechanical_layout_meters{0.0};
+    double track_station_from_layout_zero_meters{0.0};
     double lateral_offset_in_local_track_frame_meters{0.0};
     double vertical_offset_in_local_track_frame_meters{0.0};
     Eigen::Vector3d

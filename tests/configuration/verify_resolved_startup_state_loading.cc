@@ -49,7 +49,7 @@ constexpr std::string_view kRecord = R"json({
       "body_name": "wheelset",
       "rotation_local_track_from_body":
         {"w": 0.9689124217106447, "x": 0.24740395925452294, "y": 0.0, "z": 0.0},
-      "resolved_track_station_offset_from_mechanical_layout_meters": 0.125,
+      "track_station_from_layout_zero_meters": 0.125,
       "lateral_offset_in_local_track_frame_meters": -0.004,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second":
@@ -193,15 +193,12 @@ int main(int argc, char** argv) {
                         -0.0003,
                 "gravity or the rail-profile reference offset was not mapped");
         const auto& body = state.free_body_startup_states.front();
-        Require(body.rotation_local_track_from_body.w() ==
-                        0.9689124217106447 &&
-                    body.rotation_local_track_from_body.x() ==
-                        0.24740395925452294 &&
-                    body.resolved_track_station_offset_from_mechanical_layout_meters ==
-                        0.125 &&
+        Require(body.rotation_local_track_from_body.w() == 0.9689124217106447 &&
+                    body.rotation_local_track_from_body.x() == 0.24740395925452294 &&
+                    body.track_station_from_layout_zero_meters == 0.125 &&
                     body.lateral_offset_in_local_track_frame_meters == -0.004 &&
                     body.vertical_offset_in_local_track_frame_meters == -0.42,
-                "the body pose and three placement offsets were not mapped");
+                "the initial orientation and position were not mapped");
         Require(body
                         .explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second ==
                     Eigen::Vector3d(0.01, -0.02, 0.03) &&

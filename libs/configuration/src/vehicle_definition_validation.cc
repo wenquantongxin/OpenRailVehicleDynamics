@@ -57,23 +57,6 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                                    path + ".mechanical_definition_identifier",
                                    "mechanical definition identifier");
 
-    const auto& layout = vehicle.mechanical_track_station_layout;
-    const std::string layout_path = path + ".mechanical_track_station_layout";
-    for (std::size_t index = 0; index < layout.free_body_station_offsets.size(); ++index) {
-        if (layout.free_body_station_offsets[index].body_name.empty()) {
-            throw std::invalid_argument(
-                ElementPath(layout_path + ".free_body_station_offsets", index) +
-                ".body_name must be a non-empty rigid-body name");
-        }
-    }
-    for (std::size_t index = 0; index < layout.wheel_pair_station_reference_body_names.size();
-         ++index) {
-        if (layout.wheel_pair_station_reference_body_names[index].empty()) {
-            throw std::invalid_argument(
-                ElementPath(layout_path + ".wheel_pair_station_reference_body_names", index) +
-                " must be a non-empty rigid-body name");
-        }
-    }
     RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, path);
 
     // Each body also declares its body frame.

@@ -46,13 +46,13 @@ std::string DescribeElements(const std::vector<ElementReference>& elements) {
 // The body moves freely in the world, with the records a free body has, or no
 // longer does, without them.
 void StateMovesFreely(VehicleProject& project, const std::string& body_name, bool moves_freely) {
-    vehicle_project::FindElementRecord<
-        vehicle_project::ElementKindRecords<ElementKind::kRigidBody>>(project, body_name)
-        ->moves_freely_in_world = moves_freely;
+    using Body = vehicle_project::ElementKindRecords<ElementKind::kRigidBody>;
+    auto& record = *vehicle_project::FindElementRecord<Body>(project, body_name);
+    record.moves_freely_in_world = moves_freely;
     if (moves_freely) {
-        AddFreeBodyRecords(project, body_name);
+        vehicle_project::AddDefaultInitialPosition<Body>(project, record);
     } else {
-        RemoveFreeBodyRecords(project, body_name);
+        RemoveFreeBodyInitialPose(project, body_name);
     }
 }
 

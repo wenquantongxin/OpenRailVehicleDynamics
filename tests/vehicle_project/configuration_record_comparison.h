@@ -103,14 +103,9 @@ inline auto Members(const configuration::PointToPointHystereticSpringDefinition&
                     hysteresis_ratio, hysteresis_transition_speed);
 }
 
-inline auto Members(const configuration::VehicleFreeBodyStationOffsetDefinition& offset) {
-    const auto& [body_name, station_offset] = offset;
-    return std::tie(body_name, station_offset);
-}
-
 inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefinition& layout) {
-    const auto& [free_body_station_offsets, wheel_pair_station_reference_body_names] = layout;
-    return std::tie(free_body_station_offsets, wheel_pair_station_reference_body_names);
+    const auto& [wheel_pair_station_reference_body_names] = layout;
+    return std::tie(wheel_pair_station_reference_body_names);
 }
 
 inline auto Members(const configuration::VehicleDefinition& vehicle) {

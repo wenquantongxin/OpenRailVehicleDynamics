@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,7 +31,7 @@
 // body takes exactly what refers to it, transitively, as the consequences said
 // beforehand, with the records that followed it; renaming a body renames it
 // wherever it is referred to, its contact carrier of the same name keeping its
-// own name, and its station layout entry, placement, visual parts and group
+// own name, and its initial pose, visual parts and group
 // membership follow, by kind, and GZ18 with its car body renamed passes the
 // check; every edit the contract refuses is refused by element and property
 // and changes nothing; edits alone give a GZ18 bogie a third axle that passes
@@ -46,6 +45,7 @@ namespace {
 
 using namespace orvd;
 using configuration_record_comparison::Same;
+using editing_verification::FindInitialPose;
 using editing_verification::PlacedProject;
 using editing_verification::PlacedProjectWithContact;
 using editing_verification::ReferenceVehicle;
@@ -73,23 +73,6 @@ const Record& Named(const std::vector<Record>& records, std::string_view name) {
     const auto found = std::ranges::find(records, name, &Record::name);
     Require(found != records.end(), "no record is named '" + std::string(name) + "'");
     return *found;
-}
-
-const configuration::VehicleFreeBodyStationOffsetDefinition& StationOffsetOf(
-    const VehicleProject& project, const std::string& body_name) {
-    const auto& offsets =
-        project.vehicle_definition.mechanical_track_station_layout.free_body_station_offsets;
-    const auto found = std::ranges::find(
-        offsets, body_name, &configuration::VehicleFreeBodyStationOffsetDefinition::body_name);
-    Require(found != offsets.end(), "the layout has no entry for '" + body_name + "'");
-    return *found;
-}
-
-const vehicle_project::FreeBodyPlacement* FindPlacement(const VehicleProject& project,
-                                                        const std::string& body_name) {
-    const auto found = std::ranges::find(project.free_body_placements, body_name,
-                                         &vehicle_project::FreeBodyPlacement::body_name);
-    return found == project.free_body_placements.end() ? nullptr : std::to_address(found);
 }
 
 // Every element of the project in outline order.
@@ -234,7 +217,7 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
 }
 
 // Removing a body takes exactly what refers to it, as the consequences listed
-// beforehand, as one edit, with the station layout entry, placement and shape
+// beforehand, as one edit, with the initial pose and shape
 // name that followed it; undo brings all of it back. `required` must be among
 // what goes.
 void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& body_name,
@@ -273,14 +256,11 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
             "removing " + what + " took other elements than it listed, or left one of them");
     const configuration::VehicleMechanicalTrackStationLayoutDefinition& layout =
         session.project().vehicle_definition.mechanical_track_station_layout;
-    Require(std::ranges::find(layout.free_body_station_offsets, body_name,
-                              &configuration::VehicleFreeBodyStationOffsetDefinition::body_name) ==
-                    layout.free_body_station_offsets.end() &&
-                std::ranges::find(layout.wheel_pair_station_reference_body_names, body_name) ==
+    Require(std::ranges::find(layout.wheel_pair_station_reference_body_names, body_name) ==
                     layout.wheel_pair_station_reference_body_names.end() &&
-                FindPlacement(session.project(), body_name) == nullptr &&
+                FindInitialPose(session.project(), body_name) == nullptr &&
                 session.project().visual_definition->boxes.empty(),
-            "removing " + what + " left its station layout entry, placement or visual part");
+            "removing " + what + " left its initial pose or visual part");
 
     session.Undo();
     Require(SameProject(opened, session.project()),
@@ -396,15 +376,12 @@ void SubstituteBodyName(configuration::VehicleDefinition& vehicle, const std::st
     substitute_ends(vehicle.point_to_point_linear_spring_dampers);
     substitute_ends(vehicle.point_to_point_hysteretic_springs);
     auto& layout = vehicle.mechanical_track_station_layout;
-    for (auto& offset : layout.free_body_station_offsets) {
-        substitute(offset.body_name);
-    }
     std::ranges::for_each(layout.wheel_pair_station_reference_body_names, substitute);
 }
 
 // Renaming GZ18's first wheelset body renames it wherever it is referred to;
 // its contact carrier of the same name keeps its own name and names the
-// renamed body; the station layout, placement and visual parts follow.
+// renamed body; its initial pose and visual parts follow.
 void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
     const configuration::VehicleContactCarrierDeclaration& carrier =
         gz18.contact_record.declaration.carriers.front();
@@ -451,21 +428,17 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
             "the renamed body's carrier did not keep its own name while naming the renamed body, "
             "or its interfaces did not follow");
 
-    const vehicle_project::FreeBodyPlacement* const old_placement = FindPlacement(opened, old_name);
-    const vehicle_project::FreeBodyPlacement* const new_placement =
-        FindPlacement(session.project(), new_name);
-    Require(
-        old_placement != nullptr && new_placement != nullptr &&
-            FindPlacement(session.project(), old_name) == nullptr &&
-            vehicle_project_comparison::SamePlacement(
-                {.body_name = new_name,
-                 .rotation_local_track_from_body = old_placement->rotation_local_track_from_body,
-                 .lateral_offset_in_local_track_frame_meters =
-                     old_placement->lateral_offset_in_local_track_frame_meters,
-                 .vertical_offset_in_local_track_frame_meters =
-                     old_placement->vertical_offset_in_local_track_frame_meters},
-                *new_placement),
-        "the renamed body's placement did not follow it");
+    const configuration::FreeBodyInitialPose* const old_pose = FindInitialPose(opened, old_name);
+    const configuration::FreeBodyInitialPose* const new_pose =
+        FindInitialPose(session.project(), new_name);
+    Require(old_pose != nullptr && new_pose != nullptr &&
+                FindInitialPose(session.project(), old_name) == nullptr &&
+                vehicle_project_comparison::SameInitialPose(
+                    {.body_name = new_name,
+                     .position_meters = old_pose->position_meters,
+                     .rotation_reference_from_body = old_pose->rotation_reference_from_body},
+                    *new_pose),
+            "the renamed body's pose did not follow it");
     auto expected_visual = *opened.visual_definition;
     expected_visual.boxes.front().body_name = new_name;
     Require(session.project().visual_definition == expected_visual,
@@ -479,7 +452,7 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
 }
 
 // GZ18's car body renamed: it is renamed wherever it is referred to, its
-// station layout entry included, and the check still passes.
+// initial pose included, and the check still passes.
 void VerifyRenamingTheCarBody(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const VehicleProject opened = session.project();
@@ -585,11 +558,11 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
     const std::string leading_name = "front_leading_wheelset";
     const configuration::VehicleRigidBodyDefinition& leading =
         Named(vehicle.rigid_bodies, leading_name);
-    const double leading_station = StationOffsetOf(project, leading_name).station_offset_meters;
+    const double leading_station = FindInitialPose(project, leading_name)->position_meters.x();
     const double axle_spacing =
-        leading_station - StationOffsetOf(project, "front_trailing_wheelset").station_offset_meters;
-    const vehicle_project::FreeBodyPlacement& leading_placement =
-        *FindPlacement(project, leading_name);
+        leading_station - FindInitialPose(project, "front_trailing_wheelset")->position_meters.x();
+    const configuration::FreeBodyInitialPose& leading_pose =
+        *FindInitialPose(project, leading_name);
     const std::string wheelset = "front_third_wheelset";
     RequireAccepted(
         session.AddRigidBody(
@@ -600,12 +573,9 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
               leading.inertia_moments_about_center_of_mass_kilogram_square_meters},
              {"inertia_products_about_center_of_mass_kilogram_square_meters",
               leading.inertia_products_about_center_of_mass_kilogram_square_meters},
-             {"mechanical_track_station_layout.station_offset_meters",
-              leading_station + axle_spacing},
-             {"placement.lateral_offset_in_local_track_frame_meters",
-              leading_placement.lateral_offset_in_local_track_frame_meters},
-             {"placement.vertical_offset_in_local_track_frame_meters",
-              leading_placement.vertical_offset_in_local_track_frame_meters}},
+             {"initial_state.position_meters",
+              Eigen::Vector3d(leading_station + axle_spacing, leading_pose.position_meters.y(),
+                              leading_pose.position_meters.z())}},
             FreeInWorldAttachment{}),
         "adding the third wheelset body");
 

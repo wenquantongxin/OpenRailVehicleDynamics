@@ -173,10 +173,8 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
                    "normalising would answer a different question from the "
                    "one the record asks");
         }
-        RequireFinite(
-            body.resolved_track_station_offset_from_mechanical_layout_meters,
-            what + ".resolved_track_station_offset_from_mechanical_layout_"
-                   "meters");
+        RequireFinite(body.track_station_from_layout_zero_meters,
+                      what + ".track_station_from_layout_zero_meters");
         RequireFinite(body.lateral_offset_in_local_track_frame_meters,
                       what + ".lateral_offset_in_local_track_frame_meters");
         RequireFinite(body.vertical_offset_in_local_track_frame_meters,

@@ -23,9 +23,6 @@ struct MechanicalCheckReport {
     // when the check passed.
     std::vector<std::string> refusals{};
 
-    // Non-blocking findings, such as a free body without a preview placement.
-    std::vector<std::string> information{};
-
     std::vector<std::string> coverage_statements{};
 };
 

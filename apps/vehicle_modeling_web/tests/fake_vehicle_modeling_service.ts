@@ -66,6 +66,7 @@ export interface FakePropertyDescription {
   value_kind: string;
   editable: boolean;
   section?: FakeTitle;
+  component_titles?: FakeTitle[];
   referenced_kinds?: string[];
   optional?: boolean;
   choices?: string[];
@@ -501,7 +502,6 @@ export class FakeVehicleModelingService {
           vehicle_name: this.vehicleName,
           elements: this.outline().map(({ kind, name }) => ({ kind, name })),
           element_groups: [],
-          unplaced_free_bodies: [],
           contact_record_present: true,
         });
       case 'get_model_tree':
@@ -542,7 +542,7 @@ export class FakeVehicleModelingService {
             .map(([property]) => `${each.name}: ${property} is negative`),
         );
         if (refusals.length === 0) this.preview = { project_revision: this.revision, ...this.drawingsOfElements() };
-        return this.accepted({ passed: refusals.length === 0, refusals, information: ['a fake check'], coverage_statements: ['It covers nothing.'] });
+        return this.accepted({ passed: refusals.length === 0, refusals, coverage_statements: ['It covers nothing.'] });
       }
       case 'get_preview':
         return this.accepted({ preview: this.preview });
@@ -987,7 +987,7 @@ export class FakeVehicleModelingService {
       Object.entries(this.vehicle!.drawings).map(([list, drawings]) => [
         list,
         (drawings as Record<string, unknown>[])
-          .filter((drawing) => exists(list === 'not_drawable_elements' ? drawing : drawing['element']))
+          .filter((drawing) => exists(drawing['element']))
           .map((drawing) => (list === 'wheels' && typeof radius === 'number' ? { ...drawing, nominal_rolling_radius_meters: radius } : drawing)),
       ]),
     );
@@ -1028,7 +1028,7 @@ export function fakeVehicle(): FakeVehicle {
         properties: [
           ownName,
           { name: 'size_quantity', value_kind: 'number', editable: true, section: { en: 'Size', zh: '大小' } },
-          { name: 'offset_quantity', value_kind: 'vector3', editable: true, section: { en: 'Placing', zh: '摆放' } },
+          { name: 'offset_quantity', value_kind: 'vector3', component_titles: [], editable: true, section: { en: 'Placing', zh: '摆放' } },
           { name: 'turn_quantity', value_kind: 'rotation', editable: true, section: { en: 'Placing', zh: '摆放' } },
         ],
         attachment: {
@@ -1050,7 +1050,7 @@ export function fakeVehicle(): FakeVehicle {
       {
         kind: 'kind_hinge',
         title: { en: 'Made-up hinge', zh: '虚构铰链' },
-        properties: [ownName, ...ends, { name: 'axis_quantity', value_kind: 'vector3', editable: true }],
+        properties: [ownName, ...ends, { name: 'axis_quantity', value_kind: 'vector3', component_titles: [], editable: true }],
       },
       {
         kind: 'kind_weld',
@@ -1064,7 +1064,7 @@ export function fakeVehicle(): FakeVehicle {
           ownName,
           reference('end_a', ['kind_frame', 'kind_body']),
           reference('end_b', ['kind_frame', 'kind_body']),
-          { name: 'rate_quantity', value_kind: 'vector3', editable: true },
+          { name: 'rate_quantity', value_kind: 'vector3', component_titles: [], editable: true },
           { name: 'axis_choice', value_kind: 'token', editable: true, choices: ['axis_x', 'axis_y', 'axis_z'] },
           { name: 'curve_quantity', value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, row_fields: ['speed', 'push'] },
         ],
@@ -1176,7 +1176,6 @@ export function fakeVehicle(): FakeVehicle {
           nominal_rolling_radius_meters: 0.43,
         },
       ],
-      not_drawable_elements: [],
     },
   };
 }

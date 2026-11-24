@@ -21,11 +21,8 @@
 namespace orvd::vehicle_project_editing::internal {
 namespace {
 
-using configuration::VehicleFreeBodyStationOffsetDefinition;
-using configuration::VehicleRigidBodyDefinition;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
-using vehicle_project::FreeBodyPlacement;
 using vehicle_project::VehicleProject;
 
 // Whether every number a value holds is finite.
@@ -169,66 +166,16 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     return {};
 }
 
-// Why an edit cannot reach the record keyed by `body`'s name.
-std::string MissingBodyKeyedRecord(const VehicleRigidBodyDefinition& body,
-                                   double VehicleFreeBodyStationOffsetDefinition::*) {
-    return body.moves_freely_in_world
-               ? "free body '" + body.name + "' has no entry in the mechanical track station layout"
-               : "rigid body '" + body.name +
-                     "' does not move freely in the world, so the mechanical track station "
-                     "layout gives it no station offset";
-}
-
-template <typename Value>
-std::string MissingBodyKeyedRecord(const VehicleRigidBodyDefinition& body,
-                                   Value FreeBodyPlacement::*) {
-    return body.moves_freely_in_world
-               ? "free body '" + body.name +
-                     "' has no placement, and its placement's offsets and rotation need one"
-               : "rigid body '" + body.name +
-                     "' does not move freely in the world, so it has no placement";
-}
-
-// What a body-keyed member is given: an offset the finite number given, a
-// placement's quaternion the rotation the three angles given give.
-template <typename KeyedRecord>
-std::expected<double, std::string> BodyKeyedValueGiven(std::string_view property_name,
-                                                       double KeyedRecord::*,
-                                                       const PropertyValue& value) {
-    const double given = std::get<double>(value);
-    if (!std::isfinite(given)) {
-        return std::unexpected(QuotePropertyName(property_name) + " must be finite");
-    }
-    return given;
-}
-
-std::expected<Eigen::Quaterniond, std::string> BodyKeyedValueGiven(
-    std::string_view property_name, Eigen::Quaterniond FreeBodyPlacement::*,
-    const PropertyValue& value) {
-    return RotationGivenByEdit(property_name, std::get<PropertyOrientation>(value))
-        .transform([](const Eigen::Matrix3d& rotation) { return Eigen::Quaterniond(rotation); });
-}
-
-// A station offset, a placement offset or a placement rotation is written to
-// the record keyed by the body's name, which must exist.
-std::expected<void, std::string> AssignBodyKeyed(VehicleProject& project,
-                                                 const VehicleRigidBodyDefinition& body,
-                                                 const BodyKeyedProperty& property,
-                                                 const PropertyValue& value) {
-    return std::visit(
-        [&](auto member) -> std::expected<void, std::string> {
-            const auto given = BodyKeyedValueGiven(property.name, member, value);
-            if (!given.has_value()) {
-                return std::unexpected(given.error());
-            }
-            auto* const keyed = FindBodyKeyedRecord(project, body.name, member);
-            if (keyed == nullptr) {
-                return std::unexpected(MissingBodyKeyedRecord(body, member));
-            }
-            keyed->*member = *given;
-            return {};
-        },
-        property.member);
+template <typename Record>
+std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
+                                              Eigen::Quaterniond Record::* member,
+                                              const PropertyValue& value) {
+    const auto rotation =
+        RotationGivenByEdit(edit.property_name, std::get<PropertyOrientation>(value));
+    if (!rotation)
+        return std::unexpected(rotation.error());
+    edit.record.*member = Eigen::Quaterniond(*rotation);
+    return {};
 }
 
 template <typename KindRecords>
@@ -257,22 +204,22 @@ std::expected<ElementReference, SubjectEditRefusal> Assign(VehicleProject& proje
         return refuse(editable_with_its_kind.error());
     }
 
-    const auto index =
-        static_cast<std::size_t>(&description - DescribeElementProperties(element.kind).data());
-    const std::expected<void, std::string> assigned = [&]() -> std::expected<void, std::string> {
-        if constexpr (std::is_same_v<Record, VehicleRigidBodyDefinition>) {
-            if (index >= kRecordProperties<Record>.size()) {
-                return AssignBodyKeyed(
-                    project, *record,
-                    kBodyKeyedProperties[index - kRecordProperties<Record>.size()], value);
-            }
+    std::expected<void, std::string> assigned =
+        std::unexpected(vehicle_project::DescribeElement(element) + " has no property '" +
+                        std::string(property_name) + "'");
+    VisitPropertyRecords<KindRecords>(project, *record, [&](auto& owner) {
+        using Owner = std::remove_cvref_t<decltype(owner)>;
+        const auto& table = kRecordProperties<Owner>;
+        const auto property = std::ranges::find_if(
+            table, [&](const auto& entry) { return entry.name == property_name; });
+        if (property != table.end()) {
+            const MemberEdit<Owner> edit{project, element, owner, property_name,
+                                         QuotePropertyName(property_name)};
+            assigned =
+                std::visit([&](const auto& member) { return AssignMember(edit, member, value); },
+                           property->member);
         }
-        const MemberEdit<Record> edit{project, element, *record, property_name,
-                                      QuotePropertyName(property_name)};
-        return std::visit(
-            [&edit, &value](const auto& member) { return AssignMember(edit, member, value); },
-            kRecordProperties<Record>[index].member);
-    }();
+    });
     if (!assigned.has_value()) {
         return refuse(assigned.error());
     }

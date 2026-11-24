@@ -17,9 +17,7 @@
 namespace orvd::vehicle_project_editing {
 namespace {
 
-using configuration::VehicleRigidBodyDefinition;
 using internal::EditableSettingsMember;
-using internal::kBodyKeyedProperties;
 using internal::kRecordProperties;
 using internal::kSettingsRecordProperties;
 using internal::ReadOnlySettingsMember;
@@ -32,6 +30,7 @@ using internal::TextTokenMember;
 using internal::ValueTokenMember;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
+using vehicle_project::PositionReferenceFrame;
 using vehicle_project::VehicleProject;
 using vehicle_project::VisitElementKind;
 
@@ -102,55 +101,55 @@ PropertyDescription DescribeMember(std::string_view name,
     return description;
 }
 
-// What a body-keyed member holds: an offset is a number, a placement's
-// quaternion a rotation.
-template <typename KeyedRecord>
-PropertyValueKind BodyKeyedValueKind(double KeyedRecord::*) {
-    return PropertyValueKind::kNumber;
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, Eigen::Quaterniond Record::*) {
+    return Described(name, PropertyValueKind::kRotation);
 }
 
-PropertyValueKind BodyKeyedValueKind(Eigen::Quaterniond vehicle_project::FreeBodyPlacement::*) {
-    return PropertyValueKind::kRotation;
-}
-
-std::optional<Title> DescribeSection(std::optional<internal::PropertySection> section) {
-    if (!section.has_value()) {
-        return std::nullopt;
+void DescribeInitialPoseFrame(PropertyDescription& description, PositionReferenceFrame frame) {
+    static constexpr PropertyTitle world_axes[]{
+        {"X axis", "X 轴"}, {"Y axis", "Y 轴"}, {"Z axis", "Z 轴"}};
+    static constexpr PropertyTitle track_axes[]{
+        {"Station", "里程"}, {"Lateral", "横向"}, {"Vertical", "竖向"}};
+    const bool world = frame == PositionReferenceFrame::kWorld;
+    description.section =
+        world ? Title{"World frame", "世界坐标系"} : Title{"Track frame", "轨道坐标系"};
+    if (description.value_kind == PropertyValueKind::kVector3) {
+        description.component_titles = world ? std::span(world_axes) : std::span(track_axes);
     }
-    return internal::DescribePropertySection(*section);
 }
 
-// The record's properties, then, for a rigid body, those keyed by its name.
-template <typename KindRecords>
-std::span<const PropertyDescription> Descriptions() {
-    using Record = typename KindRecords::Record;
-    static_assert(internal::ListsOwnNameAsTheOnlyPlainText<KindRecords>(),
-                  "a record table's one plain text member must be the element's own name");
-    static const std::vector<PropertyDescription> descriptions = [] {
-        std::vector<PropertyDescription> described;
-        for (const RecordProperty<Record>& property : kRecordProperties<Record>) {
-            described.push_back(std::visit(
-                [&property](const auto& member) { return DescribeMember(property.name, member); },
-                property.member));
-            described.back().title = property.title;
-            described.back().section = DescribeSection(property.section);
-            if constexpr (std::is_same_v<Record, vehicle_project::VisualAxes>) {
-                described.back().editable = false;
-            }
+template <typename Record>
+PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
+                                     std::optional<PositionReferenceFrame> frame) {
+    auto description = std::visit(
+        [&](const auto& member) { return DescribeMember(property.name, member); }, property.member);
+    description.title = property.title;
+    description.component_titles = property.component_titles;
+    if (property.section == internal::PropertySection::kInitialPose && frame) {
+        DescribeInitialPoseFrame(description, *frame);
+    } else if (property.section) {
+        description.section = internal::DescribePropertySection(*property.section);
+    }
+    if constexpr (std::is_same_v<Record, vehicle_project::VisualAxes>) {
+        description.editable = false;
+    }
+    return description;
+}
+
+template <typename Kind>
+std::vector<PropertyDescription> Descriptions(std::optional<PositionReferenceFrame> frame) {
+    static_assert(internal::ListsOwnNameAsTheOnlyPlainText<Kind>());
+    std::vector<PropertyDescription> descriptions;
+    const auto append = [&](const auto& properties) {
+        for (const auto& property : properties) {
+            descriptions.push_back(DescribeProperty(property, frame));
         }
-        if constexpr (std::is_same_v<Record, VehicleRigidBodyDefinition>) {
-            for (const internal::BodyKeyedProperty& property : kBodyKeyedProperties) {
-                described.push_back(std::visit(
-                    [&property](auto member) {
-                        return Described(property.name, BodyKeyedValueKind(member));
-                    },
-                    property.member));
-                described.back().title = property.title;
-                described.back().section = DescribeSection(property.section);
-            }
-        }
-        return described;
-    }();
+    };
+    append(kRecordProperties<typename Kind::Record>);
+    if constexpr (vehicle_project::KindWithInitialPosition<Kind>) {
+        append(kRecordProperties<typename Kind::InitialPosition>);
+    }
     return descriptions;
 }
 
@@ -212,13 +211,9 @@ PropertyValue ReadMember(const Record& record, const ValueTokenMember<Record, Va
     return TokenStandingFor(record.*token.member, token.tokens, token.values);
 }
 
-// The value a body-keyed member holds, as a property value.
-PropertyValue ReadBodyKeyedValue(double offset) {
-    return offset;
-}
-
-PropertyValue ReadBodyKeyedValue(const Eigen::Quaterniond& rotation) {
-    return internal::ReadOrientationOfPlacement(rotation);
+template <typename Record>
+PropertyValue ReadMember(const Record& record, Eigen::Quaterniond Record::* member) {
+    return internal::ReadInitialOrientation(record.*member);
 }
 
 template <typename KindRecords>
@@ -231,39 +226,15 @@ std::vector<PropertyReading> ReadProperties(const VehicleProject& project,
         throw std::invalid_argument("this project contains no " +
                                     vehicle_project::DescribeElement(element));
     }
-    // The descriptions list the properties in the order these loops read them.
-    const std::span<const PropertyDescription> descriptions = Descriptions<KindRecords>();
     std::vector<PropertyReading> readings;
-    readings.reserve(descriptions.size());
-    for (const RecordProperty<Record>& property : kRecordProperties<Record>) {
-        readings.push_back(
-            {descriptions[readings.size()],
-             std::visit([record](const auto& member) { return ReadMember(*record, member); },
-                        property.member)});
-    }
-    if constexpr (std::is_same_v<Record, VehicleRigidBodyDefinition>) {
-        for (const internal::BodyKeyedProperty& property : kBodyKeyedProperties) {
+    internal::VisitPropertyRecords<KindRecords>(project, *record, [&](const auto& owner) {
+        for (const auto& property : kRecordProperties<std::remove_cvref_t<decltype(owner)>>) {
             readings.push_back(
-                {descriptions[readings.size()],
-                 std::visit(
-                     [&project, &element](auto member) -> std::optional<PropertyValue> {
-                         const auto* const keyed =
-                             internal::FindBodyKeyedRecord(project, element.name, member);
-                         if (keyed == nullptr) {
-                             return std::nullopt;
-                         }
-                         return ReadBodyKeyedValue(keyed->*member);
-                     },
-                     property.member)});
+                {DescribeProperty(property, project.initial_state.reference_frame),
+                 std::visit([&](const auto& member) { return ReadMember(owner, member); },
+                            property.member)});
         }
-    }
-    // A property whose value is absent for this element is not editable for
-    // it. The assignment refuses exactly these edits: a station offset or a
-    // placement offset or rotation whose record is missing is the only
-    // editable property a value can be absent from.
-    for (PropertyReading& reading : readings) {
-        reading.description.editable = reading.description.editable && reading.value.has_value();
-    }
+    });
     return readings;
 }
 
@@ -396,8 +367,16 @@ std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& projec
 }  // namespace
 
 std::span<const PropertyDescription> DescribeElementProperties(ElementKind kind) {
-    return VisitElementKind(
-        kind, []<typename KindRecords>(KindRecords) { return Descriptions<KindRecords>(); });
+    return VisitElementKind(kind, []<typename Kind>(Kind) -> std::span<const PropertyDescription> {
+        static const auto descriptions = Descriptions<Kind>(std::nullopt);
+        return descriptions;
+    });
+}
+
+std::vector<PropertyDescription> DescribeElementProperties(ElementKind kind,
+                                                           PositionReferenceFrame frame) {
+    return VisitElementKind(kind,
+                            [frame]<typename Kind>(Kind) { return Descriptions<Kind>(frame); });
 }
 
 std::span<const PropertyDescription> DescribeSettingsProperties(ProjectSettings settings) {

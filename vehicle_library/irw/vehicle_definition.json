@@ -2,36 +2,6 @@
   "vehicle_name": "IRW",
   "mechanical_definition_identifier": "irw_reference_mechanical_definition",
   "mechanical_track_station_layout": {
-    "free_body_station_offsets": [
-      {
-        "body_name": "carbody",
-        "station_offset_meters": 0.0
-      },
-      {
-        "body_name": "frame_front",
-        "station_offset_meters": 8.75
-      },
-      {
-        "body_name": "frame_rear",
-        "station_offset_meters": -8.75
-      },
-      {
-        "body_name": "axlebridge_ff",
-        "station_offset_meters": 10.0
-      },
-      {
-        "body_name": "axlebridge_fr",
-        "station_offset_meters": 7.5
-      },
-      {
-        "body_name": "axlebridge_rf",
-        "station_offset_meters": -7.5
-      },
-      {
-        "body_name": "axlebridge_rr",
-        "station_offset_meters": -10.0
-      }
-    ],
     "wheel_pair_station_reference_body_names": [
       "axlebridge_ff",
       "axlebridge_fr",

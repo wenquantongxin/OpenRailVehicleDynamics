@@ -125,8 +125,7 @@ FreeBodyStartupState ParseFreeBodyStartupState(const Json& value,
                                                const std::string& path) {
     RequireExactKeys(
         value, path,
-        {"body_name", "rotation_local_track_from_body",
-         "resolved_track_station_offset_from_mechanical_layout_meters",
+        {"body_name", "rotation_local_track_from_body", "track_station_from_layout_zero_meters",
          "lateral_offset_in_local_track_frame_meters",
          "vertical_offset_in_local_track_frame_meters",
          "explicit_body_angular_velocity_in_inertial_expressed_in_body_"
@@ -144,12 +143,9 @@ FreeBodyStartupState ParseFreeBodyStartupState(const Json& value,
     body.rotation_local_track_from_body =
         RequireQuaternion(value.at("rotation_local_track_from_body"),
                           path + ".rotation_local_track_from_body");
-    body.resolved_track_station_offset_from_mechanical_layout_meters =
-        RequireFiniteNumber(
-            value.at(
-                "resolved_track_station_offset_from_mechanical_layout_meters"),
-            path +
-                ".resolved_track_station_offset_from_mechanical_layout_meters");
+    body.track_station_from_layout_zero_meters =
+        RequireFiniteNumber(value.at("track_station_from_layout_zero_meters"),
+                            path + ".track_station_from_layout_zero_meters");
     body.lateral_offset_in_local_track_frame_meters = RequireFiniteNumber(
         value.at("lateral_offset_in_local_track_frame_meters"),
         path + ".lateral_offset_in_local_track_frame_meters");

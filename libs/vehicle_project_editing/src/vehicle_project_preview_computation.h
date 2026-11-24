@@ -13,8 +13,7 @@ namespace orvd::vehicle_project_editing::internal {
 //
 // `vehicle` is the definition generated from the project and `model` the
 // multibody model the mechanical assembly built from it. The project must have
-// passed its invariants, so every placement names a free body once, with
-// finite offsets and a unit rotation, and, when it has a contact record, the
+// passed its initial-position invariants and, when it has a contact record, the
 // contact declaration check, so every interface names a carrier and a wheel
 // body that turns with it.
 [[nodiscard]] VehicleProjectPreview ComputeVehicleProjectPreview(

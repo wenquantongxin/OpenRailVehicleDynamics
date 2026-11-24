@@ -58,7 +58,6 @@ const previewJson = {
     { element: rightWheel, wheel_body: wheelset, datum_in_drawing_frame_meters: [8, 0.75, -0.43], outward_spin_axis_in_drawing_frame: [0, 1, 0], nominal_rolling_radius_meters: 0.43 },
     { element: ownWheel, wheel_body: ownWheelBody, datum_in_drawing_frame_meters: [12, 0.75, -0.43], outward_spin_axis_in_drawing_frame: [0, 1, 0], nominal_rolling_radius_meters: 0.43 },
   ],
-  not_drawable_elements: [{ kind: 'kind_body', name: 'unplaced' }],
 };
 
 const visualJson = {
@@ -66,7 +65,7 @@ const visualJson = {
   parts: [
     { element: { kind: 'part_sphere', name: 'nose' }, body: { kind: 'kind_body', name: 'turned' }, shape: 'sphere', appearance: 'structure', center_in_body_frame_meters: [1, 0, 0], radius_meters: 0.2 },
     { element: { kind: 'part_box', name: 'skin' }, body: { kind: 'kind_body', name: 'turned' }, shape: 'box', appearance: 'shell', center_in_body_frame_meters: [0, 0, -1], size_meters: [2, 1, 1], corner_radius_meters: 0 },
-    { element: { kind: 'part_sphere', name: 'away' }, body: { kind: 'kind_body', name: 'unplaced' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
+    { element: { kind: 'part_sphere', name: 'away' }, body: { kind: 'kind_body', name: 'missing_body' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
     { element: { kind: 'part_sphere', name: 'gone' }, body: { kind: 'kind_body', name: 'removed' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
     { element: { kind: 'part_cylinder', name: 'axle' }, body: { kind: 'kind_body', name: 'wheelset' }, shape: 'cylinder', appearance: 'dark', start_in_body_frame_meters: [0, -0.8, 0], end_in_body_frame_meters: [0, 0.8, 0], radius_meters: 0.08 },
   ],
@@ -123,7 +122,7 @@ test('parts whose body is not drawn are left out of the drawing and listed', () 
   const scene = build();
   assert.equal(drawingOf(scene, turnedBody).parts.length, 2);
   assert.equal(
-    scene.drawings.some((drawing) => drawing.element.name === 'unplaced' || drawing.element.name === 'removed'),
+    scene.drawings.some((drawing) => drawing.element.name === 'missing_body' || drawing.element.name === 'removed'),
     false,
   );
 });

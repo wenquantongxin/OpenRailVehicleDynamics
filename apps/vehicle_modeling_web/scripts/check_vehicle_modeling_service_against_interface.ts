@@ -412,7 +412,7 @@ async function checkOrientationEditing(origin: string, vehicle: ProjectStartingP
       break;
     }
   }
-  const bodyTurned = await turned(freeBody ?? fail('no drawn body has a placement rotation that can be set'), [Math.PI / 60, 0, 0]);
+  const bodyTurned = await turned(freeBody ?? fail('no drawn body has an editable initial orientation'), [Math.PI / 60, 0, 0]);
 
   // A marker created with its orientation, through the offer of the first drawn body's row.
   const bodyRow = rowPathOfSubject(session.state.modelTree!, { element: preview.rigidBodies[0]!.element })?.at(-1) ?? fail('the first drawn body has no row');

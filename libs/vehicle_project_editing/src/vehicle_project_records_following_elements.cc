@@ -29,26 +29,20 @@ void RemoveGroupMembers(std::vector<ElementGroup>& groups, const ElementReferenc
     }
 }
 
-void EraseStationOffsetEntry(VehicleProject& project, const std::string& body_name) {
-    std::erase_if(
-        project.vehicle_definition.mechanical_track_station_layout.free_body_station_offsets,
-        [&body_name](const configuration::VehicleFreeBodyStationOffsetDefinition& offset) {
-            return offset.body_name == body_name;
-        });
-}
-
-void ErasePlacement(VehicleProject& project, const std::string& body_name) {
-    std::erase_if(project.free_body_placements,
-                  [&body_name](const vehicle_project::FreeBodyPlacement& placement) {
-                      return placement.body_name == body_name;
-                  });
-}
-
 }  // namespace
 
 void RenameRecordsFollowingElement(VehicleProject& project, const ElementReference& element,
                                    const std::string& new_name) {
     RenameGroupMembers(project.element_groups, element, new_name);
+    vehicle_project::VisitElementKind(element.kind, [&]<typename KindRecords>(KindRecords) {
+        if constexpr (vehicle_project::KindWithInitialPosition<KindRecords>) {
+            for (auto& initial : project.initial_state.positions.*KindRecords::kInitialPositions) {
+                if (initial.*KindRecords::kInitialName == element.name) {
+                    initial.*KindRecords::kInitialName = new_name;
+                }
+            }
+        }
+    });
     if (project.visual_definition && element.kind == ElementKind::kContactInterface) {
         RenameVisualInterfaceLabel(*project.visual_definition, element.name, new_name);
     }
@@ -61,50 +55,42 @@ void RenameRecordsFollowingElement(VehicleProject& project, const ElementReferen
         }
     };
     auto& layout = project.vehicle_definition.mechanical_track_station_layout;
-    for (configuration::VehicleFreeBodyStationOffsetDefinition& offset :
-         layout.free_body_station_offsets) {
-        rename(offset.body_name);
-    }
     std::ranges::for_each(layout.wheel_pair_station_reference_body_names, rename);
-    for (vehicle_project::FreeBodyPlacement& placement : project.free_body_placements) {
-        rename(placement.body_name);
-    }
     if (project.visual_definition) {
         RenameVisualBodyReferences(*project.visual_definition, element.name, new_name);
     }
 }
 
+template <typename Kind>
+void EraseInitialCoordinate(VehicleProject& project, const std::string& name) {
+    std::erase_if(project.initial_state.positions.*Kind::kInitialPositions,
+                  [&](const auto& pose) { return pose.*Kind::kInitialName == name; });
+}
+
 void RemoveRecordsFollowingElement(VehicleProject& project, const ElementReference& element) {
     RemoveGroupMembers(project.element_groups, element);
+    vehicle_project::VisitElementKind(element.kind, [&]<typename KindRecords>(KindRecords) {
+        if constexpr (vehicle_project::KindWithInitialPosition<KindRecords>) {
+            EraseInitialCoordinate<KindRecords>(project, element.name);
+        }
+    });
     if (project.visual_definition && element.kind == ElementKind::kContactInterface) {
         RemoveVisualInterfaceLabel(*project.visual_definition, element.name);
     }
     if (element.kind != ElementKind::kRigidBody) {
         return;
     }
-    EraseStationOffsetEntry(project, element.name);
     std::erase(project.vehicle_definition.mechanical_track_station_layout
                    .wheel_pair_station_reference_body_names,
                element.name);
-    ErasePlacement(project, element.name);
     if (project.visual_definition) {
         RemoveVisualBodyReferences(*project.visual_definition, element.name);
     }
 }
 
-void AddFreeBodyRecords(VehicleProject& project, const std::string& body_name) {
-    if (FindStationOffsetEntry(project, body_name) == nullptr) {
-        project.vehicle_definition.mechanical_track_station_layout.free_body_station_offsets
-            .push_back({.body_name = body_name, .station_offset_meters = 0.0});
-    }
-    if (FindPlacement(project, body_name) == nullptr) {
-        project.free_body_placements.push_back({.body_name = body_name});
-    }
-}
-
-void RemoveFreeBodyRecords(VehicleProject& project, const std::string& body_name) {
-    EraseStationOffsetEntry(project, body_name);
-    ErasePlacement(project, body_name);
+void RemoveFreeBodyInitialPose(VehicleProject& project, const std::string& body_name) {
+    EraseInitialCoordinate<vehicle_project::ElementKindRecords<ElementKind::kRigidBody>>(project,
+                                                                                         body_name);
 }
 
 }  // namespace orvd::vehicle_project_editing::internal

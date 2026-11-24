@@ -302,30 +302,10 @@ std::vector<Element> ParseArray(const Json& root, const std::string& root_path,
     return elements;
 }
 
-VehicleFreeBodyStationOffsetDefinition ParseFreeBodyStationOffset(const Json& value,
-                                                                  const std::string& path) {
-    RequireExactKeys(value, path, {"body_name", "station_offset_meters"});
-    VehicleFreeBodyStationOffsetDefinition offset;
-    offset.body_name = RequireString(value.at("body_name"), path + ".body_name");
-    offset.station_offset_meters =
-        RequireFiniteNumber(value.at("station_offset_meters"), path + ".station_offset_meters");
-    return offset;
-}
-
 VehicleMechanicalTrackStationLayoutDefinition ParseMechanicalTrackStationLayout(
     const Json& value, const std::string& path) {
-    RequireExactKeys(value, path,
-                     {"free_body_station_offsets", "wheel_pair_station_reference_body_names"});
+    RequireExactKeys(value, path, {"wheel_pair_station_reference_body_names"});
     VehicleMechanicalTrackStationLayoutDefinition layout;
-    const std::string offsets_path = path + ".free_body_station_offsets";
-    const Json& offsets = value.at("free_body_station_offsets");
-    RequireArray(offsets, offsets_path);
-    layout.free_body_station_offsets.reserve(offsets.size());
-    for (std::size_t index = 0; index < offsets.size(); ++index) {
-        layout.free_body_station_offsets.push_back(
-            ParseFreeBodyStationOffset(offsets[index], ElementPath(offsets_path, index)));
-    }
-
     const std::string station_references_path = path + ".wheel_pair_station_reference_body_names";
     const Json& station_references = value.at("wheel_pair_station_reference_body_names");
     RequireArray(station_references, station_references_path);
@@ -432,12 +412,6 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
     result["mechanical_definition_identifier"] = vehicle.mechanical_definition_identifier;
     const auto& layout = vehicle.mechanical_track_station_layout;
     result["mechanical_track_station_layout"] = {
-        {"free_body_station_offsets", EncodeArray(layout.free_body_station_offsets,
-                                                  [](const auto& offset) -> Json {
-                                                      return {{"body_name", offset.body_name},
-                                                              {"station_offset_meters",
-                                                               offset.station_offset_meters}};
-                                                  })},
         {"wheel_pair_station_reference_body_names",
          layout.wheel_pair_station_reference_body_names}};
     result["rigid_bodies"] = EncodeArray(vehicle.rigid_bodies, [](const auto& body) -> Json {

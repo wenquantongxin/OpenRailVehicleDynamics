@@ -188,11 +188,7 @@ export function VehicleModelView(props: {
       )}
       {viewFailure === null && preview !== null && !hasDrawing && drawingFailure === null && (
         <div className="view-notice">
-          {preview.notDrawableElements.length > 0 ? (
-            <>See Messages for the elements missing from the preview. <span className="zh">未绘制的元素列在「消息」中。</span></>
-          ) : (
-            <>No objects to display. <span className="zh">没有可显示的对象。</span></>
-          )}
+          No objects to display. <span className="zh">没有可显示的对象。</span>
         </div>
       )}
       {viewFailure === null && drawingFailure !== null && (

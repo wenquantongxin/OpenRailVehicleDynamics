@@ -1,9 +1,7 @@
 #include "vehicle_definition_invariants.h"
 
-#include <cmath>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 
 namespace orvd::configuration::internal {
@@ -20,42 +18,6 @@ void RequireVehicleMechanicalTrackStationLayoutInvariants(
         }
     }
 
-    std::unordered_map<std::string, double> offset_of_body;
-    for (const VehicleFreeBodyStationOffsetDefinition& offset :
-         layout.free_body_station_offsets) {
-        if (offset.body_name.empty()) {
-            throw std::invalid_argument(
-                path + ".free_body_station_offsets contains an empty body "
-                       "name");
-        }
-        if (!std::isfinite(offset.station_offset_meters)) {
-            throw std::invalid_argument(
-                path + ".free_body_station_offsets for '" + offset.body_name +
-                "' has a station offset that is not finite");
-        }
-        if (!free_body_names.contains(offset.body_name)) {
-            throw std::invalid_argument(
-                path + ".free_body_station_offsets names '" +
-                offset.body_name +
-                "', which this description does not declare as a rigid body "
-                "that moves freely in the world");
-        }
-        if (!offset_of_body
-                 .emplace(offset.body_name, offset.station_offset_meters)
-                 .second) {
-            throw std::invalid_argument(
-                path + ".free_body_station_offsets repeats '" +
-                offset.body_name + "'");
-        }
-    }
-    for (const std::string& free_body : free_body_names) {
-        if (!offset_of_body.contains(free_body)) {
-            throw std::invalid_argument(
-                path + ".free_body_station_offsets omits the free body '" +
-                free_body + "'");
-        }
-    }
-
     std::unordered_set<std::string> station_reference_names;
     for (const std::string& name :
          layout.wheel_pair_station_reference_body_names) {
@@ -65,11 +27,10 @@ void RequireVehicleMechanicalTrackStationLayoutInvariants(
                 ".wheel_pair_station_reference_body_names contains an empty "
                 "name");
         }
-        if (!offset_of_body.contains(name)) {
-            throw std::invalid_argument(
-                path + ".wheel_pair_station_reference_body_names names '" +
-                name +
-                "', which is not one of the free bodies this layout places");
+        if (!free_body_names.contains(name)) {
+            throw std::invalid_argument(path + ".wheel_pair_station_reference_body_names names '" +
+                                        name +
+                                        "', which is not a free body in the mechanical definition");
         }
         if (!station_reference_names.insert(name).second) {
             throw std::invalid_argument(path +

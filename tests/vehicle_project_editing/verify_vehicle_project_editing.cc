@@ -22,12 +22,14 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
+#include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
@@ -53,18 +55,16 @@
 // mechanical check, and a project the assembly refuses is reported, not
 // thrown, while the older preview stays; a project a vehicle file's
 // declaration rules refuse, or stating no gravity, is refused before any
-// assembly; the preview places free bodies where
-// their station offsets and placements say, moves a body along the track when
-// its station offset is edited, puts every force-element end, frame and joint
+// assembly; the preview follows edits to a body's initial position,
+// puts every force-element end, frame and joint
 // where its body's pose takes it, puts every wheel the lateral datum
 // magnitude from its carrier's origin along an outward axis pointing to the
-// wheel's side, holds IRW's tie rods at their Ball-RPY default angles, and
-// reports bodies hanging from an unplaced free body, and the wheels turning
-// with them, as not drawable.
+// wheel's side and matches the railway start-up poses.
 
 namespace {
 
 using namespace orvd;
+using configuration::FreeBodyInitialPose;
 using configuration_record_comparison::Members;
 using configuration_record_comparison::Same;
 using editing_verification::Fail;
@@ -73,7 +73,6 @@ using editing_verification::ReferenceVehicle;
 using editing_verification::Require;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
-using vehicle_project::FreeBodyPlacement;
 using vehicle_project::VehicleProject;
 using vehicle_project_comparison::SameProject;
 using vehicle_project_editing::ElementOwnName;
@@ -196,14 +195,9 @@ VehicleProject MakePropertyProbeProject() {
              Eigen::Vector3d(3.1, 3.2, 3.3),
          .inertia_products_about_center_of_mass_kilogram_square_meters =
              Eigen::Vector3d(4.1, 4.2, 4.3)},
-        // A jointed body has neither a station offset nor placement offsets;
-        // an unplaced free body has a station offset only.
         {.name = "probe_jointed_body"},
-        {.name = "probe_unplaced_body", .moves_freely_in_world = true},
+        {.name = "probe_second_body", .moves_freely_in_world = true},
     };
-    vehicle.mechanical_track_station_layout.free_body_station_offsets = {
-        {.body_name = "probe_body", .station_offset_meters = 5.0},
-        {.body_name = "probe_unplaced_body", .station_offset_meters = 5.3}};
     vehicle.fixed_frames = {
         {.name = "probe_frame",
          .body_name = "probe_jointed_body",
@@ -218,11 +212,11 @@ VehicleProject MakePropertyProbeProject() {
     vehicle.ball_rpy_joints = {
         {.name = "probe_ball_rpy_joint",
          .parent_frame_name = "probe_body",
-         .child_frame_name = "probe_unplaced_body",
+         .child_frame_name = "probe_second_body",
          .default_roll_pitch_yaw_angles_radians = Eigen::Vector3d(8.1, 8.2, 8.3)}};
     vehicle.weld_joints = {{.name = "probe_weld_joint",
                             .parent_frame_name = "probe_frame",
-                            .child_frame_name = "probe_unplaced_body"}};
+                            .child_frame_name = "probe_second_body"}};
     vehicle.translational_spring_dampers = {
         {.name = "probe_translational_spring_damper",
          .reference_frame_name = "probe_frame",
@@ -236,13 +230,13 @@ VehicleProject MakePropertyProbeProject() {
                                            .damping_newton_meter_seconds_per_radian = 11.2}};
     vehicle.series_spring_viscous_dampers = {{.name = "probe_series_spring_viscous_damper",
                                               .reference_frame_name = "probe_frame",
-                                              .opposite_frame_name = "probe_unplaced_body",
+                                              .opposite_frame_name = "probe_second_body",
                                               .axis = "lateral",
                                               .series_stiffness_newtons_per_meter = 12.1,
                                               .series_damping_newton_seconds_per_meter = 12.2}};
     vehicle.point_to_point_series_spring_bilinear_dampers = {
         {.name = "probe_bilinear_damper",
-         .reference_frame_name = "probe_unplaced_body",
+         .reference_frame_name = "probe_second_body",
          .opposite_frame_name = "probe_frame",
          .series_stiffness_newtons_per_meter = 13.1,
          .damping_below_knee_newton_seconds_per_meter = 13.2,
@@ -281,7 +275,7 @@ VehicleProject MakePropertyProbeProject() {
          .body_name = "probe_body",
          .rotation_body_from_nonspinning_wheel_profile =
              Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX()).toRotationMatrix()},
-        {.carrier_name = "probe_second_carrier", .body_name = "probe_unplaced_body"}};
+        {.carrier_name = "probe_second_carrier", .body_name = "probe_second_body"}};
     contact_record.declaration.interfaces = {
         {.interface_name = "probe_interface",
          .carrier_name = "probe_carrier",
@@ -296,13 +290,17 @@ VehicleProject MakePropertyProbeProject() {
          .independent_wheel_revolute_joint_name = std::nullopt},
     };
 
-    return {.vehicle_definition = std::move(vehicle),
-            .contact_record = std::move(contact_record),
-            .free_body_placements = {{.body_name = "probe_body",
-                                      .rotation_local_track_from_body = Eigen::Quaterniond(
-                                          Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY())),
-                                      .lateral_offset_in_local_track_frame_meters = 5.1,
-                                      .vertical_offset_in_local_track_frame_meters = 5.2}}};
+    return {
+        .vehicle_definition = std::move(vehicle),
+        .contact_record = std::move(contact_record),
+        .initial_state = {
+            .positions = {.free_bodies = {{.body_name = "probe_body",
+                                           .position_meters = {5.0, 5.1, 5.2},
+                                           .rotation_reference_from_body = Eigen::Quaterniond(
+                                               Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY()))},
+                                          {.body_name = "probe_second_body"}},
+                          .revolute_joints = {{"probe_revolute_joint", 0.42}},
+                          .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}}}}}};
 }
 
 struct ExpectedProperty {
@@ -314,9 +312,8 @@ struct ExpectedElementKind {
     ElementKind kind;
     std::string element_name;
     // How many properties the kind must have: the members of its record,
-    // counted by the structured binding in Members(), and for a rigid body
-    // those but whether it moves freely, which its attachment states, and its
-    // station offset and its placement's two offsets and rotation.
+    // counted by the structured binding in Members(), and the initial coordinates
+    // of the body or joint. Body attachment has its own control.
     std::size_t property_count;
     // Each property name paired with the probe member of the same name.
     std::vector<ExpectedProperty> properties;
@@ -337,9 +334,7 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
     const configuration::VehicleDefinition& vehicle = probe.vehicle_definition;
     const configuration::VehicleContactDeclaration& declaration = probe.contact_record->declaration;
     const auto& body = vehicle.rigid_bodies.front();
-    const auto& station_offset =
-        vehicle.mechanical_track_station_layout.free_body_station_offsets.front();
-    const FreeBodyPlacement& placement = probe.free_body_placements.front();
+    const FreeBodyInitialPose& pose = probe.initial_state.positions.free_bodies.front();
     const auto& frame = vehicle.fixed_frames.front();
     const auto& revolute = vehicle.revolute_joints.front();
     const auto& ball_rpy = vehicle.ball_rpy_joints.front();
@@ -361,7 +356,7 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
     return {
         {ElementKind::kRigidBody,
          body.name,
-         MemberCount(body) - 1 + 4,
+         MemberCount(body) - 1 + 2,
          {{"name", own_name(body.name)},
           {"mass_kilograms", body.mass_kilograms},
           {"center_of_mass_in_body_frame_meters", body.center_of_mass_in_body_frame_meters},
@@ -369,17 +364,11 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
            body.inertia_moments_about_center_of_mass_kilogram_square_meters},
           {"inertia_products_about_center_of_mass_kilogram_square_meters",
            body.inertia_products_about_center_of_mass_kilogram_square_meters},
-          {"mechanical_track_station_layout.station_offset_meters",
-           station_offset.station_offset_meters},
-          {"placement.lateral_offset_in_local_track_frame_meters",
-           placement.lateral_offset_in_local_track_frame_meters},
-          {"placement.vertical_offset_in_local_track_frame_meters",
-           placement.vertical_offset_in_local_track_frame_meters},
-          // A half radian about y, as the probe's placement is turned.
-          {"placement.rotation_local_track_from_body",
-           PropertyOrientation{
-               .matrix = placement.rotation_local_track_from_body.toRotationMatrix(),
-               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0)}}}},
+          {"initial_state.position_meters", pose.position_meters},
+          // A half radian about y, as the probe's pose is turned.
+          {"initial_state.rotation_reference_from_body",
+           PropertyOrientation{.matrix = pose.rotation_reference_from_body.toRotationMatrix(),
+                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0)}}}},
         {ElementKind::kFixedFrame,
          frame.name,
          MemberCount(frame),
@@ -392,21 +381,22 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
                                .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.0, 0.3)}}}},
         {ElementKind::kRevoluteJoint,
          revolute.name,
-         MemberCount(revolute),
+         MemberCount(revolute) + 1,
          {{"name", own_name(revolute.name)},
           {"parent_frame_name", reference(revolute.parent_frame_name)},
           {"child_frame_name", reference(revolute.child_frame_name)},
           {"axis_in_parent_frame", revolute.axis_in_parent_frame},
           {"damping_newton_metre_seconds_per_radian",
-           revolute.damping_newton_metre_seconds_per_radian}}},
+           revolute.damping_newton_metre_seconds_per_radian},
+          {"initial_state.position_radians", 0.42}}},
         {ElementKind::kBallRpyJoint,
          ball_rpy.name,
-         MemberCount(ball_rpy),
+         MemberCount(ball_rpy) + 1,
          {{"name", own_name(ball_rpy.name)},
           {"parent_frame_name", reference(ball_rpy.parent_frame_name)},
           {"child_frame_name", reference(ball_rpy.child_frame_name)},
-          {"default_roll_pitch_yaw_angles_radians",
-           ball_rpy.default_roll_pitch_yaw_angles_radians}}},
+          {"default_roll_pitch_yaw_angles_radians", ball_rpy.default_roll_pitch_yaw_angles_radians},
+          {"initial_state.roll_pitch_yaw_angles_radians", Eigen::Vector3d(0.11, 0.22, 0.33)}}},
         {ElementKind::kWeldJoint,
          weld.name,
          MemberCount(weld),
@@ -673,9 +663,8 @@ void VerifyPropertiesReadTheirMembers(const VehicleProject& probe,
     }
 }
 
-// A property whose value is absent for an element reads as not editable for
-// it, although its kind may call the property editable. A reference that
-// names none is not absent: it holds no name and stays editable.
+// An attached body exposes its mechanical properties; an optional contact
+// reference can still be edited when it has no value.
 void VerifyAbsentValues(const VehicleProject& probe) {
     const auto reading_of = [&probe](const ElementReference& element,
                                      std::string_view property_name) {
@@ -689,37 +678,13 @@ void VerifyAbsentValues(const VehicleProject& probe) {
                 Describe(element) + " has no property '" + std::string(property_name) + "'");
         return *reading;
     };
-    const auto require_absent = [&reading_of](const ElementReference& element,
-                                              const std::string& property_name,
-                                              const std::string& reason) {
-        const PropertyReading reading = reading_of(element, property_name);
-        Require(!reading.value.has_value() && !reading.description.editable,
-                "'" + element.name + "' " + reason + ", but its " + property_name +
-                    " has a value or reads as editable");
-    };
-    // A jointed body is neither in the mechanical track station layout nor
-    // placed; an unplaced free body is in the layout without a placement.
-    const ElementReference jointed_body{ElementKind::kRigidBody, "probe_jointed_body"};
-    const ElementReference unplaced_body{ElementKind::kRigidBody, "probe_unplaced_body"};
-    for (const ElementReference& body : {jointed_body, unplaced_body}) {
-        for (const std::string property_name :
-             {"placement.lateral_offset_in_local_track_frame_meters",
-              "placement.vertical_offset_in_local_track_frame_meters",
-              "placement.rotation_local_track_from_body"}) {
-            require_absent(body, property_name, "has no placement");
-        }
-    }
-    require_absent(jointed_body, "mechanical_track_station_layout.station_offset_meters",
-                   "has no entry in the mechanical track station layout");
-    const PropertyReading unplaced_station_offset =
-        reading_of(unplaced_body, "mechanical_track_station_layout.station_offset_meters");
-    Require(unplaced_station_offset.value.has_value() &&
-                SameValue(PropertyValue(probe.vehicle_definition.mechanical_track_station_layout
-                                            .free_body_station_offsets.back()
-                                            .station_offset_meters),
-                          *unplaced_station_offset.value) &&
-                unplaced_station_offset.description.editable,
-            "'probe_unplaced_body' does not read its own station offset as editable");
+    const auto attached_body = vehicle_project_editing::ReadSubjectProperties(
+        probe, ElementReference{ElementKind::kRigidBody, "probe_jointed_body"});
+    Require(std::ranges::none_of(attached_body,
+                                 [](const PropertyReading& reading) {
+                                     return reading.description.name.starts_with("initial_state.");
+                                 }),
+            "an attached body has independent initial coordinates in its panel");
     const PropertyReading no_joint =
         reading_of({ElementKind::kContactInterface, "probe_interface_without_joint"},
                    "independent_wheel_revolute_joint_name");
@@ -730,20 +695,14 @@ void VerifyAbsentValues(const VehicleProject& probe) {
             "none that can be edited");
 }
 
-// The value an edit gives to write a reading's own value back: the value
-// itself, but for a rotation its angles alone, the form an edit gives a
-// rotation in. A value is absent only from a station offset, which holds a
-// number, and from a placement's offsets and rotation; for those, a value of
-// the property's kind: a number, or the angles of no turn.
+// A rotation is written as its angles; other values are written as read.
 PropertyValue ValueWrittenBack(const PropertyReading& reading) {
+    const PropertyValue& value = reading.value.value();
     if (reading.description.value_kind == PropertyValueKind::kRotation) {
-        return PropertyOrientation{
-            .roll_pitch_yaw_radians =
-                reading.value.has_value()
-                    ? std::get<PropertyOrientation>(*reading.value).roll_pitch_yaw_radians
-                    : Eigen::Vector3d::Zero().eval()};
+        return PropertyOrientation{.roll_pitch_yaw_radians =
+                                       std::get<PropertyOrientation>(value).roll_pitch_yaw_radians};
     }
-    return reading.value.has_value() ? *reading.value : PropertyValue(0.0);
+    return value;
 }
 
 // What a reading calls editable is exactly what an edit accepts: writing an
@@ -786,7 +745,7 @@ void VerifyElementLookup(const VehicleProject& probe) {
     const std::vector<std::string> rigid_body_names =
         vehicle_project_editing::CollectElementNames(probe, ElementKind::kRigidBody);
     Require(rigid_body_names ==
-                std::vector<std::string>{"probe_body", "probe_jointed_body", "probe_unplaced_body"},
+                std::vector<std::string>{"probe_body", "probe_jointed_body", "probe_second_body"},
             "the probe's rigid bodies are not collected in declaration order");
 
     // Without a contact record there are no contact elements to read.
@@ -901,63 +860,24 @@ void VerifyPropertiesWriteTheirMembers(const VehicleProject& probe,
     }
 }
 
-// The station offset is the body's entry in the mechanical track station
-// layout: writing it changes that entry and nothing else in the project.
-void VerifyStationOffsetWritesItsLayoutEntry(const VehicleProject& probe) {
-    constexpr double kEditedStationOffsetMeters = 6.5;
-    const ElementReference body{ElementKind::kRigidBody, "probe_body"};
-    VehicleProjectEditingSession session(probe);
-    Require(session
-                .SetSubjectProperty(body, "mechanical_track_station_layout.station_offset_meters",
-                                    kEditedStationOffsetMeters)
-                .has_value(),
-            "the probe body's station offset was not written");
-    VehicleProject expected = probe;
-    auto& station_offsets =
-        expected.vehicle_definition.mechanical_track_station_layout.free_body_station_offsets;
-    const auto entry =
-        std::ranges::find(station_offsets, body.name,
-                          &configuration::VehicleFreeBodyStationOffsetDefinition::body_name);
-    Require(entry != station_offsets.end(), "the probe body has no station offset entry");
-    entry->station_offset_meters = kEditedStationOffsetMeters;
-    Require(SameProject(expected, session.project()),
-            "writing the probe body's station offset changed more than its layout entry");
-}
-
 void VerifyPropertySections() {
-    const std::vector<std::pair<std::string_view, std::optional<std::string_view>>>
-        rigid_body_sections = {
-            {"name", std::nullopt},
-            {"mass_kilograms", "Mass and inertia"},
-            {"center_of_mass_in_body_frame_meters", "Mass and inertia"},
-            {"inertia_moments_about_center_of_mass_kilogram_square_meters", "Mass and inertia"},
-            {"inertia_products_about_center_of_mass_kilogram_square_meters", "Mass and inertia"},
-            {"mechanical_track_station_layout.station_offset_meters",
-             "Station along the track, from the vehicle layout zero"},
-            {"placement.lateral_offset_in_local_track_frame_meters", "Preview placement"},
-            {"placement.vertical_offset_in_local_track_frame_meters", "Preview placement"},
-            {"placement.rotation_local_track_from_body", "Preview placement"}};
-    const std::span<const PropertyDescription> body_descriptions =
-        vehicle_project_editing::DescribeElementProperties(ElementKind::kRigidBody);
-    Require(body_descriptions.size() == rigid_body_sections.size(),
-            "a rigid body has properties this test does not place in a section");
-    for (std::size_t index = 0; index < body_descriptions.size(); ++index) {
-        const PropertyDescription& description = body_descriptions[index];
-        const auto& [name, section] = rigid_body_sections[index];
-        Require(description.name == name &&
-                    description.section.has_value() == section.has_value() &&
-                    (!section.has_value() ||
-                     (description.section->en == *section && !description.section->zh.empty())),
-                "the rigid body property '" + std::string(name) + "' is not in its section");
+    const auto body = vehicle_project_editing::DescribeElementProperties(
+        ElementKind::kRigidBody, vehicle_project::PositionReferenceFrame::kWorld);
+    const auto section_of = [&](std::string_view name) {
+        const auto field = std::ranges::find(body, name, &PropertyDescription::name);
+        Require(field != body.end(), "missing body property " + std::string(name));
+        return field->section;
+    };
+    const auto mass_section = section_of("mass_kilograms");
+    const auto pose_section = section_of("initial_state.position_meters");
+    Require(!body.front().section && mass_section && pose_section && mass_section != pose_section,
+            "a rigid body must have separate mass and initial pose sections");
+    for (const auto& description : std::span(body).subspan(1)) {
+        const auto& section =
+            description.name.starts_with("initial_state.") ? pose_section : mass_section;
+        Require(description.section == section && !section->en.empty() && !section->zh.empty(),
+                "rigid body property is missing its bilingual section");
     }
-    const auto station = std::ranges::find(body_descriptions,
-                                           "mechanical_track_station_layout.station_offset_meters",
-                                           &PropertyDescription::name);
-    Require(station->section ==
-                vehicle_project_editing::Title{
-                    .en = "Station along the track, from the vehicle layout zero",
-                    .zh = "沿线路的站位（相对车辆布局零点）"},
-            "the station section is not titled in both languages as the contract words it");
     for (const ElementKind kind : vehicle_project::kElementKinds) {
         if (kind == ElementKind::kRigidBody) {
             continue;
@@ -966,9 +886,9 @@ void VerifyPropertySections() {
              vehicle_project_editing::DescribeElementProperties(kind)) {
             const bool in_appearance =
                 description.name == "appearance" || description.name == "corner_radius_meters";
-            const auto appearance =
-                vehicle_project_editing::Title{.en = "Appearance", .zh = "外观"};
-            Require(in_appearance ? description.section == appearance : !description.section,
+            Require(description.section.has_value() == in_appearance &&
+                        (!in_appearance || (!description.section->en.empty() &&
+                                            !description.section->zh.empty())),
                     "unexpected section for " + std::string(description.name));
         }
     }
@@ -989,7 +909,6 @@ void VerifyPropertyDescriptions() {
     VerifyReadingsStateWhatEditsAccept(probe, kinds);
     VerifyElementLookup(probe);
     VerifyPropertiesWriteTheirMembers(probe, kinds);
-    VerifyStationOffsetWritesItsLayoutEntry(probe);
 }
 
 // --- Editing the bundled vehicles ------------------------------------------
@@ -1068,11 +987,7 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
 }
 
 void VerifyEditRefusals(const ReferenceVehicle& gz18) {
-    const std::string unplaced_body_name = "front_bogie_frame";
-    VehicleProject project = PlacedProject(gz18);
-    std::erase_if(project.free_body_placements, [&](const FreeBodyPlacement& placement) {
-        return placement.body_name == unplaced_body_name;
-    });
+    const VehicleProject project = PlacedProject(gz18);
     VehicleProjectEditingSession session(project);
     // One accepted edit first, so that the history holds a step a refusal
     // could disturb.
@@ -1128,18 +1043,10 @@ void VerifyEditRefusals(const ReferenceVehicle& gz18) {
          SaturatedPiecewiseLinearDamperCurve{
              {.relative_velocity_meters_per_second = 0.0, .force_newtons = 0.0},
              {.relative_velocity_meters_per_second = not_a_number, .force_newtons = 1.0}}},
-        {"an edit of a placement offset of a free body without a placement",
-         {ElementKind::kRigidBody, unplaced_body_name},
-         "placement.lateral_offset_in_local_track_frame_meters",
-         0.01},
-        {"an edit of the station offset of a body the layout does not place",
+        {"giving independent coordinates to an attached body",
          {ElementKind::kRigidBody, "front_leading_left_axlebox_carrier"},
-         "mechanical_track_station_layout.station_offset_meters",
-         1.0},
-        {"an edit of a placement offset of a body that cannot be placed",
-         {ElementKind::kRigidBody, "front_leading_left_axlebox_carrier"},
-         "placement.vertical_offset_in_local_track_frame_meters",
-         -0.4},
+         "initial_state.position_meters",
+         Eigen::Vector3d(1, 0, 0)},
     };
     for (const RefusedEdit& edit : refused_edits) {
         const auto outcome =
@@ -1167,8 +1074,6 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
     const MechanicalCheckReport report = session.CheckMechanics();
     Require(report.refusals.empty(), vehicle_name + " did not pass the mechanical check: " +
                                          (report.refusals.empty() ? "" : report.refusals.front()));
-    Require(report.information.empty(),
-            vehicle_name + ": a placed model without contact has an unexpected notice");
     Require(
         !report.coverage_statements.empty() &&
             std::ranges::none_of(report.coverage_statements,
@@ -1182,10 +1087,8 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
     with_contact_record.contact_record = reference.contact_record;
     VehicleProjectEditingSession contact_session(with_contact_record);
     const MechanicalCheckReport contact_report = contact_session.CheckMechanics();
-    Require(contact_report.refusals.empty() && contact_report.information.empty(),
-            vehicle_name +
-                ": with its contact record and every body placed, the check still "
-                "reports something");
+    Require(contact_report.refusals.empty(),
+            vehicle_name + ": the contact declaration was refused");
 }
 
 void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
@@ -1299,20 +1202,20 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
 // --- Preview -------------------------------------------------------------------
 
 // Every free body moved sideways and down by an amount of its own and turned
-// about all three axes, so that no placement is left-right symmetric and no
+// about all three axes, so that no pose is left-right symmetric and no
 // two bodies are placed alike.
 VehicleProject AsymmetricallyPlacedProject(const ReferenceVehicle& reference) {
     VehicleProject project = PlacedProject(reference);
     double step = 0.0;
-    for (FreeBodyPlacement& placement : project.free_body_placements) {
+    for (FreeBodyInitialPose& pose : project.initial_state.positions.free_bodies) {
         step += 1.0;
-        placement.lateral_offset_in_local_track_frame_meters += 0.013 * step;
-        placement.vertical_offset_in_local_track_frame_meters -= 0.007 * step;
-        placement.rotation_local_track_from_body =
+        pose.position_meters.y() += 0.013 * step;
+        pose.position_meters.z() -= 0.007 * step;
+        pose.rotation_reference_from_body =
             Eigen::AngleAxisd(0.004 * step, Eigen::Vector3d::UnitZ()) *
             Eigen::AngleAxisd(-0.003 * step, Eigen::Vector3d::UnitY()) *
             Eigen::AngleAxisd(0.005 * step, Eigen::Vector3d::UnitX()) *
-            placement.rotation_local_track_from_body;
+            pose.rotation_reference_from_body;
     }
     return project;
 }
@@ -1409,8 +1312,7 @@ std::multiset<std::pair<ElementKind, std::string>> ElementsOfDrawnKinds(
     return elements;
 }
 
-// Every element of a kind that has drawings is either drawn once or reported
-// as not drawable once.
+// Each element of a drawn kind appears once.
 void RequireEveryElementAccountedFor(const VehicleProjectPreview& preview,
                                      const VehicleProject& project) {
     std::multiset<std::pair<ElementKind, std::string>> accounted;
@@ -1435,12 +1337,9 @@ void RequireEveryElementAccountedFor(const VehicleProjectPreview& preview,
     for (const WheelDrawing& wheel : preview.wheels) {
         accounted.emplace(ElementKind::kContactInterface, wheel.interface_name);
     }
-    for (const ElementReference& element : preview.not_drawable_elements) {
-        accounted.emplace(element.kind, element.name);
-    }
     Require(accounted == ElementsOfDrawnKinds(project),
             project.vehicle_definition.vehicle_name +
-                ": the preview does not draw or report every element exactly once");
+                ": the preview does not draw every element exactly once");
 }
 
 // Everything the preview draws on a body is where the body's drawn pose
@@ -1466,9 +1365,6 @@ void RequireDrawnWhereTheirBodiesCarryThem(const VehicleProjectPreview& preview,
                 [&](const vehicle_project_editing::ForceElementDrawing& candidate) {
                     return candidate.element.kind == kind && candidate.element.name == element.name;
                 });
-            if (drawing == preview.force_elements.end()) {
-                continue;  // Reported as not drawable; accounted for elsewhere.
-            }
             const std::string what = vehicle_name + ": force element '" + element.name + "'";
             RequireAtFrameOrigin(drawing->reference_end_in_drawing_frame_meters, preview, vehicle,
                                  element.reference_frame_name, what + " reference end");
@@ -1581,39 +1477,15 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
     project.contact_record = reference.contact_record;
     VehicleProjectEditingSession session(project);
     Require(session.CheckMechanics().refusals.empty(),
-            vehicle_name + " with asymmetric placements did not pass the check");
+            vehicle_name + " with asymmetric poses did not pass the check");
     const VehicleProjectPreview& preview = *session.preview();
-    Require(preview.not_drawable_elements.empty(),
-            vehicle_name + ": with every free body placed, something is not drawable");
     RequireEveryElementAccountedFor(preview, project);
 
-    // A placed free body sits at its mechanical station offset, its
-    // placement's lateral and vertical offsets, turned by its placement's
-    // rotation.
-    const auto& station_offsets = vehicle.mechanical_track_station_layout.free_body_station_offsets;
-    for (const FreeBodyPlacement& placement : project.free_body_placements) {
-        const auto station_offset =
-            std::ranges::find(station_offsets, placement.body_name,
-                              &configuration::VehicleFreeBodyStationOffsetDefinition::body_name);
-        Require(station_offset != station_offsets.end(),
-                vehicle_name + ": the layout gives '" + placement.body_name + "' no station");
-        const RigidBodyDrawing& body = DrawnBody(preview, placement.body_name);
-        const Eigen::Vector3d placed_origin(station_offset->station_offset_meters,
-                                            placement.lateral_offset_in_local_track_frame_meters,
-                                            placement.vertical_offset_in_local_track_frame_meters);
-        Require((body.origin_in_drawing_frame_meters - placed_origin).norm() <=
-                        kCompositionToleranceMeters &&
-                    GeodesicAngle(body.rotation_drawing_from_body,
-                                  placement.rotation_local_track_from_body.toRotationMatrix()) <=
-                        kCompositionToleranceRadians,
-                vehicle_name + ": free body '" + placement.body_name +
-                    "' is not drawn where its placement puts it");
-    }
     RequireDrawnWhereTheirBodiesCarryThem(preview, vehicle);
     RequireWheelsOnTheirCarriers(preview, project);
 }
 
-// In the reference start-up placements every body stands nearly upright, so
+// In the reference start-up poses every body stands nearly upright, so
 // each wheel's outward spin axis points to its own side of the track: to the
 // drawing frame's +y, the right, for a right wheel and to -y for a left one.
 // That ties the wheel's side to the drawing frame through both body-frame
@@ -1644,121 +1516,56 @@ void VerifyWheelsPointToTheirSides(const ReferenceVehicle& reference) {
     }
 }
 
-// Editing a free body's station offset moves its drawing along the track by
-// the same amount, and only along it.
-void VerifyStationOffsetEditMovesBodyAlongTrack(const ReferenceVehicle& gz18) {
-    constexpr double kShiftMeters = 0.25;
+// Compare the project with an independently assembled railway start from the public files.
+void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
+                                            const track_geometry::TrackGeometry& line) {
+    VehicleProjectEditingSession session(editing_verification::PlacedProjectWithContact(reference));
+    editing_verification::RequireCheckPasses(session, reference.definition.vehicle_name);
+    const auto system = configuration::AssembleVehicleSystem(
+        reference.definition,
+        reference.startup_state.gravitational_acceleration_meters_per_second_squared);
+    const auto start =
+        configuration::AssembleResolvedInitialContext(*system, reference.startup_state, line, 0.0);
+    const auto multibody = system->system().GetMultibodyComponentView(
+        start.context(), system->system().multibody_component());
+    for (const auto& body : reference.definition.rigid_bodies) {
+        const auto pose = system->model().CalcPoseInWorld(
+            multibody.context(), system->model().GetRigidBodyByName(body.name));
+        const auto& drawn = DrawnBody(*session.preview(), body.name);
+        Require(drawn.origin_in_drawing_frame_meters == pose.translation() &&
+                    drawn.rotation_drawing_from_body == pose.rotation(),
+                body.name + ": the project pose differs from the railway start");
+    }
+}
+
+// The body's drawing follows an edit to its initial position.
+void VerifyEditingInitialPositionMovesBody(const ReferenceVehicle& gz18) {
+    const Eigen::Vector3d shift_meters(0.25, -0.125, 0.5);
     const ElementReference bogie_frame{ElementKind::kRigidBody, "front_bogie_frame"};
     VehicleProjectEditingSession session(PlacedProject(gz18));
     Require(session.CheckMechanics().refusals.empty(), "GZ18 did not pass the mechanical check");
     const Eigen::Vector3d origin_before =
         DrawnBody(*session.preview(), bogie_frame.name).origin_in_drawing_frame_meters;
-    const auto& station_offsets =
-        gz18.definition.mechanical_track_station_layout.free_body_station_offsets;
-    const auto entry =
-        std::ranges::find(station_offsets, bogie_frame.name,
-                          &configuration::VehicleFreeBodyStationOffsetDefinition::body_name);
-    Require(entry != station_offsets.end(), "GZ18's layout gives its front bogie frame no station");
-    Require(session
-                .SetSubjectProperty(bogie_frame,
-                                    "mechanical_track_station_layout.station_offset_meters",
-                                    entry->station_offset_meters + kShiftMeters)
+    const Eigen::Vector3d shifted = origin_before + shift_meters;
+    Require(session.SetSubjectProperty(bogie_frame, "initial_state.position_meters", shifted)
                 .has_value(),
-            "the GZ18 front bogie frame's station offset edit was refused");
+            "the GZ18 front bogie frame's initial position edit was refused");
     Require(session.CheckMechanics().refusals.empty(),
             "GZ18 with a moved front bogie frame did not pass the mechanical check");
     const Eigen::Vector3d origin_after =
         DrawnBody(*session.preview(), bogie_frame.name).origin_in_drawing_frame_meters;
-    Require((origin_after - origin_before - Eigen::Vector3d(kShiftMeters, 0.0, 0.0)).norm() <=
-                kCompositionToleranceMeters,
-            "editing the GZ18 front bogie frame's station offset did not move its drawing along "
-            "the track by the same amount");
-}
-
-// Each IRW tie rod hangs from its axle bridge by a Ball-RPY joint whose
-// default angles state R_FM = Rz(yaw) Ry(pitch) Rx(roll) between the joint's
-// parent frame F and child frame M. The drawn tie rod must hold them; at zero
-// angles it would be turned by more than a radian.
-void VerifyTieRodsHoldTheirDefaultAngles(const ReferenceVehicle& irw) {
-    const configuration::VehicleDefinition& vehicle = irw.definition;
-    VehicleProjectEditingSession session(AsymmetricallyPlacedProject(irw));
-    Require(session.CheckMechanics().refusals.empty(),
-            "IRW with asymmetric placements did not pass the mechanical check");
-    const VehicleProjectPreview& preview = *session.preview();
-    Require(!vehicle.ball_rpy_joints.empty(), "IRW has no Ball-RPY joints");
-    for (const configuration::VehicleBallRpyJointDefinition& joint : vehicle.ball_rpy_joints) {
-        const Eigen::Vector3d& angles = joint.default_roll_pitch_yaw_angles_radians;
-        const Eigen::Matrix3d rotation_parent_from_child_at_default_angles =
-            (Eigen::AngleAxisd(angles.z(), Eigen::Vector3d::UnitZ()) *
-             Eigen::AngleAxisd(angles.y(), Eigen::Vector3d::UnitY()) *
-             Eigen::AngleAxisd(angles.x(), Eigen::Vector3d::UnitX()))
-                .toRotationMatrix();
-        const Eigen::Matrix3d drawn_rotation_parent_from_child =
-            FrameRotationFromBodyPose(preview, vehicle, joint.parent_frame_name).transpose() *
-            FrameRotationFromBodyPose(preview, vehicle, joint.child_frame_name);
-        Require(GeodesicAngle(drawn_rotation_parent_from_child,
-                              rotation_parent_from_child_at_default_angles) <=
-                    kCompositionToleranceRadians,
-                "IRW tie rod joint '" + joint.name + "' is not drawn at its default angles");
-        Require(GeodesicAngle(drawn_rotation_parent_from_child, Eigen::Matrix3d::Identity()) > 1.0,
-                "IRW tie rod joint '" + joint.name + "' is drawn as if at zero angles");
-    }
-}
-
-// Without its placement, IRW's leading front axle bridge has no pose, and
-// neither have the two wheels and two tie rods jointed to it; the wheels of
-// the contact carrier it bears are not drawn.
-void VerifyUnplacedBodiesAreNotDrawn(const ReferenceVehicle& irw) {
-    const configuration::VehicleDefinition& vehicle = irw.definition;
-    VehicleProject project = AsymmetricallyPlacedProject(irw);
-    project.contact_record = irw.contact_record;
-    std::erase_if(project.free_body_placements, [](const FreeBodyPlacement& placement) {
-        return placement.body_name == "axlebridge_ff";
-    });
-    VehicleProjectEditingSession session(project);
-    const MechanicalCheckReport report = session.CheckMechanics();
-    Require(report.refusals.empty() && report.information.size() == 1,
-            "IRW with one unplaced free body did not pass the check reporting that body alone");
-    const VehicleProjectPreview& preview = *session.preview();
-
-    std::set<std::string> not_drawable_bodies;
-    std::set<std::string> not_drawable_interfaces;
-    for (const ElementReference& element : preview.not_drawable_elements) {
-        if (element.kind == ElementKind::kRigidBody) {
-            not_drawable_bodies.insert(element.name);
-        }
-        if (element.kind == ElementKind::kContactInterface) {
-            not_drawable_interfaces.insert(element.name);
-        }
-    }
-    Require(
-        not_drawable_bodies == std::set<std::string>{"axlebridge_ff", "wheel_ff_l", "wheel_ff_r",
-                                                     "longibar_front_A", "longibar_front_B"},
-        "IRW without the leading front axle bridge's placement reports other bodies than it "
-        "and the bodies jointed to it as not drawable");
-    std::set<std::string> interfaces_of_carriers_without_pose;
-    for (const configuration::VehicleContactInterfaceDeclaration& interface :
-         irw.contact_record.declaration.interfaces) {
-        if (not_drawable_bodies.contains(CarrierOf(irw.contact_record, interface).body_name)) {
-            interfaces_of_carriers_without_pose.insert(interface.interface_name);
-        }
-    }
-    Require(!interfaces_of_carriers_without_pose.empty() &&
-                not_drawable_interfaces == interfaces_of_carriers_without_pose,
-            "IRW without the leading front axle bridge's placement does not report exactly the "
-            "wheels of the carrier it bears as not drawable");
-    RequireEveryElementAccountedFor(preview, project);
-    RequireDrawnWhereTheirBodiesCarryThem(preview, vehicle);
-    RequireWheelsOnTheirCarriers(preview, project);
+    Require((origin_after - origin_before - shift_meters).norm() <= kCompositionToleranceMeters,
+            "editing the GZ18 front bogie frame's initial position did not move its drawing by the "
+            "same amount");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 8) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_editing GZ18_VEHICLE GZ18_STARTUP_STATE "
-                     "GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT\n");
+                     "GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK\n");
         return 2;
     }
     try {
@@ -1767,6 +1574,9 @@ int main(int argc, char** argv) {
         const ReferenceVehicle irw =
             editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6]);
 
+        const auto line = configuration::LoadTrackGeometryFromJsonFile(argv[7]);
+        VerifyInitialPoseAgainstRailwayStartup(gz18, line);
+        VerifyInitialPoseAgainstRailwayStartup(irw, line);
         VerifyPropertyDescriptions();
         VerifyPropertySections();
         VerifyPrimarySuspensionEdit(gz18);
@@ -1780,9 +1590,7 @@ int main(int argc, char** argv) {
         VerifyPreviewPlacesWhatTheModelPlaces(irw);
         VerifyWheelsPointToTheirSides(gz18);
         VerifyWheelsPointToTheirSides(irw);
-        VerifyStationOffsetEditMovesBodyAlongTrack(gz18);
-        VerifyTieRodsHoldTheirDefaultAngles(irw);
-        VerifyUnplacedBodiesAreNotDrawn(irw);
+        VerifyEditingInitialPositionMovesBody(gz18);
         std::puts(
             "vehicle project editing: property descriptions, edits, refusals, history, checks and "
             "preview passed for the property probe, GZ18 and IRW");

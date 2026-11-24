@@ -15,7 +15,7 @@
 // frame's pose when the check assembles the vehicle, which it exports
 // (orvd/multibody_runtime/multibody_physical_parameter_validation.h); a
 // carrier's wheel-profile basis by the contact declaration's rule, and a
-// placement's quaternion by the project's invariants, which the
+// pose's quaternion by the project's invariants, which the
 // configuration and vehicle project libraries keep to themselves
 // (vehicle_contact_topology.cc and vehicle_project_invariants.cc there) and
 // which are stated here as they state them.
@@ -30,9 +30,9 @@ namespace orvd::vehicle_project_editing::internal {
 // and the angles giving it where it is a rotation.
 [[nodiscard]] PropertyOrientation ReadOrientationOfCarrierBasis(const Eigen::Matrix3d& matrix);
 
-// The orientation a placement's quaternion holds: its matrix and the angles
+// The orientation a pose's quaternion holds: its matrix and the angles
 // giving it where it is of unit length, and neither where it is not.
-[[nodiscard]] PropertyOrientation ReadOrientationOfPlacement(const Eigen::Quaterniond& quaternion);
+[[nodiscard]] PropertyOrientation ReadInitialOrientation(const Eigen::Quaterniond& quaternion);
 
 // The rotation an edit of the rotation property named `property_name` gives:
 // the one its three angles give, or why the value gives none.

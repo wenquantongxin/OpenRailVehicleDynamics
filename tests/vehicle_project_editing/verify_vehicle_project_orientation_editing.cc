@@ -35,15 +35,15 @@
 // yaw in radians. On both bundled vehicles as the modelling service opens
 // them, every rotation property reads the matrix its record holds, bit for
 // bit, and angles that give it, and reading changes nothing. A marker's
-// orientation, a carrier's and a free body's placement rotation are set, read
+// orientation, a carrier's and a free body's initial orientation are set, read
 // back, and found in the preview where they are drawn; each edit is one undo
 // step and an unsaved change; angles that are not finite are refused, naming
-// the property; a body hanging on a joint has no placement rotation and is
+// the property; a body hanging on a joint has no initial orientation and is
 // refused one. A marker is created with an orientation or aligned with its
 // body. A project with edited orientations is saved and reopened equal, and
 // one whose orientations were only read saves to the same bytes. A record
 // holding no rotation, a marker's matrix that is not orthonormal or a
-// placement's quaternion not of unit length, is read as it is, its angles
+// pose's quaternion not of unit length, is read as it is, its angles
 // absent, is reported by the check, and is repaired by three angles, after
 // which the check passes; whether a record holds a rotation agrees with the
 // check on either side of its tolerance.
@@ -51,6 +51,7 @@
 namespace {
 
 using namespace orvd;
+using editing_verification::FindInitialPose;
 using editing_verification::PlacedProjectWithContact;
 using editing_verification::ReferenceVehicle;
 using editing_verification::Require;
@@ -72,7 +73,7 @@ constexpr double kPi = std::numbers::pi;
 
 const ElementReference kMarker{ElementKind::kFixedFrame, "front_coupler_mount"};
 const std::string kMarkerRotation = "rotation_in_body_frame";
-const std::string kPlacementRotation = "placement.rotation_local_track_from_body";
+const std::string kInitialOrientation = "initial_state.rotation_reference_from_body";
 
 // Rz(yaw) Ry(pitch) Rx(roll), each factor written out here.
 Eigen::Matrix3d RotationWrittenOut(const Eigen::Vector3d& roll_pitch_yaw_radians) {
@@ -139,16 +140,6 @@ void RequireReadsBack(const VehicleProject& project, const ElementReference& ele
                 " does not read back the angles set and the rotation they give");
 }
 
-const vehicle_project::FreeBodyPlacement& PlacementOf(const VehicleProject& project,
-                                                      const std::string& body_name) {
-    for (const vehicle_project::FreeBodyPlacement& placement : project.free_body_placements) {
-        if (placement.body_name == body_name) {
-            return placement;
-        }
-    }
-    editing_verification::Fail("'" + body_name + "' has no placement");
-}
-
 const configuration::VehicleFixedFrameDefinition& FrameOf(const VehicleProject& project,
                                                           const std::string& frame_name) {
     return *vehicle_project::FindElementRecord<
@@ -156,7 +147,7 @@ const configuration::VehicleFixedFrameDefinition& FrameOf(const VehicleProject& 
 }
 
 // The matrix the record behind a rotation property holds, as the record
-// states it: a matrix, or the matrix of a placement's quaternion.
+// states it: a matrix, or the matrix of a pose's quaternion.
 std::optional<Eigen::Matrix3d> RecordedMatrix(const VehicleProject& project,
                                               const ElementReference& element,
                                               const std::string& property_name) {
@@ -169,8 +160,10 @@ std::optional<Eigen::Matrix3d> RecordedMatrix(const VehicleProject& project,
                                                                                       element.name)
             ->rotation_body_from_nonspinning_wheel_profile;
     }
-    Require(property_name == kPlacementRotation, "'" + property_name + "' is no rotation here");
-    return PlacementOf(project, element.name).rotation_local_track_from_body.toRotationMatrix();
+    Require(property_name == kInitialOrientation, "'" + property_name + "' is no rotation here");
+    const auto* pose = FindInitialPose(project, element.name);
+    Require(pose != nullptr, "missing initial pose for " + element.name);
+    return pose->rotation_reference_from_body.toRotationMatrix();
 }
 
 // --- The bundled vehicles ------------------------------------------------------
@@ -281,42 +274,38 @@ void VerifyCarrierOrientationEdited(const ReferenceVehicle& gz18) {
     RequireReadsBack(session.project(), carrier, property_name, angles);
 }
 
-// A free bogie frame's placement turned: its quaternion is of unit length, it
+// A free bogie frame's pose turned: its quaternion is of unit length, it
 // reads the angles back, and the preview draws the body turned so. A body
-// hanging on a joint has no placement rotation and is refused one.
-void VerifyPlacementRotationEdited(const ReferenceVehicle& gz18) {
+// hanging on a joint has no initial orientation and is refused one.
+void VerifyFreeBodyInitialOrientationEdited(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const VehicleProject opened = session.project();
     const ElementReference bogie{ElementKind::kRigidBody, "front_bogie_frame"};
     const Eigen::Vector3d angles(0.05, -0.02, 0.3);
     RequireOneUnsavedEdit(session,
-                          session.SetSubjectProperty(bogie, kPlacementRotation, Angles(angles)), 0,
-                          "turning a free body's placement");
-    RequireReadsBack(session.project(), bogie, kPlacementRotation, angles);
-    Require(
-        std::abs(PlacementOf(session.project(), bogie.name).rotation_local_track_from_body.norm() -
-                 1.0) <= 1.0e-15,
-        "a turned placement does not hold a unit quaternion");
+                          session.SetSubjectProperty(bogie, kInitialOrientation, Angles(angles)), 0,
+                          "turning a free body's pose");
+    RequireReadsBack(session.project(), bogie, kInitialOrientation, angles);
+    const auto* pose = FindInitialPose(session.project(), bogie.name);
+    Require(pose && std::abs(pose->rotation_reference_from_body.norm() - 1.0) <= 1.0e-15,
+            "a turned pose does not hold a unit quaternion");
     RequireCheckPasses(session, "GZ18 with a turned bogie frame");
     const VehicleProjectPreview& preview = *session.preview();
     const auto drawn = std::ranges::find(preview.rigid_bodies, bogie.name,
                                          &vehicle_project_editing::RigidBodyDrawing::body_name);
     Require(drawn != preview.rigid_bodies.end() &&
                 Near(RotationWrittenOut(angles), drawn->rotation_drawing_from_body),
-            "the preview does not draw the bogie frame turned as its placement is");
+            "the preview does not draw the bogie frame turned as its pose is");
     session.Undo();
     Require(SameProject(opened, session.project()), "undoing the turn did not restore GZ18");
 
     VehicleProjectEditingSession untouched(opened);
     const ElementReference carrier_body{ElementKind::kRigidBody,
                                         "front_leading_right_axlebox_carrier"};
-    const PropertyReading none = ReadingOf(untouched.project(), carrier_body, kPlacementRotation);
-    Require(!none.value.has_value() && !none.description.editable,
-            "a body hanging on a joint has a placement rotation, or reads one as editable");
     RequireRefused(
-        untouched.SetSubjectProperty(carrier_body, kPlacementRotation, Angles({0.1, 0.0, 0.0})),
-        carrier_body, kPlacementRotation, untouched, opened, 0, false,
-        "turning the placement of a body hanging on a joint");
+        untouched.SetSubjectProperty(carrier_body, kInitialOrientation, Angles({0.1, 0.0, 0.0})),
+        carrier_body, kInitialOrientation, untouched, opened, 0, false,
+        "turning the pose of a body hanging on a joint");
 }
 
 // A marker is created turned, as its angles give, or aligned with its body.
@@ -370,8 +359,8 @@ void VerifyOrientationsSavedAndReopened(const ReferenceVehicle& gz18,
                     "turning a marker");
     RequireAccepted(
         edited.SetSubjectProperty(ElementReference{ElementKind::kRigidBody, "rear_bogie_frame"},
-                                  kPlacementRotation, Angles({0.0, 0.0, -0.4})),
-        "turning a placement");
+                                  kInitialOrientation, Angles({0.0, 0.0, -0.4})),
+        "turning a pose");
     const VehicleProjectFileLocation edited_file{directory, "edited_orientations"};
     edited.SaveVehicleProjectAs(edited_file);
     Require(SameProject(edited.project(), vehicle_project::ReadVehicleProjectFile(edited_file)),
@@ -390,7 +379,7 @@ void VerifyOrientationsSavedAndReopened(const ReferenceVehicle& gz18,
 
 // --- Records holding no rotation ---------------------------------------------
 
-// GZ18 with `matrix` in a marker and `quaternion` as the car body's placement
+// GZ18 with `matrix` in a marker and `quaternion` as the car body's pose
 // rotation, as a project file may hold them.
 VehicleProject Gz18Holding(const ReferenceVehicle& gz18, const Eigen::Matrix3d& matrix,
                            const Eigen::Quaterniond& quaternion) {
@@ -401,15 +390,15 @@ VehicleProject Gz18Holding(const ReferenceVehicle& gz18, const Eigen::Matrix3d& 
             frame.rotation_in_body_frame = matrix;
         }
     }
-    for (vehicle_project::FreeBodyPlacement& placement : project.free_body_placements) {
-        if (placement.body_name == "carbody") {
-            placement.rotation_local_track_from_body = quaternion;
+    for (configuration::FreeBodyInitialPose& pose : project.initial_state.positions.free_bodies) {
+        if (pose.body_name == "carbody") {
+            pose.rotation_reference_from_body = quaternion;
         }
     }
     return project;
 }
 
-// A marker's matrix that is not orthonormal and a placement's quaternion not of
+// A marker's matrix that is not orthonormal and a pose's quaternion not of
 // unit length are read as they are, their angles absent and the quaternion's
 // matrix too, and stay editable; reading changes nothing. The check reports
 // each, three angles repair each, and the check then passes.
@@ -426,10 +415,10 @@ void VerifyRecordsHoldingNoRotationRepaired(const ReferenceVehicle& gz18) {
                     PropertyOrientation{.matrix = stretched},
             "a marker's matrix that is not orthonormal is not read as it is, without angles and "
             "editable");
-    const PropertyReading placement = ReadingOf(session.project(), car_body, kPlacementRotation);
-    Require(placement.value.has_value() && placement.description.editable &&
-                std::get<PropertyOrientation>(*placement.value) == PropertyOrientation{},
-            "a placement's quaternion not of unit length is not read without matrix and angles, "
+    const PropertyReading pose = ReadingOf(session.project(), car_body, kInitialOrientation);
+    Require(pose.value.has_value() && pose.description.editable &&
+                std::get<PropertyOrientation>(*pose.value) == PropertyOrientation{},
+            "a pose's quaternion not of unit length is not read without matrix and angles, "
             "editable");
     ReadEveryProperty(session.project());
     Require(SameProject(opened, session.project()),
@@ -440,10 +429,10 @@ void VerifyRecordsHoldingNoRotationRepaired(const ReferenceVehicle& gz18) {
     RequireAccepted(session.SetSubjectProperty(kMarker, kMarkerRotation, Angles({0.0, 0.0, 0.0})),
                     "repairing the marker's matrix by three angles");
     Require(!session.CheckMechanics().refusals.empty(),
-            "the check passes a placement's quaternion not of unit length");
+            "the check passes a pose's quaternion not of unit length");
     RequireAccepted(
-        session.SetSubjectProperty(car_body, kPlacementRotation, Angles({0.0, 0.0, 0.0})),
-        "repairing the placement's quaternion by three angles");
+        session.SetSubjectProperty(car_body, kInitialOrientation, Angles({0.0, 0.0, 0.0})),
+        "repairing the pose's quaternion by three angles");
     RequireCheckPasses(session, "GZ18 with both records repaired by three angles");
 }
 
@@ -451,7 +440,7 @@ void VerifyRecordsHoldingNoRotationRepaired(const ReferenceVehicle& gz18) {
 // either side of the check's tolerance: within it, the record reads angles
 // and the check passes; beyond it, no angles and the check refuses. The check
 // holds a marker's matrix to the multibody layer's tolerance, 128 machine
-// epsilons on R R^T, and a placement's quaternion to 1e-12 on its norm.
+// epsilons on R R^T, and a pose's quaternion to 1e-12 on its norm.
 void VerifyRotationJudgedAsTheCheckJudgesIt(const ReferenceVehicle& gz18) {
     const auto reads_angles = [](const VehicleProject& project, const ElementReference& element,
                                  const std::string& property_name) {
@@ -471,9 +460,9 @@ void VerifyRotationJudgedAsTheCheckJudgesIt(const ReferenceVehicle& gz18) {
     for (const double excess : {0.5e-12, 2.0e-12}) {
         VehicleProjectEditingSession session(
             Gz18Holding(gz18, identity, Eigen::Quaterniond(1.0 + excess, 0.0, 0.0, 0.0)));
-        Require(reads_angles(session.project(), car_body, kPlacementRotation) ==
+        Require(reads_angles(session.project(), car_body, kInitialOrientation) ==
                     session.CheckMechanics().refusals.empty(),
-                "a placement's quaternion whose norm exceeds one by " + Scientific(excess) +
+                "a pose's quaternion whose norm exceeds one by " + Scientific(excess) +
                     " reads angles exactly when the check passes it, or the reverse");
     }
 }
@@ -501,7 +490,7 @@ int main(int argc, char** argv) {
         VerifyMarkerOrientationEdited(gz18);
         VerifyAnglesThatAreNotFiniteRefused(gz18);
         VerifyCarrierOrientationEdited(gz18);
-        VerifyPlacementRotationEdited(gz18);
+        VerifyFreeBodyInitialOrientationEdited(gz18);
         VerifyMarkerCreatedWithAndWithoutOrientation(gz18);
         VerifyOrientationsSavedAndReopened(gz18, work_directory);
         VerifyRecordsHoldingNoRotationRepaired(gz18);

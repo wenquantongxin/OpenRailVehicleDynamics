@@ -22,13 +22,10 @@ VehicleBinding CaptureBinding(const VehicleDefinition& vehicle, std::string_view
     binding.vehicle_name = vehicle.vehicle_name;
     binding.mechanical_definition_identifier =
         vehicle.mechanical_definition_identifier;
-    binding.free_body_station_offsets.reserve(
-        vehicle.mechanical_track_station_layout.free_body_station_offsets
-            .size());
-    for (const VehicleFreeBodyStationOffsetDefinition& offset :
-         vehicle.mechanical_track_station_layout.free_body_station_offsets) {
-        binding.free_body_station_offsets.push_back(VehicleFreeBodyStationOffset{
-            qualified(offset.body_name), offset.station_offset_meters});
+    for (const auto& body : vehicle.rigid_bodies) {
+        if (body.moves_freely_in_world) {
+            binding.free_body_names.push_back(qualified(body.name));
+        }
     }
     binding.wheel_pair_station_reference_body_names =
         vehicle.mechanical_track_station_layout

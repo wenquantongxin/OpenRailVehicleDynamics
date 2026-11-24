@@ -39,15 +39,10 @@ class VehicleInstanceAssembler;
 // who edits a mechanical parameter also updates that identifier is the caller's
 // responsibility; nothing here digests content, compares parameters element by
 // element, or revises the identifier on its own.
-struct VehicleFreeBodyStationOffset {
-    std::string body_name;
-    double station_offset_meters{0.0};
-};
-
 struct VehicleBinding {
     std::string vehicle_name;
     std::string mechanical_definition_identifier;
-    std::vector<VehicleFreeBodyStationOffset> free_body_station_offsets;
+    std::vector<std::string> free_body_names;
     std::vector<std::string> revolute_joint_names;
     std::vector<std::string> ball_rpy_joint_names;
     std::vector<std::string> translational_spring_damper_names;

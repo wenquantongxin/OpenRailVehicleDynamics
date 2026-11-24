@@ -13,7 +13,6 @@
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 #include "vehicle_definition_validation.h"
 #include "vehicle_project_body_geometry.h"
@@ -259,10 +258,9 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         return *mechanical_check_;
     }
     report.coverage_statements.emplace_back(
-        "Model identifiers, references, groups, free-body placements and station offsets.");
-    // Placements and groups take no part in generation or
-    // assembly, so a refusal above does not keep the assembly from being
-    // checked. The declaration rules of a vehicle file come first, on the
+        "Model identifiers, references, groups, initial body and joint positions.");
+    // Mechanical assembly can still be checked when an initial pose or group is invalid.
+    // The declaration rules of a vehicle file come first, on the
     // definition assembly would receive, at the place it holds in a project
     // file; when they refuse, the assembly is not attempted.
     const configuration::VehicleDefinition vehicle =
@@ -297,11 +295,6 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         } catch (const std::exception& refusal) {
             report.refusals.emplace_back(refusal.what());
         }
-    }
-
-    for (const std::string& body_name : vehicle_project::CollectUnplacedFreeBodyNames(project_)) {
-        report.information.push_back("Set the placement of free body '" + body_name +
-                                     "' to preview it and its attached bodies.");
     }
 
     if (report.refusals.empty()) {

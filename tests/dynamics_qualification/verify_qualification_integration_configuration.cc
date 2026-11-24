@@ -188,10 +188,6 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
         definition.series_spring_viscous_dampers.clear();
         definition.point_to_point_series_spring_bilinear_dampers.clear();
     }
-    // Reverse the caller's declaration order: resolution must follow actual
-    // model ranges, not vector position or assumptions about a particular car.
-    std::reverse(definition.mechanical_track_station_layout.free_body_station_offsets.begin(),
-                 definition.mechanical_track_station_layout.free_body_station_offsets.end());
     auto assembled = orvd::configuration::AssembleVehicleSystem(definition, 9.81);
     const auto& system = assembled->system();
     auto context = system.CreateDefaultRuntimeContext(0.0);
@@ -201,8 +197,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
     const auto& binding = assembled->instance_bindings().front().binding;
     // Each free body has a distinct legal non-unit norm and alternating sign.
     double norm = 1.25;
-    for (const auto& body : binding.free_body_station_offsets) {
-        const auto range = model.GetFreeBodyPositionRange(model.GetRigidBodyByName(body.body_name));
+    for (const auto& body : binding.free_body_names) {
+        const auto range = model.GetFreeBodyPositionRange(model.GetRigidBodyByName(body));
         initial.segment(range.start(), 4) *= norm;
         norm = norm > 0.0 ? -(norm + 0.25) : -norm + 0.25;
     }
@@ -244,7 +240,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
     Require(!resolved.metadata.at("newton").contains("expanded_scales"),
             "tool metadata must not expose private solver arrays");
     Require(resolved.metadata.at("coordinate_layout").at("initial_quaternion_norms").size() ==
-                binding.free_body_station_offsets.size(), "metadata lost per-body quaternion norms");
+                binding.free_body_names.size(),
+            "metadata lost per-body quaternion norms");
     const auto vr = system.generalized_velocities_state_range();
     std::vector<bool> velocity_covered(static_cast<std::size_t>(vr.size()), false);
     std::vector<bool> force_covered(static_cast<std::size_t>(nz), false);
@@ -337,7 +334,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
     invalid_initial[0] = std::numeric_limits<double>::quiet_NaN();
     Reject([&] { static_cast<void>(dq::ResolveIntegrationConfiguration(request, *assembled, invalid_initial, defaults)); },
            "non-finite physical state accepted");
-    const auto first = model.GetFreeBodyPositionRange(model.GetRigidBodyByName(binding.free_body_station_offsets.front().body_name));
+    const auto first =
+        model.GetFreeBodyPositionRange(model.GetRigidBodyByName(binding.free_body_names.front()));
     invalid_initial = initial; invalid_initial.segment(first.start(), 4).setZero();
     Reject([&] { static_cast<void>(dq::ResolveIntegrationConfiguration(request, *assembled, invalid_initial, defaults)); },
            "zero quaternion silently normalized");

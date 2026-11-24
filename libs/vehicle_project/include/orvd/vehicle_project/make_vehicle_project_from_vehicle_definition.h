@@ -5,7 +5,7 @@
 
 namespace orvd::vehicle_project {
 
-// A new project containing the supplied mechanical definition.
+// Creates a project with free bodies at the origin and joints at their mechanical defaults.
 [[nodiscard]] VehicleProject MakeVehicleProject(
     configuration::VehicleDefinition vehicle_definition);
 

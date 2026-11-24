@@ -68,12 +68,10 @@ DeclaredVehicle MakeThreeAxleBogie() {
     result.vehicle.mechanical_definition_identifier = "three_axle_mechanics";
     result.vehicle.rigid_bodies.push_back(FreeBody("bogie"));
     auto& layout = result.vehicle.mechanical_track_station_layout;
-    layout.free_body_station_offsets.push_back({"bogie", 0.0});
     for (int axle_index = 0; axle_index < 3; ++axle_index) {
         const std::string wheelset = "wheelset_" + std::to_string(axle_index);
         const std::string carrier = "station_" + std::to_string(axle_index);
         result.vehicle.rigid_bodies.push_back(FreeBody(wheelset));
-        layout.free_body_station_offsets.push_back({wheelset, 2.0 - 2.0 * axle_index});
         layout.wheel_pair_station_reference_body_names.push_back(wheelset);
         result.vehicle.translational_spring_dampers.push_back(
             {.name = "suspension_" + std::to_string(axle_index),
@@ -173,9 +171,6 @@ DeclaredVehicle RenameMechanicalObjects(DeclaredVehicle declared) {
     rename_force_ends(declared.vehicle.point_to_point_linear_spring_dampers);
     rename_force_ends(declared.vehicle.point_to_point_hysteretic_springs);
     auto& layout = declared.vehicle.mechanical_track_station_layout;
-    for (auto& offset : layout.free_body_station_offsets) {
-        offset.body_name = frame_names.at(offset.body_name);
-    }
     for (auto& body_name : layout.wheel_pair_station_reference_body_names) {
         body_name = frame_names.at(body_name);
     }

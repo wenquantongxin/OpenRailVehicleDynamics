@@ -39,7 +39,7 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case 'number':
       return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]} />;
     case 'vector3':
-      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={property.value ?? [null, null, null]} />;
+      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} componentTitles={property.componentTitles} current={property.value ?? [null, null, null]} />;
     case 'element_name':
       return <ElementNamePropertyEditor {...typing} current={property.value ?? ''} />;
     case 'element_reference':

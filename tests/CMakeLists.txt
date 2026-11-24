@@ -1519,14 +1519,13 @@ orvd_configure_first_party_target(verify_scene_description)
 target_link_libraries(verify_scene_description PRIVATE orvd_scene_observation)
 add_test(NAME verify_scene_description COMMAND verify_scene_description)
 
-# Both bundled vehicles as projects: generation returns the loaded
-# definition, every body's shapes are stated under its own name, contact
-# carriers provide the wheel-pair stations, start-up poses place every free
-# body, groups only organise, and inconsistent placements, shape names, groups
-# and start-up bindings are refused by name.
+# The bundled vehicle definitions round-trip through a project. Free bodies
+# start at the origin, contact carriers supply wheel-pair stations, and
+# grouping preserves both generated records. Invalid initial poses, groups
+# and start-up bindings are reported by name.
 add_executable(verify_vehicle_project
     vehicle_project/vehicle_project_header_self_containment.cc
-    vehicle_project/vehicle_project_free_body_placements_header_self_containment.cc
+    vehicle_project/vehicle_project_initial_positions_header_self_containment.cc
     vehicle_project/generate_assembly_inputs_from_vehicle_project_header_self_containment.cc
     vehicle_project/vehicle_project_invariants_header_self_containment.cc
     vehicle_project/vehicle_project_element_kind_records_header_self_containment.cc
@@ -1599,7 +1598,8 @@ add_test(NAME verify_vehicle_project_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/gz18/contact_record.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
-             ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json)
+             ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
 
 # Structural edits on both bundled vehicles: elements created, removed with
 # everything that refers to them, the car bodies included, renamed with every
@@ -1749,9 +1749,9 @@ add_test(NAME verify_vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians
 
 # The three orientations a project holds, read and edited as roll, pitch and
 # yaw in radians on both bundled vehicles: every rotation read as its record
-# holds it with angles giving it; a marker, a carrier and a placement turned,
+# holds it with angles giving it; a marker, a carrier and a free body turned,
 # read back and drawn so, each one undo step; angles that are not finite and
-# a jointed body's placement refused; a marker created turned or aligned;
+# an orientation edit on a jointed body refused; a marker created turned or aligned;
 # edited orientations saved and reopened equal, read ones saved to the same
 # bytes; and records holding no rotation read as they are, reported by the
 # check and repaired by three angles, judged as the check judges them.

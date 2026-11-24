@@ -956,7 +956,8 @@ button.row-label {
   gap: 5px;
 }
 
-.angle-field {
+.angle-field,
+.coordinate-field {
   display: grid;
   gap: 3px;
   min-width: 0;
@@ -1811,19 +1812,9 @@ table.value.curve {
   gap: 4px;
 }
 
-.check-information li {
-  color: var(--ink1);
-}
-
 .coverage li {
   font-size: 12.5px;
   color: var(--ink2);
-}
-
-.element-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
 }
 
 .element-link {

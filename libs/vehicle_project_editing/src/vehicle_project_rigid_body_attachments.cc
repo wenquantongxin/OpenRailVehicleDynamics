@@ -26,12 +26,13 @@ using vehicle_project::VehicleProject;
 constexpr std::string_view kBodyEndProperty = "child_frame_name";
 constexpr std::string_view kOtherEndProperty = "parent_frame_name";
 
-// The properties only a free body has: those a rigid body's records keyed by
-// its name hold.
+// A free body's independent initial coordinates.
 constexpr auto kFreeOnlyProperties = [] {
-    std::array<std::string_view, internal::kBodyKeyedProperties.size()> names{};
+    constexpr auto& properties = internal::kRecordProperties<
+        vehicle_project::ElementKindRecords<ElementKind::kRigidBody>::InitialPosition>;
+    std::array<std::string_view, properties.size()> names{};
     for (std::size_t index = 0; index < names.size(); ++index) {
-        names[index] = internal::kBodyKeyedProperties[index].name;
+        names[index] = properties[index].name;
     }
     return names;
 }();

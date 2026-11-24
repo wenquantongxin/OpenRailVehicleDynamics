@@ -93,12 +93,8 @@
 //   A subject has one fixed list of properties, named by its record members'
 //   own names, which state meaning and unit. An element kind's list holds its
 //   record's members. A rigid body's leaves out whether it moves freely in the
-//   world, which its attachment states, and adds where it is along, across and
-//   above the track and how it is turned in the drawing, which only a free
-//   body has: mechanical_track_station_layout.station_offset_meters,
-//   placement.lateral_offset_in_local_track_frame_meters,
-//   placement.vertical_offset_in_local_track_frame_meters and
-//   placement.rotation_local_track_from_body. Settings list their
+//   world, which its attachment states. Initial coordinates appear alongside
+//   free bodies and movable joints. Settings list their
 //   record's members, a member of a record held inside under the holding
 //   member's name, a dot and its own (friction.static_coefficient):
 //     gravity              the gravitational acceleration the project is
@@ -138,31 +134,26 @@
 //                        [{"<row field>": <number>, ...}, ...], each row
 //                        giving every one of row_fields; possibly empty
 //   A value is also null where the subject holds no value for the property:
-//   the station offset of a rigid body the mechanical track station layout
-//   does not place, the placement offsets and rotation of a rigid body without
-//   a placement, and the gravity of a project that states none.
+//   for example, gravity when the project states none.
 //   An orientation is stated by three angles in radians: roll about x, pitch
 //   about y and yaw about z, the axes being those of the frame it is stated in
 //   (a marker's body's for rotation_in_body_frame), fixed, applied in that
 //   order, R = Rz(yaw) Ry(pitch) Rx(roll): the kernel's convention and unit
 //   for its Ball-RPY joint. Reading gives the matrix the record holds, or the
-//   matrix of the placement's quaternion, and three angles that give it, roll
+//   matrix of a free body's initial quaternion, and three angles that give it, roll
 //   and yaw in (-pi, pi] and pitch in [-pi/2, pi/2]; where pitch is pi/2 or
 //   -pi/2, yaw is 0 and roll carries the rest. A record holding what is no
 //   rotation, by the rule the check applies to it, is read as it is and never
 //   repaired: a matrix that is not orthonormal and right-handed within 1e-12
-//   has null angles, and a placement's quaternion whose norm is not one within
+//   has null angles, and an initial quaternion whose norm is not one within
 //   1e-12 has null rows and angles. An edit gives the three angles, all
 //   finite, and the record then holds the rotation they give, a matrix or a
 //   unit quaternion: that is also how such a record is repaired. Reading never
 //   rewrites a record.
 //   section is where the property is shown: consecutive properties of one
-//   section form it. A rigid body's properties are shown in the sections mass
-//   and inertia, station along the track from the vehicle layout zero (the
-//   station offset, which the dynamics use) and preview placement (the
-//   placement offsets and rotation, which only place and turn it in the
-//   drawing), after its attachment; every other property is in none.
-//   Every element property is editable. Of the settings, the gravity, the
+//   section form it. A free body's position and orientation share a section
+//   naming the reference frame. Every vector3 carries component_titles, empty for unnamed components.
+//   Visual axes are read-only. Of the settings, the gravity, the
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the rail's track_gauge_meters,
 //   gauge_measuring_depth_meters, pose_rail_cant_radians (the wheel-rail pose
@@ -193,7 +184,7 @@
 //                  "contact_record_path": "<path>",
 //                  "visual_definition_path": "<path>" or null}
 //     Loads the three records with the strict loaders. The start-up record
-//     supplies drawing placements and the gravity the project is checked
+//     supplies initial body and joint coordinates and the gravity the project is checked
 //     under; contact declaration problems are reported by check. When given,
 //     the visual definition supplies named parts in their owning bodies' frames
 //     and the optional wheel section. Opens a new
@@ -235,10 +226,9 @@
 //     whatever check would say of them: every element of the outline is one
 //     node, exactly once. The nodes are the domains, in this order:
 //       Globals         the gravity and the model identity, which are the
-//                       gravity and vehicle_identity settings; the vehicle
-//                       layout zero, which the free bodies' station offsets
-//                       are measured from and which no record names, a node
-//                       selecting nothing; initial conditions, views and
+//                       gravity and vehicle_identity settings; for track coordinates,
+//                       the vehicle layout zero, a node selecting nothing;
+//                       initial conditions, views and
 //                       simulation settings, not provided
 //       Bodies          every rigid body with its markers and visual parts;
 //                       items naming a missing body are under "Owner not found"
@@ -290,12 +280,11 @@
 //     the frame it is held at. The joint a body hangs on is shown under
 //     joint_title and the frame it is held at under held_at_title.
 //     free_only_properties are the rigid body's properties only a free body
-//     has: its station offset and placement offsets.
+//     has: its initial position and orientation.
 //
 //   get_outline
 //     result: {"vehicle_name": "<name>", "elements": [<element>, ...],
 //              "element_groups": [<group>, ...],
-//              "unplaced_free_bodies": ["<body name>", ...],
 //              "contact_record_present": <bool>}
 //     group: {"name": "<name>", "members": [<element>, ...],
 //             "subgroups": [<group>, ...]}
@@ -310,9 +299,7 @@
 //                  "can_become_free": <bool>, "can_take_joint": <bool>,
 //                  "frames_on_body": [<element>, ...],
 //                  "frames_it_can_be_held_at": [<element>, ...]}
-//     editable says whether this subject's property can be edited now. It is
-//     the property's editable, except that a station offset, a placement
-//     offset or a placement rotation whose value is null is not editable; a
+//     editable says whether this subject's property can be edited. A
 //     rotation whose record holds no rotation has a value and is editable, a
 //     reference that names none is null and editable, and so is the gravity of
 //     a project that states none. Refused for wheel, rail and
@@ -348,17 +335,14 @@
 //     unless the element exists or the project holds the settings, which it
 //     holds of wheel, rail and contact_computation only with a contact record,
 //     the property is editable, every number in the value is finite, a
-//     rotation's three angles included, a station offset or a placement
-//     offset or rotation has the record holding it, a reference names an
-//     element of one of its referenced_kinds or, where
-//     optional, none, a token is one of its choices, and a new name is not
-//     empty and taken by no other element of the element's name space.
-//     Renaming changes every reference to the element and its group
-//     memberships, and for a rigid body its station layout entry, the layout's
-//     wheel-pair station list, its placement and its parts' owner. References
-//     the project already holds are not judged here, physical plausibility and the
-//     layout's own consistency neither; check judges them.
-//     Moving a body's last solid shape restores its default cube in the same edit.
+//     rotation's three angles included, a reference names an element of one of
+//     its referenced_kinds or, where optional, none, a token is one of its
+//     choices, and a new name is not empty and taken by no other element of
+//     the element's name space. Renaming changes every reference to the element
+//     and its group memberships, its initial coordinates and, for a body, its
+//     wheel-pair reference and visual parts. References the project already
+//     holds and physical plausibility are judged by check. Moving a body's
+//     last solid shape restores its default cube in the same edit.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
 //                 "properties": {"<property name>": <value>, ...},
@@ -387,17 +371,16 @@
 //                                      "properties": {"<property name>":
 //                                                     <value>, ...}}}
 //     Changes how a rigid body is attached, as its attachment allows. Becoming
-//     free states that the body moves freely and gives it a station layout
-//     entry and a placement where it has none, at zero offsets and the
-//     identity rotation, so that it is drawn there until it is placed; the
+//     free gives the body an initial pose at the origin with identity rotation; the
 //     joint it hung on is removed, and while another element names that joint
 //     the change is refused, naming them: remove_element takes such a joint
 //     with what names it. Taking a joint creates one of the chosen kind with
 //     the name and properties given, read and checked as add_element reads and
-//     checks an element's, both ends included: child_frame_name names the body
+//     checks an element's. A new joint starts at its mechanical defaults unless
+//     initial coordinates are supplied. Both ends are included: child_frame_name names the body
 //     or one of its fixed frames, parent_frame_name a frame of
 //     frames_it_can_be_held_at. A free body then no longer moves freely and
-//     loses its station layout entry and placement; a body hanging on a joint
+//     loses its free-body pose; a body hanging on a joint
 //     has that joint removed first, so that the new one may take its name, and
 //     every reference to it names the new one, the change being refused,
 //     naming the element, when a reference cannot name the new kind. Refused
@@ -407,7 +390,7 @@
 //   remove_element  {"element": <element>}
 //     result: {"removed_elements": [<element>, ...]}
 //     Removes the element and every element holding a reference to one
-//     removed, transitively, with their station layout entries, placements,
+//     removed, transitively, with their initial coordinates,
 //     display references and group memberships; groups stay. removed_elements lists
 //     everything removed, the element included, in outline order. A surviving
 //     body that loses its last solid shape receives a default cube.
@@ -449,7 +432,6 @@
 //
 //   check
 //     result: {"passed": <bool>, "refusals": ["<message>", ...],
-//              "information": ["<message>", ...],
 //              "coverage_statements": ["<sentence>", ...]}
 //     A mechanical and contact-declaration check of the current project. A
 //     faulty project is reported in refusals, never by refusing the command.
@@ -490,21 +472,15 @@
 //       "wheels": [{"element": <element>, "wheel_body": <element>,
 //                   "datum_in_drawing_frame_meters": <vector>,
 //                   "outward_spin_axis_in_drawing_frame": <vector>,
-//                   "nominal_rolling_radius_meters": <number>}, ...],
-//       "not_drawable_elements": [<element>, ...]}}
+//                   "nominal_rolling_radius_meters": <number>}, ...]}}
 //     Every drawing names the element it shows, by kind and name. The kind is
 //     the one the drawing's list implies, a force element's being one of the
-//     force-element kinds. No element is drawn twice, and the drawings with
-//     not_drawable_elements hold exactly the outline's elements of the kinds
-//     that have drawings: rigid bodies, fixed frames, joints, force elements
-//     and contact interfaces; contact carriers have none.
+//     force-element kinds. Each rigid body, fixed frame, joint, force element
+//     and contact interface has one drawing.
 //     The preview of the last check that passed. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
-//     the preview shows an older project. The drawing frame is the local track
-//     frame at the layout reference station of a straight, level line: +x
-//     forward along increasing station, +y to the right, +z downward, lengths
-//     in metres. A placed free body is drawn at x = its station offset and at
-//     y and z = its placement offsets, turned by its placement's rotation.
+//     the preview shows an older project. Poses use the world frame. Track coordinates
+//     use a straight, level line with its layout origin at the world origin.
 //     A revolute joint's axis is a unit vector.
 //     A wheel is drawn for each contact interface of the contact record, in
 //     its declaration's interface order; a project without a contact record
@@ -516,10 +492,6 @@
 //     the carrier's wheel-profile origin towards the wheel, so the two wheels
 //     of a carrier point apart, and the radius the record's nominal rolling
 //     radius.
-//     A free body without a placement, every body jointed to it, every frame,
-//     joint and force element on those bodies and the contact interface of
-//     every wheel turning with one of them are listed in not_drawable_elements
-//     and appear in no other list.
 //
 // Example
 //   > {"id": 7, "command": "set_property",
@@ -558,7 +530,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
 #include "orvd/vehicle_project/visual_definition.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
@@ -856,6 +828,12 @@ Json EncodeDescription(const PropertyDescription& description) {
                  {"value_kind", NameOfValueKind(description.value_kind)},
                  {"editable", description.editable},
                  {"section", EncodeOptionalTitle(description.section)}};
+    if (description.value_kind == PropertyValueKind::kVector3) {
+        auto& titles = encoded["component_titles"] = Json::array();
+        for (const auto& title : description.component_titles) {
+            titles.push_back(EncodeTitle(title));
+        }
+    }
     if (description.value_kind == PropertyValueKind::kElementReference) {
         Json referenced_kinds = Json::array();
         for (const ElementKind kind : description.referenced_kinds) {
@@ -917,12 +895,12 @@ Json EncodeAttachmentDescription(const RigidBodyAttachmentDescription& descripti
                 {"free_only_properties", std::move(free_only_properties)}};
 }
 
-Json DescribeElementKinds() {
+Json DescribeElementKinds(orvd::vehicle_project::PositionReferenceFrame frame) {
     Json kinds = Json::array();
     for (const ElementKind kind : orvd::vehicle_project::kElementKinds) {
         Json properties = Json::array();
         for (const PropertyDescription& description :
-             orvd::vehicle_project_editing::DescribeElementProperties(kind)) {
+             orvd::vehicle_project_editing::DescribeElementProperties(kind, frame)) {
             properties.push_back(EncodeDescription(description));
         }
         kinds.push_back(Json{
@@ -962,7 +940,6 @@ Json EncodeOutline(const VehicleProject& project) {
         {"vehicle_name", project.vehicle_definition.vehicle_name},
         {"elements", std::move(elements)},
         {"element_groups", EncodeGroups(project.element_groups)},
-        {"unplaced_free_bodies", orvd::vehicle_project::CollectUnplacedFreeBodyNames(project)},
         {"contact_record_present", project.contact_record.has_value()}};
 }
 
@@ -1009,7 +986,6 @@ Json EncodeModelTree(const VehicleProject& project) {
 Json EncodeCheckReport(const MechanicalCheckReport& report) {
     return Json{{"passed", report.refusals.empty()},
                 {"refusals", report.refusals},
-                {"information", report.information},
                 {"coverage_statements", report.coverage_statements}};
 }
 
@@ -1081,8 +1057,7 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
          EncodeJointLocations(ElementKind::kBallRpyJoint, preview->ball_rpy_joints)},
         {"weld_joints", EncodeJointLocations(ElementKind::kWeldJoint, preview->weld_joints)},
         {"force_elements", std::move(force_elements)},
-        {"wheels", std::move(wheels)},
-        {"not_drawable_elements", EncodeElements(preview->not_drawable_elements)}};
+        {"wheels", std::move(wheels)}};
 }
 
 Json Accepted(const Json& id, const VehicleProjectEditingSession& session, Json result) {
@@ -1135,7 +1110,7 @@ VehicleProjectEditingSession OpenVehicle(const Json& request) {
     const orvd::configuration::ResolvedStartupState startup_state =
         orvd::configuration::LoadResolvedStartupStateFromJsonFile(
             request.at("startup_state_path").get<std::string>());
-    orvd::vehicle_project::PlaceFreeBodiesAtStartupPoses(project, startup_state);
+    orvd::vehicle_project::ImportInitialPositions(project, startup_state);
     project.gravitational_acceleration_meters_per_second_squared =
         startup_state.gravitational_acceleration_meters_per_second_squared;
     project.contact_record = orvd::configuration::LoadVehicleContactRecordFromJsonFile(
@@ -1477,7 +1452,9 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         }
         VehicleProjectEditingSession& open_session = *session;
         if (command == "describe_element_kinds") {
-            return Accepted(id, open_session, DescribeElementKinds());
+            return Accepted(
+                id, open_session,
+                DescribeElementKinds(open_session.project().initial_state.reference_frame));
         }
         if (command == "get_model_tree") {
             return Accepted(id, open_session, EncodeModelTree(open_session.project()));

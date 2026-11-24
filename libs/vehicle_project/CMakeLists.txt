@@ -1,6 +1,6 @@
 # The document a graphical modelling tool edits for one rail vehicle: its
 # mechanical definition, its wheel-rail contact record once provided, the
-# gravity it is checked under, free-body placements, visual parts, and
+# gravity it is checked under, initial body and joint positions, visual parts, and
 # groups. It generates mechanical/contact records for assembly and persists
 # the complete project. JSON stays inside: the public headers hold none, and the
 # configuration library's encoders and strict parser are reached through its
@@ -13,7 +13,7 @@ add_library(orvd_vehicle_project STATIC
     src/visual_definition_json.cc
     src/vehicle_project_file_reading_and_writing.cc
     src/vehicle_project_files_in_directory.cc
-    src/vehicle_project_free_body_placements.cc
+    src/vehicle_project_initial_positions.cc
     src/vehicle_project_invariants.cc
     src/vehicle_project_json_reading_and_writing.cc)
 

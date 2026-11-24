@@ -81,30 +81,24 @@ Json BuildQualificationStateLayout(const configuration::AssembledVehicleSystem& 
     };
     Json norms = Json::array();
     for (const auto& vehicle : assembled.instance_bindings()) {
-        for (const auto& body : vehicle.binding.free_body_station_offsets) {
-            const auto handle = model.GetRigidBodyByName(body.body_name);
-            if (!model.IsFreeBody(handle))
-                Invalid("binding body is not free: " + body.body_name);
+        for (const auto& body_name : vehicle.binding.free_body_names) {
+            const auto handle = model.GetRigidBodyByName(body_name);
             const auto range = model.GetFreeBodyPositionRange(handle);
             const auto velocity = model.GetFreeBodyVelocityRange(handle);
-            if (range.size() != 7)
-                Invalid("free-body position range must have seven entries");
-            if (velocity.size() != 6)
-                Invalid("free-body velocity range must have six entries");
             const double rho = initial.segment(range.start(), 4).norm();
             Positive(rho, "initial quaternion norm");
-            coordinate_block(body.body_name, "quaternion", "free_quaternion", range.start(), 4,
+            coordinate_block(body_name, "quaternion", "free_quaternion", range.start(), 4,
                              velocity.start(), 3, rho, "stored_quaternion");
             blocks.back()["quaternion_order"] = "wxyz";
             blocks.back()["rotation_convention"] = "R_WB";
             blocks.back()["physical_velocity_kind"] = "angular_velocity";
             blocks.back()["physical_velocity_expression_frame"] = "world";
-            coordinate_block(body.body_name, "translation", "free_translation", range.start() + 4,
-                             3, velocity.start() + 3, 3, 1.0, "m");
+            coordinate_block(body_name, "translation", "free_translation", range.start() + 4, 3,
+                             velocity.start() + 3, 3, 1.0, "m");
             blocks.back()["position_expression_frame"] = "world";
             blocks.back()["physical_velocity_kind"] = "linear_velocity";
             blocks.back()["physical_velocity_expression_frame"] = "world";
-            norms.push_back({{"body_name", body.body_name},
+            norms.push_back({{"body_name", body_name},
                              {"coordinate_start", range.start()},
                              {"initial_norm", rho}});
         }

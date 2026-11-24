@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -7,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "orvd/configuration/initial_positions.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -15,7 +17,7 @@
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
-#include "orvd/vehicle_project/vehicle_project_free_body_placements.h"
+#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
@@ -38,6 +40,14 @@ inline void Require(bool condition, const std::string& detail) {
     if (!condition) {
         Fail(detail);
     }
+}
+
+inline const configuration::FreeBodyInitialPose* FindInitialPose(
+    const vehicle_project::VehicleProject& project, const std::string& body_name) {
+    const auto& bodies = project.initial_state.positions.free_bodies;
+    const auto found =
+        std::ranges::find(bodies, body_name, &configuration::FreeBodyInitialPose::body_name);
+    return found == bodies.end() ? nullptr : &*found;
 }
 
 struct ReferenceVehicle {
@@ -64,7 +74,7 @@ inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
 inline vehicle_project::VehicleProject PlacedProject(const ReferenceVehicle& reference) {
     vehicle_project::VehicleProject project =
         vehicle_project::MakeVehicleProject(reference.definition);
-    vehicle_project::PlaceFreeBodiesAtStartupPoses(project, reference.startup_state);
+    vehicle_project::ImportInitialPositions(project, reference.startup_state);
     project.gravitational_acceleration_meters_per_second_squared =
         reference.startup_state.gravitational_acceleration_meters_per_second_squared;
     return project;

@@ -86,11 +86,12 @@ const curveTitles = { speed: { en: 'Speed', zh: '速度' }, push: { en: 'Force',
 
 test('every value kind is read with its shape and what its description says, and an absent value is null', () => {
   const sectioned = { section: { en: 'A section', zh: '一节' } };
+  const axes = [{ en: 'Station', zh: '里程' }, { en: 'Lateral', zh: '横向' }, { en: 'Vertical', zh: '竖向' }];
   const properties = readProperties({
     properties: [
       { name: 'n', title, value_kind: 'number', editable: true, section: null, value: 1.5e-12 },
       { name: 'absent', title, value_kind: 'number', editable: false, section: null, value: null },
-      { name: 'v', title, value_kind: 'vector3', editable: true, section: null, value: [1, 2, 3] },
+      { name: 'v', title, value_kind: 'vector3', editable: true, section: null, component_titles: axes, value: [1, 2, 3] },
       { name: 'r', title, value_kind: 'rotation', editable: true, section: null, value: { matrix_rows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], roll_pitch_yaw_radians: [0, 0, 1.5] } },
       { name: 'own', title, value_kind: 'element_name', editable: true, section: null, value: 'frame_a' },
       { name: 'to', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
@@ -115,7 +116,7 @@ test('every value kind is read with its shape and what its description says, and
     [
       { valueKind: 'number', value: 1.5e-12 },
       { valueKind: 'number', value: null },
-      { valueKind: 'vector3', value: [1, 2, 3] },
+      { valueKind: 'vector3', componentTitles: axes, value: [1, 2, 3] },
       { valueKind: 'rotation', value: { matrixRows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], rollPitchYawRadians: [0, 0, 1.5] } },
       { valueKind: 'element_name', value: 'frame_a' },
       { valueKind: 'element_reference', referencedKinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
@@ -139,7 +140,7 @@ test('a value kind the interface cannot show, a missing description field or a v
     assert.throws(() => readProperties({ properties: [{ name: 'q', title, value_kind: gone, editable: false, section: null, value: 'a' }] }), new RegExp(gone));
   }
   assert.throws(() => readProperties({ properties: [{ name: 'n', title, value_kind: 'number', editable: true, value: 1 }] }), /section is missing/);
-  assert.throws(() => readProperties({ properties: [{ name: 'v', title, value_kind: 'vector3', editable: true, section: null, value: [1, 2] }] }), /three entries/);
+  assert.throws(() => readProperties({ properties: [{ name: 'v', title, value_kind: 'vector3', editable: true, section: null, component_titles: [], value: [1, 2] }] }), /three entries/);
   assert.throws(() => readProperties({ properties: [{ name: 'n', title, value_kind: 'number', section: null, value: 1 }] }), /editable is missing/);
   assert.throws(() => readProperties({ properties: [{ name: 'to', title, value_kind: 'element_reference', editable: true, section: null, optional: false, value: 'a' }] }), /referenced_kinds is missing/);
   assert.throws(() => readProperties({ properties: [{ name: 't', title, value_kind: 'token', editable: true, section: null, value: 'left' }] }), /choices is missing/);

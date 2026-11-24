@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <exception>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,8 +21,8 @@
 // attachment, through the editing session on the bundled vehicles; each
 // accepted change is one edit, which one undo takes back whole, and each
 // refused one names the body, or the joint and its property at fault, and
-// changes nothing. A free body takes a joint, losing its station layout entry
-// and placement, the joint's child end on it, the car body as much as any;
+// changes nothing. A free body takes a joint, losing its independent initial
+// pose. The joint's child end is on that body, including when it is the car body;
 // a joint held on the body's own branch and a joint whose end on the body is
 // elsewhere are refused. A hanging body becomes free, its joint
 // removed and the records of a free body added, unless another element names
@@ -32,8 +31,8 @@
 // its own, which what named the old one then names, unless that cannot name
 // the new kind. An unattached body becomes free and takes a joint; a
 // conflicting body does neither. A rigid body is created free with its
-// station offset and placement, or with a joint, in one edit; a joint name
-// taken already, a body end given, a station offset for a body created with a
+// initial pose, or with a joint, in one edit; a joint name
+// taken already, a body end given, an initial position for a body created with a
 // joint, a rigid body or a joint created through AddElement are refused.
 // Hanging a free bogie frame on the car body, making an axlebox carrier free
 // and creating a body with a joint each leave GZ18 passing its check.
@@ -41,6 +40,7 @@
 namespace {
 
 using namespace orvd;
+using editing_verification::FindInitialPose;
 using editing_verification::PlacedProjectWithContact;
 using editing_verification::ReferenceVehicle;
 using editing_verification::Require;
@@ -76,34 +76,15 @@ bool MovesFreely(const VehicleProject& project, const std::string& body) {
     return Named(project.vehicle_definition.rigid_bodies, body).moves_freely_in_world;
 }
 
-const configuration::VehicleFreeBodyStationOffsetDefinition* FindStationOffset(
-    const VehicleProject& project, const std::string& body) {
-    const auto& offsets =
-        project.vehicle_definition.mechanical_track_station_layout.free_body_station_offsets;
-    const auto found = std::ranges::find(
-        offsets, body, &configuration::VehicleFreeBodyStationOffsetDefinition::body_name);
-    return found == offsets.end() ? nullptr : std::to_address(found);
-}
-
-const vehicle_project::FreeBodyPlacement* FindPlacement(const VehicleProject& project,
-                                                        const std::string& body) {
-    const auto found = std::ranges::find(project.free_body_placements, body,
-                                         &vehicle_project::FreeBodyPlacement::body_name);
-    return found == project.free_body_placements.end() ? nullptr : std::to_address(found);
-}
-
-// The body has a free body's records: a station layout entry and a placement,
-// at zero offsets and the identity rotation.
+// The free body starts at the origin with identity rotation.
 bool HasZeroFreeBodyRecords(const VehicleProject& project, const std::string& body) {
-    const configuration::VehicleFreeBodyStationOffsetDefinition* const offset =
-        FindStationOffset(project, body);
-    const vehicle_project::FreeBodyPlacement* const placement = FindPlacement(project, body);
-    return offset != nullptr && offset->station_offset_meters == 0.0 && placement != nullptr &&
-           vehicle_project_comparison::SamePlacement({.body_name = body}, *placement);
+    const configuration::FreeBodyInitialPose* const pose = FindInitialPose(project, body);
+    return pose != nullptr &&
+           vehicle_project_comparison::SameInitialPose({.body_name = body}, *pose);
 }
 
 bool HasNoFreeBodyRecords(const VehicleProject& project, const std::string& body) {
-    return FindStationOffset(project, body) == nullptr && FindPlacement(project, body) == nullptr;
+    return FindInitialPose(project, body) == nullptr;
 }
 
 PropertyValuesByName Ends(const std::string& other_end, const std::string& body_end) {
@@ -121,9 +102,8 @@ PropertyValuesByName Box() {
 // --- Taking a joint ----------------------------------------------------------
 
 // GZ18's free front bogie frame hung on the car body by a weld: it no longer
-// states that it moves freely, its station layout entry and placement are
-// gone and the weld's child end is on it, in one edit that one undo takes
-// back whole, placement included; the project passes its check.
+// states that it moves freely, its independent initial pose is gone and the weld's child end is on
+// it, in one edit that one undo takes back whole, pose included; the project passes its check.
 void VerifyFreeBodyTakingAJoint(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const VehicleProject opened = session.project();
@@ -151,13 +131,12 @@ void VerifyFreeBodyTakingAJoint(const ReferenceVehicle& gz18) {
 
     session.Undo();
     Require(SameProject(opened, session.project()),
-            "one undo did not bring back the free front bogie frame with its station layout entry "
-            "and placement, without the weld");
+            "one undo did not bring back the free front bogie frame with its initial pose");
 }
 
 // GZ18's car body, which nothing singles out, reads free with no note like
 // any free body and takes a joint: hung on the front bogie frame by a weld, it
-// loses its station layout entry and placement, in one edit that one undo
+// loses its independent initial pose, in one edit that one undo
 // takes back.
 void VerifyCarBodyTakingAJoint(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
@@ -181,8 +160,7 @@ void VerifyCarBodyTakingAJoint(const ReferenceVehicle& gz18) {
             "in one edit");
     session.Undo();
     Require(SameProject(opened, session.project()),
-            "one undo did not bring back the free car body with its station layout entry and "
-            "placement, without the weld");
+            "one undo did not bring back the free car body with its initial pose");
 }
 
 // Refused, changing nothing: a joint whose other end is on the body's own
@@ -256,8 +234,7 @@ void VerifyHangingBodyTakingAnotherKind(const ReferenceVehicle& gz18) {
 // --- Becoming free -----------------------------------------------------------
 
 // A GZ18 axlebox carrier made free: its pivot is gone, and it states that it
-// moves freely, with a station layout entry and a placement at zero offsets
-// and the identity rotation; the project passes its check.
+// moves freely, at the origin with the identity rotation; the project passes its check.
 void VerifyHangingBodyBecomingFree(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const VehicleProject opened = session.project();
@@ -400,53 +377,53 @@ void VerifyConflictingBodyChangesNothing(const ReferenceVehicle& gz18) {
 
 // --- Creating ----------------------------------------------------------------
 
-// A rigid body created free has its station layout entry and placement, at
-// the offsets given.
+// A new free rigid body takes the supplied initial position.
 void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const std::string body = "created_free_box";
     PropertyValuesByName properties = Box();
-    properties.emplace("mechanical_track_station_layout.station_offset_meters", 2.5);
-    properties.emplace("placement.lateral_offset_in_local_track_frame_meters", 0.25);
-    properties.emplace("placement.vertical_offset_in_local_track_frame_meters", 1.5);
+    properties.emplace("initial_state.position_meters", Eigen::Vector3d(2.5, 0.25, 1.5));
     Require(RequireAccepted(session.AddRigidBody(body, properties, FreeInWorldAttachment{}),
                             "creating a free body") == RigidBody(body) &&
                 session.revision() == 1,
             "creating a free body did not return it as one edit");
     const VehicleProject& created = session.project();
-    const configuration::VehicleFreeBodyStationOffsetDefinition* const offset =
-        FindStationOffset(created, body);
-    const vehicle_project::FreeBodyPlacement* const placement = FindPlacement(created, body);
-    Require(MovesFreely(created, body) && offset != nullptr &&
-                offset->station_offset_meters == 2.5 && placement != nullptr &&
-                placement->lateral_offset_in_local_track_frame_meters == 0.25 &&
-                placement->vertical_offset_in_local_track_frame_meters == 1.5 &&
+    const configuration::FreeBodyInitialPose* const pose = FindInitialPose(created, body);
+    Require(MovesFreely(created, body) && pose != nullptr && pose->position_meters.x() == 2.5 &&
+                pose->position_meters.y() == 0.25 && pose->position_meters.z() == 1.5 &&
                 ReadRigidBodyAttachment(created, body).state == RigidBodyAttachmentState::kFree,
-            "a body created free does not move freely with its station offset and placement");
+            "a body created free does not have the supplied initial position");
 }
 
-// A rigid body created with a revolute joint on the car body: one edit
+// A rigid body created with a ball joint on the car body: one edit
 // creating both, the joint's child end the new body, without a free body's
 // records; the project passes its check, and one undo takes both away.
 void VerifyCreatingABodyWithAJoint(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     const VehicleProject opened = session.project();
     const std::string body = "hung_box";
-    const ElementReference hinge{ElementKind::kRevoluteJoint, "hung_box_hinge"};
-
+    const ElementReference ball_joint{ElementKind::kBallRpyJoint, "hung_box_joint"};
+    const Eigen::Vector3d default_angles(0.12, -0.24, 0.36);
     RequireAccepted(
         session.AddRigidBody(
             body, Box(),
-            JointAttachment{
-                hinge.kind, hinge.name, {{"parent_frame_name", ReferencedElementName{"carbody"}}}}),
-        "creating a body hanging on a revolute joint on the car body");
+            JointAttachment{ball_joint.kind,
+                            ball_joint.name,
+                            {{"parent_frame_name", ReferencedElementName{"carbody"}},
+                             {"default_roll_pitch_yaw_angles_radians", default_angles}}}),
+        "creating a body hanging on a ball joint on the car body");
     const VehicleProject& created = session.project();
-    const configuration::VehicleRevoluteJointDefinition& record =
-        Named(created.vehicle_definition.revolute_joints, hinge.name);
+    const auto& record = Named(created.vehicle_definition.ball_rpy_joints, ball_joint.name);
+    const auto& initial = created.initial_state.positions.ball_rpy_joints;
+    const auto coordinates = std::ranges::find(
+        initial, ball_joint.name, &configuration::BallRpyJointInitialPosition::joint_name);
+    Require(coordinates != initial.end() &&
+                coordinates->roll_pitch_yaw_angles_radians == default_angles,
+            "a new ball joint must start at its mechanical default angles");
     Require(session.revision() == 1 && !MovesFreely(created, body) &&
                 HasNoFreeBodyRecords(created, body) && record.child_frame_name == body &&
                 record.parent_frame_name == "carbody" &&
-                ReadRigidBodyAttachment(created, body).joint == hinge &&
+                ReadRigidBodyAttachment(created, body).joint == ball_joint &&
                 ReadRigidBodyAttachment(created, body).held_at == RigidBody("carbody"),
             "a body created with a joint is not one edit creating both, the joint's child end on "
             "the body and its other end on the car body, without a free body's records");
@@ -458,7 +435,7 @@ void VerifyCreatingABodyWithAJoint(const ReferenceVehicle& gz18) {
 
 // Refused, changing nothing: a joint name already taken, naming the joint and
 // its name, whether a body is created with it or takes it; a new body's joint
-// whose end on the body is given; a station offset given to a body created
+// whose end on the body is given; an initial position given to a body created
 // with a joint, naming the body and that property; and a rigid body or a
 // joint through AddElement.
 void VerifyCreationRefusals(const ReferenceVehicle& gz18) {
@@ -486,12 +463,11 @@ void VerifyCreationRefusals(const ReferenceVehicle& gz18) {
                              JointAttachment{hinge.kind, hinge.name, Ends("carbody", "carbody")}),
         hinge, "child_frame_name", "a new body's joint with its end on the body given");
     PropertyValuesByName placed = Box();
-    placed.emplace("mechanical_track_station_layout.station_offset_meters", 1.0);
+    placed.emplace("initial_state.position_meters", Eigen::Vector3d(1, 0, 0));
     require_refused(session.AddRigidBody("placed_box", placed,
                                          JointAttachment{hinge.kind, hinge.name, on_carbody}),
-                    RigidBody("placed_box"),
-                    "mechanical_track_station_layout.station_offset_meters",
-                    "a station offset given to a body created with a joint");
+                    RigidBody("placed_box"), "initial_state.position_meters",
+                    "an initial position given to a body created with a joint");
     require_refused(session.AddElement(ElementKind::kRigidBody, "box", Box()), RigidBody("box"),
                     std::nullopt, "a rigid body created through AddElement");
     const ElementReference weld{ElementKind::kWeldJoint, "lone_weld"};

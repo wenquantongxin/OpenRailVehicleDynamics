@@ -9,6 +9,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
+#include "vehicle_project_element_property_tables.h"
 
 namespace orvd::vehicle_project_editing::internal {
 
@@ -68,26 +69,42 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
         }
     }
 
-    vehicle_project::VisitElementKind(kind, [&project, &name]<typename KindRecords>(KindRecords) {
-        typename KindRecords::Record record{};
-        record.*KindRecords::kElementName = name;
-        if constexpr (requires { record.part_order; }) {
-            record.part_order = NextVisualPartOrder(*project.visual_definition);
-        }
-        KindRecords::Records(project)->push_back(std::move(record));
-    });
-    for (const PropertyDescription& description : descriptions) {
-        const auto given = properties.find(description.name);
-        if (given == properties.end()) {
-            continue;
-        }
-        const auto assigned =
-            AssignElementProperty(project, element, description.name, given->second);
-        if (!assigned.has_value()) {
-            return std::unexpected(assigned.error());
-        }
-    }
-    return element;
+    return vehicle_project::VisitElementKind(
+        kind,
+        [&]<typename Kind>(
+            Kind) -> std::expected<vehicle_project::ElementReference, SubjectEditRefusal> {
+            typename Kind::Record record{};
+            record.*Kind::kElementName = name;
+            if constexpr (requires { record.part_order; }) {
+                record.part_order = NextVisualPartOrder(*project.visual_definition);
+            }
+            auto& created = Kind::Records(project)->emplace_back(std::move(record));
+            const auto assign_given =
+                [&](const auto& table) -> std::expected<void, SubjectEditRefusal> {
+                for (const auto& property : table) {
+                    const auto given = properties.find(property.name);
+                    if (given != properties.end()) {
+                        const auto assigned =
+                            AssignElementProperty(project, element, property.name, given->second);
+                        if (!assigned) {
+                            return std::unexpected(assigned.error());
+                        }
+                    }
+                }
+                return {};
+            };
+            if (auto assigned = assign_given(kRecordProperties<typename Kind::Record>); !assigned) {
+                return std::unexpected(assigned.error());
+            }
+            if constexpr (vehicle_project::KindWithInitialPosition<Kind>) {
+                vehicle_project::AddDefaultInitialPosition<Kind>(project, created);
+                if (auto assigned = assign_given(kRecordProperties<typename Kind::InitialPosition>);
+                    !assigned) {
+                    return std::unexpected(assigned.error());
+                }
+            }
+            return element;
+        });
 }
 
 }  // namespace orvd::vehicle_project_editing::internal

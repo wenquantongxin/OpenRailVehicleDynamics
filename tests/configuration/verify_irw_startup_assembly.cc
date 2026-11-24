@@ -116,18 +116,6 @@ constexpr std::array<SupportState, 4> kSupportStates{{
      49236.10536598847},
 }};
 
-double MechanicalStationOffset(const VehicleDefinition& vehicle,
-                               std::string_view body_name) {
-    for (const auto& value :
-         vehicle.mechanical_track_station_layout.free_body_station_offsets) {
-        if (value.body_name == body_name) {
-            return value.station_offset_meters;
-        }
-    }
-    throw std::logic_error("IRW fixture lacks a station offset for " +
-                           std::string(body_name));
-}
-
 const BallRpyJointStartupState& BallState(const ResolvedStartupState& state,
                                           std::string_view name) {
     for (const BallRpyJointStartupState& value :
@@ -228,9 +216,7 @@ void CheckRecordIdentity(const ResolvedStartupState& state) {
     }
 }
 
-void CheckWrittenState(const VehicleDefinition& vehicle,
-                       const ResolvedStartupState& startup,
-                       const TrackGeometry& line,
+void CheckWrittenState(const ResolvedStartupState& startup, const TrackGeometry& line,
                        const AssembledVehicleSystem& system,
                        const ResolvedInitialContext& resolved) {
     const auto& model = system.model();
@@ -242,9 +228,7 @@ void CheckWrittenState(const VehicleDefinition& vehicle,
 
     for (const FreeBodyStartupState& body : startup.free_body_startup_states) {
         const double station =
-            kLayoutReferenceStationMeters +
-            MechanicalStationOffset(vehicle, body.body_name) +
-            body.resolved_track_station_offset_from_mechanical_layout_meters;
+            kLayoutReferenceStationMeters + body.track_station_from_layout_zero_meters;
         const auto track_pose = line.EvaluateTrackFrame(station).pose();
         const Eigen::Quaterniond expected_rotation =
             Eigen::Quaterniond(track_pose.rotation_inertial_from_track()) *
@@ -536,7 +520,7 @@ int main(int argc, char** argv) {
                 startup.gravitational_acceleration_meters_per_second_squared);
         const ResolvedInitialContext baseline = AssembleResolvedInitialContext(
             *system, startup, line, kLayoutReferenceStationMeters);
-        CheckWrittenState(vehicle, startup, line, *system, baseline);
+        CheckWrittenState(startup, line, *system, baseline);
         CheckSupportTargets(baseline);
         CheckMixedSeriesFamilies(vehicle, startup, line);
 

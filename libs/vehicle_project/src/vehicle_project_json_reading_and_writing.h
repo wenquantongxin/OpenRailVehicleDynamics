@@ -8,19 +8,17 @@
 //   {"vehicle_definition": <a vehicle definition file's object>,
 //    "contact_record": <a contact record file's object> or null,
 //    "gravitational_acceleration_meters_per_second_squared": <number>,
-//    "free_body_placements": [{"body_name", "rotation_local_track_from_body":
-//                              {"w", "x", "y", "z"},
-//                              "lateral_offset_in_local_track_frame_meters",
-//                              "vertical_offset_in_local_track_frame_meters"}, ...],
-//    "element_groups": [{"name", "members": [{"kind", "name"}, ...],
+//    "initial_state": {
+//      "reference_frame": "world" or "track",
+//      "positions": {"free_bodies": [...], "revolute_joints": [...], "ball_rpy_joints": [...]}},
+//    "element_groups": [{"name": <name>, "members": [{"kind", "name"}, ...],
 //                        "subgroups": [<group>, ...]}, ...],
 //    "visual_definition": <object> or null}
 //
 // The vehicle definition and the contact record are configuration's records,
 // which configuration encodes and decodes at the paths $.vehicle_definition
-// and $.contact_record; this document adds no knowledge of their fields. A
-// placement is written as a start-up state writes a free body's pose, a group
-// member's kind as the element kind's word, and arrays keep their order.
+// and $.contact_record; this document adds no knowledge of their fields. A group
+// member's kind is the element kind's word, and arrays keep their order.
 
 namespace orvd::vehicle_project::internal {
 

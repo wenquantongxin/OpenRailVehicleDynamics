@@ -89,18 +89,6 @@ TrackVerticalProfile ConstantVerticalProfile(double length_meters,
         {});
 }
 
-double StationOffsetOf(const VehicleDefinition& vehicle,
-                       std::string_view body_name) {
-    for (const auto& offset :
-         vehicle.mechanical_track_station_layout.free_body_station_offsets) {
-        if (offset.body_name == body_name) {
-            return offset.station_offset_meters;
-        }
-    }
-    throw std::logic_error("test fixture has no station offset for " +
-                           std::string(body_name));
-}
-
 FreeBodyStartupState& MutableBodyState(ResolvedStartupState& state,
                                        std::string_view body_name) {
     for (FreeBodyStartupState& body : state.free_body_startup_states) {
@@ -168,9 +156,7 @@ Eigen::VectorXd CopyState(const AssembledVehicleSystem& system,
     return state;
 }
 
-void CheckStateMatchesRecord(const VehicleDefinition& vehicle,
-                             const ResolvedStartupState& startup,
-                             const TrackGeometry& line,
+void CheckStateMatchesRecord(const ResolvedStartupState& startup, const TrackGeometry& line,
                              const AssembledVehicleSystem& system,
                              const ResolvedInitialContext& resolved) {
     const auto& model = system.model();
@@ -180,9 +166,7 @@ void CheckStateMatchesRecord(const VehicleDefinition& vehicle,
         resolved.context().generalized_velocities();
     for (const FreeBodyStartupState& body :
          startup.free_body_startup_states) {
-        const double station =
-            kLayoutReferenceStation + StationOffsetOf(vehicle, body.body_name) +
-            body.resolved_track_station_offset_from_mechanical_layout_meters;
+        const double station = kLayoutReferenceStation + body.track_station_from_layout_zero_meters;
         const auto pose = line.EvaluateTrackFrame(station).pose();
         const Eigen::Quaterniond expected_rotation =
             Eigen::Quaterniond(pose.rotation_inertial_from_track()) *
@@ -285,9 +269,10 @@ int CountBodiesWithChangedAngularVelocity(
     const VehicleDefinition& vehicle, const AssembledVehicleSystem& system,
     const ResolvedInitialContext& left, const ResolvedInitialContext& right) {
     int changed = 0;
-    for (const auto& offset :
-         vehicle.mechanical_track_station_layout.free_body_station_offsets) {
-        const auto handle = system.model().GetRigidBodyByName(offset.body_name);
+    for (const auto& body : vehicle.rigid_bodies) {
+        if (!body.moves_freely_in_world)
+            continue;
+        const auto handle = system.model().GetRigidBodyByName(body.name);
         const auto range = system.model().GetFreeBodyVelocityRange(handle);
         if (left.context().generalized_velocities()
                 .segment<3>(range.start()) !=
@@ -303,9 +288,10 @@ int CountBodiesWithChangedOriginVelocity(
     const VehicleDefinition& vehicle, const AssembledVehicleSystem& system,
     const ResolvedInitialContext& left, const ResolvedInitialContext& right) {
     int changed = 0;
-    for (const auto& offset :
-         vehicle.mechanical_track_station_layout.free_body_station_offsets) {
-        const auto handle = system.model().GetRigidBodyByName(offset.body_name);
+    for (const auto& body : vehicle.rigid_bodies) {
+        if (!body.moves_freely_in_world)
+            continue;
+        const auto handle = system.model().GetRigidBodyByName(body.name);
         const auto range = system.model().GetFreeBodyVelocityRange(handle);
         if (left.context().generalized_velocities()
                 .segment<3>(range.start() + 3) !=
@@ -436,7 +422,7 @@ void CheckThreeCarAssembly(const VehicleDefinition& vehicle, const ResolvedStart
         }
     };
     for (const auto& entry : consist_system.instance_bindings()) {
-        for (const auto& body : vehicle.mechanical_track_station_layout.free_body_station_offsets) {
+        for (const auto& body : startup.free_body_startup_states) {
             const auto single_body = single_system.model().GetRigidBodyByName(body.body_name);
             const auto consist_body = consist_system.model().GetRigidBodyByName(
                 QualifyVehicleName(entry.instance_name, body.body_name));
@@ -563,7 +549,7 @@ int main(int argc, char** argv) {
                 startup.gravitational_acceleration_meters_per_second_squared);
         const ResolvedInitialContext baseline = AssembleResolvedInitialContext(
             *system, startup, line, kLayoutReferenceStation);
-        CheckStateMatchesRecord(vehicle, startup, line, *system, baseline);
+        CheckStateMatchesRecord(startup, line, *system, baseline);
         CheckThreeCarAssembly(
             vehicle, startup, line,
             std::filesystem::path(argv[1]).parent_path().parent_path().parent_path());
@@ -648,11 +634,8 @@ int main(int argc, char** argv) {
                     .right_support_force_newtons =
                     2000.0 + static_cast<double>(i);
                 MutableBodyState(
-                    edited,
-                    edited.wheel_pair_target_support_forces[i]
-                        .station_reference_body_name)
-                    .resolved_track_station_offset_from_mechanical_layout_meters =
-                    0.01 * static_cast<double>(i + 1);
+                    edited, edited.wheel_pair_target_support_forces[i].station_reference_body_name)
+                    .track_station_from_layout_zero_meters += 0.01 * static_cast<double>(i + 1);
             }
             std::reverse(edited.wheel_pair_target_support_forces.begin(),
                          edited.wheel_pair_target_support_forces.end());
@@ -666,21 +649,15 @@ int main(int argc, char** argv) {
                         return value.station_reference_body_name ==
                                placement.station_reference_body_name;
                     });
-                Require(expected !=
-                                edited.wheel_pair_target_support_forces.end() &&
+                Require(expected != edited.wheel_pair_target_support_forces.end() &&
                             placement.left_support_force_newtons ==
                                 expected->left_support_force_newtons &&
                             placement.right_support_force_newtons ==
                                 expected->right_support_force_newtons &&
                             placement.track_station_meters ==
                                 kLayoutReferenceStation +
-                                    StationOffsetOf(
-                                        vehicle,
-                                        placement.station_reference_body_name) +
-                                    MutableBodyState(
-                                        edited,
-                                        placement.station_reference_body_name)
-                                        .resolved_track_station_offset_from_mechanical_layout_meters,
+                                    MutableBodyState(edited, placement.station_reference_body_name)
+                                        .track_station_from_layout_zero_meters,
                         "target loads were mapped by declaration order");
             }
         }
@@ -692,7 +669,7 @@ int main(int argc, char** argv) {
             edited.initial_longitudinal_speed_meters_per_second *= 0.73;
             const ResolvedInitialContext other = AssembleResolvedInitialContext(
                 *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, other);
+            CheckStateMatchesRecord(edited, line, *system, other);
             Require(CountBodiesWithChangedOriginVelocity(vehicle, *system,
                                                          baseline, other) ==
                         static_cast<int>(
@@ -716,7 +693,7 @@ int main(int argc, char** argv) {
                 ->effective_rolling_radius_meters *= 1.37;
             const ResolvedInitialContext other = AssembleResolvedInitialContext(
                 *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, other);
+            CheckStateMatchesRecord(edited, line, *system, other);
             Require(CountBodiesWithChangedOriginVelocity(vehicle, *system,
                                                          baseline, other) == 0,
                     "changing effective radius changed a body origin velocity");
@@ -758,7 +735,7 @@ int main(int argc, char** argv) {
             }
             const ResolvedInitialContext first = AssembleResolvedInitialContext(
                 *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, first);
+            CheckStateMatchesRecord(edited, line, *system, first);
             std::reverse(edited.free_body_startup_states.begin(),
                          edited.free_body_startup_states.end());
             std::reverse(edited.revolute_joint_startup_states.begin(),
@@ -769,7 +746,7 @@ int main(int argc, char** argv) {
             const ResolvedInitialContext reversed =
                 AssembleResolvedInitialContext(*system, edited, line,
                                                kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, reversed);
+            CheckStateMatchesRecord(edited, line, *system, reversed);
             Require(CopyState(*system, first) == CopyState(*system, reversed),
                     "reordering named body, joint or series records "
                     "changed the assembled state");
@@ -789,14 +766,14 @@ int main(int argc, char** argv) {
             }
             const ResolvedInitialContext first = AssembleResolvedInitialContext(
                 *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, first);
+            CheckStateMatchesRecord(edited, line, *system, first);
             std::reverse(
                 edited.translational_spring_damper_nominal_forces.begin(),
                 edited.translational_spring_damper_nominal_forces.end());
             const ResolvedInitialContext reversed =
                 AssembleResolvedInitialContext(*system, edited, line,
                                                kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system, reversed);
+            CheckStateMatchesRecord(edited, line, *system, reversed);
             Require(first.context().nominal_forces() ==
                         reversed.context().nominal_forces(),
                     "reordering named nominal forces changed their slots");
@@ -813,8 +790,7 @@ int main(int argc, char** argv) {
                 ConstantVerticalProfile(length, 0.01), 1.5, 0.5);
             ResolvedStartupState edited = startup;
             FreeBodyStartupState& carbody = MutableBodyState(edited, "carbody");
-            carbody.resolved_track_station_offset_from_mechanical_layout_meters =
-                20.0;
+            carbody.track_station_from_layout_zero_meters = 20.0;
             carbody.rotation_local_track_from_body =
                 Eigen::AngleAxisd(0.31, Eigen::Vector3d::UnitZ()) *
                 Eigen::AngleAxisd(-0.23, Eigen::Vector3d::UnitX());
@@ -827,21 +803,17 @@ int main(int argc, char** argv) {
             carbody.body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
                 -0.5;
             const double carbody_station =
-                kLayoutReferenceStation + StationOffsetOf(vehicle, "carbody") +
-                carbody
-                    .resolved_track_station_offset_from_mechanical_layout_meters;
+                kLayoutReferenceStation + carbody.track_station_from_layout_zero_meters;
             double foremost_wheelset_station =
                 research_line.start_track_station_meters();
             for (const std::string& wheelset_name :
                  system->instance_bindings()
                      .front()
                      .binding.wheel_pair_station_reference_body_names) {
-                foremost_wheelset_station = std::max(
-                    foremost_wheelset_station,
-                    kLayoutReferenceStation +
-                        StationOffsetOf(vehicle, wheelset_name) +
-                        MutableBodyState(edited, wheelset_name)
-                            .resolved_track_station_offset_from_mechanical_layout_meters);
+                foremost_wheelset_station =
+                    std::max(foremost_wheelset_station,
+                             kLayoutReferenceStation + MutableBodyState(edited, wheelset_name)
+                                                           .track_station_from_layout_zero_meters);
             }
             Require(carbody_station > foremost_wheelset_station,
                     "the research-line fixture does not place a non-wheel "
@@ -849,8 +821,7 @@ int main(int argc, char** argv) {
             const ResolvedInitialContext research =
                 AssembleResolvedInitialContext(*system, edited, research_line,
                                                kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, research_line, *system,
-                                    research);
+            CheckStateMatchesRecord(edited, research_line, *system, research);
 
             const Eigen::Quaterniond rotation_inertial_from_track(
                 research_line.EvaluateTrackFrame(carbody_station)
@@ -867,22 +838,6 @@ int main(int argc, char** argv) {
                         expected.angularDistance(reversed) > 1.0e-3,
                     "the research-line fixture cannot distinguish omitted or "
                     "reversed track/body rotation composition");
-        }
-
-        // Public C++ records receive the same layout validation as JSON.
-        {
-            VehicleDefinition edited = vehicle;
-            edited.mechanical_track_station_layout.free_body_station_offsets
-                .pop_back();
-            RequireRefusal(
-                [&] {
-                    (void)AssembleVehicleSystem(
-                        edited,
-                        startup
-                            .gravitational_acceleration_meters_per_second_squared);
-                },
-                "omits the free body",
-                "a C++ VehicleDefinition with an incomplete station layout");
         }
 
         {
@@ -934,14 +889,12 @@ int main(int argc, char** argv) {
         }
         {
             ResolvedStartupState edited = startup;
-            MutableBodyState(edited, "carbody")
-                .resolved_track_station_offset_from_mechanical_layout_meters =
+            MutableBodyState(edited, "carbody").track_station_from_layout_zero_meters =
                 line.end_track_station_meters() + 10.0;
             const ResolvedInitialContext continued =
                 AssembleResolvedInitialContext(*system, edited, line,
                                                kLayoutReferenceStation);
-            CheckStateMatchesRecord(vehicle, edited, line, *system,
-                                    continued);
+            CheckStateMatchesRecord(edited, line, *system, continued);
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "GZ18 start-up assembly failed: %s\n",

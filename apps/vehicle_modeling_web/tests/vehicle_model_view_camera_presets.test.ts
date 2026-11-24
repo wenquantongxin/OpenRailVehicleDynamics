@@ -79,7 +79,7 @@ test('an empty body gains camera bounds with its first solid shape', () => {
         origin_in_drawing_frame_meters: [10, 0, 0],
       }],
       fixed_frames: [], revolute_joints: [], ball_rpy_joints: [], weld_joints: [],
-      force_elements: [], wheels: [], not_drawable_elements: [],
+      force_elements: [], wheels: [],
     },
   })!;
   const palette = createModelPalette();

@@ -12,7 +12,7 @@ namespace orvd::vehicle_project_editing::internal {
 namespace {
 
 // The tolerance of the contact declaration's rule on a carrier's basis and of
-// the project's invariant on a placement's quaternion: a few rounding steps,
+// the project's invariant on a pose's quaternion: a few rounding steps,
 // not a repair budget.
 constexpr double kRotationTolerance = 1.0e-12;
 
@@ -32,7 +32,7 @@ bool IsRotationAsCarrierBasis(const Eigen::Matrix3d& matrix) {
            std::abs(matrix.determinant() - 1.0) <= kRotationTolerance;
 }
 
-bool IsOfUnitLengthAsPlacement(const Eigen::Quaterniond& quaternion) {
+bool IsUnitInitialRotation(const Eigen::Quaterniond& quaternion) {
     return std::abs(quaternion.norm() - 1.0) <= kRotationTolerance;
 }
 
@@ -53,8 +53,8 @@ PropertyOrientation ReadOrientationOfCarrierBasis(const Eigen::Matrix3d& matrix)
     return ReadOrientationOfMatrix(matrix, IsRotationAsCarrierBasis(matrix));
 }
 
-PropertyOrientation ReadOrientationOfPlacement(const Eigen::Quaterniond& quaternion) {
-    if (!IsOfUnitLengthAsPlacement(quaternion)) {
+PropertyOrientation ReadInitialOrientation(const Eigen::Quaterniond& quaternion) {
+    if (!IsUnitInitialRotation(quaternion)) {
         return {};
     }
     return ReadOrientationOfMatrix(quaternion.toRotationMatrix(), true);

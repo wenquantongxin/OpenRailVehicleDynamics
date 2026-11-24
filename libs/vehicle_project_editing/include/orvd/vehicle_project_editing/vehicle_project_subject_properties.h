@@ -25,18 +25,9 @@
 // already states its meaning and unit (`stiffness_newtons_per_meter`). The
 // contact carriers and interfaces list the members of their declarations. A
 // rigid body's list leaves out whether it moves freely in the world, which its
-// attachment states (vehicle_project_rigid_body_attachments.h), and adds where
-// it is along, across and above the track, from records outside its own and
-// which only a free body has: its entry in the mechanical track station
-// layout, `mechanical_track_station_layout.station_offset_meters`, and the two
-// offsets and the rotation of its drawing placement,
-// `placement.lateral_offset_in_local_track_frame_meters`,
-// `placement.vertical_offset_in_local_track_frame_meters` and
-// `placement.rotation_local_track_from_body`. The prefixes say which record
-// holds them. A rigid body's properties are shown in sections:
-// mass and inertia, its station along the track from the vehicle layout zero,
-// which the dynamics use, and its preview placement, which only places it in
-// the drawing.
+// attachment states. The initial coordinates of free bodies and joints are
+// additional properties. A free body's position and orientation share a section
+// naming the frame of its initial coordinates.
 //
 // Each settings has one fixed list of properties as well: every member of its
 // record, nested records' members included, in declaration order, under the
@@ -54,7 +45,7 @@
 // lists, and a curve's description lists the fields of its rows. A text is
 // shown as it is: never an element's own name and never a reference. A count
 // held as an integer is a number, and an enumeration a token. A rotation, a
-// marker's or a carrier's matrix or a placement's quaternion, is read and
+// marker's or a carrier's matrix or a free body's initial quaternion, is read and
 // edited as an orientation stated by three angles
 // (vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians.h).
 //
@@ -63,11 +54,9 @@
 // gauge measuring depth, two cants and profile origin mode can be edited;
 // nothing here judges them beyond their being finite. A description states
 // whether its property can be edited at all; a reading states whether one
-// subject's property can be edited now, which an element's station offset or
-// placement offsets and rotation cannot while the record holding them is
-// missing. The gravity can be edited while the project states none. Edits go
-// through VehicleProjectEditingSession, which validates them and keeps their
-// history.
+// subject's property can be edited now. The gravity can be edited while the
+// project states none. Edits go through
+// VehicleProjectEditingSession, which validates them and keeps their history.
 
 namespace orvd::vehicle_project_editing {
 
@@ -179,6 +168,7 @@ struct PropertyDescription {
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};
+    std::span<const PropertyTitle> component_titles{};
     // A curve's row fields, in the order a row states them. Empty for any
     // other property.
     std::span<const CurveRowField> row_fields{};
@@ -188,21 +178,18 @@ struct PropertyDescription {
 };
 
 struct PropertyReading {
-    // The property's description, and whether this subject's property can be
-    // edited now: an element property whose value is absent for this element
-    // is not editable, since an edit of it is refused.
     PropertyDescription description;
-    // Absent where the subject holds no value for the property: a rigid body
-    // the mechanical track station layout does not place has no station
-    // offset, a rigid body without a placement has no placement offsets and
-    // rotation, and a project that states no gravity has none. A reference
-    // that names none has a value: a ReferencedElementName holding no name.
+    // An unset setting, such as gravity, has no value.
     std::optional<PropertyValue> value;
 };
 
-// The properties of every element of `kind`, in the order described above.
+// Properties declared by the kind, including independent initial coordinates where applicable.
 [[nodiscard]] std::span<const PropertyDescription> DescribeElementProperties(
     vehicle_project::ElementKind kind);
+
+// Descriptions for creating elements in the given reference frame.
+[[nodiscard]] std::vector<PropertyDescription> DescribeElementProperties(
+    vehicle_project::ElementKind kind, vehicle_project::PositionReferenceFrame frame);
 
 // The properties of `settings`, in the order described above, whether or not
 // a project holds them.

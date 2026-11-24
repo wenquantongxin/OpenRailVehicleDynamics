@@ -38,9 +38,8 @@
 // but it does not judge the references the project already holds: a project
 // that opens with problems is repaired one edit at a time, and checking keeps
 // reporting what is still wrong. Physical plausibility, a negative stiffness
-// or a non-positive mass for instance, and the station layout's own
-// consistency, such as every free body having one station offset, are judged
-// by checking as well.
+// or a non-positive mass for instance, and the consistency of joint connections
+// are judged by checking as well.
 //
 // Saving writes the project, whatever state it is in, to a project file
 // (vehicle_project_file_reading_and_writing.h). A session opened from a
@@ -109,10 +108,7 @@ class VehicleProjectEditingSession {
     // - a number, a 3-vector or a curve has only finite numbers;
     // - a rotation is given by its three angles alone, all finite, and the
     //   record then holds the rotation they give: a matrix, or a unit
-    //   quaternion for a placement;
-    // - a station offset, a placement offset or a placement rotation needs the
-    //   record holding it, the body's entry in the mechanical track station
-    //   layout or its placement;
+    //   quaternion for a free body's initial orientation;
     // - a reference names an element of a kind it may name, or names none
     //   where it may;
     // - a token is one of its choices;
@@ -120,10 +116,9 @@ class VehicleProjectEditingSession {
     //   frame, and is held by no other element of the element's name space,
     //   shared respectively by bodies and frames, joints, force elements, or visual parts.
     // Renaming changes every reference to the element and every record that
-    // follows it: its group memberships and, for a rigid body, its station
-    // layout entry, the layout's wheel-pair station list, its placement and the
-    // owner of each of its visual parts. Whether a rigid body moves freely is
-    // no property: SetRigidBodyAttachment changes it. Settings are judged no
+    // follows it: its group memberships, initial coordinates and, for a rigid
+    // body, the wheel-pair station list and the owner of its visual parts.
+    // SetRigidBodyAttachment changes whether a body moves freely. Settings are judged no
     // further: the check judges the gravity, and a run the wheel and rail
     // values it assembles.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
@@ -151,7 +146,7 @@ class VehicleProjectEditingSession {
     // attached as `attachment` states: free in the world, or by a new joint
     // whose end on the body, its child_frame_name, names the new body and is
     // therefore not given. One edit, the joint included. The properties only a
-    // free body has, its station offset and placement offsets, are set once it
+    // free body has, its initial position and orientation, are set once it
     // is attached, so that a body attached by a joint has none to set.
     // Its initial shape is a 1 m cube; omitted mass properties are those of a
     // uniform 1 kg cube centered at the body origin.
@@ -167,9 +162,8 @@ class VehicleProjectEditingSession {
     // (vehicle_project_rigid_body_attachments.h) and returns the joint it hangs
     // on afterwards, none when it moves freely. One edit.
     //
-    // Becoming free: the body is stated to move freely, and gets a station
-    // layout entry and a placement where it has none, at zero offsets and the
-    // identity rotation; the joint it hung on is removed. Refused for a body
+    // Becoming free: the body receives an initial pose at the origin with identity
+    // rotation; its joint is removed. Refused for a body
     // already free and for a conflicting one, and, naming them, while other
     // elements name the joint it hangs on: such a joint goes, with what names
     // it, only by RemoveElement.
@@ -179,7 +173,7 @@ class VehicleProjectEditingSession {
     // child_frame_name names the body or one of its fixed frames, and its
     // parent_frame_name a frame on a body the body does not reach through
     // joints once the joint it hangs on is taken away. A free body stops
-    // moving freely and loses its station layout entry and placement; a body
+    // moving freely and loses its free-body pose; a body
     // hanging on a joint has that joint removed first, so that the new one may
     // take its name, and what named it names the new one. Refused for a
     // conflicting body and for a kind that is no joint kind; naming them, when

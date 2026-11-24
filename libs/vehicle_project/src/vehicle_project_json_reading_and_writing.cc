@@ -26,37 +26,37 @@ using configuration::strict_json::RequireString;
 
 constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_second_squared";
 
-Json EncodePlacement(const FreeBodyPlacement& placement) {
-    const Eigen::Quaterniond& rotation = placement.rotation_local_track_from_body;
-    return {{"body_name", placement.body_name},
-            {"rotation_local_track_from_body",
-             {{"w", rotation.w()}, {"x", rotation.x()}, {"y", rotation.y()}, {"z", rotation.z()}}},
-            {"lateral_offset_in_local_track_frame_meters",
-             placement.lateral_offset_in_local_track_frame_meters},
-            {"vertical_offset_in_local_track_frame_meters",
-             placement.vertical_offset_in_local_track_frame_meters}};
+constexpr auto kFreeBodiesKey = ElementKindRecords<ElementKind::kRigidBody>::kInitialPositionsKey;
+constexpr auto kRevoluteJointsKey =
+    ElementKindRecords<ElementKind::kRevoluteJoint>::kInitialPositionsKey;
+constexpr auto kBallRpyJointsKey =
+    ElementKindRecords<ElementKind::kBallRpyJoint>::kInitialPositionsKey;
+
+Json EncodeVector(const Eigen::Vector3d& v) {
+    return {{"x", v.x()}, {"y", v.y()}, {"z", v.z()}};
 }
 
-FreeBodyPlacement DecodePlacement(const Json& value, const std::string& path) {
-    RequireExactKeys(value, path,
-                     {"body_name", "rotation_local_track_from_body",
-                      "lateral_offset_in_local_track_frame_meters",
-                      "vertical_offset_in_local_track_frame_meters"});
-    const Json& rotation = value.at("rotation_local_track_from_body");
-    const std::string rotation_path = path + ".rotation_local_track_from_body";
-    RequireExactKeys(rotation, rotation_path, {"w", "x", "y", "z"});
+Json EncodePose(const configuration::FreeBodyInitialPose& pose) {
+    const auto& r = pose.rotation_reference_from_body;
+    return {
+        {"body_name", pose.body_name},
+        {"position_meters", EncodeVector(pose.position_meters)},
+        {"rotation_reference_from_body", {{"w", r.w()}, {"x", r.x()}, {"y", r.y()}, {"z", r.z()}}}};
+}
+
+configuration::FreeBodyInitialPose DecodePose(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path, {"body_name", "position_meters", "rotation_reference_from_body"});
+    const auto& r = value.at("rotation_reference_from_body");
+    const auto rotation_path = path + ".rotation_reference_from_body";
+    RequireExactKeys(r, rotation_path, {"w", "x", "y", "z"});
     return {.body_name = RequireString(value.at("body_name"), path + ".body_name"),
-            .rotation_local_track_from_body =
-                Eigen::Quaterniond(RequireFiniteNumber(rotation.at("w"), rotation_path + ".w"),
-                                   RequireFiniteNumber(rotation.at("x"), rotation_path + ".x"),
-                                   RequireFiniteNumber(rotation.at("y"), rotation_path + ".y"),
-                                   RequireFiniteNumber(rotation.at("z"), rotation_path + ".z")),
-            .lateral_offset_in_local_track_frame_meters =
-                RequireFiniteNumber(value.at("lateral_offset_in_local_track_frame_meters"),
-                                    path + ".lateral_offset_in_local_track_frame_meters"),
-            .vertical_offset_in_local_track_frame_meters =
-                RequireFiniteNumber(value.at("vertical_offset_in_local_track_frame_meters"),
-                                    path + ".vertical_offset_in_local_track_frame_meters")};
+            .position_meters = configuration::strict_json::RequireFiniteVector3(
+                value.at("position_meters"), path + ".position_meters"),
+            .rotation_reference_from_body =
+                Eigen::Quaterniond(RequireFiniteNumber(r.at("w"), rotation_path + ".w"),
+                                   RequireFiniteNumber(r.at("x"), rotation_path + ".x"),
+                                   RequireFiniteNumber(r.at("y"), rotation_path + ".y"),
+                                   RequireFiniteNumber(r.at("z"), rotation_path + ".z"))};
 }
 
 Json EncodeGroups(const std::vector<ElementGroup>& groups) {
@@ -127,6 +127,61 @@ std::vector<Element> DecodeArray(const Json& value, const std::string& path, Dec
     return elements;
 }
 
+Json EncodeInitialState(const ProjectInitialState& state) {
+    Json positions;
+    positions[kFreeBodiesKey] = EncodeArray(state.positions.free_bodies, EncodePose);
+    positions[kRevoluteJointsKey] =
+        EncodeArray(state.positions.revolute_joints, [](const auto& joint) -> Json {
+            return {{"joint_name", joint.joint_name}, {"position_radians", joint.position_radians}};
+        });
+    positions[kBallRpyJointsKey] =
+        EncodeArray(state.positions.ball_rpy_joints, [](const auto& joint) -> Json {
+            return {{"joint_name", joint.joint_name},
+                    {"roll_pitch_yaw_angles_radians",
+                     EncodeVector(joint.roll_pitch_yaw_angles_radians)}};
+        });
+    return {{"reference_frame",
+             state.reference_frame == PositionReferenceFrame::kWorld ? "world" : "track"},
+            {"positions", std::move(positions)}};
+}
+
+ProjectInitialState DecodeInitialState(const Json& state) {
+    const std::string path = "$.initial_state.positions";
+    RequireExactKeys(state, "$.initial_state", {"reference_frame", "positions"});
+    const auto& positions = state.at("positions");
+    RequireExactKeys(positions, path, {kFreeBodiesKey, kRevoluteJointsKey, kBallRpyJointsKey});
+    const auto frame =
+        RequireString(state.at("reference_frame"), "$.initial_state.reference_frame");
+    if (frame != "world" && frame != "track") {
+        configuration::strict_json::ThrowExpected("$.initial_state.reference_frame",
+                                                  "world or track");
+    }
+    ProjectInitialState decoded;
+    decoded.reference_frame =
+        frame == "world" ? PositionReferenceFrame::kWorld : PositionReferenceFrame::kTrack;
+    decoded.positions.free_bodies = DecodeArray<configuration::FreeBodyInitialPose>(
+        positions.at(kFreeBodiesKey), path + "." + kFreeBodiesKey, DecodePose);
+    decoded.positions.revolute_joints = DecodeArray<configuration::RevoluteJointInitialPosition>(
+        positions.at(kRevoluteJointsKey), path + "." + kRevoluteJointsKey,
+        [](const Json& row, const std::string& row_path) {
+            RequireExactKeys(row, row_path, {"joint_name", "position_radians"});
+            return configuration::RevoluteJointInitialPosition{
+                RequireString(row.at("joint_name"), row_path + ".joint_name"),
+                RequireFiniteNumber(row.at("position_radians"), row_path + ".position_radians")};
+        });
+    decoded.positions.ball_rpy_joints = DecodeArray<configuration::BallRpyJointInitialPosition>(
+        positions.at(kBallRpyJointsKey), path + "." + kBallRpyJointsKey,
+        [](const Json& row, const std::string& row_path) {
+            RequireExactKeys(row, row_path, {"joint_name", "roll_pitch_yaw_angles_radians"});
+            return configuration::BallRpyJointInitialPosition{
+                RequireString(row.at("joint_name"), row_path + ".joint_name"),
+                configuration::strict_json::RequireFiniteVector3(
+                    row.at("roll_pitch_yaw_angles_radians"),
+                    row_path + ".roll_pitch_yaw_angles_radians")};
+        });
+    return decoded;
+}
+
 }  // namespace
 
 Json EncodeVehicleProjectToJson(const VehicleProject& project) {
@@ -144,7 +199,7 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
                                      *project.contact_record, "$.contact_record")
                                : Json(nullptr)},
         {kGravityKey, *project.gravitational_acceleration_meters_per_second_squared},
-        {"free_body_placements", EncodeArray(project.free_body_placements, EncodePlacement)},
+        {"initial_state", EncodeInitialState(project.initial_state)},
         {"element_groups", EncodeGroups(project.element_groups)},
         {"visual_definition",
          project.visual_definition
@@ -153,14 +208,14 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
     // The configuration encoders check their own records; these are the
     // numbers this document adds.
     configuration::strict_json::RequireFiniteJsonNumbers(document.at(kGravityKey), gravity_path);
-    configuration::strict_json::RequireFiniteJsonNumbers(document.at("free_body_placements"),
-                                                         "$.free_body_placements");
+    configuration::strict_json::RequireFiniteJsonNumbers(document.at("initial_state"),
+                                                         "$.initial_state");
     return document;
 }
 
 VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     RequireExactKeys(document, "$",
-                     {"vehicle_definition", "contact_record", kGravityKey, "free_body_placements",
+                     {"vehicle_definition", "contact_record", kGravityKey, "initial_state",
                       "element_groups", "visual_definition"});
     VehicleProject project{.vehicle_definition =
                                configuration::internal::DecodeVehicleDefinitionFromJson(
@@ -171,8 +226,7 @@ VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     }
     project.gravitational_acceleration_meters_per_second_squared =
         RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
-    project.free_body_placements = DecodeArray<FreeBodyPlacement>(
-        document.at("free_body_placements"), "$.free_body_placements", DecodePlacement);
+    project.initial_state = DecodeInitialState(document.at("initial_state"));
     project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");
     const Json& visual_definition = document.at("visual_definition");
     if (visual_definition.is_object()) {

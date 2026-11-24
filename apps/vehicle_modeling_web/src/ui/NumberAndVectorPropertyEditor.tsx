@@ -1,4 +1,4 @@
-import type { PropertySubject, Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
+import type { BilingualTitle, PropertySubject, Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { readNumberEntry } from './decimal_number_text_reading.ts';
 import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
@@ -16,6 +16,7 @@ export function NumberAndVectorPropertyEditor(props: {
   subject: PropertySubject;
   propertyName: string;
   label: string;
+  componentTitles?: readonly BilingualTitle[] | undefined;
   /** One number, or the three of a vector; null where the subject holds no value yet. */
   current: readonly (number | null)[];
   refusal: EditRefusal | null;
@@ -46,6 +47,7 @@ export function NumberAndVectorPropertyEditor(props: {
     >
       <NumberTextInputs
         label={props.label}
+        componentTitles={props.componentTitles}
         texts={texts}
         changed={texts.map((text, position) => field.entry !== null && text !== shown[position])}
         unreadableAt={field.unreadableAt}

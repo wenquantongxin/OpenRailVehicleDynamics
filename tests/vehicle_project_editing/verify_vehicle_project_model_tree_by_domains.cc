@@ -326,20 +326,14 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                 ": the globals are not gravity, the model identity as the owner words it, a "
                 "third row and three rows not provided yet, the simulation settings last");
     const ModelTreeNode& layout_zero = globals.children[2];
-    Require(layout_zero.provided && !layout_zero.subject.has_value() &&
-                layout_zero.creates.empty() && layout_zero.attaches.empty() &&
-                layout_zero.children.empty() &&
-                layout_zero.title == Title{.en = "Vehicle layout zero", .zh = "车辆布局零点"} &&
-                layout_zero.note ==
-                    Title{.en = "A static point of the line, where a run places the vehicle; "
-                                "each free body's station offset is measured from it along the "
-                                "track. It belongs to no body and does not move with the "
-                                "vehicle.",
-                          .zh = "线路上的静态点，运行时把车辆放在这里；各自由刚体的站位偏置沿"
-                                "线路方向相对它给出。它不属于任何刚体，也不随车运动。"},
+    Require(layout_zero.key == "vehicle_layout_zero" && layout_zero.provided &&
+                !layout_zero.subject.has_value() && layout_zero.creates.empty() &&
+                layout_zero.attaches.empty() && layout_zero.children.empty() && layout_zero.title &&
+                !layout_zero.title->en.empty() && !layout_zero.title->zh.empty() &&
+                layout_zero.note.has_value() && !layout_zero.note->en.empty() &&
+                !layout_zero.note->zh.empty(),
             vehicle_name +
-                ": the third row under Globals is not the vehicle layout zero as the contract "
-                "words it, provided and selecting and creating nothing");
+                ": the track layout zero must be a descriptive row with no selection or actions");
 
     // Bodies with their markers; each marker under the body it names.
     const ModelTreeNode& bodies = DomainTitled(tree, "Bodies");

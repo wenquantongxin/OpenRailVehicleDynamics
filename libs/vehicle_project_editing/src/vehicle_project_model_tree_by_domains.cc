@@ -63,21 +63,16 @@ ModelTreeNode NotProvidedRow(std::string key, Title title, Title note) {
             .note = std::move(note)};
 }
 
-// The zero the free bodies' station offsets are measured from, which no
-// record names: a row saying what it is, selecting nothing.
+// The track station assigned to the layout origin for a run.
 ModelTreeNode DescribeVehicleLayoutZero() {
     return {.key = "vehicle_layout_zero",
             .title = Title{.en = "Vehicle layout zero", .zh = "车辆布局零点"},
-            .note = Title{.en = "A static point of the line, where a run places the vehicle; each "
-                                "free body's station offset is measured from it along the track. "
-                                "It belongs to no body and does not move with the vehicle.",
-                          .zh = "线路上的静态点，运行时把车辆放在这里；"
-                                "各自由刚体的站位偏置沿线路方向相对它给出。"
-                                "它不属于任何刚体，也不随车运动。"}};
+            .note = Title{.en = "Track station where the run places the model's layout origin.",
+                          .zh = "运行时模型布局原点在线路上的里程。"}};
 }
 
-ModelTreeNode DescribeGlobals() {
-    return {
+ModelTreeNode DescribeGlobals(vehicle_project::PositionReferenceFrame frame) {
+    ModelTreeNode globals{
         .key = "globals",
         .title = Title{.en = "Globals", .zh = "全局"},
         .children = {
@@ -86,7 +81,13 @@ ModelTreeNode DescribeGlobals() {
                         {.en = "Model identity", .zh = "模型标识"},
                         Title{.en = "Save as gives the model both names.",
                               .zh = "另存为时设定这两个名称。"}),
-            DescribeVehicleLayoutZero(),
+        }};
+    if (frame == vehicle_project::PositionReferenceFrame::kTrack) {
+        globals.children.push_back(DescribeVehicleLayoutZero());
+    }
+    globals.children.insert(
+        globals.children.end(),
+        {
             NotProvidedRow("initial_conditions", {.en = "Initial conditions", .zh = "初始条件"},
                            {.en = "The state a run starts from: the bodies' initial "
                                   "positions and velocities.",
@@ -97,7 +98,8 @@ ModelTreeNode DescribeGlobals() {
             NotProvidedRow("simulation_settings", {.en = "Simulation settings", .zh = "仿真设置"},
                            {.en = "Duration, solver, tolerances and parallel threads of a run",
                             .zh = "一次运行的时长、求解器、容差与并行线程数"}),
-        }};
+        });
+    return globals;
 }
 
 std::map<std::string, std::vector<ElementReference>> GeometryByBody(const VehicleProject& project) {
@@ -290,7 +292,7 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 std::vector<ModelTreeNode> DescribeModelTree(const VehicleProject& project) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
-    domains.push_back(DescribeGlobals());
+    domains.push_back(DescribeGlobals(project.initial_state.reference_frame));
     domains.push_back(DescribeBodies(project, keys));
     domains.push_back(DescribeJoints(project, keys));
     domains.push_back(DescribeForceElements(project, keys));

@@ -120,7 +120,6 @@ export interface ModelTreeNode {
 export interface CheckReport {
   passed: boolean;
   refusals: string[];
-  information: string[];
   coverageStatements: string[];
 }
 
@@ -140,7 +139,7 @@ export const curveValueKind = 'saturated_piecewise_linear_damper_curve';
  */
 export type PropertyValue =
   | { valueKind: 'number'; value: number | null }
-  | { valueKind: 'vector3'; value: Vector3 | null }
+  | { valueKind: 'vector3'; componentTitles: BilingualTitle[]; value: Vector3 | null }
   | { valueKind: 'rotation'; value: RotationReading | null }
   /** The element's own name; setting it renames the element. */
   | { valueKind: 'element_name'; value: string | null }
@@ -292,7 +291,6 @@ export interface Preview {
   weldJoints: JointDrawing[];
   forceElements: ForceElementDrawing[];
   wheels: WheelDrawing[];
-  notDrawableElements: ElementReference[];
 }
 
 function field(object: unknown, key: string, what: string): unknown {
@@ -461,7 +459,6 @@ export function readCheckReport(result: unknown): CheckReport {
   return {
     passed: truth(field(result, 'passed', 'check'), 'check.passed'),
     refusals: texts(field(result, 'refusals', 'check'), 'check.refusals'),
-    information: texts(field(result, 'information', 'check'), 'check.information'),
     coverageStatements: texts(field(result, 'coverage_statements', 'check'), 'check.coverage_statements'),
   };
 }
@@ -486,8 +483,9 @@ function propertyDescription(property: unknown): PropertyDescription {
     section: nullable(field(property, 'section', name), (section) => readTitle(section, `${name}.section`)),
   };
   switch (valueKind) {
-    case 'number':
     case 'vector3':
+      return { ...described, valueKind, componentTitles: list(field(property, 'component_titles', name), name).map((label) => readTitle(label, name)) };
+    case 'number':
     case 'rotation':
     case 'element_name':
     case 'text':
@@ -675,7 +673,6 @@ export function readPreview(result: unknown): Preview | null {
       outwardSpinAxisInDrawingFrame: vector(field(wheel, 'outward_spin_axis_in_drawing_frame', 'wheel drawing'), 'wheel drawing.outward_spin_axis_in_drawing_frame'),
       nominalRollingRadiusMeters: number(field(wheel, 'nominal_rolling_radius_meters', 'wheel drawing'), 'wheel drawing.nominal_rolling_radius_meters'),
     })),
-    notDrawableElements: drawings('not_drawable_elements').map((element) => readElement(element, 'not drawable element')),
   };
 }
 
