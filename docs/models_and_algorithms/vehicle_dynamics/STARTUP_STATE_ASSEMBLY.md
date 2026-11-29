@@ -19,8 +19,8 @@
 | I、$T(s)$、B、F、M | 轨道惯性系；站位 $s$ 处的轨型系；自由体的体系；球铰的父系与子系 | 基座 §2.1–2.2、§4.3 |
 | $R_{IT}(s)$、$\mathbf C(s)$ | 轨型系的姿态与原点，原点即中心线上的点 | 基座 §2.1–2.2；线路几何篇 §3.4 |
 | $\boldsymbol\omega_{IT}$ | 轨型系每米转动率，在 I 中表达 | 基座 §3 |
-| $s_{\mathrm{ref}}$ | 车辆布局参考刚体的站位，本次运行的参数 | 本篇新增 |
-| $\Delta s_{\mathrm{mech},B}$、$\Delta s_{\mathrm{res},B}$ | 自由体 $B$ 的机械站位偏置（车辆定义）与解析站位偏移（起动记录） | 本篇新增 |
+| $s_{\mathrm{ref}}$ | 车辆布局参考站位，本次运行的参数；没有编组时是车辆布局零点的站位 | 本篇新增 |
+| $\Delta s_{\mathrm{veh}}$、$\Delta s_B$ | 车辆实例的站位偏移（编组定义）与自由体 $B$ 相对所属车辆布局零点的站位（起动记录） | 本篇新增 |
 | $s_B$ | 自由体 $B$ 的起动站位 | 本篇新增 |
 | $\mathsf q_{AB}$ | 与 $R_{AB}$ 对应的单位四元数，分量顺序 $(w,x,y,z)$ | 基座 §4.2 |
 | $y_B$、$z_B$、$\boldsymbol\rho_B$ | 体原点在 $T(s_B)$ 中的横向与竖向偏置，以及 $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$ | 本篇新增 |
@@ -45,7 +45,7 @@
 
 本节按物理量陈述起动记录给出的东西，不按记录的字段。记录里没有绝对里程：车辆放在线路的哪里是本次运行的参数 $s_{\mathrm{ref}}$，记录只陈述车辆自身的姿态、偏置与运动，因此同一份记录可以装配在线路的任何有限站位上。
 
-**每个自由体 $B$。** 六组量，全部在该体自身站位 $s_B$ 处的局部轨型系 $T(s_B)$ 或体系 B 中陈述：姿态 $R_{TB}$，以单位四元数 $\mathsf q_{TB}$ 给出；解析站位偏移 $\Delta s_{\mathrm{res},B}$，即解析过程把该体沿线路移动了多少，机械布局本身属于车辆定义，不在记录中重复；体原点在 $T(s_B)$ 中的横向偏置 $y_B$ 与竖向偏置 $z_B$，按基座第 2.2 节向右、向下为正；显式惯性角速度 $\boldsymbol\omega_{\mathrm{expl},B}$，即 B 相对 I 的角速度在 B 中表达；公共自转系数向量 $\mathbf c_B$，无量纲、在 B 中表达，显式记录中为零；体原点的惯性速度在 $T(s_B)$ 中的横向分量 $v_{y,B}$ 与竖向分量 $v_{z,B}$。纵向分量不逐体给出，见下文的整车量。
+**每个自由体 $B$。** 六组量，除站位外都在该体自身站位 $s_B$ 处的局部轨型系 $T(s_B)$ 或体系 B 中陈述：姿态 $R_{TB}$，以单位四元数 $\mathsf q_{TB}$ 给出；体原点相对所属车辆布局零点的站位 $\Delta s_B$；体原点在 $T(s_B)$ 中的横向偏置 $y_B$ 与竖向偏置 $z_B$，按基座第 2.2 节向右、向下为正；显式惯性角速度 $\boldsymbol\omega_{\mathrm{expl},B}$，即 B 相对 I 的角速度在 B 中表达；公共自转系数向量 $\mathbf c_B$，无量纲、在 B 中表达，显式记录中为零；体原点的惯性速度在 $T(s_B)$ 中的横向分量 $v_{y,B}$ 与竖向分量 $v_{z,B}$。纵向分量不逐体给出，见下文的整车量。
 
 **每个回转副 $j$。** 角 $\theta_j$，以及速率的一条生成规则：或者直接给出速率 $\dot\theta_{\mathrm{expl},j}$，或者给出无量纲倍数 $\lambda_j$，令速率等于 $\lambda_j$ 乘以公共自转量。两种规则产生的是同一个物理量，见第 5.1 节。
 
@@ -61,7 +61,8 @@
 
 | 初始量 | 陈述所在的坐标系 | 去向 |
 |---|---|---|
-| $\mathsf q_{TB}$、$\Delta s_{\mathrm{res},B}$、$y_B$、$z_B$ | $T(s_B)$ | $q_0$ 的自由体段（第 3 节） |
+| $\mathsf q_{TB}$、$y_B$、$z_B$ | $T(s_B)$ | $q_0$ 的自由体段（第 3 节） |
+| $\Delta s_B$ | 线路站位 | $q_0$ 的自由体段（第 3 节） |
 | $\boldsymbol\omega_{\mathrm{expl},B}$、$\mathbf c_B$ | B | $v_0$ 的自由体段（第 4 节） |
 | $V_0$、$v_{y,B}$、$v_{z,B}$ | $T(s_B)$ | $v_0$ 的自由体段（第 4 节） |
 | $\theta_j$；$\dot\theta_{\mathrm{expl},j}$ 或 $\lambda_j$ | 关节轴 | $q_0$ 与 $v_0$ 的回转副段（第 5 节） |
@@ -79,10 +80,10 @@
 自由体 $B$ 的起动站位是三项之和：
 
 $$
-s_B=s_{\mathrm{ref}}+\Delta s_{\mathrm{mech},B}+\Delta s_{\mathrm{res},B}.
+s_B=s_{\mathrm{ref}}+\Delta s_{\mathrm{veh}}+\Delta s_B.
 $$
 
-$s_{\mathrm{ref}}$ 是车辆布局参考刚体被放置的站位，是本次运行的参数；$\Delta s_{\mathrm{mech},B}$ 是该体相对布局参考刚体的机械站位偏置，属于车辆定义，车辆放在线路的哪里它都不变；$\Delta s_{\mathrm{res},B}$ 是解析过程沿线路移动该体的量，属于起动记录。三项各有一个来源：机械布局只有一个权威，记录只陈述解析改变了什么。
+$s_{\mathrm{ref}}$ 是车辆布局参考站位，是本次运行的参数；$\Delta s_{\mathrm{veh}}$ 是该体所属车辆实例的站位偏移，属于编组定义，没有编组时为零。二者之和是该车辆布局零点的站位：布局零点是线路上的固定点，不属于任何刚体，也不随车辆运动。$\Delta s_B$ 是该体相对所属车辆布局零点的站位，属于起动记录，车辆放在线路的哪里它都不变；编组中的各车辆实例沿用同一份起动记录。三项各有一个来源；车辆定义不陈述任何刚体在线路上的位置。
 
 ### 3.2 每个站位上的完整轨型系
 
@@ -214,7 +215,7 @@ $$
 
 ### 6.3 同一重力前提
 
-多体模型的重力是常向量 $\mathbf g_I=g\,\mathbf e_z^I$，$g>0$，方向由轨道惯性系固定（基座第 2.1 节，多体篇第 2.4 节）。起动记录中的串联内力、名义力与钢轨型面竖向基准偏移是在某一个 $g$ 之下解析出来的一组量，本篇假定装配所用模型的 $g$ 与记录解析时的 $g$ 是同一个数：这是记录有意义的前提，不是记录的内容。$g$ 是模型常量，不属于 $y_0$。
+多体模型的重力是常向量 $\mathbf g_I=g\,\mathbf e_z^I$，$g>0$，方向由轨道惯性系固定（基座第 2.1 节，多体篇第 2.4 节）。起动记录中的串联内力、名义力与钢轨型面竖向基准偏移是在同一个 $g$ 之下解析出来的一组量，记录给出该值；装配要求它与模型的重力加速度大小精确相等，不符即拒绝。$g$ 是模型常量，不属于 $y_0$。
 
 ### 6.4 运行方向
 
@@ -240,8 +241,8 @@ $$
 |---|---|
 | 起动记录的物理量：自由体、回转副、球铰、串联内力、名义力、公共自转生成、整车量 | `ResolvedStartupState`、`FreeBodyStartupState`、`RevoluteJointStartupState`、`BallRpyJointStartupState`、`SeriesSpringViscousDamperForceState`、`PointToPointSeriesSpringBilinearDamperForceState`、`TranslationalSpringDamperNominalForce`、`CommonWheelSpinGeneration`，见 [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
 | 运行方向的定义 | `StartupRunningDirection`，见 [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
-| 机械站位偏置 $\Delta s_{\mathrm{mech},B}$ | `VehicleFreeBodyStationOffsetDefinition`，见 [`vehicle_definition.h`](../../../libs/configuration/include/orvd/configuration/vehicle_definition.h) |
-| 站位之和、$\mathsf q_{IB}$ 与 $\mathbf p_{IoBo\_I}$、$\boldsymbol\omega_{IB\_I}$ 与 $\mathbf v_{IBo\_I}$、关节坐标与 $z_0$ 的形成 | `AssembleResolvedInitialContext`，见 [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
+| 车辆实例的站位偏移 $\Delta s_{\mathrm{veh}}$ | `ConsistVehicleInstanceDefinition`，见 [`consist_definition.h`](../../../libs/configuration/include/orvd/configuration/consist_definition.h) |
+| 站位之和、$\mathsf q_{IB}$ 与 $\mathbf p_{IoBo\_I}$、$\boldsymbol\omega_{IB\_I}$ 与 $\mathbf v_{IBo\_I}$、关节坐标与 $z_0$ 的形成 | `AssembleResolvedInitialContext`，见 [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc)；位姿与关节坐标按名称写入 $q_0$ 的各段：`CalcInitialGeneralizedPositions`，见 [`initial_positions.h`](../../../libs/configuration/include/orvd/configuration/initial_positions.h) |
 | 站位 $s$ 处的 $R_{IT}(s)$ 与 $\mathbf C(s)$ | `TrackGeometry::EvaluateTrackFrame`、`TrackFramePose`，见 [`track_geometry.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_geometry.h) 与 [`track_frame_pose.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_frame_pose.h) |
 | 自由体段内的分量顺序 | `MultibodyModel::GetFreeBodyPositionRange`、`MultibodyModel::GetFreeBodyVelocityRange`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | $z$ 块中属于各串联元件的分量 | `SystemInstance::series_spring_damper_force_state_range`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
@@ -249,4 +250,4 @@ $$
 | 名义力 $\mathbf f_0$ 作为上下文参数 | `SystemInstance::SetNominalForce`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | 钢轨型面竖向基准 $z_r$ 进入位姿常量 | `MakePoseConstants`，见 [`wheel_rail_contact_personality_assembly.cc`](../../../libs/configuration/src/wheel_rail_contact_personality_assembly.cc)；`WheelRailPoseConstants`，见 [`wheel_rail_pose.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) |
 | 重力方向与模型重力常量 | `GravitationalAccelerationInInertial`，见 [`track_inertial_frame.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h)；`MultibodyModel::gravity_vector`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
-| 载体初始投影站位取 $s_B$ | `MakeCarrier`，见 [`assembled_vehicle_contact_scenario.cc`](../../../libs/configuration/src/assembled_vehicle_contact_scenario.cc)；`WheelRailContactCarrierDefinition::initial_projection_station_meters`，见 [`wheel_rail_contact_force_plan.h`](../../../libs/forces/include/orvd/forces/wheel_rail_contact_force_plan.h) |
+| 载体初始投影站位取 $s_B$ | `AssembleVehicleContactScenario`、`AssembleConsistContactScenario`，见 [`assembled_vehicle_contact_scenario.h`](../../../libs/configuration/include/orvd/configuration/assembled_vehicle_contact_scenario.h)；`WheelRailContactCarrierDefinition::initial_projection_station_meters`，见 [`wheel_rail_contact_force_plan.h`](../../../libs/forces/include/orvd/forces/wheel_rail_contact_force_plan.h) |

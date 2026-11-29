@@ -2,7 +2,7 @@
 
 # 整车多体动力学方程
 
-本篇说明 ORVD 一辆车的多体层如何把刚体、关节与自由体组织成一棵刚体树，如何定义广义位置 $q$、广义速度 $v$ 与二者之间的映射 $\dot q=N(q)v$，以及如何由组件交来的体扳手、多体层自身的重力与关节阻尼求出广义加速度 $\dot v$。已发布的线路几何、不平顺谱、轮轨接触八篇与力元六篇都是组件，它们产生作用于刚体的扳手；本篇把这些扳手与重力、关节阻尼合成完整右端 $[N(q)v;\dot v;\dot z]$，[起动状态装配](STARTUP_STATE_ASSEMBLY.md)构造初值 $y_0$，[轮轨接触力计划的运动学装配](../wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)说明多体状态如何变成每个轮轨接口的接触输入、接触结果如何变回作用于车轮刚体的一条等效扳手，[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)说明求解器如何推进并对完整右端作差分。本篇先给出刚体树的对象与坐标，再给出速率映射、位姿与空间速度、体扳手到广义力的功率共轭，写出 $M(q)\dot v+C(q,v)v=\tau_{\mathrm g}+\tau_{\mathrm d}+\tau_{\mathrm{app}}$，说明前向动力学采用的铰接体算法，最后说明完整右端的装配。多体层的公开接口见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h)，其递推由外置刚体树完成，本篇引用的递推实现位于 [`body_node_impl.cc`](../../../external/drake_mbtree/drake/multibody/tree/body_node_impl.cc) 等文件。
+本篇说明 ORVD 一辆车的多体层如何把刚体、关节与自由体组织成一棵刚体树，如何定义广义位置 $q$、广义速度 $v$ 与二者之间的映射 $\dot q=N(q)v$，以及如何由组件交来的体扳手、多体层自身的重力与关节阻尼求出广义加速度 $\dot v$。已发布各篇中，轮轨接触与力元给出作用于刚体的扳手，线路几何与不平顺谱为轮轨接触提供轨型系与不平顺输入；串联元件另给出内力导数 $\dot z$，本篇把它与 $N(q)v$、$\dot v$ 拼成完整右端 $[N(q)v;\dot v;\dot z]$，[起动状态装配](STARTUP_STATE_ASSEMBLY.md)构造初值 $y_0$，[轮轨接触力计划的运动学装配](../wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)说明多体状态如何变成每个轮轨接口的接触输入、接触结果如何变回作用于车轮刚体的一条等效扳手，[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)说明求解器如何推进并对完整右端作差分。本篇先给出刚体树的对象与坐标，再给出速率映射、位姿与空间速度、体扳手到广义力的功率共轭，写出 $M(q)\dot v+C(q,v)v=\tau_{\mathrm g}+\tau_{\mathrm d}+\tau_{\mathrm{app}}$，说明前向动力学采用的铰接体算法，最后说明完整右端的装配。多体层的公开接口见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h)，其递推由外置刚体树完成，本篇引用的递推实现位于 [`body_node_impl.cc`](../../../external/drake_mbtree/drake/multibody/tree/body_node_impl.cc) 等文件。
 
 ## 1. 范围与记号
 

@@ -19,8 +19,8 @@ Startup records come in two kinds only: a record with common spin generation, wh
 | I, $T(s)$, B, F, M | Track inertial frame; track frame at station $s$; body frame of a free body; parent and child frames of a Ball-RPY joint | Conventions §2.1–2.2, §4.3 |
 | $R_{IT}(s)$, $\mathbf C(s)$ | Attitude and origin of the track frame, the origin being the centerline point | Conventions §2.1–2.2; line-geometry chapter §3.4 |
 | $\boldsymbol\omega_{IT}$ | Rotation rate of the track frame per meter of station, expressed in I | Conventions §3 |
-| $s_{\mathrm{ref}}$ | Station of the vehicle's layout reference body, the argument of this run | New here |
-| $\Delta s_{\mathrm{mech},B}$, $\Delta s_{\mathrm{res},B}$ | Mechanical station offset (vehicle definition) and resolved station offset (startup record) of free body $B$ | New here |
+| $s_{\mathrm{ref}}$ | Layout-reference station, the argument of this run; without a consist, the station of the vehicle's layout zero | New here |
+| $\Delta s_{\mathrm{veh}}$, $\Delta s_B$ | Station offset of a vehicle instance (consist definition) and station of free body $B$ relative to the layout zero of its vehicle (startup record) | New here |
 | $s_B$ | Startup station of free body $B$ | New here |
 | $\mathsf q_{AB}$ | Unit quaternion corresponding to $R_{AB}$, components in the order $(w,x,y,z)$ | Conventions §4.2 |
 | $y_B$, $z_B$, $\boldsymbol\rho_B$ | Lateral and vertical offsets of the body origin in $T(s_B)$, and $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$ | New here |
@@ -45,7 +45,7 @@ Frames, rotation matrices and angular-velocity subscripts follow Section 4.1 of 
 
 This section states what the startup record gives in terms of physical quantities, not in terms of the record's fields. The record carries no absolute mileage: where the vehicle sits on the line is the argument $s_{\mathrm{ref}}$ of this run, and the record states only the vehicle's own attitudes, offsets and motion, so one record can be assembled at any finite station of a line.
 
-**Each free body $B$.** Six groups of quantities, all stated in the local track frame $T(s_B)$ at the body's own station $s_B$ or in the body frame B: the attitude $R_{TB}$, given as the unit quaternion $\mathsf q_{TB}$; the resolved station offset $\Delta s_{\mathrm{res},B}$, that is, how far the resolution moved the body along the line, the mechanical layout itself belonging to the vehicle definition and not being repeated in the record; the lateral offset $y_B$ and vertical offset $z_B$ of the body origin in $T(s_B)$, positive to the right and downward as in Section 2.2 of the conventions; the explicit inertial angular velocity $\boldsymbol\omega_{\mathrm{expl},B}$, the angular velocity of B relative to I expressed in B; the common-spin coefficient vector $\mathbf c_B$, dimensionless and expressed in B, zero in an explicit record; and the lateral component $v_{y,B}$ and vertical component $v_{z,B}$ in $T(s_B)$ of the inertial velocity of the body origin. The longitudinal component is not given per body; see the vehicle-level quantities below.
+**Each free body $B$.** Six groups of quantities, all but the station stated in the local track frame $T(s_B)$ at the body's own station $s_B$ or in the body frame B: the attitude $R_{TB}$, given as the unit quaternion $\mathsf q_{TB}$; the station $\Delta s_B$ of the body origin relative to the layout zero of its vehicle; the lateral offset $y_B$ and vertical offset $z_B$ of the body origin in $T(s_B)$, positive to the right and downward as in Section 2.2 of the conventions; the explicit inertial angular velocity $\boldsymbol\omega_{\mathrm{expl},B}$, the angular velocity of B relative to I expressed in B; the common-spin coefficient vector $\mathbf c_B$, dimensionless and expressed in B, zero in an explicit record; and the lateral component $v_{y,B}$ and vertical component $v_{z,B}$ in $T(s_B)$ of the inertial velocity of the body origin. The longitudinal component is not given per body; see the vehicle-level quantities below.
 
 **Each revolute joint $j$.** The angle $\theta_j$, and one generation rule for the rate: either the rate $\dot\theta_{\mathrm{expl},j}$ is given directly, or a dimensionless multiplier $\lambda_j$ is given and the rate equals $\lambda_j$ times the common spin quantity. The two rules produce the same physical quantity, see Section 5.1.
 
@@ -61,7 +61,8 @@ The table below summarizes their expression frames and assembly destinations.
 
 | Initial quantity | Frame in which it is stated | Destination |
 |---|---|---|
-| $\mathsf q_{TB}$, $\Delta s_{\mathrm{res},B}$, $y_B$, $z_B$ | $T(s_B)$ | Free-body segment of $q_0$ (Section 3) |
+| $\mathsf q_{TB}$, $y_B$, $z_B$ | $T(s_B)$ | Free-body segment of $q_0$ (Section 3) |
+| $\Delta s_B$ | Station along the line | Free-body segment of $q_0$ (Section 3) |
 | $\boldsymbol\omega_{\mathrm{expl},B}$, $\mathbf c_B$ | B | Free-body segment of $v_0$ (Section 4) |
 | $V_0$, $v_{y,B}$, $v_{z,B}$ | $T(s_B)$ | Free-body segment of $v_0$ (Section 4) |
 | $\theta_j$; $\dot\theta_{\mathrm{expl},j}$ or $\lambda_j$ | Joint axis | Revolute segments of $q_0$ and $v_0$ (Section 5) |
@@ -79,10 +80,10 @@ The table below summarizes their expression frames and assembly destinations.
 The startup station of free body $B$ is a sum of three terms:
 
 $$
-s_B=s_{\mathrm{ref}}+\Delta s_{\mathrm{mech},B}+\Delta s_{\mathrm{res},B}.
+s_B=s_{\mathrm{ref}}+\Delta s_{\mathrm{veh}}+\Delta s_B.
 $$
 
-$s_{\mathrm{ref}}$ is the station at which the vehicle's layout reference body is placed, the argument of this run; $\Delta s_{\mathrm{mech},B}$ is the body's mechanical station offset from the layout reference body, a property of the vehicle definition that does not change wherever on a line the vehicle is placed; $\Delta s_{\mathrm{res},B}$ is the amount by which the resolution moved the body along the line, a property of the startup record. Each term has one source: the mechanical layout keeps a single authority, and the record states only what the resolution changed.
+$s_{\mathrm{ref}}$ is the layout-reference station, the argument of this run; $\Delta s_{\mathrm{veh}}$ is the station offset of the vehicle instance the body belongs to, a property of the consist definition and zero without a consist. Their sum is the station of that vehicle's layout zero: the layout zero is a fixed point of the line that belongs to no body and does not move with the vehicle. $\Delta s_B$ is the body's station relative to the layout zero of its vehicle, a property of the startup record that does not change wherever on a line the vehicle is placed; every vehicle instance of a consist uses the same startup record. Each term has one source; the vehicle definition states no body's position on the line.
 
 ### 3.2 The complete track frame at every station
 
@@ -214,7 +215,7 @@ The rail-profile vertical datum offset is a signed length along $+z_T$ that beco
 
 ### 6.3 The common gravity premise
 
-The gravity of the multibody model is the constant vector $\mathbf g_I=g\,\mathbf e_z^I$ with $g>0$, its direction fixed by the track inertial frame (Section 2.1 of the conventions, Section 2.4 of the multibody chapter). The series internal forces, nominal forces and rail-profile vertical datum offset of a startup record are one set of quantities resolved under one value of $g$, and this chapter assumes that the $g$ of the model used in the assembly is the same number as the $g$ under which the record was resolved: this is the premise under which the record is meaningful, not part of its content. $g$ is a model constant and does not belong to $y_0$.
+The gravity of the multibody model is the constant vector $\mathbf g_I=g\,\mathbf e_z^I$ with $g>0$, its direction fixed by the track inertial frame (Section 2.1 of the conventions, Section 2.4 of the multibody chapter). The series internal forces, nominal forces and rail-profile vertical datum offset of a startup record are one set of quantities resolved under one value of $g$, which the record states; the assembly requires it to equal the gravity magnitude of the model exactly and refuses to assemble otherwise. $g$ is a model constant and does not belong to $y_0$.
 
 ### 6.4 Running direction
 
@@ -240,8 +241,8 @@ A wheel-rail contact force plan assembled together with the startup state record
 |---|---|
 | Physical quantities of the startup record: free bodies, revolute joints, Ball-RPY joints, series internal forces, nominal forces, common spin generation, vehicle-level quantities | `ResolvedStartupState`, `FreeBodyStartupState`, `RevoluteJointStartupState`, `BallRpyJointStartupState`, `SeriesSpringViscousDamperForceState`, `PointToPointSeriesSpringBilinearDamperForceState`, `TranslationalSpringDamperNominalForce`, `CommonWheelSpinGeneration`, in [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
 | Definition of the running direction | `StartupRunningDirection`, in [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
-| Mechanical station offset $\Delta s_{\mathrm{mech},B}$ | `VehicleFreeBodyStationOffsetDefinition`, in [`vehicle_definition.h`](../../../libs/configuration/include/orvd/configuration/vehicle_definition.h) |
-| Station sum, formation of $\mathsf q_{IB}$ and $\mathbf p_{IoBo\_I}$, of $\boldsymbol\omega_{IB\_I}$ and $\mathbf v_{IBo\_I}$, of the joint coordinates and of $z_0$ | `AssembleResolvedInitialContext`, in [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
+| Station offset of a vehicle instance $\Delta s_{\mathrm{veh}}$ | `ConsistVehicleInstanceDefinition`, in [`consist_definition.h`](../../../libs/configuration/include/orvd/configuration/consist_definition.h) |
+| Station sum, formation of $\mathsf q_{IB}$ and $\mathbf p_{IoBo\_I}$, of $\boldsymbol\omega_{IB\_I}$ and $\mathbf v_{IBo\_I}$, of the joint coordinates and of $z_0$ | `AssembleResolvedInitialContext`, in [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc); writing of poses and joint coordinates into the named segments of $q_0$: `CalcInitialGeneralizedPositions`, in [`initial_positions.h`](../../../libs/configuration/include/orvd/configuration/initial_positions.h) |
 | $R_{IT}(s)$ and $\mathbf C(s)$ at station $s$ | `TrackGeometry::EvaluateTrackFrame`, `TrackFramePose`, in [`track_geometry.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_geometry.h) and [`track_frame_pose.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_frame_pose.h) |
 | Component order within a free-body segment | `MultibodyModel::GetFreeBodyPositionRange`, `MultibodyModel::GetFreeBodyVelocityRange`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | Component of the $z$ block belonging to each series element | `SystemInstance::series_spring_damper_force_state_range`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
@@ -249,4 +250,4 @@ A wheel-rail contact force plan assembled together with the startup state record
 | Nominal force $\mathbf f_0$ as a context parameter | `SystemInstance::SetNominalForce`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | Rail-profile vertical datum $z_r$ entering the pose constants | `MakePoseConstants`, in [`wheel_rail_contact_personality_assembly.cc`](../../../libs/configuration/src/wheel_rail_contact_personality_assembly.cc); `WheelRailPoseConstants`, in [`wheel_rail_pose.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) |
 | Gravity direction and the model's gravity constant | `GravitationalAccelerationInInertial`, in [`track_inertial_frame.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h); `MultibodyModel::gravity_vector`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
-| Initial projection station of a carrier taken as $s_B$ | `MakeCarrier`, in [`assembled_vehicle_contact_scenario.cc`](../../../libs/configuration/src/assembled_vehicle_contact_scenario.cc); `WheelRailContactCarrierDefinition::initial_projection_station_meters`, in [`wheel_rail_contact_force_plan.h`](../../../libs/forces/include/orvd/forces/wheel_rail_contact_force_plan.h) |
+| Initial projection station of a carrier taken as $s_B$ | `AssembleVehicleContactScenario`, `AssembleConsistContactScenario`, in [`assembled_vehicle_contact_scenario.h`](../../../libs/configuration/include/orvd/configuration/assembled_vehicle_contact_scenario.h); `WheelRailContactCarrierDefinition::initial_projection_station_meters`, in [`wheel_rail_contact_force_plan.h`](../../../libs/forces/include/orvd/forces/wheel_rail_contact_force_plan.h) |
