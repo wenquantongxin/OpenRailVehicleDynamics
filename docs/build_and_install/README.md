@@ -128,7 +128,7 @@ macOS 自动选择 SDK 和 arm64 目标架构，AppleClang 从 Homebrew libomp �
 Windows 命令见 [Windows 手册](WINDOWS.md)。
 
 使用空目录作为安装前缀。五种积分方法共用 `SystemContinuousStateAdvancer` 和
-`SystemIntegrationConfiguration`，见[积分器说明](../../libs/integrators/README.md)。重定位安装测试运行八个
+`SystemIntegrationConfiguration`，见[积分器说明](../../libs/integrators/README.md)。重定位安装测试运行各个独立
 消费者，包含五种积分方法和场景记录读写，并逐个检查运行期依赖；Drake marker 单独作阳性对照。
 
 ## 构建树和本机配置纪律

@@ -52,7 +52,7 @@ done
 
 UCRT64 与 CLANG64 共享归档和 bundle，分别使用独立的依赖 build、依赖安装、产品 build 和产品
 安装目录。产品安装目录应为空；覆盖安装不会清除已退出公共接口的旧头。当前安装验证实际运行
-七个正常消费者，覆盖五种积分方法及场景记录读写，逐个检查普通运行期依赖完整且不含共享 Drake；
+各个正常消费者，覆盖五种积分方法及场景记录读写，逐个检查普通运行期依赖完整且不含共享 Drake；
 Drake marker 另作必须因正确原因被拒绝的阳性对照。
 
 ## Windows 10／11
@@ -67,16 +67,15 @@ UCRT64 GCC／libgomp 和 CLANG64 Clang／LLVM libomp 包名、环境预检、显
 在组包器和 CMake 测试中继续显式指定该 Git。如遇 dubious ownership，核实目录归属，并在当前
 shell 实际使用的 Git 配置中登记准确路径，不以信任所有目录代替排查。
 
-当前默认 Windows 配置注册 99 项 CTest，以配置后的 `ctest -N` 或 `--show-only=json-v1`
-清单为准，分别记录注册数量与实测通过数量。Drake reference、Linux
-专属 SIMPACK Realtime 和 state_stream 在默认 Windows 配置中关闭。真实 OpenMP 团队、七个
-重定位安装消费者和共享 Drake 排除均须实际运行通过，版本和结果统一记录在 Windows 手册。
+默认 Windows 配置的 CTest 清单以配置后的 `ctest -N` 或 `--show-only=json-v1` 为准。
+Drake reference、Linux 专属 SIMPACK Realtime 和 state_stream 在默认 Windows 配置中关闭。
+真实 OpenMP 团队、重定位安装消费者和共享 Drake 排除均须实际运行通过。
 
 SUNDIALS 配置只启用 CVODE 软件包，关闭其全部当前不消费的并行后端和第三方线性代数依赖。
 SUNDIALS 7.7.0 上游仍无条件构建一组基础矩阵、线性/非线性求解模块；本项目不维护私有补丁
 裁剪这些上游强制模块。ORVD 只链接 `cvode`、`nvecserial`、`sunmatrixdense`、
 `sunlinsoldense` 与 `core` 目标。
-ORVD 自身的 OpenMP 消费者是八接口轮轨接触批，与 SUNDIALS 的向量后端无关。
+ORVD 自身以 OpenMP 并行轮轨接口的批量求值和差分 Jacobian 的各列，与 SUNDIALS 的向量后端无关。
 
 `nlohmann/json` 参与配置和场景记录静态库的编译；其类型不会进入 ORVD 公共头或安装导出依赖。已安装
 消费者无需再次查找该包。

@@ -176,9 +176,9 @@ OMP_NUM_THREADS=8 OMP_DYNAMIC=FALSE \
 CTest 完整输出位于构建目录 `Testing/Temporary/LastTest.log`。
 
 `verify_openmp_parallel_execution` 必须观测到至少两个真实 worker。
-`verify_relocated_install_consumer` 会安装到测试专用临时前缀、迁移前缀，再构建和运行八个独立
-消费者，覆盖五种积分方法、配置与资产、线路、不平顺、轮轨接触、力元、场景记录与资源读写、可移植状态流编解码。
-八个程序均须通过普通 DLL 完整解析和无共享 Drake 检查；Drake marker 阳性对照须因含共享 Drake
+`verify_relocated_install_consumer` 会安装到测试专用临时前缀、迁移前缀，再构建和运行各个独立
+消费者，覆盖五种积分方法、配置与资产、线路、不平顺、轮轨接触、力元、场景记录与资源读写、可移植状态流编解码、
+车辆工程读写与编辑。这些程序均须通过普通 DLL 完整解析和无共享 Drake 检查；Drake marker 阳性对照须因含共享 Drake
 而被拒绝。需要详细诊断时可单独运行这两项：
 
 ```sh
@@ -255,35 +255,3 @@ npm.cmd run dev
 `npm.cmd` 可直接在 PowerShell 中执行；安装依赖时使用 `--package-lock=false`。
 生产构建包含 `tsc --noEmit`，输出到 `dist/`；浏览器可直接选择上述 `scene_record` 文件夹。
 更多加载方式见[查看器说明](../../apps/scene_viewer_web/README.md)。
-
-## Windows 验证记录
-
-验证系统为 Windows 10 Pro 22H2 x64，版本 `10.0.19045.7663`。
-MSYS2 完整更新后，两套工具链串行完成四个依赖及许可证目标构建，再从空产品构建／安装目录
-验证同一工作树。使用 Release、C++23、`BUILD_TESTING=ON`，上述三个可选项均关闭。
-
-| 环境 | 编译器及 OpenMP runtime | CTest 注册／通过 | 重定位正常消费者 | 正式产品安装目录 |
-|---|---|---|---|---|
-| UCRT64 | GCC 16.2.0（MSYS2 Rev6），libgomp 16.2.0 | 99／99 | 7／7 | `F:/orvd-work/ucrt-review-install` |
-| CLANG64 | Clang 23.1.3，LLVM libomp 23.1.3 | 99／99 | 7／7 | `F:/orvd-work/clang-review-install` |
-
-共同工具为 CMake 4.4.4、Ninja 1.13.2、Python 3.14.8、Git for Windows 2.56.0.windows.1。
-复验使用 `release` 预设并显式指定工具链、依赖和安装前缀，构建目录为
-`F:/orvd-work/ucrt-review-build` 与 `F:/orvd-work/clang-review-build`。
-构建并行度为 8；CTest 使用 `OMP_NUM_THREADS=8`、`OMP_DYNAMIC=FALSE` 和 `-j1` 执行全部注册测试。
-两套 OpenMP 探针均通过真实双 worker 的静态批和动态列循环检查（报告最大线程数 8）；
-GCC 的 `_OPENMP=202111`，Clang 的 `_OPENMP=202011`。
-安装后的五种积分方法均通过解析转子检查，场景记录写入并读回成功；七个消费者的普通 DLL 均可
-解析且无共享 Drake，Drake marker 均因正确原因被拒绝。正式安装后的独立消费者也成功构建运行。
-
-上面的 30 ms IRW 命令在两套环境中均生成 4 帧记录和 `COMPLETE`；查看器的 `check-record`
-命令均成功解析这些记录及显示绑定。
-
-前端使用 Node 24.21.0／npm 11.19.0，48／48 测试和包含 TypeScript 检查的生产构建通过。
-CLANG64 构建输出 `wheel_spin_sampling.h` 未使用私有字段告警；Vite 输出主包超过 500 kB 的
-体积提示。
-
-日志保存在仓库外 `F:/orvd-work/logs`：`ucrt-review-*`／`clang-review-*` 包含复验的配置、构建、
-CTest 清单、完整测试输出和安装／下游消费记录；`viewer-*` 包含前端安装、测试、构建与实际依赖版本。
-TDM-GCC 的登记卸载项、安装目录及用户／系统 PATH 对应条目均已清除，备份位于
-`F:/orvd-work/system-backup`。旧 `build/release` 已移至该备份目录，结果和研究脚本保留。

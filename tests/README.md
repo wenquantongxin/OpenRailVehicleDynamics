@@ -14,7 +14,7 @@
 | `system_assembly/` | 不可变系统描述、唯一状态所有权与静态求值/事件计划 |
 | `orvd_candidate/` | ORVD 候选观测端及其已构建产物的共享 Drake 动态闭包检查 |
 | `drake_reference/` | Drake 参考发射器、跨进程比较与缓存失效语义探针，默认不构建 |
-| `installation/` | 安装前缀迁移、八个独立 `find_package` 消费者、五种积分方法、场景资源读写、可移植状态流及共享 Drake 依赖判别 |
+| `installation/` | 安装前缀迁移、各自独立的 `find_package` 消费者、五种积分方法、场景资源读写、可移植状态流、车辆工程读写与编辑及共享 Drake 依赖判别 |
 | `unit/` | 逐模块单元测试 |
 
 测试由 CTest 注册。`BUILD_TESTING=OFF` 时整个测试树不进入构建。
@@ -133,7 +133,7 @@ Newton 校正、定义边界延长和非法输入。
 ## 安装消费者
 
 安装测试先把当前构建安装到临时前缀，再整体迁移该前缀；随后从独立源码目录仅通过
-`find_package(OpenRailVehicleDynamics CONFIG REQUIRED)` 构建八个正常消费者：
+`find_package(OpenRailVehicleDynamics CONFIG REQUIRED)` 构建下表所列的正常消费者：
 
 | 消费者 | 实际运行内容 |
 |---|---|
@@ -145,11 +145,13 @@ Newton 校正、定义边界延长和非法输入。
 | `forces_installation_smoke` | 仅链接力元目标并构造、求值公共力元 |
 | `scene_stream_installation_smoke` | 仅链接可移植状态流库，编码、分包、解析报头并解码状态正文 |
 | `scene_record_installation_smoke` | 从单刚体模型采样，写入临时场景记录，再读取并核对刚体名称和位置 |
+| `vehicle_project_installation_smoke` | 仅链接车辆工程目标，围绕单刚体车辆定义建立工程，导入起动位置并分组，检查后生成车辆定义，再存入工程目录、列出并读回 |
+| `vehicle_project_editing_installation_smoke` | 仅链接车辆工程编辑目标，修改刚体初始位置，检查并核对绘制位置后撤销；从模型树读到该刚体并设置重力加速度 |
 
 每个消费者必须实际执行且退出码为零；日志逐项记录运行和通过结果。安装元数据不得含原安装前缀、
-源码路径或 `/opt`。八个程序统一用现有 CMake 平台运行期依赖检查器检查动态闭包，普通未解析
-依赖和共享 Drake 均明确失败。另一个已实际装载 Drake marker 共享库的程序是阳性对照，必须
-返回非零退出码，且诊断中明确指出共享 Drake 依赖。测试夹具显式复用当前构建实际采用的
+源码路径或 `/opt`。这些程序统一用现有 CMake 平台运行期依赖检查器检查动态闭包，普通未解析
+依赖和共享 Drake 均明确失败。另一个已实际装载 Drake marker 共享库的程序是阳性对照：它本身须
+正常退出，对它运行的依赖检查器则须返回非零，且诊断中明确指出共享 Drake 依赖。测试夹具显式复用当前构建实际采用的
 Eigen、fmt 与 SUNDIALS 配置目录，
 因此同样适用于依赖位于自定义离线目录的开发环境；安装元数据另行钉住 fmt 查找不得受 `PATH`
 上其他工具链污染。
