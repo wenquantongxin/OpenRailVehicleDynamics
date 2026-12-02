@@ -41,7 +41,8 @@ const elementKinds = [
 ];
 
 const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero'];
-const domainKeys = ['track'];
+const domainKeys = ['track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions',
+  'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic'];
 const domainCommands = ['replace_track_geometry', 'list_track_geometries'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 
@@ -52,6 +53,10 @@ const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 const propertyNames = [
   'moves_freely_in_world',
   'track_geometry_path',
+  'start_track_station_meters', 'station_node_spacing_meters', 'superelevation_reference_baselength_meters',
+  'superelevation_meters', 'start_side', 'start_radius_meters', 'end_side', 'end_radius_meters', 'centerline_upward_grade',
+  'start_centerline_upward_grade', 'end_centerline_upward_grade', 'start_superelevation_meters',
+  'end_superelevation_meters', 'after_segment', 'before_segment', 'window_length_meters',
   'vehicle_layout_reference_track_station_meters',
   'mass_kilograms',
   'center_of_mass_in_body_frame_meters',
@@ -74,6 +79,19 @@ const propertyNames = [
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
   ['Line geometry', '线形'],
+  ['Line parameters', '线形参数'], ['Horizontal alignment', '平面'], ['Longitudinal profile', '纵断面'],
+  ['Superelevation', '超高'], ['Segments', '段表'], ['Quintic seams', '五次接缝表'],
+  ['Start station', '起点里程'], ['Station node spacing', '站位节点间距'], ['Superelevation reference baselength', '超高参考基长'],
+  ['Straight', '直线'], ['Left circular curve', '左圆曲线'], ['Right circular curve', '右圆曲线'],
+  ['Hermite cubic transition', 'Hermite 三次缓和段'], ['Hermite cubic transition', 'Hermite 三次过渡段'],
+  ['Constant grade', '等坡段'], ['Parabolic vertical curve', '抛物线竖曲线'], ['Circular vertical curve', '圆弧竖曲线'],
+  ['Constant', '常值段'], ['Quintic seam', '五次接缝'], ['Seam', '接缝'],
+  ['Station', '里程'], ['Centerline', '中心线'], ['Elevation', '高程'], ['Level difference', '超高值'],
+  ['Inertial Y', '惯性系 Y'], ['Inertial X', '惯性系 X'], ['Left', '左弯'], ['Right', '右弯'],
+  ['Start side', '起点侧别'], ['Start radius', '起点半径'], ['End side', '终点侧别'], ['End radius', '终点半径'],
+  ['Shape', '段型'], ['Length', '长度'], ['Radius', '半径'], ['Grade', '坡度'],
+  ['Start grade', '起点坡度'], ['End grade', '终点坡度'], ['Start level difference', '起点超高'], ['End level difference', '终点超高'],
+  ['After segment', '前段序号'], ['Before segment', '后段序号'], ['Window length', '接缝窗长'],
   ['Replace line geometry', '替换线形'],
   ['Globals', '全局'],
   ['Gravity', '重力加速度'],

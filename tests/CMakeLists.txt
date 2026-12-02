@@ -1588,6 +1588,7 @@ add_executable(verify_vehicle_project_editing
     vehicle_project_editing/vehicle_project_property_subjects_header_self_containment.cc
     vehicle_project_editing/vehicle_project_subject_edit_refusal_header_self_containment.cc
     vehicle_project_editing/vehicle_project_subject_properties_header_self_containment.cc
+    vehicle_project_editing/vehicle_project_track_profiles_header_self_containment.cc
     vehicle_project_editing/vehicle_project_model_tree_by_domains_header_self_containment.cc
     vehicle_project_editing/vehicle_project_rigid_body_attachments_header_self_containment.cc
     vehicle_project_editing/vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians_header_self_containment.cc
@@ -1815,6 +1816,15 @@ add_test(NAME verify_vehicle_modeling_service
         $<TARGET_FILE:orvd_vehicle_modeling_service>
         ${PROJECT_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/vehicle-modeling-service-projects)
+
+add_executable(compare_edited_track_geometry vehicle_project_editing/compare_edited_track_geometry.cc)
+orvd_configure_first_party_target(compare_edited_track_geometry)
+target_link_libraries(compare_edited_track_geometry PRIVATE orvd_vehicle_project)
+add_test(NAME verify_track_profile_editing
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_project_editing/verify_track_profile_editing.py
+        $<TARGET_FILE:orvd_vehicle_modeling_service> ${PROJECT_SOURCE_DIR}
+        $<TARGET_FILE:compare_edited_track_geometry>)
 
 # Contact declarations bind arbitrary free carriers and wheel-joint names;
 # reference data load strictly and carrier aliases reach initial assembly.

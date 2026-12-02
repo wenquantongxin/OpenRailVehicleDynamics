@@ -186,6 +186,22 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Pr
     });
 }
 
+constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::TrackGeometryRecord>) {
+    using Record = configuration::TrackGeometryRecord;
+    return std::to_array<SettingsRecordProperty<Record>>({
+        {"start_track_station_meters",
+         {"Start station", "起点里程"},
+         EditableSettingsMember<Record>(SettingsMember<&Record::start_track_station_meters>())},
+        {"station_node_spacing_meters",
+         {"Station node spacing", "站位节点间距"},
+         EditableSettingsMember<Record>(SettingsMember<&Record::station_node_spacing_meters>())},
+        {"superelevation_reference_baselength_meters",
+         {"Superelevation reference baselength", "超高参考基长"},
+         EditableSettingsMember<Record>(
+             SettingsMember<&Record::superelevation_reference_baselength_meters>())},
+    });
+}
+
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::VehicleDefinition>) {
     using Record = configuration::VehicleDefinition;
     return std::to_array<SettingsRecordProperty<Record>>({
@@ -432,6 +448,17 @@ struct SettingsRecords<ProjectSettings::kRail> {
 };
 
 template <>
+struct SettingsRecords<ProjectSettings::kTrackGeometry> {
+    using Record = configuration::TrackGeometryRecord;
+    static constexpr std::string_view kSettingsWord = "track_geometry";
+    static constexpr std::string_view kSettingsDescription = "line geometry parameters";
+    static constexpr std::string_view kRequiredRecord = "track";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return project.track ? &project.track->geometry : nullptr;
+    }
+};
+
+template <>
 struct SettingsRecords<ProjectSettings::kContactComputation> {
     using Record = configuration::VehicleContactComputationSettings;
     static constexpr std::string_view kSettingsWord = "contact_computation";
@@ -492,6 +519,8 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
         case ProjectSettings::kRail:
             return visitor(SettingsRecords<ProjectSettings::kRail>{});
+        case ProjectSettings::kTrackGeometry:
+            return visitor(SettingsRecords<ProjectSettings::kTrackGeometry>{});
         case ProjectSettings::kContactComputation:
             return visitor(SettingsRecords<ProjectSettings::kContactComputation>{});
     }

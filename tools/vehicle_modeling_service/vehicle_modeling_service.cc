@@ -69,11 +69,12 @@
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
 //   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero, wheel, rail,
-//                  contact_computation: the project's settings, which are not
+//                  contact_computation, track_geometry: the project's settings, which are not
 //                  elements and are never created, removed, renamed or named
 //                  by a reference
-//   subject        {"element": <element>} or {"settings": "<settings word>"}:
-//                  what has properties
+//   subject        {"element": <element>}, {"settings": "<settings word>"} or
+//                  {"sequence": {"group": "<word>", "table": "<word>", "index": <row> or null}}.
+//                  A null index selects the table; row indices are zero based.
 //   title          {"en": "<text>", "zh": "<text>"}: a text for people, in
 //                  English and in Chinese
 //   vector         [x, y, z]
@@ -158,14 +159,14 @@
 //   frame; its initial angular velocity uses the body frame. Every vector3
 //   carries component_titles, empty for unnamed components.
 //   A stated load condition uses configuration identifier syntax. Visual axes are read-only.
-//   Of the settings, the load condition, rail datum offset, gravity,
+//   Of the settings, the layout zero, line parameters, load condition, rail datum offset, gravity,
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the rail's track_gauge_meters,
 //   gauge_measuring_depth_meters, pose_rail_cant_radians (the wheel-rail pose
 //   and gauge datum's), geometry_rail_cant_radians (the contact geometry's)
 //   and profile_origin_mode are editable, the gravity also while the project
 //   states none; the rest is read-only. A numeric settings value is judged no
-//   further than being finite: check judges the gravity, and a run the wheel
+//   further than being finite: check judges gravity and line geometry, and a run the wheel
 //   and rail values it assembles.
 //
 // Commands
@@ -250,13 +251,12 @@
 //                       naming it; interfaces naming a carrier the project does
 //                       not have are under "Owner not found". Without a contact
 //                       record it has no children and a note saying so.
-//       Track           replacement of the embedded geometry, or marked unconfigured
+//       Track           line parameters, profile tables and geometry replacement, or unconfigured
 //       Substructures   not provided
-//     key is unique in the tree and stays a node's key across edits, except
-//     that an element node's key follows the element's name and the keys of
-//     the nodes below it follow it. title is null for an element node, which
-//     shows the element's name; an element of a list of several kinds shows
-//     its kind's title as a tag. subject is what selecting the node selects,
+//     Keys are unique in the tree. Element keys follow the element name, descendants
+//     follow their parent, and sequence row keys follow declaration indices.
+//     An element node has a null title and shows its name; a list of several kinds shows
+//     the element kind's title as a tag. subject is what selecting the node selects,
 //     null for grouping, informational and action rows. provided is false for what is not provided
 //     yet: such a node has no subject, no offers and no children, and its note
 //     says what will be there. note is one line shown with the node:
@@ -313,7 +313,7 @@
 //     reference that names none is null and editable, and so is the gravity of
 //     a project that states none. Refused for wheel, rail and
 //     contact_computation while the project has no contact record, and for vehicle_layout_zero
-//     while it has no track.
+//     or track_geometry while it has no track. Sequence subjects also return sequence_table.
 //     attachment is null but for a rigid body, whose attachment is read from
 //     the records alone, whatever check would say of them. A joint relates two
 //     bodies when its two ends name frames on two different bodies of the
@@ -336,6 +336,18 @@
 //     a body this body does not reach through joints once the joint it hangs
 //     on is taken away, body by body, each before its fixed frames.
 //
+//   edit_sequence {sequence: {group, table, index: null}, operation, index, [to], [choice]}
+//     Insert, remove or move one row in declaration order as one undo step. Row indices
+//     are zero based; insertion precedes the given index and the end index appends.
+//     A seam follows two adjacent segments in order, counting the end as the last segment's
+//     neighbour. A segment edit that separates the pair removes the seam in the same undo step.
+//     A seam indexed beyond the table shifts with insertions and removals before it.
+//     Returns the selected subject. A sequence subject in get_properties also receives
+//     sequence_table with typed columns, units, row labels and cells, and insert choices.
+//   get_sequence_plot {sequence, range: null or [start,end], samples}
+//     Samples the line in the requested station range (null uses the full line), with 2 to 4096
+//     samples. Returns axes, range and named curves, or a null plot for invalid geometry.
+//
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //     result: {}
 //     Replaces the embedded geometry in one edit and retains the layout station.
@@ -347,13 +359,11 @@
 //     value is required, null included: an explicit null makes a reference
 //     that may name none name none. The value is read as the property's value
 //     kind, and a value of another shape is refused. The edit is then refused
-//     unless the element exists or the project holds the settings, which it
-//     holds of vehicle_layout_zero only with a track, and of wheel, rail and
-//     contact_computation only with a contact record,
-//     the property is editable, every number in the value is finite, a
-//     rotation's three angles included, a reference names an element of one of
-//     its referenced_kinds or, where optional, none, a token is one of its
-//     choices, and a new name is not empty and taken by no other element of
+//     unless the subject exists. The project holds track_geometry and vehicle_layout_zero
+//     only with a track, and wheel, rail and contact_computation only with a contact record.
+//     The property must be editable. Numbers must be finite, including a rotation's three
+//     angles. A reference names an element of one of its referenced_kinds or, where optional,
+//     none. A token is one of its choices, and a new name is not empty and taken by no other element of
 //     the element's name space. Renaming changes every reference to the element
 //     and its group memberships, its initial state and, for a body, its
 //     wheel-pair reference and visual parts. References the project already
@@ -561,6 +571,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
+#include "orvd/vehicle_project_editing/vehicle_project_track_profiles.h"
 
 namespace {
 
@@ -594,6 +605,7 @@ using orvd::vehicle_project_editing::RigidBodyAttachment;
 using orvd::vehicle_project_editing::RigidBodyAttachmentChoice;
 using orvd::vehicle_project_editing::RigidBodyAttachmentDescription;
 using orvd::vehicle_project_editing::SaturatedPiecewiseLinearDamperCurve;
+using orvd::vehicle_project_editing::SequenceSubject;
 using orvd::vehicle_project_editing::SubjectEditRefusal;
 using orvd::vehicle_project_editing::Title;
 using orvd::vehicle_project_editing::VehicleProjectEditingSession;
@@ -673,6 +685,12 @@ ProjectSettings ProjectSettingsNamed(std::string_view word) {
 Json EncodeSubject(const PropertySubject& subject) {
     if (const auto* const element = std::get_if<ElementReference>(&subject)) {
         return Json{{"element", EncodeElement(*element)}};
+    }
+    if (const auto* row = std::get_if<SequenceSubject>(&subject)) {
+        return Json{{"sequence",
+                     {{"group", row->group},
+                      {"table", row->table},
+                      {"index", row->index ? Json(*row->index) : Json(nullptr)}}}};
     }
     return Json{{"settings", std::string(orvd::vehicle_project_editing::ProjectSettingsWord(
                                  std::get<ProjectSettings>(subject)))}};
@@ -835,11 +853,36 @@ ElementReference DecodeElement(const Json& element) {
             element.at("name").get<std::string>()};
 }
 
-// An element when the subject names one, otherwise settings.
+std::size_t NonnegativeInteger(const Json& value, std::string_view label = "a row index") {
+    if (!value.is_number_unsigned())
+        throw std::invalid_argument(std::string(label) + " must be a non-negative integer");
+    return value.get<std::size_t>();
+}
+
+orvd::vehicle_project_editing::SequenceEdit DecodeSequenceEdit(const Json& request) {
+    using namespace orvd::vehicle_project_editing;
+    const auto operation = request.at("operation").get<std::string>();
+    if (operation == "insert")
+        return InsertSequenceRow{request.at("choice").get<std::string>()};
+    if (operation == "remove")
+        return RemoveSequenceRow{};
+    if (operation == "move")
+        return MoveSequenceRow{NonnegativeInteger(request.at("to"))};
+    throw std::invalid_argument("unknown sequence operation '" + operation + "'");
+}
+
+SequenceSubject DecodeSequence(const Json& sequence) {
+    const auto& index = sequence.at("index");
+    return {sequence.at("group").get<std::string>(), sequence.at("table").get<std::string>(),
+            index.is_null() ? std::nullopt : std::optional{NonnegativeInteger(index)}};
+}
+
 PropertySubject DecodeSubject(const Json& subject) {
     if (subject.contains("element")) {
         return DecodeElement(subject.at("element"));
     }
+    if (subject.contains("sequence"))
+        return DecodeSequence(subject.at("sequence"));
     return ProjectSettingsNamed(subject.at("settings").get<std::string>());
 }
 
@@ -1311,6 +1354,61 @@ Json EncodeVisualGeometry(const VehicleProject& project) {
                 {"problems", std::move(problems)}};
 }
 
+Json EncodeSequenceTable(const VehicleProject& project, SequenceSubject table) {
+    table.index.reset();
+    const auto data = orvd::vehicle_project_editing::ReadTrackTable(project, table);
+    Json columns = Json::array(), rows = Json::array(), choices = Json::array();
+    for (const auto& column : data.columns) {
+        auto encoded = EncodeDescription(column.property);
+        encoded["unit"] = column.unit;
+        columns.push_back(std::move(encoded));
+    }
+    for (std::size_t i = 0; i < data.rows.size(); ++i) {
+        auto row = table;
+        row.index = i;
+        Json cells = Json::array();
+        for (std::size_t j = 0; j < data.columns.size(); ++j)
+            cells.push_back(EncodePropertyValue(data.rows[i].cells[j], data.columns[j].property));
+        rows.push_back({{"subject", EncodeSubject(row)},
+                        {"label", data.rows[i].label},
+                        {"cells", std::move(cells)}});
+    }
+    for (const auto& [value, title] : data.insert_choices)
+        choices.push_back({{"value", value}, {"title", EncodeTitle(title)}});
+    return {{"subject", EncodeSubject(table)},
+            {"title", EncodeTitle(data.title)},
+            {"columns", std::move(columns)},
+            {"rows", std::move(rows)},
+            {"insert_choices", std::move(choices)}};
+}
+
+Json GetSequencePlot(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
+    const auto table = DecodeSequence(request.at("sequence"));
+    std::optional<std::array<double, 2>> range;
+    if (!request.at("range").is_null()) {
+        if (!IsNumbers(request.at("range"), 2))
+            throw std::invalid_argument("plot range takes two numbers");
+        range = request.at("range").get<std::array<double, 2>>();
+    }
+    const auto plot = session.ReadSequencePlot(
+        table, range, NonnegativeInteger(request.at("samples"), "plot samples"));
+    if (!plot)
+        return Accepted(id, session, {{"plot", nullptr}});
+    const auto axis = [](const auto& a) {
+        return Json{{"title", EncodeTitle(a.title)}, {"unit", a.unit}, {"value_kind", "number"}};
+    };
+    return Accepted(
+        id, session,
+        {{"plot",
+          {{"horizontal", axis(plot->horizontal)},
+           {"vertical", axis(plot->vertical)},
+           {"parameter", axis(plot->parameter)},
+           {"range", plot->range},
+           {"equal_scale", plot->equal_scale},
+           {"curves",
+            Json::array({Json{{"title", EncodeTitle(plot->title)}, {"points", plot->points}}})}}}});
+}
+
 Json GetProperties(const Json& id, const Json& request,
                    const VehicleProjectEditingSession& session) {
     const PropertySubject subject = DecodeSubject(request.at("subject"));
@@ -1327,14 +1425,15 @@ Json GetProperties(const Json& id, const Json& request,
         properties.push_back(std::move(property));
     }
     const auto* const element = std::get_if<ElementReference>(&subject);
-    return Accepted(
-        id, session,
-        Json{{"properties", std::move(properties)},
-             {"attachment",
-              element != nullptr && element->kind == ElementKind::kRigidBody
-                  ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
-                        session.project(), element->name))
-                  : Json(nullptr)}});
+    Json result{{"properties", std::move(properties)},
+                {"attachment",
+                 element != nullptr && element->kind == ElementKind::kRigidBody
+                     ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
+                           session.project(), element->name))
+                     : Json(nullptr)}};
+    if (const auto* row = std::get_if<SequenceSubject>(&subject))
+        result["sequence_table"] = EncodeSequenceTable(session.project(), *row);
+    return Accepted(id, session, std::move(result));
 }
 
 // The value given for the property `described`, read as the value kind the
@@ -1535,6 +1634,21 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                     request.at("track_geometry_path").get<std::string>()));
             return Accepted(id, open_session, Json::object());
         }
+        if (command == "edit_sequence") {
+            const auto row = DecodeSequence(request.at("sequence"));
+            try {
+                const auto index = NonnegativeInteger(request.at("index"));
+                const auto edit = DecodeSequenceEdit(request);
+                const auto selected = open_session.EditSequence(row, index, edit);
+                if (!selected)
+                    return RefusedEdit(id, selected.error());
+                return Accepted(id, open_session, {{"subject", EncodeSubject(*selected)}});
+            } catch (const std::invalid_argument& malformed_request) {
+                return Refused(id, row, std::nullopt, malformed_request.what());
+            }
+        }
+        if (command == "get_sequence_plot")
+            return GetSequencePlot(id, request, open_session);
         if (command == "get_model_tree") {
             return Accepted(id, open_session,
                             EncodeModelTree(open_session.project(), track_geometries));

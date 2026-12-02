@@ -36,14 +36,15 @@
 //   naming it; interfaces naming a carrier the project does not have are
 //   listed under "Owner not found". Without a contact record the domain has no
 //   rows and a note saying so.
-// - Track: geometry replacement for a project with a line, otherwise marked unconfigured.
+// - Track: line parameters, each profile's segment and seam tables, and geometry replacement.
+//   A project without a line marks the domain unconfigured.
 // - Substructures: not provided yet.
 // A row's offers say what its "+" creates and with which properties fixed: a
 // marker or shape on its body, a contact interface on its carrier. A row with neither
 // offers nor bodies to attach has no "+".
 //
-// A row keeps its key across edits; an element row's key follows its
-// element's name, and the rows below an element row follow it.
+// Element keys follow names and their children follow the parent. An indexed row's
+// key follows its declaration index.
 
 namespace orvd::vehicle_project_editing {
 

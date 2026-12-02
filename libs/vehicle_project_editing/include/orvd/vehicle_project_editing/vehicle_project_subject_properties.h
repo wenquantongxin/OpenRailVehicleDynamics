@@ -16,7 +16,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
 
-// The properties of a project's subjects, its elements and its settings
+// The properties of a project's elements, settings and indexed rows
 // (vehicle_project_property_subjects.h), for an interface that shows, creates
 // and edits them without knowing any record's fields.
 //

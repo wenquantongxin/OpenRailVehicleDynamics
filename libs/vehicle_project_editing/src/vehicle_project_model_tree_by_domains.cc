@@ -13,6 +13,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "vehicle_project_element_name_spaces.h"
+#include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
 namespace {
@@ -296,6 +297,9 @@ std::vector<ModelTreeNode> DescribeModelTree(
     domains.push_back(DescribeWheelRail(project, keys));
     ModelTreeNode track{.key = "track", .title = Title{"Track", "线路"}};
     if (project.track) {
+        track.children.push_back(
+            SettingsRow(ProjectSettings::kTrackGeometry, {"Line parameters", "线形参数"}));
+        internal::AppendTrackProfiles(project.track->geometry, track.children);
         ModelTreeChoiceAction replace{"replace_track_geometry",
                                       "track_geometry_path",
                                       {"Replace line geometry", "替换线形"},

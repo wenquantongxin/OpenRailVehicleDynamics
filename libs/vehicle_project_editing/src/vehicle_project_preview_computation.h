@@ -12,7 +12,7 @@
 namespace orvd::vehicle_project_editing::internal {
 
 struct PreviewTrack {
-    track_geometry::TrackGeometry line;
+    const track_geometry::TrackGeometry& line;
     configuration::internal::TrackLayoutZero zero;
 };
 

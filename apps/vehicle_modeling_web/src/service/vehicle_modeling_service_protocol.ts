@@ -19,7 +19,8 @@ export interface BilingualTitle {
  * What has properties: an element, or settings that are not an element. The
  * settings word is the service's; the interface passes it on and never reads it.
  */
-export type PropertySubject = { element: ElementReference } | { settings: string };
+export interface SequenceLocation { group: string; table: string; index: number | null }
+export type PropertySubject = { element: ElementReference } | { settings: string } | { sequence: SequenceLocation };
 
 export type Vector3 = [number, number, number];
 /** Three rows of a 3x3 matrix: a rotation in the preview's drawings; in a rotation property, what the record holds. */
@@ -359,10 +360,19 @@ function readTitle(value: unknown, what: string): BilingualTitle {
   return { en: text(field(value, 'en', what), `${what}.en`), zh: text(field(value, 'zh', what), `${what}.zh`) };
 }
 
-/** A subject: an element, or settings by the service's word for them. */
+/** A selectable element, settings page, table or row. */
 export function readSubject(value: unknown, what: string): PropertySubject {
   if (typeof value === 'object' && value !== null && 'element' in value) {
     return { element: readElement(field(value, 'element', what), `${what}.element`) };
+  }
+  if (typeof value === 'object' && value !== null && 'sequence' in value) {
+    const sequence = value.sequence;
+    const index = nullable(field(sequence, 'index', what), (raw) => {
+      const n = number(raw, what);
+      if (!Number.isSafeInteger(n) || n < 0) throw new Error('invalid sequence index');
+      return n;
+    });
+    return { sequence: { group: choiceText(field(sequence, 'group', what), what), table: choiceText(field(sequence, 'table', what), what), index } };
   }
   return { settings: text(field(value, 'settings', what), `${what}.settings`) };
 }
@@ -737,7 +747,7 @@ export function sameElement(a: ElementReference | null, b: ElementReference | nu
   return a !== null && b !== null && a.kind === b.kind && a.name === b.name;
 }
 
-/** The element a subject is, or null for settings. */
+/** The element selected by this subject, if any. */
 export function subjectElement(subject: PropertySubject | null): ElementReference | null {
   return subject !== null && 'element' in subject ? subject.element : null;
 }
@@ -745,10 +755,88 @@ export function subjectElement(subject: PropertySubject | null): ElementReferenc
 export function sameSubject(a: PropertySubject | null, b: PropertySubject | null): boolean {
   if (a === null || b === null) return false;
   if ('element' in a) return 'element' in b && sameElement(a.element, b.element);
-  return 'settings' in b && a.settings === b.settings;
+  if ('settings' in a) return 'settings' in b && a.settings === b.settings;
+  return 'sequence' in b && a.sequence.group === b.sequence.group && a.sequence.table === b.sequence.table && a.sequence.index === b.sequence.index;
 }
 
-/** One string per subject, for keys: an element's, or the settings word's. */
+/** Stable keys for named subjects and indexed rows. */
 export function subjectKey(subject: PropertySubject): string {
+  if ('sequence' in subject) return `sequence/${subject.sequence.group}/${subject.sequence.table}/${subject.sequence.index ?? ''}`;
   return 'element' in subject ? `element/${elementKey(subject.element)}` : `settings/${subject.settings}`;
+}
+
+export interface SequenceTable {
+  location: SequenceLocation;
+  title: BilingualTitle;
+  columns: { title: BilingualTitle; unit: string }[];
+  rows: { subject: PropertySubject; label: string; cells: (number | BilingualTitle | null)[] }[];
+  choices: { value: string; title: BilingualTitle }[];
+}
+
+export function readSequenceTable(result: unknown): SequenceTable {
+  const data = field(result, 'sequence_table', 'get_properties');
+  const title = readTitle(field(data, 'title', 'sequence table'), 'sequence table');
+  const subject = readSubject(field(data, 'subject', 'sequence table'), 'table subject');
+  if (!('sequence' in subject) || subject.sequence.index !== null) throw new Error('invalid table subject');
+  const columns = list(field(data, 'columns', 'sequence table'), 'columns').map((column) => {
+    const property = propertyDescription(column);
+    if (property.valueKind !== 'number' && property.valueKind !== 'token') throw new Error('invalid column kind');
+    return { property, title: property.title, unit: text(field(column, 'unit', property.name), property.name) };
+  });
+  const rows = list(field(data, 'rows', 'sequence table'), 'rows').map((row, index) => {
+    const target = readSubject(field(row, 'subject', 'row'), 'row subject');
+    if (!sameSubject(target, { sequence: { ...subject.sequence, index } })) throw new Error('invalid table row subject');
+    const values = list(field(row, 'cells', 'row'), 'row cells');
+    if (values.length !== columns.length) throw new Error('table row has the wrong number of cells');
+    const cells = values.map((value, i) => nullable(value, (entry) => {
+      const p = columns[i]!.property;
+      if (p.valueKind === 'number') return number(entry, p.name);
+      const token = text(entry, p.name);
+      const title = p.choiceTitles[token];
+      if (!p.choices.includes(token) || !title) throw new Error('unknown table cell choice');
+      return title;
+    }));
+    return { subject: target, label: choiceText(field(row, 'label', 'row'), 'row label'), cells };
+  });
+  const choices = list(field(data, 'insert_choices', 'sequence table'), 'insert choices').map((entry) => ({
+    value: choiceText(field(entry, 'value', 'choice'), 'choice'), title: readTitle(field(entry, 'title', 'choice'), 'choice'),
+  }));
+  if (choices.length === 0) throw new Error('missing table insert choices');
+  return { location: subject.sequence, title, columns, rows, choices };
+}
+
+export type PlotRange = [number, number];
+interface PlotAxis { title: BilingualTitle; unit: string }
+export interface SequencePlot {
+  horizontal: PlotAxis;
+  vertical: PlotAxis;
+  parameter: PlotAxis;
+  range: PlotRange;
+  equalScale: boolean;
+  curves: { title: BilingualTitle; points: PlotRange[] }[];
+}
+
+export function readSequencePlot(result: unknown): SequencePlot | null {
+  return nullable(field(result, 'plot', 'get_sequence_plot'), (plot) => {
+    const axis = (key: string): PlotAxis => {
+      const value = field(plot, key, 'plot');
+      if (field(value, 'value_kind', key) !== 'number') throw new Error('invalid plot axis kind');
+      return { title: readTitle(field(value, 'title', key), key), unit: text(field(value, 'unit', key), key) };
+    };
+    const pair = (value: unknown): PlotRange => {
+      const p = list(value, 'coordinate pair');
+      if (p.length !== 2 || !p.every((x) => typeof x === 'number' && Number.isFinite(x))) throw new Error('invalid plot coordinates');
+      return [p[0] as number, p[1] as number];
+    };
+    const curves = list(field(plot, 'curves', 'plot'), 'curves').map((curve) => ({
+      title: readTitle(field(curve, 'title', 'curve'), 'curve'),
+      points: list(field(curve, 'points', 'curve'), 'points').map(pair),
+    }));
+    const range = pair(field(plot, 'range', 'plot'));
+    if (range[0] >= range[1] || !curves.length || curves.some((curve) => curve.points.length < 2)) {
+      throw new Error('invalid plot extent or empty curve');
+    }
+    return { horizontal: axis('horizontal'), vertical: axis('vertical'), parameter: axis('parameter'),
+      range, equalScale: truth(field(plot, 'equal_scale', 'plot'), 'equal_scale'), curves };
+  });
 }

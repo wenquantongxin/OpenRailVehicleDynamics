@@ -17,6 +17,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
+#include "orvd/vehicle_project_editing/vehicle_project_track_profiles.h"
 
 // The command layer a graphical modelling tool drives over one vehicle
 // project: the project being edited, the project file it is associated with if
@@ -27,8 +28,8 @@
 // and nothing here knows a window. Whatever an interface can do through a
 // session, a test can do without one, saving included.
 //
-// An edit sets a property of an element or of the project's settings, changes
-// how a rigid body is attached, creates an element or removes one. Each is
+// An edit sets a subject property, changes an indexed table or a body attachment,
+// replaces the line geometry, creates an element or removes one. Each is
 // made on a copy of the project, which becomes the project only when the
 // whole edit is accepted: one undo step and one new revision. A refused edit
 // changes neither the project, the history nor the revision. A body that loses
@@ -96,7 +97,7 @@ class VehicleProjectEditingSession {
     [[nodiscard]] bool can_undo() const { return !undo_snapshots_.empty(); }
     [[nodiscard]] bool can_redo() const { return !redo_snapshots_.empty(); }
 
-    // Sets one property of one subject, an element or settings
+    // Sets one property of an element, settings page or indexed row
     // (vehicle_project_subject_properties.h), and returns the subject as it is
     // named afterwards: an element renamed under its new name.
     //
@@ -122,6 +123,15 @@ class VehicleProjectEditingSession {
     // values it assembles.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
         const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
+
+    // Inserts, removes or moves one row and preserves seams on surviving ordered boundaries.
+    [[nodiscard]] std::expected<SequenceSubject, SubjectEditRefusal> EditSequence(
+        const SequenceSubject& table, std::size_t index, const SequenceEdit& edit);
+
+    // Samples the current line over a station interval. Invalid line geometry has no plot.
+    [[nodiscard]] std::optional<ProfilePlot> ReadSequencePlot(
+        const SequenceSubject& subject, std::optional<std::array<double, 2>> range,
+        std::size_t samples);
 
     // Changes the embedded geometry in one edit, retaining the layout station.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
@@ -246,6 +256,8 @@ class VehicleProjectEditingSession {
     [[nodiscard]] const std::optional<VehicleProjectPreview>& preview() const { return preview_; }
 
   private:
+    const track_geometry::TrackGeometry& ProjectLine();
+
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
     void AdoptEdit(vehicle_project::VehicleProject edited, bool visual_only = false);
@@ -271,6 +283,7 @@ class VehicleProjectEditingSession {
     std::optional<VehicleProjectPreview> preview_;
     // A visual-only revision can reuse these results and the checked poses.
     std::optional<MechanicalCheckReport> mechanical_check_;
+    std::optional<track_geometry::TrackGeometry> compiled_line_;
 };
 
 }  // namespace orvd::vehicle_project_editing

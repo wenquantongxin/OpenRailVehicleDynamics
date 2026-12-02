@@ -3,6 +3,11 @@ import { treeHasSubject } from '../service/find_model_tree_rows.ts';
 import type { SendCommand } from '../service/modeling_server_command_channel.ts';
 import {
   readAttachment,
+  readSequenceTable,
+  readSequencePlot,
+  type SequenceTable,
+  type SequenceLocation,
+  type PlotRange,
   readCheckReport,
   readCreatedElement,
   readEditedSubject,
@@ -195,6 +200,7 @@ export interface SessionState {
   selection: PropertySubject | null;
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
+  sequenceTable: SequenceTable | null;
   /** How the selected element is attached, read with its properties; null for every subject that is not attached. */
   attachment: Attachment | null;
   /** The creation the property panel shows; nothing is selected meanwhile. */
@@ -242,6 +248,7 @@ const closedSession: SessionState = {
   preview: null,
   selection: null,
   properties: [],
+  sequenceTable: null,
   attachment: null,
   creation: null,
   attachmentChange: null,
@@ -441,7 +448,7 @@ export class VehicleEditingSession {
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
   startCreation(rowKey: string, offers: readonly CreationOffer[]): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, selection: null, properties: [], attachment: null, creation: creationFromOffers(rowKey, offers) });
+      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
     });
   }
 
@@ -697,17 +704,38 @@ export class VehicleEditingSession {
 
   private async selectNow(subject: PropertySubject | null): Promise<void> {
     if (subject === null || !treeHasSubject(this.current.modelTree, subject)) {
-      this.publish({ ...nothingPending, selection: null, properties: [], attachment: null });
+      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, attachment: null });
       return;
     }
     const answer = await this.accepted('get_properties', { subject });
-    this.publish({ ...nothingPending, ...envelope(answer), selection: subject, properties: readProperties(answer.result), attachment: readAttachment(answer.result) });
+    this.publish({
+      ...nothingPending, ...envelope(answer), selection: subject, properties: readProperties(answer.result),
+      sequenceTable: 'sequence' in subject ? readSequenceTable(answer.result) : null,
+      attachment: readAttachment(answer.result),
+    });
   }
 
   /** A body to change the attachment of, with the properties of the joint it hangs on. */
   private async bodyToAttach(element: ElementReference, attachment: Attachment): Promise<BodyToAttach> {
     const jointProperties = attachment.joint === null ? [] : readProperties((await this.accepted('get_properties', { subject: { element: attachment.joint } })).result);
     return { element, attachment, jointProperties };
+  }
+
+  async samplePlot(sequence: SequenceLocation, range: PlotRange | null, samples: number) {
+    const answer = await this.accepted('get_sequence_plot', { sequence, range, samples });
+    return readSequencePlot(answer.result);
+  }
+
+  editSequence(sequence: SequenceLocation, index: number,
+               edit: { operation: 'insert'; choice: string } | { operation: 'move'; to: number } | { operation: 'remove' }): Promise<void> {
+    return this.enqueueOnShownProject(async () => {
+      const answer = await this.send('edit_sequence', { sequence, index, ...edit });
+      if (!answer.ok) {
+        this.publish({ ...nothingPending, commandRefusal: answer.refusal });
+        return;
+      }
+      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result), this.current.preview)) });
+    });
   }
 
   applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<void> {
@@ -735,7 +763,11 @@ export class VehicleEditingSession {
     const outline = readOutline((await this.accepted('get_outline')).result);
     const treed = await this.accepted('get_model_tree');
     const modelTree = readModelTree(treed.result);
-    const kept = selection !== null && treeHasSubject(modelTree, selection) ? selection : null;
+    let kept = selection;
+    if (kept && !treeHasSubject(modelTree, kept)) {
+      const table = 'sequence' in kept ? { sequence: { ...kept.sequence, index: null } } : null;
+      kept = table && treeHasSubject(modelTree, table) ? table : null;
+    }
     let last = treed;
     let properties: PropertyReading[] = [];
     let attachment: Attachment | null = null;
@@ -744,7 +776,11 @@ export class VehicleEditingSession {
       properties = readProperties(last.result);
       attachment = readAttachment(last.result);
     }
-    return { ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report }, preview, outline, modelTree, selection: kept, properties, attachment };
+    return {
+      ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report },
+      preview, outline, modelTree, selection: kept, properties, attachment,
+      sequenceTable: kept && 'sequence' in kept ? readSequenceTable(last.result) : null,
+    };
   }
 
   /** A command the service has no reason to refuse; a refusal means the interface and the service disagree. */

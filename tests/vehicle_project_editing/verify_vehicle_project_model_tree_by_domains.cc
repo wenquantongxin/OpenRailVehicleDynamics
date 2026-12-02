@@ -326,7 +326,8 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                 ": globals must list gravity, model identity, layout zero, initial conditions, "
                 "views and simulation settings");
     Require(SettingsOf(globals.children[2]) == ProjectSettings::kVehicleLayoutZero &&
-                DomainTitled(tree, "Track").children.at(0).choice_action.has_value(),
+                std::ranges::any_of(DomainTitled(tree, "Track").children,
+                                    [](const auto& row) { return row.choice_action.has_value(); }),
             vehicle_name + ": the tree must offer layout station editing and line replacement");
 
     // Bodies with their markers; each marker under the body it names.

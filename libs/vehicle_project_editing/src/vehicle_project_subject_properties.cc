@@ -12,6 +12,7 @@
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
 #include "vehicle_project_settings_property_tables.h"
+#include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
 namespace {
@@ -416,6 +417,9 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
     if (const auto* const element = std::get_if<ElementReference>(&subject)) {
         return DescribeElementProperty(element->kind, property_name);
     }
+    if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
+        return internal::DescribeTrackRowProperty(*sequence, property_name);
+    }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     const std::span<const PropertyDescription> descriptions = DescribeSettingsProperties(settings);
     const auto described =
@@ -446,6 +450,9 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
                                 [&project, element]<typename KindRecords>(KindRecords) {
                                     return ReadProperties<KindRecords>(project, *element);
                                 });
+    }
+    if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
+        return internal::ReadTrackRowProperties(project, *sequence);
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     return internal::VisitProjectSettings(settings, [&project]<typename Records>(Records) {

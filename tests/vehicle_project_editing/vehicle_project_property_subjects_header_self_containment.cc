@@ -8,7 +8,8 @@
 
 static_assert(std::is_same_v<orvd::vehicle_project_editing::PropertySubject,
                              std::variant<orvd::vehicle_project::ElementReference,
-                                          orvd::vehicle_project_editing::ProjectSettings>>);
+                                          orvd::vehicle_project_editing::ProjectSettings,
+                                          orvd::vehicle_project_editing::SequenceSubject>>);
 static_assert(std::is_same_v<decltype(orvd::vehicle_project_editing::ProjectSettingsWord(
                                  std::declval<orvd::vehicle_project_editing::ProjectSettings>())),
                              std::string_view>);

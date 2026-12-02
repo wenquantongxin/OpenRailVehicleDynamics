@@ -2389,3 +2389,29 @@ button.message.refused:hover {
     display: none;
   }
 }
+
+.sequence-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: auto;
+  padding: 16px;
+  background: var(--panel);
+  color: var(--ink0);
+}
+.sequence-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sequence-editor h2, .sequence-figure figcaption { font-size: 1rem; margin: 0 0 10px; font-weight: 600; }
+.sequence-actions, .sequence-range { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.sequence-actions select { width: auto; max-width: 100%; }
+.sequence-scroll { margin-bottom: 12px; max-height: 40%; overflow: auto; }
+.sequence-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sequence-scroll td, .sequence-scroll th { padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: left; }
+.sequence-scroll thead th { position: sticky; top: 0; background: var(--panel); }
+.sequence-scroll tr.selected { background: var(--selection-tint); }
+.sequence-scroll tbody tr { cursor: pointer; }
+.sequence-figure { margin: 8px 0 4px; }
+.sequence-figure svg { display: block; width: 100%; max-height: 35vh; }
+.sequence-figure line { stroke: var(--line, #d3dbe3); }
+.sequence-figure text { fill: currentColor; font-size: 11px; }
+.sequence-figure polyline { fill: none; stroke: #19677d; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sequence-range input { width: 7em; }

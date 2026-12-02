@@ -1,14 +1,16 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 
 #include "orvd/vehicle_project/vehicle_project.h"
 
-// What a property belongs to: an element of the project, or one of the
-// project's settings. Settings are records of the project that are not
+// A property can belong to an element, a settings page or an indexed row.
+// Settings are records of the project that are not
 // elements: they are read and edited through properties as an element is, but
 // they are never created, removed, renamed or named by a reference, so
 // nothing an element alone does reaches them.
@@ -30,6 +32,7 @@ enum class ProjectSettings {
     kWheel,
     kRail,
     kContactComputation,
+    kTrackGeometry,
 };
 
 // Every settings, in the order ProjectSettings declares them.
@@ -39,10 +42,19 @@ inline constexpr std::array kProjectSettings{ProjectSettings::kGravity,
                                              ProjectSettings::kVehicleLayoutZero,
                                              ProjectSettings::kWheel,
                                              ProjectSettings::kRail,
-                                             ProjectSettings::kContactComputation};
+                                             ProjectSettings::kContactComputation,
+                                             ProjectSettings::kTrackGeometry};
 
-// An element, or one of the project's settings.
-using PropertySubject = std::variant<vehicle_project::ElementReference, ProjectSettings>;
+// A table in a group, or one of its rows in zero-based declaration order.
+struct SequenceSubject {
+    std::string group;
+    std::string table;
+    std::optional<std::size_t> index{};
+    bool operator==(const SequenceSubject&) const = default;
+};
+
+using PropertySubject =
+    std::variant<vehicle_project::ElementReference, ProjectSettings, SequenceSubject>;
 
 // The word the modelling service writes the settings as.
 [[nodiscard]] std::string_view ProjectSettingsWord(ProjectSettings settings);

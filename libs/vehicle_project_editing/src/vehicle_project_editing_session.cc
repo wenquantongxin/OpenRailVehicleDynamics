@@ -25,6 +25,7 @@
 #include "vehicle_project_preview_computation.h"
 #include "vehicle_project_rigid_body_attachment_changes.h"
 #include "vehicle_project_settings_property_assignment.h"
+#include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
 
@@ -60,6 +61,10 @@ MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidat
 
 MechanicalCheckRefusal LocateRefusal(const vehicle_project::VehicleProject& project,
                                      const std::exception& error) {
+    if (const auto* geometry =
+            dynamic_cast<const track_geometry::TrackGeometryValidationError*>(&error)) {
+        return internal::LocateTrackGeometryRefusal(project.track->geometry, *geometry);
+    }
     if (const auto* record =
             dynamic_cast<const configuration::internal::RecordValidationError*>(&error)) {
         return LocateRecord(*record);
@@ -126,6 +131,9 @@ std::expected<PropertySubject, SubjectEditRefusal> AssignSubjectProperty(
             .and_then([&](const ElementReference& assigned) {
                 return ValidateEditedElement(project, assigned, std::string(property_name));
             });
+    }
+    if (const auto* row = std::get_if<SequenceSubject>(&subject)) {
+        return internal::AssignTrackRowProperty(project, *row, property_name, value);
     }
     return internal::AssignSettingsProperty(project, std::get<ProjectSettings>(subject),
                                             property_name, value)
@@ -229,6 +237,7 @@ void VehicleProjectEditingSession::AdvanceRevision(bool visual_only) {
     ++revision_;
     if (!visual_only) {
         mechanical_check_.reset();
+        compiled_line_.reset();
     } else if (mechanical_check_ && mechanical_check_->refusals.empty()) {
         preview_->project_revision = revision_;
     }
@@ -267,6 +276,23 @@ void VehicleProjectEditingSession::Redo() {
     project_ = std::move(step.project);
     AdvanceRevision(step.visual_only);
     redo_snapshots_.pop_back();
+}
+
+std::expected<SequenceSubject, SubjectEditRefusal> VehicleProjectEditingSession::EditSequence(
+    const SequenceSubject& table, std::size_t index, const SequenceEdit& edit) {
+    auto edited = project_;
+    auto selection = internal::EditTrackSequence(edited, table, index, edit);
+    if (selection) {
+        AdoptEdit(std::move(edited));
+    }
+    return selection;
+}
+
+const track_geometry::TrackGeometry& VehicleProjectEditingSession::ProjectLine() {
+    if (!compiled_line_) {
+        compiled_line_.emplace(configuration::BuildTrackGeometry(project_.track.value().geometry));
+    }
+    return *compiled_line_;
 }
 
 void VehicleProjectEditingSession::ReplaceTrackGeometry(
@@ -368,7 +394,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         if (project_.track) {
             report.coverage_statements.emplace_back(
                 "Track geometry: curvature, superelevation and vertical profiles.");
-            track.emplace(configuration::BuildTrackGeometry(project_.track->geometry),
+            track.emplace(ProjectLine(),
                           configuration::internal::TrackLayoutZero{
                               project_.track->vehicle_layout_reference_track_station_meters});
         }

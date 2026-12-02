@@ -12,6 +12,7 @@ import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.ts
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
 import { ProjectSaveAsDialog } from './ui/ProjectSaveAsDialog.tsx';
+import { SequenceEditor } from './ui/SequenceEditor.tsx';
 import { SelectionPropertyPanel } from './ui/SelectionPropertyPanel.tsx';
 import { ServiceMessagesPanel } from './ui/ServiceMessagesPanel.tsx';
 import type { PropertyFocusRequest } from './ui/SubjectPropertyList.tsx';
@@ -148,6 +149,10 @@ export function VehicleModelingInterface() {
           kinds={state.elementKinds}
           onPick={selectElement}
         >
+          {state.sequenceTable && state.selection && 'sequence' in state.selection && !showStartPage && (
+            <SequenceEditor key={state.sequenceTable.location.group} table={state.sequenceTable} selected={state.selection.sequence.index}
+              session={session} revision={state.revision} onSelect={select} />
+          )}
           {showStartPage && (
             <VehicleModelingStartPage
               startingPoints={startingPoints}

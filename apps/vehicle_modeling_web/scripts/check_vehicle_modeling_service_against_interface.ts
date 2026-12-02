@@ -633,6 +633,27 @@ async function checkSettings(origin: string, vehicle: ProjectStartingPoint): Pro
   ].join('\n');
 }
 
+async function checkSequences(origin: string, vehicle: ProjectStartingPoint): Promise<string> {
+  const session = sessionAt(origin);
+  const opened = await settled(session, session.open(startingAt(vehicle)));
+  const tables = treeRows(opened.modelTree!).flatMap(({ subject }) =>
+    subject && 'sequence' in subject && subject.sequence.index === null ? [subject] : []);
+  assert.ok(tables.length > 0);
+  for (const subject of tables) {
+    const state = await settled(session, session.select(subject));
+    const table = state.sequenceTable ?? fail('the selected table has no description');
+    const plot = await session.samplePlot(table.location, null, 16);
+    assert.ok(plot?.curves.some((curve) => curve.points.length >= 16));
+    if (!table.rows.length) continue;
+    const added = await settled(session, session.editSequence(table.location, table.rows.length,
+      { operation: 'insert', choice: table.choices[0]!.value }));
+    assert.equal(added.sequenceTable?.rows.length, table.rows.length + 1);
+    const undone = await settled(session, session.undo());
+    assert.deepEqual(undone.sequenceTable?.rows, table.rows);
+  }
+  return `${vehicle.name}: ${tables.length} tables opened and plotted, populated tables edited and restored by undo.`;
+}
+
 async function checkNonFittingVehicle(origin: string, vehicle: ProjectStartingPoint): Promise<string> {
   const session = sessionAt(origin);
   const state = await settled(session, session.open(startingAt(vehicle)));
@@ -853,6 +874,7 @@ try {
     console.log(await checkStructuralEditing(origin, named('GZ18')));
     console.log(await checkOrientationEditing(origin, named('GZ18')));
     console.log(await checkSettings(origin, named('GZ18')));
+    console.log(await checkSequences(origin, named('GZ18')));
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
     console.log('check-service: passed');
   } catch (error) {

@@ -10,6 +10,8 @@ import {
   readElementKinds,
   readModelTree,
   readPreview,
+  readSequencePlot,
+  readSequenceTable,
   readProperties,
   readRemovedElements,
   readServiceSessionDescription,
@@ -379,4 +381,27 @@ test('every drawing of a preview names its element', () => {
   const unnamed = { body_name: 'body_a', rotation_drawing_from_body: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], origin_in_drawing_frame_meters: [0, 0, 0] };
   assert.throws(() => readPreview({ preview: { ...drawing, rigid_bodies: [unnamed] } }), /element is missing/);
   assert.throws(() => readPreview({ preview: { ...drawing, weld_joints: undefined } }), /weld_joints/);
+});
+
+test('indexed tables decode their own columns, row addresses and choices', () => {
+  const title = { en: 'Mode', zh: '模式' };
+  const sequence = { group: 'example', table: 'modes', index: null };
+  const subject = { sequence: { ...sequence, index: 0 } };
+  const column = { name: 'mode', value_kind: 'token', title, editable: true, section: null, unit: '',
+    choices: ['one'], choice_titles: { one: title } };
+  const data = { subject: { sequence }, title, columns: [column], rows: [{ subject, label: 'A', cells: ['one'] }],
+    insert_choices: [{ value: 'one', title }] };
+  assert.deepEqual(readSequenceTable({ sequence_table: data }).rows, [{ subject, label: 'A', cells: [title] }]);
+  assert.throws(() => readSequenceTable({ sequence_table: { ...data, rows: [{ subject: { sequence }, cells: ['one'] }] } }), /row subject/);
+  assert.throws(() => readSequenceTable({ sequence_table: { ...data, columns: [without(column, 'unit')] } }), /unit/);
+});
+
+test('numeric plots carry axes and finite coordinate pairs for their stated range', () => {
+  const title = { en: 'Length', zh: '长度' };
+  const axis = { title, value_kind: 'number', unit: 'm' };
+  const data = { horizontal: axis, vertical: axis, parameter: axis, equal_scale: true, range: [2, 6],
+    curves: [{ title, points: [[2, 3], [6, 4]] }] };
+  assert.deepEqual(readSequencePlot({ plot: data })?.curves, data.curves);
+  assert.equal(readSequencePlot({ plot: null }), null);
+  assert.throws(() => readSequencePlot({ plot: { ...data, curves: [{ title, points: [[2, 3], [6, null]] }] } }), /coordinates/);
 });

@@ -66,6 +66,9 @@ constexpr std::string_view kGravity = "gravitational_acceleration_meters_per_sec
 const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsProperties = {
     {ProjectSettings::kGravity, std::string(kGravity)},
     {ProjectSettings::kVehicleLayoutZero, "vehicle_layout_reference_track_station_meters"},
+    {ProjectSettings::kTrackGeometry, "start_track_station_meters"},
+    {ProjectSettings::kTrackGeometry, "station_node_spacing_meters"},
+    {ProjectSettings::kTrackGeometry, "superelevation_reference_baselength_meters"},
     {ProjectSettings::kInitialConditions, "load_condition_identifier"},
     {ProjectSettings::kInitialConditions, "rail_profile_reference_vertical_offset_meters"},
     {ProjectSettings::kWheel, "nominal_rolling_radius_meters"},
@@ -247,6 +250,50 @@ void VerifyRailOriginMode(const ReferenceVehicle& gz18) {
 // The settings are the contract's five, in its order and under its words,
 // stated here independently of the library; the word the station layout was
 // written as names no settings, as an unknown word does not.
+void VerifyLineRefusalLocations(const ReferenceVehicle& reference) {
+    using configuration::ConstantScalarSegment;
+    using configuration::HermiteCubicBlendSegment;
+    using vehicle_project_editing::SequenceSubject;
+    const auto project = PlacedProjectWithContact(reference);
+    const auto check = [&](auto change, PropertySubject subject,
+                           std::optional<std::string_view> property, std::string_view reason) {
+        auto edited = project;
+        change(edited.track->geometry);
+        const auto report = VehicleProjectEditingSession(std::move(edited)).CheckMechanics();
+        Require(report.refusals.size() == 1, "expected one line refusal");
+        const auto& refusal = report.refusals.front();
+        Require(refusal.reason.find(reason) != std::string::npos && refusal.subject == subject &&
+                    refusal.property_name == property,
+                "wrong location for " + refusal.reason);
+    };
+    const auto settings = ProjectSettings::kTrackGeometry;
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    check([&](auto& g) { g.start_track_station_meters = nan; }, settings,
+          "start_track_station_meters", "start track station");
+    check([](auto& g) { g.station_node_spacing_meters = 0; }, settings,
+          "station_node_spacing_meters", "station node spacing");
+    check([](auto& g) { g.superelevation_reference_baselength_meters = 0; }, settings,
+          "superelevation_reference_baselength_meters", "reference baselength");
+    const SequenceSubject table{"curvature_profile", "segments"};
+    check([](auto& g) { g.curvature_profile.segments.clear(); }, table, std::nullopt,
+          "at least one segment");
+    const SequenceSubject second{table.group, table.table, 1};
+    const auto boundary = [&](configuration::TrackScalarSegmentRecord next,
+                              std::string_view field) {
+        check(
+            [&](auto& g) {
+                g.curvature_profile.segments = {ConstantScalarSegment{1000, 0.001}, next};
+            },
+            second, field, "no seam window");
+    };
+    boundary(ConstantScalarSegment{1000, 0}, "shape");
+    boundary(ConstantScalarSegment{1000, -0.002}, "radius_meters");
+    boundary(HermiteCubicBlendSegment{1000, 0, 0.001}, "start_side");
+    boundary(HermiteCubicBlendSegment{1000, -0.002, 0}, "start_radius_meters");
+    check([&](auto& g) { g.curvature_profile.segments = {HermiteCubicBlendSegment{2000, 0, nan}}; },
+          SequenceSubject{table.group, table.table, 0}, "end_radius_meters", "end value");
+}
+
 void VerifySettingsWords() {
     const std::vector<std::pair<ProjectSettings, std::string_view>> settings_words = {
         {ProjectSettings::kGravity, "gravity"},
@@ -255,7 +302,8 @@ void VerifySettingsWords() {
         {ProjectSettings::kVehicleLayoutZero, "vehicle_layout_zero"},
         {ProjectSettings::kWheel, "wheel"},
         {ProjectSettings::kRail, "rail"},
-        {ProjectSettings::kContactComputation, "contact_computation"}};
+        {ProjectSettings::kContactComputation, "contact_computation"},
+        {ProjectSettings::kTrackGeometry, "track_geometry"}};
     Require(vehicle_project_editing::kProjectSettings.size() == settings_words.size(),
             "the project has not the contract's five settings");
     for (std::size_t index = 0; index < settings_words.size(); ++index) {
@@ -410,6 +458,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(work_directory);
 
         VerifySettingsWords();
+        VerifyLineRefusalLocations(gz18);
         VerifyGravity(gz18);
         VerifyWheelRadiusReachesPreview(gz18);
         VerifyRailOriginMode(gz18);
