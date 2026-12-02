@@ -12,6 +12,8 @@
 namespace orvd::track_geometry {
 namespace {
 
+using Field = TrackGeometryField;
+
 std::string Describe(double value) { return std::to_string(value); }
 
 // An eight-point Gauss-Legendre rule on [-1, 1]. Fixed order and fixed panel
@@ -38,11 +40,11 @@ constexpr std::size_t kMaximumStationNodeCount = 1u << 20;
 // times metres per metre, so its residual bound scales with the distance.
 constexpr double kObjectiveGradientRelativeTolerance = 1.0e-10;
 
-void RequireFinitePositive(double value, const char* what) {
+void RequireFinitePositive(double value, const char* what, Field field) {
     if (!std::isfinite(value) || value <= 0.0) {
-        throw std::invalid_argument(std::string("TrackGeometry: ") + what +
-                                    " must be finite and positive, got " +
-                                    Describe(value));
+        throw TrackGeometryValidationError(
+            {.field = field}, std::string("TrackGeometry: ") + what +
+                                  " must be finite and positive, got " + Describe(value));
     }
 }
 
@@ -60,9 +62,10 @@ TrackGeometry::TrackGeometry(TrackScalarProfile curvature_radians_per_meter,
           superelevation_reference_baselength_meters),
       station_node_spacing_meters_(station_node_spacing_meters) {
     RequireFinitePositive(superelevation_reference_baselength_meters,
-                          "the superelevation reference baselength");
-    RequireFinitePositive(station_node_spacing_meters,
-                          "the station node spacing");
+                          "the superelevation reference baselength",
+                          Field::kSuperelevationReferenceBaselength);
+    RequireFinitePositive(station_node_spacing_meters, "the station node spacing",
+                          Field::kStationNodeSpacing);
 
     // Different segment partitions can accumulate the same declared endpoint
     // with slightly different rounding. Bound that difference by the number of
@@ -81,24 +84,24 @@ TrackGeometry::TrackGeometry(TrackScalarProfile curvature_radians_per_meter,
             std::numeric_limits<double>::epsilon();
         return normalised_difference <= normalised_bound;
     };
-    const auto same_domain = [this, &agrees](const auto& other,
-                                             const char* name) {
+    const auto same_domain = [this, &agrees](const auto& other, const char* name) {
         const std::size_t additions =
             other.breakpoint_track_stations_meters().size() +
             curvature_.breakpoint_track_stations_meters().size();
-        if (other.start_track_station_meters() !=
-                curvature_.start_track_station_meters() ||
-            !agrees(other.end_track_station_meters(),
-                    curvature_.end_track_station_meters(), additions)) {
-            throw std::invalid_argument(
-                std::string("TrackGeometry: the ") + name +
-                " profile covers [" +
-                Describe(other.start_track_station_meters()) + ", " +
-                Describe(other.end_track_station_meters()) +
-                "] m while the curvature profile covers [" +
-                Describe(curvature_.start_track_station_meters()) + ", " +
-                Describe(curvature_.end_track_station_meters()) +
-                "] m; one line has one station domain");
+        const bool same_start =
+            other.start_track_station_meters() == curvature_.start_track_station_meters();
+        if (!same_start || !agrees(other.end_track_station_meters(),
+                                   curvature_.end_track_station_meters(), additions)) {
+            throw TrackGeometryValidationError(
+                {.profile = other.pieces_.front().source.profile,
+                 .field = same_start ? Field::kNone : Field::kStartTrackStation},
+                std::string("TrackGeometry: the ") + name + " profile covers [" +
+                    Describe(other.start_track_station_meters()) + ", " +
+                    Describe(other.end_track_station_meters()) +
+                    "] m while the curvature profile covers [" +
+                    Describe(curvature_.start_track_station_meters()) + ", " +
+                    Describe(curvature_.end_track_station_meters()) +
+                    "] m; one line has one station domain");
         }
     };
     same_domain(superelevation_, "superelevation");
@@ -145,13 +148,13 @@ TrackGeometry::TrackGeometry(TrackScalarProfile curvature_radians_per_meter,
         // double before converting, and accumulate against the remaining whole
         // table budget so neither conversion nor size_t addition can overflow.
         if (requested_panels > static_cast<double>(remaining)) {
-            throw std::invalid_argument(
-                "TrackGeometry: a station node spacing of " +
-                Describe(station_node_spacing_meters_) +
-                " m would make the whole line exceed the limit of " +
-                std::to_string(kMaximumStationNodeCount) +
-                " station nodes while processing a stretch of " +
-                Describe(length) + " m; choose a coarser spacing");
+            throw TrackGeometryValidationError(
+                {}, "TrackGeometry: a station node spacing of " +
+                        Describe(station_node_spacing_meters_) +
+                        " m would make the whole line exceed the limit of " +
+                        std::to_string(kMaximumStationNodeCount) +
+                        " station nodes while processing a stretch of " + Describe(length) +
+                        " m; choose a coarser spacing");
         }
         total_node_count += static_cast<std::size_t>(requested_panels);
     }
@@ -192,14 +195,14 @@ TrackGeometry::TrackGeometry(TrackScalarProfile curvature_radians_per_meter,
         superelevation_.MaximumAbsoluteValue();
     if (std::abs(superelevation_extremum.value) >=
         superelevation_reference_baselength_meters_) {
-        throw std::invalid_argument(
-            "TrackGeometry: the superelevation " +
-            Describe(superelevation_extremum.value) + " m at station " +
-            Describe(superelevation_extremum.track_station_meters) +
-            " m reaches or exceeds the superelevation reference baselength " +
-            Describe(superelevation_reference_baselength_meters_) +
-            " m; the roll-to-superelevation derivative is singular there, so "
-            "finite first-order track-frame kinematics cannot be formed");
+        throw TrackGeometryValidationError(
+            superelevation_extremum.source,
+            "TrackGeometry: the superelevation " + Describe(superelevation_extremum.value) +
+                " m at station " + Describe(superelevation_extremum.track_station_meters) +
+                " m reaches or exceeds the superelevation reference baselength " +
+                Describe(superelevation_reference_baselength_meters_) +
+                " m; the roll-to-superelevation derivative is singular there, so "
+                "finite first-order track-frame kinematics cannot be formed");
     }
 
     // Heading is the exact integral of the curvature; only the horizontal

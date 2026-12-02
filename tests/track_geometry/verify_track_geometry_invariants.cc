@@ -8,14 +8,15 @@
 // same geometry built at a quarter of the node spacing, which is a convergence
 // statement about the rule rather than an accuracy claim pulled from the air.
 
+#include <Eigen/Dense>
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
-
-#include <Eigen/Dense>
 
 #include "orvd/track_geometry/track_geometry.h"
 #include "orvd/track_geometry/track_inertial_frame.h"
@@ -804,8 +805,12 @@ void CheckProfileInputRefusals() {
         TrackScalarSegment bad = lines::Constant(1.0, 0.0);
         bad.shape = static_cast<orvd::track_geometry::TrackScalarSegmentShape>(99);
         (void)TrackScalarProfile(0.0, {bad}, {});
-    } catch (const std::invalid_argument&) {
-        refused_unknown_shape = true;
+    } catch (const orvd::track_geometry::TrackGeometryValidationError& error) {
+        using namespace orvd::track_geometry;
+        refused_unknown_shape =
+            error.location == TrackGeometryLocation{std::nullopt, TrackGeometryPart::kSegment, 0,
+                                                    TrackGeometryField::kShape} &&
+            std::string_view(error.what()).contains("unsupported segment shape");
     }
     Expect(refused_unknown_shape,
            "an unknown segment shape is refused rather than interpreted as a "

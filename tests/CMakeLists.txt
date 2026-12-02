@@ -812,6 +812,7 @@ add_test(NAME verify_candidate_runtime_dependencies_exclude_shared_drake
 add_executable(verify_track_geometry_invariants
     track_geometry/track_geometry_header_self_containment.cc
     track_geometry/track_geometry_segments_header_self_containment.cc
+    track_geometry/track_geometry_validation_error_header_self_containment.cc
     track_geometry/track_inertial_frame_header_self_containment.cc
     track_geometry/verify_track_geometry_invariants.cc)
 orvd_configure_first_party_target(verify_track_geometry_invariants)
@@ -858,10 +859,13 @@ add_test(NAME verify_track_station_projection
 # one property at a time. The JSON parser remains private to the product library.
 add_executable(verify_track_geometry_json_loading
     configuration/load_track_geometry_header_self_containment.cc
+    configuration/track_geometry_record_header_self_containment.cc
     configuration/verify_track_geometry_json_loading.cc)
 orvd_configure_first_party_target(verify_track_geometry_json_loading)
+target_include_directories(verify_track_geometry_json_loading
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/configuration/internal)
 target_link_libraries(verify_track_geometry_json_loading
-    PRIVATE orvd_configuration)
+    PRIVATE orvd_configuration nlohmann_json::nlohmann_json)
 add_test(NAME verify_track_geometry_json_loading
          COMMAND verify_track_geometry_json_loading
             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
@@ -871,6 +875,7 @@ add_test(NAME verify_track_geometry_json_loading
             ${CMAKE_SOURCE_DIR}/track_library/geometries/r800_centerline_superelevation_1100m.json
             ${CMAKE_SOURCE_DIR}/track_library/geometries/r1000_centerline_superelevation_300m.json
             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_1100m.json
+            ${CMAKE_SOURCE_DIR}/track_library/geometries/crossline_r300_r600_r800_superelevation_2396p9m.json
             ${CMAKE_CURRENT_BINARY_DIR}/configuration-fixtures)
 
 # G52a's profile layer: the two interpolants a surface is read through, the

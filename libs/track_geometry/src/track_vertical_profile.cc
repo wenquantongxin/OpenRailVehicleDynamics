@@ -12,12 +12,16 @@
 namespace orvd::track_geometry {
 namespace {
 
+using Field = TrackGeometryField;
+using Part = TrackGeometryPart;
+constexpr auto kVertical = TrackProfileKind::kVertical;
+
 std::string Describe(double value) { return std::to_string(value); }
 
-void RequireFinite(double value, const std::string& what) {
+void RequireFinite(double value, const std::string& what, TrackGeometryLocation location) {
     if (!std::isfinite(value)) {
-        throw std::invalid_argument("TrackVerticalProfile: " + what +
-                                    " must be finite, got " + Describe(value));
+        throw TrackGeometryValidationError(
+            location, "TrackVerticalProfile: " + what + " must be finite, got " + Describe(value));
     }
 }
 
@@ -68,6 +72,7 @@ bool IsPolynomialIdenticallyZero(
 }
 
 struct SeamWindow {
+    std::size_t declaration_index{0};
     std::size_t left_segment_index{0};
     double start_track_station_meters{0.0};
     double end_track_station_meters{0.0};
@@ -80,31 +85,40 @@ TrackVerticalProfile::TrackVerticalProfile(
     std::vector<TrackVerticalSegment> segments,
     std::vector<TrackSeamTransition> seam_transitions)
     : start_track_station_meters_(start_track_station_meters) {
-    RequireFinite(start_track_station_meters, "the start track station");
+    RequireFinite(start_track_station_meters, "the start track station",
+                  {.field = Field::kStartTrackStation});
     if (segments.empty()) {
-        throw std::invalid_argument(
+        throw TrackGeometryValidationError(
+            {.profile = kVertical, .field = Field::kSegments},
             "TrackVerticalProfile: at least one segment is required; an empty "
             "profile has no station domain");
     }
 
+    const auto start_grade_location = [&segments](std::size_t index) {
+        return TrackGeometryLocation::SegmentStart(
+            kVertical, index, std::holds_alternative<ConstantGradeSegment>(segments[index]));
+    };
     raw_segments_.reserve(segments.size());
     double station = start_track_station_meters;
     for (std::size_t index = 0; index < segments.size(); ++index) {
         const TrackVerticalSegment& declaration = segments[index];
+        const TrackGeometryLocation row{kVertical, Part::kSegment, index};
         if (declaration.valueless_by_exception()) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: segment " + std::to_string(index) +
-                " has no active vertical segment type");
+            throw TrackGeometryValidationError(row.WithField(Field::kShape),
+                                               "TrackVerticalProfile: segment " +
+                                                   std::to_string(index) +
+                                                   " has no active vertical segment type");
         }
 
         RawSegment raw;
         raw.start_track_station_meters = station;
         const std::string where = "segment " + std::to_string(index);
         std::visit(
-            [&raw, &where](const auto& segment) {
+            [&raw, &where, row](const auto& segment) {
                 using Segment = std::decay_t<decltype(segment)>;
                 raw.length_meters = segment.length_meters;
-                RequireFinite(raw.length_meters, "the length of " + where);
+                RequireFinite(raw.length_meters, "the length of " + where,
+                              row.WithField(Field::kLength));
                 if constexpr (std::is_same_v<Segment, ConstantGradeSegment>) {
                     raw.shape = RawSegmentShape::kConstantGrade;
                     raw.start_grade = segment.centerline_upward_grade;
@@ -127,28 +141,30 @@ TrackVerticalProfile::TrackVerticalProfile(
             },
             declaration);
 
-        RequireFinite(raw.start_grade, "the start grade of " + where);
-        RequireFinite(raw.end_grade, "the end grade of " + where);
+        RequireFinite(raw.start_grade, "the start grade of " + where, start_grade_location(index));
+        RequireFinite(raw.end_grade, "the end grade of " + where, row.WithField(Field::kEndValue));
         if (!(raw.length_meters > 0.0)) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: the length of " + where +
-                " must be positive, got " + Describe(raw.length_meters));
+            throw TrackGeometryValidationError(row.WithField(Field::kLength),
+                                               "TrackVerticalProfile: the length of " + where +
+                                                   " must be positive, got " +
+                                                   Describe(raw.length_meters));
         }
         raw.end_track_station_meters = station + raw.length_meters;
         if (!std::isfinite(raw.end_track_station_meters) ||
             !(raw.end_track_station_meters > station)) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: the endpoint of " + where +
-                " is not a finite representable station strictly after " +
-                Describe(station) + " m");
+            throw TrackGeometryValidationError(
+                row, "TrackVerticalProfile: the endpoint of " + where +
+                         " is not a finite representable station strictly after " +
+                         Describe(station) + " m");
         }
 
         if (raw.shape != RawSegmentShape::kConstantGrade) {
             if (raw.start_grade == raw.end_grade) {
-                throw std::invalid_argument(
+                throw TrackGeometryValidationError(
+                    row.WithField(Field::kEndValue),
                     "TrackVerticalProfile: " + where +
-                    " has equal endpoint grades; use ConstantGradeSegment "
-                    "for the unique non-degenerate representation");
+                        " has equal endpoint grades; use ConstantGradeSegment "
+                        "for the unique non-degenerate representation");
             }
         }
         if (raw.shape == RawSegmentShape::kParabolicVerticalCurve) {
@@ -156,10 +172,10 @@ TrackVerticalProfile::TrackVerticalProfile(
             raw.grade_change_per_meter = change / raw.length_meters;
             if (!std::isfinite(raw.grade_change_per_meter) ||
                 raw.grade_change_per_meter == 0.0) {
-                throw std::invalid_argument(
-                    "TrackVerticalProfile: the grade rate of " + where +
-                    " is not a finite non-zero binary64 value for the "
-                    "declared endpoints and length");
+                throw TrackGeometryValidationError(
+                    row, "TrackVerticalProfile: the grade rate of " + where +
+                             " is not a finite non-zero binary64 value for the "
+                             "declared endpoints and length");
             }
         }
         if (raw.shape == RawSegmentShape::kCircularVerticalCurve) {
@@ -172,19 +188,18 @@ TrackVerticalProfile::TrackVerticalProfile(
             if (!(std::abs(raw.start_sine) < 1.0) ||
                 !(std::abs(raw.end_sine) < 1.0) ||
                 !(raw.start_cosine > 0.0) || !(raw.end_cosine > 0.0)) {
-                throw std::invalid_argument(
-                    "TrackVerticalProfile: the endpoint inclination of " +
-                    where +
-                    " cannot be represented with finite circular derivatives");
+                throw TrackGeometryValidationError(
+                    row, "TrackVerticalProfile: the endpoint inclination of " + where +
+                             " cannot be represented with finite circular derivatives");
             }
             raw.inverse_radius_per_meter =
                 (raw.end_sine - raw.start_sine) / raw.length_meters;
             if (!std::isfinite(raw.inverse_radius_per_meter) ||
                 raw.inverse_radius_per_meter == 0.0) {
-                throw std::invalid_argument(
-                    "TrackVerticalProfile: the inverse radius of " + where +
-                    " is not a finite non-zero binary64 value for the "
-                    "declared endpoints and length");
+                throw TrackGeometryValidationError(
+                    row, "TrackVerticalProfile: the inverse radius of " + where +
+                             " is not a finite non-zero binary64 value for the "
+                             "declared endpoints and length");
             }
         }
 
@@ -194,15 +209,14 @@ TrackVerticalProfile::TrackVerticalProfile(
                             raw.end_track_station_meters),
               raw.end_track_station_meters}) {
             const Sample sample = EvaluateRawSegment(raw, sample_station);
-            RequireFinite(sample.value, "a derived grade of " + where);
+            RequireFinite(sample.value, "a derived grade of " + where, row);
             RequireFinite(sample.first_derivative_per_meter,
-                          "a derived first grade derivative of " + where);
+                          "a derived first grade derivative of " + where, row);
             RequireFinite(sample.second_derivative_per_meter_squared,
-                          "a derived second grade derivative of " + where);
+                          "a derived second grade derivative of " + where, row);
         }
-        RequireFinite(RawIntegralFromSegmentStart(
-                          raw, raw.end_track_station_meters),
-                      "the complete grade integral of " + where);
+        RequireFinite(RawIntegralFromSegmentStart(raw, raw.end_track_station_meters),
+                      "the complete grade integral of " + where, row);
 
         raw_segments_.push_back(raw);
         station = raw.end_track_station_meters;
@@ -215,26 +229,27 @@ TrackVerticalProfile::TrackVerticalProfile(
     for (std::size_t index = 0; index < seam_transitions.size(); ++index) {
         const TrackSeamTransition& seam = seam_transitions[index];
         const std::string where = "seam " + std::to_string(index);
-        RequireFinite(seam.window_length_meters,
-                      "the window length of " + where);
+        const TrackGeometryLocation row{kVertical, Part::kSeam, index};
+        RequireFinite(seam.window_length_meters, "the window length of " + where,
+                      row.WithField(Field::kWindowLength));
         if (!(seam.window_length_meters > 0.0)) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: " + where +
-                " must have positive window length, got " +
-                Describe(seam.window_length_meters));
+            throw TrackGeometryValidationError(row.WithField(Field::kWindowLength),
+                                               "TrackVerticalProfile: " + where +
+                                                   " must have positive window length, got " +
+                                                   Describe(seam.window_length_meters));
         }
         const std::size_t left = seam.preceding_segment_index;
         if (left >= raw_segments_.size() - 1) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: " + where + " names segment " +
-                std::to_string(left) +
-                ", which has no following segment to form a boundary with");
+            throw TrackGeometryValidationError(
+                row.WithField(Field::kPrecedingSegmentIndex),
+                "TrackVerticalProfile: " + where + " names segment " + std::to_string(left) +
+                    ", which has no following segment to form a boundary with");
         }
         if (has_seam[left]) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: " + where + " names segment " +
-                std::to_string(left) +
-                ", whose boundary already has a seam window");
+            throw TrackGeometryValidationError(row.WithField(Field::kPrecedingSegmentIndex),
+                                               "TrackVerticalProfile: " + where +
+                                                   " names segment " + std::to_string(left) +
+                                                   ", whose boundary already has a seam window");
         }
         has_seam[left] = true;
 
@@ -244,11 +259,12 @@ TrackVerticalProfile::TrackVerticalProfile(
         const double half_width = 0.5 * seam.window_length_meters;
         if (half_width > left_segment.length_meters ||
             half_width > right_segment.length_meters) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: half the window of " + where +
-                " reaches past an adjacent segment");
+            throw TrackGeometryValidationError(row, "TrackVerticalProfile: half the window of " +
+                                                        where +
+                                                        " reaches past an adjacent segment");
         }
         SeamWindow window;
+        window.declaration_index = index;
         window.left_segment_index = left;
         window.start_track_station_meters = boundary - half_width;
         window.end_track_station_meters = boundary + half_width;
@@ -256,10 +272,10 @@ TrackVerticalProfile::TrackVerticalProfile(
             !std::isfinite(window.end_track_station_meters) ||
             !(window.start_track_station_meters < boundary) ||
             !(boundary < window.end_track_station_meters)) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: " + where +
-                " is too narrow to form representable endpoints around " +
-                Describe(boundary) + " m");
+            throw TrackGeometryValidationError(
+                row, "TrackVerticalProfile: " + where +
+                         " is too narrow to form representable endpoints around " +
+                         Describe(boundary) + " m");
         }
         windows.push_back(window);
     }
@@ -268,13 +284,13 @@ TrackVerticalProfile::TrackVerticalProfile(
         if (!has_seam[index] &&
             raw_segments_[index].end_grade !=
                 raw_segments_[index + 1].start_grade) {
-            throw std::invalid_argument(
-                "TrackVerticalProfile: segment " + std::to_string(index) +
-                " ends at grade " +
-                Describe(raw_segments_[index].end_grade) + " while segment " +
-                std::to_string(index + 1) + " starts at grade " +
-                Describe(raw_segments_[index + 1].start_grade) +
-                " with no seam declared across their boundary");
+            throw TrackGeometryValidationError(
+                start_grade_location(index + 1),
+                "TrackVerticalProfile: segment " + std::to_string(index) + " ends at grade " +
+                    Describe(raw_segments_[index].end_grade) + " while segment " +
+                    std::to_string(index + 1) + " starts at grade " +
+                    Describe(raw_segments_[index + 1].start_grade) +
+                    " with no seam declared across their boundary");
         }
     }
 
@@ -286,11 +302,11 @@ TrackVerticalProfile::TrackVerticalProfile(
     for (std::size_t index = 1; index < windows.size(); ++index) {
         if (windows[index].start_track_station_meters <
             windows[index - 1].end_track_station_meters) {
-            throw std::invalid_argument(
+            throw TrackGeometryValidationError(
+                {kVertical, Part::kSeam, windows[index].declaration_index},
                 "TrackVerticalProfile: seam windows overlap between stations " +
-                Describe(windows[index - 1].start_track_station_meters) +
-                " m and " +
-                Describe(windows[index].end_track_station_meters) + " m");
+                    Describe(windows[index - 1].start_track_station_meters) + " m and " +
+                    Describe(windows[index].end_track_station_meters) + " m");
         }
     }
 
@@ -298,9 +314,10 @@ TrackVerticalProfile::TrackVerticalProfile(
                                        double to) {
         Piece piece;
         piece.shape = PieceShape::kRawSegment;
+        piece.raw_segment_index = raw_index;
+        piece.source = {kVertical, Part::kSegment, raw_index};
         piece.start_track_station_meters = from;
         piece.end_track_station_meters = to;
-        piece.raw_segment_index = raw_index;
         pieces_.push_back(piece);
     };
 
@@ -321,6 +338,7 @@ TrackVerticalProfile::TrackVerticalProfile(
                 raw_segments_[index + 1], window.end_track_station_meters);
             Piece seam_piece;
             seam_piece.shape = PieceShape::kQuinticSeam;
+            seam_piece.source = {kVertical, Part::kSeam, window.declaration_index};
             seam_piece.start_track_station_meters =
                 window.start_track_station_meters;
             seam_piece.end_track_station_meters =
@@ -338,7 +356,8 @@ TrackVerticalProfile::TrackVerticalProfile(
             for (const double coefficient :
                  seam_piece.polynomial_coefficients) {
                 if (!std::isfinite(coefficient)) {
-                    throw std::invalid_argument(
+                    throw TrackGeometryValidationError(
+                        seam_piece.source,
                         "TrackVerticalProfile: a seam polynomial coefficient "
                         "is not finite for the declared window");
                 }
@@ -362,9 +381,10 @@ TrackVerticalProfile::TrackVerticalProfile(
             PieceIntegralFromOrigin(piece, piece.end_track_station_meters) -
             PieceIntegralFromOrigin(piece, piece.start_track_station_meters);
         if (!std::isfinite(running_integral)) {
-            throw std::invalid_argument(
+            throw TrackGeometryValidationError(
+                piece.source,
                 "TrackVerticalProfile: the accumulated grade integral is not "
-            "finite for the declared segments");
+                "finite for the declared segments");
         }
     }
 
@@ -491,8 +511,7 @@ double TrackVerticalProfile::RawIntegralFromSegmentStart(
 TrackVerticalProfile::Sample TrackVerticalProfile::EvaluatePiece(
     const Piece& piece, double track_station_meters) const {
     if (piece.shape == PieceShape::kRawSegment) {
-        return EvaluateRawSegment(raw_segments_[piece.raw_segment_index],
-                                  track_station_meters);
+        return EvaluateRawSegment(raw_segments_[piece.raw_segment_index], track_station_meters);
     }
     const double local = track_station_meters -
                          piece.polynomial_origin_track_station_meters;
@@ -504,8 +523,8 @@ TrackVerticalProfile::Sample TrackVerticalProfile::EvaluatePiece(
 double TrackVerticalProfile::PieceIntegralFromOrigin(
     const Piece& piece, double track_station_meters) const {
     if (piece.shape == PieceShape::kRawSegment) {
-        return RawIntegralFromSegmentStart(
-            raw_segments_[piece.raw_segment_index], track_station_meters);
+        return RawIntegralFromSegmentStart(raw_segments_[piece.raw_segment_index],
+                                           track_station_meters);
     }
     return EvaluateAntiderivative(
         piece.polynomial_coefficients,
@@ -518,7 +537,8 @@ void TrackVerticalProfile::ShortenDomainEndTo(
     if (!(end_track_station_meters >
               pieces_.back().start_track_station_meters &&
           end_track_station_meters <= end_track_station_meters_)) {
-        throw std::invalid_argument(
+        throw TrackGeometryValidationError(
+            pieces_.back().source,
             "TrackVerticalProfile: an equivalent common domain end must "
             "remain strictly inside the final piece");
     }

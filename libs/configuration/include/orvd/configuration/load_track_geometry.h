@@ -2,9 +2,13 @@
 
 #include <filesystem>
 
-#include "orvd/track_geometry/track_geometry.h"
+#include "orvd/configuration/track_geometry_record.h"
 
 namespace orvd::configuration {
+
+// Reads the strict document shape, retaining segment and seam declaration order.
+[[nodiscard]] TrackGeometryRecord LoadTrackGeometryRecordFromJsonFile(
+    const std::filesystem::path& configuration_path);
 
 // Loads one human-authored strict JSON document from the exact path supplied by
 // the caller and immediately constructs an immutable TrackGeometry. The parser

@@ -13,12 +13,15 @@
 namespace orvd::track_geometry {
 namespace {
 
+using Field = TrackGeometryField;
+using Part = TrackGeometryPart;
+
 std::string Describe(double value) { return std::to_string(value); }
 
-void RequireFinite(double value, const std::string& what) {
+void RequireFinite(double value, const std::string& what, TrackGeometryLocation location) {
     if (!std::isfinite(value)) {
-        throw std::invalid_argument("TrackScalarProfile: " + what +
-                                    " must be finite, got " + Describe(value));
+        throw TrackGeometryValidationError(
+            location, "TrackScalarProfile: " + what + " must be finite, got " + Describe(value));
     }
 }
 
@@ -195,6 +198,7 @@ struct RawSegmentPiece {
 };
 
 struct SeamWindow {
+    std::size_t declaration_index{0};
     std::size_t left_segment_index{0};
     double start_track_station_meters{0.0};
     double end_track_station_meters{0.0};
@@ -202,40 +206,50 @@ struct SeamWindow {
 
 }  // namespace
 
-TrackScalarProfile::TrackScalarProfile(
-    double start_track_station_meters, std::vector<TrackScalarSegment> segments,
-    std::vector<TrackSeamTransition> seam_transitions)
+TrackScalarProfile::TrackScalarProfile(double start_track_station_meters,
+                                       std::vector<TrackScalarSegment> segments,
+                                       std::vector<TrackSeamTransition> seam_transitions,
+                                       std::optional<TrackProfileKind> profile)
     : start_track_station_meters_(start_track_station_meters) {
-    RequireFinite(start_track_station_meters, "the start track station");
+    RequireFinite(start_track_station_meters, "the start track station",
+                  {.field = Field::kStartTrackStation});
     if (segments.empty()) {
-        throw std::invalid_argument(
+        throw TrackGeometryValidationError(
+            {.profile = profile, .field = Field::kSegments},
             "TrackScalarProfile: at least one segment is required; a profile "
             "with no segments has no domain to evaluate on");
     }
 
+    const auto start_value_location = [&segments, profile](std::size_t index) {
+        return TrackGeometryLocation::SegmentStart(
+            profile, index, segments[index].shape == TrackScalarSegmentShape::kConstant);
+    };
     std::vector<RawSegmentPiece> raw;
     raw.reserve(segments.size());
     double station = start_track_station_meters;
     for (std::size_t index = 0; index < segments.size(); ++index) {
         const TrackScalarSegment& segment = segments[index];
         const std::string where = "segment " + std::to_string(index);
-        RequireFinite(segment.length_meters, "the length of " + where);
-        RequireFinite(segment.start_value, "the start value of " + where);
+        const TrackGeometryLocation row{profile, Part::kSegment, index};
+        RequireFinite(segment.length_meters, "the length of " + where,
+                      row.WithField(Field::kLength));
+        RequireFinite(segment.start_value, "the start value of " + where,
+                      start_value_location(index));
         if (!(segment.length_meters > 0.0)) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where +
-                " must have positive length, got " +
-                Describe(segment.length_meters));
+            throw TrackGeometryValidationError(row.WithField(Field::kLength),
+                                               "TrackScalarProfile: " + where +
+                                                   " must have positive length, got " +
+                                                   Describe(segment.length_meters));
         }
         RawSegmentPiece piece;
         piece.start_track_station_meters = station;
         piece.end_track_station_meters = station + segment.length_meters;
         if (!std::isfinite(piece.end_track_station_meters) ||
             !(piece.end_track_station_meters > station)) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: the endpoint of " + where +
-                " is not a finite representable station strictly after " +
-                Describe(station) + " m");
+            throw TrackGeometryValidationError(
+                row, "TrackScalarProfile: the endpoint of " + where +
+                         " is not a finite representable station strictly after " +
+                         Describe(station) + " m");
         }
         switch (segment.shape) {
             case TrackScalarSegmentShape::kConstant:
@@ -243,7 +257,8 @@ TrackScalarProfile::TrackScalarProfile(
                 piece.coefficient_count = 1;
                 break;
             case TrackScalarSegmentShape::kHermiteCubicBlend: {
-                RequireFinite(segment.end_value, "the end value of " + where);
+                RequireFinite(segment.end_value, "the end value of " + where,
+                              row.WithField(Field::kEndValue));
                 const double length = segment.length_meters;
                 const double change = segment.end_value - segment.start_value;
                 piece.coefficients[0] = segment.start_value;
@@ -254,16 +269,16 @@ TrackScalarProfile::TrackScalarProfile(
                 break;
             }
             default:
-                throw std::invalid_argument(
-                    "TrackScalarProfile: " + where +
-                    " has an unsupported segment shape");
+                throw TrackGeometryValidationError(
+                    row.WithField(Field::kShape),
+                    "TrackScalarProfile: " + where + " has an unsupported segment shape");
         }
         for (std::size_t order = 0; order < piece.coefficient_count; ++order) {
             if (!std::isfinite(piece.coefficients[order])) {
-                throw std::invalid_argument(
-                    "TrackScalarProfile: the polynomial coefficients of " +
-                    where + " are not finite for the declared values and "
-                            "length");
+                throw TrackGeometryValidationError(
+                    row, "TrackScalarProfile: the polynomial coefficients of " + where +
+                             " are not finite for the declared values and "
+                             "length");
             }
         }
         raw.push_back(piece);
@@ -293,29 +308,31 @@ TrackScalarProfile::TrackScalarProfile(
     for (std::size_t index = 0; index < seam_transitions.size(); ++index) {
         const TrackSeamTransition& seam = seam_transitions[index];
         const std::string where = "seam " + std::to_string(index);
-        RequireFinite(seam.window_length_meters, "the window length of " + where);
+        const TrackGeometryLocation row{profile, Part::kSeam, index};
+        RequireFinite(seam.window_length_meters, "the window length of " + where,
+                      row.WithField(Field::kWindowLength));
         if (!(seam.window_length_meters > 0.0)) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where +
-                " must have positive window length, got " +
-                Describe(seam.window_length_meters));
+            throw TrackGeometryValidationError(row.WithField(Field::kWindowLength),
+                                               "TrackScalarProfile: " + where +
+                                                   " must have positive window length, got " +
+                                                   Describe(seam.window_length_meters));
         }
         const std::size_t left = seam.preceding_segment_index;
         // Compare before adding one to avoid unsigned wraparound.
         if (left >= raw.size() - 1) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where + " names segment " +
-                std::to_string(left) +
-                ", which has no following segment to form a boundary with; the "
-                "profile has " +
-                std::to_string(raw.size()) + " segments");
+            throw TrackGeometryValidationError(
+                row.WithField(Field::kPrecedingSegmentIndex),
+                "TrackScalarProfile: " + where + " names segment " + std::to_string(left) +
+                    ", which has no following segment to form a boundary with; the "
+                    "profile has " +
+                    std::to_string(raw.size()) + " segments");
         }
         if (has_seam[left]) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where +
-                " names segment " + std::to_string(left) +
-                ", which already carries a seam window; one boundary takes one "
-                "window");
+            throw TrackGeometryValidationError(
+                row.WithField(Field::kPrecedingSegmentIndex),
+                "TrackScalarProfile: " + where + " names segment " + std::to_string(left) +
+                    ", which already carries a seam window; one boundary takes one "
+                    "window");
         }
         has_seam[left] = true;
         const double canonical_boundary = raw[left].end_track_station_meters;
@@ -325,14 +342,13 @@ TrackScalarProfile::TrackScalarProfile(
         const double right_length = raw[left + 1].end_track_station_meters -
                                     raw[left + 1].start_track_station_meters;
         if (half > left_length || half > right_length) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where + " has half window " +
-                Describe(half) +
-                " m, which reaches past an adjacent segment (left " +
-                Describe(left_length) + " m, right " + Describe(right_length) +
-                " m)");
+            throw TrackGeometryValidationError(
+                row, "TrackScalarProfile: " + where + " has half window " + Describe(half) +
+                         " m, which reaches past an adjacent segment (left " +
+                         Describe(left_length) + " m, right " + Describe(right_length) + " m)");
         }
         SeamWindow window;
+        window.declaration_index = index;
         window.left_segment_index = left;
         window.start_track_station_meters = canonical_boundary - half;
         window.end_track_station_meters = canonical_boundary + half;
@@ -340,11 +356,11 @@ TrackScalarProfile::TrackScalarProfile(
             !std::isfinite(window.end_track_station_meters) ||
             !(window.start_track_station_meters < canonical_boundary) ||
             !(canonical_boundary < window.end_track_station_meters)) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: " + where +
-                " is too narrow to form two finite representable window "
-                "endpoints around station " +
-                Describe(canonical_boundary) + " m");
+            throw TrackGeometryValidationError(
+                row, "TrackScalarProfile: " + where +
+                         " is too narrow to form two finite representable window "
+                         "endpoints around station " +
+                         Describe(canonical_boundary) + " m");
         }
         windows.push_back(window);
     }
@@ -360,14 +376,15 @@ TrackScalarProfile::TrackScalarProfile(
         const double leaving = declared_end_value(index);
         const double arriving = declared_start_value(index + 1);
         if (leaving != arriving) {
-            throw std::invalid_argument(
-                "TrackScalarProfile: segment " + std::to_string(index) +
-                " ends at " + Describe(leaving) + " while segment " +
-                std::to_string(index + 1) + " starts at " + Describe(arriving) +
-                " with no seam window declared across the boundary at station " +
-                Describe(raw[index].end_track_station_meters) +
-                " m; declare a seam window or make the two values agree, "
-                "because a jump leaves the first derivative undefined there");
+            throw TrackGeometryValidationError(
+                start_value_location(index + 1),
+                "TrackScalarProfile: segment " + std::to_string(index) + " ends at " +
+                    Describe(leaving) + " while segment " + std::to_string(index + 1) +
+                    " starts at " + Describe(arriving) +
+                    " with no seam window declared across the boundary at station " +
+                    Describe(raw[index].end_track_station_meters) +
+                    " m; declare a seam window or make the two values agree, "
+                    "because a jump leaves the first derivative undefined there");
         }
     }
 
@@ -379,11 +396,11 @@ TrackScalarProfile::TrackScalarProfile(
     for (std::size_t index = 1; index < windows.size(); ++index) {
         if (windows[index].start_track_station_meters <
             windows[index - 1].end_track_station_meters) {
-            throw std::invalid_argument(
+            throw TrackGeometryValidationError(
+                {profile, Part::kSeam, windows[index].declaration_index},
                 "TrackScalarProfile: seam windows overlap between stations " +
-                Describe(windows[index - 1].start_track_station_meters) +
-                " m and " +
-                Describe(windows[index].end_track_station_meters) + " m");
+                    Describe(windows[index - 1].start_track_station_meters) + " m and " +
+                    Describe(windows[index].end_track_station_meters) + " m");
         }
     }
 
@@ -403,9 +420,10 @@ TrackScalarProfile::TrackScalarProfile(
                                         piece.coefficient_count, local);
     };
 
-    const auto emit_segment_piece = [this, &raw](std::size_t index, double from,
-                                                 double to) {
+    const auto emit_segment_piece = [this, &raw, profile](std::size_t index, double from,
+                                                          double to) {
         Piece piece;
+        piece.source = {profile, Part::kSegment, index};
         piece.start_track_station_meters = from;
         piece.end_track_station_meters = to;
         piece.polynomial_origin_track_station_meters =
@@ -428,6 +446,7 @@ TrackScalarProfile::TrackScalarProfile(
                                    window.start_track_station_meters);
             }
             Piece seam_piece;
+            seam_piece.source = {profile, Part::kSeam, window.declaration_index};
             seam_piece.start_track_station_meters =
                 window.start_track_station_meters;
             seam_piece.end_track_station_meters =
@@ -455,7 +474,8 @@ TrackScalarProfile::TrackScalarProfile(
             for (std::size_t order = 0; order < coefficients.size(); ++order) {
                 seam_piece.coefficients[order] = coefficients[order];
                 if (!std::isfinite(seam_piece.coefficients[order])) {
-                    throw std::invalid_argument(
+                    throw TrackGeometryValidationError(
+                        seam_piece.source,
                         "TrackScalarProfile: a seam polynomial coefficient is "
                         "not finite for the declared window");
                 }
@@ -484,7 +504,8 @@ TrackScalarProfile::TrackScalarProfile(
             EvaluateAntiderivative(piece.coefficients, piece.coefficient_count,
                                    piece.start_track_station_meters - origin);
         if (!std::isfinite(running_integral)) {
-            throw std::invalid_argument(
+            throw TrackGeometryValidationError(
+                piece.source,
                 "TrackScalarProfile: the accumulated profile integral is not "
                 "finite for the declared segments");
         }
@@ -512,6 +533,7 @@ TrackScalarProfile::MaximumAbsoluteValue() const {
             piece.polynomial_origin_track_station_meters + local;
         if (!have_value || std::abs(value) > std::abs(extremum.value)) {
             extremum.value = value;
+            extremum.source = piece.source;
             extremum.track_station_meters = station;
             have_value = true;
         }
@@ -543,12 +565,12 @@ TrackScalarProfile::MaximumAbsoluteValue() const {
     return extremum;
 }
 
-void TrackScalarProfile::ShortenDomainEndTo(
-    double end_track_station_meters) {
+void TrackScalarProfile::ShortenDomainEndTo(double end_track_station_meters) {
     if (!(end_track_station_meters >
               pieces_.back().start_track_station_meters &&
           end_track_station_meters <= end_track_station_meters_)) {
-        throw std::invalid_argument(
+        throw TrackGeometryValidationError(
+            pieces_.back().source,
             "TrackScalarProfile: an equivalent common domain end must remain "
             "strictly inside the final piece");
     }

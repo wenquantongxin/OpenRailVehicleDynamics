@@ -4,6 +4,8 @@
 #include <optional>
 #include <vector>
 
+#include "orvd/track_geometry/track_geometry_validation_error.h"
+
 // One scalar profile along the line for planar curvature or superelevation.
 // Vertical grade is a separate physical domain and must use
 // TrackVerticalProfile.
@@ -52,6 +54,7 @@ struct TrackSeamTransition {
     std::size_t preceding_segment_index{0};
     // The full width of the window, centred on that boundary.
     double window_length_meters{0.0};
+    bool operator==(const TrackSeamTransition&) const = default;
 };
 
 class TrackScalarProfile {
@@ -68,7 +71,8 @@ class TrackScalarProfile {
     // binary64 profile.
     TrackScalarProfile(double start_track_station_meters,
                        std::vector<TrackScalarSegment> segments,
-                       std::vector<TrackSeamTransition> seam_transitions);
+                       std::vector<TrackSeamTransition> seam_transitions,
+                       std::optional<TrackProfileKind> profile = std::nullopt);
 
     [[nodiscard]] double start_track_station_meters() const {
         return start_track_station_meters_;
@@ -105,9 +109,11 @@ class TrackScalarProfile {
     struct ProfileExtremum {
         double value{0.0};
         double track_station_meters{0.0};
+        TrackGeometryLocation source;
     };
 
     struct Piece {
+        TrackGeometryLocation source;
         double start_track_station_meters{0.0};
         double end_track_station_meters{0.0};
         // The station at which the local polynomial coordinate is zero. Cutting

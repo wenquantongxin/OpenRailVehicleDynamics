@@ -29,6 +29,8 @@ add_library(orvd_configuration STATIC
     src/resolve_track_irregularity_field.cc
     src/resolved_startup_state_invariants.cc
     src/strict_json.cc
+    src/track_geometry_record.cc
+    src/track_geometry_record_json_reading_and_writing.cc
     src/vehicle_contact_record.cc
     src/vehicle_contact_record_json_reading_and_writing.cc
     src/vehicle_contact_record_validation.cc

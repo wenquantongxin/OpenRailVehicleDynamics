@@ -2,16 +2,23 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "orvd/configuration/load_track_geometry.h"
+#include "track_geometry_record_json_reading_and_writing.h"
 
 namespace {
 
 using orvd::configuration::LoadTrackGeometryFromJsonFile;
+using orvd::configuration::LoadTrackGeometryRecordFromJsonFile;
+using orvd::configuration::internal::DecodeTrackGeometryRecordFromJson;
+using orvd::configuration::internal::EncodeTrackGeometryRecordToJson;
 
 constexpr std::string_view kNondegenerateRecord = R"json({
   "start_track_station_meters": 7.0,
@@ -115,6 +122,15 @@ void Write(const std::filesystem::path& path, std::string_view contents) {
     if (!output || !(output << contents)) {
         throw std::runtime_error("could not write test configuration");
     }
+}
+
+void CheckRecordRoundTrip(const std::filesystem::path& source) {
+    const auto record = LoadTrackGeometryRecordFromJsonFile(source);
+    const auto encoded = EncodeTrackGeometryRecordToJson(record, "$.track");
+    Require(encoded == nlohmann::json::parse(std::ifstream(source)),
+            "encoding a track changed a JSON field or value");
+    Require(DecodeTrackGeometryRecordFromJson(encoded, "$.track") == record,
+            "decoding the encoded track changed its declarations");
 }
 
 std::string ReplaceOnce(std::string source, std::string_view needle,
@@ -398,9 +414,31 @@ void CheckChunshenStationAsset(const std::filesystem::path& asset_path) {
             "station");
 }
 
+void CheckEditingRecordEncoding(orvd::configuration::TrackGeometryRecord record) {
+    auto& segment = std::get<orvd::configuration::HermiteCubicBlendSegment>(
+        record.curvature_profile.segments[1]);
+    segment.length_meters = -1;
+    const auto encoded = EncodeTrackGeometryRecordToJson(record, "$.track");
+    Require(DecodeTrackGeometryRecordFromJson(encoded, "$.track") == record,
+            "a finite negative length must survive editing and saving");
+
+    segment.length_meters = std::numeric_limits<double>::infinity();
+    try {
+        static_cast<void>(EncodeTrackGeometryRecordToJson(record, "$.track"));
+    } catch (const std::invalid_argument& error) {
+        Require(std::string_view(error.what()).contains(
+                    "$.track.curvature_profile.segments[1].length_meters"),
+                "a non-finite number must identify its field in the enclosing document");
+        return;
+    }
+    throw std::runtime_error("encoded a non-finite track segment length");
+}
+
 void CheckNondegenerateRecordAndLifetime(
     const std::filesystem::path& configuration_path) {
     Write(configuration_path, kNondegenerateRecord);
+    CheckRecordRoundTrip(configuration_path);
+    CheckEditingRecordEncoding(LoadTrackGeometryRecordFromJsonFile(configuration_path));
     auto geometry = LoadTrackGeometryFromJsonFile(configuration_path);
     Require(std::filesystem::remove(configuration_path),
             "test configuration was not deleted after loading");
@@ -434,6 +472,143 @@ void CheckNondegenerateRecordAndLifetime(
     const auto point = geometry.CenterlinePositionInInertialMeters(12.0);
     Require(Near(point.x(), 5.0) && point.y() == 0.0 && Near(point.z(), -0.1),
             "loaded geometry depends on the deleted input file");
+}
+
+void CheckLocatedGeometryRefusals(const std::filesystem::path& path) {
+    using namespace orvd::track_geometry;
+    using Record = orvd::configuration::TrackGeometryRecord;
+    using orvd::configuration::ConstantScalarSegment;
+    using orvd::configuration::HermiteCubicBlendSegment;
+    using Field = TrackGeometryField;
+    using Part = TrackGeometryPart;
+    using Profile = TrackProfileKind;
+    Write(path, kNondegenerateRecord);
+    const auto valid = LoadTrackGeometryRecordFromJsonFile(path);
+    const auto check = [&](TrackGeometryLocation expected, std::string_view fragment, auto edit) {
+        auto record = valid;
+        edit(record);
+        try {
+            static_cast<void>(orvd::configuration::BuildTrackGeometry(record));
+        } catch (const TrackGeometryValidationError& error) {
+            Require(error.location == expected && std::string_view(error.what()).contains(fragment),
+                    std::string("wrong location or rule: ") + error.what());
+            return;
+        }
+        throw std::runtime_error("accepted invalid track: " + std::string(fragment));
+    };
+
+    check(
+        {.field = Field::kStartTrackStation}, "start track station must be finite",
+        [](Record& r) { r.start_track_station_meters = std::numeric_limits<double>::infinity(); });
+    check({.field = Field::kStationNodeSpacing}, "finite and positive",
+          [](Record& r) { r.station_node_spacing_meters = 0.0; });
+    check({}, "exceed the limit", [](Record& r) { r.station_node_spacing_meters = 1e-9; });
+    check({.field = Field::kSuperelevationReferenceBaselength},
+          "baselength must be finite and positive",
+          [](Record& r) { r.superelevation_reference_baselength_meters = 0.0; });
+
+    // The same seam declarations exercise both profile constructors. Sorting
+    // the reversed declarations puts seam 0 second along the line.
+    const auto check_profile = [&](auto member, Profile kind) {
+        check({.profile = kind, .field = Field::kSegments}, "at least one segment",
+              [=](Record& r) { (r.*member).segments.clear(); });
+        const auto seams = [&](std::vector<TrackSeamTransition> declarations, std::size_t index,
+                               Field field, std::string_view fragment) {
+            check({kind, Part::kSeam, index, field}, fragment,
+                  [&](Record& r) { (r.*member).seam_transitions = declarations; });
+        };
+        seams({{0, 0}}, 0, Field::kWindowLength, "positive window length");
+        seams({{10, 1}}, 0, Field::kPrecedingSegmentIndex, "no following segment");
+        seams({{0, 1}, {0, 2}}, 1, Field::kPrecedingSegmentIndex, "already");
+        seams({{0, 30}}, 0, Field::kNone, "reaches past an adjacent segment");
+        seams({{0, 1e-18}}, 0, Field::kNone, "too narrow");
+    };
+    check_profile(&Record::curvature_profile, Profile::kCurvature);
+    check_profile(&Record::vertical_profile, Profile::kVertical);
+
+    const TrackGeometryLocation curvature{Profile::kCurvature, Part::kSegment, 1};
+    check(curvature.WithField(Field::kLength), "positive length", [](Record& r) {
+        std::get<HermiteCubicBlendSegment>(r.curvature_profile.segments[1]).length_meters = -1;
+    });
+    check(curvature, "representable station", [](Record& r) {
+        std::get<HermiteCubicBlendSegment>(r.curvature_profile.segments[1]).length_meters = 1e-18;
+    });
+    check(curvature.WithField(Field::kEndValue), "end value of segment 1 must be finite",
+          [](Record& r) {
+              std::get<HermiteCubicBlendSegment>(r.curvature_profile.segments[1]).end_value =
+                  std::numeric_limits<double>::quiet_NaN();
+          });
+    check(curvature, "polynomial coefficients", [](Record& r) {
+        std::get<HermiteCubicBlendSegment>(r.curvature_profile.segments[1]).end_value = 1.7e308;
+    });
+    check({Profile::kCurvature, Part::kSegment, 2, Field::kValue}, "no seam window", [](Record& r) {
+        std::get<ConstantScalarSegment>(r.curvature_profile.segments[2]).value = 0.5;
+    });
+    check({Profile::kCurvature, Part::kSeam, 0}, "windows overlap", [](Record& r) {
+        std::get<HermiteCubicBlendSegment>(r.curvature_profile.segments[1]).length_meters = 10;
+        r.curvature_profile.seam_transitions = {{1, 12}, {0, 12}};
+    });
+
+    const TrackGeometryLocation vertical{Profile::kVertical, Part::kSegment, 2};
+    check(vertical.WithField(Field::kEndValue), "equal endpoint grades", [](Record& r) {
+        r.vertical_profile.segments[2] = CircularVerticalCurveSegment{10, 0.03, 0.03};
+    });
+    check(vertical, "endpoint inclination", [](Record& r) {
+        r.vertical_profile.segments[2] = CircularVerticalCurveSegment{10, 0.03, 1e40};
+    });
+    check(vertical, "inverse radius", [](Record& r) {
+        r.vertical_profile.segments[2] =
+            CircularVerticalCurveSegment{10, 1e4, std::nextafter(1e4, 2e4)};
+    });
+    check(vertical, "grade rate", [](Record& r) {
+        r.vertical_profile.segments[2] = ParabolicVerticalCurveSegment{10, -1e308, 1e308};
+    });
+    check(vertical.WithField(Field::kStartValue), "no seam declared", [](Record& r) {
+        r.vertical_profile.segments[2] = CircularVerticalCurveSegment{10, 0.02, 0.04};
+    });
+    check({Profile::kVertical, Part::kSeam, 0}, "windows overlap",
+          [](Record& r) { r.vertical_profile.seam_transitions = {{1, 12}, {0, 12}}; });
+    check({.profile = Profile::kVertical}, "one station domain",
+          [](Record& r) { r.vertical_profile.segments.back() = ConstantGradeSegment{11, 0.04}; });
+    check({Profile::kSuperelevation, Part::kSegment, 0, Field::kStartValue},
+          "start value of segment 0 must be finite", [](Record& r) {
+              auto& segment =
+                  std::get<HermiteCubicBlendSegment>(r.superelevation_profile.segments[0]);
+              segment.start_value = std::numeric_limits<double>::infinity();
+          });
+    check({Profile::kSuperelevation, Part::kSegment, 0}, "reaches or exceeds", [](Record& r) {
+        std::get<HermiteCubicBlendSegment>(r.superelevation_profile.segments[0]).end_value = 2;
+    });
+    check({Profile::kSuperelevation, Part::kSeam, 0}, "reaches or exceeds", [](Record& r) {
+        r.superelevation_profile.segments = {HermiteCubicBlendSegment{20, 0, 0.9},
+                                             HermiteCubicBlendSegment{20, 0.9, 0}};
+        r.superelevation_profile.seam_transitions = {{0, 20}};
+        r.superelevation_reference_baselength_meters = 0.8;
+    });
+    check({Profile::kSuperelevation, Part::kSegment, 1}, "equivalent common domain end",
+          [](Record& r) {
+              r.superelevation_profile.segments.push_back(ConstantScalarSegment{1e-14, 0.08});
+          });
+    check({Profile::kCurvature, Part::kSeam, 0}, "seam polynomial coefficient", [](Record& r) {
+        r.start_track_station_meters = 0;
+        r.curvature_profile.segments = {ConstantScalarSegment{1e-80, 0},
+                                        ConstantScalarSegment{1, 0}};
+        r.curvature_profile.seam_transitions = {{0, 1e-80}};
+    });
+    check({Profile::kVertical, Part::kSeam, 0}, "seam polynomial coefficient", [](Record& r) {
+        r.start_track_station_meters = 0;
+        r.vertical_profile.segments = {ConstantGradeSegment{1e-80, 0}, ConstantGradeSegment{1, 0}};
+        r.vertical_profile.seam_transitions = {{0, 1e-80}};
+    });
+    check({Profile::kCurvature, Part::kSegment, 1}, "accumulated profile integral", [](Record& r) {
+        r.curvature_profile.segments = {ConstantScalarSegment{1, 1e308},
+                                        ConstantScalarSegment{1, 1e308}};
+        r.curvature_profile.seam_transitions.clear();
+    });
+    check({Profile::kVertical, Part::kSegment, 1}, "accumulated grade integral", [](Record& r) {
+        r.vertical_profile.segments = {ConstantGradeSegment{1, 1e308},
+                                       ConstantGradeSegment{1, 1e308}};
+    });
 }
 
 void CheckStrictRejections(const std::filesystem::path& path) {
@@ -520,13 +695,13 @@ void CheckStrictRejections(const std::filesystem::path& path) {
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc != 9) {
+        if (argc != 10) {
             throw std::invalid_argument(
                 "expected the straight, R300, combined-line, R600, R800, "
-                "R1000 and qualification-straight assets, and a scratch "
+                "R1000, qualification-straight and crossline assets, and a scratch "
                 "directory");
         }
-        const std::filesystem::path scratch = argv[8];
+        const std::filesystem::path scratch = argv[9];
         std::filesystem::remove_all(scratch);
         std::filesystem::create_directories(scratch);
         const std::filesystem::path temporary_configuration =
@@ -539,7 +714,11 @@ int main(int argc, char* argv[]) {
         CheckImportedCurveAsset(argv[5], 1100.0, 800.0, 0.11, false);
         CheckImportedCurveAsset(argv[6], 300.0, 1000.0, 0.12, true);
         CheckQualificationStraightAsset(argv[7]);
+        for (int index = 1; index < argc - 1; ++index) {
+            CheckRecordRoundTrip(argv[index]);
+        }
         CheckNondegenerateRecordAndLifetime(temporary_configuration);
+        CheckLocatedGeometryRefusals(temporary_configuration);
         CheckStrictRejections(temporary_configuration);
         std::filesystem::remove_all(scratch);
     } catch (const std::exception& error) {

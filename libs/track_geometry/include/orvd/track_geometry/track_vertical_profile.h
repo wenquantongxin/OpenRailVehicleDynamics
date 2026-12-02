@@ -24,18 +24,21 @@ class TrackGeometry;
 struct ConstantGradeSegment {
     double length_meters{0.0};
     double centerline_upward_grade{0.0};
+    bool operator==(const ConstantGradeSegment&) const = default;
 };
 
 struct ParabolicVerticalCurveSegment {
     double length_meters{0.0};
     double start_centerline_upward_grade{0.0};
     double end_centerline_upward_grade{0.0};
+    bool operator==(const ParabolicVerticalCurveSegment&) const = default;
 };
 
 struct CircularVerticalCurveSegment {
     double length_meters{0.0};
     double start_centerline_upward_grade{0.0};
     double end_centerline_upward_grade{0.0};
+    bool operator==(const CircularVerticalCurveSegment&) const = default;
 };
 
 using TrackVerticalSegment =
@@ -106,16 +109,14 @@ class TrackVerticalProfile {
         double inverse_radius_per_meter{0.0};
     };
 
-    enum class PieceShape {
-        kRawSegment,
-        kQuinticSeam,
-    };
+    enum class PieceShape { kRawSegment, kQuinticSeam };
 
     struct Piece {
         PieceShape shape{PieceShape::kRawSegment};
+        std::size_t raw_segment_index{0};
+        TrackGeometryLocation source;
         double start_track_station_meters{0.0};
         double end_track_station_meters{0.0};
-        std::size_t raw_segment_index{0};
         double polynomial_origin_track_station_meters{0.0};
         std::array<double, 6> polynomial_coefficients{};
     };
