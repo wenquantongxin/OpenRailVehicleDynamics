@@ -5,10 +5,12 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
 
+#include "configuration_identifier_validation.h"
 #include "vehicle_project_property_edit_value_checks.h"
 #include "vehicle_project_settings_property_tables.h"
 
@@ -29,6 +31,23 @@ std::expected<void, std::string> AssignSettingsMember(
         return std::unexpected(QuotePropertyName(property_name) + " must be finite");
     }
     member.in_mutable(record) = given;
+    return {};
+}
+
+template <typename Record>
+std::expected<void, std::string> AssignSettingsMember(
+    Record& record, std::string_view property_name, const SettingsIdentifierMember<Record>& member,
+    const PropertyValue& value) {
+    const auto& text = std::get<PropertyText>(value).text;
+    if (!text.empty()) {
+        try {
+            configuration::internal::RequireConfigurationIdentifier(
+                text, QuotePropertyName(property_name), "configuration identifier");
+        } catch (const std::invalid_argument& error) {
+            return std::unexpected(error.what());
+        }
+    }
+    member.in_mutable(record) = text;
     return {};
 }
 
@@ -75,11 +94,15 @@ std::expected<void, SubjectEditRefusal> Assign(VehicleProject& project, ProjectS
     // and an editable description is an editable member's.
     const auto index =
         static_cast<std::size_t>(*described - DescribeSettingsProperties(settings).data());
+    const auto& property = kSettingsProperties<Records>[index];
+    if (!property.available(*record)) {
+        return refuse(QuotePropertyName(property_name) + " is not available in this project");
+    }
     const std::expected<void, std::string> assigned = std::visit(
         [record, property_name, &value](const auto& member) {
             return AssignSettingsMember(*record, property_name, member, value);
         },
-        std::get<EditableSettingsMember<Record>>(kSettingsRecordProperties<Record>[index].member));
+        std::get<EditableSettingsMember<Record>>(property.member));
     if (!assigned.has_value()) {
         return refuse(assigned.error());
     }

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -60,6 +61,14 @@ inline constexpr ValueTokens<wheel_rail_contact::OutsideTableRule, 2> kOutsideTa
     .values = {wheel_rail_contact::OutsideTableRule::kRefuse,
                wheel_rail_contact::OutsideTableRule::kAsymptotic}};
 
+inline constexpr ValueTokens<vehicle_project::InitialStateReferenceFrame, 2> kInitialFrameTokens{
+    .choices = TokenChoices(std::to_array<TitledChoice>({
+        {"world", {"World", "世界"}},
+        {"track", {"Track", "轨道"}},
+    })),
+    .values = {vehicle_project::InitialStateReferenceFrame::kWorld,
+               vehicle_project::InitialStateReferenceFrame::kTrack}};
+
 // A member of a settings record, or of a record it holds, reached from the
 // settings record whether that is seen as const or as mutable.
 template <typename Record, typename Value>
@@ -67,6 +76,10 @@ struct SettingsRecordMember {
     const Value& (*in_const)(const Record& record);
     Value& (*in_mutable)(Record& record);
 };
+
+// Empty until supplied. A stated value uses the configuration identifier syntax.
+template <typename Record>
+struct SettingsIdentifierMember : SettingsRecordMember<Record, std::string> {};
 
 // A member holding the value one of `tokens` stands for.
 template <typename Record, typename Value>
@@ -83,6 +96,7 @@ using ReadOnlySettingsMember =
     std::variant<SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
                  SettingsRecordMember<Record, std::string>,
                  SettingsRecordMember<Record, std::filesystem::path>,
+                 SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame>,
                  SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
 
 // What an editable member holds.
@@ -90,6 +104,7 @@ template <typename Record>
 using EditableSettingsMember =
     std::variant<SettingsRecordMember<Record, double>,
                  SettingsRecordMember<Record, std::optional<double>>,
+                 SettingsIdentifierMember<Record>,
                  SettingsTokenMember<Record, wheel_rail_contact::RailProfileOriginMode>>;
 
 // One property: a member of the settings record and its name.
@@ -98,6 +113,7 @@ struct SettingsRecordProperty {
     std::string_view name;
     PropertyTitle title;
     std::variant<ReadOnlySettingsMember<Record>, EditableSettingsMember<Record>> member;
+    bool (*available)(const Record&) = [](const Record&) { return true; };
 
     [[nodiscard]] constexpr bool editable() const {
         return std::holds_alternative<EditableSettingsMember<Record>>(member);
@@ -118,9 +134,9 @@ struct ClassOfMember<Member Class::*> {
 template <auto first, auto... rest>
 constexpr auto& ReachMember(auto& record) {
     if constexpr (sizeof...(rest) == 0) {
-        return record.*first;
+        return std::invoke(first, record);
     } else {
-        return ReachMember<rest...>(record.*first);
+        return ReachMember<rest...>(std::invoke(first, record));
     }
 }
 
@@ -327,10 +343,6 @@ constexpr auto PropertiesOfSettingsRecord(
     });
 }
 
-template <typename Record>
-inline constexpr auto kSettingsRecordProperties =
-    PropertiesOfSettingsRecord(std::type_identity<Record>{});
-
 template <ProjectSettings settings>
 struct SettingsRecords;
 
@@ -356,6 +368,16 @@ struct SettingsRecords<ProjectSettings::kVehicleIdentity> {
     static constexpr std::string_view kSettingsDescription = "vehicle identity";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
         return &project.vehicle_definition;
+    }
+};
+
+template <>
+struct SettingsRecords<ProjectSettings::kInitialConditions> {
+    using Record = vehicle_project::VehicleProject;
+    static constexpr std::string_view kSettingsWord = "initial_conditions";
+    static constexpr std::string_view kSettingsDescription = "initial conditions";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return &project;
     }
 };
 
@@ -389,6 +411,35 @@ struct SettingsRecords<ProjectSettings::kContactComputation> {
     }
 };
 
+template <typename Records>
+inline constexpr auto kSettingsProperties =
+    PropertiesOfSettingsRecord(std::type_identity<typename Records::Record>{});
+
+template <>
+inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInitialConditions>> =
+    [] {
+        using Record = vehicle_project::VehicleProject;
+        using State = vehicle_project::ProjectInitialState;
+        using Contact = vehicle_project::ProjectContactRecord;
+        return std::to_array<SettingsRecordProperty<Record>>({
+            {"reference_frame",
+             {"Reference frame", "参考系"},
+             ReadOnlySettingsMember<Record>(
+                 SettingsToken(SettingsMember<&Record::initial_state, &State::reference_frame>(),
+                               kInitialFrameTokens))},
+            {"load_condition_identifier",
+             {"Load condition", "载荷工况名"},
+             EditableSettingsMember<Record>(SettingsIdentifierMember<Record>{
+                 SettingsMember<&Record::initial_state, &State::load_condition_identifier>()})},
+            {"rail_profile_reference_vertical_offset_meters",
+             {"Rail profile vertical datum offset", "钢轨型面竖向基准偏移"},
+             EditableSettingsMember<Record>(
+                 SettingsMember<&Record::contact_record,
+                                &Contact::rail_profile_reference_vertical_offset_meters>()),
+             [](const Record& project) { return project.contact_record.has_value(); }},
+        });
+    }();
+
 // Calls `visitor` with SettingsRecords<settings>{} for the `settings` given at
 // run time and returns what it returns, which must be one type for all.
 //
@@ -401,6 +452,8 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kGravity>{});
         case ProjectSettings::kVehicleIdentity:
             return visitor(SettingsRecords<ProjectSettings::kVehicleIdentity>{});
+        case ProjectSettings::kInitialConditions:
+            return visitor(SettingsRecords<ProjectSettings::kInitialConditions>{});
         case ProjectSettings::kWheel:
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
         case ProjectSettings::kRail:

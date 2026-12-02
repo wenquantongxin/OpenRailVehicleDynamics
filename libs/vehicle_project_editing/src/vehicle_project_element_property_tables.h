@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -153,20 +152,9 @@ using RecordMember =
 enum class PropertySection {
     kMassAndInertia,
     kAppearance,
-    kInitialPose,
+    kInitialReferenceFrame,
+    kBodyFrame,
 };
-
-inline std::optional<Title> DescribePropertySection(PropertySection section) {
-    switch (section) {
-        case PropertySection::kInitialPose:
-            return std::nullopt;
-        case PropertySection::kAppearance:
-            return Title{"Appearance", "外观"};
-        case PropertySection::kMassAndInertia:
-            return Title{"Mass and inertia", "质量与惯量"};
-    }
-    throw std::logic_error("a property section no enumerator of PropertySection names");
-}
 
 // One property: a member of the record, that member's own name, and the
 // section it is shown in where its kind's properties are shown in sections.
@@ -534,48 +522,111 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualAxes
     });
 }
 
+inline constexpr PropertyTitle kCartesianAxes[]{
+    {"X axis", "X 轴"}, {"Y axis", "Y 轴"}, {"Z axis", "Z 轴"}};
+inline constexpr PropertyTitle kLateral{"Lateral", "横向"};
+inline constexpr PropertyTitle kVertical{"Vertical", "竖向"};
+inline constexpr PropertyTitle kTrackPositionAxes[]{{"Station", "里程"}, kLateral, kVertical};
+inline constexpr PropertyTitle kTrackVelocityAxes[]{{"Longitudinal", "纵向"}, kLateral, kVertical};
+
 constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::FreeBodyInitialState>) {
-    using Pose = vehicle_project::FreeBodyInitialState;
-    return std::to_array<RecordProperty<Pose>>({
+    using Record = vehicle_project::FreeBodyInitialState;
+    return std::to_array<RecordProperty<Record>>({
         {"initial_state.position_meters",
          {"Position", "位置"},
-         &Pose::position_meters,
-         PropertySection::kInitialPose},
+         &Record::position_meters,
+         PropertySection::kInitialReferenceFrame,
+         kTrackPositionAxes},
         {"initial_state.rotation_reference_from_body",
          {"Orientation", "朝向"},
-         &Pose::rotation_reference_from_body,
-         PropertySection::kInitialPose},
+         &Record::rotation_reference_from_body,
+         PropertySection::kInitialReferenceFrame},
+        {"initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_"
+         "second",
+         {"Initial velocity", "初始速度"},
+         &Record::body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second,
+         PropertySection::kInitialReferenceFrame,
+         kTrackVelocityAxes},
+        {"initial_state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_"
+         "second",
+         {"Initial angular velocity", "初始角速度"},
+         &Record::body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second,
+         PropertySection::kBodyFrame,
+         kCartesianAxes},
     });
 }
+
 constexpr auto PropertiesOfRecord(std::type_identity<configuration::RevoluteJointStartupState>) {
-    using Pose = configuration::RevoluteJointStartupState;
-    return std::to_array<RecordProperty<Pose>>({
-        {"initial_state.position_radians", {"Initial angle", "初始角度"}, &Pose::position_radians},
+    using Record = configuration::RevoluteJointStartupState;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.position_radians",
+         {"Initial angle", "初始角度"},
+         &Record::position_radians},
+        {"initial_state.angular_rate_radians_per_second",
+         {"Initial angular rate", "初始角速率"},
+         &Record::angular_rate_radians_per_second},
     });
 }
+
 constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJointStartupState>) {
-    using Pose = configuration::BallRpyJointStartupState;
-    return std::to_array<RecordProperty<Pose>>({
+    using Record = configuration::BallRpyJointStartupState;
+    return std::to_array<RecordProperty<Record>>({
         {"initial_state.roll_pitch_yaw_angles_radians",
          {"Initial angles", "初始角度"},
-         &Pose::roll_pitch_yaw_angles_radians,
+         &Record::roll_pitch_yaw_angles_radians,
          {},
          kAngleAxes},
+        {"initial_state.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_"
+         "second",
+         {"Initial angular velocity in parent frame", "父坐标系中的初始角速度"},
+         &Record::angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second,
+         {},
+         kCartesianAxes},
+    });
+}
+
+template <typename Record>
+    requires requires { &Record::reference_end_axial_force_newtons; }
+constexpr auto PropertiesOfRecord(std::type_identity<Record>) {
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.reference_end_axial_force_newtons",
+         {"Initial internal force", "初始内力"},
+         &Record::reference_end_axial_force_newtons},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::TranslationalSpringDamperNominalForce>) {
+    using Record = configuration::TranslationalSpringDamperNominalForce;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.force_on_reference_end_in_reference_frame_newtons",
+         {"Preload in reference-end frame", "参考端坐标系中的预载"},
+         &Record::force_on_reference_end_in_reference_frame_newtons,
+         {},
+         kCartesianAxes},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::CarrierTargetSupportForces>) {
+    using Record = vehicle_project::CarrierTargetSupportForces;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.left_support_force_newtons",
+         {"Left target wheel load", "左轮目标轮载"},
+         &Record::left_support_force_newtons},
+        {"initial_state.right_support_force_newtons",
+         {"Right target wheel load", "右轮目标轮载"},
+         &Record::right_support_force_newtons},
     });
 }
 
 template <typename Record>
 inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<Record>{});
 
-template <typename Kind>
-concept KindWithInitialProperties =
-    requires { PropertiesOfRecord(std::type_identity<typename Kind::InitialRecord>{}); };
-
 // Visits the mechanical record and the initial record it owns, if present.
 template <typename Kind, typename Project, typename Record, typename Visit>
 void VisitPropertyRecords(Project& project, Record& record, Visit visit) {
     visit(record);
-    if constexpr (KindWithInitialProperties<Kind>) {
+    if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         if (Kind::HasInitialRecord(record)) {
             auto& initial = project.initial_state.*Kind::kInitialRecords;
             const auto found =

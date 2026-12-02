@@ -79,7 +79,7 @@ struct RigidBodyAttachment {
 // moving freely, the titles the joint a body hangs on and the frame it is held
 // at are shown under, the joint kinds it can take, the joint properties naming
 // the end on the body and the other end, and the body's properties only a free
-// body has, its initial position and orientation.
+// body has: its initial pose, linear velocity and angular velocity.
 struct RigidBodyAttachmentDescription {
     Title title;
     Title free_title;

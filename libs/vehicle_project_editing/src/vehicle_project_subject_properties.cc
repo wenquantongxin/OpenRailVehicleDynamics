@@ -18,7 +18,7 @@ namespace {
 
 using internal::EditableSettingsMember;
 using internal::kRecordProperties;
-using internal::kSettingsRecordProperties;
+using internal::kSettingsProperties;
 using internal::ReadOnlySettingsMember;
 using internal::RecordProperty;
 using internal::ReferenceMember;
@@ -105,16 +105,31 @@ PropertyDescription DescribeMember(std::string_view name, Eigen::Quaterniond Rec
     return Described(name, PropertyValueKind::kRotation);
 }
 
-void DescribeInitialPoseFrame(PropertyDescription& description, InitialStateReferenceFrame frame) {
-    static constexpr PropertyTitle world_axes[]{
-        {"X axis", "X 轴"}, {"Y axis", "Y 轴"}, {"Z axis", "Z 轴"}};
-    static constexpr PropertyTitle track_axes[]{
-        {"Station", "里程"}, {"Lateral", "横向"}, {"Vertical", "竖向"}};
-    const bool world = frame == InitialStateReferenceFrame::kWorld;
-    description.section =
-        world ? Title{"World frame", "世界坐标系"} : Title{"Track frame", "轨道坐标系"};
-    if (description.value_kind == PropertyValueKind::kVector3) {
-        description.component_titles = world ? std::span(world_axes) : std::span(track_axes);
+void DescribeSection(PropertyDescription& description, internal::PropertySection section,
+                     std::optional<InitialStateReferenceFrame> frame) {
+    using enum internal::PropertySection;
+    switch (section) {
+        case kInitialReferenceFrame:
+            if (!frame) {
+                description.component_titles = {};
+            } else if (*frame == InitialStateReferenceFrame::kWorld) {
+                description.section = Title{"World frame", "世界坐标系"};
+                if (description.value_kind == PropertyValueKind::kVector3) {
+                    description.component_titles = internal::kCartesianAxes;
+                }
+            } else {
+                description.section = Title{"Track frame", "轨道坐标系"};
+            }
+            return;
+        case kBodyFrame:
+            description.section = Title{"Body frame", "刚体坐标系"};
+            return;
+        case kMassAndInertia:
+            description.section = Title{"Mass and inertia", "质量与惯量"};
+            return;
+        case kAppearance:
+            description.section = Title{"Appearance", "外观"};
+            return;
     }
 }
 
@@ -125,10 +140,8 @@ PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
         [&](const auto& member) { return DescribeMember(property.name, member); }, property.member);
     description.title = property.title;
     description.component_titles = property.component_titles;
-    if (property.section == internal::PropertySection::kInitialPose && frame) {
-        DescribeInitialPoseFrame(description, *frame);
-    } else if (property.section) {
-        description.section = internal::DescribePropertySection(*property.section);
+    if (property.section) {
+        DescribeSection(description, *property.section, frame);
     }
     if constexpr (std::is_same_v<Record, vehicle_project::VisualAxes>) {
         description.editable = false;
@@ -146,7 +159,7 @@ std::vector<PropertyDescription> Descriptions(std::optional<InitialStateReferenc
         }
     };
     append(kRecordProperties<typename Kind::Record>);
-    if constexpr (internal::KindWithInitialProperties<Kind>) {
+    if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         append(kRecordProperties<typename Kind::InitialRecord>);
     }
     return descriptions;
@@ -275,7 +288,7 @@ std::span<const PropertyDescription> SettingsDescriptions() {
     using Record = typename Records::Record;
     static const std::vector<PropertyDescription> descriptions = [] {
         std::vector<PropertyDescription> described;
-        for (const SettingsRecordProperty<Record>& property : kSettingsRecordProperties<Record>) {
+        for (const SettingsRecordProperty<Record>& property : kSettingsProperties<Records>) {
             std::visit(
                 [&described, &property](const auto& held) {
                     described.push_back(std::visit(
@@ -348,8 +361,12 @@ std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& projec
     const std::span<const PropertyDescription> descriptions = SettingsDescriptions<Records>();
     std::vector<PropertyReading> readings;
     readings.reserve(descriptions.size());
-    for (const SettingsRecordProperty<Record>& property : kSettingsRecordProperties<Record>) {
-        readings.push_back({descriptions[readings.size()],
+    for (std::size_t index = 0; index < descriptions.size(); ++index) {
+        const auto& property = kSettingsProperties<Records>[index];
+        if (!property.available(*record)) {
+            continue;
+        }
+        readings.push_back({descriptions[index],
                             std::visit(
                                 [record](const auto& held) {
                                     return std::visit(

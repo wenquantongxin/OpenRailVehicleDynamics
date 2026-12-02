@@ -146,7 +146,7 @@ class VehicleProjectEditingSession {
     // attached as `attachment` states: free in the world, or by a new joint
     // whose end on the body, its child_frame_name, names the new body and is
     // therefore not given. One edit, the joint included. The properties only a
-    // free body has, its initial position and orientation, are set once it
+    // free body has, its initial pose and velocities, are set once it
     // is attached, so that a body attached by a joint has none to set.
     // Its initial shape is a 1 m cube; omitted mass properties are those of a
     // uniform 1 kg cube centered at the body origin.

@@ -293,13 +293,19 @@ VehicleProject MakePropertyProbeProject() {
     return {
         .vehicle_definition = std::move(vehicle),
         .contact_record = vehicle_project::ProjectContactRecord{std::move(contact_record)},
-        .initial_state = {.free_bodies = {{.body_name = "probe_body",
-                                           .position_meters = {5.0, 5.1, 5.2},
-                                           .rotation_reference_from_body = Eigen::Quaterniond(
-                                               Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY()))},
-                                          {.body_name = "probe_second_body"}},
-                          .revolute_joints = {{"probe_revolute_joint", 0.42}},
-                          .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}}}}};
+        .initial_state = {
+            .free_bodies = {{"probe_body",
+                             {5.0, 5.1, 5.2},
+                             Eigen::Quaterniond(Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY())),
+                             {1, 2, 3},
+                             {4, 5, 6}},
+                            {.body_name = "probe_second_body"}},
+            .revolute_joints = {{"probe_revolute_joint", 0.42, 0.54}},
+            .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}, {0.44, 0.55, 0.66}}},
+            .series_spring_viscous_dampers = {{"probe_series_spring_viscous_damper", 31}},
+            .point_to_point_series_spring_bilinear_dampers = {{"probe_bilinear_damper", -32}},
+            .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}}},
+            .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}}};
 }
 
 struct ExpectedProperty {
@@ -311,8 +317,8 @@ struct ExpectedElementKind {
     ElementKind kind;
     std::string element_name;
     // How many properties the kind must have: the members of its record,
-    // counted by the structured binding in Members(), and the initial coordinates
-    // of the body or joint. Body attachment has its own control.
+    // counted by the structured binding in Members(), and its initial values.
+    // Body attachment has its own control.
     std::size_t property_count;
     // Each property name paired with the probe member of the same name.
     std::vector<ExpectedProperty> properties;
@@ -356,7 +362,7 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
     return {
         {ElementKind::kRigidBody,
          body.name,
-         MemberCount(body) - 1 + 2,
+         MemberCount(body) - 1 + 4,
          {{"name", own_name(body.name)},
           {"mass_kilograms", body.mass_kilograms},
           {"center_of_mass_in_body_frame_meters", body.center_of_mass_in_body_frame_meters},
@@ -368,7 +374,13 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           // A half radian about y, as the probe's pose is turned.
           {"initial_state.rotation_reference_from_body",
            PropertyOrientation{.matrix = pose.rotation_reference_from_body.toRotationMatrix(),
-                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0)}}}},
+                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0)}},
+          {"initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_"
+           "second",
+           Eigen::Vector3d(1, 2, 3)},
+          {"initial_state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_"
+           "second",
+           Eigen::Vector3d(4, 5, 6)}}},
         {ElementKind::kFixedFrame,
          frame.name,
          MemberCount(frame),
@@ -381,22 +393,26 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
                                .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.0, 0.3)}}}},
         {ElementKind::kRevoluteJoint,
          revolute.name,
-         MemberCount(revolute) + 1,
+         MemberCount(revolute) + 2,
          {{"name", own_name(revolute.name)},
           {"parent_frame_name", reference(revolute.parent_frame_name)},
           {"child_frame_name", reference(revolute.child_frame_name)},
           {"axis_in_parent_frame", revolute.axis_in_parent_frame},
           {"damping_newton_metre_seconds_per_radian",
            revolute.damping_newton_metre_seconds_per_radian},
-          {"initial_state.position_radians", 0.42}}},
+          {"initial_state.position_radians", 0.42},
+          {"initial_state.angular_rate_radians_per_second", 0.54}}},
         {ElementKind::kBallRpyJoint,
          ball_rpy.name,
-         MemberCount(ball_rpy) + 1,
+         MemberCount(ball_rpy) + 2,
          {{"name", own_name(ball_rpy.name)},
           {"parent_frame_name", reference(ball_rpy.parent_frame_name)},
           {"child_frame_name", reference(ball_rpy.child_frame_name)},
           {"default_roll_pitch_yaw_angles_radians", ball_rpy.default_roll_pitch_yaw_angles_radians},
-          {"initial_state.roll_pitch_yaw_angles_radians", Eigen::Vector3d(0.11, 0.22, 0.33)}}},
+          {"initial_state.roll_pitch_yaw_angles_radians", Eigen::Vector3d(0.11, 0.22, 0.33)},
+          {"initial_state.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_"
+           "per_second",
+           Eigen::Vector3d(0.44, 0.55, 0.66)}}},
         {ElementKind::kWeldJoint,
          weld.name,
          MemberCount(weld),
@@ -405,12 +421,14 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"child_frame_name", reference(weld.child_frame_name)}}},
         {ElementKind::kTranslationalSpringDamper,
          translational.name,
-         MemberCount(translational),
+         MemberCount(translational) + 1,
          {{"name", own_name(translational.name)},
           {"reference_frame_name", reference(translational.reference_frame_name)},
           {"opposite_frame_name", reference(translational.opposite_frame_name)},
           {"stiffness_newtons_per_meter", translational.stiffness_newtons_per_meter},
-          {"damping_newton_seconds_per_meter", translational.damping_newton_seconds_per_meter}}},
+          {"damping_newton_seconds_per_meter", translational.damping_newton_seconds_per_meter},
+          {"initial_state.force_on_reference_end_in_reference_frame_newtons",
+           Eigen::Vector3d(33, 34, 35)}}},
         {ElementKind::kRollSpringDamperCouple,
          roll.name,
          MemberCount(roll),
@@ -422,17 +440,18 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
            roll.damping_newton_meter_seconds_per_radian}}},
         {ElementKind::kSeriesSpringViscousDamper,
          series.name,
-         MemberCount(series),
+         MemberCount(series) + 1,
          {{"name", own_name(series.name)},
           {"reference_frame_name", reference(series.reference_frame_name)},
           {"opposite_frame_name", reference(series.opposite_frame_name)},
           {"axis", PropertyToken{series.axis}},
           {"series_stiffness_newtons_per_meter", series.series_stiffness_newtons_per_meter},
           {"series_damping_newton_seconds_per_meter",
-           series.series_damping_newton_seconds_per_meter}}},
+           series.series_damping_newton_seconds_per_meter},
+          {"initial_state.reference_end_axial_force_newtons", 31.0}}},
         {ElementKind::kPointToPointSeriesSpringBilinearDamper,
          bilinear.name,
-         MemberCount(bilinear),
+         MemberCount(bilinear) + 1,
          {{"name", own_name(bilinear.name)},
           {"reference_frame_name", reference(bilinear.reference_frame_name)},
           {"opposite_frame_name", reference(bilinear.opposite_frame_name)},
@@ -441,7 +460,8 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
            bilinear.damping_below_knee_newton_seconds_per_meter},
           {"knee_force_newtons", bilinear.knee_force_newtons},
           {"damping_above_knee_newton_seconds_per_meter",
-           bilinear.damping_above_knee_newton_seconds_per_meter}}},
+           bilinear.damping_above_knee_newton_seconds_per_meter},
+          {"initial_state.reference_end_axial_force_newtons", -32.0}}},
         {ElementKind::kSaturatedPiecewiseLinearDamper,
          saturated.name,
          MemberCount(saturated),
@@ -484,13 +504,15 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
            hysteretic.hysteresis_transition_speed_meters_per_second}}},
         {ElementKind::kContactCarrier,
          carrier.carrier_name,
-         MemberCount(carrier),
+         MemberCount(carrier) + 2,
          {{"carrier_name", own_name(carrier.carrier_name)},
           {"body_name", reference(carrier.body_name)},
           // 0.4 radian about x, as the probe's carrier is turned.
           {"rotation_body_from_nonspinning_wheel_profile",
            PropertyOrientation{.matrix = carrier.rotation_body_from_nonspinning_wheel_profile,
-                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.4, 0.0, 0.0)}}}},
+                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.4, 0.0, 0.0)}},
+          {"initial_state.left_support_force_newtons", 36.0},
+          {"initial_state.right_support_force_newtons", 37.0}}},
         {ElementKind::kContactInterface,
          interface.interface_name,
          MemberCount(interface),
@@ -872,9 +894,16 @@ void VerifyPropertySections() {
     const auto pose_section = section_of("initial_state.position_meters");
     Require(!body.front().section && mass_section && pose_section && mass_section != pose_section,
             "a rigid body must have separate mass and initial pose sections");
+    constexpr std::string_view angular_velocity =
+        "initial_state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_"
+        "second";
+    const auto body_frame_section = section_of(angular_velocity);
+    Require(body_frame_section && body_frame_section != pose_section,
+            "angular velocity must have its own body frame section");
     for (const auto& description : std::span(body).subspan(1)) {
-        const auto& section =
-            description.name.starts_with("initial_state.") ? pose_section : mass_section;
+        const auto& section = description.name == angular_velocity             ? body_frame_section
+                              : description.name.starts_with("initial_state.") ? pose_section
+                                                                               : mass_section;
         Require(description.section == section && !section->en.empty() && !section->zh.empty(),
                 "rigid body property is missing its bilingual section");
     }

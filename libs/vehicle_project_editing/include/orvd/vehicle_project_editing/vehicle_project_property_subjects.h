@@ -23,6 +23,7 @@ enum class ProjectSettings {
     // The vehicle definition's vehicle name and mechanical definition
     // identifier, which saving a project as a named project sets.
     kVehicleIdentity,
+    kInitialConditions,
     // The wheel, the rail and the contact computation of the wheel-rail
     // contact record, which a project without the record has none of.
     kWheel,
@@ -31,16 +32,17 @@ enum class ProjectSettings {
 };
 
 // Every settings, in the order ProjectSettings declares them.
-inline constexpr std::array kProjectSettings{
-    ProjectSettings::kGravity, ProjectSettings::kVehicleIdentity,    ProjectSettings::kWheel,
-    ProjectSettings::kRail,    ProjectSettings::kContactComputation,
-};
+inline constexpr std::array kProjectSettings{ProjectSettings::kGravity,
+                                             ProjectSettings::kVehicleIdentity,
+                                             ProjectSettings::kInitialConditions,
+                                             ProjectSettings::kWheel,
+                                             ProjectSettings::kRail,
+                                             ProjectSettings::kContactComputation};
 
 // An element, or one of the project's settings.
 using PropertySubject = std::variant<vehicle_project::ElementReference, ProjectSettings>;
 
-// The word the modelling service writes the settings as: "gravity",
-// "vehicle_identity", "wheel", "rail" or "contact_computation".
+// The word the modelling service writes the settings as.
 [[nodiscard]] std::string_view ProjectSettingsWord(ProjectSettings settings);
 
 // The settings written as `word`, or none when no settings are.

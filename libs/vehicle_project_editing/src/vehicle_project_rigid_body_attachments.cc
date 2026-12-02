@@ -26,7 +26,7 @@ using vehicle_project::VehicleProject;
 constexpr std::string_view kBodyEndProperty = "child_frame_name";
 constexpr std::string_view kOtherEndProperty = "parent_frame_name";
 
-// A free body's independent initial coordinates.
+// A free body's independent initial state.
 constexpr auto kFreeOnlyProperties = [] {
     constexpr auto& properties = internal::kRecordProperties<
         vehicle_project::ElementKindRecords<ElementKind::kRigidBody>::InitialRecord>;

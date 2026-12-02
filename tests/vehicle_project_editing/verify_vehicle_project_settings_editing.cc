@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
@@ -27,7 +28,7 @@
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
 
 // The project's settings edited as an element's properties are, on GZ18 and
-// IRW. The settings are the contract's five, under their words, and no other
+// IRW. The settings use the contract's words, and no other
 // word, the station layout's included, names settings. The gravity is read,
 // set and undone, and set where the project stated none; a gravity the
 // assembly refuses is the check's to report, not the edit's. The wheel's
@@ -64,6 +65,8 @@ constexpr std::string_view kGravity = "gravitational_acceleration_meters_per_sec
 // independently of the library; every other settings property is read-only.
 const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsProperties = {
     {ProjectSettings::kGravity, std::string(kGravity)},
+    {ProjectSettings::kInitialConditions, "load_condition_identifier"},
+    {ProjectSettings::kInitialConditions, "rail_profile_reference_vertical_offset_meters"},
     {ProjectSettings::kWheel, "nominal_rolling_radius_meters"},
     {ProjectSettings::kWheel, "wheel_lateral_datum_magnitude_meters"},
     {ProjectSettings::kRail, "track_gauge_meters"},
@@ -247,6 +250,7 @@ void VerifySettingsWords() {
     const std::vector<std::pair<ProjectSettings, std::string_view>> settings_words = {
         {ProjectSettings::kGravity, "gravity"},
         {ProjectSettings::kVehicleIdentity, "vehicle_identity"},
+        {ProjectSettings::kInitialConditions, "initial_conditions"},
         {ProjectSettings::kWheel, "wheel"},
         {ProjectSettings::kRail, "rail"},
         {ProjectSettings::kContactComputation, "contact_computation"}};
@@ -347,6 +351,14 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
     Require(
         session.SetSubjectProperty(ProjectSettings::kGravity, kGravity, 9.8).has_value() &&
             session
+                .SetSubjectProperty(ProjectSettings::kInitialConditions,
+                                    "load_condition_identifier", PropertyText{"laden"})
+                .has_value() &&
+            session
+                .SetSubjectProperty(ProjectSettings::kInitialConditions,
+                                    "rail_profile_reference_vertical_offset_meters", 0.002)
+                .has_value() &&
+            session
                 .SetSubjectProperty(ProjectSettings::kWheel, "nominal_rolling_radius_meters", 0.45)
                 .has_value() &&
             session.SetSubjectProperty(ProjectSettings::kRail, "track_gauge_meters", 1.44)
@@ -359,6 +371,13 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
     const VehicleProjectFileLocation file{directory, "settings_probe"};
     session.SaveVehicleProjectAs(file);
     VehicleProjectEditingSession reopened(vehicle_project::ReadVehicleProjectFile(file), file);
+    auto expected = gz18.startup_state;
+    expected.vehicle_binding = {file.name, file.name};
+    expected.gravitational_acceleration_meters_per_second_squared = 9.8;
+    expected.load_condition_identifier = "laden";
+    expected.rail_profile_reference_vertical_offset_meters = 0.002;
+    Require(vehicle_project::GenerateResolvedStartupState(reopened.project()) == expected,
+            "the generated start-up record must reflect the saved settings");
     Require(
         NumberOf(reopened.project(), ProjectSettings::kGravity, kGravity) == 9.8 &&
             NumberOf(reopened.project(), ProjectSettings::kWheel,

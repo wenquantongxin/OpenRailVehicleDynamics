@@ -88,10 +88,8 @@ ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame)
     globals.children.insert(
         globals.children.end(),
         {
-            NotProvidedRow("initial_conditions", {.en = "Initial conditions", .zh = "初始条件"},
-                           {.en = "The state a run starts from: the bodies' initial "
-                                  "positions and velocities.",
-                            .zh = "运行开始时的状态：各刚体的初始位置与速度。"}),
+            SettingsRow(ProjectSettings::kInitialConditions,
+                        {.en = "Initial conditions", .zh = "初始条件"}),
             NotProvidedRow(
                 "views", {.en = "Views", .zh = "观察视角"},
                 {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),

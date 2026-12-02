@@ -25,17 +25,14 @@
 // already states its meaning and unit (`stiffness_newtons_per_meter`). The
 // contact carriers and interfaces list the members of their declarations. A
 // rigid body's list leaves out whether it moves freely in the world, which its
-// attachment states. The initial coordinates of free bodies and joints are
-// additional properties. A free body's position and orientation share a section
-// naming the frame of its initial coordinates.
+// attachment states. Each element also exposes the values of its initial record.
+// A free body's pose and linear velocity share a reference frame; its angular
+// velocity is expressed in the body frame.
 //
-// Each settings has one fixed list of properties as well: every member of its
-// record, nested records' members included, in declaration order, under the
-// member's own name, prefixed for a nested record's member with the member
-// holding that record (`friction.static_coefficient`). The gravity is the
-// project's, the vehicle identity the vehicle definition's two names, and the
-// wheel, the rail and the contact computation the configuration records of the
-// wheel-rail contact record.
+// Settings expose project values such as gravity and load condition, or the
+// members of a configuration record, including nested members
+// (`friction.static_coefficient`). Initial conditions include the rail profile
+// vertical datum offset when the project has a contact record.
 //
 // A description says what a property holds. The element's own name is a
 // property like any other: setting it renames the element. A reference names
@@ -49,10 +46,10 @@
 // edited as an orientation stated by three angles
 // (vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians.h).
 //
-// Every element property can be edited. Of the settings, the gravity, the
+// Of the settings, the gravity, the load condition, the rail datum offset, the
 // wheel's nominal rolling radius and lateral datum, and the rail's gauge,
 // gauge measuring depth, two cants and profile origin mode can be edited;
-// nothing here judges them beyond their being finite. A description states
+// numeric edits must be finite. A description states
 // whether its property can be edited at all; a reading states whether one
 // subject's property can be edited now. The gravity can be edited while the
 // project states none. Edits go through
@@ -183,7 +180,7 @@ struct PropertyReading {
     std::optional<PropertyValue> value;
 };
 
-// Properties declared by the kind, including independent initial coordinates where applicable.
+// Properties declared by the kind, including its initial state where applicable.
 [[nodiscard]] std::span<const PropertyDescription> DescribeElementProperties(
     vehicle_project::ElementKind kind);
 

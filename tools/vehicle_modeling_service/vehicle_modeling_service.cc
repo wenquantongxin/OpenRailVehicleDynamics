@@ -68,7 +68,7 @@
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
-//   settings word  one of gravity, vehicle_identity, wheel, rail,
+//   settings word  one of gravity, vehicle_identity, initial_conditions, wheel, rail,
 //                  contact_computation: the project's settings, which are not
 //                  elements and are never created, removed, renamed or named
 //                  by a reference
@@ -90,17 +90,19 @@
 //   instance.
 //
 // Properties
-//   A subject has one fixed list of properties, named by its record members'
+//   A subject's properties are named by its record members'
 //   own names, which state meaning and unit. An element kind's list holds its
 //   record's members. A rigid body's leaves out whether it moves freely in the
-//   world, which its attachment states. Initial coordinates appear alongside
-//   free bodies and movable joints. Settings list their
+//   world, which its attachment states. Initial values appear alongside
+//   the bodies, joints, force elements and contact carriers that own them. Settings list their
 //   record's members, a member of a record held inside under the holding
 //   member's name, a dot and its own (friction.static_coefficient):
 //     gravity              the gravitational acceleration the project is
 //                          checked under
 //     vehicle_identity     the vehicle name and the mechanical definition
 //                          identifier
+//     initial_conditions   the reference frame (read-only), load condition and,
+//                          with a contact record, the rail profile vertical datum offset
 //     wheel, rail,         every member of the wheel-rail contact record's
 //     contact_computation  three configuration records
 //   A property is described as
@@ -151,15 +153,17 @@
 //   unit quaternion: that is also how such a record is repaired. Reading never
 //   rewrites a record.
 //   section is where the property is shown: consecutive properties of one
-//   section form it. A free body's position and orientation share a section
-//   naming the reference frame. Every vector3 carries component_titles, empty for unnamed components.
-//   Visual axes are read-only. Of the settings, the gravity, the
+//   section form it. A free body's pose and initial velocity use its reference
+//   frame; its initial angular velocity uses the body frame. Every vector3
+//   carries component_titles, empty for unnamed components.
+//   A stated load condition uses configuration identifier syntax. Visual axes are read-only.
+//   Of the settings, the load condition, rail datum offset, gravity,
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the rail's track_gauge_meters,
 //   gauge_measuring_depth_meters, pose_rail_cant_radians (the wheel-rail pose
 //   and gauge datum's), geometry_rail_cant_radians (the contact geometry's)
 //   and profile_origin_mode are editable, the gravity also while the project
-//   states none; the rest is read-only. A settings value is judged no
+//   states none; the rest is read-only. A numeric settings value is judged no
 //   further than being finite: check judges the gravity, and a run the wheel
 //   and rail values it assembles.
 //
@@ -225,11 +229,9 @@
 //     The project as a model tree divided into domains, made from its records
 //     whatever check would say of them: every element of the outline is one
 //     node, exactly once. The nodes are the domains, in this order:
-//       Globals         the gravity and the model identity, which are the
-//                       gravity and vehicle_identity settings; for track coordinates,
-//                       the vehicle layout zero, a node selecting nothing;
-//                       initial conditions, views and
-//                       simulation settings, not provided
+//       Globals         gravity, model identity and initial conditions are settings;
+//                       track coordinates also show the vehicle layout zero, a node
+//                       selecting nothing; views and simulation settings are not provided
 //       Bodies          every rigid body with its markers and visual parts;
 //                       items naming a missing body are under "Owner not found"
 //       Joints          one list of the joints, in outline order
@@ -280,7 +282,7 @@
 //     the frame it is held at. The joint a body hangs on is shown under
 //     joint_title and the frame it is held at under held_at_title.
 //     free_only_properties are the rigid body's properties only a free body
-//     has: its initial position and orientation.
+//     has: its initial pose, linear velocity and angular velocity.
 //
 //   get_outline
 //     result: {"vehicle_name": "<name>", "elements": [<element>, ...],
@@ -339,7 +341,7 @@
 //     its referenced_kinds or, where optional, none, a token is one of its
 //     choices, and a new name is not empty and taken by no other element of
 //     the element's name space. Renaming changes every reference to the element
-//     and its group memberships, its initial coordinates and, for a body, its
+//     and its group memberships, its initial state and, for a body, its
 //     wheel-pair reference and visual parts. References the project already
 //     holds and physical plausibility are judged by check. Moving a body's
 //     last solid shape restores its default cube in the same edit.

@@ -65,13 +65,15 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
            ("Constraints", False), ("Wheel-rail", True), ("Track", False),
            ("Substructures", False)]
-SETTINGS_WORDS = ["gravity", "vehicle_identity", "wheel", "rail",
+SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "wheel", "rail",
                   "contact_computation"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"
-FREE_ONLY_PROPERTIES = [POSITION, ORIENTATION]
+VELOCITY = "initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"
+ANGULAR_VELOCITY = "initial_state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second"
+FREE_ONLY_PROPERTIES = [POSITION, ORIENTATION, VELOCITY, ANGULAR_VELOCITY]
 IDENTITY_ROWS = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 ATTACHMENT_FIELDS = {"summary", "note", "joint", "held_at", "can_become_free", "can_take_joint",
                      "frames_on_body", "frames_it_can_be_held_at"}
@@ -539,11 +541,12 @@ def verify_vehicle_layout_zero(executable, gz18, work_directory):
         refusal = service.refused("get_properties", subject={"settings": word})
         assert (refusal["subject"], refusal["property"]) == (None, None), refusal
 
-    # The position shares a bilingual section and has three named axes.
+    # Track station is a position. The velocity component along the track is longitudinal.
     kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
-    position = next(prop for prop in kinds[0]["properties"] if prop["name"] == POSITION)
-    assert is_title(position["section"])
-    assert len(position["component_titles"]) == 3 and all(is_title(axis) for axis in position["component_titles"])
+    body_fields = {prop["name"]: prop for prop in kinds[0]["properties"]}
+    assert [axis["zh"] for axis in body_fields[POSITION]["component_titles"]] == ["里程", "横向", "竖向"]
+    assert [axis["zh"] for axis in body_fields[VELOCITY]["component_titles"]] == ["纵向", "横向", "竖向"]
+    assert [axis["zh"] for axis in body_fields[ANGULAR_VELOCITY]["component_titles"]] == ["X 轴", "Y 轴", "Z 轴"]
 
     # The car body takes a joint like any free body: hung on the front bogie
     # frame by a weld, then undone.
@@ -631,7 +634,19 @@ def verify_new_project_from_template(executable, templates, work_directory):
         "inertia_products_about_center_of_mass_kilogram_square_meters": [0.0, 0.0, 0.0],
         POSITION: [0.0, 0.0, -0.5],
         ORIENTATION: {"matrix_rows": IDENTITY_ROWS,
-                             "roll_pitch_yaw_radians": [0.0, 0.0, 0.0]}}, values
+                      "roll_pitch_yaw_radians": [0.0, 0.0, 0.0]},
+        VELOCITY: [0.0, 0.0, 0.0], ANGULAR_VELOCITY: [0.0, 0.0, 0.0]}, values
+    velocity = next(prop for prop in reading["properties"] if prop["name"] == VELOCITY)
+    assert [axis["zh"] for axis in velocity["component_titles"]] == ["X 轴", "Y 轴", "Z 轴"]
+    initial = {"settings": "initial_conditions"}
+    fields = service.accepted("get_properties", subject=initial)["result"]["properties"]
+    assert [(prop["name"], prop["editable"]) for prop in fields] == [
+        ("reference_frame", False), ("load_condition_identifier", True)]
+    assert fields[0]["value"] == "world"
+    service.refused("set_property", subject=initial, property="load_condition_identifier",
+                    value="not an identifier")
+    service.refused("set_property", subject=initial, property="rail_profile_reference_vertical_offset_meters",
+                    value=0.01)
     gravity = service.accepted("get_properties", subject={"settings": "gravity"})["result"]
     assert gravity["properties"][0]["value"] == 9.81, gravity
     check = service.accepted("check")["result"]
@@ -1125,13 +1140,13 @@ def main():
     assert len({kind["title"]["en"] for kind in kinds}) == len(kinds), "two kinds share a title"
     described = {kind["kind"]: kind["properties"] for kind in kinds}
     # A rigid body's properties are shown in sections, each one run of
-    # consecutive properties: mass and inertia, then initial pose.
+    # consecutive properties: mass and inertia, reference frame, then body frame.
     body_sections = [prop["section"]["en"] if prop["section"] else None
                      for prop in described["rigid_body"]]
     assert body_sections[0] is None and all(body_sections[1:]), body_sections
     runs = [section for index, section in enumerate(body_sections[1:], start=1)
             if section != body_sections[index - 1]]
-    assert len(runs) == 2 and runs[0] != runs[1], body_sections
+    assert len(runs) == len(set(runs)) == 3, body_sections
     appearance_fields = {"visual_box": ["appearance", "corner_radius_meters"],
                          "visual_cylinder": ["appearance"], "visual_sphere": ["appearance"]}
     for kind, properties in described.items():
