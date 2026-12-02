@@ -2,11 +2,11 @@ import { curveValueKind, type ElementKindDescription, type ElementReference, typ
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
 import { CurvePropertyEditor } from './CurvePropertyEditor.tsx';
-import { ElementNamePropertyEditor } from './ElementNamePropertyEditor.tsx';
 import { ElementReferencePropertyEditor } from './ElementReferencePropertyEditor.tsx';
 import { NumberAndVectorPropertyEditor } from './NumberAndVectorPropertyEditor.tsx';
 import { ReadOnlyPropertyValue } from './ReadOnlyPropertyValue.tsx';
 import { RotationAnglesPropertyEditor } from './RotationAnglesPropertyEditor.tsx';
+import { TextPropertyEditor } from './TextPropertyEditor.tsx';
 import { TokenPropertyEditor } from './TokenPropertyEditor.tsx';
 
 /** One property of the selected subject, as its row and its editor are given it. */
@@ -26,7 +26,7 @@ export interface SubjectPropertyRowProps {
 
 /**
  * The property's value in the editor of its value kind when it is editable;
- * otherwise only shown, as texts always are. A number the subject holds no
+ * otherwise only shown. A number the subject holds no
  * value for yet is entered in an empty field.
  */
 export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
@@ -41,7 +41,8 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case 'vector3':
       return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} componentTitles={property.componentTitles} current={property.value ?? [null, null, null]} />;
     case 'element_name':
-      return <ElementNamePropertyEditor {...typing} current={property.value ?? ''} />;
+    case 'text':
+      return <TextPropertyEditor {...typing} frozen={frozen} current={property.value ?? ''} />;
     case 'element_reference':
       return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={props.elements} kinds={props.kinds} />;
     case 'token':
@@ -50,7 +51,5 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
       return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} titles={property.rowFieldTitles} current={property.value ?? []} />;
     case 'rotation':
       return <RotationAnglesPropertyEditor {...typing} frozen={frozen} current={property.value} />;
-    case 'text':
-      return <ReadOnlyPropertyValue property={property} />;
   }
 }

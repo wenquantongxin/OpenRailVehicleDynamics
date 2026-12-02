@@ -4,15 +4,12 @@ import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
 import { useTypedFieldCommit } from './property_field_commit_hooks.ts';
 import { takesTyping } from './typed_property_field_commit_rules.ts';
 
-// The selected element's own name. Committing a new one renames the element,
-// and the service updates everything that names it; the selection follows it.
-// Whether a name may be taken is the service's to judge.
-
-export function ElementNamePropertyEditor(props: {
+export function TextPropertyEditor(props: {
   subject: PropertySubject;
   propertyName: string;
   label: string;
   current: string;
+  frozen: boolean;
   refusal: EditRefusal | null;
   onCommit: SetProperty;
   onDismissRefusal: () => void;
@@ -21,7 +18,7 @@ export function ElementNamePropertyEditor(props: {
   const { field, type, commit, revert } = useTypedFieldCommit<string, string>({
     refusedEntry: refusal === null ? null : String(refusal.value),
     read: (text) => (text === current ? { outcome: 'unchanged' } : { outcome: 'changed', value: text }),
-    send: (name) => props.onCommit(subject, propertyName, name),
+    send: (text) => props.onCommit(subject, propertyName, text),
     onRevert: () => {
       if (refusal !== null) props.onDismissRefusal();
     },
@@ -36,7 +33,7 @@ export function ElementNamePropertyEditor(props: {
         aria-label={props.label}
         aria-invalid={refusal !== null}
         className={field.entry !== null && text !== current ? 'changed' : ''}
-        readOnly={!takesTyping(field)}
+        readOnly={props.frozen || !takesTyping(field)}
         value={text}
         onChange={(event) => {
           const typed = event.target.value;
