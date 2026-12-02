@@ -24,12 +24,6 @@ const configuration::VehicleContactRecord& ContactDefinition(const VehicleProjec
     return project.contact_record->definition;
 }
 
-configuration::StartupWheelRailBinding WheelRailBinding(
-    const configuration::VehicleContactRecord& contact) {
-    return {contact.wheel.profile.profile_identifier, contact.rail.profile.profile_identifier,
-            contact.computation.contact_strategy_identifier};
-}
-
 using Carrier = configuration::VehicleContactCarrierDeclaration;
 
 const Carrier& RequireCarrier(const configuration::VehicleContactRecord& contact,
@@ -63,10 +57,13 @@ void ImportInitialState(VehicleProject& project,
     }
 
     const auto& contact = ContactDefinition(project);
-    if (startup_state.wheel_rail_binding != WheelRailBinding(contact)) {
+    const auto& profiles = startup_state.wheel_rail_binding;
+    if (profiles.wheel_profile_identifier != contact.wheel.profile.profile_identifier ||
+        profiles.wheel_rail_contact_strategy_identifier !=
+            contact.computation.contact_strategy_identifier) {
         throw std::invalid_argument(
-            "vehicle project: the start-up wheel and rail profiles or contact strategy differ from "
-            "the contact record");
+            "vehicle project: the start-up wheel profile or contact strategy differs from the "
+            "contact record");
     }
 
     ProjectInitialState initial{
@@ -93,8 +90,9 @@ void ImportInitialState(VehicleProject& project,
     project.initial_state = std::move(initial);
     project.gravitational_acceleration_meters_per_second_squared =
         startup_state.gravitational_acceleration_meters_per_second_squared;
-    project.contact_record->rail_profile_reference_vertical_offset_meters =
-        startup_state.rail_profile_reference_vertical_offset_meters;
+    project.contact_record->rail_profile_vertical_datum = {
+        profiles.rail_profile_identifier,
+        startup_state.rail_profile_reference_vertical_offset_meters};
 }
 
 configuration::ResolvedStartupState GenerateResolvedStartupState(const VehicleProject& project) {
@@ -106,14 +104,16 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
     }
     const auto& vehicle = project.vehicle_definition;
     RequireInitialStateInvariants(project);
+    const auto& datum = project.contact_record->rail_profile_vertical_datum;
     configuration::ResolvedStartupState state{
         .vehicle_binding = {vehicle.vehicle_name, vehicle.mechanical_definition_identifier},
-        .wheel_rail_binding = WheelRailBinding(contact),
+        .wheel_rail_binding = {contact.wheel.profile.profile_identifier,
+                               datum.rail_profile_identifier,
+                               contact.computation.contact_strategy_identifier},
         .load_condition_identifier = initial.load_condition_identifier,
         .gravitational_acceleration_meters_per_second_squared =
             *project.gravitational_acceleration_meters_per_second_squared,
-        .rail_profile_reference_vertical_offset_meters =
-            project.contact_record->rail_profile_reference_vertical_offset_meters,
+        .rail_profile_reference_vertical_offset_meters = datum.offset_meters,
         .wheel_pair_target_support_forces = {},
         .free_body_startup_states = {},
         .revolute_joint_startup_states = initial.revolute_joints,

@@ -1,16 +1,46 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { bundledTrackGeometriesDirectory } from '../../server/vehicle_modeling_server_command_line.ts';
+import { bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser } from './modeling_browser.ts';
+
+test('a starting section with another rail reports the datum and accepts the value for that rail', async (t) => {
+  const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
+  t.after(() => rm(files, { recursive: true, force: true }));
+  const sections = join(files, 'sections');
+  await mkdir(sections);
+  const section = JSON.parse(await readFile(join(bundledCrossSectionsDirectory, 'standard_gauge.json'), 'utf8'));
+  section.rail_profile_path = resolve(bundledCrossSectionsDirectory, section.rail_profile_path);
+  await writeFile(join(sections, 'standard_gauge.json'), JSON.stringify(section));
+  const profile = JSON.parse(await readFile(section.rail_profile_path, 'utf8'));
+  await writeFile(join(files, 'rail.json'), JSON.stringify({ ...profile, profile_identifier: 'other_rail' }));
+  await writeFile(join(sections, 'other.json'), JSON.stringify({ ...section, rail_profile_path: '../rail.json' }));
+
+  const { page, origin } = await modelingBrowser(t, sections);
+  await page.goto(origin);
+  const gz18 = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
+  await gz18.getByRole('combobox', { name: /cross section/i }).selectOption({ label: 'other' });
+  await gz18.getByRole('button').click();
+  const refusal = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /rail vertical datum/ });
+  await refusal.click();
+  const offset = page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input:focus');
+  const value = await offset.inputValue();
+  await offset.fill('');
+  await offset.fill(value);
+  await offset.press('Enter');
+  await page.getByText('Check passed', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await refusal.waitFor();
+});
 
 test('choosing a curve places the vehicle on it and a confirmed replacement takes one undo', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
   const template = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
-  const library = template.getByRole('combobox');
+  const library = template.getByRole('combobox', { name: /Line geometry/ });
   await library.waitFor();
   const files = await readdir(bundledTrackGeometriesDirectory, { withFileTypes: true });
   assert.equal(await library.locator('option').count(), files.filter((file) => file.isFile() && file.name.endsWith('.json')).length);
@@ -22,7 +52,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const first = nextPreview();
   await template.getByRole('button').click();
   const initial = await first;
-  assert.ok(initial.track_centerline_meters.some((p: number[]) => Math.abs(p[1]!) > 1));
+  assert.ok(initial.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
   const canvas = page.locator('canvas');
   const pointAtVehicle = async (revision: number) => {
     await page.locator('header .meta').getByText(String(revision), { exact: true }).waitFor();
@@ -75,4 +105,32 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const restored = await undone;
   assert.deepEqual(carbody(restored), curved);
   await pointAtVehicle(restored.project_revision);
+});
+
+test('the gauge plot follows a cross-section edit, library replacement and undo', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
+  await page.locator('[data-row="track"] .row-label').click();
+  const row = page.locator('[data-subject="settings/track_cross_section"]');
+  await row.locator('.row-label').click();
+  const gauge = page.locator('[data-property="track_gauge_meters"] input');
+  const figure = page.getByRole('img', { name: /Nominal gauge/ });
+  const plotted = (value: string) => figure.getByText(value, { exact: true }).waitFor();
+  const original = await gauge.inputValue();
+  await plotted(original);
+  await gauge.fill('1.5');
+  await gauge.press('Enter');
+  await plotted('1.5');
+
+  await row.locator('.row-toggle[aria-expanded="false"]').click();
+  const replace = page.locator('[data-row="replace_track_cross_section"]');
+  const apply = replace.getByRole('button', { name: /Apply/ });
+  assert.equal(await apply.isDisabled(), true);
+  await replace.getByRole('combobox').selectOption({ label: 'standard_gauge' });
+  assert.equal(await gauge.inputValue(), '1.5');
+  await apply.click();
+  await plotted(original);
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await plotted('1.5');
 });

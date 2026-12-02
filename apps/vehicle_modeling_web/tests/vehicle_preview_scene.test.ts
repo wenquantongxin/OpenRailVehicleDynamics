@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 
+import { SweptPathDrawing } from '../src/scene/swept_profile_meshes.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
 import { readPreview, readVisualGeometry, sameElement, type VisualGeometry, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
@@ -37,7 +38,7 @@ const bearing = { kind: 'kind_hinge', name: 'own_wheel_bearing' };
 
 const previewJson = {
   layout_frame: null,
-  track_centerline_meters: [],
+  path_frames: [], path_extension_lengths_meters: [0, 0], swept_sections: [],
   project_revision: 2,
   rigid_bodies: [
     { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },
@@ -107,18 +108,54 @@ function near(actual: THREE.Vector3, expected: THREE.Vector3, what: string): voi
   assert.ok(actual.distanceTo(expected) < 1e-9, `${what}: ${actual.toArray()} vs ${expected.toArray()}`);
 }
 
-test('the centerline uses the vehicle’s world frame and the camera still frames the vehicle', () => {
+test('the swept section keeps submillimetre detail far from the origin and is reused across vehicle edits', () => {
   const palette = createModelPalette();
-  const points: [number, number, number][] = [[0, 0, 0], [500, 30, -10], [900, 150, -35]];
-  const onTrack = readPreview({ preview: { ...previewJson, track_centerline_meters: points } })!;
+  const points: [number, number, number][] = [[6000, 3000, -10], [6020, 3030, -10], [6040, 3060, -10]];
+  const onTrack = readPreview({ preview: { ...previewJson,
+    path_frames: points.map((origin, i) => ({ origin, rotation: i === 1 ? quarterTurn : identity })),
+    swept_sections: [[[0.72, 0], [0.720074, 0.00004]]],
+  } })!;
   const scene = new VehiclePreviewScene(onTrack, visualGeometry, palette);
-  const line = scene.root.getObjectsByProperty('type', 'Line').find((object) => object instanceof THREE.Line && object.material === palette.trackCenterline);
+  const path = new SweptPathDrawing(palette);
+  scene.root.add(path.root);
+  path.update(onTrack);
+  const line = path.root.getObjectByProperty('type', 'Line');
   assert.ok(line instanceof THREE.Line);
-  for (const [index, [x, y, z]] of points.entries()) {
-    const vertex = new THREE.Vector3().fromBufferAttribute(line.geometry.getAttribute('position'), index);
+  for (const [i, [x, y, z]] of points.entries()) {
+    const vertex = new THREE.Vector3().fromBufferAttribute(line.geometry.getAttribute('position'), i);
     near(line.localToWorld(vertex), world(x, y, z), 'centerline');
   }
+  const mesh = path.root.getObjectByProperty('type', 'Mesh');
+  assert.ok(mesh instanceof THREE.Mesh);
+  const vertices = mesh.geometry.getAttribute('position');
+  for (const [i, [y, z]] of onTrack.sweptSections[0]!.entries()) {
+    const vertex = new THREE.Vector3().fromBufferAttribute(vertices, 2 + i);
+    assert.ok(mesh.localToWorld(vertex).distanceTo(world(6020 - y, 3030, -10 + z)) < 0.000002);
+  }
   assert.ok(scene.bounds()!.equals(build(palette).bounds()!));
+  const next = structuredClone(onTrack);
+  next.pathExtensionLengths = [1500, 0];
+  path.update(next);
+  assert.equal(path.root.getObjectByProperty('type', 'Mesh'), mesh);
+  const extension = path.root.children.at(-2)!;
+  near(extension.localToWorld(new THREE.Vector3(-1, 0, 0)), world(4500, 3000, -10), 'extended tangent');
+  const widened = structuredClone(next);
+  widened.sweptSections[0]![0]![0] += 0.03;
+  path.update(widened);
+  assert.notEqual(path.root.getObjectByProperty('type', 'Mesh'), mesh);
+
+  const diagonal = Math.SQRT1_2;
+  const rotation = [[diagonal, -diagonal, 0], [diagonal, diagonal, 0], [0, 0, 1]];
+  const sparse = readPreview({ preview: { ...previewJson,
+    path_frames: [[6000, 3000, -10], [10000, 7000, -10]].map((origin) => ({ origin, rotation })),
+    swept_sections: onTrack.sweptSections,
+  } })!;
+  path.update(sparse);
+  const lastStrip = path.root.children.at(-3)!.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
+  const lastVertices = lastStrip.geometry.getAttribute('position');
+  const [y, z] = sparse.sweptSections[0]!.at(-1)!;
+  const end = lastStrip.localToWorld(new THREE.Vector3().fromBufferAttribute(lastVertices, lastVertices.count - 1));
+  assert.ok(end.distanceTo(world(10000 - diagonal * y, 7000 + diagonal * y, -10 + z)) < 0.00001);
 });
 
 test('parts hang under their body at its pose, in the body’s own frame', () => {

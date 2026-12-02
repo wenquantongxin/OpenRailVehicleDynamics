@@ -30,7 +30,7 @@ std::expected<void, std::string> AssignSettingsMember(
     if (!std::isfinite(given)) {
         return std::unexpected(QuotePropertyName(property_name) + " must be finite");
     }
-    member.in_mutable(record) = given;
+    member.write(record, given);
     return {};
 }
 
@@ -47,7 +47,7 @@ std::expected<void, std::string> AssignSettingsMember(
             return std::unexpected(error.what());
         }
     }
-    member.in_mutable(record) = text;
+    member.write(record, text);
     return {};
 }
 
@@ -61,8 +61,8 @@ std::expected<void, std::string> AssignSettingsMember(
     if (chosen == token.tokens.end()) {
         return std::unexpected(RefuseTokenOutsideChoices(property_name, token.tokens, given));
     }
-    token.member.in_mutable(record) =
-        token.values[static_cast<std::size_t>(chosen - token.tokens.begin())];
+    token.member.write(record,
+                       token.values[static_cast<std::size_t>(chosen - token.tokens.begin())]);
     return {};
 }
 

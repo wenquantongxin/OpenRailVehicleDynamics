@@ -748,8 +748,9 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
                 std::string(kIrregularityIdentifier)));
     auto scenario = configuration::AssembleIrwContactScenario(
         vehicle, startup, std::move(line), resolved.orvd_data_root,
-        kVehicleReferenceTrackStationMeters,
-        std::move(irregularity));
+        orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+            resolved.orvd_data_root / internal::kStandardGaugeCrossSectionPath),
+        kVehicleReferenceTrackStationMeters, std::move(irregularity));
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();
     if (assembled.model().num_generalized_positions() != 81 ||

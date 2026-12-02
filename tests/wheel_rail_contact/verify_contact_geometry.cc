@@ -17,6 +17,7 @@
 
 #include "allocation_probe.h"
 #include "orvd/wheel_rail_contact/contact_geometry.h"
+#include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 
 namespace {
 
@@ -104,14 +105,13 @@ ProfilePoints Sample(ProfileRole role, std::string identifier, double half_width
 constexpr double kNominalRadius = 0.42;
 
 ContactGeometryConfiguration DefaultConfiguration() {
-    ContactGeometryConfiguration configuration;
+    ContactGeometryConfiguration configuration(0.024994792);
     configuration.nominal_rolling_radius_meters = kNominalRadius;
     configuration.envelope_bin_width_meters = 2.0e-5;
     configuration.outline_sample_count = 1000;
     configuration.contact_gap_epsilon_meters = 0.0;
     configuration.island_merge_gap_tolerance_meters = 1.0e-6;
     configuration.island_quadrature_stations = 120;
-    configuration.rail_cant_radians = 0.024994792;
     return configuration;
 }
 
@@ -176,6 +176,33 @@ int main() {
     const ProfilePoints flat_wheel =
         Sample(ProfileRole::kWheel, "flat_wheel", 0.05, 1001,
                [](double) { return 0.0; });
+
+    {
+        // An off-centre crown gives the two flanks distinct gauge faces. A flat wheel
+        // contacts at the crown, so the solver's patch also identifies which flank it uses.
+        constexpr double crown = 0.006, curvature = 10.0, depth = 0.004, gauge = 1.435;
+        const auto rail = Sample(ProfileRole::kRail, "offset_crown", 0.06, 1201,
+                                 [](double y) { return curvature * (y - crown) * (y - crown); });
+        const auto datum = [&](WheelSide side) {
+            return orvd::wheel_rail_contact::ComputeRailGaugeDatum(rail, gauge, depth, 0.0, side);
+        };
+        const auto right = datum(WheelSide::kRight), left = datum(WheelSide::kLeft);
+        Require(std::abs(right.lateral_datum_meters + left.lateral_datum_meters) < 1e-14,
+                "the asymmetric rail datums do not mirror about track centre");
+        for (const auto side : {WheelSide::kLeft, WheelSide::kRight}) {
+            ContactGeometrySolver solver(flat_wheel, rail, side, no_preparation,
+                                         ContactGeometryConfiguration(0.0));
+            ContactGeometryWorkspace workspace;
+            const auto patches = solver.Solve(StraightDown(0.0, 1e-4), workspace);
+            const double sign = side == WheelSide::kRight ? 1.0 : -1.0;
+            const double origin =
+                side == WheelSide::kRight ? right.lateral_datum_meters : left.lateral_datum_meters;
+            Require(patches.count == 1 &&
+                        std::abs(origin + patches.patches[0].centroid_lateral_meters -
+                                 sign * (0.5 * gauge + std::sqrt(depth / curvature))) < 1e-6,
+                    "gauge placement and the contact solver use different sides of the profile");
+        }
+    }
 
     {
         // A flat wheel on a parabolic rail. The overlap is the region between a

@@ -74,7 +74,7 @@ inline constexpr ValueTokens<vehicle_project::InitialStateReferenceFrame, 2> kIn
 template <typename Record, typename Value>
 struct SettingsRecordMember {
     const Value& (*in_const)(const Record& record);
-    Value& (*in_mutable)(Record& record);
+    void (*write)(Record& record, const Value& value);
 };
 
 // Empty until supplied. A stated value uses the configuration identifier syntax.
@@ -99,7 +99,8 @@ struct SettingsTokenMember {
 template <typename Record>
 using ReadOnlySettingsMember = std::variant<
     SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
-    SettingsRecordMember<Record, std::string>, SettingsRecordMember<Record, std::filesystem::path>,
+    SettingsRecordMember<Record, std::string>, DerivedSettingsMember<Record, std::string>,
+    SettingsRecordMember<Record, std::filesystem::path>,
     SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame,
                         DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>>,
     SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
@@ -153,7 +154,7 @@ constexpr auto SettingsMember() {
         std::remove_cvref_t<decltype(ReachMember<first, rest...>(std::declval<Record&>()))>;
     return SettingsRecordMember<Record, Value>{
         [](const Record& record) -> const Value& { return ReachMember<first, rest...>(record); },
-        [](Record& record) -> Value& { return ReachMember<first, rest...>(record); }};
+        [](Record& record, const Value& value) { ReachMember<first, rest...>(record) = value; }};
 }
 
 template <template <typename, typename> class Access, typename Record, typename Value,
@@ -238,35 +239,26 @@ constexpr auto PropertiesOfSettingsRecord(
     });
 }
 
-constexpr auto PropertiesOfSettingsRecord(
-    std::type_identity<configuration::VehicleRailContactConfiguration>) {
-    using Record = configuration::VehicleRailContactConfiguration;
-    using Profile = configuration::ContactProfileReference;
+constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::TrackCrossSection>) {
+    using Record = configuration::TrackCrossSection;
     return std::to_array<SettingsRecordProperty<Record>>({
-        {"profile.profile_identifier",
-         {"Profile identifier", "型面标识"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::profile, &Profile::profile_identifier>())},
-        {"profile.profile_path",
-         {"Profile file", "型面文件"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::profile, &Profile::profile_path>())},
+        {"rail_profile.profile_identifier",
+         {"Rail profile", "钢轨廓形"},
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::string>{
+             [](const Record& section) { return section.rail_profile.identifier(); }})},
         {"track_gauge_meters",
          {"Track gauge", "轨距"},
          EditableSettingsMember<Record>(SettingsMember<&Record::track_gauge_meters>())},
         {"gauge_measuring_depth_meters",
          {"Gauge measuring depth", "轨距测量深度"},
          EditableSettingsMember<Record>(SettingsMember<&Record::gauge_measuring_depth_meters>())},
-        {"pose_rail_cant_radians",
-         {"Rail cant for positioning", "钢轨定位轨底坡角"},
-         EditableSettingsMember<Record>(SettingsMember<&Record::pose_rail_cant_radians>())},
-        {"geometry_rail_cant_radians",
-         {"Rail cant for contact geometry", "接触几何轨底坡角"},
-         EditableSettingsMember<Record>(SettingsMember<&Record::geometry_rail_cant_radians>())},
-        {"profile_origin_mode",
-         {"Profile origin", "型面原点定位方式"},
-         EditableSettingsMember<Record>(SettingsToken(
-             SettingsMember<&Record::profile_origin_mode>(), kRailProfileOriginModeTokens))},
+        {"rail_cant_radians",
+         {"Rail cant", "轨底坡"},
+         EditableSettingsMember<Record>(SettingsRecordMember<Record, double>{
+             [](const Record& section) -> const double& { return section.pose_rail_cant_radians; },
+             [](Record& section, const double& angle) {
+                 section.pose_rail_cant_radians = section.geometry_rail_cant_radians = angle;
+             }})},
     });
 }
 
@@ -284,6 +276,10 @@ constexpr auto PropertiesOfSettingsRecord(
         {"contact_strategy_identifier",
          {"Contact strategy", "接触策略"},
          ReadOnlySettingsMember<Record>(SettingsMember<&Record::contact_strategy_identifier>())},
+        {"profile_origin_mode",
+         {"Profile origin", "型面原点定位方式"},
+         EditableSettingsMember<Record>(SettingsToken(
+             SettingsMember<&Record::profile_origin_mode>(), kRailProfileOriginModeTokens))},
         {"material.youngs_modulus_pascals",
          {"Young’s modulus", "杨氏模量"},
          ReadOnlySettingsMember<Record>(
@@ -437,13 +433,13 @@ struct SettingsRecords<ProjectSettings::kWheel> {
 };
 
 template <>
-struct SettingsRecords<ProjectSettings::kRail> {
-    using Record = configuration::VehicleRailContactConfiguration;
-    static constexpr std::string_view kSettingsWord = "rail";
-    static constexpr std::string_view kSettingsDescription = "rail settings";
-    static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
+struct SettingsRecords<ProjectSettings::kTrackCrossSection> {
+    using Record = configuration::TrackCrossSection;
+    static constexpr std::string_view kSettingsWord = "track_cross_section";
+    static constexpr std::string_view kSettingsDescription = "track cross section";
+    static constexpr std::string_view kRequiredRecord = "track";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->definition.rail : nullptr;
+        return project.track ? &project.track->cross_section : nullptr;
     }
 };
 
@@ -478,7 +474,6 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
     [] {
         using Record = vehicle_project::VehicleProject;
         using State = vehicle_project::ProjectInitialState;
-        using Contact = vehicle_project::ProjectContactRecord;
         return std::to_array<SettingsRecordProperty<Record>>({
             {"reference_frame",
              {"Reference frame", "参考系"},
@@ -492,9 +487,17 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
                  SettingsMember<&Record::initial_state, &State::load_condition_identifier>()})},
             {"rail_profile_reference_vertical_offset_meters",
              {"Rail profile vertical datum offset", "钢轨型面竖向基准偏移"},
-             EditableSettingsMember<Record>(
-                 SettingsMember<&Record::contact_record,
-                                &Contact::rail_profile_reference_vertical_offset_meters>()),
+             EditableSettingsMember<Record>(SettingsRecordMember<Record, double>{
+                 [](const Record& project) -> const double& {
+                     return project.contact_record->rail_profile_vertical_datum.offset_meters;
+                 },
+                 [](Record& project, const double& offset) {
+                     auto& datum = project.contact_record->rail_profile_vertical_datum;
+                     datum.offset_meters = offset;
+                     if (project.track)
+                         datum.rail_profile_identifier =
+                             project.track->cross_section.rail_profile.identifier();
+                 }}),
              [](const Record& project) { return project.contact_record.has_value(); }},
         });
     }();
@@ -517,8 +520,8 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kVehicleLayoutZero>{});
         case ProjectSettings::kWheel:
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
-        case ProjectSettings::kRail:
-            return visitor(SettingsRecords<ProjectSettings::kRail>{});
+        case ProjectSettings::kTrackCrossSection:
+            return visitor(SettingsRecords<ProjectSettings::kTrackCrossSection>{});
         case ProjectSettings::kTrackGeometry:
             return visitor(SettingsRecords<ProjectSettings::kTrackGeometry>{});
         case ProjectSettings::kContactComputation:

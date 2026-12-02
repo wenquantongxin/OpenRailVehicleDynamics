@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-import type { PlotRange, SequenceLocation, SequencePlot } from '../service/vehicle_modeling_service_protocol.ts';
+import type { PlotRange, PropertySubject, SequencePlot } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VehicleEditingSession } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 
@@ -88,15 +88,14 @@ function RangeForm({ plot, apply }: { plot: SequencePlot; apply: (range: PlotRan
   );
 }
 
-export function SequencePlotView({ session, location, revision }: {
-  session: VehicleEditingSession; location: SequenceLocation; revision: number;
+export function SequencePlotView({ session, subject, revision }: {
+  session: VehicleEditingSession; subject: PropertySubject; revision: number;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const [pixelIntervals, setPixelIntervals] = useState(0);
   const [range, setRange] = useState<PlotRange | null>(null);
   const [drawing, setDrawing] = useState<SequencePlot | null>(null);
   const [error, setError] = useState('');
-  const { group, table } = location;
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       const scale = Math.min(entry!.contentRect.width / frame.width, 1);
@@ -108,7 +107,7 @@ export function SequencePlotView({ session, location, revision }: {
   useEffect(() => {
     if (pixelIntervals === 0) return;
     let current = true;
-    session.samplePlot({ group, table, index: null }, range, pixelIntervals + 1).then((plot) => {
+    session.samplePlot(subject, range, pixelIntervals + 1).then((plot) => {
       if (current) {
         setDrawing(plot);
         setError('');
@@ -120,7 +119,7 @@ export function SequencePlotView({ session, location, revision }: {
       }
     });
     return () => { current = false; };
-  }, [session, group, table, range, pixelIntervals, revision]);
+  }, [session, subject, range, pixelIntervals, revision]);
   return (
     <div ref={element}>
       {drawing && <>

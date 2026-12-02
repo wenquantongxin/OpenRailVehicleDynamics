@@ -1140,8 +1140,9 @@ IrwGuidanceExperimentRunSummary RunIrwGuidanceExperiment(
                 inputs.data_root, kIrregularityIdentifier));
     auto scenario = configuration::AssembleIrwContactScenario(
         vehicle, startup, std::move(line), inputs.data_root,
-        kVehicleReferenceTrackStationMeters,
-        std::move(irregularity));
+        orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+            inputs.data_root / "track_library/cross_sections/standard_gauge.json"),
+        kVehicleReferenceTrackStationMeters, std::move(irregularity));
     const auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();
     if (assembled.model().num_generalized_positions() != 81 ||

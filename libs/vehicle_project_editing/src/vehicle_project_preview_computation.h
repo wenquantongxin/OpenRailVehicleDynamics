@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -13,8 +14,12 @@ namespace orvd::vehicle_project_editing::internal {
 
 struct PreviewTrack {
     const track_geometry::TrackGeometry& line;
-    configuration::internal::TrackLayoutZero zero;
+    const vehicle_project::ProjectTrack& record;
+    const std::array<wheel_rail_contact::LaidRailProfile, 2>& rails;
+    std::optional<double> profile_vertical_offset_meters;
 };
+
+void DrawProjectTrack(const PreviewTrack& track, VehicleProjectPreview& preview);
 
 // The preview of the checked project at `project_revision` (vehicle_project_preview.h).
 //

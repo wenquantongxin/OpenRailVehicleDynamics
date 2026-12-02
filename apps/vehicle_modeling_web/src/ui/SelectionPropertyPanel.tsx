@@ -56,6 +56,7 @@ export function SelectionPropertyPanel(props: {
         elements={elements}
         kinds={state.elementKinds}
         editRefusal={state.editRefusal}
+        checkRefusals={state.check?.report.refusals ?? []}
         renaming={state.renaming}
         focusRequest={props.focusRequest}
         onCommit={props.onCommit}

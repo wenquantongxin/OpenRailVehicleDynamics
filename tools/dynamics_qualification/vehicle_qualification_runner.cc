@@ -965,19 +965,21 @@ QualificationRunSummary RunVehicleQualification(
                     *resolved_run_configuration
                          .track_irregularity_identifier));
     }
+    const auto cross_section = configuration::LoadTrackCrossSectionFromJsonFile(
+        resolved_run_configuration.orvd_data_root / recipe.cross_section_path);
     std::unique_ptr<AssembledVehicleContactScenario> scenario;
     if (resolved_run_configuration.consist_path) {
         const auto consist =
             configuration::LoadConsistDefinition(*resolved_run_configuration.consist_path);
-        auto contact =
-            recipe.prepare_contact(vehicle, startup, resolved_run_configuration.orvd_data_root);
+        auto contact = recipe.prepare_contact(
+            vehicle, startup, resolved_run_configuration.orvd_data_root, cross_section);
         scenario = configuration::AssembleConsistContactScenario(
             vehicle, startup, consist, std::move(contact), std::move(line),
             kVehicleReferenceTrackStationMeters, std::move(irregularity));
     } else {
         scenario = recipe.assemble_scenario(
             vehicle, startup, std::move(line), resolved_run_configuration.orvd_data_root,
-            kVehicleReferenceTrackStationMeters, std::move(irregularity));
+            cross_section, kVehicleReferenceTrackStationMeters, std::move(irregularity));
     }
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();

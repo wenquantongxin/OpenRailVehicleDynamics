@@ -125,13 +125,13 @@ struct ReferenceVehicleFiles {
 // The project the modelling service opens from a vehicle's own files: the
 // mechanical and contact definitions, resolved initial state and visual definition.
 VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files,
-                                            const configuration::TrackGeometryRecord& track) {
+                                            const vehicle_project::ProjectTrack& track) {
     VehicleProject project = vehicle_project::MakeVehicleProject(
         configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition),
         configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record));
     const configuration::ResolvedStartupState startup_state =
         configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
-    project.track = vehicle_project::ProjectTrack{track};
+    project.track = track;
     vehicle_project::ImportInitialState(project, startup_state);
     project.visual_definition =
         vehicle_project::ReadVisualDefinitionFromFile(files.visual_definition);
@@ -383,14 +383,14 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
                           "a line without its layout station");
 
     Json missing_datum = document;
-    missing_datum["initial_state"].erase("rail_profile_reference_vertical_offset_meters");
+    missing_datum["initial_state"].erase("rail_profile_vertical_datum");
     RequireReadingRefused(missing_datum.dump(), directory,
-                          {"rail_profile_reference_vertical_offset_meters", "required"},
+                          {"rail_profile_vertical_datum", "required"},
                           "a contact record without its datum");
     Json extra_datum = document;
     extra_datum["contact_record"] = nullptr;
     RequireReadingRefused(extra_datum.dump(), directory,
-                          {"rail_profile_reference_vertical_offset_meters", "unknown key"},
+                          {"rail_profile_vertical_datum", "unknown key"},
                           "a datum without a contact record");
 
     Json unknown_key = document;
@@ -592,19 +592,22 @@ void VerifyVisualDefinitionFilesAreReadStrictly(const std::filesystem::path& dir
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 11) {
+    if (argc != 12) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_file_reading_and_writing GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT GZ18_VISUAL_DEFINITION IRW_VEHICLE "
-                     "IRW_STARTUP_STATE IRW_CONTACT IRW_VISUAL_DEFINITION WORK_DIRECTORY LINE\n");
+                     "IRW_STARTUP_STATE IRW_CONTACT IRW_VISUAL_DEFINITION WORK_DIRECTORY LINE "
+                     "CROSS_SECTION\n");
         return 2;
     }
     try {
         const ReferenceVehicleFiles gz18_files{argv[1], argv[2], argv[3], argv[4]};
         const ReferenceVehicleFiles irw_files{argv[5], argv[6], argv[7], argv[8]};
         const std::filesystem::path work_directory = argv[9];
-        const auto track = configuration::LoadTrackGeometryRecordFromJsonFile(argv[10]);
-        const auto line = configuration::BuildTrackGeometry(track);
+        const vehicle_project::ProjectTrack track{
+            configuration::LoadTrackGeometryRecordFromJsonFile(argv[10]),
+            configuration::LoadTrackCrossSectionFromJsonFile(argv[11])};
+        const auto line = configuration::BuildTrackGeometry(track.geometry);
         const VehicleProject gz18 = OpenAsTheModelingServiceDoes(gz18_files, track);
         const VehicleProject irw = OpenAsTheModelingServiceDoes(irw_files, track);
 

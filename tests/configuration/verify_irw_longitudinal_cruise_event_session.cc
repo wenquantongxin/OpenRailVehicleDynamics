@@ -18,6 +18,7 @@
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/load_wheel_drive_torque_command_conditioner.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
+#include "standard_gauge_fixture.h"
 
 namespace {
 
@@ -100,7 +101,8 @@ void Run(const std::filesystem::path& vehicle_path,
             startup_path);
     auto line = orvd::configuration::LoadTrackGeometryFromJsonFile(line_path);
     auto scenario = orvd::configuration::AssembleIrwContactScenario(
-        vehicle, startup, std::move(line), data_root, 0.0, nullptr);
+        vehicle, startup, std::move(line), data_root,
+        orvd::test::LoadStandardGaugeCrossSection(data_root), 0.0, nullptr);
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();
     auto cruise_asset = orvd::configuration::

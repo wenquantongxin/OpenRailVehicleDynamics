@@ -5,7 +5,9 @@
 #include <string>
 #include <utility>
 
+#include "configuration_identifier_validation.h"
 #include "orvd/configuration/load_profile_points.h"
+#include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 
 namespace orvd::configuration::internal {
@@ -21,24 +23,6 @@ using wheel_rail_contact::WheelSide;
 [[noreturn]] void Reject(std::string_view vehicle, const std::string& detail) {
     throw std::invalid_argument(std::string(vehicle) +
                                 " wheel-rail contact: " + detail);
-}
-
-void RequireMatchingLogicalIdentifier(std::string_view actual, std::string_view expected,
-                                      std::string_view what, std::string_view vehicle) {
-    const bool path_like = actual.empty() || actual.find('/') != actual.npos ||
-                           actual.find('\\') != actual.npos || actual.find("..") != actual.npos ||
-                           actual.find("${") != actual.npos ||
-                           std::filesystem::path(std::string(actual)).is_absolute();
-    if (path_like) {
-        Reject(vehicle, std::string(what) + " is '" + std::string(actual) +
-                            "', but this field is a logical identity and may "
-                            "not be an absolute path, contain a path "
-                            "separator, '..' or a variable expression");
-    }
-    if (actual != expected) {
-        Reject(vehicle, std::string(what) + " is '" + std::string(actual) +
-                            "', but the contact record requires '" + std::string(expected) + "'");
-    }
 }
 
 void RequireLoadedIdentityAndRole(const ProfilePoints& profile,
@@ -81,21 +65,21 @@ WheelRailPoseConstants MakePoseConstants(
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record) {
+    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
+    const TrackCrossSection& cross_section) {
     constexpr std::string_view vehicle = "vehicle";
     const auto& settings = record.computation;
+    wheel_rail_contact::ContactGeometryConfiguration geometry(
+        cross_section.geometry_rail_cant_radians);
+    geometry.nominal_rolling_radius_meters = record.wheel.nominal_rolling_radius_meters;
+    geometry.envelope_bin_width_meters = settings.geometry.envelope_bin_width_meters;
+    geometry.outline_sample_count = settings.geometry.outline_sample_count;
+    geometry.contact_gap_epsilon_meters = settings.geometry.contact_gap_epsilon_meters;
+    geometry.island_merge_gap_tolerance_meters =
+        settings.geometry.island_merge_gap_tolerance_meters;
+    geometry.island_quadrature_stations = settings.geometry.island_quadrature_stations;
     const wheel_rail_contact::WheelRailContactConfiguration contact_configuration{
-        .geometry =
-            {
-                .nominal_rolling_radius_meters = record.wheel.nominal_rolling_radius_meters,
-                .envelope_bin_width_meters = settings.geometry.envelope_bin_width_meters,
-                .outline_sample_count = settings.geometry.outline_sample_count,
-                .contact_gap_epsilon_meters = settings.geometry.contact_gap_epsilon_meters,
-                .island_merge_gap_tolerance_meters =
-                    settings.geometry.island_merge_gap_tolerance_meters,
-                .island_quadrature_stations = settings.geometry.island_quadrature_stations,
-                .rail_cant_radians = record.rail.geometry_rail_cant_radians,
-            },
+        .geometry = geometry,
         .normal =
             {
                 .material = settings.material,
@@ -122,34 +106,26 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     if (orvd_data_root.empty()) {
         Reject(vehicle, "the explicitly supplied ORVD data root is empty");
     }
-    RequireMatchingLogicalIdentifier(startup_binding.wheel_profile_identifier,
-                                     record.wheel.profile.profile_identifier,
-                                     "wheel profile identifier", vehicle);
-    RequireMatchingLogicalIdentifier(startup_binding.rail_profile_identifier,
-                                     record.rail.profile.profile_identifier,
-                                     "rail profile identifier", vehicle);
-    RequireMatchingLogicalIdentifier(startup_binding.wheel_rail_contact_strategy_identifier,
-                                     record.computation.contact_strategy_identifier,
-                                     "wheel-rail contact strategy identifier", vehicle);
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
+        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
+    cross_section.RequireDatumProfile(startup_binding.rail_profile_identifier);
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_rail_contact_strategy_identifier,
+        record.computation.contact_strategy_identifier,
+        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
     if (!std::isfinite(rail_profile_reference_vertical_offset_meters)) {
         Reject(vehicle, "the rail profile reference vertical offset is not finite");
     }
 
     ProfilePoints wheel_profile =
         LoadProfilePointsFromJsonFile(orvd_data_root / record.wheel.profile.profile_path);
-    ProfilePoints rail_profile =
-        LoadProfilePointsFromJsonFile(orvd_data_root / record.rail.profile.profile_path);
+    const auto& rail_profile = cross_section.rail_profile;
     RequireLoadedIdentityAndRole(wheel_profile, record.wheel.profile.profile_identifier,
                                  ProfileRole::kWheel, "wheel profile", vehicle);
-    RequireLoadedIdentityAndRole(rail_profile, record.rail.profile.profile_identifier,
-                                 ProfileRole::kRail, "rail profile", vehicle);
 
-    const RailGaugeDatum right_rail_gauge_datum = wheel_rail_contact::ComputeRailGaugeDatum(
-        rail_profile, record.rail.track_gauge_meters, record.rail.gauge_measuring_depth_meters,
-        record.rail.pose_rail_cant_radians, WheelSide::kRight);
-    const RailGaugeDatum left_rail_gauge_datum = wheel_rail_contact::ComputeRailGaugeDatum(
-        rail_profile, record.rail.track_gauge_meters, record.rail.gauge_measuring_depth_meters,
-        record.rail.pose_rail_cant_radians, WheelSide::kLeft);
+    const RailGaugeDatum right_rail_gauge_datum = cross_section.LayRail(WheelSide::kRight).datum;
+    const RailGaugeDatum left_rail_gauge_datum = cross_section.LayRail(WheelSide::kLeft).datum;
     const double nominal_radius = contact_configuration.geometry.nominal_rolling_radius_meters;
     const WheelRailPoseConstants right_pose_constants = MakePoseConstants(
         right_rail_gauge_datum, WheelSide::kRight, rail_profile_reference_vertical_offset_meters,
@@ -167,15 +143,15 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     auto runtime_personality =
         std::make_unique<wheel_rail_contact::WheelRailContactRuntimePersonality>(
             std::move(right_model), std::move(left_model), right_pose_constants,
-            left_pose_constants, record.rail.profile_origin_mode);
+            left_pose_constants, settings.profile_origin_mode);
 
     return std::make_unique<BoundWheelRailContact>(BoundWheelRailContact{
         .binding = startup_binding,
         .contact_configuration = contact_configuration,
         .wheel_profile_preprocessing_configuration = settings.wheel_profile_preprocessing,
-        .track_gauge_meters = record.rail.track_gauge_meters,
-        .gauge_measuring_depth_meters = record.rail.gauge_measuring_depth_meters,
-        .pose_rail_cant_radians = record.rail.pose_rail_cant_radians,
+        .track_gauge_meters = cross_section.track_gauge_meters,
+        .gauge_measuring_depth_meters = cross_section.gauge_measuring_depth_meters,
+        .pose_rail_cant_radians = cross_section.pose_rail_cant_radians,
         .right_rail_gauge_datum = right_rail_gauge_datum,
         .left_rail_gauge_datum = left_rail_gauge_datum,
         .runtime_personality = std::move(runtime_personality),

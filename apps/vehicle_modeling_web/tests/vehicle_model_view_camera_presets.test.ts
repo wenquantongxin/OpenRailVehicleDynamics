@@ -85,7 +85,7 @@ test('an empty body gains camera bounds with its first solid shape', () => {
   const preview = readPreview({
     preview: {
       layout_frame: null,
-      track_centerline_meters: [],
+      path_frames: [], path_extension_lengths_meters: [0, 0], swept_sections: [],
       project_revision: 0,
       rigid_bodies: [{
         element: body,

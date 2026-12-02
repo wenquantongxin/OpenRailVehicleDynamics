@@ -5,6 +5,7 @@ import {
   readAttachment,
   readSequenceTable,
   readSequencePlot,
+  readPlotSubject,
   type SequenceTable,
   type SequenceLocation,
   type PlotRange,
@@ -201,6 +202,7 @@ export interface SessionState {
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
   sequenceTable: SequenceTable | null;
+  plotSubject: PropertySubject | null;
   /** How the selected element is attached, read with its properties; null for every subject that is not attached. */
   attachment: Attachment | null;
   /** The creation the property panel shows; nothing is selected meanwhile. */
@@ -248,7 +250,7 @@ const closedSession: SessionState = {
   preview: null,
   selection: null,
   properties: [],
-  sequenceTable: null,
+  sequenceTable: null, plotSubject: null,
   attachment: null,
   creation: null,
   attachmentChange: null,
@@ -448,7 +450,7 @@ export class VehicleEditingSession {
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
   startCreation(rowKey: string, offers: readonly CreationOffer[]): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
+      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
     });
   }
 
@@ -702,14 +704,20 @@ export class VehicleEditingSession {
     this.publish(listed.ok ? { vehicleProjects: readVehicleProjectNames(listed.result) } : { commandRefusal: listed.refusal });
   }
 
+  private plotSubjectFrom(result: unknown): PropertySubject | null {
+    const plot = readPlotSubject(result);
+    return sameSubject(this.current.plotSubject, plot) ? this.current.plotSubject : plot;
+  }
+
   private async selectNow(subject: PropertySubject | null): Promise<void> {
     if (subject === null || !treeHasSubject(this.current.modelTree, subject)) {
-      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, attachment: null });
+      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, plotSubject: null, attachment: null });
       return;
     }
     const answer = await this.accepted('get_properties', { subject });
     this.publish({
       ...nothingPending, ...envelope(answer), selection: subject, properties: readProperties(answer.result),
+      plotSubject: this.plotSubjectFrom(answer.result),
       sequenceTable: 'sequence' in subject ? readSequenceTable(answer.result) : null,
       attachment: readAttachment(answer.result),
     });
@@ -721,8 +729,8 @@ export class VehicleEditingSession {
     return { element, attachment, jointProperties };
   }
 
-  async samplePlot(sequence: SequenceLocation, range: PlotRange | null, samples: number) {
-    const answer = await this.accepted('get_sequence_plot', { sequence, range, samples });
+  async samplePlot(subject: PropertySubject, range: PlotRange | null, samples: number) {
+    const answer = await this.accepted('get_plot', { subject, range, samples });
     return readSequencePlot(answer.result);
   }
 
@@ -779,6 +787,7 @@ export class VehicleEditingSession {
     return {
       ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report },
       preview, outline, modelTree, selection: kept, properties, attachment,
+      plotSubject: kept && this.plotSubjectFrom(last.result),
       sequenceTable: kept && 'sequence' in kept ? readSequenceTable(last.result) : null,
     };
   }

@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/track_cross_section.h"
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
@@ -28,8 +29,6 @@ struct BoundWheelRailContact;
 
 inline constexpr std::string_view kGz18WheelProfileIdentifier =
     "gz18_reference_wheel_profile";
-inline constexpr std::string_view kGz18RailProfileIdentifier =
-    "uic60_rail_profile";
 inline constexpr std::string_view kGz18WheelRailContactStrategyIdentifier =
     "gz18_reference_wheel_rail_contact";
 
@@ -77,13 +76,14 @@ class Gz18WheelRailContact {
     friend class AssembledVehicleContactScenario;
     friend PreparedVehicleContact PrepareGz18VehicleContact(const VehicleDefinition&,
                                                             const ResolvedStartupState&,
-                                                            const std::filesystem::path&);
+                                                            const std::filesystem::path&,
+                                                            const TrackCrossSection&);
     friend std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
-        const std::filesystem::path&, const StartupWheelRailBinding&, double);
-    friend std::unique_ptr<AssembledVehicleContactScenario>
-    AssembleGz18ContactScenario(
-        const VehicleDefinition&, const ResolvedStartupState&,
-        track_geometry::TrackGeometry, const std::filesystem::path&, double,
+        const std::filesystem::path&, const StartupWheelRailBinding&, double,
+        const TrackCrossSection&);
+    friend std::unique_ptr<AssembledVehicleContactScenario> AssembleGz18ContactScenario(
+        const VehicleDefinition&, const ResolvedStartupState&, track_geometry::TrackGeometry,
+        const std::filesystem::path&, const TrackCrossSection&, double,
         std::unique_ptr<wheel_rail_contact::TrackIrregularityField>);
 
     explicit Gz18WheelRailContact(
@@ -96,22 +96,20 @@ class Gz18WheelRailContact {
     std::unique_ptr<internal::BoundWheelRailContact> implementation_;
 };
 
-// Loads the installed GZ18 contact record and its two profiles from an explicit
+// Loads the installed GZ18 contact record and wheel profile from an explicit
 // data root, checks the start-up binding against that record, derives the rail
 // gauge datums and builds the immutable side models.
 //
 // `orvd_data_root` is the directory containing `vehicle_library` and
 // `track_library`. It is never searched for, read from an environment variable
 // or compiled into the library. The three binding strings are identities rather
-// than paths; profile paths and physical parameters come from the contact record.
+// than paths. The selected cross section supplies the rail profile and its laying geometry.
 //
 // Throws std::runtime_error when an asset cannot be read. Throws
 // std::invalid_argument when an identity, asset role, asset-internal identifier,
 // vertical offset, profile or GZ18 configuration is unusable.
-[[nodiscard]] std::unique_ptr<Gz18WheelRailContact>
-AssembleGz18WheelRailContact(
-    const std::filesystem::path& orvd_data_root,
-    const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters);
+[[nodiscard]] std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
+    const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration

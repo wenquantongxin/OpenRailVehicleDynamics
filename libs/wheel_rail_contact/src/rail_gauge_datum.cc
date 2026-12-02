@@ -6,38 +6,33 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace orvd::wheel_rail_contact {
-namespace {
-
-[[noreturn]] void Reject(const std::string& detail) {
-    throw std::invalid_argument("rail gauge datum: " + detail);
-}
-
-}  // namespace
-
-RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile,
-                                     double track_gauge_meters,
-                                     double gauge_measuring_depth_meters,
-                                     double rail_cant_radians, WheelSide side) {
+LaidRailProfile LayRailProfile(const ProfilePoints& rail_profile, double track_gauge_meters,
+                               double gauge_measuring_depth_meters, double rail_cant_radians,
+                               WheelSide side) {
     if (rail_profile.role() != ProfileRole::kRail) {
-        Reject("'" + rail_profile.identifier() +
-               "' is a wheel profile; a gauge datum is a property of a rail");
+        throw RailGaugeError(RailGaugeField::kProfile,
+                             "'" + rail_profile.identifier() +
+                                 "' is a wheel profile; a gauge datum is a property of a rail");
     }
     if (!std::isfinite(track_gauge_meters) || !(track_gauge_meters > 0.0)) {
-        Reject("the track gauge is " + std::to_string(track_gauge_meters) +
-               " m; it must be finite and positive");
+        throw RailGaugeError(RailGaugeField::kGauge, "the track gauge is " +
+                                                         std::to_string(track_gauge_meters) +
+                                                         " m; it must be finite and positive");
     }
     if (!std::isfinite(gauge_measuring_depth_meters) ||
         !(gauge_measuring_depth_meters > 0.0)) {
-        Reject("the gauge measuring depth is " +
-               std::to_string(gauge_measuring_depth_meters) +
-               " m; it must be finite and positive, since the gauge face lies "
-               "below the crown");
+        throw RailGaugeError(RailGaugeField::kMeasuringDepth,
+                             "the gauge measuring depth is " +
+                                 std::to_string(gauge_measuring_depth_meters) +
+                                 " m; it must be finite and positive, since the gauge face lies "
+                                 "below the crown");
     }
     if (!std::isfinite(rail_cant_radians)) {
-        Reject("the rail cant is not finite");
+        throw RailGaugeError(RailGaugeField::kCant, "the rail cant is not finite");
     }
 
     // The right rail leans toward the track centre: with the lateral axis
@@ -46,8 +41,9 @@ RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile,
     const double roll = (side == WheelSide::kRight) ? -rail_cant_radians
                                                     : rail_cant_radians;
 
-    const std::span<const double> lateral = rail_profile.authored_lateral_meters();
-    const std::span<const double> vertical = rail_profile.authored_vertical_meters();
+    const auto profile = rail_profile.ResolveForSide(side);
+    const auto lateral = profile.lateral_meters();
+    const auto vertical = profile.vertical_meters();
     const std::size_t count = lateral.size();
     const double cosine = std::cos(roll);
     const double sine = std::sin(roll);
@@ -68,10 +64,7 @@ RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile,
 
     // The crown is the least vertical coordinate, because the vertical axis
     // points down.
-    const double crown =
-        *std::min_element(rolled_vertical.begin(), rolled_vertical.end());
-    const double measuring_level = crown + gauge_measuring_depth_meters;
-
+    const double measuring_level = std::ranges::min(rolled_vertical) + gauge_measuring_depth_meters;
     std::vector<double> crossings;
     for (std::size_t index = 0; index + 1 < count; ++index) {
         const std::size_t here = order[index];
@@ -87,22 +80,18 @@ RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile,
         // midpoint; a segment crossing it contributes the crossing.
         crossings.push_back(above == below
                                 ? 0.5 * (left + right)
-                                : left + (0.0 - below) * (right - left) /
-                                              (above - below));
+                                : left + (0.0 - below) * (right - left) / (above - below));
     }
     if (crossings.empty()) {
-        Reject("'" + rail_profile.identifier() +
-               "' never reaches " + std::to_string(gauge_measuring_depth_meters) +
-               " m below its crown, so it has no gauge face");
+        throw RailGaugeError(RailGaugeField::kMeasuringDepth,
+                             "'" + rail_profile.identifier() + "' never reaches " +
+                                 std::to_string(gauge_measuring_depth_meters) +
+                                 " m below its crown, so it has no gauge face");
     }
 
     // The gauge face is the one facing the track centre.
-    const double gauge_face =
-        (side == WheelSide::kRight)
-            ? *std::min_element(crossings.begin(), crossings.end())
-            : *std::max_element(crossings.begin(), crossings.end());
     const double offset =
-        (side == WheelSide::kRight) ? -gauge_face : gauge_face;
+        side == WheelSide::kRight ? -std::ranges::min(crossings) : std::ranges::max(crossings);
 
     RailGaugeDatum datum;
     datum.gauge_face_offset_meters = offset;
@@ -110,7 +99,15 @@ RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile,
                                      ? (0.5 * track_gauge_meters + offset)
                                      : -(0.5 * track_gauge_meters + offset);
     datum.roll_radians = roll;
-    return datum;
+    return {datum, std::move(rolled_lateral), std::move(rolled_vertical)};
+}
+
+RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile, double track_gauge_meters,
+                                     double gauge_measuring_depth_meters, double rail_cant_radians,
+                                     WheelSide side) {
+    return LayRailProfile(rail_profile, track_gauge_meters, gauge_measuring_depth_meters,
+                          rail_cant_radians, side)
+        .datum;
 }
 
 }  // namespace orvd::wheel_rail_contact

@@ -22,6 +22,7 @@
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/track_geometry/track_geometry.h"
+#include "standard_gauge_fixture.h"
 
 namespace {
 
@@ -243,7 +244,9 @@ void CheckPointToPointPlacement(const VehicleDefinition& vehicle,
     placement.vehicles.push_back(
         {"car_1", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0});
     auto local = AssembleConsistContactScenario(
-        with_springs, startup, placement, PrepareGz18VehicleContact(with_springs, startup, root),
+        with_springs, startup, placement,
+        PrepareGz18VehicleContact(with_springs, startup, root,
+                                  orvd::test::LoadStandardGaugeCrossSection(root)),
         line, 0.0);
     placement.point_to_point_linear_spring_dampers =
         with_springs.point_to_point_linear_spring_dampers;
@@ -258,7 +261,10 @@ void CheckPointToPointPlacement(const VehicleDefinition& vehicle,
     qualify(placement.point_to_point_linear_spring_dampers);
     qualify(placement.point_to_point_hysteretic_springs);
     auto qualified = AssembleConsistContactScenario(
-        vehicle, startup, placement, PrepareGz18VehicleContact(vehicle, startup, root), line, 0.0);
+        vehicle, startup, placement,
+        PrepareGz18VehicleContact(vehicle, startup, root,
+                                  orvd::test::LoadStandardGaugeCrossSection(root)),
+        line, 0.0);
     const auto& local_system = local->vehicle_system();
     const auto& qualified_system = qualified->vehicle_system();
     Require(local_system.force_plan().point_to_point_linear_spring_damper_name(0) ==
@@ -293,9 +299,11 @@ void CheckPointToPointPlacement(const VehicleDefinition& vehicle,
     placement.point_to_point_hysteretic_springs[0].opposite_frame_name = "car_1.missing_mount";
     RequireRefusal(
         [&] {
-            (void)AssembleConsistContactScenario(vehicle, startup, placement,
-                                                 PrepareGz18VehicleContact(vehicle, startup, root),
-                                                 line, 0.0);
+            (void)AssembleConsistContactScenario(
+                vehicle, startup, placement,
+                PrepareGz18VehicleContact(vehicle, startup, root,
+                                          orvd::test::LoadStandardGaugeCrossSection(root)),
+                line, 0.0);
         },
         "hysteretic_link' opposite end names frame 'car_1.missing_mount'",
         "a missing qualified force endpoint");
@@ -307,9 +315,14 @@ void CheckThreeCarAssembly(const VehicleDefinition& vehicle, const ResolvedStart
     CheckPointToPointPlacement(vehicle, startup, line, root);
     const auto consist =
         LoadConsistDefinition(root / "vehicle_library/gz18/consists/three_car.json");
-    auto single = AssembleGz18ContactScenario(vehicle, startup, line, root, 0.0);
+    auto single =
+        AssembleGz18ContactScenario(vehicle, startup, line, root,
+                                    orvd::test::LoadStandardGaugeCrossSection(root), 0.0);
     auto train = AssembleConsistContactScenario(
-        vehicle, startup, consist, PrepareGz18VehicleContact(vehicle, startup, root), line, 0.0);
+        vehicle, startup, consist,
+        PrepareGz18VehicleContact(vehicle, startup, root,
+                                  orvd::test::LoadStandardGaugeCrossSection(root)),
+        line, 0.0);
     const auto& single_system = single->vehicle_system();
     CheckIndependentBodyVelocities(single_system, startup);
     const auto& consist_system = train->vehicle_system();
@@ -442,7 +455,9 @@ void CheckThreeCarAssembly(const VehicleDefinition& vehicle, const ResolvedStart
         [&] {
             (void)AssembleConsistContactScenario(
                 vehicle, missing_carrier_startup, consist,
-                PrepareGz18VehicleContact(vehicle, missing_carrier_startup, root), line, 0.0);
+                PrepareGz18VehicleContact(vehicle, missing_carrier_startup, root,
+                                          orvd::test::LoadStandardGaugeCrossSection(root)),
+                line, 0.0);
         },
         missing_carrier_diagnostic,
         "a consist start-up omitting a contact carrier's free-body record");

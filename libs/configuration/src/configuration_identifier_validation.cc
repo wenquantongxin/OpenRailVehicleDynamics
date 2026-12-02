@@ -1,5 +1,6 @@
 #include "configuration_identifier_validation.h"
 
+#include <filesystem>
 #include <stdexcept>
 
 namespace orvd::configuration::internal {
@@ -19,6 +20,25 @@ void RequireConfigurationIdentifier(const std::string& identifier, const std::st
                                         "' containing a character outside [A-Za-z0-9._-]; an "
                                         "identifier is a name, not a path or a sentence");
         }
+    }
+}
+
+void RequireMatchingLogicalIdentifier(std::string_view actual, std::string_view expected,
+                                      std::string_view field, std::string_view source) {
+    const bool path_like = actual.empty() || actual.find('/') != actual.npos ||
+                           actual.find('\\') != actual.npos || actual.find("..") != actual.npos ||
+                           actual.find("${") != actual.npos ||
+                           std::filesystem::path(std::string(actual)).is_absolute();
+    if (path_like) {
+        throw std::invalid_argument(std::string(field) + " is '" + std::string(actual) +
+                                    "', but this field is a logical identity and may "
+                                    "not be an absolute path, contain a path "
+                                    "separator, '..' or a variable expression");
+    }
+    if (actual != expected) {
+        throw std::invalid_argument(std::string(field) + " is '" + std::string(actual) +
+                                    "', but the " + std::string(source) + " requires '" +
+                                    std::string(expected) + "'");
     }
 }
 

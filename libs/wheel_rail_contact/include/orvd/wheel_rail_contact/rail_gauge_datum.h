@@ -1,5 +1,9 @@
 #pragma once
 
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include "orvd/wheel_rail_contact/profile_points.h"
 
 // Where a rail sits across the track, derived from the rail's own shape.
@@ -38,6 +42,28 @@ struct RailGaugeDatum {
     // right and the vertical axis pointing down.
     double roll_radians{0.0};
 };
+
+enum class RailGaugeField { kProfile, kGauge, kMeasuringDepth, kCant };
+
+class RailGaugeError : public std::invalid_argument {
+  public:
+    RailGaugeError(RailGaugeField field, const std::string& detail)
+        : std::invalid_argument("rail gauge datum: " + detail), field(field) {}
+    RailGaugeField field;
+};
+
+// Gauge measurement uses the same side-resolved profile as contact geometry: the left rail
+// is the mirror of the authored right rail. The columns are rolled about the profile origin.
+struct LaidRailProfile {
+    RailGaugeDatum datum;
+    std::vector<double> rolled_lateral_meters;
+    std::vector<double> rolled_vertical_meters;
+};
+
+[[nodiscard]] LaidRailProfile LayRailProfile(const ProfilePoints& rail_profile,
+                                             double track_gauge_meters,
+                                             double gauge_measuring_depth_meters,
+                                             double rail_cant_radians, WheelSide side);
 
 // Derives the datum for one rail of a pair.
 //

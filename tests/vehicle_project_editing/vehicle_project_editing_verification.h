@@ -61,7 +61,8 @@ struct ReferenceVehicle {
 inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
                                              const char* startup_state_path,
                                              const char* contact_record_path,
-                                             const char* track_geometry_path) {
+                                             const char* track_geometry_path,
+                                             const char* cross_section_path) {
     configuration::VehicleDefinition definition =
         configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
     configuration::VehicleContactRecord contact_record =
@@ -69,7 +70,8 @@ inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
     return {std::move(definition),
             configuration::LoadResolvedStartupStateFromJsonFile(startup_state_path),
             std::move(contact_record),
-            {configuration::LoadTrackGeometryRecordFromJsonFile(track_geometry_path)}};
+            {configuration::LoadTrackGeometryRecordFromJsonFile(track_geometry_path),
+             configuration::LoadTrackCrossSectionFromJsonFile(cross_section_path)}};
 }
 
 inline vehicle_project::VehicleProject PlacedProjectWithContact(const ReferenceVehicle& reference) {

@@ -22,6 +22,7 @@
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/wheel_rail_contact/roll_yaw_pitch.h"
+#include "standard_gauge_fixture.h"
 
 namespace {
 
@@ -356,10 +357,10 @@ int main(int argc, char** argv) {
     const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
     auto line = LoadTrackGeometryFromJsonFile(argv[3]);
     constexpr double kReferenceStationMeters = 0.0;
-    std::unique_ptr<AssembledVehicleContactScenario> scenario =
-        AssembleGz18ContactScenario(
-            vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-            kReferenceStationMeters);
+    std::unique_ptr<AssembledVehicleContactScenario> scenario = AssembleGz18ContactScenario(
+        vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
+        kReferenceStationMeters);
 
     CheckInitialVerticalAcceleration(*scenario, startup);
     auto& accepted = scenario->initial_context().context();

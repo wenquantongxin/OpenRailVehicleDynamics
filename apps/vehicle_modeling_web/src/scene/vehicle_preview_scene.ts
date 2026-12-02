@@ -152,10 +152,6 @@ export class VehiclePreviewScene {
     this.palette = palette;
     this.root.rotation.x = Math.PI / 2;
     this.root.add(this.vehicle);
-    if (preview.trackCenterlineMeters.length) {
-      const points = preview.trackCenterlineMeters.map((point) => new THREE.Vector3(...point));
-      this.root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), palette.trackCenterline));
-    }
     this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
     this.drawWheels(preview, visualGeometry?.wheelSection ?? standardWheelSectionSizes);
     this.drawFrames(preview);
@@ -396,7 +392,7 @@ export class VehiclePreviewScene {
   }
 
   dispose(): void {
-    this.root.traverse((object) => {
+    this.vehicle.traverse((object) => {
       if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
         (object.geometry as THREE.BufferGeometry).dispose();
       }

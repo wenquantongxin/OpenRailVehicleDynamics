@@ -470,19 +470,19 @@ void VerifyRotationJudgedAsTheCheckJudgesIt(const ReferenceVehicle& gz18) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 9) {
+    if (argc != 10) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_orientation_editing GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
-                     "STRAIGHT_TRACK WORK_DIRECTORY\n");
+                     "STRAIGHT_TRACK CROSS_SECTION WORK_DIRECTORY\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
-        const std::filesystem::path work_directory = argv[8];
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
+        const std::filesystem::path work_directory = argv[9];
         std::filesystem::remove_all(work_directory);
         std::filesystem::create_directories(work_directory);
         VerifyBundledVehicleOrientationsRead(gz18);

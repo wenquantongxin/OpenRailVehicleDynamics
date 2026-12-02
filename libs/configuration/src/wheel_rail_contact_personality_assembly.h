@@ -18,6 +18,7 @@
 
 namespace orvd::configuration {
 struct VehicleContactRecord;
+struct TrackCrossSection;
 }  // namespace orvd::configuration
 
 namespace orvd::configuration::internal {
@@ -49,6 +50,7 @@ struct BoundWheelRailContact {
 
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record);
+    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
+    const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration::internal

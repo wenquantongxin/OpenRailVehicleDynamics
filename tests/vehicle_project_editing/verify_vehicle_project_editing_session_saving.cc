@@ -307,16 +307,17 @@ void VerifyFailedSavesChangeNothing(const ReferenceVehicle& gz18,
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 6) {
-        std::fprintf(stderr,
-                     "usage: verify_vehicle_project_editing_session_saving GZ18_VEHICLE "
-                     "GZ18_STARTUP_STATE GZ18_CONTACT STRAIGHT_TRACK WORK_DIRECTORY\n");
+    if (argc != 7) {
+        std::fprintf(
+            stderr,
+            "usage: verify_vehicle_project_editing_session_saving GZ18_VEHICLE "
+            "GZ18_STARTUP_STATE GZ18_CONTACT STRAIGHT_TRACK CROSS_SECTION WORK_DIRECTORY\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[4]);
-        const std::filesystem::path work_directory = argv[5];
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[4], argv[5]);
+        const std::filesystem::path work_directory = argv[6];
         std::filesystem::remove_all(work_directory);
         std::filesystem::create_directories(work_directory);
 

@@ -81,15 +81,15 @@ constexpr double kCrownCurvature = 1.667;
 constexpr double kSpeed = 16.666666666666668;
 
 WheelRailContactConfiguration Configuration() {
-    WheelRailContactConfiguration configuration;
-    configuration.geometry.nominal_rolling_radius_meters = kNominalRadius;
-    configuration.geometry.outline_sample_count = 1000;
-    configuration.geometry.island_quadrature_stations = 120;
     // The laying cant is left out of this fixture so that the frame angle is
     // the rail's own surface slope and nothing else. The cant's arithmetic is
     // checked in the geometry's own tests; mixing it in here would only make
     // the angles below harder to write down.
-    configuration.geometry.rail_cant_radians = 0.0;
+    WheelRailContactConfiguration configuration{
+        .geometry = orvd::wheel_rail_contact::ContactGeometryConfiguration(0.0)};
+    configuration.geometry.nominal_rolling_radius_meters = kNominalRadius;
+    configuration.geometry.outline_sample_count = 1000;
+    configuration.geometry.island_quadrature_stations = 120;
     configuration.tangential.longitudinal_cells = 21;
     configuration.tangential.lateral_strips = 21;
     configuration.tangential.refinement_width = 0.01;

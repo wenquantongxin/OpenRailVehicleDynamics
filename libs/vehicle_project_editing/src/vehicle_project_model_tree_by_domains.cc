@@ -272,8 +272,6 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
     }
     wheel_rail.children.push_back(
         SettingsRow(ProjectSettings::kWheel, {.en = "Wheel", .zh = "车轮"}));
-    wheel_rail.children.push_back(
-        SettingsRow(ProjectSettings::kRail, {.en = "Rail", .zh = "钢轨"}));
     wheel_rail.children.push_back(SettingsRow(ProjectSettings::kContactComputation,
                                               {.en = "Contact computation", .zh = "接触计算"}));
     wheel_rail.children.push_back(
@@ -284,7 +282,8 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 }  // namespace
 
 std::vector<ModelTreeNode> DescribeModelTree(
-    const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries) {
+    const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries,
+    const std::vector<ModelTreeChoiceOption>& cross_sections) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
     domains.push_back(DescribeGlobals(project.reference_frame()));
@@ -300,12 +299,22 @@ std::vector<ModelTreeNode> DescribeModelTree(
         track.children.push_back(
             SettingsRow(ProjectSettings::kTrackGeometry, {"Line parameters", "线形参数"}));
         internal::AppendTrackProfiles(project.track->geometry, track.children);
-        ModelTreeChoiceAction replace{"replace_track_geometry",
-                                      "track_geometry_path",
-                                      {"Replace line geometry", "替换线形"},
-                                      track_geometries};
-        track.children.push_back(
-            {.key = replace.command, .title = replace.title, .choice_action = std::move(replace)});
+        auto section =
+            SettingsRow(ProjectSettings::kTrackCrossSection, {"Track cross section", "铺轨横断面"});
+        const auto action = [](ModelTreeChoiceAction replace) {
+            return ModelTreeNode{.key = replace.command,
+                                 .title = replace.title,
+                                 .choice_action = std::move(replace)};
+        };
+        section.children.push_back(action({"replace_track_cross_section",
+                                           "track_cross_section_path",
+                                           {"Replace cross section", "替换横断面"},
+                                           cross_sections}));
+        track.children.push_back(std::move(section));
+        track.children.push_back(action({"replace_track_geometry",
+                                         "track_geometry_path",
+                                         {"Replace line geometry", "替换线形"},
+                                         track_geometries}));
     } else {
         track.note = kNotConfigured;
     }

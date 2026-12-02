@@ -31,6 +31,7 @@
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/wheel_rail_contact/contact_wrench.h"
 #include "orvd/wheel_rail_contact/roll_yaw_pitch.h"
+#include "standard_gauge_fixture.h"
 #include "wheel_rail_contact/allocation_probe.h"
 
 namespace {
@@ -218,10 +219,10 @@ int main(int argc, char** argv) {
     const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
     auto line = LoadTrackGeometryFromJsonFile(argv[3]);
     constexpr double kReferenceStationMeters = 0.0;
-    std::unique_ptr<AssembledVehicleContactScenario> scenario =
-        AssembleGz18ContactScenario(
-            vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-            kReferenceStationMeters);
+    std::unique_ptr<AssembledVehicleContactScenario> scenario = AssembleGz18ContactScenario(
+        vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
+        kReferenceStationMeters);
 
     const auto& assembled = scenario->vehicle_system();
     const auto* contact_plan = assembled.contact_force_plan();
@@ -662,11 +663,14 @@ int main(int argc, char** argv) {
     constexpr double kFixtureGrade = 0.02;
     const auto yawed_scenario = AssembleGz18ContactScenario(
         vehicle, yawed_startup, MakeCantedCurveWithGrade(kFixtureGrade),
-        std::filesystem::path(argv[4]), kReferenceStationMeters,
-        std::move(fixture_irregularity));
+        std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
+        kReferenceStationMeters, std::move(fixture_irregularity));
     const auto yawed_zero_field_scenario = AssembleGz18ContactScenario(
         vehicle, yawed_startup, MakeCantedCurveWithGrade(kFixtureGrade),
-        std::filesystem::path(argv[4]), kReferenceStationMeters);
+        std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
+        kReferenceStationMeters);
     const auto* yawed_plan =
         yawed_scenario->vehicle_system().contact_force_plan();
     const auto* yawed_zero_field_plan =
@@ -686,10 +690,10 @@ int main(int argc, char** argv) {
     const auto yawed_zero_field_wrenches = EvaluateContactForces(
         *yawed_zero_field_scenario, *yawed_zero_field_workspace);
 
-    const auto independent_personality =
-        orvd::configuration::AssembleGz18WheelRailContact(
-            argv[4], yawed_startup.wheel_rail_binding,
-            yawed_startup.rail_profile_reference_vertical_offset_meters);
+    const auto independent_personality = orvd::configuration::AssembleGz18WheelRailContact(
+        argv[4], yawed_startup.wheel_rail_binding,
+        yawed_startup.rail_profile_reference_vertical_offset_meters,
+        orvd::test::LoadStandardGaugeCrossSection(argv[4]));
     using orvd::wheel_rail_contact::BuildContactPoseScalars;
     using orvd::wheel_rail_contact::PlaceRailProfileLongitudinalOrigin;
     using orvd::wheel_rail_contact::RailProfileFrame;
@@ -1021,8 +1025,9 @@ int main(int argc, char** argv) {
         boundary_line.end_track_station_meters() - foremost_offset -
         kBoundaryInitialInsetMeters;
     auto boundary_scenario = AssembleGz18ContactScenario(
-        vehicle, startup, std::move(boundary_line),
-        std::filesystem::path(argv[4]), boundary_reference_station);
+        vehicle, startup, std::move(boundary_line), std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
+        boundary_reference_station);
     const auto& boundary_system = boundary_scenario->vehicle_system();
     auto& boundary_context = boundary_scenario->initial_context().context();
     SystemContinuousStateAdvancer boundary_advancer(

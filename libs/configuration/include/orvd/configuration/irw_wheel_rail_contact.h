@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/track_cross_section.h"
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
@@ -28,8 +29,6 @@ struct BoundWheelRailContact;
 
 inline constexpr std::string_view kIrwWheelProfileIdentifier =
     "irw_reference_wheel_profile";
-inline constexpr std::string_view kIrwRailProfileIdentifier =
-    "uic60_rail_profile";
 inline constexpr std::string_view kIrwWheelRailContactStrategyIdentifier =
     "irw_reference_wheel_rail_contact";
 
@@ -68,11 +67,11 @@ class IrwWheelRailContact {
    private:
     friend class AssembledVehicleContactScenario;
     friend std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
-        const std::filesystem::path&, const StartupWheelRailBinding&, double);
-    friend std::unique_ptr<AssembledVehicleContactScenario>
-    AssembleIrwContactScenario(
-        const VehicleDefinition&, const ResolvedStartupState&,
-        track_geometry::TrackGeometry, const std::filesystem::path&, double,
+        const std::filesystem::path&, const StartupWheelRailBinding&, double,
+        const TrackCrossSection&);
+    friend std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
+        const VehicleDefinition&, const ResolvedStartupState&, track_geometry::TrackGeometry,
+        const std::filesystem::path&, const TrackCrossSection&, double,
         std::unique_ptr<wheel_rail_contact::TrackIrregularityField>);
 
     explicit IrwWheelRailContact(
@@ -85,7 +84,7 @@ class IrwWheelRailContact {
     std::unique_ptr<internal::BoundWheelRailContact> implementation_;
 };
 
-// Loads the installed IRW contact record and its profiles from an explicit
+// Loads the installed IRW contact record and wheel profile from an explicit
 // data root, checks the start-up binding against that record and builds the
 // immutable side models. The identifiers are not paths and the function never
 // searches the process environment for assets.
@@ -93,10 +92,8 @@ class IrwWheelRailContact {
 // Throws std::runtime_error when an asset cannot be read. Throws
 // std::invalid_argument when a binding, asset or typed IRW contact input is
 // unusable.
-[[nodiscard]] std::unique_ptr<IrwWheelRailContact>
-AssembleIrwWheelRailContact(
-    const std::filesystem::path& orvd_data_root,
-    const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters);
+[[nodiscard]] std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
+    const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration

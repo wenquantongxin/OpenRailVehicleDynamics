@@ -41,7 +41,7 @@
 //
 // Usage: npm run check-service -- <service binary> <repository root>
 
-import { bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
+import { bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -642,7 +642,7 @@ async function checkSequences(origin: string, vehicle: ProjectStartingPoint): Pr
   for (const subject of tables) {
     const state = await settled(session, session.select(subject));
     const table = state.sequenceTable ?? fail('the selected table has no description');
-    const plot = await session.samplePlot(table.location, null, 16);
+    const plot = await session.samplePlot({ sequence: table.location }, null, 16);
     assert.ok(plot?.curves.some((curve) => curve.points.length >= 16));
     if (!table.rows.length) continue;
     const added = await settled(session, session.editSequence(table.location, table.rows.length,
@@ -849,7 +849,7 @@ try {
   const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),
-    trackGeometriesDirectory: bundledTrackGeometriesDirectory,
+    trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory: bundledCrossSectionsDirectory,
     host: '127.0.0.1',
     port: 0,
     staticDirectory: fileURLToPath(new URL('../dist', import.meta.url)),

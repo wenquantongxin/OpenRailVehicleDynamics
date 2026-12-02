@@ -7,7 +7,6 @@
 # project's own record, so that the runtime never has to.
 
 add_library(orvd_profile_conversion STATIC
-    profile_json_writer.cc
     simpack_profile_io.cc)
 
 orvd_configure_first_party_target(orvd_profile_conversion)

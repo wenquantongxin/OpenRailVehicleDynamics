@@ -68,11 +68,11 @@ std::unique_ptr<contact::WheelRailContactRuntimePersonality> MakePersonality() {
                               0.05, 1001, [](double y) { return 0.05 * y; });
     const auto rail = Sample(contact::ProfileRole::kRail, "synthetic_crown",
                              0.06, 1201, [](double y) { return 1.667 * y * y; });
-    contact::WheelRailContactConfiguration configuration;
+    contact::WheelRailContactConfiguration configuration{
+        .geometry = contact::ContactGeometryConfiguration(0.0)};
     configuration.geometry.nominal_rolling_radius_meters = kRadius;
     configuration.geometry.outline_sample_count = 1000;
     configuration.geometry.island_quadrature_stations = 120;
-    configuration.geometry.rail_cant_radians = 0.0;
     configuration.tangential.longitudinal_cells = 21;
     configuration.tangential.lateral_strips = 21;
     configuration.tangential.refinement_width = 0.01;

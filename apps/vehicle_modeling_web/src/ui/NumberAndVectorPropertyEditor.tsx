@@ -8,8 +8,8 @@ import { takesTyping } from './typed_property_field_commit_rules.ts';
 import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 
 // An editable number or vector of the selected subject. It commits on Enter
-// or when focus leaves the field, and nothing is sent when its value did not
-// change; a number the subject holds no value for yet shows an empty field. A
+// or when focus leaves the field. Re-entering a value that failed the check
+// submits it again in the current context. A number with no value shows an empty field. A
 // refused edit keeps the text entered and shows the service's reason.
 
 export function NumberAndVectorPropertyEditor(props: {
@@ -19,6 +19,7 @@ export function NumberAndVectorPropertyEditor(props: {
   componentTitles?: readonly BilingualTitle[] | undefined;
   /** One number, or the three of a vector; null where the subject holds no value yet. */
   current: readonly (number | null)[];
+  checkRefused: boolean;
   refusal: EditRefusal | null;
   /** Takes no input: the element's rename is on its way. */
   frozen: boolean;
@@ -30,7 +31,7 @@ export function NumberAndVectorPropertyEditor(props: {
   const { field, type, commit, revert } = useTypedFieldCommit<readonly string[], number[]>({
     // A field shown again after its edit was refused starts from the refused value.
     refusedEntry: refusal === null ? null : [refusal.value].flat().map(String),
-    read: (texts) => readNumberEntry(texts, current),
+    read: (texts) => readNumberEntry(texts, props.checkRefused ? null : current),
     send: (values) => props.onCommit(subject, propertyName, current.length === 1 ? values[0]! : (values as Vector3)),
     onRevert: () => {
       if (refusal !== null) props.onDismissRefusal();

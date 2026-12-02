@@ -396,12 +396,11 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
 
     // The wheel-rail settings and the carriers with their interfaces.
     const ModelTreeNode& wheel_rail = DomainTitled(tree, "Wheel-rail");
-    Require(wheel_rail.children.size() == 4 &&
+    Require(wheel_rail.children.size() == 3 &&
                 SettingsOf(wheel_rail.children[0]) == ProjectSettings::kWheel &&
-                SettingsOf(wheel_rail.children[1]) == ProjectSettings::kRail &&
-                SettingsOf(wheel_rail.children[2]) == ProjectSettings::kContactComputation,
+                SettingsOf(wheel_rail.children[1]) == ProjectSettings::kContactComputation,
             vehicle_name +
-                ": the wheel-rail domain does not begin with the wheel, the rail and "
+                ": the wheel-rail domain does not begin with the wheel and "
                 "the contact computation");
     const ModelTreeNode* const carriers = ChildTitled(wheel_rail, "Contact carriers");
     Require(carriers != nullptr && carriers->note.has_value() &&
@@ -652,18 +651,18 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 8) {
+    if (argc != 9) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_model_tree_by_domains GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
-                     "STRAIGHT_TRACK\n");
+                     "STRAIGHT_TRACK CROSS_SECTION\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(gz18));
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(irw));
         VerifyTreeFollowsEdits(gz18);

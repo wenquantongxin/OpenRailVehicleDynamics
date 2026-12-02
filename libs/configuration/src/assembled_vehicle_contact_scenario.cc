@@ -75,23 +75,25 @@ AssembledVehicleContactScenario::~AssembledVehicleContactScenario() = default;
 PreparedVehicleContact PrepareVehicleContact(const VehicleDefinition& vehicle,
                                              const ResolvedStartupState& startup_state,
                                              const VehicleContactRecord& record,
-                                             const std::filesystem::path& orvd_data_root) {
+                                             const std::filesystem::path& orvd_data_root,
+                                             const TrackCrossSection& cross_section) {
     internal::RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, "vehicle definition");
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
     auto topology = BuildVehicleContactTopology(vehicle, record.declaration);
     auto contact = internal::AssembleBoundWheelRailContact(
         orvd_data_root, startup_state.wheel_rail_binding,
-        startup_state.rail_profile_reference_vertical_offset_meters, record);
+        startup_state.rail_profile_reference_vertical_offset_meters, record, cross_section);
     return {std::move(topology), std::move(contact->runtime_personality)};
 }
 
 PreparedVehicleContact PrepareGz18VehicleContact(const VehicleDefinition& vehicle,
                                                  const ResolvedStartupState& startup_state,
-                                                 const std::filesystem::path& orvd_data_root) {
+                                                 const std::filesystem::path& orvd_data_root,
+                                                 const TrackCrossSection& cross_section) {
     return PrepareVehicleContact(vehicle, startup_state,
                                  LoadVehicleContactRecordFromJsonFile(
                                      orvd_data_root / internal::kGz18ContactRecordRelativePath),
-                                 orvd_data_root);
+                                 orvd_data_root, cross_section);
 }
 
 std::unique_ptr<AssembledVehicleContactScenario>
@@ -165,39 +167,41 @@ std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
 std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& record, track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root, double layout_station,
+    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section,
+    double layout_station,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
-        PrepareVehicleContact(vehicle, startup_state, record, orvd_data_root), std::move(line),
-        layout_station, std::move(irregularity));
+        PrepareVehicleContact(vehicle, startup_state, record, orvd_data_root, cross_section),
+        std::move(line), layout_station, std::move(irregularity));
 }
 
 std::unique_ptr<AssembledVehicleContactScenario> AssembleGz18ContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
-        PrepareGz18VehicleContact(vehicle, startup_state, orvd_data_root), std::move(line),
-        vehicle_layout_reference_track_station_meters, std::move(track_irregularity));
+        PrepareGz18VehicleContact(vehicle, startup_state, orvd_data_root, cross_section),
+        std::move(line), vehicle_layout_reference_track_station_meters,
+        std::move(track_irregularity));
 }
 
 std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity) {
     PreparedVehicleContact prepared =
         PrepareVehicleContact(vehicle, startup_state,
                               LoadVehicleContactRecordFromJsonFile(
                                   orvd_data_root / internal::kIrwContactRecordRelativePath),
-                              orvd_data_root);
+                              orvd_data_root, cross_section);
     // Control and actuation keep their established channel order and reaction
     // bodies. The contact declaration itself contains no control bindings.
     for (const internal::IrwClosedInterfaceTopology& interface : internal::kIrwClosedInterfaces) {

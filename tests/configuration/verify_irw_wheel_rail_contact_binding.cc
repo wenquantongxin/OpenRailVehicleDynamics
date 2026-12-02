@@ -20,6 +20,7 @@
 #include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
+#include "standard_gauge_fixture.h"
 #include "wheel_rail_contact/allocation_probe.h"
 
 namespace {
@@ -138,14 +139,11 @@ void CheckPersonality(const IrwWheelRailContact& contact,
                       const ResolvedStartupState& startup,
                       const fs::path& data_root) {
     const auto& binding = contact.binding();
-    Require(binding.wheel_profile_identifier ==
-                    orvd::configuration::kIrwWheelProfileIdentifier &&
-                binding.rail_profile_identifier ==
-                    orvd::configuration::kIrwRailProfileIdentifier &&
-                binding.wheel_rail_contact_strategy_identifier ==
-                    orvd::configuration::
-                        kIrwWheelRailContactStrategyIdentifier,
-            "the three IRW logical identities were not retained");
+    Require(
+        binding.wheel_profile_identifier == orvd::configuration::kIrwWheelProfileIdentifier &&
+            binding.wheel_rail_contact_strategy_identifier ==
+                orvd::configuration::kIrwWheelRailContactStrategyIdentifier,
+        "the wheel or contact strategy identity was not retained");
 
     const auto& configuration = contact.contact_configuration();
     Require(configuration.geometry.nominal_rolling_radius_meters == 0.43 &&
@@ -323,8 +321,8 @@ void CheckIdentityRefusals(const fs::path& data_root,
         RequireRefusal(
             [&] {
                 (void)AssembleIrwWheelRailContact(
-                    data_root, wrong,
-                    startup.rail_profile_reference_vertical_offset_meters);
+                    data_root, wrong, startup.rail_profile_reference_vertical_offset_meters,
+                    orvd::test::LoadStandardGaugeCrossSection(data_root));
             },
             "requires", "an incorrect IRW logical identity was accepted");
     }
@@ -334,16 +332,16 @@ void CheckIdentityRefusals(const fs::path& data_root,
     RequireRefusal(
         [&] {
             (void)AssembleIrwWheelRailContact(
-                data_root, path_like,
-                startup.rail_profile_reference_vertical_offset_meters);
+                data_root, path_like, startup.rail_profile_reference_vertical_offset_meters,
+                orvd::test::LoadStandardGaugeCrossSection(data_root));
         },
         "logical identity", "a path-like IRW logical identity was accepted");
 
     RequireRefusal(
         [&] {
             (void)AssembleIrwWheelRailContact(
-                data_root, startup.wheel_rail_binding,
-                std::numeric_limits<double>::quiet_NaN());
+                data_root, startup.wheel_rail_binding, std::numeric_limits<double>::quiet_NaN(),
+                orvd::test::LoadStandardGaugeCrossSection(data_root));
         },
         "not finite", "a non-finite IRW rail reference offset was accepted");
 
@@ -352,6 +350,7 @@ void CheckIdentityRefusals(const fs::path& data_root,
     const fs::path rail_relative =
         "track_library/rail_profiles/uic60_rail_profile.json";
     fs::remove_all(fixture_root);
+    CopyAsset(data_root, fixture_root, orvd::test::kStandardGaugeCrossSectionPath);
     CopyAsset(data_root, fixture_root, "vehicle_library/irw/contact_record.json");
     CopyAsset(data_root, fixture_root, wheel_relative,
               "\"profile_identifier\": \"irw_reference_wheel_profile\"",
@@ -361,7 +360,8 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleIrwWheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters);
+                startup.rail_profile_reference_vertical_offset_meters,
+                orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
         "asset declares profile_identifier",
         "an IRW asset with the wrong internal identity was accepted");
@@ -374,10 +374,10 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleIrwWheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters);
+                startup.rail_profile_reference_vertical_offset_meters,
+                orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
-        "other profile role",
-        "an IRW asset with the wrong profile role was accepted");
+        "is a wheel profile", "an IRW asset with the wrong profile role was accepted");
 }
 
 }  // namespace
@@ -395,7 +395,8 @@ int main(int argc, char* argv[]) {
             LoadResolvedStartupStateFromJsonFile(argv[2]);
         const auto contact = AssembleIrwWheelRailContact(
             data_root, startup.wheel_rail_binding,
-            startup.rail_profile_reference_vertical_offset_meters);
+            startup.rail_profile_reference_vertical_offset_meters,
+            orvd::test::LoadStandardGaugeCrossSection(data_root));
         CheckPersonality(*contact, startup, data_root);
         CheckRealEvaluation(*contact, startup);
         CheckIdentityRefusals(data_root, startup, argv[3]);

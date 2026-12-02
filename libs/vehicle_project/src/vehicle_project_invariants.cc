@@ -121,8 +121,14 @@ void RequireGroupInvariants(
 
 void RequireInitialStateInvariants(const VehicleProject& project) {
     if (project.contact_record) {
-        CheckInitialValue(project.contact_record->rail_profile_reference_vertical_offset_meters,
-                          "initial_state.rail_profile_reference_vertical_offset_meters");
+        const auto& datum = project.contact_record->rail_profile_vertical_datum;
+        CheckInitialValue(datum.offset_meters,
+                          "initial_state.rail_profile_vertical_datum.offset_meters");
+        if (project.track) {
+            configuration::internal::WithRecordLocation(typeid(datum), {}, [&] {
+                project.track->cross_section.RequireDatumProfile(datum.rail_profile_identifier);
+            });
+        }
     }
     VisitInitialRecordKinds(
         [&project]<typename Kind>(Kind) { CheckInitialRecords<Kind>(project); });

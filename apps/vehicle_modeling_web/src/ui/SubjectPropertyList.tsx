@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { sameElement, sameSubject, subjectElement, subjectKey, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { sameElement, sameSubject, subjectElement, subjectKey, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject, type Refusal } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { PropertySections } from './PropertySections.tsx';
 import { SubjectPropertyRow } from './SubjectPropertyRow.tsx';
@@ -26,6 +26,7 @@ export function SubjectPropertyList(props: {
   /** The kinds' descriptions, whose titles name the kinds a reference may name. */
   kinds: readonly ElementKindDescription[];
   editRefusal: EditRefusal | null;
+  checkRefusals: readonly Refusal[];
   /** The element whose rename is on its way, if any. */
   renaming: ElementReference | null;
   focusRequest: PropertyFocusRequest | null;
@@ -54,6 +55,7 @@ export function SubjectPropertyList(props: {
             key={`${subjectKey(selection)}/${property.name}`}
             subject={selection}
             property={property}
+            checkRefused={props.checkRefusals.some((r) => sameSubject(r.subject, selection) && r.property === property.name)}
             elements={props.elements}
             kinds={props.kinds}
             refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}

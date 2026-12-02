@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <initializer_list>
 #include <iomanip>
 #include <limits>
 #include <map>
@@ -1329,9 +1330,9 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
         [](VehicleProject& project) { project.initial_state.free_bodies.pop_back(); },
         std::nullopt);
     check(
-        "rail_profile_reference_vertical_offset_meters must be finite",
+        "rail_profile_vertical_datum.offset_meters must be finite",
         [](VehicleProject& project) {
-            project.contact_record->rail_profile_reference_vertical_offset_meters =
+            project.contact_record->rail_profile_vertical_datum.offset_meters =
                 std::numeric_limits<double>::quiet_NaN();
         },
         std::nullopt);
@@ -1719,7 +1720,8 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
                                             const configuration::TrackGeometryRecord& geometry,
                                             double station) {
     auto project = editing_verification::PlacedProjectWithContact(reference);
-    project.track = vehicle_project::ProjectTrack{geometry, station};
+    project.track->geometry = geometry;
+    project.track->vehicle_layout_reference_track_station_meters = station;
     VehicleProjectEditingSession session(std::move(project));
     const auto line = configuration::BuildTrackGeometry(geometry);
     editing_verification::RequireCheckPasses(session, reference.definition.vehicle_name);
@@ -1743,6 +1745,60 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
                     drawn.rotation_drawing_from_body == pose.rotation(),
                 body.name + ": the project pose differs from the railway start");
     }
+}
+
+// Measure the displayed chords and mesh diagonals against points placed by the actual line.
+void VerifyDrawnTrack(const ReferenceVehicle& vehicle,
+                      const configuration::TrackGeometryRecord& record,
+                      std::initializer_list<double> extra_stations = {}) {
+    auto project = editing_verification::PlacedProjectWithContact(vehicle);
+    project.track->geometry = record;
+    VehicleProjectEditingSession session(std::move(project));
+    editing_verification::RequireCheckPasses(session, "track drawing");
+    const auto line = configuration::BuildTrackGeometry(record);
+    const auto& preview = *session.preview();
+    const auto& frames = preview.path_frames;
+    const double start = line.start_track_station_meters();
+    std::vector<double> stations{start};
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+        const auto& p = frames[i].origin_in_inertial_meters();
+        const double seed =
+            stations.back() + (p - frames[i - 1].origin_in_inertial_meters()).head<2>().norm();
+        stations.push_back(line.ProjectPointOntoSeededBranch(p, seed).track_station_meters());
+    }
+    Require(std::abs(stations.back() - line.end_track_station_meters()) < 1e-8,
+            "track drawing stopped before the end of the line");
+    double largest = 0;
+    const auto measure = [&](std::size_t i, double s) {
+        const double t = (s - stations[i - 1]) / (stations[i] - stations[i - 1]);
+        const auto actual = line.EvaluateTrackFrame(s).pose();
+        const auto point = [](const auto& pose, const auto& q) -> Eigen::Vector3d {
+            return pose.origin_in_inertial_meters() + pose.rotation_inertial_from_track() * q;
+        };
+        const auto chord = [&](const Eigen::Vector3d& first, const Eigen::Vector3d& last) {
+            const auto offset = (1 - t) * first + t * last;
+            largest =
+                std::max(largest, (point(actual, offset) - (1 - t) * point(frames[i - 1], first) -
+                                   t * point(frames[i], last))
+                                      .norm());
+        };
+        chord(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
+        for (const auto& section : preview.swept_sections) {
+            for (std::size_t j = 0; j < section.size(); ++j) {
+                const Eigen::Vector3d vertex(0, section[j][0], section[j][1]);
+                chord(vertex, vertex);
+                if (j > 0)
+                    chord(vertex, {0, section[j - 1][0], section[j - 1][1]});
+            }
+        }
+    };
+    for (std::size_t i = 1; i < stations.size(); ++i) {
+        for (const double t : {0.25, 0.5, 0.75})
+            measure(i, std::lerp(stations[i - 1], stations[i], t));
+    }
+    for (double s : extra_stations)
+        measure(std::upper_bound(stations.begin(), stations.end(), s) - stations.begin(), s);
+    Require(largest <= 0.001, "drawn track deviates by " + std::to_string(largest) + " m");
 }
 
 // The body's drawing follows an edit to its initial position.
@@ -1769,17 +1825,18 @@ void VerifyEditingInitialPositionMovesBody(const ReferenceVehicle& gz18) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 8) {
+    if (argc != 9) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_editing GZ18_VEHICLE GZ18_STARTUP_STATE "
-                     "GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK\n");
+                     "GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK "
+                     "CROSS_SECTION\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
 
         const std::filesystem::path straight = argv[7];
         const auto directory = straight.parent_path();
@@ -1788,6 +1845,13 @@ int main(int argc, char** argv) {
             directory / "r300_centerline_superelevation_1100m.json");
         const auto graded =
             configuration::LoadTrackGeometryRecordFromJsonFile(directory / "chunshen_station.json");
+        VerifyDrawnTrack(gz18, graded);
+        auto short_cant = level;
+        using Constant = configuration::ConstantScalarSegment;
+        using Blend = configuration::HermiteCubicBlendSegment;
+        short_cant.superelevation_profile.segments = {Constant{100, 0}, Blend{0.25, 0, 0.12},
+                                                      Blend{0.25, 0.12, 0}, Constant{1899.5, 0}};
+        VerifyDrawnTrack(gz18, short_cant, {100.1, 100.25, 100.4});
         auto uphill = level;
         std::get<track_geometry::ConstantGradeSegment>(uphill.vertical_profile.segments.front())
             .centerline_upward_grade = 0.04;

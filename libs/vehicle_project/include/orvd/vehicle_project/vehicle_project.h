@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
@@ -20,7 +21,7 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
-// - the line geometry and layout station for a track-referenced project;
+// - the line geometry, track cross section and layout station for a track-referenced project;
 // - named initial body, joint, force and carrier states, visual parts and element groups.
 //
 // Like the vehicle definition it carries, this is deliberately a mutable value
@@ -55,14 +56,22 @@ struct CarrierTargetSupportForces {
     bool operator==(const CarrierTargetSupportForces&) const = default;
 };
 
+struct RailProfileVerticalDatum {
+    std::string rail_profile_identifier;
+    double offset_meters{};
+
+    bool operator==(const RailProfileVerticalDatum&) const = default;
+};
+
 struct ProjectContactRecord {
     configuration::VehicleContactRecord definition;
-    double rail_profile_reference_vertical_offset_meters{};
+    RailProfileVerticalDatum rail_profile_vertical_datum{};
 };
 
 // The layout station is an initial condition present exactly when the project has a track.
 struct ProjectTrack {
     configuration::TrackGeometryRecord geometry;
+    configuration::TrackCrossSection cross_section;
     double vehicle_layout_reference_track_station_meters{};
 
     bool operator==(const ProjectTrack&) const = default;

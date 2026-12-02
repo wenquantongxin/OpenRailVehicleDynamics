@@ -21,11 +21,11 @@ export function numberFromText(text: string): number | null {
  * Reads the texts of a field's inputs against the values they show: one for a
  * number, three for a vector, null where the subject holds no value yet.
  */
-export function readNumberEntry(texts: readonly string[], current: readonly (number | null)[]): EntryReading<number[]> {
+export function readNumberEntry(texts: readonly string[], current: readonly (number | null)[] | null): EntryReading<number[]> {
   const values = texts.map(numberFromText);
   const at = values.indexOf(null);
   if (at >= 0) {
     return { outcome: 'unreadable', at };
   }
-  return values.every((value, index) => value === current[index]) ? { outcome: 'unchanged' } : { outcome: 'changed', value: values as number[] };
+  return current && values.every((value, index) => value === current[index]) ? { outcome: 'unchanged' } : { outcome: 'changed', value: values as number[] };
 }

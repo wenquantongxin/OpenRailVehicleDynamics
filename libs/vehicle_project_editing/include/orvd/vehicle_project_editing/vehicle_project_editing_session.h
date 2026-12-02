@@ -129,12 +129,13 @@ class VehicleProjectEditingSession {
         const SequenceSubject& table, std::size_t index, const SequenceEdit& edit);
 
     // Samples the current line over a station interval. Invalid line geometry has no plot.
-    [[nodiscard]] std::optional<ProfilePlot> ReadSequencePlot(
-        const SequenceSubject& subject, std::optional<std::array<double, 2>> range,
-        std::size_t samples);
+    [[nodiscard]] std::optional<ProfilePlot> ReadPlot(const PropertySubject& subject,
+                                                      std::optional<std::array<double, 2>> range,
+                                                      std::size_t samples);
 
-    // Changes the embedded geometry in one edit, retaining the layout station.
+    // Replaces one part of the track, retaining the layout station, in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
+    void ReplaceTrackCrossSection(configuration::TrackCrossSection section);
 
     // Appends a new element of `kind` named `name` to its kind's records and
     // returns it. The element is its record type's default-constructed value

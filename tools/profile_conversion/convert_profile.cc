@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "orvd/configuration/load_profile_points.h"
-#include "profile_json_writer.h"
 #include "simpack_profile_io.h"
 
 namespace {
@@ -43,8 +42,7 @@ int main(int argc, char** argv) {
             }
             const orvd::profile_conversion::SimpackProfile profile =
                 orvd::profile_conversion::ReadSimpackProfile(argv[2], argv[4]);
-            orvd::profile_conversion::WriteProfilePointsJson(argv[3],
-                                                             profile.points);
+            orvd::configuration::WriteProfilePointsToJsonFile(argv[3], profile.points);
             std::printf("wrote %s with %zu points\n", argv[3],
                         profile.points.size());
             return 0;

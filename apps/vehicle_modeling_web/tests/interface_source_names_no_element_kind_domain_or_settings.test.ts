@@ -40,10 +40,10 @@ const elementKinds = [
   'visual_axes',
 ];
 
-const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero'];
+const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section'];
 const domainKeys = ['track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic'];
-const domainCommands = ['replace_track_geometry', 'list_track_geometries'];
+const domainCommands = ['replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 
 /**
@@ -52,7 +52,8 @@ const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
  */
 const propertyNames = [
   'moves_freely_in_world',
-  'track_geometry_path',
+  'track_geometry_path', 'track_cross_section_path', 'track_gauge_meters', 'gauge_measuring_depth_meters',
+  'rail_profile.profile_identifier', 'rail_cant_radians', 'profile_origin_mode',
   'start_track_station_meters', 'station_node_spacing_meters', 'superelevation_reference_baselength_meters',
   'superelevation_meters', 'start_side', 'start_radius_meters', 'end_side', 'end_radius_meters', 'centerline_upward_grade',
   'start_centerline_upward_grade', 'end_centerline_upward_grade', 'start_superelevation_meters',
@@ -78,7 +79,9 @@ const propertyNames = [
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
-  ['Line geometry', '线形'],
+  ['Line geometry', '线形'], ['Track cross section', '铺轨横断面'], ['Replace cross section', '替换横断面'],
+  ['Nominal gauge', '名义轨距'], ['Track gauge', '轨距'], ['Gauge measuring depth', '轨距测量深度'], ['Rail profile', '钢轨廓形'],
+  ['Rail cant', '轨底坡'],
   ['Line parameters', '线形参数'], ['Horizontal alignment', '平面'], ['Longitudinal profile', '纵断面'],
   ['Superelevation', '超高'], ['Segments', '段表'], ['Quintic seams', '五次接缝表'],
   ['Start station', '起点里程'], ['Station node spacing', '站位节点间距'], ['Superelevation reference baselength', '超高参考基长'],

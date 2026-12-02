@@ -20,6 +20,7 @@
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/vehicle_contact_topology.h"
+#include "standard_gauge_fixture.h"
 #include "strict_json.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_contact_record_validation.h"
@@ -333,7 +334,7 @@ void VerifyRecordLoading(const std::filesystem::path& record_path,
     reject_document(changed, "side");
 
     const auto original = strict_json::ParseStrictJson(document);
-    for (const std::string_view field : {"wheel", "rail", "computation"}) {
+    for (const std::string_view field : {"wheel", "computation"}) {
         for (const std::string invalid_identifier : {"", "invalid identifier"}) {
             auto invalid = original;
             if (field == "computation") {
@@ -380,15 +381,13 @@ void VerifyConfigurationRoundtrip(const std::filesystem::path& root) {
     auto unfinished = original;
     unfinished.wheel.profile.profile_identifier.clear();
     unfinished.wheel.profile.profile_path = "../profiles/待选型面.json";
-    unfinished.rail.profile.profile_identifier = "unfinished identifier";
     unfinished.computation.contact_strategy_identifier.clear();
     unfinished.wheel.nominal_rolling_radius_meters = 0.0;
-    unfinished.rail.track_gauge_meters = -1.0;
     unfinished.declaration.carriers.front().rotation_body_from_nonspinning_wheel_profile(0, 1) =
         0.25;
     unfinished.declaration.interfaces.front().independent_wheel_revolute_joint_name = "";
     unfinished.declaration.interfaces.back().independent_wheel_revolute_joint_name = std::nullopt;
-    unfinished.rail.profile_origin_mode =
+    unfinished.computation.profile_origin_mode =
         orvd::wheel_rail_contact::RailProfileOriginMode::kTrackStation;
     unfinished.computation.creep_coefficients_outside_table =
         orvd::wheel_rail_contact::OutsideTableRule::kRefuse;
@@ -440,8 +439,9 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
         interface.carrier_name = "projection." + interface.carrier_name;
     const auto line =
         LoadTrackGeometryFromJsonFile(root / "track_library/geometries/straight_level_1100m.json");
-    const auto scenario =
-        AssembleVehicleContactScenario(vehicle, startup, record, line, root, 15.0);
+    const auto scenario = AssembleVehicleContactScenario(
+        vehicle, startup, record, line, root,
+        orvd::test::LoadStandardGaugeCrossSection(root), 15.0);
     const auto& plan = *scenario->vehicle_system().contact_force_plan();
     for (int carrier_index = 0; carrier_index < plan.carrier_count(); ++carrier_index) {
         const auto& carrier = plan.carrier_definition(carrier_index);
@@ -455,7 +455,8 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
                 "an aliased carrier did not bind its body's resolved station");
     }
     record.wheel.wheel_lateral_datum_magnitude_meters = 0.75;
-    const auto prepared = PrepareVehicleContact(vehicle, startup, record, root);
+    const auto prepared = PrepareVehicleContact(
+        vehicle, startup, record, root, orvd::test::LoadStandardGaugeCrossSection(root));
     Require(prepared.personality->pose_constants(WheelSide::kRight).wheel_lateral_datum_meters ==
                     0.75 &&
                 prepared.personality->pose_constants(WheelSide::kLeft).wheel_lateral_datum_meters ==

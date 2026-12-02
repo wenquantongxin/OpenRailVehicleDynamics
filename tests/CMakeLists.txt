@@ -859,6 +859,7 @@ add_test(NAME verify_track_station_projection
 # one property at a time. The JSON parser remains private to the product library.
 add_executable(verify_track_geometry_json_loading
     configuration/load_track_geometry_header_self_containment.cc
+    configuration/track_cross_section_header_self_containment.cc
     configuration/track_geometry_record_header_self_containment.cc
     configuration/verify_track_geometry_json_loading.cc)
 orvd_configure_first_party_target(verify_track_geometry_json_loading)
@@ -1549,7 +1550,8 @@ add_test(NAME verify_vehicle_project
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # Projects saved as files of a directory of projects: both bundled vehicles,
 # opened as the modelling service opens them, and unfinished projects read
@@ -1573,7 +1575,8 @@ add_test(NAME verify_vehicle_project_file_reading_and_writing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/visualization/visual_definition.json
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-files
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # The editing layer: every property of every element kind is described as
 # what it is, a rigid body's in its sections, and reads and writes the member
@@ -1607,7 +1610,8 @@ add_test(NAME verify_vehicle_project_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # Structural edits on both bundled vehicles: elements created, removed with
 # everything that refers to them, the car bodies included, renamed with every
@@ -1629,7 +1633,8 @@ add_test(NAME verify_vehicle_project_structural_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # Saving through the editing session on GZ18: unsaved changes follow edits,
 # saves, undo and redo; Save needs a file; Save As writes the project under the
@@ -1649,6 +1654,7 @@ add_test(NAME verify_vehicle_project_editing_session_saving
              ${CMAKE_SOURCE_DIR}/vehicle_library/gz18/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/gz18/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-editing-session-saving)
 
 # The model tree by domains on both bundled vehicles: every element of the
@@ -1674,7 +1680,8 @@ add_test(NAME verify_vehicle_project_model_tree_by_domains
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # How rigid bodies are attached, read from the records alone: on both bundled
 # vehicles every free body reads free and every other body hangs on the joint
@@ -1696,7 +1703,8 @@ add_test(NAME verify_vehicle_project_rigid_body_attachment_reading
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # Changing how a rigid body is attached and creating one with its attachment,
 # through the session on both bundled vehicles: becoming free, taking a joint
@@ -1720,7 +1728,8 @@ add_test(NAME verify_vehicle_project_rigid_body_attachment_changes
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/vehicle_definition.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
-             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # The project's settings edited through the session on both bundled vehicles:
 # the contract's five settings words and no other, the station layout's
@@ -1745,7 +1754,9 @@ add_test(NAME verify_vehicle_project_settings_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
-             ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-settings-editing)
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json
+             ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-settings-editing
+             ${CMAKE_SOURCE_DIR})
 
 # The roll-pitch-yaw convention orientations are read and edited in, from
 # what it means: quarter turns about each axis and the product Rz Ry Rx
@@ -1785,6 +1796,7 @@ add_test(NAME verify_vehicle_project_orientation_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
+             ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-orientation-editing)
 
 # The project templates the modelling service starts new projects from: each

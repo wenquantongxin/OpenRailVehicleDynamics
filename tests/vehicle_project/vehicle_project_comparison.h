@@ -32,8 +32,8 @@ inline bool SameProject(const vehicle_project::VehicleProject& expected,
            (!contact_record.has_value() ||
             (configuration_record_comparison::Same(contact_record->definition,
                                                    actual.contact_record->definition) &&
-             contact_record->rail_profile_reference_vertical_offset_meters ==
-                 actual.contact_record->rail_profile_reference_vertical_offset_meters)) &&
+             contact_record->rail_profile_vertical_datum ==
+                 actual.contact_record->rail_profile_vertical_datum)) &&
            gravitational_acceleration ==
                actual.gravitational_acceleration_meters_per_second_squared &&
            track == actual.track && initial_state == actual.initial_state &&

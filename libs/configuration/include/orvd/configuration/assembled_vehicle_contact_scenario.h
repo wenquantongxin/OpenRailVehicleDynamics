@@ -7,6 +7,7 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/consist_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_contact_topology.h"
 #include "orvd/configuration/vehicle_definition.h"
@@ -21,15 +22,16 @@ struct PreparedVehicleContact {
 };
 
 // Checks the declared connections against the mechanical definition, resolves
-// the record's profile paths against the supplied data root, and binds its
-// contact inputs to the resolved start-up state. No control channels are added.
+// the wheel profile against the supplied data root and binds it and the selected
+// track cross section to the resolved start-up state. No control channels are added.
 [[nodiscard]] PreparedVehicleContact PrepareVehicleContact(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const VehicleContactRecord& contact_record, const std::filesystem::path& orvd_data_root);
+    const VehicleContactRecord& contact_record, const std::filesystem::path& orvd_data_root,
+    const TrackCrossSection& cross_section);
 
 [[nodiscard]] PreparedVehicleContact PrepareGz18VehicleContact(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const std::filesystem::path& orvd_data_root);
+    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section);
 
 // One transactionally assembled vehicle contact scenario.
 //
@@ -76,7 +78,7 @@ class AssembledVehicleContactScenario {
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& contact_record, track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root,
+    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section,
     double vehicle_layout_reference_track_station_meters,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
@@ -84,28 +86,20 @@ class AssembledVehicleContactScenario {
 // four immutable initial projection anchors and a resolved start-up context as
 // one operation. Each rigid wheelset is both a station carrier and the body
 // receiving its left/right contact wrenches.
-[[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario>
-AssembleGz18ContactScenario(
-    const VehicleDefinition& vehicle,
-    const ResolvedStartupState& startup_state,
-    track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root,
-    double vehicle_layout_reference_track_station_meters,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField>
-        track_irregularity = nullptr);
+[[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleGz18ContactScenario(
+    const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
+    track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
+    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 // Builds the IRW reference vehicle from its installed contact record and adds
 // its existing active-torque bindings in wheel order. Generic contact records
 // remain independent of this reference vehicle's controller.
-[[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario>
-AssembleIrwContactScenario(
-    const VehicleDefinition& vehicle,
-    const ResolvedStartupState& startup_state,
-    track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root,
-    double vehicle_layout_reference_track_station_meters,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField>
-        track_irregularity = nullptr);
+[[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
+    const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
+    track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
+    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,

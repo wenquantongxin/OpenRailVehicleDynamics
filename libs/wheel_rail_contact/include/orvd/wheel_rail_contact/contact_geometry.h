@@ -81,6 +81,8 @@ inline constexpr std::size_t kMaxContactIslands = 64;
 inline constexpr std::size_t kMaxContactPatches = 16;
 
 struct ContactGeometryConfiguration {
+    explicit ContactGeometryConfiguration(double rail_cant) : rail_cant_radians(rail_cant) {}
+
     // The wheel's nominal rolling radius: the radius at the profile's own
     // vertical datum, from which every local radius is an excursion.
     double nominal_rolling_radius_meters{0.42};
@@ -103,11 +105,8 @@ struct ContactGeometryConfiguration {
     // usually coarser, and the deepest penetration it finds may legitimately
     // differ from the deepest the segmentation saw.
     std::size_t island_quadrature_stations{120};
-    // The rail's laying cant, as the geometry solver carries it. This is added
-    // to the rail's local surface slope to give the angle the contact and force
-    // frames are built on, and it is a different constant from the cant the
-    // pose reduction uses even when the two agree to eight decimals.
-    double rail_cant_radians{0.024994792};
+    // The rail's laying cant is added to the local surface slope for the contact frame.
+    double rail_cant_radians;
 };
 
 // One contact patch: everything about its shape that a force law reads.

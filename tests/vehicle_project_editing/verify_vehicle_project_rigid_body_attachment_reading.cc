@@ -316,18 +316,18 @@ void VerifyRecordsAProjectFileCanHold() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 8) {
+    if (argc != 9) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_rigid_body_attachment_reading GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
-                     "STRAIGHT_TRACK\n");
+                     "STRAIGHT_TRACK CROSS_SECTION\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
         VerifyBundledVehicle(PlacedProjectWithContact(gz18));
         VerifyBundledVehicle(PlacedProjectWithContact(irw));
         VerifyRecordsAProjectFileCanHold();

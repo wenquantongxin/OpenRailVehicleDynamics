@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import { sameElement, type ElementReference, type Preview } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
+import { SweptPathDrawing } from './swept_profile_meshes.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
@@ -45,6 +46,7 @@ export class VehicleModelViewport {
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.05, 2000);
   private readonly controls: OrbitControls;
   private readonly palette = createModelPalette();
+  private readonly path = new SweptPathDrawing(this.palette);
   private readonly environment: THREE.PMREMGenerator;
   private readonly environmentMap: THREE.Texture;
   private readonly resizeObserver: ResizeObserver;
@@ -121,8 +123,10 @@ export class VehicleModelViewport {
       this.preview.dispose();
       this.preview = null;
     }
+    this.path.update(preview);
     if (preview !== null) {
       const drawn = new VehiclePreviewScene(preview, visualGeometry, this.palette);
+      drawn.root.add(this.path.root);
       drawn.setDisplay(this.display);
       drawn.setHighlight(this.highlighted);
       this.scene.add(drawn.root);
@@ -175,6 +179,7 @@ export class VehicleModelViewport {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.preview?.dispose();
+    this.path.update(null);
     if (this.grid !== null) disposeGroundGrid(this.grid);
     this.palette.dispose();
     this.environmentMap.dispose();

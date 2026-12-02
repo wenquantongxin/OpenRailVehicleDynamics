@@ -189,19 +189,19 @@ def verify_refused_requests(service):
     after = service.accepted("get_properties", subject=subject(PLAN))
     assert after["revision"] == original["revision"] and after["result"] == original["result"]
     for limits, samples, reason in [(None, -1, "samples"), (None, 1, "samples"), (None, 4097, "samples"), ([2, 1], 2, "range")]:
-        error = service.refused("get_sequence_plot", sequence=table, range=limits, samples=samples)
+        error = service.refused("get_plot", subject={"sequence": table}, range=limits, samples=samples)
         assert reason in error["message"], error
 
 
 def verify_plots(service):
     row = subject(VERTICAL, SEGMENTS, 0)
     before = service.accepted("get_preview")["result"]
-    first = service.accepted("get_sequence_plot", sequence=row["sequence"], range=[0, 1], samples=2)
+    first = service.accepted("get_plot", subject=row, range=[0, 1], samples=2)
     assert first["result"]["plot"] and service.accepted("get_preview")["result"] == before
     assign(service, row, "shape", "circular_vertical_curve")
     assign(service, row, "end_centerline_upward_grade", 0.02)
     assert service.accepted("check")["result"]["passed"]
-    plot = service.accepted("get_sequence_plot", sequence=row["sequence"], range=[100, 200], samples=7)["result"]["plot"]
+    plot = service.accepted("get_plot", subject=row, range=[100, 200], samples=7)["result"]["plot"]
     points = plot["curves"][0]["points"]
     assert plot["range"] == [100, 200] and len(points) == 7
     radius = 2000 / math.sin(math.atan(0.02))
@@ -209,12 +209,12 @@ def verify_plots(service):
         expected = station**2 / (radius + math.sqrt(radius**2 - station**2))
         assert math.isclose(height, expected, abs_tol=1e-10), (station, height, expected)
     assign(service, subject(CANT, SEGMENTS, 0), "superelevation_meters", 0.12)
-    curve = service.accepted("get_sequence_plot", sequence=subject(CANT)["sequence"], range=[9, 12], samples=4)["result"]["plot"]
+    curve = service.accepted("get_plot", subject=subject(CANT), range=[9, 12], samples=4)["result"]["plot"]
     assert curve["curves"][0]["points"] == [[station, 0.12] for station in (9, 10, 11, 12)]
     for direction, sign in [("left_arc", -1), ("right_arc", 1)]:
         assign(service, subject(PLAN, SEGMENTS, 0), "shape", direction)
         assign(service, subject(PLAN, SEGMENTS, 0), "radius_meters", 300)
-        plan = service.accepted("get_sequence_plot", sequence=subject(PLAN)["sequence"], range=[0, 150], samples=2)["result"]["plot"]
+        plan = service.accepted("get_plot", subject=subject(PLAN), range=[0, 150], samples=2)["result"]["plot"]
         across, forward = plan["curves"][0]["points"][-1]
         assert math.isclose(across, sign * 300*(1-math.cos(0.5)), abs_tol=1e-10)
         assert math.isclose(forward, 300*math.sin(0.5), abs_tol=1e-10)
@@ -224,7 +224,7 @@ def verify_plots(service):
     assign(service, next_row, "length_meters", 1000)
     seam = edit(service, CANT, SEAMS, "insert", 0, choice="quintic")
     assign(service, seam, "window_length_meters", 20)
-    plot = service.accepted("get_sequence_plot", sequence=subject(CANT)["sequence"], range=[975, 1025], samples=2)
+    plot = service.accepted("get_plot", subject=subject(CANT), range=[975, 1025], samples=2)
     assert [x for x, _ in plot["result"]["plot"]["curves"][0]["points"]] == [975, 990, 1000, 1010, 1025]
 
 
@@ -232,7 +232,8 @@ def main():
     executable, root, comparator = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
     library = root / "track_library/geometries"
     vehicle = root / "vehicle_library/gz18"
-    params = dict(track_geometry_path=str(library / "straight_level_2000m.json"),
+    params = dict(track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
+                  track_geometry_path=str(library / "straight_level_2000m.json"),
                   vehicle_definition_path=str(vehicle / "vehicle_definition.json"),
                   contact_record_path=str(vehicle / "contact_record.json"),
                   visual_definition_path=str(vehicle / "visualization/visual_definition.json"),

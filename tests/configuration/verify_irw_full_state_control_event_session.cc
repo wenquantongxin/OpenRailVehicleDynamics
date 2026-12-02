@@ -23,6 +23,7 @@
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/wheel_rail_contact/roll_yaw_pitch.h"
+#include "standard_gauge_fixture.h"
 
 namespace {
 
@@ -85,7 +86,8 @@ void Run(const std::filesystem::path& vehicle_path,
             orvd::configuration::LoadTrackIrregularityFieldFromDataRoot(
                 data_root, "aar5_irregularity"));
     auto scenario = orvd::configuration::AssembleIrwContactScenario(
-        vehicle, startup, std::move(line), data_root, 0.0,
+        vehicle, startup, std::move(line), data_root,
+        orvd::test::LoadStandardGaugeCrossSection(data_root), 0.0,
         std::move(irregularity));
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -84,7 +85,12 @@ struct VehicleProjectPreview {
     // current revision marks a preview of an older project.
     std::uint64_t project_revision{0};
     std::optional<track_geometry::TrackFramePose> layout_frame{};
-    std::vector<Eigen::Vector3d> track_centerline_meters{};
+    std::vector<track_geometry::TrackFramePose> path_frames{};
+    // Tangent lengths beyond the first and last frames needed to reach outlying vehicles.
+    std::array<double, 2> path_extension_lengths_meters{};
+    // Lateral and vertical drawing polylines swept along the path, present with a rail vertical
+    // datum.
+    std::vector<std::vector<std::array<double, 2>>> swept_sections{};
     std::vector<RigidBodyDrawing> rigid_bodies{};
     std::vector<FixedFrameDrawing> fixed_frames{};
     std::vector<RevoluteJointDrawing> revolute_joints{};

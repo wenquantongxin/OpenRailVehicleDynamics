@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "vehicle_project_track_profile_operations.h"
+#include "vehicle_project_track_profile_stations.h"
 
 namespace orvd::vehicle_project_editing {
 namespace {
@@ -239,12 +239,8 @@ const Choice& ShapeOf(Kind, const TrackVerticalSegment& segment) {
         segment);
 }
 
-double Length(const auto& segment) {
-    return std::visit([](const auto& s) { return s.length_meters; }, segment);
-}
-
 void SetShape(TrackScalarSegmentRecord& segment, Kind kind, std::string_view shape) {
-    const double length = Length(segment);
+    const double length = internal::TrackSegmentLength(segment);
     const auto* constant = std::get_if<ConstantScalarSegment>(&segment);
     const auto start =
         constant ? constant->value : std::get<HermiteCubicBlendSegment>(segment).start_value;
@@ -295,7 +291,7 @@ void SetRowShape(std::vector<TrackVerticalSegment>& rows, std::size_t index, Kin
     if (std::holds_alternative<ConstantGradeSegment>(segment) && shape != grade.word) {
         ends = AdjacentGrades(rows, index, index + 1, ends[0]);
     }
-    segment = VerticalSegment(shape, Length(segment), ends);
+    segment = VerticalSegment(shape, internal::TrackSegmentLength(segment), ends);
 }
 
 void SetRowShape(std::vector<TrackScalarSegmentRecord>& rows, std::size_t index, Kind kind,
@@ -720,21 +716,22 @@ MechanicalCheckRefusal internal::LocateTrackGeometryRefusal(
 }
 
 namespace {
+constexpr PlotAxis station_axis{{"Station", "里程"}, "m"};
+
 ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group,
                        const track_geometry::TrackGeometry& line,
                        std::optional<std::array<double, 2>> range, std::size_t count) {
-    constexpr PlotAxis station{{"Station", "里程"}, "m"};
     const bool plan = group.kind == Kind::kCurvature, vertical = group.kind == Kind::kVertical;
     const auto limits = range.value_or(
         std::array{line.start_track_station_meters(), line.end_track_station_meters()});
     // Looking down on the line, positive Y is to the right and initial forward X is up.
     const PropertyTitle curve_title = plan ? PropertyTitle{"Centerline", "中心线"} : group.title;
     ProfilePlot plot{curve_title,
-                     plan ? PlotAxis{{"Inertial Y", "惯性系 Y"}, "m"} : station,
+                     plan ? PlotAxis{{"Inertial Y", "惯性系 Y"}, "m"} : station_axis,
                      plan       ? PlotAxis{{"Inertial X", "惯性系 X"}, "m"}
                      : vertical ? PlotAxis{{"Elevation", "高程"}, "m"}
                                 : PlotAxis{{"Level difference", "超高值"}, "m"},
-                     station,
+                     station_axis,
                      plan,
                      limits,
                      {}};
@@ -742,28 +739,13 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
     for (std::size_t i = 0; i < count; ++i) {
         stations.push_back(std::lerp(limits[0], limits[1], static_cast<double>(i) / (count - 1)));
     }
-    // Retain short segments and the boundaries of seam windows even at overview scale.
     WithProfile(geometry, group.kind, [&](const auto& profile) {
-        std::vector<double> ends;
-        double s = geometry.start_track_station_meters;
-        auto include = [&](double x) {
-            if (x >= limits[0] && x <= limits[1]) {
-                stations.push_back(x);
-            }
-        };
-        include(s);
-        for (const auto& segment : profile.segments) {
-            double next = s + Length(segment);
-            include(std::midpoint(s, next));
-            include(next);
-            ends.push_back(next);
-            s = next;
-        }
-        for (const auto& seam : profile.seam_transitions) {
-            const double center = ends.at(seam.preceding_segment_index);
-            include(center - seam.window_length_meters / 2);
-            include(center + seam.window_length_meters / 2);
-        }
+        internal::VisitTrackProfileStations(profile, geometry.start_track_station_meters,
+                                            [&](double x) {
+                                                if (x >= limits[0] && x <= limits[1]) {
+                                                    stations.push_back(x);
+                                                }
+                                            });
     });
     std::ranges::sort(stations);
     stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
@@ -781,10 +763,19 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
 
 }  // namespace
 
-std::optional<ProfilePlot> VehicleProjectEditingSession::ReadSequencePlot(
-    const SequenceSubject& subject, std::optional<std::array<double, 2>> range, std::size_t count) {
+std::optional<PropertySubject> PlotSubjectFor(const PropertySubject& subject) {
+    if (const auto* row = std::get_if<SequenceSubject>(&subject))
+        return SequenceSubject{row->group, row->table};
+    if (subject == PropertySubject{ProjectSettings::kTrackCrossSection})
+        return subject;
+    return std::nullopt;
+}
+
+std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
+    const PropertySubject& subject, std::optional<std::array<double, 2>> range, std::size_t count) {
+    if (!PlotSubjectFor(subject))
+        throw std::invalid_argument("the subject has no plot");
     const auto& geometry = GeometryOf(project_);
-    const auto& group = ProfileOf(subject);
     if (count < 2 || count > 4096) {
         throw std::invalid_argument("a plot requires between 2 and 4096 samples");
     }
@@ -793,7 +784,20 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadSequencePlot(
         throw std::invalid_argument("a plot needs an increasing finite range");
     }
     try {
-        return SamplePlot(geometry, group, ProjectLine(), range, count);
+        const auto& line = ProjectLine();
+        if (const auto* row = std::get_if<SequenceSubject>(&subject))
+            return SamplePlot(geometry, ProfileOf(*row), line, range, count);
+        const auto limits = range.value_or(
+            std::array{line.start_track_station_meters(), line.end_track_station_meters()});
+        constexpr PropertyTitle gauge_title{"Nominal gauge", "名义轨距"};
+        const double gauge = project_.track->cross_section.track_gauge_meters;
+        return ProfilePlot{gauge_title,
+                           station_axis,
+                           {gauge_title, "m"},
+                           station_axis,
+                           false,
+                           limits,
+                           {{limits[0], gauge}, {limits[1], gauge}}};
     } catch (const track_geometry::TrackGeometryValidationError&) {
         return std::nullopt;
     }

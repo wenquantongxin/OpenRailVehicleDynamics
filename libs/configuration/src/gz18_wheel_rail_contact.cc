@@ -70,12 +70,13 @@ Gz18WheelRailContact::ReleaseRuntimePersonality() {
 
 std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters) {
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
     return std::unique_ptr<Gz18WheelRailContact>(
         new Gz18WheelRailContact(internal::AssembleBoundWheelRailContact(
             orvd_data_root, startup_binding, rail_profile_reference_vertical_offset_meters,
-            LoadVehicleContactRecordFromJsonFile(
-                orvd_data_root / internal::kGz18ContactRecordRelativePath))));
+            LoadVehicleContactRecordFromJsonFile(orvd_data_root /
+                                                 internal::kGz18ContactRecordRelativePath),
+            cross_section)));
 }
 
 }  // namespace orvd::configuration

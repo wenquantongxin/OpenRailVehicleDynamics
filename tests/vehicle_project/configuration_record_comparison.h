@@ -149,13 +149,6 @@ inline auto Members(const configuration::VehicleWheelContactConfiguration& wheel
     return std::tie(profile, nominal_rolling_radius, lateral_datum_magnitude);
 }
 
-inline auto Members(const configuration::VehicleRailContactConfiguration& rail) {
-    const auto& [profile, track_gauge, gauge_measuring_depth, pose_rail_cant, geometry_rail_cant,
-                 profile_origin_mode] = rail;
-    return std::tie(profile, track_gauge, gauge_measuring_depth, pose_rail_cant, geometry_rail_cant,
-                    profile_origin_mode);
-}
-
 inline auto Members(const configuration::VehicleContactGeometrySettings& geometry) {
     const auto& [envelope_bin_width, outline_sample_count, contact_gap_epsilon,
                  island_merge_gap_tolerance, island_quadrature_stations] = geometry;
@@ -197,16 +190,17 @@ inline auto Members(
 }
 
 inline auto Members(const configuration::VehicleContactComputationSettings& computation) {
-    const auto& [contact_strategy_identifier, material, geometry, normal, creepage, friction,
-                 tangential, creep_coefficients_outside_table, wheel_profile_preprocessing] =
-        computation;
-    return std::tie(contact_strategy_identifier, material, geometry, normal, creepage, friction,
-                    tangential, creep_coefficients_outside_table, wheel_profile_preprocessing);
+    const auto& [contact_strategy_identifier, profile_origin_mode, material, geometry, normal,
+                 creepage, friction, tangential, creep_coefficients_outside_table,
+                 wheel_profile_preprocessing] = computation;
+    return std::tie(contact_strategy_identifier, profile_origin_mode, material, geometry, normal,
+                    creepage, friction, tangential, creep_coefficients_outside_table,
+                    wheel_profile_preprocessing);
 }
 
 inline auto Members(const configuration::VehicleContactRecord& record) {
-    const auto& [declaration, wheel, rail, computation] = record;
-    return std::tie(declaration, wheel, rail, computation);
+    const auto& [declaration, wheel, computation] = record;
+    return std::tie(declaration, wheel, computation);
 }
 
 template <typename Value>

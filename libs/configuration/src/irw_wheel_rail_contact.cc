@@ -70,12 +70,13 @@ IrwWheelRailContact::ReleaseRuntimePersonality() {
 
 std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters) {
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
     return std::unique_ptr<IrwWheelRailContact>(
         new IrwWheelRailContact(internal::AssembleBoundWheelRailContact(
             orvd_data_root, startup_binding, rail_profile_reference_vertical_offset_meters,
-            LoadVehicleContactRecordFromJsonFile(
-                orvd_data_root / internal::kIrwContactRecordRelativePath))));
+            LoadVehicleContactRecordFromJsonFile(orvd_data_root /
+                                                 internal::kIrwContactRecordRelativePath),
+            cross_section)));
 }
 
 }  // namespace orvd::configuration

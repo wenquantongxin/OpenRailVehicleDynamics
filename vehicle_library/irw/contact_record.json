@@ -153,18 +153,8 @@
     "nominal_rolling_radius_meters": 0.43,
     "wheel_lateral_datum_magnitude_meters": 0.7465
   },
-  "rail": {
-    "profile": {
-      "profile_identifier": "uic60_rail_profile",
-      "profile_path": "track_library/rail_profiles/uic60_rail_profile.json"
-    },
-    "track_gauge_meters": 1.435,
-    "gauge_measuring_depth_meters": 0.016,
-    "pose_rail_cant_radians": 0.02499479361892016,
-    "geometry_rail_cant_radians": 0.024994792,
-    "profile_origin_mode": "profile_coordinate"
-  },
   "computation": {
+    "profile_origin_mode": "profile_coordinate",
     "contact_strategy_identifier": "irw_reference_wheel_rail_contact",
     "material": {
       "youngs_modulus_pascals": 210000000000.0,

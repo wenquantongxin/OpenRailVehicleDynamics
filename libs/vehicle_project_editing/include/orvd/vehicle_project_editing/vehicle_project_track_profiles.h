@@ -55,6 +55,8 @@ struct MoveSequenceRow {
 };
 using SequenceEdit = std::variant<InsertSequenceRow, RemoveSequenceRow, MoveSequenceRow>;
 
+[[nodiscard]] std::optional<PropertySubject> PlotSubjectFor(const PropertySubject& subject);
+
 [[nodiscard]] SequenceTable ReadTrackTable(const vehicle_project::VehicleProject& project,
                                            const SequenceSubject& subject);
 

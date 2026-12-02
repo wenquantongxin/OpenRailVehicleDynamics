@@ -15,17 +15,16 @@
 #include <vector>
 
 #include "orvd/configuration/load_profile_points.h"
-#include "profile_json_writer.h"
 #include "simpack_profile_io.h"
 
 namespace {
 
 using orvd::configuration::LoadProfilePointsFromJsonFile;
+using orvd::configuration::WriteProfilePointsToJsonFile;
 using orvd::profile_conversion::CanonicalTraversalForOrvdExport;
 using orvd::profile_conversion::ReadSimpackProfile;
 using orvd::profile_conversion::SimpackProfile;
 using orvd::profile_conversion::SimpackProfileMetadata;
-using orvd::profile_conversion::WriteProfilePointsJson;
 using orvd::profile_conversion::WriteSimpackProfile;
 using orvd::wheel_rail_contact::ProfilePoints;
 using orvd::wheel_rail_contact::ProfileRole;
@@ -184,7 +183,7 @@ int main(int argc, char** argv) {
                     read.metadata.flange_slope_measurement_depth_meters == 0.002,
                 "the wheel measurement metadata was lost");
 
-        WriteProfilePointsJson(json_path, read.points);
+        WriteProfilePointsToJsonFile(json_path, read.points);
         const ProfilePoints from_json = LoadProfilePointsFromJsonFile(json_path);
         Require(SamePoints(read.points, from_json),
                 "a profile written as the product record and read back is not "
@@ -270,7 +269,7 @@ int main(int argc, char** argv) {
         const ProfilePoints descending = ProfilePoints::FromAuthoredOrder(
             ProfileRole::kWheel, "descending_wheel", {0.04, 0.0, -0.04},
             {-0.002, 0.0, 0.011});
-        WriteProfilePointsJson(descending_json_path, descending);
+        WriteProfilePointsToJsonFile(descending_json_path, descending);
         const ProfilePoints from_descending_json =
             LoadProfilePointsFromJsonFile(descending_json_path);
         Require(from_descending_json.authored_lateral_meters().front() == 0.04 &&
@@ -403,9 +402,8 @@ int main(int argc, char** argv) {
 
     // The product record's own refusal surface.
     Write(simpack_path, valid);
-    WriteProfilePointsJson(json_path, ReadSimpackProfile(simpack_path,
-                                                         "synthetic_wheel")
-                                          .points);
+    WriteProfilePointsToJsonFile(json_path,
+                                 ReadSimpackProfile(simpack_path, "synthetic_wheel").points);
     std::ifstream input(json_path, std::ios::binary);
     const std::string record((std::istreambuf_iterator<char>(input)),
                              std::istreambuf_iterator<char>());

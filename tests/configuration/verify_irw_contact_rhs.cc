@@ -26,6 +26,7 @@
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_rhs_bridge.h"
 #include "orvd/multibody_model/multibody_model.h"
+#include "standard_gauge_fixture.h"
 #include "wheel_rail_contact/allocation_probe.h"
 
 namespace {
@@ -161,6 +162,7 @@ int main(int argc, char** argv) {
         constexpr double kReferenceStationMeters = 0.0;
         const auto scenario = AssembleIrwContactScenario(
             vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
+            orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
             kReferenceStationMeters);
         const auto& assembled = scenario->vehicle_system();
         const auto* contact_plan = assembled.contact_force_plan();

@@ -35,4 +35,8 @@ namespace orvd::configuration {
 [[nodiscard]] wheel_rail_contact::ProfilePoints LoadProfilePointsFromJsonFile(
     const std::filesystem::path& configuration_path);
 
+// Writes the same profile record, preserving the authored order and binary64 coordinates.
+void WriteProfilePointsToJsonFile(const std::filesystem::path& path,
+                                  const wheel_rail_contact::ProfilePoints& profile);
+
 }  // namespace orvd::configuration

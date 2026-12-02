@@ -275,6 +275,12 @@ PropertyDescription DescribeSettingsMember(std::string_view name,
     return {.name = name, .value_kind = SettingsValueKind<Value>()};
 }
 
+template <typename Record>
+PropertyDescription DescribeSettingsMember(
+    std::string_view name, const internal::DerivedSettingsMember<Record, std::string>&) {
+    return {.name = name, .value_kind = PropertyValueKind::kText};
+}
+
 template <typename Record, typename Value, typename Access>
 PropertyDescription DescribeSettingsMember(
     std::string_view name, const SettingsTokenMember<Record, Value, Access>& token) {
@@ -332,9 +338,9 @@ std::optional<PropertyValue> ReadSettingsMember(
     return static_cast<double>(member.in_const(record));
 }
 
-template <typename Record>
-std::optional<PropertyValue> ReadSettingsMember(
-    const Record& record, const SettingsRecordMember<Record, std::string>& member) {
+template <typename Record, template <typename, typename> class Access>
+std::optional<PropertyValue> ReadSettingsMember(const Record& record,
+                                                const Access<Record, std::string>& member) {
     return PropertyText{member.in_const(record)};
 }
 

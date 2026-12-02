@@ -7,6 +7,7 @@ namespace {
 
 constexpr internal::VehicleQualificationRecipe kRecipe{
     "GZ18",
+    internal::kStandardGaugeCrossSectionPath,
     {"carbody", "front_bogie_frame", "rear_bogie_frame"},
     1.0e-6,
     1.0e-7,

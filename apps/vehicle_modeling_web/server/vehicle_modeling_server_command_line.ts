@@ -24,6 +24,7 @@
 //                                it does not exist, a server run in a terminal
 //                                asks whether to create it, and one run
 //                                without a terminal refuses to start
+//   --cross-sections DIRECTORY   folder of laying cross sections offered by the service.
 //   --track-geometries DIRECTORY  folder of line geometries offered by the service.
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
@@ -68,6 +69,8 @@ import { startVehicleModelingHttpServer } from './vehicle_modeling_http_server.t
 
 export const bundledTrackGeometriesDirectory = fileURLToPath(new URL('../../../track_library/geometries', import.meta.url));
 
+export const bundledCrossSectionsDirectory = fileURLToPath(new URL('../../../track_library/cross_sections', import.meta.url));
+
 export interface VehicleModelingServerArguments {
   servicePath: string;
   vehicleProjectsDirectory: string;
@@ -75,6 +78,7 @@ export interface VehicleModelingServerArguments {
   port: number;
   startingPointsPath: string | null;
   trackGeometriesDirectory: string;
+  crossSectionsDirectory: string;
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
@@ -82,6 +86,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
   let port = 6651;
+  let crossSectionsDirectory = bundledCrossSectionsDirectory;
   let trackGeometriesDirectory = bundledTrackGeometriesDirectory;
   let startingPointsPath: string | null = null;
   const seen = new Set<string>();
@@ -93,6 +98,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     seen.add(key);
     if (key === '--service') servicePath = resolve(value);
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
+    else if (key === '--cross-sections') crossSectionsDirectory = resolve(value);
     else if (key === '--track-geometries') trackGeometriesDirectory = resolve(value);
     else if (key === '--starting-points') startingPointsPath = resolve(value);
     else if (key === '--host') host = value;
@@ -103,16 +109,16 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   }
   if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory };
+  return { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory } = parseVehicleModelingServerArguments(process.argv.slice(2));
+    const { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory } = parseVehicleModelingServerArguments(process.argv.slice(2));
     const startingPoints = startingPointsPath === null ? [] : await readProjectStartingPointCatalogue(startingPointsPath);
     const staticDirectory = fileURLToPath(new URL('../dist', import.meta.url));
     const terminal = terminalConversation();
-    const server = await startVehicleModelingHttpServer({ servicePath, host, port, staticDirectory, trackGeometriesDirectory, startingPoints, vehicleProjectsDirectory, terminal }, (ending) => {
+    const server = await startVehicleModelingHttpServer({ servicePath, host, port, staticDirectory, trackGeometriesDirectory, crossSectionsDirectory, startingPoints, vehicleProjectsDirectory, terminal }, (ending) => {
       process.stderr.write(`The modelling service ${ending}; the modelling server stops.\n`);
       process.exit(1);
     });

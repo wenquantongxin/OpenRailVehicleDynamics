@@ -51,6 +51,12 @@ test('a line built from segments can be plotted, edited by radius and repaired f
     const line = document.querySelector('.sequence-editor svg polyline');
     return line && line.getAttribute('points') !== old;
   }, before);
+  const plots: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/command') && request.postDataJSON().command === 'get_plot') {
+      plots.push(request.postDataJSON().subject);
+    }
+  });
   await selectRow(2);
   assert.equal(await form('radius_meters').inputValue(), '500');
 
@@ -61,11 +67,12 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   const sampling = (start: number | null) => page.waitForResponse((response) => {
     if (!response.url().endsWith('/api/command')) return false;
     const request = response.request().postDataJSON();
-    return request.command === 'get_sequence_plot' && (start === null ? request.range === null : request.range?.[0] === start);
+    return request.command === 'get_plot' && (start === null ? request.range === null : request.range?.[0] === start);
   }).then(async (response) => (await response.json()).result.plot.range);
   const zoomed = sampling(1000);
   await rangeForm.getByRole('button', { name: /Apply/ }).click();
   assert.deepEqual(await zoomed, [1000, 1200]);
+  assert.deepEqual(plots, [{ sequence: { group: 'curvature_profile', table: 'segments', index: null } }]);
   const full = sampling(null);
   await rangeForm.getByRole('button', { name: /Full range/ }).click();
   assert.deepEqual(await full, [0, 2000]);
@@ -88,7 +95,7 @@ test('deleting a seam from a library curve and undoing restores its table', asyn
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
   const template = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
-  await template.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
+  await template.getByRole('combobox', { name: /Line geometry/ }).selectOption({ label: 'r300_centerline_superelevation_1100m' });
   await template.getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
   await page.locator('[data-row="curvature_profile"] .row-label').click();

@@ -3,13 +3,13 @@ import { useState } from 'react';
 import type { PropertySubject, SequenceTable } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VehicleEditingSession } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
-import { SequencePlotView } from './SequencePlotView.tsx';
+import type { ReactNode } from 'react';
 
-export function SequenceEditor({ table, selected, session, revision, onSelect }: {
+export function SequenceEditor({ table, selected, session, children, onSelect }: {
   table: SequenceTable;
   selected: number | null;
   session: VehicleEditingSession;
-  revision: number;
+  children: ReactNode;
   onSelect: (subject: PropertySubject | null) => void;
 }) {
   const [choice, setChoice] = useState('');
@@ -60,7 +60,7 @@ export function SequenceEditor({ table, selected, session, revision, onSelect }:
           </tbody>
         </table>
       </div>
-      <SequencePlotView session={session} location={table.location} revision={revision} />
+      {children}
     </section>
   );
 }

@@ -9,8 +9,6 @@ void RequireVehicleContactRecordInvariants(const VehicleContactRecord& record,
     RequireConfigurationIdentifier(record.wheel.profile.profile_identifier,
                                    path + ".wheel.profile.profile_identifier",
                                    "profile identifier");
-    RequireConfigurationIdentifier(record.rail.profile.profile_identifier,
-                                   path + ".rail.profile.profile_identifier", "profile identifier");
     RequireConfigurationIdentifier(record.computation.contact_strategy_identifier,
                                    path + ".computation.contact_strategy_identifier",
                                    "contact strategy identifier");

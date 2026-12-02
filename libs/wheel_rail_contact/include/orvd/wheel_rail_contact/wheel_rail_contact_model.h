@@ -71,14 +71,14 @@ namespace orvd::wheel_rail_contact {
 
 struct WheelRailContactConfiguration {
     ContactGeometryConfiguration geometry;
-    NormalContactConfiguration normal;
-    CreepageConfiguration creepage;
-    FrictionLaw friction;
-    TangentialContactConfiguration tangential;
+    NormalContactConfiguration normal{};
+    CreepageConfiguration creepage{};
+    FrictionLaw friction{};
+    TangentialContactConfiguration tangential{};
     // The material both force laws use. It overrides whatever the two
     // sub-configurations carry, so that the normal law and the tangential
     // solver cannot be given different steel.
-    ContactMaterial material;
+    ContactMaterial material{};
     // What the creep coefficients do when the contact ellipse leaves the
     // tabulated range of shapes.
     OutsideTableRule creep_coefficients_outside_table{OutsideTableRule::kAsymptotic};

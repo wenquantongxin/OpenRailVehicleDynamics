@@ -287,7 +287,9 @@ export interface WheelDrawing {
 export interface Preview {
   projectRevision: number;
   layoutFrame: { rotation: MatrixRows; origin: Vector3 } | null;
-  trackCenterlineMeters: Vector3[];
+  pathFrames: { rotation: MatrixRows; origin: Vector3 }[];
+  pathExtensionLengths: [number, number];
+  sweptSections: [number, number][][];
   rigidBodies: PosedDrawing[];
   fixedFrames: PosedDrawing[];
   revoluteJoints: RevoluteJointDrawing[];
@@ -708,7 +710,12 @@ export function readPreview(result: unknown): Preview | null {
       rotation: matrixRows(field(frame, 'rotation', 'layout frame'), 'layout frame.rotation'),
       origin: vector(field(frame, 'origin', 'layout frame'), 'layout frame.origin'),
     })),
-    trackCenterlineMeters: drawings('track_centerline_meters').map((point) => vector(point, 'track centerline point')),
+    pathFrames: drawings('path_frames').map((frame) => ({
+      rotation: matrixRows(field(frame, 'rotation', 'path frame'), 'path rotation'),
+      origin: vector(field(frame, 'origin', 'path frame'), 'path origin'),
+    })),
+    pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),
+    sweptSections: drawings('swept_sections').map((section) => polyline(section, 'swept section')),
     rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({
@@ -806,6 +813,21 @@ export function readSequenceTable(result: unknown): SequenceTable {
 }
 
 export type PlotRange = [number, number];
+
+function numericPair(value: unknown, what: string): [number, number] {
+  const pair = list(value, what);
+  if (pair.length !== 2 || !pair.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    throw new Error(`invalid ${what}: expected two finite coordinates`);
+  }
+  return [pair[0] as number, pair[1] as number];
+}
+
+function polyline(value: unknown, what: string): [number, number][] {
+  const points = list(value, what).map((point) => numericPair(point, what));
+  if (points.length < 2) throw new Error(`invalid ${what}: a polyline needs at least two points`);
+  return points;
+}
+
 interface PlotAxis { title: BilingualTitle; unit: string }
 export interface SequencePlot {
   horizontal: PlotAxis;
@@ -816,24 +838,24 @@ export interface SequencePlot {
   curves: { title: BilingualTitle; points: PlotRange[] }[];
 }
 
+export function readPlotSubject(result: unknown): PropertySubject | null {
+  return typeof result === 'object' && result !== null && 'plot_subject' in result
+    ? readSubject(result.plot_subject, 'plot subject') : null;
+}
+
 export function readSequencePlot(result: unknown): SequencePlot | null {
-  return nullable(field(result, 'plot', 'get_sequence_plot'), (plot) => {
+  return nullable(field(result, 'plot', 'get_plot'), (plot) => {
     const axis = (key: string): PlotAxis => {
       const value = field(plot, key, 'plot');
       if (field(value, 'value_kind', key) !== 'number') throw new Error('invalid plot axis kind');
       return { title: readTitle(field(value, 'title', key), key), unit: text(field(value, 'unit', key), key) };
     };
-    const pair = (value: unknown): PlotRange => {
-      const p = list(value, 'coordinate pair');
-      if (p.length !== 2 || !p.every((x) => typeof x === 'number' && Number.isFinite(x))) throw new Error('invalid plot coordinates');
-      return [p[0] as number, p[1] as number];
-    };
     const curves = list(field(plot, 'curves', 'plot'), 'curves').map((curve) => ({
       title: readTitle(field(curve, 'title', 'curve'), 'curve'),
-      points: list(field(curve, 'points', 'curve'), 'points').map(pair),
+      points: polyline(field(curve, 'points', 'curve'), 'plot coordinates'),
     }));
-    const range = pair(field(plot, 'range', 'plot'));
-    if (range[0] >= range[1] || !curves.length || curves.some((curve) => curve.points.length < 2)) {
+    const range = numericPair(field(plot, 'range', 'plot'), 'plot range');
+    if (range[0] >= range[1] || !curves.length) {
       throw new Error('invalid plot extent or empty curve');
     }
     return { horizontal: axis('horizontal'), vertical: axis('vertical'), parameter: axis('parameter'),

@@ -4,7 +4,7 @@ import { assignPartsToDrawnBodies } from './scene/vehicle_preview_scene.ts';
 import { fetchProjectStartingPoints, type ProjectStartingPoint } from './service/fetch_project_starting_points.ts';
 import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_directory.ts';
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
-import { subjectElement, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
+import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
 import { VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckRefusalList } from './ui/CheckRefusalList.tsx';
@@ -12,6 +12,7 @@ import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.ts
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
 import { ProjectSaveAsDialog } from './ui/ProjectSaveAsDialog.tsx';
+import { SequencePlotView } from './ui/SequencePlotView.tsx';
 import { SequenceEditor } from './ui/SequenceEditor.tsx';
 import { SelectionPropertyPanel } from './ui/SelectionPropertyPanel.tsx';
 import { ServiceMessagesPanel } from './ui/ServiceMessagesPanel.tsx';
@@ -115,6 +116,7 @@ export function VehicleModelingInterface() {
   );
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
 
+  const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
   return (
     <div className={state.opening === null ? 'app' : 'app opening'}>
       <VehicleModelingTopBar
@@ -151,8 +153,9 @@ export function VehicleModelingInterface() {
         >
           {state.sequenceTable && state.selection && 'sequence' in state.selection && !showStartPage && (
             <SequenceEditor key={state.sequenceTable.location.group} table={state.sequenceTable} selected={state.selection.sequence.index}
-              session={session} revision={state.revision} onSelect={select} />
+              session={session} onSelect={select}>{plot}</SequenceEditor>
           )}
+          {plot && !state.sequenceTable && !showStartPage && <section className="sequence-editor">{plot}</section>}
           {showStartPage && (
             <VehicleModelingStartPage
               startingPoints={startingPoints}

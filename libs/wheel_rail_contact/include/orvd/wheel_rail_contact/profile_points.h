@@ -50,6 +50,8 @@ class SideResolvedProfile;
 
 class ProfilePoints {
    public:
+    bool operator==(const ProfilePoints&) const = default;
+
     // Builds the value object from the authored point list.
     //
     // The authored order is preserved exactly, including a descending list;

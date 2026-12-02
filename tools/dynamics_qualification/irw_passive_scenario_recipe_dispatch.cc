@@ -14,20 +14,20 @@ constexpr internal::VehicleQualificationRecipe MakeIrwRecipe(
     std::string_view label,
     const internal::IrwIntegrationRecipe& integration,
     internal::TrackIrregularityRequirement irregularity_requirement) {
-    return internal::VehicleQualificationRecipe{
-        label,
-        {"carbody", "frame_front", "frame_rear"},
-        integration.relative_tolerance,
-        integration.position_absolute_tolerance,
-        integration.velocity_absolute_tolerance,
-        integration.series_force_absolute_tolerance_newtons,
-        integration.default_integration_recipe,
-        81,
-        74,
-        14,
-        112,
-        irregularity_requirement,
-        &configuration::AssembleIrwContactScenario};
+    return internal::VehicleQualificationRecipe{label,
+                                                internal::kStandardGaugeCrossSectionPath,
+                                                {"carbody", "frame_front", "frame_rear"},
+                                                integration.relative_tolerance,
+                                                integration.position_absolute_tolerance,
+                                                integration.velocity_absolute_tolerance,
+                                                integration.series_force_absolute_tolerance_newtons,
+                                                integration.default_integration_recipe,
+                                                81,
+                                                74,
+                                                14,
+                                                112,
+                                                irregularity_requirement,
+                                                &configuration::AssembleIrwContactScenario};
 }
 
 constexpr internal::VehicleQualificationRecipe kNoIrregularityRecipe =

@@ -5,6 +5,12 @@
       "title": { "en": "Line geometry", "zh": "线形" },
       "options_command": "list_track_geometries",
       "default_label": "straight_level_2000m"
+    },
+    {
+      "name": "track_cross_section_path",
+      "title": { "en": "Track cross section", "zh": "铺轨横断面" },
+      "options_command": "list_track_cross_sections",
+      "default_label": "standard_gauge"
     }
   ],
   "starting_points": [
@@ -21,7 +27,7 @@
       "title": { "en": "Bogie vehicle with rigid wheelsets", "zh": "刚性轮对转向架车辆" },
       "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-      "parameters": ["track_geometry_path"],
+      "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
           "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
@@ -36,7 +42,7 @@
       "title": { "en": "Bogie vehicle with independently rotating wheels", "zh": "独立旋转车轮转向架车辆" },
       "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-      "parameters": ["track_geometry_path"],
+      "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
           "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",

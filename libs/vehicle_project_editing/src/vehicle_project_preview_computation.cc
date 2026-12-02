@@ -30,27 +30,22 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     auto initial = vehicle_project::ExtractInitialPositions(initial_state);
     if (track) {
         const auto& line = track->line;
-        preview.layout_frame = line.EvaluateTrackFrame(track->zero.station_meters).pose();
+        const configuration::internal::TrackLayoutZero zero{
+            track->record.vehicle_layout_reference_track_station_meters};
+        preview.layout_frame = line.EvaluateTrackFrame(zero.station_meters).pose();
         const double start = line.start_track_station_meters();
         const double end = line.end_track_station_meters();
-        constexpr int overview_intervals = 512;
-        std::vector<double> stations;
-        stations.reserve(overview_intervals + 1 + initial.free_bodies.size());
-        for (int i = 0; i <= overview_intervals; ++i) {
-            stations.push_back(std::lerp(start, end, static_cast<double>(i) / overview_intervals));
-        }
-        // Include the actual stations under the vehicle, also along either tangent extension.
+        double first = start, last = end;
         for (auto& body : initial.free_bodies) {
-            auto located = track->zero.Locate(std::move(body));
-            stations.push_back(located.station_meters);
+            auto located = zero.Locate(std::move(body));
+            first = std::min(first, located.station_meters);
+            last = std::max(last, located.station_meters);
             body = located.PlaceOn(line).world_pose;
         }
-        std::ranges::sort(stations);
-        stations.erase(std::ranges::unique(stations).begin(), stations.end());
-        for (double station : stations) {
-            preview.track_centerline_meters.push_back(
-                line.CenterlinePositionInInertialMeters(station));
-        }
+        DrawProjectTrack(*track, preview);
+        preview.path_extension_lengths_meters = {
+            (start - first) * line.CenterlineDerivativeInInertialMetersPerMeter(start).norm(),
+            (last - end) * line.CenterlineDerivativeInInertialMetersPerMeter(end).norm()};
     }
     const auto context = model.CreateDefaultContext();
     Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());

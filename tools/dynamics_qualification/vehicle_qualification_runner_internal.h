@@ -14,6 +14,9 @@
 
 namespace orvd::dynamics_qualification::internal {
 
+inline constexpr std::string_view kStandardGaugeCrossSectionPath =
+    "track_library/cross_sections/standard_gauge.json";
+
 inline constexpr std::size_t kRepresentativeBodyCount = 3;
 
 using ScenarioAssembler =
@@ -46,7 +49,7 @@ struct QualificationRunConfiguration final {
 // deliberately not a public arbitrary-vehicle simulation interface.
 struct VehicleQualificationRecipe final {
     constexpr VehicleQualificationRecipe(
-        std::string_view vehicle_label_value,
+        std::string_view vehicle_label_value, std::string_view cross_section_path_value,
         std::array<std::string_view, kRepresentativeBodyCount> representative_body_names_value,
         double relative_tolerance_value, double generalized_position_absolute_tolerance_value,
         double generalized_velocity_absolute_tolerance_value,
@@ -58,6 +61,7 @@ struct VehicleQualificationRecipe final {
         TrackIrregularityRequirement track_irregularity_requirement_value,
         ScenarioAssembler assemble_scenario_value, ContactPreparer prepare_contact_value = nullptr)
         : vehicle_label(vehicle_label_value),
+          cross_section_path(cross_section_path_value),
           representative_body_names(representative_body_names_value),
           relative_tolerance(relative_tolerance_value),
           generalized_position_absolute_tolerance(generalized_position_absolute_tolerance_value),
@@ -74,6 +78,7 @@ struct VehicleQualificationRecipe final {
     VehicleQualificationRecipe() = delete;
 
     std::string_view vehicle_label;
+    std::string_view cross_section_path;
     std::array<std::string_view, kRepresentativeBodyCount>
         representative_body_names;
     double relative_tolerance{};

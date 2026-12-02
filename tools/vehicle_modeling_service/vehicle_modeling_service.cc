@@ -18,7 +18,7 @@
 // receives exactly one response line, in request order, written and flushed
 // before the next line is read. Nothing else is written to standard output;
 // text for people goes to standard error. --track-geometries DIRECTORY supplies the
-// available line geometries. The end of input ends the service with exit code 0.
+// available line geometries, --cross-sections DIRECTORY the available cross sections. The end of input ends the service with exit code 0.
 //
 // Both ends are our own processes, so a request is read leniently: fields may
 // come in any order, fields a command does not use are ignored, and a field
@@ -68,9 +68,9 @@
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
-//   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero, wheel, rail,
-//                  contact_computation, track_geometry: the project's settings, which are not
-//                  elements and are never created, removed, renamed or named
+//   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero, wheel,
+//                  contact_computation, track_geometry, track_cross_section: the project's
+//                  settings, never created, removed, renamed or named
 //                  by a reference
 //   subject        {"element": <element>}, {"settings": "<settings word>"} or
 //                  {"sequence": {"group": "<word>", "table": "<word>", "index": <row> or null}}.
@@ -105,8 +105,9 @@
 //     initial_conditions   the reference frame (read-only), load condition and,
 //                          with a contact record, the rail profile vertical datum offset
 //     vehicle_layout_zero  the layout origin's track station, when the project has a line
-//     wheel, rail,         every member of the wheel-rail contact record's
-//     contact_computation  three configuration records
+//     wheel, contact_computation  wheel and computational settings in the contact record
+//     track_geometry       line parameters
+//     track_cross_section  rail profile, gauge, measuring depth and rail cant
 //   A property is described as
 //     {"name": "<name>", "title": <title>, "value_kind": "<value kind>", "editable": <bool>,
 //      "section": <title> or null,
@@ -161,13 +162,11 @@
 //   A stated load condition uses configuration identifier syntax. Visual axes are read-only.
 //   Of the settings, the layout zero, line parameters, load condition, rail datum offset, gravity,
 //   wheel's nominal_rolling_radius_meters and
-//   wheel_lateral_datum_magnitude_meters, and the rail's track_gauge_meters,
-//   gauge_measuring_depth_meters, pose_rail_cant_radians (the wheel-rail pose
-//   and gauge datum's), geometry_rail_cant_radians (the contact geometry's)
-//   and profile_origin_mode are editable, the gravity also while the project
+//   wheel_lateral_datum_magnitude_meters, and the cross section's track_gauge_meters,
+//   gauge_measuring_depth_meters and rail_cant_radians (sets the cant for positioning and contact),
+//   and the contact computation's profile_origin_mode are editable, the gravity also while the project
 //   states none; the rest is read-only. A numeric settings value is judged no
-//   further than being finite: check judges gravity and line geometry, and a run the wheel
-//   and rail values it assembles.
+//   further than being finite: check judges gravity, line geometry and the laid rail profile.
 //
 // Commands
 //
@@ -178,9 +177,9 @@
 //     the session was opened from or last saved as; null for a vehicle opened
 //     from its own files or a project started from a template, not saved yet.
 //
-//   list_track_geometries
+//   list_track_geometries / list_track_cross_sections
 //     result: {"options": [{"label": "<file stem>", "value": "<absolute path>"}, ...]}
-//     The line geometries available at startup, sorted by name. No open project is needed.
+//     The respective library assets available at startup, sorted by name. No open project is needed.
 //
 //   list_vehicle_projects  {"directory": "<path>"}
 //     result: {"vehicle_projects": ["<name>", ...]}
@@ -192,10 +191,11 @@
 //   open_vehicle  {"vehicle_definition_path": "<path>",
 //                  "startup_state_path": "<path>",
 //                  "contact_record_path": "<path>", "track_geometry_path": "<path>",
+//                  "track_cross_section_path": "<path>",
 //                  "visual_definition_path": "<path>" or null}
-//     Loads the vehicle, contact, start-up and geometry records. The start-up record supplies the
-//     initial state and gravity and must match the vehicle and wheel-rail bindings. Contact
-//     declaration problems are reported by check. When given,
+//     Loads the vehicle, contact, start-up, geometry and cross section. The start-up supplies the
+//     initial state and gravity and must match the vehicle, wheel and contact strategy.
+//     The check reports a mismatched rail datum or contact declaration problems. When given,
 //     the visual definition supplies named parts in their owning bodies' frames
 //     and the optional wheel section. Opens a new
 //     session: revision 0, empty history, no preview, no project file and
@@ -246,12 +246,12 @@
 //       Joints          one list of the joints, in outline order
 //       Force elements  one list of the force elements, in outline order
 //       Constraints     not provided
-//       Wheel-rail      the wheel, rail and contact computation settings and
+//       Wheel-rail      the wheel and contact computation settings and
 //                       the contact carriers, each with the contact interfaces
 //                       naming it; interfaces naming a carrier the project does
 //                       not have are under "Owner not found". Without a contact
 //                       record it has no children and a note saying so.
-//       Track           line parameters, profile tables and geometry replacement, or unconfigured
+//       Track           line parameters, profile tables, cross section and replacement actions, or unconfigured
 //       Substructures   not provided
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
@@ -311,9 +311,10 @@
 //     editable says whether this subject's property can be edited. A
 //     rotation whose record holds no rotation has a value and is editable, a
 //     reference that names none is null and editable, and so is the gravity of
-//     a project that states none. Refused for wheel, rail and
+//     a project that states none. Refused for wheel and
 //     contact_computation while the project has no contact record, and for vehicle_layout_zero
-//     or track_geometry while it has no track. Sequence subjects also return sequence_table.
+//     or track_geometry or track_cross_section while it has no track. Sequence subjects also
+//     return sequence_table. A graph returns plot_subject, shared by all rows of its table.
 //     attachment is null but for a rigid body, whose attachment is read from
 //     the records alone, whatever check would say of them. A joint relates two
 //     bodies when its two ends name frames on two different bodies of the
@@ -344,14 +345,15 @@
 //     A seam indexed beyond the table shifts with insertions and removals before it.
 //     Returns the selected subject. A sequence subject in get_properties also receives
 //     sequence_table with typed columns, units, row labels and cells, and insert choices.
-//   get_sequence_plot {sequence, range: null or [start,end], samples}
+//   get_plot {subject, range: null or [start,end], samples}
 //     Samples the line in the requested station range (null uses the full line), with 2 to 4096
 //     samples. Returns axes, range and named curves, or a null plot for invalid geometry.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
+//   replace_track_cross_section  {"track_cross_section_path": "<path>"}
 //     result: {}
-//     Replaces the embedded geometry in one edit and retains the layout station.
-//     Refused when the project has no track.
+//     Replaces the selected part of the embedded track in one edit and retains the layout station.
+//     Requires a track. Replacing its cross section retains the resolved rail datum.
 //
 //   set_property  {"subject": <subject>, "property": "<name>", "value": <value>}
 //     result: {"subject": <subject>}, the subject after the edit: an element
@@ -359,8 +361,8 @@
 //     value is required, null included: an explicit null makes a reference
 //     that may name none name none. The value is read as the property's value
 //     kind, and a value of another shape is refused. The edit is then refused
-//     unless the subject exists. The project holds track_geometry and vehicle_layout_zero
-//     only with a track, and wheel, rail and contact_computation only with a contact record.
+//     unless the subject exists. The project holds track_geometry, track_cross_section and vehicle_layout_zero
+//     only with a track, and wheel and contact_computation only with a contact record.
 //     The property must be editable. Numbers must be finite, including a rotation's three
 //     angles. A reference names an element of one of its referenced_kinds or, where optional,
 //     none. A token is one of its choices, and a new name is not empty and taken by no other element of
@@ -368,7 +370,8 @@
 //     and its group memberships, its initial state and, for a body, its
 //     wheel-pair reference and visual parts. References the project already
 //     holds and physical plausibility are judged by check. Moving a body's
-//     last solid shape restores its default cube in the same edit.
+//     last solid shape restores its default cube in the same edit. Setting the rail vertical
+//     offset binds that value to the track's current rail profile.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
 //                 "properties": {"<property name>": <value>, ...},
@@ -479,7 +482,9 @@
 //     {"preview": {
 //       "project_revision": <integer>,
 //       "layout_frame": {"rotation": <rotation>, "origin": <vector>} or null,
-//       "track_centerline_meters": [<vector>, ...],
+//       "path_frames": [{"origin": <vector>, "rotation": <rotation>}, ...],
+//       "path_extension_lengths_meters": [before_first_frame, after_last_frame],
+//       "swept_sections": [[[lateral, vertical], ...], ...],
 //       "rigid_bodies": [{"element": <element>,
 //                         "rotation_drawing_from_body": <rotation>,
 //                         "origin_in_drawing_frame_meters": <vector>},
@@ -509,7 +514,8 @@
 //     The preview of the last check that passed. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
 //     the preview shows an older project. Poses use the world frame. With a line, each free body
-//     uses the local track frame at its initial station.
+//     uses the local track frame at its initial station. The path extends along its end tangents
+//     to reach outlying vehicles. Swept sections are present with a resolved rail vertical datum.
 //     A revolute joint's axis is a unit vector.
 //     A wheel is drawn for each contact interface of the contact record, in
 //     its declaration's interface order; a project without a contact record
@@ -1019,7 +1025,7 @@ Json EncodeCreationOffer(const ModelTreeCreationOffer& offer) {
                 {"fixed_properties", std::move(fixed_properties)}};
 }
 
-std::vector<ModelTreeChoiceOption> ListTrackGeometries(const std::filesystem::path& directory) {
+std::vector<ModelTreeChoiceOption> ListJsonAssets(const std::filesystem::path& directory) {
     std::vector<ModelTreeChoiceOption> options;
     for (const auto& entry :
          std::filesystem::directory_iterator(std::filesystem::absolute(directory))) {
@@ -1067,10 +1073,11 @@ Json EncodeModelTreeNode(const ModelTreeNode& node) {
 }
 
 Json EncodeModelTree(const VehicleProject& project,
-                     const std::vector<ModelTreeChoiceOption>& track_geometries) {
+                     const std::vector<ModelTreeChoiceOption>& track_geometries,
+                     const std::vector<ModelTreeChoiceOption>& cross_sections) {
     Json nodes = Json::array();
-    for (const ModelTreeNode& node :
-         orvd::vehicle_project_editing::DescribeModelTree(project, track_geometries)) {
+    for (const ModelTreeNode& node : orvd::vehicle_project_editing::DescribeModelTree(
+             project, track_geometries, cross_sections)) {
         nodes.push_back(EncodeModelTreeNode(node));
     }
     return Json{{"nodes", std::move(nodes)}};
@@ -1110,9 +1117,10 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
     if (!preview.has_value()) {
         return nullptr;
     }
-    Json centerline = Json::array();
-    for (const auto& point : preview->track_centerline_meters) {
-        centerline.push_back(EncodeVector(point));
+    Json frames = Json::array();
+    for (const auto& pose : preview->path_frames) {
+        frames.push_back({{"origin", EncodeVector(pose.origin_in_inertial_meters())},
+                          {"rotation", EncodeRotation(pose.rotation_inertial_from_track())}});
     }
     Json rigid_bodies = Json::array();
     for (const auto& body : preview->rigid_bodies) {
@@ -1164,7 +1172,9 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
                      EncodeRotation(preview->layout_frame->rotation_inertial_from_track())},
                     {"origin", EncodeVector(preview->layout_frame->origin_in_inertial_meters())}}
              : Json(nullptr)},
-        {"track_centerline_meters", std::move(centerline)},
+        {"path_frames", std::move(frames)},
+        {"path_extension_lengths_meters", preview->path_extension_lengths_meters},
+        {"swept_sections", preview->swept_sections},
         {"rigid_bodies", std::move(rigid_bodies)},
         {"fixed_frames", std::move(fixed_frames)},
         {"revolute_joints", std::move(revolute_joints)},
@@ -1223,7 +1233,9 @@ VehicleProjectEditingSession OpenVehicle(const Json& request) {
                     request.at("contact_record_path").get<std::string>())},
         .track = orvd::vehicle_project::ProjectTrack{
             orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
-                request.at("track_geometry_path").get<std::string>())}};
+                request.at("track_geometry_path").get<std::string>()),
+            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+                request.at("track_cross_section_path").get<std::string>())}};
     orvd::vehicle_project::ImportInitialState(
         project, orvd::configuration::LoadResolvedStartupStateFromJsonFile(
                      request.at("startup_state_path").get<std::string>()));
@@ -1382,16 +1394,16 @@ Json EncodeSequenceTable(const VehicleProject& project, SequenceSubject table) {
             {"insert_choices", std::move(choices)}};
 }
 
-Json GetSequencePlot(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
-    const auto table = DecodeSequence(request.at("sequence"));
+Json GetPlot(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
+    const auto subject = DecodeSubject(request.at("subject"));
     std::optional<std::array<double, 2>> range;
     if (!request.at("range").is_null()) {
         if (!IsNumbers(request.at("range"), 2))
             throw std::invalid_argument("plot range takes two numbers");
         range = request.at("range").get<std::array<double, 2>>();
     }
-    const auto plot = session.ReadSequencePlot(
-        table, range, NonnegativeInteger(request.at("samples"), "plot samples"));
+    const auto plot =
+        session.ReadPlot(subject, range, NonnegativeInteger(request.at("samples"), "plot samples"));
     if (!plot)
         return Accepted(id, session, {{"plot", nullptr}});
     const auto axis = [](const auto& a) {
@@ -1431,6 +1443,8 @@ Json GetProperties(const Json& id, const Json& request,
                      ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
                            session.project(), element->name))
                      : Json(nullptr)}};
+    if (const auto plot = orvd::vehicle_project_editing::PlotSubjectFor(subject))
+        result["plot_subject"] = EncodeSubject(*plot);
     if (const auto* row = std::get_if<SequenceSubject>(&subject))
         result["sequence_table"] = EncodeSequenceTable(session.project(), *row);
     return Accepted(id, session, std::move(result));
@@ -1588,7 +1602,8 @@ Json GetRemovalConsequences(const Json& id, const Json& request,
 // The response to one request line. Whatever a command throws becomes a
 // refusal, so every line is answered.
 Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession>& session,
-             const std::vector<ModelTreeChoiceOption>& track_geometries) {
+             const std::vector<ModelTreeChoiceOption>& track_geometries,
+             const std::vector<ModelTreeChoiceOption>& cross_sections) {
     Json id = nullptr;
     try {
         const Json request = Json::parse(line);
@@ -1599,9 +1614,12 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "get_session") {
             return GetSession(id, session);
         }
-        if (command == "list_track_geometries") {
-            return AcceptedWhetherOrNotOpen(id, session,
-                                            {{"options", EncodeChoiceOptions(track_geometries)}});
+        if (command == "list_track_geometries" || command == "list_track_cross_sections") {
+            return AcceptedWhetherOrNotOpen(
+                id, session,
+                {{"options",
+                  EncodeChoiceOptions(command == "list_track_geometries" ? track_geometries
+                                                                         : cross_sections)}});
         }
         if (command == "list_vehicle_projects") {
             return ListVehicleProjects(id, request, session);
@@ -1634,6 +1652,12 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                     request.at("track_geometry_path").get<std::string>()));
             return Accepted(id, open_session, Json::object());
         }
+        if (command == "replace_track_cross_section") {
+            open_session.ReplaceTrackCrossSection(
+                orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+                    request.at("track_cross_section_path").get<std::string>()));
+            return Accepted(id, open_session, Json::object());
+        }
         if (command == "edit_sequence") {
             const auto row = DecodeSequence(request.at("sequence"));
             try {
@@ -1647,11 +1671,12 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 return Refused(id, row, std::nullopt, malformed_request.what());
             }
         }
-        if (command == "get_sequence_plot")
-            return GetSequencePlot(id, request, open_session);
+        if (command == "get_plot")
+            return GetPlot(id, request, open_session);
         if (command == "get_model_tree") {
-            return Accepted(id, open_session,
-                            EncodeModelTree(open_session.project(), track_geometries));
+            return Accepted(
+                id, open_session,
+                EncodeModelTree(open_session.project(), track_geometries, cross_sections));
         }
         if (command == "get_outline") {
             return Accepted(id, open_session, EncodeOutline(open_session.project()));
@@ -1709,17 +1734,25 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 1 && (argc != 3 || std::string_view(argv[1]) != "--track-geometries")) {
-        std::fprintf(stderr, "usage: %s [--track-geometries DIRECTORY]\n", argv[0]);
-        return 2;
-    }
     try {
-        const auto track_geometries =
-            argc == 3 ? ListTrackGeometries(argv[2]) : std::vector<ModelTreeChoiceOption>{};
+        std::vector<ModelTreeChoiceOption> geometries, cross_sections;
+        for (int i = 1; i < argc; i += 2) {
+            const std::string_view option = argv[i];
+            if (i + 1 == argc || (option != "--track-geometries" && option != "--cross-sections")) {
+                std::fprintf(
+                    stderr,
+                    "usage: %s [--track-geometries DIRECTORY] [--cross-sections DIRECTORY]\n",
+                    argv[0]);
+                return 2;
+            }
+            (option == "--track-geometries" ? geometries : cross_sections) =
+                ListJsonAssets(argv[i + 1]);
+        }
         std::optional<VehicleProjectEditingSession> session;
         std::string line;
         while (std::getline(std::cin, line)) {
-            std::cout << Respond(line, session, track_geometries).dump() << '\n' << std::flush;
+            std::cout << Respond(line, session, geometries, cross_sections).dump() << '\n'
+                      << std::flush;
         }
         return 0;
     } catch (const std::filesystem::filesystem_error& error) {

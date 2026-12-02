@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "track_cross_section_json.h"
 #include "track_geometry_record_json_reading_and_writing.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_definition_json_reading_and_writing.h"
@@ -28,7 +29,7 @@ using configuration::strict_json::RequireString;
 constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_second_squared";
 
 constexpr const char* kLayoutStationKey = "vehicle_layout_reference_track_station_meters";
-constexpr const char* kRailDatumKey = "rail_profile_reference_vertical_offset_meters";
+constexpr const char* kRailDatumKey = "rail_profile_vertical_datum";
 
 Json EncodeValue(double value) {
     return value;
@@ -117,8 +118,9 @@ Json EncodeInitialState(const VehicleProject& project) {
         encoded[kLayoutStationKey] = project.track->vehicle_layout_reference_track_station_meters;
     }
     if (project.contact_record) {
-        encoded[kRailDatumKey] =
-            project.contact_record->rail_profile_reference_vertical_offset_meters;
+        const auto& datum = project.contact_record->rail_profile_vertical_datum;
+        encoded[kRailDatumKey] = {{"rail_profile_identifier", datum.rail_profile_identifier},
+                                  {"offset_meters", datum.offset_meters}};
     }
     VisitInitialRecordKinds([&]<typename Kind>(Kind) {
         Json rows = Json::array();
@@ -151,8 +153,13 @@ void DecodeInitialState(const Json& state, VehicleProject& project) {
     initial.load_condition_identifier =
         RequireString(state.at("load_condition_identifier"), path + ".load_condition_identifier");
     if (project.contact_record) {
-        project.contact_record->rail_profile_reference_vertical_offset_meters =
-            RequireFiniteNumber(state.at(kRailDatumKey), path + "." + kRailDatumKey);
+        const auto& datum = state.at(kRailDatumKey);
+        const auto datum_path = path + "." + kRailDatumKey;
+        RequireExactKeys(datum, datum_path, {"rail_profile_identifier", "offset_meters"});
+        project.contact_record->rail_profile_vertical_datum = {
+            RequireString(datum.at("rail_profile_identifier"),
+                          datum_path + ".rail_profile_identifier"),
+            RequireFiniteNumber(datum.at("offset_meters"), datum_path + ".offset_meters")};
     }
     VisitInitialRecordKinds([&]<typename Kind>(Kind) {
         const auto& rows = state.at(Kind::kInitialRecordsKey);
@@ -191,10 +198,13 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
                                      project.contact_record->definition, "$.contact_record")
                                : Json(nullptr)},
         {kGravityKey, *project.gravitational_acceleration_meters_per_second_squared},
-        {"track", project.track
-                      ? Json{{"geometry", configuration::internal::EncodeTrackGeometryRecordToJson(
-                                              project.track->geometry, "$.track.geometry")}}
-                      : Json(nullptr)},
+        {"track",
+         project.track
+             ? Json{{"geometry", configuration::internal::EncodeTrackGeometryRecordToJson(
+                                     project.track->geometry, "$.track.geometry")},
+                    {"cross_section", configuration::internal::EncodeTrackCrossSection(
+                                          project.track->cross_section, "$.track.cross_section")}}
+             : Json(nullptr)},
         {"initial_state", EncodeInitialState(project)},
         {"element_groups", EncodeGroups(project.element_groups)},
         {"visual_definition",
@@ -223,9 +233,11 @@ VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     project.gravitational_acceleration_meters_per_second_squared =
         RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
     if (const auto& track = document.at("track"); !track.is_null()) {
-        RequireExactKeys(track, "$.track", {"geometry"});
+        RequireExactKeys(track, "$.track", {"geometry", "cross_section"});
         project.track.emplace(configuration::internal::DecodeTrackGeometryRecordFromJson(
-            track.at("geometry"), "$.track.geometry"));
+                                  track.at("geometry"), "$.track.geometry"),
+                              configuration::internal::DecodeTrackCrossSection(
+                                  track.at("cross_section"), "$.track.cross_section"));
     }
     DecodeInitialState(document.at("initial_state"), project);
     project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");

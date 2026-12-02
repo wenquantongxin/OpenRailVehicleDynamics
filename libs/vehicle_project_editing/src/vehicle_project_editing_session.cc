@@ -34,6 +34,10 @@ using vehicle_project::ElementReference;
 namespace {
 
 MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidationError& error) {
+    if (error.record_type == typeid(vehicle_project::RailProfileVerticalDatum)) {
+        return {ProjectSettings::kInitialConditions,
+                "rail_profile_reference_vertical_offset_meters", error.what()};
+    }
     for (const auto kind : vehicle_project::kElementKinds) {
         const auto location = vehicle_project::VisitElementKind(
             kind, [&]<typename Kind>(Kind) -> std::optional<MechanicalCheckRefusal> {
@@ -61,6 +65,25 @@ MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidat
 
 MechanicalCheckRefusal LocateRefusal(const vehicle_project::VehicleProject& project,
                                      const std::exception& error) {
+    if (const auto* gauge = dynamic_cast<const wheel_rail_contact::RailGaugeError*>(&error)) {
+        using Field = wheel_rail_contact::RailGaugeField;
+        const char* property = nullptr;
+        switch (gauge->field) {
+            case Field::kGauge:
+                property = "track_gauge_meters";
+                break;
+            case Field::kMeasuringDepth:
+                property = "gauge_measuring_depth_meters";
+                break;
+            case Field::kCant:
+                property = "rail_cant_radians";
+                break;
+            case Field::kProfile:
+                property = "rail_profile.profile_identifier";
+                break;
+        }
+        return {ProjectSettings::kTrackCrossSection, property, error.what()};
+    }
     if (const auto* geometry =
             dynamic_cast<const track_geometry::TrackGeometryValidationError*>(&error)) {
         return internal::LocateTrackGeometryRefusal(project.track->geometry, *geometry);
@@ -305,6 +328,16 @@ void VehicleProjectEditingSession::ReplaceTrackGeometry(
     AdoptEdit(std::move(edited));
 }
 
+void VehicleProjectEditingSession::ReplaceTrackCrossSection(
+    configuration::TrackCrossSection section) {
+    if (!project_.track) {
+        throw std::invalid_argument("replacing a cross section requires a project with a track");
+    }
+    auto edited = project_;
+    edited.track->cross_section = std::move(section);
+    AdoptEdit(std::move(edited));
+}
+
 void VehicleProjectEditingSession::SaveVehicleProject() {
     if (!associated_file_.has_value()) {
         throw std::logic_error(
@@ -389,21 +422,39 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         }
     }
 
-    try {
-        std::optional<internal::PreviewTrack> track;
-        if (project_.track) {
-            report.coverage_statements.emplace_back(
-                "Track geometry: curvature, superelevation and vertical profiles.");
-            track.emplace(ProjectLine(),
-                          configuration::internal::TrackLayoutZero{
-                              project_.track->vehicle_layout_reference_track_station_meters});
+    const track_geometry::TrackGeometry* line = nullptr;
+    std::array<wheel_rail_contact::LaidRailProfile, 2> rails;
+    std::optional<internal::PreviewTrack> track;
+    if (project_.track) {
+        report.coverage_statements.emplace_back(
+            "Track geometry and cross section: curvature, superelevation, vertical profile and "
+            "rail layout.");
+        try {
+            line = &ProjectLine();
+        } catch (const std::invalid_argument& refusal) {
+            report.refusals.push_back(LocateRefusal(project_, refusal));
         }
-        if (report.refusals.empty()) {
+        try {
+            const auto& section = project_.track->cross_section;
+            rails = {section.LayRail(wheel_rail_contact::WheelSide::kLeft),
+                     section.LayRail(wheel_rail_contact::WheelSide::kRight)};
+        } catch (const wheel_rail_contact::RailGaugeError& refusal) {
+            report.refusals.push_back(LocateRefusal(project_, refusal));
+        }
+    }
+    if (report.refusals.empty()) {
+        if (line) {
+            track.emplace(*line, *project_.track, rails,
+                          project_.contact_record.transform([](const auto& record) {
+                              return record.rail_profile_vertical_datum.offset_meters;
+                          }));
+        }
+        try {
             preview_ = internal::ComputeVehicleProjectPreview(
                 project_.initial_state, vehicle, contact, system->model(), track, revision_);
+        } catch (const std::invalid_argument& refusal) {
+            report.refusals.push_back(LocateRefusal(project_, refusal));
         }
-    } catch (const std::invalid_argument& refusal) {
-        report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     // Group membership can depend on a visual part; recheck those invariants independently.
     if (project_invariants_hold) {

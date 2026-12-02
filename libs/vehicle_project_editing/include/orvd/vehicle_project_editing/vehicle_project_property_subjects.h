@@ -27,12 +27,12 @@ enum class ProjectSettings {
     kVehicleIdentity,
     kInitialConditions,
     kVehicleLayoutZero,
-    // The wheel, the rail and the contact computation of the wheel-rail
+    // The wheel and the contact computation of the wheel-rail
     // contact record, which a project without the record has none of.
     kWheel,
-    kRail,
     kContactComputation,
     kTrackGeometry,
+    kTrackCrossSection,
 };
 
 // Every settings, in the order ProjectSettings declares them.
@@ -41,9 +41,9 @@ inline constexpr std::array kProjectSettings{ProjectSettings::kGravity,
                                              ProjectSettings::kInitialConditions,
                                              ProjectSettings::kVehicleLayoutZero,
                                              ProjectSettings::kWheel,
-                                             ProjectSettings::kRail,
                                              ProjectSettings::kContactComputation,
-                                             ProjectSettings::kTrackGeometry};
+                                             ProjectSettings::kTrackGeometry,
+                                             ProjectSettings::kTrackCrossSection};
 
 // A table in a group, or one of its rows in zero-based declaration order.
 struct SequenceSubject {

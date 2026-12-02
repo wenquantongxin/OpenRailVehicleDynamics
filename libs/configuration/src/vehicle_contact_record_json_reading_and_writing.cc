@@ -111,32 +111,14 @@ VehicleWheelContactConfiguration ParseWheel(const Json& value, const std::string
     };
 }
 
-VehicleRailContactConfiguration ParseRail(const Json& value, const std::string& path) {
-    RequireExactKeys(
-        value, path,
-        {"profile", "track_gauge_meters", "gauge_measuring_depth_meters", "pose_rail_cant_radians",
-         "geometry_rail_cant_radians", "profile_origin_mode"});
-    VehicleRailContactConfiguration rail{
-        .profile = ParseProfile(value.at("profile"), path + ".profile"),
-        .track_gauge_meters =
-            RequireFiniteNumber(value.at("track_gauge_meters"), path + ".track_gauge_meters"),
-        .gauge_measuring_depth_meters = RequireFiniteNumber(
-            value.at("gauge_measuring_depth_meters"), path + ".gauge_measuring_depth_meters"),
-        .pose_rail_cant_radians = RequireFiniteNumber(value.at("pose_rail_cant_radians"),
-                                                      path + ".pose_rail_cant_radians"),
-        .geometry_rail_cant_radians = RequireFiniteNumber(value.at("geometry_rail_cant_radians"),
-                                                          path + ".geometry_rail_cant_radians"),
-    };
-    const std::string origin =
-        RequireString(value.at("profile_origin_mode"), path + ".profile_origin_mode");
-    if (origin == "track_station") {
-        rail.profile_origin_mode = wheel_rail_contact::RailProfileOriginMode::kTrackStation;
-    } else if (origin == "profile_coordinate") {
-        rail.profile_origin_mode = wheel_rail_contact::RailProfileOriginMode::kProfileCoordinate;
-    } else {
-        ThrowExpected(path + ".profile_origin_mode", "'track_station' or 'profile_coordinate'");
-    }
-    return rail;
+wheel_rail_contact::RailProfileOriginMode ParseOriginMode(const Json& value,
+                                                          const std::string& path) {
+    const auto origin = RequireString(value, path);
+    if (origin == "track_station")
+        return wheel_rail_contact::RailProfileOriginMode::kTrackStation;
+    if (origin == "profile_coordinate")
+        return wheel_rail_contact::RailProfileOriginMode::kProfileCoordinate;
+    ThrowExpected(path, "'track_station' or 'profile_coordinate'");
 }
 
 wheel_rail_contact::ContactMaterial ParseMaterial(const Json& value, const std::string& path) {
@@ -237,13 +219,15 @@ wheel_rail_contact::WheelProfilePreprocessingConfiguration ParsePreprocessing(
 }
 
 VehicleContactComputationSettings ParseComputation(const Json& value, const std::string& path) {
-    RequireExactKeys(
-        value, path,
-        {"contact_strategy_identifier", "material", "geometry", "normal", "creepage", "friction",
-         "tangential", "creep_coefficients_outside_table", "wheel_profile_preprocessing"});
+    RequireExactKeys(value, path,
+                     {"contact_strategy_identifier", "profile_origin_mode", "material", "geometry",
+                      "normal", "creepage", "friction", "tangential",
+                      "creep_coefficients_outside_table", "wheel_profile_preprocessing"});
     VehicleContactComputationSettings computation{
         .contact_strategy_identifier = RequireString(value.at("contact_strategy_identifier"),
                                                      path + ".contact_strategy_identifier"),
+        .profile_origin_mode =
+            ParseOriginMode(value.at("profile_origin_mode"), path + ".profile_origin_mode"),
         .material = ParseMaterial(value.at("material"), path + ".material"),
         .geometry = ParseGeometry(value.at("geometry"), path + ".geometry"),
         .normal = ParseNormal(value.at("normal"), path + ".normal"),
@@ -320,11 +304,10 @@ Json EncodeProfile(const ContactProfileReference& profile) {
 
 VehicleContactRecord DecodeVehicleContactRecordFromJson(const Json& value,
                                                         const std::string& path) {
-    RequireExactKeys(value, path, {"declaration", "wheel", "rail", "computation"});
+    RequireExactKeys(value, path, {"declaration", "wheel", "computation"});
     return {
         .declaration = ParseDeclaration(value.at("declaration"), path + ".declaration"),
         .wheel = ParseWheel(value.at("wheel"), path + ".wheel"),
-        .rail = ParseRail(value.at("rail"), path + ".rail"),
         .computation = ParseComputation(value.at("computation"), path + ".computation"),
     };
 }
@@ -352,7 +335,6 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
                                    : Json(nullptr)}});
     }
     const auto& wheel = record.wheel;
-    const auto& rail = record.rail;
     const auto& computation = record.computation;
     const auto& material = computation.material;
     const auto& geometry = computation.geometry;
@@ -367,16 +349,11 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
          {{"profile", EncodeProfile(wheel.profile)},
           {"nominal_rolling_radius_meters", wheel.nominal_rolling_radius_meters},
           {"wheel_lateral_datum_magnitude_meters", wheel.wheel_lateral_datum_magnitude_meters}}},
-        {"rail",
-         {{"profile", EncodeProfile(rail.profile)},
-          {"track_gauge_meters", rail.track_gauge_meters},
-          {"gauge_measuring_depth_meters", rail.gauge_measuring_depth_meters},
-          {"pose_rail_cant_radians", rail.pose_rail_cant_radians},
-          {"geometry_rail_cant_radians", rail.geometry_rail_cant_radians},
-          {"profile_origin_mode",
-           EncodeProfileOriginMode(rail.profile_origin_mode, path + ".rail.profile_origin_mode")}}},
         {"computation",
          {{"contact_strategy_identifier", computation.contact_strategy_identifier},
+          {"profile_origin_mode",
+           EncodeProfileOriginMode(computation.profile_origin_mode,
+                                   path + ".computation.profile_origin_mode")},
           {"material",
            {{"youngs_modulus_pascals", material.youngs_modulus_pascals},
             {"poisson_ratio", material.poisson_ratio}}},

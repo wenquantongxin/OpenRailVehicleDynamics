@@ -188,10 +188,12 @@ int main(int argc, char* argv[]) {
                          "realization identity\n");
             return 1;
         }
-        const auto irw_scenario =
-            orvd::configuration::AssembleIrwContactScenario(
-                irw_vehicle, irw_startup, std::move(irw_line), argv[4], 0.0,
-                std::move(irw_irregularity.field));
+        const auto irw_scenario = orvd::configuration::AssembleIrwContactScenario(
+            irw_vehicle, irw_startup, std::move(irw_line), argv[4],
+            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+                std::filesystem::path(argv[4]) /
+                "track_library/cross_sections/standard_gauge.json"),
+            0.0, std::move(irw_irregularity.field));
         const auto& irw_system = irw_scenario->vehicle_system();
         const auto& irw_resolved = irw_scenario->initial_context();
         if (irw_system.model().num_rigid_bodies() != 25 ||
@@ -418,10 +420,12 @@ int main(int argc, char* argv[]) {
                          "realization identity\n");
             return 1;
         }
-        const auto scenario =
-            orvd::configuration::AssembleGz18ContactScenario(
-                vehicle, startup, std::move(r300_line), argv[4], 0.0,
-                std::move(gz18_generated_irregularity.field));
+        const auto scenario = orvd::configuration::AssembleGz18ContactScenario(
+            vehicle, startup, std::move(r300_line), argv[4],
+            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+                std::filesystem::path(argv[4]) /
+                "track_library/cross_sections/standard_gauge.json"),
+            0.0, std::move(gz18_generated_irregularity.field));
         const auto& system = scenario->vehicle_system();
         const auto& resolved = scenario->initial_context();
         Eigen::VectorXd derivatives(system.system().continuous_state_size());

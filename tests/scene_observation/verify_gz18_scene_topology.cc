@@ -15,6 +15,7 @@
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/scene_observation/scene_topology.h"
 #include "orvd/scene_observation/wheel_spin_sampling.h"
+#include "../configuration/standard_gauge_fixture.h"
 
 namespace {
 
@@ -39,7 +40,8 @@ int main(int argc, char** argv) {
         auto line = configuration::LoadTrackGeometryFromJsonFile(
             root / "track_library/geometries/r300_centerline_superelevation_1100m.json");
         const auto scenario = configuration::AssembleGz18ContactScenario(
-            vehicle, startup, std::move(line), root, 0.0, nullptr);
+            vehicle, startup, std::move(line), root,
+            orvd::test::LoadStandardGaugeCrossSection(root), 0.0, nullptr);
         const auto& assembled = scenario->vehicle_system();
         const auto* plan = assembled.contact_force_plan();
         const auto topology = scene_observation::DescribeSceneTopology(assembled.model(), plan);

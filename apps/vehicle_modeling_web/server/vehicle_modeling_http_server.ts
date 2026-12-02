@@ -13,6 +13,7 @@ import { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_c
 export interface VehicleModelingHttpServerOptions {
   servicePath: string;
   trackGeometriesDirectory: string;
+  crossSectionsDirectory: string;
   host: string;
   port: number;
   staticDirectory: string;
@@ -74,7 +75,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   const serverAnswers = new Map([
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
-  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.trackGeometriesDirectory, onServiceEnd);
+  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.trackGeometriesDirectory, options.crossSectionsDirectory, onServiceEnd);
 
   async function relayCommand(request: IncomingMessage, response: ServerResponse): Promise<void> {
     let requestLine: string;

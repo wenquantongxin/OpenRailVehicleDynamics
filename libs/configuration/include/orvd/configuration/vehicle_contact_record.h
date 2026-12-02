@@ -50,22 +50,6 @@ struct VehicleWheelContactConfiguration {
     double wheel_lateral_datum_magnitude_meters{};
 };
 
-// The root project supplies the rail environment.
-struct VehicleRailContactConfiguration {
-    ContactProfileReference profile;
-    double track_gauge_meters{};
-    double gauge_measuring_depth_meters{};
-    // Used by wheel/rail pose and rail gauge-datum construction. Reference
-    // records retain atan(1/40) on this path.
-    double pose_rail_cant_radians{};
-    // Used by contact geometry and force evaluation. Reference records retain
-    // the qualified rounded value 0.024994792 on this path. Both cant values
-    // are active inputs; preserve them separately rather than merging them.
-    double geometry_rail_cant_radians{};
-    wheel_rail_contact::RailProfileOriginMode profile_origin_mode{
-        wheel_rail_contact::RailProfileOriginMode::kProfileCoordinate};
-};
-
 struct VehicleContactGeometrySettings {
     double envelope_bin_width_meters{};
     std::size_t outline_sample_count{};
@@ -93,6 +77,8 @@ struct VehicleTangentialContactSettings {
 // their own source fields rather than copies in the individual force laws.
 struct VehicleContactComputationSettings {
     std::string contact_strategy_identifier;
+    wheel_rail_contact::RailProfileOriginMode profile_origin_mode{
+        wheel_rail_contact::RailProfileOriginMode::kProfileCoordinate};
     wheel_rail_contact::ContactMaterial material;
     VehicleContactGeometrySettings geometry;
     VehicleNormalContactSettings normal;
@@ -107,7 +93,6 @@ struct VehicleContactComputationSettings {
 struct VehicleContactRecord {
     VehicleContactDeclaration declaration;
     VehicleWheelContactConfiguration wheel;
-    VehicleRailContactConfiguration rail;
     VehicleContactComputationSettings computation;
 };
 

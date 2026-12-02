@@ -9,9 +9,9 @@ import { build } from 'vite';
 
 import { readProjectStartingPointCatalogue } from '../../server/read_project_starting_point_catalogue.ts';
 import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_http_server.ts';
-import { bundledTrackGeometriesDirectory } from '../../server/vehicle_modeling_server_command_line.ts';
+import { bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../../server/vehicle_modeling_server_command_line.ts';
 
-export async function modelingBrowser(t: TestContext) {
+export async function modelingBrowser(t: TestContext, crossSectionsDirectory = bundledCrossSectionsDirectory) {
   const servicePath = process.argv[2];
   assert.ok(servicePath, 'usage: npm run test:browser -- <service executable>');
   const directory = await mkdtemp(join(tmpdir(), 'orvd-modeling-browser-'));
@@ -21,7 +21,7 @@ export async function modelingBrowser(t: TestContext) {
   const server = await startVehicleModelingHttpServer({
     servicePath: resolve(servicePath), staticDirectory, vehicleProjectsDirectory: directory,
     startingPoints: await readProjectStartingPointCatalogue(fileURLToPath(new URL('../../project_starting_point_catalogue.json', import.meta.url))),
-    trackGeometriesDirectory: bundledTrackGeometriesDirectory, host: '127.0.0.1', port: 0, terminal: null,
+    trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory, host: '127.0.0.1', port: 0, terminal: null,
   }, (reason) => assert.fail(reason));
   t.after(() => server.close());
   const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });

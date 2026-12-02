@@ -65,8 +65,8 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
            ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Substructures", False)]
-SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel", "rail",
-                  "contact_computation", "track_geometry"]
+SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel",
+                  "contact_computation", "track_geometry", "track_cross_section"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
 POSITION = "initial_state.position_meters"
@@ -349,9 +349,9 @@ def verify_model_tree_and_settings(service_command, gz18, irw):
     names = service.accepted("get_properties", subject=identity)["result"]["properties"]
     assert [(prop["name"], prop["value_kind"], prop["editable"]) for prop in names] == [
         ("vehicle_name", "text", False), ("mechanical_definition_identifier", "text", False)]
-    refusal = service.refused("set_property", subject={"settings": "rail"},
+    refusal = service.refused("set_property", subject={"settings": "contact_computation"},
                               property="profile_origin_mode", value="sideways")
-    assert refusal["subject"] == {"settings": "rail"}
+    assert refusal["subject"] == {"settings": "contact_computation"}
     assert refusal["property"] == "profile_origin_mode"
     refusal = service.refused("get_properties", subject={"settings": "colour"})
     assert refusal["subject"] is None
@@ -545,11 +545,11 @@ def verify_project_track(service_command, vehicle, work_directory):
     service.accepted("replace_track_geometry", track_geometry_path=str(curve))
     curved = checked()
     assert curved["rigid_bodies"] != straight["rigid_bodies"]
-    assert curved["track_centerline_meters"] != straight["track_centerline_meters"]
+    assert curved["path_frames"] != straight["path_frames"]
     service.accepted("undo")
     restored = checked()
     assert restored["rigid_bodies"] == straight["rigid_bodies"]
-    assert restored["track_centerline_meters"] == straight["track_centerline_meters"]
+    assert restored["path_frames"] == straight["path_frames"]
     service.accepted("redo")
     good = checked()
 
@@ -565,11 +565,30 @@ def verify_project_track(service_command, vehicle, work_directory):
     location = {"directory": str(work_directory), "name": "unfinished_line"}
     service.accepted("save_vehicle_project_as", **location)
     saved = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
-    assert saved["track"] == {"geometry": invalid}
+    assert saved["track"]["geometry"] == invalid
+    library_section = Path(vehicle["track_cross_section_path"])
+    section = json.loads(library_section.read_text())
+    profile_file = library_section.parent / section.pop("rail_profile_path")
+    section["rail_profile"] = json.loads(profile_file.read_text())
+    assert saved["track"]["cross_section"] == section
     assert saved["initial_state"][station] == 300 and "reference_frame" not in saved["initial_state"]
     service.accepted("open_vehicle_project", **location)
     assert service.accepted("check")["result"]["refusals"] == report["result"]["refusals"]
     assert preview() is None
+
+    datum = saved["initial_state"]["rail_profile_vertical_datum"]
+    assert datum["rail_profile_identifier"] == section["rail_profile"]["profile_identifier"]
+    saved["track"]["geometry"] = json.loads(curve.read_text())
+    saved["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
+    (work_directory / "unfinished_line.vehicle_project.json").write_text(json.dumps(saved))
+    service.accepted("open_vehicle_project", **location)
+    refusal, = service.accepted("check")["result"]["refusals"]
+    assert refusal["subject"] == {"settings": "initial_conditions"}
+    assert refusal["property"] == "rail_profile_reference_vertical_offset_meters"
+    assert datum["rail_profile_identifier"] in refusal["message"] and "another_rail" in refusal["message"]
+    service.accepted("save_vehicle_project")
+    reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
+    assert reopened["initial_state"]["rail_profile_vertical_datum"] == datum
     service.finish()
 
 
@@ -1172,13 +1191,15 @@ def verify_visual_references(service, gz18, projects):
 def main():
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
     service_command = [str(Path(sys.argv[1]).resolve()), "--track-geometries",
-                       str(vehicle_library.parent / "track_library/geometries")]
+                       str(vehicle_library.parent / "track_library/geometries"), "--cross-sections",
+                       str(vehicle_library.parent / "track_library/cross_sections")]
     templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
                  "project_templates")
     work_directory = Path(sys.argv[3]).resolve()
     shutil.rmtree(work_directory, ignore_errors=True)
     work_directory.mkdir(parents=True)
-    gz18, irw = ({"track_geometry_path": str(vehicle_library.parent / "track_library/geometries/straight_level_2000m.json"),
+    gz18, irw = ({"track_cross_section_path": str(vehicle_library.parent / "track_library/cross_sections/standard_gauge.json"),
+                  "track_geometry_path": str(vehicle_library.parent / "track_library/geometries/straight_level_2000m.json"),
                   "vehicle_definition_path": str(vehicle_library / name / "vehicle_definition.json"),
                   "startup_state_path": str(vehicle_library / name / "startup_states" /
                                             "moving_startup_60kmh.json"),

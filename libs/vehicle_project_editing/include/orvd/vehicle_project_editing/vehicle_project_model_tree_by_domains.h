@@ -31,12 +31,12 @@
 //   attaches one of the bodies it lists, the free bodies that can take a joint
 //   and the unattached ones.
 // - Constraints: not provided yet.
-// - Wheel-rail: the wheel, the rail and the contact computation, which are
+// - Wheel-rail: the wheel and the contact computation, which are
 //   settings, and the contact carriers, each with the contact interfaces
 //   naming it; interfaces naming a carrier the project does not have are
 //   listed under "Owner not found". Without a contact record the domain has no
 //   rows and a note saying so.
-// - Track: line parameters, each profile's segment and seam tables, and geometry replacement.
+// - Track: line parameters, each profile's segment and seam tables, the cross section and their replacement actions.
 //   A project without a line marks the domain unconfigured.
 // - Substructures: not provided yet.
 // A row's offers say what its "+" creates and with which properties fixed: a
@@ -93,7 +93,8 @@ struct ModelTreeNode {
 // The domains of the project's model tree, in the order above.
 [[nodiscard]] std::vector<ModelTreeNode> DescribeModelTree(
     const vehicle_project::VehicleProject& project,
-    const std::vector<ModelTreeChoiceOption>& track_geometries = {});
+    const std::vector<ModelTreeChoiceOption>& track_geometries = {},
+    const std::vector<ModelTreeChoiceOption>& cross_sections = {});
 
 // The name people know `kind` by: a row's tag in a list of several kinds, and
 // a choice among the kinds a row creates.

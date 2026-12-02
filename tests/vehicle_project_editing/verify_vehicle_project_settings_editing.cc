@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -32,10 +33,10 @@
 // word, the station layout's included, names settings. The gravity is read,
 // set and undone, and set where the project stated none; a gravity the
 // assembly refuses is the check's to report, not the edit's. The wheel's
-// nominal rolling radius reaches the preview's wheels, the rail's profile
+// nominal rolling radius reaches the preview's wheels, the contact computation's profile
 // origin mode takes each of its choices and nothing else, and a number that is
 // not finite is refused. Exactly the properties the contract leaves read-only
-// are refused, each by name; the wheel, the rail and the contact computation
+// are refused, each by name; the wheel and the contact computation
 // are refused while there is no contact record. A settings edit is one undo
 // step and an unsaved change, and what it wrote is read back after saving and
 // reopening.
@@ -73,11 +74,10 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kInitialConditions, "rail_profile_reference_vertical_offset_meters"},
     {ProjectSettings::kWheel, "nominal_rolling_radius_meters"},
     {ProjectSettings::kWheel, "wheel_lateral_datum_magnitude_meters"},
-    {ProjectSettings::kRail, "track_gauge_meters"},
-    {ProjectSettings::kRail, "gauge_measuring_depth_meters"},
-    {ProjectSettings::kRail, "pose_rail_cant_radians"},
-    {ProjectSettings::kRail, "geometry_rail_cant_radians"},
-    {ProjectSettings::kRail, "profile_origin_mode"},
+    {ProjectSettings::kTrackCrossSection, "track_gauge_meters"},
+    {ProjectSettings::kTrackCrossSection, "gauge_measuring_depth_meters"},
+    {ProjectSettings::kTrackCrossSection, "rail_cant_radians"},
+    {ProjectSettings::kContactComputation, "profile_origin_mode"},
 };
 
 std::string Describe(ProjectSettings settings) {
@@ -214,11 +214,151 @@ void VerifyWheelRadiusReachesPreview(const ReferenceVehicle& gz18) {
         "finite", "an infinite nominal rolling radius");
 }
 
+// Measure the gauge across the displayed polylines, independently of the datum calculation.
+void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem::path& data_root) {
+    namespace contact = wheel_rail_contact;
+    constexpr auto settings = ProjectSettings::kTrackCrossSection;
+    constexpr double gauge = 1.5, depth = 0.018;
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    auto section = reference.track.cross_section;
+    section.track_gauge_meters = 1.6;
+    session.ReplaceTrackCrossSection(section);
+    Require(session.project().track->cross_section == section, "cross section not replaced");
+    session.Undo();
+    Require(session.project().track->cross_section == reference.track.cross_section &&
+                !session.can_undo(),
+            "one undo did not restore the original section");
+    Require(
+        session.SetSubjectProperty(settings, "track_gauge_meters", gauge).has_value() &&
+            session.SetSubjectProperty(settings, "gauge_measuring_depth_meters", depth).has_value(),
+        "could not edit the gauge and its measuring depth");
+    editing_verification::RequireCheckPasses(session, "edited cross section");
+    const auto& project = session.project();
+    const auto& rails = session.preview()->swept_sections;
+    const auto prepared = configuration::PrepareVehicleContact(
+        project.vehicle_definition, vehicle_project::GenerateResolvedStartupState(project),
+        project.contact_record->definition, data_root, project.track->cross_section);
+    Require(rails.size() == 2, "the cross section must draw both rails");
+    const auto face = [&](const auto& points, contact::WheelSide side) {
+        const auto& pose = prepared.personality->pose_constants(side);
+        const auto profile = project.track->cross_section.rail_profile.ResolveForSide(side);
+        const double c = std::cos(pose.rail_roll_radians), s = std::sin(pose.rail_roll_radians);
+        const auto physical = [&](std::size_t i) -> Eigen::Vector2d {
+            const auto y = profile.lateral_meters()[i], z = profile.vertical_meters()[i];
+            return {pose.rail_lateral_datum_meters + c * y - s * z,
+                    pose.rail_vertical_datum_meters + s * y + c * z};
+        };
+        Require(points.size() < profile.size(), "the drawing retained the full measured profile");
+        std::size_t index = 0;
+        for (const auto& end : points) {
+            const Eigen::Vector2d from = physical(index), to{end[0], end[1]};
+            const auto chord = (to - from).eval();
+            while (index < profile.size() && (physical(index) - to).norm() > 1e-14) {
+                const auto offset = (physical(index++) - from).eval();
+                const double t = std::clamp(offset.dot(chord) / chord.squaredNorm(), 0.0, 1.0);
+                Require((offset - t * chord).norm() <= 0.0001,
+                        "drawn rail exceeds its physical profile tolerance");
+            }
+            Require(index < profile.size(), "a drawn rail point is absent from the solver profile");
+        }
+        Require(index + 1 == profile.size(),
+                "drawn rail stops before the end of the solver profile");
+        const double level =
+            (*std::ranges::min_element(points, {}, [](auto p) { return p[1]; }))[1] + depth;
+        std::vector<double> crossings;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const auto [y0, z0] = points[i - 1];
+            const auto [y1, z1] = points[i];
+            if ((z0 < level) != (z1 < level))
+                crossings.push_back(std::lerp(y0, y1, (level - z0) / (z1 - z0)));
+        }
+        Require(!crossings.empty(), "the rail does not cross the measuring plane");
+        return side == contact::WheelSide::kLeft ? std::ranges::max(crossings)
+                                                 : std::ranges::min(crossings);
+    };
+    const double measured =
+        face(rails[1], contact::WheelSide::kRight) - face(rails[0], contact::WheelSide::kLeft);
+    Require(std::abs(measured - gauge) < 1e-14, "the edited gauge differs from the drawn gauge");
+    for (const auto& [field, value] :
+         {std::pair{"track_gauge_meters", 0.0}, std::pair{"gauge_measuring_depth_meters", 1.0}}) {
+        Require(session.SetSubjectProperty(settings, field, value).has_value(),
+                "draft edit refused");
+        const auto report = session.CheckMechanics();
+        Require(report.refusals.size() == 1 &&
+                    report.refusals.front().subject == PropertySubject{settings} &&
+                    report.refusals.front().property_name == field,
+                "the check missed the offending cross-section property");
+        session.Undo();
+    }
+}
+
+void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
+    constexpr auto settings = ProjectSettings::kTrackCrossSection;
+    const auto& original = reference.track.cross_section;
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    constexpr double cant = 0.05;
+    Require(session.SetSubjectProperty(settings, "rail_cant_radians", cant).has_value() &&
+                session.project().track->cross_section.pose_rail_cant_radians == cant &&
+                session.project().track->cross_section.geometry_rail_cant_radians == cant,
+            "a rail cant edit did not reach both consumers");
+    session.Undo();
+    Require(session.project().track->cross_section == original,
+            "undo did not restore the two calibrated inputs");
+
+    auto other = original;
+    other.rail_profile = wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
+        wheel_rail_contact::ProfileRole::kRail, "other_rail", {-0.04, 0, 0.04}, {0.03, 0, 0.04});
+    session.ReplaceTrackCrossSection(other);
+    constexpr auto initial = ProjectSettings::kInitialConditions;
+    constexpr auto offset = "rail_profile_reference_vertical_offset_meters";
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
+                                              PropertySubject{initial}, offset);
+    Require(session.SetSubjectProperty(initial, offset, 0.002).has_value(), "datum edit refused");
+    const auto state = vehicle_project::GenerateResolvedStartupState(session.project());
+    Require(state.wheel_rail_binding.rail_profile_identifier == other.rail_profile.identifier() &&
+                state.rail_profile_reference_vertical_offset_meters == 0.002,
+            "the edited datum was not resolved for the selected rail");
+    session.Undo();
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
+                                              PropertySubject{initial}, offset);
+    session.Undo();
+    editing_verification::RequireCheckPasses(session, "restored cross section and datum");
+    VehicleProjectEditingSession no_datum(editing_verification::PlacedProject(reference));
+    no_datum.ReplaceTrackCrossSection(other);
+    editing_verification::RequireCheckPasses(no_datum, "track without vertical datum");
+    Require(!no_datum.preview()->path_frames.empty() && no_datum.preview()->swept_sections.empty(),
+            "a track without a vertical datum should draw only its centreline");
+
+    other.rail_profile = wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
+        wheel_rail_contact::ProfileRole::kWheel, "wheel", {-0.04, 0, 0.04}, {0.03, 0, 0.04});
+    no_datum.ReplaceTrackCrossSection(std::move(other));
+    editing_verification::RequireCheckRefusal(no_datum.CheckMechanics(), "is a wheel profile",
+                                             PropertySubject{settings},
+                                             "rail_profile.profile_identifier");
+
+    auto draft = session.project();
+    draft.gravitational_acceleration_meters_per_second_squared.reset();
+    draft.track->cross_section.track_gauge_meters = 0;
+    const auto report = VehicleProjectEditingSession(std::move(draft)).CheckMechanics();
+    Require(report.refusals.size() == 2 &&
+                std::ranges::any_of(report.refusals,
+                                    [settings](const auto& refusal) {
+                                        return refusal.subject == PropertySubject{settings} &&
+                                               refusal.property_name == "track_gauge_meters";
+                                    }) &&
+                std::ranges::any_of(report.refusals,
+                                    [](const auto& refusal) {
+                                        return refusal.subject ==
+                                               PropertySubject{ProjectSettings::kGravity};
+                                    }),
+            "the missing gravity hid the invalid gauge");
+}
+
 void VerifyRailOriginMode(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
     constexpr std::string_view kOriginMode = "profile_origin_mode";
     const PropertyReading reading =
-        ReadingOf(session.project(), ProjectSettings::kRail, kOriginMode);
+        ReadingOf(session.project(), ProjectSettings::kContactComputation, kOriginMode);
     // The words the contact record file writes the origin modes as.
     const std::vector<std::string_view> modes = {"track_station", "profile_coordinate"};
     Require(reading.description.value_kind == PropertyValueKind::kToken &&
@@ -226,25 +366,20 @@ void VerifyRailOriginMode(const ReferenceVehicle& gz18) {
             "the rail's profile origin mode is not a token of the file's words");
     for (const std::string_view mode : modes) {
         Require(
-            session.SetSubjectProperty(ProjectSettings::kRail, kOriginMode,
+            session.SetSubjectProperty(ProjectSettings::kContactComputation, kOriginMode,
                                        PropertyToken{std::string(mode)})
                     .has_value() &&
-                TokenOf(session.project(), ProjectSettings::kRail, kOriginMode) == mode,
+                TokenOf(session.project(), ProjectSettings::kContactComputation, kOriginMode) ==
+                    mode,
             "setting the rail's profile origin mode to '" + std::string(mode) + "' did not take");
     }
     RequireRefused(
-        session, ProjectSettings::kRail, kOriginMode,
+        session, ProjectSettings::kContactComputation, kOriginMode,
         [&session, kOriginMode] {
-            return session.SetSubjectProperty(ProjectSettings::kRail, kOriginMode,
+            return session.SetSubjectProperty(ProjectSettings::kContactComputation, kOriginMode,
                                               PropertyToken{"sideways"});
         },
         "'track_station', 'profile_coordinate'", "a profile origin mode that is none");
-    // The two cants say which they are for.
-    Require(ReadingOf(session.project(), ProjectSettings::kRail, "pose_rail_cant_radians")
-                    .description.editable &&
-                ReadingOf(session.project(), ProjectSettings::kRail, "geometry_rail_cant_radians")
-                    .description.editable,
-            "the rail's two cants are not both editable");
 }
 
 // The settings are the contract's five, in its order and under its words,
@@ -301,9 +436,9 @@ void VerifySettingsWords() {
         {ProjectSettings::kInitialConditions, "initial_conditions"},
         {ProjectSettings::kVehicleLayoutZero, "vehicle_layout_zero"},
         {ProjectSettings::kWheel, "wheel"},
-        {ProjectSettings::kRail, "rail"},
         {ProjectSettings::kContactComputation, "contact_computation"},
-        {ProjectSettings::kTrackGeometry, "track_geometry"}};
+        {ProjectSettings::kTrackGeometry, "track_geometry"},
+        {ProjectSettings::kTrackCrossSection, "track_cross_section"}};
     Require(vehicle_project_editing::kProjectSettings.size() == settings_words.size(),
             "the project has not the contract's five settings");
     for (std::size_t index = 0; index < settings_words.size(); ++index) {
@@ -371,7 +506,7 @@ void VerifyContactSettingsNeedAContactRecord(const ReferenceVehicle& gz18) {
     without_contact.contact_record.reset();
     VehicleProjectEditingSession session(without_contact);
     for (const ProjectSettings settings :
-         {ProjectSettings::kWheel, ProjectSettings::kRail, ProjectSettings::kContactComputation}) {
+         {ProjectSettings::kWheel, ProjectSettings::kContactComputation}) {
         bool refused = false;
         try {
             (void)vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
@@ -411,10 +546,11 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
             session
                 .SetSubjectProperty(ProjectSettings::kWheel, "nominal_rolling_radius_meters", 0.45)
                 .has_value() &&
-            session.SetSubjectProperty(ProjectSettings::kRail, "track_gauge_meters", 1.44)
+            session
+                .SetSubjectProperty(ProjectSettings::kTrackCrossSection, "track_gauge_meters", 1.44)
                 .has_value() &&
             session
-                .SetSubjectProperty(ProjectSettings::kRail, "profile_origin_mode",
+                .SetSubjectProperty(ProjectSettings::kContactComputation, "profile_origin_mode",
                                     PropertyToken{"track_station"})
                 .has_value(),
         "a settings edit was refused");
@@ -428,32 +564,32 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
     expected.rail_profile_reference_vertical_offset_meters = 0.002;
     Require(vehicle_project::GenerateResolvedStartupState(reopened.project()) == expected,
             "the generated start-up record must reflect the saved settings");
-    Require(
-        NumberOf(reopened.project(), ProjectSettings::kGravity, kGravity) == 9.8 &&
-            NumberOf(reopened.project(), ProjectSettings::kWheel,
-                     "nominal_rolling_radius_meters") == 0.45 &&
-            NumberOf(reopened.project(), ProjectSettings::kRail, "track_gauge_meters") == 1.44 &&
-            TokenOf(reopened.project(), ProjectSettings::kRail, "profile_origin_mode") ==
-                "track_station",
-        "the settings written did not read back after saving and reopening");
+    Require(NumberOf(reopened.project(), ProjectSettings::kGravity, kGravity) == 9.8 &&
+                NumberOf(reopened.project(), ProjectSettings::kWheel,
+                         "nominal_rolling_radius_meters") == 0.45 &&
+                NumberOf(reopened.project(), ProjectSettings::kTrackCrossSection,
+                         "track_gauge_meters") == 1.44 &&
+                TokenOf(reopened.project(), ProjectSettings::kContactComputation,
+                        "profile_origin_mode") == "track_station",
+            "the settings written did not read back after saving and reopening");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 9) {
+    if (argc != 11) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_settings_editing GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
-                     "STRAIGHT_TRACK WORK_DIRECTORY\n");
+                     "STRAIGHT_TRACK CROSS_SECTION WORK_DIRECTORY DATA_ROOT\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
-        const std::filesystem::path work_directory = argv[8];
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
+        const std::filesystem::path work_directory = argv[9];
         std::filesystem::remove_all(work_directory);
         std::filesystem::create_directories(work_directory);
 
@@ -461,6 +597,8 @@ int main(int argc, char** argv) {
         VerifyLineRefusalLocations(gz18);
         VerifyGravity(gz18);
         VerifyWheelRadiusReachesPreview(gz18);
+        VerifyEditedGauge(gz18, argv[10]);
+        VerifyCrossSectionRules(gz18);
         VerifyRailOriginMode(gz18);
         VerifyReadOnlySettings(gz18);
         VerifyReadOnlySettings(irw);

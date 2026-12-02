@@ -268,6 +268,12 @@ install(DIRECTORY
         FILES_MATCHING PATTERN "*.json")
 
 install(DIRECTORY
+        "${CMAKE_CURRENT_SOURCE_DIR}/track_library/cross_sections/"
+        DESTINATION
+        "${CMAKE_INSTALL_DATADIR}/OpenRailVehicleDynamics/track_library/cross_sections"
+        FILES_MATCHING PATTERN "*.json")
+
+install(DIRECTORY
         "${CMAKE_CURRENT_SOURCE_DIR}/track_library/rail_profiles/"
         DESTINATION
         "${CMAKE_INSTALL_DATADIR}/OpenRailVehicleDynamics/track_library/rail_profiles"

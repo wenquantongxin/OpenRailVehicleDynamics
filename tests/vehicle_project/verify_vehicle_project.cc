@@ -294,8 +294,13 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
 
     auto other_contact = irw.startup_state;
     other_contact.wheel_rail_binding.rail_profile_identifier += "_other";
-    RequireRefusal([&] { vehicle_project::ImportInitialState(project, other_contact); }, "contact",
-                   "importing a different rail profile");
+    vehicle_project::ImportInitialState(project, other_contact);
+    Require(project.contact_record->rail_profile_vertical_datum.rail_profile_identifier ==
+                other_contact.wheel_rail_binding.rail_profile_identifier,
+            "import lost the rail profile of the resolved datum");
+    RequireRefusal([&] { (void)vehicle_project::GenerateResolvedStartupState(project); },
+                   "rail vertical datum",
+                   "generating a start-up state with a mismatched rail datum");
 
     auto& declaration = project.contact_record->definition.declaration;
     auto& carrier = declaration.carriers.front();
@@ -324,10 +329,10 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 8) {
+    if (argc != 9) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project GZ18_VEHICLE GZ18_STARTUP_STATE GZ18_CONTACT "
-                     "IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK\n");
+                     "IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK CROSS_SECTION\n");
         return 2;
     }
     try {
@@ -347,7 +352,8 @@ int main(int argc, char** argv) {
         (void)configuration::BuildVehicleContactTopology(irw.definition,
                                                          irw.contact_record.declaration);
         const vehicle_project::ProjectTrack track{
-            configuration::LoadTrackGeometryRecordFromJsonFile(argv[7])};
+            configuration::LoadTrackGeometryRecordFromJsonFile(argv[7]),
+            configuration::LoadTrackCrossSectionFromJsonFile(argv[8])};
         VerifyReferenceVehicle(gz18, track);
         VerifyReferenceVehicle(irw, track);
         VerifyStartupStateBinding(gz18, irw, track);

@@ -215,8 +215,7 @@ struct PropertyReading {
 // edited now, in the order described above.
 //
 // Throws std::invalid_argument, naming the subject, when the project contains
-// no such element, and when it has no wheel-rail contact record for the
-// wheel, rail or contact computation settings.
+// no such element or lacks the track or contact record that owns the settings.
 [[nodiscard]] std::vector<PropertyReading> ReadSubjectProperties(
     const vehicle_project::VehicleProject& project, const PropertySubject& subject);
 
