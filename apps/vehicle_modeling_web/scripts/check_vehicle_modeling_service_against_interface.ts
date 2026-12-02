@@ -34,7 +34,7 @@
 // that passes, no project file, and a drawing of its part without a wheel
 // section; a template that cannot be read is refused.
 // The starting points are this app's catalogue; the vehicle that does not fit
-// is made of the repository's IRW vehicle and GZ18 contact record. Kinds are
+// has an interface naming a missing body. Kinds are
 // told apart by the preview's drawings and properties by their descriptions:
 // no kind and no property is named here.
 // Exits non-zero at the first broken expectation.
@@ -42,7 +42,7 @@
 // Usage: npm run check-service -- <service binary> <repository root>
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,22 +82,27 @@ if (servicePath === undefined || repositoryRoot === undefined) {
 
 const library = (folder: string, ...path: string[]): string => resolve(join(repositoryRoot, 'vehicle_library', folder, ...path));
 
-/** The IRW vehicle and start-up state with the GZ18 contact record, which does not fit them. */
-const nonFittingVehicle: ProjectStartingPointCatalogueEntry = {
-  name: 'IRW_WITH_GZ18_CONTACT_RECORD',
-  title: { en: 'IRW vehicle with the GZ18 contact record', zh: 'IRW 车辆配 GZ18 接触记录' },
-  description: { en: 'A vehicle and a contact record that do not fit.', zh: '车辆与接触记录不相配。' },
-  category: { en: 'Checks', zh: '检查' },
-  open: {
-    command: 'open_vehicle',
-    arguments: {
-      vehicle_definition_path: library('irw', 'vehicle_definition.json'),
-      startup_state_path: library('irw', 'startup_states', 'moving_startup_60kmh.json'),
-      contact_record_path: library('gz18', 'contact_record.json'),
-      visual_definition_path: null,
+async function vehicleWithMissingWheel(directory: string): Promise<ProjectStartingPointCatalogueEntry> {
+  const contact = JSON.parse(await readFile(library('irw', 'contact_record.json'), 'utf8'));
+  contact.declaration.interfaces[0].wheel_body_name = 'missing_wheel_body';
+  const contactPath = join(directory, 'contact_with_missing_wheel.json');
+  await writeFile(contactPath, JSON.stringify(contact));
+  return {
+    name: 'IRW_WITH_MISSING_WHEEL',
+    title: { en: 'IRW with a missing wheel', zh: '车轮缺失的 IRW' },
+    description: { en: 'A wheel interface names a missing body.', zh: '车轮接口引用的刚体缺失。' },
+    category: { en: 'Checks', zh: '检查' },
+    open: {
+      command: 'open_vehicle',
+      arguments: {
+        vehicle_definition_path: library('irw', 'vehicle_definition.json'),
+        startup_state_path: library('irw', 'startup_states', 'moving_startup_60kmh.json'),
+        contact_record_path: contactPath,
+        visual_definition_path: null,
+      },
     },
-  },
-};
+  };
+}
 
 function startingAt(startingPoint: ProjectStartingPoint): OpenChoice {
   return { source: 'starting_point', startingPoint };
@@ -801,8 +806,11 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free
 // port; a temporary folder of projects, removed at the end.
 const startingPoints = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)));
-const vehicleProjectsDirectory = await mkdtemp(join(tmpdir(), 'orvd-check-service-projects-'));
+const workDirectory = await mkdtemp(join(tmpdir(), 'orvd-check-service-'));
 try {
+  const vehicleProjectsDirectory = join(workDirectory, 'projects');
+  await mkdir(vehicleProjectsDirectory);
+  const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory);
   const options = {
     servicePath: resolve(servicePath),
     host: '127.0.0.1',
@@ -838,5 +846,5 @@ try {
     await server.close();
   }
 } finally {
-  await rm(vehicleProjectsDirectory, { recursive: true, force: true });
+  await rm(workDirectory, { recursive: true, force: true });
 }
