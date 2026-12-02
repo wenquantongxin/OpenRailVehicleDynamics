@@ -41,7 +41,7 @@
 //
 // Usage: npm run check-service -- <service binary> <repository root>
 
-import { bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
+import { bundledDataRoot, bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -849,7 +849,7 @@ try {
   const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),
-    trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory: bundledCrossSectionsDirectory,
+    dataRoot: bundledDataRoot, trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory: bundledCrossSectionsDirectory,
     host: '127.0.0.1',
     port: 0,
     staticDirectory: fileURLToPath(new URL('../dist', import.meta.url)),

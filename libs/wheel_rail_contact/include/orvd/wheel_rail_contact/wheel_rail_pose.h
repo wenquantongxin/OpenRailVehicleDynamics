@@ -116,6 +116,24 @@ struct WheelRailPoseConstants {
     const WheelRailPoseConstants& nominal, WheelSide side,
     double gauge_narrowing_meters, double roll_radians);
 
+class TrackIrregularityField;
+
+// A rail section at its effective station. The same spatial placement is used for contact and
+// drawing.
+struct PlacedRailSection {
+    WheelRailPoseConstants constants;
+    double lateral{}, vertical{}, lateral_slope{}, vertical_slope{}, roll{};
+    [[nodiscard]] Eigen::Vector3d OffsetInTrack() const;
+    [[nodiscard]] Eigen::Matrix3d RotationIn(const Eigen::Matrix3d& reference_from_track) const;
+};
+
+[[nodiscard]] double RailAlignmentSlope(const TrackIrregularityField& field, WheelSide side,
+                                        double station);
+[[nodiscard]] PlacedRailSection PlaceRailSectionAtStation(const WheelRailPoseConstants& nominal,
+                                                          WheelSide side,
+                                                          const TrackIrregularityField* field,
+                                                          double station);
+
 // The wheelset's placement in the track frame at the station being evaluated.
 // The roll and yaw are the first two of the roll-yaw-pitch resolution of the
 // wheelset's attitude; the spin is not used and is not asked for.

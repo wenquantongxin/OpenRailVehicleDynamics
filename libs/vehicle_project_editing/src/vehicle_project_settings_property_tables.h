@@ -177,6 +177,24 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Ve
     });
 }
 
+constexpr auto PropertiesOfSettingsRecord(
+    std::type_identity<vehicle_project::ProjectIrregularity>) {
+    using Record = vehicle_project::ProjectIrregularity;
+    return std::to_array<SettingsRecordProperty<Record>>(
+        {{"source",
+          {"Source", "来源"},
+          ReadOnlySettingsMember<Record>(
+              DerivedSettingsMember<Record, std::string>{[](const Record& source) -> std::string {
+                  if (const auto* library =
+                          std::get_if<vehicle_project::LibraryIrregularity>(&source))
+                      return library->identifier;
+                  if (const auto* file =
+                          std::get_if<vehicle_project::ImportedIrregularity>(&source))
+                      return file->manifest_path.generic_string();
+                  return {};
+              }})}});
+}
+
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::ProjectTrack>) {
     using Record = vehicle_project::ProjectTrack;
     return std::to_array<SettingsRecordProperty<Record>>({
@@ -432,6 +450,35 @@ struct SettingsRecords<ProjectSettings::kWheel> {
     }
 };
 
+struct IrregularitySettings {
+    using Record = vehicle_project::ProjectIrregularity;
+    static constexpr std::string_view kRequiredRecord = "track";
+    static constexpr std::string_view kSettingsDescription = "track irregularity";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return project.track ? &project.track->irregularity : nullptr;
+    }
+};
+template <>
+struct SettingsRecords<ProjectSettings::kIrregularity> : IrregularitySettings {
+    static constexpr std::string_view kSettingsWord = "track_irregularity";
+};
+template <>
+struct SettingsRecords<ProjectSettings::kAlignment> : IrregularitySettings {
+    static constexpr std::string_view kSettingsWord = "alignment";
+};
+template <>
+struct SettingsRecords<ProjectSettings::kLevel> : IrregularitySettings {
+    static constexpr std::string_view kSettingsWord = "longitudinal_level";
+};
+template <>
+struct SettingsRecords<ProjectSettings::kGaugeNarrowing> : IrregularitySettings {
+    static constexpr std::string_view kSettingsWord = "gauge_narrowing";
+};
+template <>
+struct SettingsRecords<ProjectSettings::kTrackRoll> : IrregularitySettings {
+    static constexpr std::string_view kSettingsWord = "track_roll";
+};
+
 template <>
 struct SettingsRecords<ProjectSettings::kTrackCrossSection> {
     using Record = configuration::TrackCrossSection;
@@ -520,6 +567,16 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kVehicleLayoutZero>{});
         case ProjectSettings::kWheel:
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
+        case ProjectSettings::kIrregularity:
+            return visitor(SettingsRecords<ProjectSettings::kIrregularity>{});
+        case ProjectSettings::kAlignment:
+            return visitor(SettingsRecords<ProjectSettings::kAlignment>{});
+        case ProjectSettings::kLevel:
+            return visitor(SettingsRecords<ProjectSettings::kLevel>{});
+        case ProjectSettings::kGaugeNarrowing:
+            return visitor(SettingsRecords<ProjectSettings::kGaugeNarrowing>{});
+        case ProjectSettings::kTrackRoll:
+            return visitor(SettingsRecords<ProjectSettings::kTrackRoll>{});
         case ProjectSettings::kTrackCrossSection:
             return visitor(SettingsRecords<ProjectSettings::kTrackCrossSection>{});
         case ProjectSettings::kTrackGeometry:

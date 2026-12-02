@@ -34,6 +34,7 @@ export function VehicleModelView(props: {
   selection: ElementReference | null;
   /** The latest check's refusals, shown while there is no drawing. */
   checkRefusals: ReactNode;
+  checkFailed: boolean;
   /** The element kinds with their titles, which name a drawing under the pointer. */
   kinds: readonly ElementKindDescription[];
   onPick: (element: ElementReference | null) => void;
@@ -95,7 +96,7 @@ export function VehicleModelView(props: {
     viewport.current?.setDisplay(display);
   }, [display]);
 
-  const stale = preview !== null && preview.projectRevision < props.revision;
+  const stale = preview !== null && (props.checkFailed || preview.projectRevision < props.revision);
   return (
     <main className="view-area">
       <div className="viewport" ref={container} />
@@ -147,9 +148,9 @@ export function VehicleModelView(props: {
             <div className="stale-badge" role="status">
               <span className="en">Stale</span>
               <span className="zh">预览已过期</span>
-              <span className="detail">
+              {preview.projectRevision < props.revision && <span className="detail">
                 Preview {preview.projectRevision} · Model {props.revision}
-              </span>
+              </span>}
             </div>
           )}
           <div className="legend" aria-hidden="true">

@@ -4,7 +4,9 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "orvd/forces/track_irregularity_on_line.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
+#include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_track_profile_operations.h"
 #include "vehicle_project_track_profile_stations.h"
 
@@ -726,15 +728,14 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
         std::array{line.start_track_station_meters(), line.end_track_station_meters()});
     // Looking down on the line, positive Y is to the right and initial forward X is up.
     const PropertyTitle curve_title = plan ? PropertyTitle{"Centerline", "中心线"} : group.title;
-    ProfilePlot plot{curve_title,
-                     plan ? PlotAxis{{"Inertial Y", "惯性系 Y"}, "m"} : station_axis,
+    ProfilePlot plot{plan ? PlotAxis{{"Inertial Y", "惯性系 Y"}, "m"} : station_axis,
                      plan       ? PlotAxis{{"Inertial X", "惯性系 X"}, "m"}
                      : vertical ? PlotAxis{{"Elevation", "高程"}, "m"}
                                 : PlotAxis{{"Level difference", "超高值"}, "m"},
                      station_axis,
                      plan,
                      limits,
-                     {}};
+                     {{curve_title, {}}}};
     std::vector<double> stations;
     for (std::size_t i = 0; i < count; ++i) {
         stations.push_back(std::lerp(limits[0], limits[1], static_cast<double>(i) / (count - 1)));
@@ -751,11 +752,11 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
     stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
     for (double s : stations) {
         if (group.kind == Kind::kSuperelevation) {
-            plot.points.push_back({s, line.SuperelevationMeters(s)});
+            plot.curves.front().points.push_back({s, line.SuperelevationMeters(s)});
         } else {
             const auto position = line.CenterlinePositionInInertialMeters(s);
-            plot.points.push_back(plan ? std::array{position.y(), position.x()}
-                                       : std::array{s, -position.z()});
+            plot.curves.front().points.push_back(plan ? std::array{position.y(), position.x()}
+                                                      : std::array{s, -position.z()});
         }
     }
     return plot;
@@ -768,6 +769,9 @@ std::optional<PropertySubject> PlotSubjectFor(const PropertySubject& subject) {
         return SequenceSubject{row->group, row->table};
     if (subject == PropertySubject{ProjectSettings::kTrackCrossSection})
         return subject;
+    for (const auto& channel : configuration::kIrregularityChannels)
+        if (subject == PropertySubject{internal::ChannelPage(channel.component).settings})
+            return subject;
     return std::nullopt;
 }
 
@@ -784,20 +788,110 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
         throw std::invalid_argument("a plot needs an increasing finite range");
     }
     try {
-        const auto& line = ProjectLine();
-        if (const auto* row = std::get_if<SequenceSubject>(&subject))
-            return SamplePlot(geometry, ProfileOf(*row), line, range, count);
-        const auto limits = range.value_or(
-            std::array{line.start_track_station_meters(), line.end_track_station_meters()});
-        constexpr PropertyTitle gauge_title{"Nominal gauge", "名义轨距"};
-        const double gauge = project_.track->cross_section.track_gauge_meters;
-        return ProfilePlot{gauge_title,
-                           station_axis,
-                           {gauge_title, "m"},
-                           station_axis,
-                           false,
-                           limits,
-                           {{limits[0], gauge}, {limits[1], gauge}}};
+        if (const auto* row = std::get_if<SequenceSubject>(&subject)) {
+            return SamplePlot(geometry, ProfileOf(*row), ProjectLine(), range, count);
+        }
+        const auto settings = std::get<ProjectSettings>(subject);
+        const bool gauge_plot = settings == ProjectSettings::kTrackCrossSection;
+        const auto& channels = configuration::kIrregularityChannels;
+        const auto channel_settings = gauge_plot ? ProjectSettings::kGaugeNarrowing : settings;
+        const auto channel = std::ranges::find_if(channels, [channel_settings](const auto& item) {
+            return internal::ChannelPage(item.component).settings == channel_settings;
+        });
+        const auto page = internal::ChannelPage(channel->component);
+        ProfilePlot plot{station_axis,
+                         gauge_plot ? PlotAxis{{"Track gauge", "轨距"}, "m"}
+                                    : PlotAxis{page.title, channel->unit},
+                         station_axis,
+                         false,
+                         {},
+                         {}};
+        const track_geometry::TrackGeometry* line = nullptr;
+        const double nominal = project_.track->cross_section.track_gauge_meters;
+        const auto line_range = [](const auto& geometry) {
+            return std::array{geometry.start_track_station_meters(),
+                              geometry.end_track_station_meters()};
+        };
+        if (gauge_plot) {
+            line = &ProjectLine();
+            if (!range)
+                range = line_range(*line);
+            plot.range = *range;
+            plot.curves.push_back(
+                {{"Nominal gauge", "名义轨距"}, {{(*range)[0], nominal}, {(*range)[1], nominal}}});
+        }
+        std::optional<configuration::TrackIrregularityData> data;
+        std::optional<configuration::SpatialField> field;
+        try {
+            data = ReadIrregularity();
+            if (data)
+                field.emplace(data->MakeField());
+        } catch (const std::exception&) {
+            if (gauge_plot)
+                return plot;
+            throw;
+        }
+        const auto index = static_cast<std::size_t>(channel - channels.begin());
+        const auto* grid = data ? &data->channels[index].stations : nullptr;
+        if (!range) {
+            range = grid && !grid->empty() ? std::array{grid->front(), grid->back()}
+                                           : line_range(ProjectLine());
+        }
+        const auto [from, to] = plot.range = *range;
+        Title supplied{"Supplied channels: ", "已提供通道："};
+        bool any = false;
+        if (data)
+            for (std::size_t i = 0; i < channels.size(); ++i) {
+                if (data->channels[i].stations.empty())
+                    continue;
+                if (any) {
+                    supplied.en += ", ";
+                    supplied.zh += "、";
+                }
+                const auto title = internal::ChannelPage(channels[i].component).title;
+                supplied.en += title.en;
+                supplied.zh += title.zh;
+                any = true;
+            }
+        if (!any) {
+            supplied.en += "none";
+            supplied.zh += "无";
+        }
+        plot.note = std::move(supplied);
+        auto& curve = plot.curves.emplace_back(
+            gauge_plot ? PropertyTitle{"Gauge after narrowing", "扣除缩窄后的轨距"} : page.title);
+        if (!grid || grid->empty()) {
+            const double value = gauge_plot ? nominal : 0.0;
+            curve.points = {{from, value}, {to, value}};
+            return plot;
+        }
+        std::vector<double> stations;
+        const auto include = [&](double s) {
+            if (s >= from && s <= to)
+                stations.push_back(s);
+        };
+        for (std::size_t i = 0; i < count; ++i)
+            include(std::lerp(from, to, static_cast<double>(i) / (count - 1)));
+        for (double s : *grid)
+            include(s);
+        const auto boundaries = [&](double start, double end) {
+            include(start);
+            include(end);
+            include(std::nextafter(start, -std::numeric_limits<double>::infinity()));
+            include(std::nextafter(end, std::numeric_limits<double>::infinity()));
+        };
+        boundaries(grid->front(), grid->back());
+        if (gauge_plot)
+            boundaries(line->start_track_station_meters(), line->end_track_station_meters());
+        std::ranges::sort(stations);
+        stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
+        for (double s : stations) {
+            const double value = (!gauge_plot || forces::IrregularityOnLineAt(*line, &*field, s))
+                                     ? ((*field).*page.value)(s)
+                                     : 0.0;
+            curve.points.push_back({s, gauge_plot ? nominal - value : value});
+        }
+        return plot;
     } catch (const track_geometry::TrackGeometryValidationError&) {
         return std::nullopt;
     }

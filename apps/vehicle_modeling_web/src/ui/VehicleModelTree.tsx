@@ -15,7 +15,7 @@ import { ModelTreeRow } from './ModelTreeRow.tsx';
 // the element rows it matches with the rows above them, opened.
 
 export function VehicleModelTree(props: {
-  onAction: (command: string, args: Record<string, string>) => void;
+  onAction: (command: string, args: Record<string, unknown>) => void;
   tree: ModelTreeNode[] | null;
   /** How many elements the vehicle has. */
   elementCount: number | null;

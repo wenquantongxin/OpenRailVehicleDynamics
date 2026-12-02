@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Eigen/Geometry>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "orvd/configuration/resolved_startup_state.h"
@@ -68,11 +70,23 @@ struct ProjectContactRecord {
     RailProfileVerticalDatum rail_profile_vertical_datum{};
 };
 
+struct LibraryIrregularity {
+    std::string identifier;
+    bool operator==(const LibraryIrregularity&) const = default;
+};
+
+struct ImportedIrregularity {
+    std::filesystem::path manifest_path;  // Relative to the project file.
+    bool operator==(const ImportedIrregularity&) const = default;
+};
+using ProjectIrregularity = std::variant<std::monostate, LibraryIrregularity, ImportedIrregularity>;
+
 // The layout station is an initial condition present exactly when the project has a track.
 struct ProjectTrack {
     configuration::TrackGeometryRecord geometry;
     configuration::TrackCrossSection cross_section;
     double vehicle_layout_reference_track_station_meters{};
+    ProjectIrregularity irregularity{};
 
     bool operator==(const ProjectTrack&) const = default;
 };

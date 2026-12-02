@@ -20,6 +20,7 @@ add_library(orvd_configuration STATIC
     src/load_profile_points.cc
     src/load_resolved_startup_state.cc
     src/load_track_irregularity_field.cc
+    src/import_delimited_track_irregularity.cc
     src/load_track_geometry.cc
     src/load_vehicle_contact_record.cc
     src/load_vehicle_definition.cc

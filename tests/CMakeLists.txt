@@ -1171,6 +1171,7 @@ set_tests_properties(verify_irw_longitudinal_cruise_event_session PROPERTIES
 add_executable(verify_gz18_contact_rhs
     configuration/assembled_vehicle_contact_scenario_header_self_containment.cc
     forces/wheel_rail_contact_force_plan_header_self_containment.cc
+    forces/track_irregularity_on_line_header_self_containment.cc
     wheel_rail_contact/wheel_rail_contact_runtime_personality_header_self_containment.cc
     configuration/verify_gz18_contact_rhs.cc)
 orvd_configure_first_party_target(verify_gz18_contact_rhs)
@@ -1601,7 +1602,7 @@ add_executable(verify_vehicle_project_editing
     vehicle_project_editing/verify_vehicle_project_editing.cc)
 orvd_configure_first_party_target(verify_vehicle_project_editing)
 target_include_directories(verify_vehicle_project_editing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(verify_vehicle_project_editing PRIVATE orvd_vehicle_project_editing)
+target_link_libraries(verify_vehicle_project_editing PRIVATE orvd_vehicle_project_editing nlohmann_json::nlohmann_json)
 add_test(NAME verify_vehicle_project_editing
          COMMAND verify_vehicle_project_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/gz18/vehicle_definition.json
@@ -1837,6 +1838,9 @@ add_test(NAME verify_track_profile_editing
         ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_project_editing/verify_track_profile_editing.py
         $<TARGET_FILE:orvd_vehicle_modeling_service> ${PROJECT_SOURCE_DIR}
         $<TARGET_FILE:compare_edited_track_geometry>)
+add_test(NAME verify_project_irregularity_import
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_project_editing/verify_project_irregularity_import.py
+        $<TARGET_FILE:orvd_vehicle_modeling_service> ${PROJECT_SOURCE_DIR})
 
 # Contact declarations bind arbitrary free carriers and wheel-joint names;
 # reference data load strictly and carrier aliases reach initial assembly.

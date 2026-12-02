@@ -60,11 +60,34 @@ struct ModelTreeChoiceOption {
     std::string value;
 };
 
+inline constexpr std::string_view kNoIrregularityChoice = "none:";
+inline constexpr char kManifestUpload[] = "manifest";
+inline constexpr char kSeriesUploads[] = "series";
+inline constexpr char kDatasetIdentifier[] = "identifier";
+
+struct IrregularityColumnFields {
+    explicit IrregularityColumnFields(std::string channel)
+        : file(channel + "_file"), station(channel + "_station"), value(channel + "_value") {}
+    std::string file, station, value;
+};
+
 struct ModelTreeChoiceAction {
     std::string command;
     std::string parameter;
     Title title;
     std::vector<ModelTreeChoiceOption> options;
+};
+
+struct CommandFormField {
+    std::string name;
+    Title title;
+    std::string kind;  // text, file, or files
+    bool required;
+    std::string accept{};
+};
+struct ModelTreeFormAction {
+    std::string command;
+    std::vector<CommandFormField> fields;
 };
 
 struct ModelTreeNode {
@@ -87,6 +110,7 @@ struct ModelTreeNode {
     std::vector<vehicle_project::ElementReference> attaches{};
     // A command offered after the user chooses a value for its parameter.
     std::optional<ModelTreeChoiceAction> choice_action{};
+    std::optional<ModelTreeFormAction> form_action{};
     std::vector<ModelTreeNode> children{};
 };
 
@@ -94,7 +118,8 @@ struct ModelTreeNode {
 [[nodiscard]] std::vector<ModelTreeNode> DescribeModelTree(
     const vehicle_project::VehicleProject& project,
     const std::vector<ModelTreeChoiceOption>& track_geometries = {},
-    const std::vector<ModelTreeChoiceOption>& cross_sections = {});
+    const std::vector<ModelTreeChoiceOption>& cross_sections = {},
+    const std::vector<ModelTreeChoiceOption>& irregularities = {});
 
 // The name people know `kind` by: a row's tag in a list of several kinds, and
 // a choice among the kinds a row creates.

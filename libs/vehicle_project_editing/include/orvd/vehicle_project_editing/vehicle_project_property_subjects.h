@@ -33,6 +33,11 @@ enum class ProjectSettings {
     kContactComputation,
     kTrackGeometry,
     kTrackCrossSection,
+    kIrregularity,
+    kAlignment,
+    kLevel,
+    kGaugeNarrowing,
+    kTrackRoll,
 };
 
 // Every settings, in the order ProjectSettings declares them.
@@ -43,7 +48,12 @@ inline constexpr std::array kProjectSettings{ProjectSettings::kGravity,
                                              ProjectSettings::kWheel,
                                              ProjectSettings::kContactComputation,
                                              ProjectSettings::kTrackGeometry,
-                                             ProjectSettings::kTrackCrossSection};
+                                             ProjectSettings::kTrackCrossSection,
+                                             ProjectSettings::kIrregularity,
+                                             ProjectSettings::kAlignment,
+                                             ProjectSettings::kLevel,
+                                             ProjectSettings::kGaugeNarrowing,
+                                             ProjectSettings::kTrackRoll};
 
 // A table in a group, or one of its rows in zero-based declaration order.
 struct SequenceSubject {

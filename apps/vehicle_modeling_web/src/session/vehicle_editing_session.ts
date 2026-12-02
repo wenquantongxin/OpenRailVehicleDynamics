@@ -385,7 +385,13 @@ export class VehicleEditingSession {
         return;
       }
       const answer = await this.send('save_vehicle_project');
-      this.publish(answer.ok ? { ...envelope(answer), commandRefusal: null } : { commandRefusal: answer.refusal });
+      if (!answer.ok) {
+        this.publish({ commandRefusal: answer.refusal });
+        return;
+      }
+      const updated = openSession(answer).revision === this.current.revision ? envelope(answer) :
+        await this.readProject(this.current.selection, this.current.preview);
+      this.publish({ ...updated, commandRefusal: null });
     });
   }
 

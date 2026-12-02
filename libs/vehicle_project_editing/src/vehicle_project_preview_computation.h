@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/vehicle_project/vehicle_project.h"
@@ -16,10 +17,13 @@ struct PreviewTrack {
     const track_geometry::TrackGeometry& line;
     const vehicle_project::ProjectTrack& record;
     const std::array<wheel_rail_contact::LaidRailProfile, 2>& rails;
-    std::optional<double> profile_vertical_offset_meters;
+    const vehicle_project::ProjectContactRecord* contact;
+    const configuration::TrackIrregularityData* irregularity{};
+    const configuration::SpatialField* field{};
 };
 
-void DrawProjectTrack(const PreviewTrack& track, VehicleProjectPreview& preview);
+void DrawProjectTrack(const PreviewTrack& track, double first, double last,
+                      VehicleProjectPreview& preview);
 
 // The preview of the checked project at `project_revision` (vehicle_project_preview.h).
 //

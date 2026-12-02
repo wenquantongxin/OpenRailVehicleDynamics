@@ -2414,4 +2414,10 @@ button.message.refused:hover {
 .sequence-figure line { stroke: var(--line, #d3dbe3); }
 .sequence-figure text { fill: currentColor; font-size: 11px; }
 .sequence-figure polyline { fill: none; stroke: #19677d; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sequence-figure polyline:nth-of-type(2) { stroke: #ae531e; stroke-dasharray: 6 3; }
+.sequence-figure figcaption > span { margin-right: 1em; color: #19677d; }
+.sequence-figure figcaption > span:nth-child(2) { color: #964516; }
+.command-form-dialog form { display: grid; gap: .75rem; padding: 1rem; max-height: 65vh; overflow-y: auto; }
+.command-form-dialog label { display: grid; gap: .25rem; }
+.command-form-dialog footer { display: flex; gap: .5rem; }
 .sequence-range input { width: 7em; }

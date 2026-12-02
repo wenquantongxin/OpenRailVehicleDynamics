@@ -1,6 +1,5 @@
 #include "orvd/configuration/resolve_track_irregularity_field.h"
 
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -17,25 +16,6 @@ namespace {
 
 template <typename>
 inline constexpr bool kAlwaysFalse = false;
-
-void ValidateFrozenTrackIrregularityIdentifier(
-    std::string_view track_irregularity_identifier) {
-    constexpr std::array<std::string_view, 5> kAuthorizedIdentifiers{
-        "aar5_irregularity", "aar6_irregularity", "erri_low_irregularity",
-        "aar5_lateral_vertical_irregularity",
-        "aar6_lateral_vertical_irregularity"};
-    for (const std::string_view authorized : kAuthorizedIdentifiers) {
-        if (track_irregularity_identifier == authorized) {
-            return;
-        }
-    }
-    throw std::invalid_argument(
-        "track-irregularity source resolution: frozen field identifier must "
-        "select aar5_irregularity, aar6_irregularity, "
-        "aar5_lateral_vertical_irregularity, "
-        "aar6_lateral_vertical_irregularity, or "
-        "erri_low_irregularity");
-}
 
 std::size_t StationGridIndex(
     const track_irregularity::TrackStationGridSpec& station_grid,
@@ -90,8 +70,6 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
             using Source = std::decay_t<decltype(selected)>;
             if constexpr (std::is_same_v<
                               Source, FrozenTrackIrregularityFieldSource>) {
-                ValidateFrozenTrackIrregularityIdentifier(
-                    selected.track_irregularity_identifier);
                 return ResolvedTrackIrregularityField{
                     std::make_unique<
                         wheel_rail_contact::TrackIrregularityField>(
@@ -99,9 +77,7 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
                             data_root,
                             selected.track_irregularity_identifier)),
                     std::nullopt};
-            } else if constexpr (std::is_same_v<
-                                     Source,
-                                     GeneratedAarTrackIrregularityFieldSource>) {
+            } else if constexpr (std::is_same_v<Source, GeneratedAarTrackIrregularityFieldSource>) {
                 auto generated =
                     track_irregularity::GenerateAarTrackIrregularity(
                         selected.specification);
@@ -109,9 +85,8 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
                     std::move(generated),
                     selected.specification.station_grid,
                     selected.specification.placement);
-            } else if constexpr (std::is_same_v<
-                                     Source,
-                                     GeneratedErriB176TrackIrregularityFieldSource>) {
+            } else if constexpr (std::is_same_v<Source,
+                                                GeneratedErriB176TrackIrregularityFieldSource>) {
                 auto generated =
                     track_irregularity::GenerateErriB176TrackIrregularity(
                         selected.specification);
@@ -119,9 +94,8 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
                     std::move(generated),
                     selected.specification.station_grid,
                     selected.specification.placement);
-            } else if constexpr (std::is_same_v<
-                                     Source,
-                                     GeneratedCompositeTrackIrregularityFieldSource>) {
+            } else if constexpr (std::is_same_v<Source,
+                                                GeneratedCompositeTrackIrregularityFieldSource>) {
                 return MakeResolvedGeneratedField(
                     track_irregularity::GenerateCompositeTrackIrregularity(selected.specification),
                     selected.specification.station_grid,

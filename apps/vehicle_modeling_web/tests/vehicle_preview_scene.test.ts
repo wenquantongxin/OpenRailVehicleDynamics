@@ -38,7 +38,7 @@ const bearing = { kind: 'kind_hinge', name: 'own_wheel_bearing' };
 
 const previewJson = {
   layout_frame: null,
-  path_frames: [], path_extension_lengths_meters: [0, 0], swept_sections: [],
+  path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [],
   project_revision: 2,
   rigid_bodies: [
     { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },

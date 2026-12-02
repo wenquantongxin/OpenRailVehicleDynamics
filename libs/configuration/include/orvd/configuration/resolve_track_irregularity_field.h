@@ -13,10 +13,8 @@
 
 namespace orvd::configuration {
 
-/// Selects one of the immutable AAR5/AAR6/ERRI field manifests, including the
-/// GZ18 AAR6 four-channel export, below the explicit ORVD data root. The
-/// selected field already contains its station placement and must
-/// not receive another envelope.
+/// A library manifest below the explicit data root. Its series already include their station
+/// placement.
 struct FrozenTrackIrregularityFieldSource {
     std::string track_irregularity_identifier;
 };
@@ -35,11 +33,9 @@ struct GeneratedCompositeTrackIrregularityFieldSource {
     track_irregularity::CompositeTrackIrregularityGenerationSpec specification;
 };
 
-/// Closed source choice. It deliberately does not admit an arbitrary measured
-/// series import or a mutable frozen-field transformation.
+/// A library dataset or one explicit spectrum realization.
 using TrackIrregularityFieldSource =
-    std::variant<FrozenTrackIrregularityFieldSource,
-                 GeneratedAarTrackIrregularityFieldSource,
+    std::variant<FrozenTrackIrregularityFieldSource, GeneratedAarTrackIrregularityFieldSource,
                  GeneratedErriB176TrackIrregularityFieldSource,
                  GeneratedCompositeTrackIrregularityFieldSource>;
 

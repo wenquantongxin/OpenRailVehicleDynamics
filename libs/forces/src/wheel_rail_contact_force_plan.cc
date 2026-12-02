@@ -1,5 +1,8 @@
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 
+#include <omp.h>
+
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -13,8 +16,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include <Eigen/Geometry>
-#include <omp.h>
+#include "orvd/forces/track_irregularity_on_line.h"
 
 // The parallel regions below are load-bearing. A toolchain can accept an
 // OpenMP-looking flag, link an OpenMP runtime, and still drop every pragma:
@@ -64,11 +66,6 @@ constexpr int kMaximumContactWorkerCount = 8;
 
 Eigen::Matrix3d RotationAboutX(double radians) {
     return Eigen::AngleAxisd(radians, Eigen::Vector3d::UnitX())
-        .toRotationMatrix();
-}
-
-Eigen::Matrix3d RotationAboutY(double radians) {
-    return Eigen::AngleAxisd(radians, Eigen::Vector3d::UnitY())
         .toRotationMatrix();
 }
 
@@ -672,8 +669,6 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         const auto& wheel = workspace.interfaces_[ordinal];
         const auto& nominal_constants =
             personality_->pose_constants(interface.side);
-        const double gauge_sign =
-            interface.side == wheel_rail_contact::WheelSide::kLeft ? 1.0 : -1.0;
 
         // The active GZ18/WRL personality selects the wheel cross-section in
         // two stages. The shared carrier station supplies the alignment slope
@@ -681,15 +676,10 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         // effective profile station. The field remains expressed in its
         // original Track-T station and is never shifted with the vehicle.
         double lateral_slope_at_shared = 0.0;
-        if (track_irregularity_ != nullptr &&
-            line_.ClassifyTrackStation(carrier.track_station_meters) ==
-                track_geometry::TrackStationRegion::kWithinDefinedInterval) {
-            lateral_slope_at_shared =
-                track_irregularity_->LateralSlopeMetersPerMeter(
-                    carrier.track_station_meters) +
-                gauge_sign * 0.5 *
-                    track_irregularity_->GaugeSlopeMetersPerMeter(
-                        carrier.track_station_meters);
+        if (const auto* field = IrregularityOnLineAt(line_, track_irregularity_.get(),
+                                                     carrier.track_station_meters)) {
+            lateral_slope_at_shared = wheel_rail_contact::RailAlignmentSlope(
+                *field, interface.side, carrier.track_station_meters);
         }
         const double lateral_rate_at_shared =
             lateral_slope_at_shared *
@@ -720,43 +710,18 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         const Eigen::Matrix3d rotation_track_from_inertial =
             carrier.rotation_inertial_from_track.transpose();
 
-        TrackIrregularity irregularity;
-        double gauge_narrowing_meters = 0.0;
-        double roll_irregularity_radians = 0.0;
-        double lateral_slope_at_profile = 0.0;
-        double vertical_slope_at_profile = 0.0;
-        if (track_irregularity_ != nullptr &&
-            line_.ClassifyTrackStation(effective_station) ==
-                track_geometry::TrackStationRegion::kWithinDefinedInterval) {
-            irregularity.lateral_meters =
-                track_irregularity_->LateralDisplacementMeters(
-                    effective_station);
-            irregularity.vertical_meters =
-                track_irregularity_->VerticalDisplacementMeters(
-                    effective_station);
-            lateral_slope_at_profile =
-                track_irregularity_->LateralSlopeMetersPerMeter(
-                    effective_station) +
-                gauge_sign * 0.5 *
-                    track_irregularity_->GaugeSlopeMetersPerMeter(
-                        effective_station);
-            vertical_slope_at_profile =
-                track_irregularity_->VerticalSlopeMetersPerMeter(
-                    effective_station);
-            gauge_narrowing_meters =
-                track_irregularity_->GaugeNarrowingMeters(effective_station);
-            roll_irregularity_radians =
-                track_irregularity_->RollRadians(effective_station);
-            irregularity.lateral_rate_meters_per_second =
-                lateral_slope_at_profile *
-                carrier.station_rate_meters_per_second;
-            irregularity.vertical_rate_meters_per_second =
-                vertical_slope_at_profile *
-                carrier.station_rate_meters_per_second;
-        }
-        const auto constants = wheel_rail_contact::ApplyGaugeAndRollIrregularity(
-            nominal_constants, interface.side, gauge_narrowing_meters,
-            roll_irregularity_radians);
+        const auto* field =
+            IrregularityOnLineAt(line_, track_irregularity_.get(), effective_station);
+        const auto placed_rail = wheel_rail_contact::PlaceRailSectionAtStation(
+            nominal_constants, interface.side, field, effective_station);
+        const auto& constants = placed_rail.constants;
+        const TrackIrregularity irregularity =
+            field ? TrackIrregularity{placed_rail.lateral, placed_rail.vertical,
+                                      placed_rail.lateral_slope *
+                                          carrier.station_rate_meters_per_second,
+                                      placed_rail.vertical_slope *
+                                          carrier.station_rate_meters_per_second}
+                  : TrackIrregularity{};
 
         // SIMPACK track-related yaw/pitch use the input slopes y' +/- g'/2
         // and z'; roll is the laying cant plus phi.
@@ -804,12 +769,7 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         wheel_motion.wheel_pitch_rate_radians_per_second =
             wheel.wheel_pitch_rate_radians_per_second;
 
-        const Eigen::Vector3d rail_offset_at_profile_station(
-            0.0,
-            constants.rail_lateral_datum_meters +
-                irregularity.lateral_meters,
-            constants.rail_vertical_datum_meters +
-                irregularity.vertical_meters);
+        const Eigen::Vector3d rail_offset_at_profile_station = placed_rail.OffsetInTrack();
         const Eigen::Vector3d rail_origin_in_inertial =
             profile_track.pose().origin_in_inertial_meters() +
             profile_track.pose().rotation_inertial_from_track() *
@@ -819,12 +779,8 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
             rotation_track_from_inertial *
             (rail_origin_in_inertial -
              carrier.track_origin_in_inertial_meters);
-        rail_frame.rotation_track_from_profile =
-            rotation_track_from_inertial *
-            profile_track.pose().rotation_inertial_from_track() *
-            RotationAboutZ(std::atan2(lateral_slope_at_profile, 1.0)) *
-            RotationAboutY(-std::atan2(vertical_slope_at_profile, 1.0)) *
-            RotationAboutX(constants.rail_roll_radians);
+        rail_frame.rotation_track_from_profile = placed_rail.RotationIn(
+            rotation_track_from_inertial * profile_track.pose().rotation_inertial_from_track());
 
         if (personality_->rail_profile_origin_mode() ==
             RailProfileOriginMode::kProfileCoordinate) {
@@ -854,7 +810,7 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         input.pose = BuildContactPoseScalars(constants, pose_input);
         input.rail_frame = rail_frame;
         input.wheel = wheel_motion;
-        input.rail_roll_excitation_radians = roll_irregularity_radians;
+        input.rail_roll_excitation_radians = placed_rail.roll;
         WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
             workspace.interface_evaluation_caches_[ordinal];
         const std::array<std::uint64_t, 37> input_key =

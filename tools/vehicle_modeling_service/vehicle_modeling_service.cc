@@ -5,8 +5,8 @@
 // orvd::vehicle_project and orvd::vehicle_project_editing, and writes the
 // answer: the protocol's JSON lives here, and every rule an edit, a check or a
 // project file follows lives there. It opens a vehicle from its own files, a
-// project from its project file, or a new project from a template, and the
-// only files it writes are project files, each <name>.vehicle_project.json in
+// project from its project file, or a new project from a template. It saves
+// <name>.vehicle_project.json and publishes its imported datasets beside it in
 // the directory a request names. A template is a project file it reads and
 // never writes; those that come with it are in project_templates beside this
 // file.
@@ -18,7 +18,8 @@
 // receives exactly one response line, in request order, written and flushed
 // before the next line is read. Nothing else is written to standard output;
 // text for people goes to standard error. --track-geometries DIRECTORY supplies the
-// available line geometries, --cross-sections DIRECTORY the available cross sections. The end of input ends the service with exit code 0.
+// available line geometries, --cross-sections DIRECTORY the cross sections, and --data-root
+// DIRECTORY the root for library datasets. The end of input ends the service with exit code 0.
 //
 // Both ends are our own processes, so a request is read leniently: fields may
 // come in any order, fields a command does not use are ignored, and a field
@@ -38,10 +39,9 @@
 //   after the command. All four are null while nothing is open, when only
 //   get_session and list_vehicle_projects are answered. Opening a vehicle or a
 //   project, or a new project from a template, starts at revision 0; every
-//   accepted edit, undo and redo adds one, and so does a
-//   save_vehicle_project_as that changes the vehicle's names; nothing else
-//   changes it, and it never decreases: undoing restores an earlier project,
-//   not its revision. has_unsaved_changes says whether the project differs
+//   accepted edit, undo and redo adds one. A save that changes the stored manifest path or
+//   the vehicle's names also adds one. Undo restores an earlier project and advances the revision.
+//   has_unsaved_changes says whether the project differs
 //   from the state last saved or, before any save, from the state it was
 //   opened with. It follows undo and redo: undoing back to that state leaves
 //   nothing unsaved, and an edit made after undoing past it leaves the changes
@@ -68,10 +68,10 @@
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
-//   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero, wheel,
-//                  contact_computation, track_geometry, track_cross_section: the project's
-//                  settings, never created, removed, renamed or named
-//                  by a reference
+//   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero,
+//                  wheel, contact_computation, track_geometry, track_cross_section,
+//                  track_irregularity, alignment, longitudinal_level, gauge_narrowing, track_roll:
+//                  the project's settings, never created, removed, renamed or named by a reference
 //   subject        {"element": <element>}, {"settings": "<settings word>"} or
 //                  {"sequence": {"group": "<word>", "table": "<word>", "index": <row> or null}}.
 //                  A null index selects the table; row indices are zero based.
@@ -164,9 +164,9 @@
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the cross section's track_gauge_meters,
 //   gauge_measuring_depth_meters and rail_cant_radians (sets the cant for positioning and contact),
-//   and the contact computation's profile_origin_mode are editable, the gravity also while the project
-//   states none; the rest is read-only. A numeric settings value is judged no
-//   further than being finite: check judges gravity, line geometry and the laid rail profile.
+//   and the contact computation's profile_origin_mode are editable, the gravity also while the
+//   project states none; the rest is read-only. A numeric settings value is judged no further than
+//   being finite: check judges gravity, line geometry and the laid rail profile.
 //
 // Commands
 //
@@ -179,7 +179,8 @@
 //
 //   list_track_geometries / list_track_cross_sections
 //     result: {"options": [{"label": "<file stem>", "value": "<absolute path>"}, ...]}
-//     The respective library assets available at startup, sorted by name. No open project is needed.
+//     The respective library assets available at startup, sorted by name. No open project is
+//     needed.
 //
 //   list_vehicle_projects  {"directory": "<path>"}
 //     result: {"vehicle_projects": ["<name>", ...]}
@@ -233,11 +234,14 @@
 //            "attaches": [<element>, ...],
 //            "choice_action": {"command": "<word>", "parameter": "<word>", "title": <title>,
 //                              "options": [{"label": "<text>", "value": "<value>"}, ...]} or null,
+//            "form_action": {"command": "<word>", "fields": [<field>, ...]} or null,
 //            "children": [<node>, ...]}
 //     A choice_action starts without a selection and runs the command on confirmation.
-//     The project as a model tree divided into domains, made from its records
-//     whatever check would say of them: every element of the outline is one
-//     node, exactly once. The nodes are the domains, in this order:
+//     Import rows also describe a form_action with command and fields. Each field supplies its
+//     name, bilingual title, kind (text, file, files), required flag and accepted filename
+//     extensions. The project as a model tree divided into domains, made from its records whatever
+//     check would say of them: every element of the outline is one node, exactly once. The nodes
+//     are the domains, in this order:
 //       Globals         gravity, model identity and initial conditions are settings;
 //                       track projects also offer the editable vehicle layout zero; views and
 //                       simulation settings are not provided
@@ -251,7 +255,8 @@
 //                       naming it; interfaces naming a carrier the project does
 //                       not have are under "Owner not found". Without a contact
 //                       record it has no children and a note saying so.
-//       Track           line parameters, profile tables, cross section and replacement actions, or unconfigured
+//       Track           line parameters, profile tables, cross section, irregularity sources and
+//                       channel plots, or unconfigured
 //       Substructures   not provided
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
@@ -347,7 +352,15 @@
 //     sequence_table with typed columns, units, row labels and cells, and insert choices.
 //   get_plot {subject, range: null or [start,end], samples}
 //     Samples the line in the requested station range (null uses the full line), with 2 to 4096
-//     samples. Returns axes, range and named curves, or a null plot for invalid geometry.
+//     samples plus the boundaries and knots in view. Data plots also identify the supplied
+//     channels. Returns axes, range, named curves and a bilingual note or null. The gauge plot
+//     retains its nominal curve when the source cannot be read. Invalid geometry yields a null plot.
+//
+//   select_track_irregularity  {library_identifier} selects a library manifest or the tree's empty
+//   choice. import_irregularity_manifest  {manifest, series} uploads a manifest and its named
+//   series. import_irregularity_columns  {identifier, ...} maps a file and named station/value
+//   columns per channel. File arguments carry {name, text}. The model tree describes each command's
+//   fields and choices.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
@@ -361,17 +374,16 @@
 //     value is required, null included: an explicit null makes a reference
 //     that may name none name none. The value is read as the property's value
 //     kind, and a value of another shape is refused. The edit is then refused
-//     unless the subject exists. The project holds track_geometry, track_cross_section and vehicle_layout_zero
-//     only with a track, and wheel and contact_computation only with a contact record.
-//     The property must be editable. Numbers must be finite, including a rotation's three
+//     unless the subject exists. The project holds track_geometry, track_cross_section and
+//     vehicle_layout_zero only with a track, and wheel and contact_computation only with a contact
+//     record. The property must be editable. Numbers must be finite, including a rotation's three
 //     angles. A reference names an element of one of its referenced_kinds or, where optional,
-//     none. A token is one of its choices, and a new name is not empty and taken by no other element of
-//     the element's name space. Renaming changes every reference to the element
-//     and its group memberships, its initial state and, for a body, its
-//     wheel-pair reference and visual parts. References the project already
-//     holds and physical plausibility are judged by check. Moving a body's
-//     last solid shape restores its default cube in the same edit. Setting the rail vertical
-//     offset binds that value to the track's current rail profile.
+//     none. A token is one of its choices, and a new name is not empty and taken by no other
+//     element of the element's name space. Renaming changes every reference to the element and its
+//     group memberships, its initial state and, for a body, its wheel-pair reference and visual
+//     parts. References the project already holds and physical plausibility are judged by check.
+//     Moving a body's last solid shape restores its default cube in the same edit. Setting the rail
+//     vertical offset binds that value to the track's current rail profile.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
 //                 "properties": {"<property name>": <value>, ...},
@@ -442,7 +454,8 @@
 //     result: {}
 //     Writes the project, whatever state it is in, to the session's project
 //     file, replacing it whole or not at all, and leaves nothing unsaved.
-//     Refused when the session has no project file. Changes no revision.
+//     Refused when the session has no project file. Publishing an import under a new path
+//     advances the revision.
 //
 //   save_vehicle_project_as  {"directory": "<path>", "name": "<name>"}
 //     result: {}
@@ -453,9 +466,8 @@
 //     become those of the session's project and of every project its undo and
 //     redo history holds: they are the project's identity, not an edit, so
 //     can_undo and can_redo stay as they were and no undo or redo brings an
-//     earlier identity back. The revision increases by one when the names
-//     change. The session is then associated with that file and nothing is
-//     unsaved. Nothing else is renamed or rewritten. A project name is not
+//     earlier identity back. A change of names or manifest path advances the revision once.
+//     The session is then associated with that file and nothing is unsaved. A project name is not
 //     empty and holds only A-Z, a-z, 0-9, '.', '_' and '-'. A refused save
 //     changes nothing and leaves no file half written.
 //
@@ -485,6 +497,7 @@
 //       "path_frames": [{"origin": <vector>, "rotation": <rotation>}, ...],
 //       "path_extension_lengths_meters": [before_first_frame, after_last_frame],
 //       "swept_sections": [[[lateral, vertical], ...], ...],
+//       "section_frames": [] for a shared path, otherwise one full frame path per swept section,
 //       "rigid_bodies": [{"element": <element>,
 //                         "rotation_drawing_from_body": <rotation>,
 //                         "origin_in_drawing_frame_meters": <vector>},
@@ -559,6 +572,7 @@
 
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
+#include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
@@ -1055,7 +1069,7 @@ Json EncodeModelTreeNode(const ModelTreeNode& node) {
     for (const ModelTreeNode& child : node.children) {
         children.push_back(EncodeModelTreeNode(child));
     }
-    return Json{
+    Json encoded{
         {"key", node.key},
         {"title", EncodeOptionalTitle(node.title)},
         {"subject", node.subject.has_value() ? EncodeSubject(*node.subject) : Json(nullptr)},
@@ -1069,15 +1083,31 @@ Json EncodeModelTreeNode(const ModelTreeNode& node) {
                                      {"title", EncodeTitle(node.choice_action->title)},
                                      {"options", EncodeChoiceOptions(node.choice_action->options)}}
                               : Json(nullptr)},
+        {"form_action", nullptr},
         {"children", std::move(children)}};
+    if (node.form_action) {
+        Json fields = Json::array();
+        for (const auto& field : node.form_action->fields)
+            fields.push_back({{"name", field.name},
+                              {"title", EncodeTitle(field.title)},
+                              {"kind", field.kind},
+                              {"required", field.required},
+                              {"accept", field.accept}});
+        encoded["form_action"] = {{"command", node.form_action->command},
+                                  {"fields", std::move(fields)}};
+    }
+    return encoded;
 }
 
-Json EncodeModelTree(const VehicleProject& project,
-                     const std::vector<ModelTreeChoiceOption>& track_geometries,
-                     const std::vector<ModelTreeChoiceOption>& cross_sections) {
+struct AssetCatalogue {
+    std::filesystem::path data_root;
+    std::vector<ModelTreeChoiceOption> geometries, cross_sections, irregularities;
+};
+
+Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets) {
     Json nodes = Json::array();
     for (const ModelTreeNode& node : orvd::vehicle_project_editing::DescribeModelTree(
-             project, track_geometries, cross_sections)) {
+             project, assets.geometries, assets.cross_sections, assets.irregularities)) {
         nodes.push_back(EncodeModelTreeNode(node));
     }
     return Json{{"nodes", std::move(nodes)}};
@@ -1121,6 +1151,14 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
     for (const auto& pose : preview->path_frames) {
         frames.push_back({{"origin", EncodeVector(pose.origin_in_inertial_meters())},
                           {"rotation", EncodeRotation(pose.rotation_inertial_from_track())}});
+    }
+    Json paths = Json::array();
+    for (const auto& section : preview->section_frames) {
+        auto path = Json::array();
+        for (const auto& pose : section)
+            path.push_back({{"origin", EncodeVector(pose.origin)},
+                            {"rotation", EncodeRotation(pose.rotation)}});
+        paths.push_back(std::move(path));
     }
     Json rigid_bodies = Json::array();
     for (const auto& body : preview->rigid_bodies) {
@@ -1175,6 +1213,7 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
         {"path_frames", std::move(frames)},
         {"path_extension_lengths_meters", preview->path_extension_lengths_meters},
         {"swept_sections", preview->swept_sections},
+        {"section_frames", std::move(paths)},
         {"rigid_bodies", std::move(rigid_bodies)},
         {"fixed_frames", std::move(fixed_frames)},
         {"revolute_joints", std::move(revolute_joints)},
@@ -1223,7 +1262,8 @@ Json RefusedEdit(const Json& id, const SubjectEditRefusal& refusal) {
     return Refused(id, refusal.subject, refusal.property_name, refusal.reason);
 }
 
-VehicleProjectEditingSession OpenVehicle(const Json& request) {
+VehicleProjectEditingSession OpenVehicle(const Json& request,
+                                         const std::filesystem::path& data_root) {
     VehicleProject project{
         .vehicle_definition = orvd::configuration::LoadVehicleDefinitionFromJsonFile(
             request.at("vehicle_definition_path").get<std::string>()),
@@ -1244,7 +1284,7 @@ VehicleProjectEditingSession OpenVehicle(const Json& request) {
         project.visual_definition = orvd::vehicle_project::ReadVisualDefinitionFromFile(
             visual_definition_path.get<std::string>());
     }
-    return VehicleProjectEditingSession(std::move(project));
+    return VehicleProjectEditingSession(std::move(project), data_root);
 }
 
 VehicleProjectFileLocation DecodeVehicleProjectFileLocation(const Json& request) {
@@ -1252,17 +1292,19 @@ VehicleProjectFileLocation DecodeVehicleProjectFileLocation(const Json& request)
             .name = request.at("name").get<std::string>()};
 }
 
-VehicleProjectEditingSession OpenVehicleProject(const Json& request) {
+VehicleProjectEditingSession OpenVehicleProject(const Json& request,
+                                                const std::filesystem::path& data_root) {
     const VehicleProjectFileLocation location = DecodeVehicleProjectFileLocation(request);
     return VehicleProjectEditingSession(orvd::vehicle_project::ReadVehicleProjectFile(location),
-                                        location);
+                                        location, data_root);
 }
 
 // A new project: the template's, read as a project file is read, in a session
 // with no project file, so that the template is never written.
-VehicleProjectEditingSession NewProjectFromTemplate(const Json& request) {
-    return VehicleProjectEditingSession(
-        orvd::vehicle_project::ReadVehicleProjectFile(DecodeVehicleProjectFileLocation(request)));
+VehicleProjectEditingSession NewProjectFromTemplate(const Json& request,
+                                                    const std::filesystem::path& data_root) {
+    return VehicleProjectEditingSession::OpenTemplate(DecodeVehicleProjectFileLocation(request),
+                                                      data_root);
 }
 
 Json GetSession(const Json& id, const std::optional<VehicleProjectEditingSession>& session) {
@@ -1409,16 +1451,14 @@ Json GetPlot(const Json& id, const Json& request, VehicleProjectEditingSession& 
     const auto axis = [](const auto& a) {
         return Json{{"title", EncodeTitle(a.title)}, {"unit", a.unit}, {"value_kind", "number"}};
     };
-    return Accepted(
-        id, session,
-        {{"plot",
-          {{"horizontal", axis(plot->horizontal)},
-           {"vertical", axis(plot->vertical)},
-           {"parameter", axis(plot->parameter)},
-           {"range", plot->range},
-           {"equal_scale", plot->equal_scale},
-           {"curves",
-            Json::array({Json{{"title", EncodeTitle(plot->title)}, {"points", plot->points}}})}}}});
+    Json curves = Json::array();
+    for (const auto& curve : plot->curves)
+        curves.push_back({{"title", EncodeTitle(curve.title)}, {"points", curve.points}});
+    Json drawing{{"horizontal", axis(plot->horizontal)}, {"vertical", axis(plot->vertical)},
+                 {"parameter", axis(plot->parameter)},   {"range", plot->range},
+                 {"equal_scale", plot->equal_scale},     {"curves", std::move(curves)}};
+    drawing["note"] = EncodeOptionalTitle(plot->note);
+    return Accepted(id, session, {{"plot", std::move(drawing)}});
 }
 
 Json GetProperties(const Json& id, const Json& request,
@@ -1599,11 +1639,54 @@ Json GetRemovalConsequences(const Json& id, const Json& request,
     return Accepted(id, session, std::move(result));
 }
 
+orvd::configuration::TrackIrregularityData ImportManifest(const Json& request) {
+    const auto& series =
+        request.at(orvd::vehicle_project_editing::kSeriesUploads).get_ref<const Json::array_t&>();
+    std::map<std::string, const Json*> uploads;
+    for (const auto& file : series) {
+        const auto name = file.at("name").get<std::string>();
+        if (!uploads.emplace(name, &file.at("text")).second)
+            throw std::invalid_argument("duplicate series file: " + name);
+    }
+    return orvd::configuration::DecodeTrackIrregularityData(
+        request.at(orvd::vehicle_project_editing::kManifestUpload).at("text").get<std::string>(),
+        [&](const std::string& identifier) {
+            const auto file = uploads.find(identifier + ".json");
+            if (file == uploads.end())
+                throw std::invalid_argument("missing series file: " + identifier + ".json");
+            return file->second->get<std::string>();
+        });
+}
+
+orvd::configuration::TrackIrregularityData ImportColumns(const Json& request) {
+    namespace config = orvd::configuration;
+    std::array<std::optional<config::DelimitedSeriesMapping>, config::kIrregularityChannels.size()>
+        mapping;
+    for (std::size_t i = 0; i < mapping.size(); ++i) {
+        const auto& channel = config::kIrregularityChannels[i];
+        const orvd::vehicle_project_editing::IrregularityColumnFields names{
+            std::string(channel.name)};
+        const auto file = request.find(names.file);
+        const auto station = request.value(names.station, std::string{});
+        const auto value = request.value(names.value, std::string{});
+        if (file == request.end() && station.empty() && value.empty())
+            continue;
+        if (file == request.end() || station.empty() || value.empty())
+            throw std::invalid_argument(
+                std::string(channel.name) +
+                " mapping requires a file, a station column and a value column");
+        mapping[i] =
+            config::DelimitedSeriesMapping{file->at("name").get<std::string>(),
+                                           file->at("text").get<std::string>(), station, value};
+    }
+    return config::ImportDelimitedTrackIrregularity(
+        request.at(orvd::vehicle_project_editing::kDatasetIdentifier).get<std::string>(), mapping);
+}
+
 // The response to one request line. Whatever a command throws becomes a
 // refusal, so every line is answered.
 Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession>& session,
-             const std::vector<ModelTreeChoiceOption>& track_geometries,
-             const std::vector<ModelTreeChoiceOption>& cross_sections) {
+             const AssetCatalogue& assets) {
     Json id = nullptr;
     try {
         const Json request = Json::parse(line);
@@ -1617,23 +1700,23 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "list_track_geometries" || command == "list_track_cross_sections") {
             return AcceptedWhetherOrNotOpen(
                 id, session,
-                {{"options",
-                  EncodeChoiceOptions(command == "list_track_geometries" ? track_geometries
-                                                                         : cross_sections)}});
+                {{"options", EncodeChoiceOptions(command == "list_track_geometries"
+                                                     ? assets.geometries
+                                                     : assets.cross_sections)}});
         }
         if (command == "list_vehicle_projects") {
             return ListVehicleProjects(id, request, session);
         }
         if (command == "open_vehicle") {
-            session = OpenVehicle(request);
+            session = OpenVehicle(request, assets.data_root);
             return Accepted(id, *session, Json::object());
         }
         if (command == "open_vehicle_project") {
-            session = OpenVehicleProject(request);
+            session = OpenVehicleProject(request, assets.data_root);
             return Accepted(id, *session, Json::object());
         }
         if (command == "new_project_from_template") {
-            session = NewProjectFromTemplate(request);
+            session = NewProjectFromTemplate(request, assets.data_root);
             return Accepted(id, *session, Json::object());
         }
         if (!session.has_value()) {
@@ -1658,6 +1741,20 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                     request.at("track_cross_section_path").get<std::string>()));
             return Accepted(id, open_session, Json::object());
         }
+        if (command == "select_track_irregularity") {
+            const auto source = request.at("library_identifier").get<std::string>();
+            open_session.SelectLibraryIrregularity(
+                source == orvd::vehicle_project_editing::kNoIrregularityChoice
+                    ? std::nullopt
+                    : std::optional(source));
+            return Accepted(id, open_session, Json::object());
+        }
+        if (command == "import_irregularity_manifest" || command == "import_irregularity_columns") {
+            open_session.ImportIrregularity(command == "import_irregularity_manifest"
+                                                ? ImportManifest(request)
+                                                : ImportColumns(request));
+            return Accepted(id, open_session, Json::object());
+        }
         if (command == "edit_sequence") {
             const auto row = DecodeSequence(request.at("sequence"));
             try {
@@ -1674,9 +1771,7 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "get_plot")
             return GetPlot(id, request, open_session);
         if (command == "get_model_tree") {
-            return Accepted(
-                id, open_session,
-                EncodeModelTree(open_session.project(), track_geometries, cross_sections));
+            return Accepted(id, open_session, EncodeModelTree(open_session.project(), assets));
         }
         if (command == "get_outline") {
             return Accepted(id, open_session, EncodeOutline(open_session.project()));
@@ -1735,24 +1830,33 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
 
 int main(int argc, char** argv) {
     try {
-        std::vector<ModelTreeChoiceOption> geometries, cross_sections;
+        AssetCatalogue assets;
         for (int i = 1; i < argc; i += 2) {
             const std::string_view option = argv[i];
-            if (i + 1 == argc || (option != "--track-geometries" && option != "--cross-sections")) {
-                std::fprintf(
-                    stderr,
-                    "usage: %s [--track-geometries DIRECTORY] [--cross-sections DIRECTORY]\n",
-                    argv[0]);
+            if (i + 1 == argc || (option != "--track-geometries" && option != "--cross-sections" &&
+                                  option != "--data-root")) {
+                std::fprintf(stderr,
+                             "usage: %s [--track-geometries DIRECTORY] [--cross-sections "
+                             "DIRECTORY] [--data-root DIRECTORY]\n",
+                             argv[0]);
                 return 2;
             }
-            (option == "--track-geometries" ? geometries : cross_sections) =
-                ListJsonAssets(argv[i + 1]);
+            if (option == "--data-root") {
+                assets.data_root = std::filesystem::absolute(argv[i + 1]);
+                const auto catalogue =
+                    orvd::configuration::TrackIrregularityLibrary(assets.data_root);
+                assets.irregularities = ListJsonAssets(catalogue);
+                for (auto& option : assets.irregularities)
+                    option.value = option.label;
+            } else {
+                (option == "--track-geometries" ? assets.geometries : assets.cross_sections) =
+                    ListJsonAssets(argv[i + 1]);
+            }
         }
         std::optional<VehicleProjectEditingSession> session;
         std::string line;
         while (std::getline(std::cin, line)) {
-            std::cout << Respond(line, session, geometries, cross_sections).dump() << '\n'
-                      << std::flush;
+            std::cout << Respond(line, session, assets).dump() << '\n' << std::flush;
         }
         return 0;
     } catch (const std::filesystem::filesystem_error& error) {

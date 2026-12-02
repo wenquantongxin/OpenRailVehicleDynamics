@@ -42,7 +42,7 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
             last = std::max(last, located.station_meters);
             body = located.PlaceOn(line).world_pose;
         }
-        DrawProjectTrack(*track, preview);
+        DrawProjectTrack(*track, first, last, preview);
         preview.path_extension_lengths_meters = {
             (start - first) * line.CenterlineDerivativeInInertialMetersPerMeter(start).norm(),
             (last - end) * line.CenterlineDerivativeInInertialMetersPerMeter(end).norm()};

@@ -3,7 +3,7 @@ import { drawingPoseMatrix } from './vehicle_preview_scene.ts';
 import type { Preview, Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { ModelPalette } from './vehicle_model_view_colors_and_materials.ts';
 
-type Path = Pick<Preview, 'pathFrames' | 'sweptSections' | 'pathExtensionLengths'>;
+type Path = Pick<Preview, 'pathFrames' | 'sweptSections' | 'pathExtensionLengths' | 'sectionFrames'>;
 type Frame = Path['pathFrames'][number];
 
 function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
@@ -38,12 +38,15 @@ function localFrames(path: readonly Frame[]): Frame[] {
   return frames;
 }
 
+function sameFrames(a: Frame[], b: Frame[]): boolean {
+  return a.length === b.length && a.every((frame, i) =>
+    sameNumbers(frame.origin, b[i]!.origin) && sameRotation(frame, b[i]!));
+}
+
 function samePath(a: Path, b: Path): boolean {
-  return a.pathFrames.length === b.pathFrames.length && a.sweptSections.length === b.sweptSections.length &&
-    a.pathFrames.every((frame, i) => {
-      const next = b.pathFrames[i]!;
-      return sameNumbers(frame.origin, next.origin) && sameRotation(frame, next);
-    }) && a.sweptSections.every((section, i) => {
+  return sameFrames(a.pathFrames, b.pathFrames) && a.sweptSections.length === b.sweptSections.length &&
+    a.sectionFrames.length === b.sectionFrames.length && a.sectionFrames.every((frames, i) => sameFrames(frames, b.sectionFrames[i]!)) &&
+    a.sweptSections.every((section, i) => {
       const next = b.sweptSections[i]!;
       return section.length === next.length && section.every((point, j) => sameNumbers(point, next[j]!));
     });
@@ -86,12 +89,14 @@ function surface(frames: Frame[], localOrigin: THREE.Vector3, section: [number, 
   return new THREE.Mesh(geometry, material);
 }
 
-function pathStrip(frames: Frame[], path: Path, palette: ModelPalette): THREE.Group {
+function pathStrip(frames: Frame[], sections: Path['sweptSections'], centerline: boolean, palette: ModelPalette): THREE.Group {
   const strip = new THREE.Group();
   strip.position.fromArray(frames[0]!.origin);
-  const points = frames.map((frame) => new THREE.Vector3(...frame.origin).sub(strip.position));
-  strip.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), palette.trackCenterline));
-  for (const section of path.sweptSections) strip.add(surface(frames, strip.position, section, palette.sweptSurface));
+  if (centerline) {
+    const points = frames.map((frame) => new THREE.Vector3(...frame.origin).sub(strip.position));
+    strip.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), palette.trackCenterline));
+  }
+  for (const section of sections) strip.add(surface(frames, strip.position, section, palette.sweptSurface));
   return strip;
 }
 
@@ -125,8 +130,8 @@ export class SweptPathDrawing {
     });
   }
 
-  private build(path: Path): void {
-    const frames = localFrames(path.pathFrames);
+  private addStrips(path: Frame[], sections: Path['sweptSections'], centerline: boolean): void {
+    const frames = localFrames(path);
     for (let start = 0; start + 1 < frames.length;) {
       const origin = new THREE.Vector3(...frames[start]!.origin);
       let end = start + 1;
@@ -134,12 +139,19 @@ export class SweptPathDrawing {
         origin.distanceTo(new THREE.Vector3(...frames[end + 1]!.origin)) <= stripLengthMeters) ++end;
       const retained = frames.slice(start, end + 1).filter((frame, i, span) =>
         i === 0 || i === span.length - 1 || changesSweep(span[i - 1]!, frame, span[i + 1]!));
-      this.root.add(pathStrip(retained, path, this.palette));
+      this.root.add(pathStrip(retained, sections, centerline, this.palette));
       start = end;
     }
+  }
+
+  private build(path: Path): void {
+    const sections = path.sectionFrames.length ? [] : path.sweptSections;
+    this.addStrips(path.pathFrames, sections, true);
+    path.sectionFrames.forEach((frames, i) => this.addStrips(frames, [path.sweptSections[i]!], false));
+    const frames = path.pathFrames;
     // Tangent extensions vary only in length, even when a body moves beyond the line.
     this.ends = [frames[0]!, frames[frames.length - 1]!].map((frame, i) => {
-      const end = pathStrip([unitFrame, { ...unitFrame, origin: [i === 0 ? -1 : 1, 0, 0] }], path, this.palette);
+      const end = pathStrip([unitFrame, { ...unitFrame, origin: [i === 0 ? -1 : 1, 0, 0] }], sections, true, this.palette);
       end.applyMatrix4(drawingPoseMatrix(frame.rotation, frame.origin));
       this.root.add(end);
       return end;

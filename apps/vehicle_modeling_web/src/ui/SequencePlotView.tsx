@@ -46,6 +46,7 @@ function CurveFigure({ plot }: { plot: SequencePlot }) {
   return (
     <figure className="sequence-figure">
       <figcaption>{plot.curves.map((curve) => <span key={curve.title.en}><BilingualTitleText title={curve.title} /></span>)}</figcaption>
+      {plot.note && <p><BilingualTitleText title={plot.note} /></p>}
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={plot.curves.map((c) => titleText(c.title)).join(', ')}>
         {ticks.map((fraction) => {
           const x = left + w * fraction;

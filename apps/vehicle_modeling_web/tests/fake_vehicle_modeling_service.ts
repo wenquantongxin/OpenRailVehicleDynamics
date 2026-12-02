@@ -135,6 +135,7 @@ interface FakeTreeNode {
   note: FakeTitle | null;
   creates: { kind: string; fixed_properties: Record<string, unknown> }[];
   choice_action: null;
+  form_action: null;
   attaches: Element[];
   children: FakeTreeNode[];
 }
@@ -542,7 +543,7 @@ export class FakeVehicleModelingService {
             .filter(([property, value]) => !isRotation(each.kind, property) && negativeNumbers(value))
             .map(([property]) => ({ subject: { element: { kind: each.kind, name: each.name } }, property, message: `${each.name}: ${property} is negative` })),
         );
-        if (refusals.length === 0) this.preview = { project_revision: this.revision, layout_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], swept_sections: [], ...this.drawingsOfElements() };
+        if (refusals.length === 0) this.preview = { project_revision: this.revision, layout_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [], ...this.drawingsOfElements() };
         return this.accepted({ passed: refusals.length === 0, refusals, coverage_statements: ['It covers nothing.'] });
       }
       case 'get_preview':
@@ -865,7 +866,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null,
+      choice_action: null, form_action: null,
       attaches: [],
       children,
       ...more,
@@ -877,7 +878,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null,
+      choice_action: null, form_action: null,
       attaches: [],
       children,
       ...more,
@@ -889,7 +890,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null,
+      choice_action: null, form_action: null,
       attaches: [],
       children: [],
     });
@@ -900,7 +901,7 @@ export class FakeVehicleModelingService {
       provided: false,
       note: { en: 'Comes later.', zh: '以后提供。' },
       creates: [],
-      choice_action: null,
+      choice_action: null, form_action: null,
       attaches: [],
       children: [],
     });

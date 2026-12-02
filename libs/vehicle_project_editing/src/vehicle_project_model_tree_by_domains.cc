@@ -13,6 +13,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "vehicle_project_element_name_spaces.h"
+#include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
@@ -283,7 +284,8 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 
 std::vector<ModelTreeNode> DescribeModelTree(
     const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries,
-    const std::vector<ModelTreeChoiceOption>& cross_sections) {
+    const std::vector<ModelTreeChoiceOption>& cross_sections,
+    const std::vector<ModelTreeChoiceOption>& irregularities) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
     domains.push_back(DescribeGlobals(project.reference_frame()));
@@ -311,6 +313,53 @@ std::vector<ModelTreeNode> DescribeModelTree(
                                            {"Replace cross section", "替换横断面"},
                                            cross_sections}));
         track.children.push_back(std::move(section));
+        auto source =
+            SettingsRow(ProjectSettings::kIrregularity, {"Track irregularity", "轨道不平顺"});
+        auto options = irregularities;
+        options.insert(options.begin(), {"None · 无", std::string(kNoIrregularityChoice)});
+        source.children.push_back(action({"select_track_irregularity",
+                                          "library_identifier",
+                                          {"Select dataset", "选用数据"},
+                                          std::move(options)}));
+        auto form = [&](std::string command, Title title, std::vector<CommandFormField> fields) {
+            source.children.push_back(
+                {.key = command,
+                 .title = std::move(title),
+                 .form_action = ModelTreeFormAction{std::move(command), std::move(fields)}});
+        };
+        form("import_irregularity_manifest", {"Import manifest and series", "导入清单和序列"},
+             {{kManifestUpload, {"Manifest", "清单"}, "file", true, ".json"},
+              {kSeriesUploads,
+               {"Referenced series files", "清单引用的序列文件"},
+               "files",
+               true,
+               ".json"}});
+        std::vector<CommandFormField> columns{
+            {kDatasetIdentifier, {"Dataset identifier", "数据标识"}, "text", true}};
+        for (const auto& channel : configuration::kIrregularityChannels) {
+            const IrregularityColumnFields names{std::string(channel.name)};
+            const auto title = internal::ChannelPage(channel.component).title;
+            const std::string en(title.en), zh(title.zh);
+            columns.push_back(
+                {names.file, {en + " file", zh + "文件"}, "file", channel.required, ".csv,.tsv"});
+            columns.push_back({names.station,
+                               {en + " station column (m)", zh + "里程列 (m)"},
+                               "text",
+                               channel.required});
+            columns.push_back({names.value,
+                               {en + " value column (" + std::string(channel.unit) + ")",
+                                zh + "数值列 (" + std::string(channel.unit) + ")"},
+                               "text",
+                               channel.required});
+        }
+        form("import_irregularity_columns", {"Import CSV or TSV", "导入 CSV 或 TSV"},
+             std::move(columns));
+        for (const auto& channel : configuration::kIrregularityChannels) {
+            const auto page = internal::ChannelPage(channel.component);
+            source.children.push_back(SettingsRow(
+                page.settings, {std::string(page.title.en), std::string(page.title.zh)}));
+        }
+        track.children.push_back(std::move(source));
         track.children.push_back(action({"replace_track_geometry",
                                          "track_geometry_path",
                                          {"Replace line geometry", "替换线形"},

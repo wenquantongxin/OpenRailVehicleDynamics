@@ -97,6 +97,11 @@ export interface CreationOffer {
   fixedProperties: Readonly<Record<string, unknown>>;
 }
 
+export interface CommandForm {
+  command: string;
+  fields: { name: string; title: BilingualTitle; kind: 'text' | 'file' | 'files'; required: boolean; accept: string }[];
+}
+
 /**
  * A row of the model tree, as the service describes it: the interface draws
  * what it is given and knows none of the rows.
@@ -116,6 +121,7 @@ export interface ModelTreeNode {
   /** The bodies the row's "+" attaches, in outline order. */
   attaches: ElementReference[];
   choiceAction: (ChoiceDescription & { command: string; parameter: string }) | null;
+  formAction: CommandForm | null;
   children: ModelTreeNode[];
 }
 
@@ -290,6 +296,7 @@ export interface Preview {
   pathFrames: { rotation: MatrixRows; origin: Vector3 }[];
   pathExtensionLengths: [number, number];
   sweptSections: [number, number][][];
+  sectionFrames: Preview['pathFrames'][];
   rigidBodies: PosedDrawing[];
   fixedFrames: PosedDrawing[];
   revoluteJoints: RevoluteJointDrawing[];
@@ -633,11 +640,29 @@ export function readCommandParameters(result: unknown): CommandParameter[] {
   });
 }
 
+function readCommandForm(action: unknown, key: string): CommandForm {
+  const names = new Set<string>();
+  const fields = list(field(action, 'fields', key), key).map((item): CommandForm['fields'][number] => {
+    const name = choiceText(field(item, 'name', key), key);
+    if (names.has(name)) throw new Error(`duplicate form field '${name}'`);
+    names.add(name);
+    const kind = field(item, 'kind', name);
+    if (kind !== 'text' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
+    const title = readTitle(field(item, 'title', name), name);
+    if (!title.en.trim() || !title.zh.trim()) throw new Error(`missing form field title for '${name}'`);
+    return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
+  });
+  if (!fields.length) throw new Error(`empty command form '${key}'`);
+  return { command: choiceText(field(action, 'command', key), key), fields };
+}
+
 function modelTreeNode(node: unknown): ModelTreeNode {
   const key = text(field(node, 'key', 'model tree row'), 'model tree row.key');
+  const title = nullable(field(node, 'title', key), (label) => readTitle(label, `${key}.title`));
+  const form = nullable(field(node, 'form_action', key), (action) => readCommandForm(action, key));
+  if (form && (!title?.en.trim() || !title.zh.trim())) throw new Error(`command form '${key}' needs a title`);
   return {
-    key,
-    title: nullable(field(node, 'title', key), (title) => readTitle(title, `${key}.title`)),
+    key, title,
     subject: nullable(field(node, 'subject', key), (subject) => readSubject(subject, `${key}.subject`)),
     provided: truth(field(node, 'provided', key), `${key}.provided`),
     note: nullable(field(node, 'note', key), (note) => readTitle(note, `${key}.note`)),
@@ -650,6 +675,7 @@ function modelTreeNode(node: unknown): ModelTreeNode {
       command: choiceText(field(action, 'command', key), `${key}.choice_action.command`),
       parameter: choiceText(field(action, 'parameter', key), `${key}.choice_action.parameter`),
     })),
+    formAction: form,
     attaches: elementList(field(node, 'attaches', key), `${key}.attaches`),
     children: list(field(node, 'children', key), `${key}.children`).map(modelTreeNode),
   };
@@ -704,18 +730,26 @@ export function readPreview(result: unknown): Preview | null {
     return null;
   }
   const drawings = (key: string) => list(field(preview, key, 'preview'), `preview.${key}`);
+  const pose = (frame: unknown) => ({
+    rotation: matrixRows(field(frame, 'rotation', 'path frame'), 'path rotation'),
+    origin: vector(field(frame, 'origin', 'path frame'), 'path origin'),
+  });
+  const sections = drawings('swept_sections').map((section) => polyline(section, 'swept section'));
+  const sectionFrames = drawings('section_frames').map((path) => {
+    const frames = list(path, 'section frames').map(pose);
+    if (frames.length < 2) throw new Error('a section path requires two or more frames');
+    return frames;
+  });
+  if (sectionFrames.length && sectionFrames.length !== sections.length) throw new Error('each swept section needs its own frame path');
   return {
     projectRevision: number(field(preview, 'project_revision', 'preview'), 'preview.project_revision'),
     layoutFrame: nullable(field(preview, 'layout_frame', 'preview'), (frame) => ({
       rotation: matrixRows(field(frame, 'rotation', 'layout frame'), 'layout frame.rotation'),
       origin: vector(field(frame, 'origin', 'layout frame'), 'layout frame.origin'),
     })),
-    pathFrames: drawings('path_frames').map((frame) => ({
-      rotation: matrixRows(field(frame, 'rotation', 'path frame'), 'path rotation'),
-      origin: vector(field(frame, 'origin', 'path frame'), 'path origin'),
-    })),
+    pathFrames: drawings('path_frames').map(pose),
     pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),
-    sweptSections: drawings('swept_sections').map((section) => polyline(section, 'swept section')),
+    sweptSections: sections, sectionFrames,
     rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({
@@ -835,6 +869,7 @@ export interface SequencePlot {
   parameter: PlotAxis;
   range: PlotRange;
   equalScale: boolean;
+  note: BilingualTitle | null;
   curves: { title: BilingualTitle; points: PlotRange[] }[];
 }
 
@@ -859,6 +894,7 @@ export function readSequencePlot(result: unknown): SequencePlot | null {
       throw new Error('invalid plot extent or empty curve');
     }
     return { horizontal: axis('horizontal'), vertical: axis('vertical'), parameter: axis('parameter'),
+      note: nullable(field(plot, 'note', 'plot'), (note) => readTitle(note, 'plot note')),
       range, equalScale: truth(field(plot, 'equal_scale', 'plot'), 'equal_scale'), curves };
   });
 }

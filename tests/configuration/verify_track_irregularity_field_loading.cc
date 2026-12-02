@@ -107,9 +107,12 @@ void ExpectInvalid(const std::filesystem::path& data_root,
 void CheckIndependentNonuniformSeriesAndLifetime(
     const std::filesystem::path& data_root) {
     std::filesystem::remove_all(data_root);
-    WriteValidAssets(data_root);
-    auto field = LoadTrackIrregularityFieldFromDataRoot(
-        data_root, "synthetic_nonuniform");
+    const auto library_root = data_root / "library_root";
+    const auto series = WriteValidAssets(library_root).lateral.parent_path();
+    const auto shared = data_root / "shared_series";
+    std::filesystem::rename(series, shared);
+    std::filesystem::create_directory_symlink(std::filesystem::absolute(shared), series);
+    auto field = LoadTrackIrregularityFieldFromDataRoot(library_root, "synthetic_nonuniform");
     std::filesystem::remove_all(data_root);
 
     constexpr double kStation = 1.25;

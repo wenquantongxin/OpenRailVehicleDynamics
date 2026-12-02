@@ -1,11 +1,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <vector>
 
+#include "orvd/forces/track_irregularity_on_line.h"
+#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 #include "vehicle_project_preview_computation.h"
 #include "vehicle_project_track_profile_stations.h"
+#include "wheel_rail_pose_constants.h"
 
 namespace orvd::vehicle_project_editing::internal {
 namespace {
@@ -16,8 +20,10 @@ constexpr double kTrackToleranceMeters = 0.001;
 constexpr double kSectionToleranceMeters = kTrackToleranceMeters / 10;
 
 // Keep the crown and the segments intersecting the measuring plane during simplification.
+template <class DrawingPoint>
 std::vector<std::array<double, 2>> DrawRailSection(const wheel_rail_contact::LaidRailProfile& rail,
-                                                   double vertical_offset, double measuring_depth) {
+                                                   double measuring_depth,
+                                                   DrawingPoint drawing_point) {
     const auto point = [&](std::size_t i) -> Eigen::Vector2d {
         return {rail.rolled_lateral_meters[i], rail.rolled_vertical_meters[i]};
     };
@@ -35,10 +41,7 @@ std::vector<std::array<double, 2>> DrawRailSection(const wheel_rail_contact::Lai
     }
     std::ranges::sort(anchors);
     std::vector<std::array<double, 2>> drawing;
-    const auto append = [&](std::size_t i) {
-        drawing.push_back({rail.datum.lateral_datum_meters + rail.rolled_lateral_meters[i],
-                           vertical_offset + rail.rolled_vertical_meters[i]});
-    };
+    const auto append = [&](std::size_t i) { drawing.push_back(drawing_point(i)); };
     const auto simplify = [&](auto& self, std::size_t first, std::size_t end) -> void {
         const Eigen::Vector2d start = point(first), chord = point(end) - start;
         const double length_squared = chord.squaredNorm();
@@ -127,15 +130,113 @@ double ChordErrorBound(const track_geometry::TrackGeometry& line, double start, 
            section.longest_edge * std::min(2.0, turn + tilt) / 4 + kSectionToleranceMeters;
 }
 
+// The deviation of an interpolated swept face is maximal at a corner of its bounding rectangle.
+struct SectionSample {
+    double station;
+    SectionFrameDrawing frame;
+    std::array<Eigen::Vector3d, 4> corners;
+};
+
+double SweepError(const SectionSample& first, const SectionSample& middle,
+                  const SectionSample& last) {
+    const double t = (middle.station - first.station) / (last.station - first.station);
+    double error = 0;
+    for (std::size_t i = 0; i < middle.corners.size(); ++i)
+        error = std::max(error, (middle.corners[i] -
+                                 (first.corners[i] + t * (last.corners[i] - first.corners[i])))
+                                    .norm());
+    return error;
+}
+
+std::vector<SectionFrameDrawing> DrawDisplacedSection(
+    const PreviewTrack& track, wheel_rail_contact::WheelSide side,
+    const wheel_rail_contact::RailGaugeDatum& datum,
+    const std::vector<std::array<double, 2>>& profile, const std::vector<double>& stations) {
+    const auto nominal = configuration::internal::MakePoseConstants(
+        datum, side, track.contact->rail_profile_vertical_datum.offset_meters,
+        track.contact->definition.wheel);
+    const auto ys = std::ranges::minmax(profile, {}, [](const auto& p) { return p[0]; });
+    const auto zs = std::ranges::minmax(profile, {}, [](const auto& p) { return p[1]; });
+    const auto at = [&](double station) {
+        const auto base = track.line.EvaluateTrackFrame(station).pose();
+        const auto placed = wheel_rail_contact::PlaceRailSectionAtStation(
+            nominal, side, forces::IrregularityOnLineAt(track.line, track.field, station), station);
+        const auto& rotation = base.rotation_inertial_from_track();
+        SectionSample sample{station,
+                             {base.origin_in_inertial_meters() + rotation * placed.OffsetInTrack(),
+                              placed.RotationIn(rotation)},
+                             {}};
+        std::size_t i = 0;
+        for (double y : {ys.min[0], ys.max[0]})
+            for (double z : {zs.min[1], zs.max[1]})
+                sample.corners[i++] =
+                    sample.frame.origin + sample.frame.rotation * Eigen::Vector3d(0, y, z);
+        return sample;
+    };
+    // Respect each independent spline grid before reducing drawing samples.
+    constexpr double allowance = (kTrackToleranceMeters - kSectionToleranceMeters) / 3;
+    std::vector<SectionSample> samples{at(stations.front())};
+    const auto refine = [&](auto& self, const SectionSample& a, const SectionSample& b) -> void {
+        const auto mid = std::midpoint(a.station, b.station);
+        if (mid > a.station && mid < b.station) {
+            const auto middle = at(mid);
+            if (SweepError(a, middle, b) > allowance ||
+                SweepError(a, at(std::midpoint(a.station, mid)), b) > allowance ||
+                SweepError(a, at(std::midpoint(mid, b.station)), b) > allowance) {
+                self(self, a, middle);
+                self(self, middle, b);
+                return;
+            }
+        }
+        samples.push_back(b);
+    };
+    for (std::size_t i = 1; i < stations.size(); ++i) {
+        const auto previous = samples.back();
+        refine(refine, previous, at(stations[i]));
+    }
+    std::vector<SectionFrameDrawing> displayed{samples.front().frame};
+    const auto reduce = [&](auto& self, std::size_t from, std::size_t to) -> void {
+        double largest = allowance;
+        std::size_t split = to;
+        for (std::size_t i = from + 1; i < to; ++i) {
+            const auto error = SweepError(samples[from], samples[i], samples[to]);
+            if (error > largest) {
+                largest = error;
+                split = i;
+            }
+        }
+        if (split == to)
+            displayed.push_back(samples[to].frame);
+        else {
+            self(self, from, split);
+            self(self, split, to);
+        }
+    };
+    reduce(reduce, 0, samples.size() - 1);
+    return displayed;
+}
 }  // namespace
 
-void DrawProjectTrack(const PreviewTrack& track, VehicleProjectPreview& preview) {
+void DrawProjectTrack(const PreviewTrack& track, double first, double last,
+                      VehicleProjectPreview& preview) {
     SweptSectionSize section;
-    if (track.profile_vertical_offset_meters) {
-        for (const auto& rail : track.rails) {
-            const auto& points = preview.swept_sections.emplace_back(
-                DrawRailSection(rail, *track.profile_vertical_offset_meters,
-                                track.record.cross_section.gauge_measuring_depth_meters));
+    if (track.contact) {
+        for (std::size_t index = 0; index < track.rails.size(); ++index) {
+            const auto& rail = track.rails[index];
+            std::optional<wheel_rail_contact::SideResolvedProfile> raw;
+            if (track.field)
+                raw = track.record.cross_section.rail_profile.ResolveForSide(
+                    index == 0 ? wheel_rail_contact::WheelSide::kLeft
+                               : wheel_rail_contact::WheelSide::kRight);
+            const auto& points = preview.swept_sections.emplace_back(DrawRailSection(
+                rail, track.record.cross_section.gauge_measuring_depth_meters, [&](std::size_t i) {
+                    if (raw)
+                        return std::array{raw->lateral_meters()[i], raw->vertical_meters()[i]};
+                    return std::array{
+                        rail.datum.lateral_datum_meters + rail.rolled_lateral_meters[i],
+                        track.contact->rail_profile_vertical_datum.offset_meters +
+                            rail.rolled_vertical_meters[i]};
+                }));
             for (std::size_t i = 0; i < points.size(); ++i) {
                 const auto [y, z] = points[i];
                 section.radius = std::max(section.radius, std::hypot(y, z));
@@ -160,6 +261,7 @@ void DrawProjectTrack(const PreviewTrack& track, VehicleProjectPreview& preview)
     std::ranges::sort(boundaries);
     boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
 
+    std::vector<double> section_stations{first, start};
     const auto sample = [&](auto& self, double from, double to) -> void {
         const double mid = std::midpoint(from, to);
         if (from < mid && mid < to &&
@@ -168,11 +270,39 @@ void DrawProjectTrack(const PreviewTrack& track, VehicleProjectPreview& preview)
             self(self, mid, to);
         } else {
             preview.path_frames.push_back(line.EvaluateTrackFrame(to).pose());
+            if (track.field)
+                section_stations.push_back(to);
         }
     };
     preview.path_frames.push_back(line.EvaluateTrackFrame(start).pose());
     for (std::size_t i = 1; i < boundaries.size(); ++i)
         sample(sample, boundaries[i - 1], boundaries[i]);
+    if (!track.field || preview.swept_sections.empty())
+        return;
+    section_stations.push_back(last);
+    const auto insert = [&](double s) {
+        if (s > first && s < last)
+            section_stations.push_back(s);
+    };
+    insert(std::nextafter(start, -std::numeric_limits<double>::infinity()));
+    insert(std::nextafter(end, std::numeric_limits<double>::infinity()));
+    for (const auto& channel : track.irregularity->channels) {
+        if (channel.stations.empty())
+            continue;
+        for (auto station : channel.stations)
+            insert(station);
+        insert(std::nextafter(channel.stations.front(), -std::numeric_limits<double>::infinity()));
+        insert(std::nextafter(channel.stations.back(), std::numeric_limits<double>::infinity()));
+    }
+    std::ranges::sort(section_stations);
+    section_stations.erase(std::unique(section_stations.begin(), section_stations.end()),
+                           section_stations.end());
+    for (std::size_t i = 0; i < track.rails.size(); ++i) {
+        const auto side =
+            i == 0 ? wheel_rail_contact::WheelSide::kLeft : wheel_rail_contact::WheelSide::kRight;
+        preview.section_frames.push_back(DrawDisplacedSection(
+            track, side, track.rails[i].datum, preview.swept_sections[i], section_stations));
+    }
 }
 
 }  // namespace orvd::vehicle_project_editing::internal

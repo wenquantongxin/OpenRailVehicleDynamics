@@ -22,6 +22,7 @@
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
 #include "vehicle_project_element_removal.h"
+#include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_preview_computation.h"
 #include "vehicle_project_rigid_body_attachment_changes.h"
 #include "vehicle_project_settings_property_assignment.h"
@@ -165,13 +166,17 @@ std::expected<PropertySubject, SubjectEditRefusal> AssignSubjectProperty(
 
 }  // namespace
 
-VehicleProjectEditingSession::VehicleProjectEditingSession(vehicle_project::VehicleProject project)
-    : project_(std::move(project)) {}
+VehicleProjectEditingSession::VehicleProjectEditingSession(vehicle_project::VehicleProject project,
+                                                           std::filesystem::path data_root)
+    : data_root_(std::move(data_root)), project_(std::move(project)) {}
 
 VehicleProjectEditingSession::VehicleProjectEditingSession(
     vehicle_project::VehicleProject project,
-    vehicle_project::VehicleProjectFileLocation associated_file)
-    : project_(std::move(project)), associated_file_(std::move(associated_file)) {}
+    vehicle_project::VehicleProjectFileLocation associated_file, std::filesystem::path data_root)
+    : VehicleProjectEditingSession(std::move(project), std::move(data_root)) {
+    LocateImportedManifest(associated_file.directory);
+    associated_file_ = std::move(associated_file);
+}
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
     const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
@@ -344,7 +349,8 @@ void VehicleProjectEditingSession::SaveVehicleProject() {
             "vehicle project editing: the session has no vehicle project file to save to; save "
             "it as a named project first");
     }
-    vehicle_project::WriteVehicleProjectFile(project_, *associated_file_);
+    if (WriteProjectWithImports(project_, *associated_file_))
+        AdvanceRevision(false);
     saved_state_position_ = undo_snapshots_.size();
 }
 
@@ -352,10 +358,10 @@ void VehicleProjectEditingSession::SaveVehicleProjectAs(
     const vehicle_project::VehicleProjectFileLocation& file) {
     vehicle_project::VehicleProject renamed = project_;
     GiveProjectNames(renamed, file.name);
-    vehicle_project::WriteVehicleProjectFile(renamed, file);
+    const bool reference_changed = WriteProjectWithImports(renamed, file);
     // The names are the project's identity, not an edit: the whole history
     // takes them, and no step is added.
-    if (project_.vehicle_definition.vehicle_name != file.name ||
+    if (reference_changed || project_.vehicle_definition.vehicle_name != file.name ||
         project_.vehicle_definition.mechanical_definition_identifier != file.name) {
         AdvanceRevision(false);
     }
@@ -378,7 +384,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     const bool project_invariants_hold = report.refusals.empty();
-    if (project_invariants_hold && mechanical_check_) {
+    if (project_invariants_hold && mechanical_check_ &&
+        (!project_.track || std::holds_alternative<std::monostate>(project_.track->irregularity))) {
         return *mechanical_check_;
     }
     report.coverage_statements.emplace_back(
@@ -425,7 +432,21 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     const track_geometry::TrackGeometry* line = nullptr;
     std::array<wheel_rail_contact::LaidRailProfile, 2> rails;
     std::optional<internal::PreviewTrack> track;
+    std::optional<configuration::TrackIrregularityData> irregularity;
+    std::optional<configuration::SpatialField> field;
     if (project_.track) {
+        try {
+            irregularity = ReadIrregularity();
+            if (irregularity)
+                field.emplace(irregularity->MakeField());
+        } catch (const std::exception& failure) {
+            ProjectSettings location = ProjectSettings::kIrregularity;
+            if (const auto* series =
+                    dynamic_cast<const configuration::IrregularityChannelLocation*>(&failure)) {
+                location = internal::ChannelPage(series->channel).settings;
+            }
+            report.refusals.push_back({location, std::nullopt, failure.what()});
+        }
         report.coverage_statements.emplace_back(
             "Track geometry and cross section: curvature, superelevation, vertical profile and "
             "rail layout.");
@@ -445,9 +466,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     if (report.refusals.empty()) {
         if (line) {
             track.emplace(*line, *project_.track, rails,
-                          project_.contact_record.transform([](const auto& record) {
-                              return record.rail_profile_vertical_datum.offset_meters;
-                          }));
+                          project_.contact_record ? &*project_.contact_record : nullptr,
+                          irregularity ? &*irregularity : nullptr, field ? &*field : nullptr);
         }
         try {
             preview_ = internal::ComputeVehicleProjectPreview(

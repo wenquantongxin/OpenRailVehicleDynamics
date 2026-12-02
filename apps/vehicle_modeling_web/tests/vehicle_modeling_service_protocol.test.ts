@@ -280,7 +280,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: { en: 'A note', zh: '注' },
         creates: [{ kind: 'kind_a', fixed_properties: {} }],
-        choice_action: null, attaches: [],
+        choice_action: null, form_action: null, attaches: [],
         children: [
           {
             key: 'an element',
@@ -289,12 +289,12 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
             provided: true,
             note: null,
             creates: [{ kind: 'kind_b', fixed_properties: { owner_ref: 'a' } }],
-            choice_action: null, attaches: [],
+            choice_action: null, form_action: null, attaches: [],
             children: [],
           },
-          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choice_action: null, attaches: [], children: [] },
-          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choice_action: null, attaches: [], children: [] },
-          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choice_action: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [], children: [] },
+          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choice_action: null, form_action: null, attaches: [], children: [] },
+          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
         ],
       },
     ],
@@ -306,7 +306,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
     provided: true,
     note: { en: 'A note', zh: '注' },
     creates: [{ kind: 'kind_a', fixedProperties: {} }],
-    choiceAction: null, attaches: [],
+    choiceAction: null, formAction: null, attaches: [],
     children: [
       {
         key: 'an element',
@@ -315,15 +315,15 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: null,
         creates: [{ kind: 'kind_b', fixedProperties: { owner_ref: 'a' } }],
-        choiceAction: null, attaches: [],
+        choiceAction: null, formAction: null, attaches: [],
         children: [],
       },
-      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choiceAction: null, attaches: [], children: [] },
-      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choiceAction: null, attaches: [], children: [] },
-      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choiceAction: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choiceAction: null, formAction: null, attaches: [], children: [] },
+      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choiceAction: null, formAction: null, attaches: [], children: [] },
+      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choiceAction: null, formAction: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
     ],
   });
-  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], choice_action: null, attaches: [], children: [] };
+  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [], children: [] };
   assert.throws(() => readModelTree({ nodes: [without(row, 'children')] }), /k.children is missing/);
   assert.throws(() => readModelTree({ nodes: [without(row, 'provided')] }), /k.provided is missing/);
   assert.throws(() => readModelTree({ nodes: [{ ...row, subject: { neither: 1 } }] }), /settings is missing/);
@@ -361,7 +361,7 @@ test('a creation names the element it made, an edit the subject it leaves, and a
 test('every drawing of a preview names its element', () => {
   const vehicle = fakeVehicle();
   assert.equal(readPreview({ preview: null }), null);
-  const drawing = { ...vehicle.drawings, project_revision: 7, layout_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], swept_sections: [] };
+  const drawing = { ...vehicle.drawings, project_revision: 7, layout_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [] };
   const preview = readPreview({ preview: drawing })!;
   assert.equal(preview.projectRevision, 7);
   assert.deepEqual(
@@ -399,7 +399,7 @@ test('indexed tables decode their own columns, row addresses and choices', () =>
 test('numeric plots carry axes and finite coordinate pairs for their stated range', () => {
   const title = { en: 'Length', zh: '长度' };
   const axis = { title, value_kind: 'number', unit: 'm' };
-  const data = { horizontal: axis, vertical: axis, parameter: axis, equal_scale: true, range: [2, 6],
+  const data = { horizontal: axis, vertical: axis, parameter: axis, equal_scale: true, note: null, range: [2, 6],
     curves: [{ title, points: [[2, 3], [6, 4]] }] };
   assert.deepEqual(readSequencePlot({ plot: data })?.curves, data.curves);
   assert.equal(readSequencePlot({ plot: null }), null);

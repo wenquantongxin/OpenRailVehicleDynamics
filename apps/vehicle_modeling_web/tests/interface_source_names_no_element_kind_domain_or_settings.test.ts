@@ -40,17 +40,18 @@ const elementKinds = [
   'visual_axes',
 ];
 
-const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section'];
-const domainKeys = ['track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions',
+const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll'];
+const domainKeys = ['alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic'];
-const domainCommands = ['replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
+const domainCommands = ['select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 
 /**
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
-const propertyNames = [
+const propertyNames = ['library_identifier', 'manifest_path',
+  ...['lateral', 'vertical', 'gauge', 'roll'].flatMap((channel) => ['file', 'station', 'value'].map((field) => `${channel}_${field}`)),
   'moves_freely_in_world',
   'track_geometry_path', 'track_cross_section_path', 'track_gauge_meters', 'gauge_measuring_depth_meters',
   'rail_profile.profile_identifier', 'rail_cant_radians', 'profile_origin_mode',
@@ -79,6 +80,11 @@ const propertyNames = [
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['Source', '来源'], ['Dataset identifier', '数据标识'], ['Manifest', '清单'], ['Referenced series files', '清单引用的序列文件'],
+  ['Track irregularity', '轨道不平顺'], ['Select dataset', '选用数据'], ['Import manifest and series', '导入清单和序列'],
+  ['Import CSV or TSV', '导入 CSV 或 TSV'], ['Gauge after narrowing', '扣除缩窄后的轨距'],
+  ['Alignment (+right)', '方向（向右为正）'], ['Longitudinal level (+down)', '高低（向下为正）'],
+  ['Gauge narrowing (+narrower)', '轨距缩窄（变窄为正）'], ['Cross level (+right rail down)', '水平角（右轨下沉为正）'],
   ['Line geometry', '线形'], ['Track cross section', '铺轨横断面'], ['Replace cross section', '替换横断面'],
   ['Nominal gauge', '名义轨距'], ['Track gauge', '轨距'], ['Gauge measuring depth', '轨距测量深度'], ['Rail profile', '钢轨廓形'],
   ['Rail cant', '轨底坡'],

@@ -3,11 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
@@ -67,12 +70,14 @@ class VehicleProjectEditingSession {
     // A session over a project opened from a vehicle's own files, which has no
     // project file yet. Starts at revision 0, with an empty history, no
     // preview and no unsaved changes.
-    explicit VehicleProjectEditingSession(vehicle_project::VehicleProject project);
+    explicit VehicleProjectEditingSession(vehicle_project::VehicleProject project,
+                                          std::filesystem::path data_root = {});
 
     // A session over a project read from the project file at `associated_file`,
     // with which it stays associated. Starts as the other constructor does.
     VehicleProjectEditingSession(vehicle_project::VehicleProject project,
-                                 vehicle_project::VehicleProjectFileLocation associated_file);
+                                 vehicle_project::VehicleProjectFileLocation associated_file,
+                                 std::filesystem::path data_root = {});
 
     [[nodiscard]] const vehicle_project::VehicleProject& project() const { return project_; }
 
@@ -89,9 +94,8 @@ class VehicleProjectEditingSession {
         return saved_state_position_ != undo_snapshots_.size();
     }
 
-    // Increases by one with every accepted edit, undo and redo and with every
-    // Save As that changes the project's names, and never decreases: undoing
-    // restores an earlier project, not its revision.
+    // Increases by one with every accepted edit, undo, redo or save that changes the
+    // project's names or its imported manifest reference.
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
     [[nodiscard]] bool can_undo() const { return !undo_snapshots_.empty(); }
@@ -212,6 +216,12 @@ class VehicleProjectEditingSession {
     [[nodiscard]] std::expected<RemovalConsequences, SubjectEditRefusal> CollectRemovalConsequences(
         const vehicle_project::ElementReference& element) const;
 
+    void SelectLibraryIrregularity(std::optional<std::string> identifier);
+    void ImportIrregularity(configuration::TrackIrregularityData data);
+    [[nodiscard]] static VehicleProjectEditingSession OpenTemplate(
+        const vehicle_project::VehicleProjectFileLocation& file,
+        const std::filesystem::path& data_root);
+
     // Returns to the project before the most recent step of the undo history
     // and moves that step to the redo history.
     //
@@ -224,8 +234,7 @@ class VehicleProjectEditingSession {
     void Redo();
 
     // Writes the project to the file the session is associated with, and
-    // marks the current state saved. Changes nothing in the project, its
-    // history or its revision.
+    // marks the current state saved. Publishing an import under a new path advances the revision.
     //
     // Throws std::logic_error when the session has no file, and what writing
     // throws when the file cannot be written (WriteVehicleProjectFile); either
@@ -238,7 +247,7 @@ class VehicleProjectEditingSession {
     // file of that name, and only once it has been written do the two names
     // become those of the current project and of every project in the undo
     // and redo history. No step is added, so can_undo and can_redo stay as
-    // they were; the revision increases by one when the names change. The
+    // they were; the revision increases by one when the names or manifest path change. The
     // session is then associated with the file and its state is saved.
     // Nothing else is renamed or rewritten.
     //
@@ -258,6 +267,16 @@ class VehicleProjectEditingSession {
 
   private:
     const track_geometry::TrackGeometry& ProjectLine();
+    std::optional<configuration::TrackIrregularityData> ReadIrregularity() const;
+    // Returns whether publishing the package changed the stored manifest reference.
+    bool WriteProjectWithImports(vehicle_project::VehicleProject& project,
+                                 const vehicle_project::VehicleProjectFileLocation& file);
+    void SetIrregularity(vehicle_project::ProjectIrregularity source);
+    void LocateImportedManifest(const std::filesystem::path& directory);
+    std::filesystem::path data_root_;
+    using ImportOrigin = std::variant<std::filesystem::path,
+                                      std::shared_ptr<const configuration::TrackIrregularityData>>;
+    std::map<std::filesystem::path, ImportOrigin> import_origins_;
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.

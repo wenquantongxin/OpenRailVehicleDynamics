@@ -438,9 +438,14 @@ void VerifySettingsWords() {
         {ProjectSettings::kWheel, "wheel"},
         {ProjectSettings::kContactComputation, "contact_computation"},
         {ProjectSettings::kTrackGeometry, "track_geometry"},
-        {ProjectSettings::kTrackCrossSection, "track_cross_section"}};
+        {ProjectSettings::kTrackCrossSection, "track_cross_section"},
+        {ProjectSettings::kIrregularity, "track_irregularity"},
+        {ProjectSettings::kAlignment, "alignment"},
+        {ProjectSettings::kLevel, "longitudinal_level"},
+        {ProjectSettings::kGaugeNarrowing, "gauge_narrowing"},
+        {ProjectSettings::kTrackRoll, "track_roll"}};
     Require(vehicle_project_editing::kProjectSettings.size() == settings_words.size(),
-            "the project has not the contract's five settings");
+            "the number of settings differs from the protocol");
     for (std::size_t index = 0; index < settings_words.size(); ++index) {
         const auto& [settings, word] = settings_words[index];
         Require(vehicle_project_editing::kProjectSettings[index] == settings &&

@@ -1,3 +1,4 @@
+import { CommandFormButton } from './CommandFormButton.tsx';
 import { ChoiceActionForm } from './CommandParameterInput.tsx';
 import type { CSSProperties } from 'react';
 
@@ -28,7 +29,7 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 
 /** What every row of one tree is drawn with. */
 export interface ModelTreeRowSurroundings {
-  onAction: (command: string, args: Record<string, string>) => void;
+  onAction: (command: string, args: Record<string, unknown>) => void;
   kinds: readonly ElementKindDescription[];
   /** The kinds bodies are attached by. */
   attachingKinds: readonly string[];
@@ -107,7 +108,9 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
             {opens && chevron}
           </span>
         )}
-        {action ? (
+        {row.formAction && row.title ? (
+          <CommandFormButton title={row.title} form={row.formAction} onAction={surroundings.onAction} />
+        ) : action ? (
           <ChoiceActionForm choice={action}
             onConfirm={(value) => surroundings.onAction(action.command, { [action.parameter]: value })} />
         ) : row.provided && row.subject !== null ? (

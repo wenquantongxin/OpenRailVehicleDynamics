@@ -75,6 +75,11 @@ struct WheelDrawing {
     double nominal_rolling_radius_meters{0.0};
 };
 
+struct SectionFrameDrawing {
+    Eigen::Vector3d origin;
+    Eigen::Matrix3d rotation;
+};
+
 // Each list follows the order the vehicle definition declares its elements in;
 // the force elements run through the definition's force-element families in
 // declaration order, and the wheels follow the contact declaration's interface
@@ -91,6 +96,8 @@ struct VehicleProjectPreview {
     // Lateral and vertical drawing polylines swept along the path, present with a rail vertical
     // datum.
     std::vector<std::vector<std::array<double, 2>>> swept_sections{};
+    // An independently placed section has its own sweep, including the visible tangent extensions.
+    std::vector<std::vector<SectionFrameDrawing>> section_frames{};
     std::vector<RigidBodyDrawing> rigid_bodies{};
     std::vector<FixedFrameDrawing> fixed_frames{};
     std::vector<RevoluteJointDrawing> revolute_joints{};

@@ -36,14 +36,19 @@ struct PlotAxis {
     std::string_view unit;
 };
 
-struct ProfilePlot {
+struct PlotCurve {
     PropertyTitle title;
+    std::vector<std::array<double, 2>> points;
+};
+
+struct ProfilePlot {
     PlotAxis horizontal;
     PlotAxis vertical;
     PlotAxis parameter;
     bool equal_scale{};
     std::array<double, 2> range;
-    std::vector<std::array<double, 2>> points;
+    std::vector<PlotCurve> curves;
+    std::optional<Title> note{};
 };
 
 struct InsertSequenceRow {

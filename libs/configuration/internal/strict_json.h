@@ -58,6 +58,15 @@ using Json = nlohmann::json;
 // NUL, or number the document states but binary64 cannot represent.
 [[nodiscard]] Json ParseStrictJson(const std::string& document);
 
+enum class SourceText { kInclude, kOmit };
+
+// Reads a flat record. When source text is omitted, diagnostics can name declared fields,
+// array indices and byte offsets without quoting arbitrary input.
+[[nodiscard]] Json ParseStrictJsonObject(const std::string& document,
+                                         std::span<const std::string_view> allowed_keys,
+                                         std::span<const std::string_view> required_keys,
+                                         SourceText source_text);
+
 // Throws std::invalid_argument reading "<path> must be <expected>".
 [[noreturn]] void ThrowExpected(const std::string& path, std::string_view expected);
 
@@ -100,7 +109,8 @@ void RequireFiniteJsonNumbers(const Json& value, const std::string& path);
 // against a path separator reaching a file lookup. `what` names the kind of
 // identifier for the diagnostic.
 [[nodiscard]] std::string RequireIdentifier(const Json& value, const std::string& path,
-                                            std::string_view what);
+                                            std::string_view what,
+                                            SourceText source_text = SourceText::kInclude);
 
 // The `{x, y, z}` object every three-component quantity in this module is
 // written as. Spelling the components out is what lets a diagnostic name the

@@ -9,6 +9,7 @@
 #include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
+#include "wheel_rail_pose_constants.h"
 
 namespace orvd::configuration::internal {
 namespace {
@@ -42,26 +43,22 @@ void RequireLoadedIdentityAndRole(const ProfilePoints& profile,
     }
 }
 
-WheelRailPoseConstants MakePoseConstants(
-    const RailGaugeDatum& rail_gauge_datum, WheelSide side,
-    double rail_profile_reference_vertical_offset_meters,
-    double wheel_lateral_datum_magnitude_meters,
-    double nominal_rolling_radius_meters) {
+}  // namespace
+
+WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum, WheelSide side,
+                                         double rail_profile_reference_vertical_offset_meters,
+                                         const VehicleWheelContactConfiguration& wheel) {
     return WheelRailPoseConstants{
         .rail_lateral_datum_meters = rail_gauge_datum.lateral_datum_meters,
-        .rail_vertical_datum_meters =
-            rail_profile_reference_vertical_offset_meters,
+        .rail_vertical_datum_meters = rail_profile_reference_vertical_offset_meters,
         .rail_roll_radians = rail_gauge_datum.roll_radians,
-        .wheel_lateral_datum_meters =
-            side == WheelSide::kRight
-                ? wheel_lateral_datum_magnitude_meters
-                : -wheel_lateral_datum_magnitude_meters,
-        .nominal_rolling_radius_meters = nominal_rolling_radius_meters,
+        .wheel_lateral_datum_meters = side == WheelSide::kRight
+                                          ? wheel.wheel_lateral_datum_magnitude_meters
+                                          : -wheel.wheel_lateral_datum_magnitude_meters,
+        .nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters,
         .apply_pitch_correction = true,
     };
 }
-
-}  // namespace
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
@@ -126,13 +123,12 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
 
     const RailGaugeDatum right_rail_gauge_datum = cross_section.LayRail(WheelSide::kRight).datum;
     const RailGaugeDatum left_rail_gauge_datum = cross_section.LayRail(WheelSide::kLeft).datum;
-    const double nominal_radius = contact_configuration.geometry.nominal_rolling_radius_meters;
-    const WheelRailPoseConstants right_pose_constants = MakePoseConstants(
-        right_rail_gauge_datum, WheelSide::kRight, rail_profile_reference_vertical_offset_meters,
-        record.wheel.wheel_lateral_datum_magnitude_meters, nominal_radius);
-    const WheelRailPoseConstants left_pose_constants = MakePoseConstants(
-        left_rail_gauge_datum, WheelSide::kLeft, rail_profile_reference_vertical_offset_meters,
-        record.wheel.wheel_lateral_datum_magnitude_meters, nominal_radius);
+    const WheelRailPoseConstants right_pose_constants =
+        MakePoseConstants(right_rail_gauge_datum, WheelSide::kRight,
+                          rail_profile_reference_vertical_offset_meters, record.wheel);
+    const WheelRailPoseConstants left_pose_constants =
+        MakePoseConstants(left_rail_gauge_datum, WheelSide::kLeft,
+                          rail_profile_reference_vertical_offset_meters, record.wheel);
 
     auto right_model = std::make_unique<WheelRailContactModel>(
         wheel_profile, rail_profile, WheelSide::kRight, settings.wheel_profile_preprocessing,

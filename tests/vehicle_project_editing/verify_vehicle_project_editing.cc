@@ -1,15 +1,19 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <fstream>
 #include <initializer_list>
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <nlohmann/json.hpp>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -24,6 +28,7 @@
 #include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
+#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/vehicle_contact_record.h"
@@ -37,6 +42,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
+#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 #include "vehicle_project/configuration_record_comparison.h"
 #include "vehicle_project/vehicle_project_comparison.h"
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
@@ -1747,6 +1753,138 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
     }
 }
 
+// Read the published series directly so the field used as the reference does not depend on
+// the configuration loader's interpretation of the manifest or its channel order.
+configuration::TrackIrregularityData ReferenceSeries(const std::filesystem::path& manifest) {
+    const auto record = nlohmann::json::parse(std::ifstream(manifest));
+    configuration::TrackIrregularityData result{
+        record.at("track_irregularity_identifier").get<std::string>()};
+    const std::array keys{"lateral_series_identifier", "vertical_series_identifier",
+                          "gauge_series_identifier", "roll_series_identifier"};
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (!record.contains(keys[i]))
+            continue;
+        const auto name = record.at(keys[i]).get<std::string>();
+        const auto series = nlohmann::json::parse(
+            std::ifstream(manifest.parent_path() / "series" / (name + ".json")));
+        result.channels[i] = {
+            name, series.at("track_station_meters").get<std::vector<double>>(),
+            series.at(i == 3 ? "angle_radians" : "displacement_meters").get<std::vector<double>>()};
+    }
+    return result;
+}
+
+void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
+                                const std::filesystem::path& root) {
+    const auto project = editing_verification::PlacedProjectWithContact(vehicle);
+    const auto& section = project.track->cross_section;
+    const auto contact = configuration::PrepareVehicleContact(
+        project.vehicle_definition, vehicle_project::GenerateResolvedStartupState(project),
+        project.contact_record->definition, root, section);
+    VehicleProjectEditingSession session(project, root);
+    const std::array pages{ProjectSettings::kAlignment, ProjectSettings::kLevel,
+                           ProjectSettings::kGaugeNarrowing, ProjectSettings::kTrackRoll};
+    const auto same_bits = [](double a, double b) {
+        return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+    };
+    const auto compare = [&](const configuration::TrackIrregularityData& data,
+                             const configuration::SpatialField& loaded) {
+        const auto& [lateral, vertical, gauge, roll] = data.channels;
+        using Field = wheel_rail_contact::TrackIrregularityField;
+        const Field solver(lateral.stations, lateral.values, vertical.stations, vertical.values,
+                           gauge.stations, gauge.values, roll.stations, roll.values);
+        const std::array values{&Field::LateralDisplacementMeters,
+                                &Field::VerticalDisplacementMeters, &Field::GaugeNarrowingMeters,
+                                &Field::RollRadians};
+        const std::array slopes{&Field::LateralSlopeMetersPerMeter,
+                                &Field::VerticalSlopeMetersPerMeter,
+                                &Field::GaugeSlopeMetersPerMeter, &Field::RollSlopeRadiansPerMeter};
+        for (std::size_t i = 0; i < pages.size(); ++i) {
+            const auto& grid = data.channels[i].stations;
+            const auto verify_at = [&](double station) {
+                Require(same_bits((loaded.*values[i])(station), (solver.*values[i])(station)) &&
+                            same_bits((loaded.*slopes[i])(station), (solver.*slopes[i])(station)),
+                        "loaded value or slope differs from the field built from the series");
+            };
+            for (std::size_t j = 0; j < grid.size(); ++j) {
+                verify_at(grid[j]);
+                if (j > 0)
+                    verify_at(std::midpoint(grid[j - 1], grid[j]));
+            }
+            const std::array range =
+                grid.empty() ? std::array{-1., 2.} : std::array{grid.front() - 1, grid.back() + 1};
+            verify_at(range.front());
+            verify_at(range.back());
+            const auto plot = session.ReadPlot(pages[i], range, 133);
+            const auto& points = plot.value().curves.front().points;
+            for (const auto& [s, v] : points)
+                Require(same_bits(v, (solver.*values[i])(s)),
+                        "plotted spatial field differs from the solver");
+            Require(points.front()[1] == 0 && points.back()[1] == 0,
+                    "channel extends beyond its grid");
+            for (double knot : grid)
+                Require(std::ranges::binary_search(points, knot, {},
+                                                   [](const auto& p) { return p[0]; }),
+                        "a supplied station is missing from its plot");
+        }
+        editing_verification::RequireCheckPasses(session, "irregular track");
+        const auto& drawing = *session.preview();
+        Require(drawing.section_frames.size() == 2,
+                "expected independently placed left and right rails");
+        const auto line = configuration::BuildTrackGeometry(project.track->geometry);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto side = i == 0 ? wheel_rail_contact::WheelSide::kLeft
+                                     : wheel_rail_contact::WheelSide::kRight;
+            const auto& nominal = contact.personality->pose_constants(side);
+            const auto& frames = drawing.section_frames[i];
+            // On this horizontal straight the world X of the profile origin is its exact station.
+            for (const auto& frame : frames) {
+                const auto station = frame.origin.x();
+                const auto base = line.EvaluateTrackFrame(station).pose();
+                const auto rail = wheel_rail_contact::PlaceRailSectionAtStation(
+                    nominal, side,
+                    station < line.start_track_station_meters() ||
+                            station > line.end_track_station_meters()
+                        ? nullptr
+                        : &solver,
+                    station);
+                const Eigen::Vector3d origin =
+                    base.origin_in_inertial_meters() +
+                    base.rotation_inertial_from_track() * rail.OffsetInTrack();
+                const auto rotation = rail.RotationIn(base.rotation_inertial_from_track());
+                Require(
+                    std::equal(origin.data(), origin.data() + 3, frame.origin.data(), same_bits) &&
+                        std::equal(rotation.data(), rotation.data() + 9, frame.rotation.data(),
+                                   same_bits),
+                    "drawn rail pose differs from contact placement");
+            }
+        }
+    };
+    for (const auto& entry :
+         std::filesystem::directory_iterator(configuration::TrackIrregularityLibrary(root))) {
+        if (entry.path().extension() != ".json")
+            continue;
+        const auto id = entry.path().stem().string();
+        session.SelectLibraryIrregularity(id);
+        compare(ReferenceSeries(entry.path()),
+                configuration::LoadTrackIrregularityFieldFromDataRoot(root, id));
+    }
+    configuration::TrackIrregularityData survey{"survey",
+                                                {{{"right", {0, 2, 6}, {0.012, 0.004, -0.007}},
+                                                  {"down", {-1, 1, 4}, {0.008, -0.002, 0.015}},
+                                                  {"narrow", {1, 3}, {0.001, 0.007}},
+                                                  {"tilt", {0, 5}, {0.005, -0.013}}}}};
+    using configuration::DelimitedSeriesMapping;
+    const auto imported = configuration::ImportDelimitedTrackIrregularity(
+        "survey",
+        {DelimitedSeriesMapping{"right.csv", "s,d\n0,0.012\n2,0.004\n6,-0.007", "s", "d"},
+         DelimitedSeriesMapping{"down.tsv", "s\td\n-1\t0.008\n1\t-0.002\n4\t0.015", "s", "d"},
+         DelimitedSeriesMapping{"narrow.csv", "s,d\n1,0.001\n3,0.007", "s", "d"},
+         DelimitedSeriesMapping{"tilt.csv", "s,a\n0,0.005\n5,-0.013", "s", "a"}});
+    session.ImportIrregularity(imported);
+    compare(survey, imported.MakeField());
+}
+
 // Measure the displayed chords and mesh diagonals against points placed by the actual line.
 void VerifyDrawnTrack(const ReferenceVehicle& vehicle,
                       const configuration::TrackGeometryRecord& record,
@@ -1845,6 +1983,7 @@ int main(int argc, char** argv) {
             directory / "r300_centerline_superelevation_1100m.json");
         const auto graded =
             configuration::LoadTrackGeometryRecordFromJsonFile(directory / "chunshen_station.json");
+        VerifySpatialFieldDrawings(gz18, directory.parent_path().parent_path());
         VerifyDrawnTrack(gz18, graded);
         auto short_cant = level;
         using Constant = configuration::ConstantScalarSegment;

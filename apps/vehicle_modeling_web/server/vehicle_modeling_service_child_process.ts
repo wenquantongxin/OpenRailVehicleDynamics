@@ -15,8 +15,8 @@ export class VehicleModelingServiceChildProcess {
   private state: 'running' | 'stopping' | 'ended' = 'running';
 
   /** onEnd is called once if the service ends or cannot be started, unless stop() asked for it. */
-  constructor(servicePath: string, trackGeometriesDirectory: string, crossSectionsDirectory: string, onEnd: (ending: string) => void) {
-    this.child = spawn(servicePath, ['--track-geometries', trackGeometriesDirectory, '--cross-sections', crossSectionsDirectory], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(servicePath: string, trackGeometriesDirectory: string, crossSectionsDirectory: string, dataRoot: string, onEnd: (ending: string) => void) {
+    this.child = spawn(servicePath, ['--track-geometries', trackGeometriesDirectory, '--cross-sections', crossSectionsDirectory, '--data-root', dataRoot], { stdio: ['pipe', 'pipe', 'inherit'] });
     const end = (ending: string): void => {
       if (this.state === 'running') {
         this.state = 'ended';

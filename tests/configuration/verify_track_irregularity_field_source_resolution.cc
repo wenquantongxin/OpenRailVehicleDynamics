@@ -103,11 +103,12 @@ void CheckFrozenSource(const std::filesystem::path& data_root) {
             data_root,
             TrackIrregularityFieldSource{FrozenTrackIrregularityFieldSource{
                 "unlisted_irregularity"}}));
-    } catch (const std::invalid_argument&) {
-        rejected_unknown_identifier = true;
+    } catch (const std::runtime_error& failure) {
+        rejected_unknown_identifier =
+            std::string_view(failure.what()).find("unlisted_irregularity.json") !=
+            std::string_view::npos;
     }
-    Require(rejected_unknown_identifier,
-            "the closed frozen source accepted an unlisted field");
+    Require(rejected_unknown_identifier, "a missing library manifest did not name its file");
 }
 
 void CheckGeneratedAarSource() {

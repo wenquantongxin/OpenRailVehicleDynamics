@@ -11,6 +11,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "track_cross_section_json.h"
 #include "track_geometry_record_json_reading_and_writing.h"
+#include "track_irregularity_package.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_definition_json_reading_and_writing.h"
 #include "vehicle_project_initial_state_fields.h"
@@ -30,6 +31,30 @@ constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_secon
 
 constexpr const char* kLayoutStationKey = "vehicle_layout_reference_track_station_meters";
 constexpr const char* kRailDatumKey = "rail_profile_vertical_datum";
+
+Json EncodeIrregularity(const ProjectIrregularity& source) {
+    if (const auto* lib = std::get_if<LibraryIrregularity>(&source))
+        return {{"library_identifier", lib->identifier}};
+    if (const auto* imported = std::get_if<ImportedIrregularity>(&source))
+        return {{"manifest_path", configuration::internal::ImportedManifestReference(
+                                      imported->manifest_path.generic_string())
+                                      .generic_string()}};
+    return nullptr;
+}
+ProjectIrregularity DecodeIrregularity(const Json& value) {
+    constexpr auto path = "$.track.irregularity";
+    if (value.is_null())
+        return {};
+    if (value.contains("library_identifier")) {
+        RequireExactKeys(value, path, {"library_identifier"});
+        return LibraryIrregularity{configuration::strict_json::RequireIdentifier(
+            value.at("library_identifier"), "$.track.irregularity.library_identifier",
+            "track irregularity identifier")};
+    }
+    RequireExactKeys(value, path, {"manifest_path"});
+    return ImportedIrregularity{configuration::internal::ImportedManifestReference(
+        RequireString(value.at("manifest_path"), "$.track.irregularity.manifest_path"))};
+}
 
 Json EncodeValue(double value) {
     return value;
@@ -203,7 +228,8 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
              ? Json{{"geometry", configuration::internal::EncodeTrackGeometryRecordToJson(
                                      project.track->geometry, "$.track.geometry")},
                     {"cross_section", configuration::internal::EncodeTrackCrossSection(
-                                          project.track->cross_section, "$.track.cross_section")}}
+                                          project.track->cross_section, "$.track.cross_section")},
+                    {"irregularity", EncodeIrregularity(project.track->irregularity)}}
              : Json(nullptr)},
         {"initial_state", EncodeInitialState(project)},
         {"element_groups", EncodeGroups(project.element_groups)},
@@ -233,11 +259,12 @@ VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     project.gravitational_acceleration_meters_per_second_squared =
         RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
     if (const auto& track = document.at("track"); !track.is_null()) {
-        RequireExactKeys(track, "$.track", {"geometry", "cross_section"});
+        RequireExactKeys(track, "$.track", {"geometry", "cross_section", "irregularity"});
         project.track.emplace(configuration::internal::DecodeTrackGeometryRecordFromJson(
                                   track.at("geometry"), "$.track.geometry"),
                               configuration::internal::DecodeTrackCrossSection(
                                   track.at("cross_section"), "$.track.cross_section"));
+        project.track->irregularity = DecodeIrregularity(track.at("irregularity"));
     }
     DecodeInitialState(document.at("initial_state"), project);
     project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");

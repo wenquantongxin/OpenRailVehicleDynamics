@@ -66,8 +66,9 @@ DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elemen
            ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Substructures", False)]
 SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel",
-                  "contact_computation", "track_geometry", "track_cross_section"]
-NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "children"}
+                  "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
+                  "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
+NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "form_action", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"

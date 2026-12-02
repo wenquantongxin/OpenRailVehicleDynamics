@@ -1,6 +1,9 @@
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
+#include <Eigen/Geometry>
 #include <cmath>
+
+#include "orvd/wheel_rail_contact/track_irregularity_field.h"
 
 namespace orvd::wheel_rail_contact {
 namespace {
@@ -72,6 +75,42 @@ WheelRailPoseConstants ApplyGaugeAndRollIrregularity(
         cosine * nominal.rail_vertical_datum_meters;
     placed.rail_roll_radians += roll_radians;
     return placed;
+}
+
+double RailAlignmentSlope(const TrackIrregularityField& field, WheelSide side, double station) {
+    return field.LateralSlopeMetersPerMeter(station) +
+           (side == WheelSide::kLeft ? 0.5 : -0.5) * field.GaugeSlopeMetersPerMeter(station);
+}
+
+PlacedRailSection PlaceRailSectionAtStation(const WheelRailPoseConstants& nominal, WheelSide side,
+                                            const TrackIrregularityField* field, double station) {
+    PlacedRailSection section{};
+    double narrowing = 0;
+    if (field) {
+        section.lateral = field->LateralDisplacementMeters(station);
+        section.vertical = field->VerticalDisplacementMeters(station);
+        section.lateral_slope = RailAlignmentSlope(*field, side, station);
+        section.vertical_slope = field->VerticalSlopeMetersPerMeter(station);
+        narrowing = field->GaugeNarrowingMeters(station);
+        section.roll = field->RollRadians(station);
+    }
+    section.constants = ApplyGaugeAndRollIrregularity(nominal, side, narrowing, section.roll);
+    return section;
+}
+
+Eigen::Vector3d PlacedRailSection::OffsetInTrack() const {
+    return {0, constants.rail_lateral_datum_meters + lateral,
+            constants.rail_vertical_datum_meters + vertical};
+}
+
+Eigen::Matrix3d PlacedRailSection::RotationIn(const Eigen::Matrix3d& reference_from_track) const {
+    return reference_from_track *
+           Eigen::AngleAxisd(std::atan2(lateral_slope, 1.0), Eigen::Vector3d::UnitZ())
+               .toRotationMatrix() *
+           Eigen::AngleAxisd(-std::atan2(vertical_slope, 1.0), Eigen::Vector3d::UnitY())
+               .toRotationMatrix() *
+           Eigen::AngleAxisd(constants.rail_roll_radians, Eigen::Vector3d::UnitX())
+               .toRotationMatrix();
 }
 
 Eigen::Vector3d PlaceRailProfileLongitudinalOrigin(

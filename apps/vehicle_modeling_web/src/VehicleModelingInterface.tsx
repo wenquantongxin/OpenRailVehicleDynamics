@@ -147,7 +147,7 @@ export function VehicleModelingInterface() {
           preview={state.preview}
           revision={state.revision}
           selection={subjectElement(state.selection)}
-          checkRefusals={checkRefusals}
+          checkRefusals={checkRefusals} checkFailed={refusals.length > 0}
           kinds={state.elementKinds}
           onPick={selectElement}
         >
