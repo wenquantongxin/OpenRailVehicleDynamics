@@ -1,14 +1,9 @@
-#include "irw_passive_scenario_runs.h"
-
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string_view>
 
-#include <nlohmann/json.hpp>
-
 #include "irw_integration_recipes.h"
+#include "irw_passive_scenario_runs.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "vehicle_qualification_runner_internal.h"
 
@@ -111,66 +106,25 @@ void RequireGeometry(const IrwPassiveScenarioRunConfiguration& input,
     }
 }
 
-nlohmann::json LoadJsonDocument(const std::filesystem::path& path) {
-    std::ifstream input(path, std::ios::in | std::ios::binary);
-    if (!input) {
-        throw std::runtime_error("could not open '" + path.string() + "'");
-    }
-    return nlohmann::json::parse(std::string(
-        std::istreambuf_iterator<char>(input),
-        std::istreambuf_iterator<char>()));
-}
-
 void RequireStartupScaledFromV60(
     const IrwPassiveScenarioRunConfiguration& input,
     double expected_speed_meters_per_second) {
-    const configuration::ResolvedStartupState startup =
-        configuration::LoadResolvedStartupStateFromJsonFile(
-            input.resolved_startup_state_path);
-    const configuration::ResolvedStartupState source =
-        configuration::LoadResolvedStartupStateFromJsonFile(
-            input.orvd_data_root / kIrwV60StartupRelativePath);
-    constexpr double kSourceSpeedMetersPerSecond = 60.0 / 3.6;
-    if (source.initial_longitudinal_speed_meters_per_second !=
-            kSourceSpeedMetersPerSecond ||
-        startup.initial_longitudinal_speed_meters_per_second !=
-            expected_speed_meters_per_second ||
-        source.common_wheel_spin_generation.has_value() ||
-        startup.common_wheel_spin_generation.has_value() ||
-        source.revolute_joint_startup_states.size() != 8 ||
-        startup.revolute_joint_startup_states.size() !=
-            source.revolute_joint_startup_states.size()) {
-        throw std::invalid_argument(
-            "IRW passive scenario did not receive an eight-wheel start-up "
-            "derived from the 60 km/h resolved state");
-    }
-
-    const double scale =
-        expected_speed_meters_per_second / kSourceSpeedMetersPerSecond;
-    nlohmann::json expected = LoadJsonDocument(
+    auto expected = configuration::LoadResolvedStartupStateFromJsonFile(
         input.orvd_data_root / kIrwV60StartupRelativePath);
-    expected["initial_longitudinal_speed_meters_per_second"] =
-        expected_speed_meters_per_second;
-    auto& wheel_states = expected.at("revolute_joint_startup_states");
-    if (!wheel_states.is_array() || wheel_states.size() != 8) {
-        throw std::invalid_argument(
-            "bundled IRW 60 km/h start-up does not contain eight wheel "
-            "joints");
+    const double speed_ratio = expected_speed_meters_per_second / (60.0 / 3.6);
+    for (auto& body : expected.free_body_startup_states) {
+        auto& velocity =
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+        velocity.x() *= speed_ratio;
     }
-    for (auto& wheel_state : wheel_states) {
-        auto& rate = wheel_state.at("rate");
-        if (rate.at("kind") != "explicit_angular_rate") {
-            throw std::invalid_argument(
-                "bundled IRW 60 km/h start-up does not state explicit wheel "
-                "rates");
-        }
-        rate["angular_rate_radians_per_second"] =
-            rate.at("angular_rate_radians_per_second").get<double>() * scale;
+    for (auto& wheel : expected.revolute_joint_startup_states) {
+        wheel.angular_rate_radians_per_second *= speed_ratio;
     }
-    if (LoadJsonDocument(input.resolved_startup_state_path) != expected) {
+    if (configuration::LoadResolvedStartupStateFromJsonFile(input.resolved_startup_state_path) !=
+        expected) {
         throw std::invalid_argument(
-            "IRW passive scenario start-up changed fields other than the "
-            "scaled longitudinal speed and eight wheel rates");
+            "IRW passive scenario requires the V60 start-up state with the longitudinal "
+            "body velocities and independent wheel rates scaled to the scenario speed");
     }
 }
 

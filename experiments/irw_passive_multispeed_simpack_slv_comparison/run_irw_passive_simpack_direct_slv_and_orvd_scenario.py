@@ -22,6 +22,7 @@ from extract_irw_passive_simpack_direct_slv_sbr_channels import (
 )
 from irw_passive_multispeed_simpack_direct_slv_scenario_catalog import (
     Scenario,
+    read_startup_longitudinal_velocities,
     require_scenario,
 )
 
@@ -253,15 +254,14 @@ def prepare_orvd_startup_state(
     scenario: Scenario, input_directory: Path
 ) -> tuple[Path, dict[str, object]]:
     document = json.loads(CANONICAL_ORVD_STARTUP.read_text(encoding="utf-8"))
-    source_speed = float(document["initial_longitudinal_speed_meters_per_second"])
-    expected_source_speed = 60.0 / 3.6
-    if not math.isclose(
-        source_speed, expected_source_speed, rel_tol=0.0, abs_tol=1e-14
-    ):
-        raise RuntimeError("canonical IRW startup is not the frozen 60 km/h state")
+    source_speed = 60.0 / 3.6
     target_speed = scenario.initial_speed_kilometres_per_hour / 3.6
     scale = target_speed / source_speed
-    document["initial_longitudinal_speed_meters_per_second"] = target_speed
+    for body in document["free_body_startup_states"]:
+        velocity = body[
+            "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second"
+        ]
+        velocity["x"] *= scale
 
     wheel_states = document.get("revolute_joint_startup_states")
     if not isinstance(wheel_states, list) or len(wheel_states) != 8:
@@ -277,17 +277,7 @@ def prepare_orvd_startup_state(
             "IRW startup wheel-joint set differs from the closed topology"
         )
     for name in IRW_WHEEL_REVOLUTE_JOINT_NAMES:
-        rate = by_name[name].get("rate")
-        if not isinstance(rate, dict) or rate.get("kind") != "explicit_angular_rate":
-            raise RuntimeError(f"IRW startup wheel {name} has no explicit rate")
-        source_rate = rate.get("angular_rate_radians_per_second")
-        if (
-            isinstance(source_rate, bool)
-            or not isinstance(source_rate, (int, float))
-            or not math.isfinite(source_rate)
-        ):
-            raise RuntimeError(f"IRW startup wheel {name} rate is not finite")
-        rate["angular_rate_radians_per_second"] = float(source_rate) * scale
+        by_name[name]["angular_rate_radians_per_second"] *= scale
 
     speed_name = format(scenario.initial_speed_kilometres_per_hour, "g").replace(
         ".", "p"
@@ -580,12 +570,10 @@ def run_orvd(
     performance = json.loads(
         (artifact / "performance.json").read_text(encoding="utf-8")
     )
-    actual_speed = float(metadata["initial_longitudinal_speed_meters_per_second"])
-    expected_speed = scenario.initial_speed_kilometres_per_hour / 3.6
-    if actual_speed != expected_speed:
-        raise RuntimeError(
-            "ORVD artifact initial speed differs from the scenario identity"
-        )
+    if metadata["initial_longitudinal_velocities_meters_per_second"] != (
+        read_startup_longitudinal_velocities(startup)
+    ):
+        raise RuntimeError("ORVD artifact body velocities differ from the scenario startup")
     if metadata["track_irregularity_identifier"] != scenario.irregularity_identifier:
         raise RuntimeError(
             "ORVD artifact irregularity differs from the scenario identity"

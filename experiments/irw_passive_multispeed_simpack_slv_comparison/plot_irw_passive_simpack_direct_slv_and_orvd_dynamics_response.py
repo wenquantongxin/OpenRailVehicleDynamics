@@ -17,6 +17,7 @@ import pandas as pd
 
 from irw_passive_multispeed_simpack_direct_slv_scenario_catalog import (
     Scenario,
+    read_startup_longitudinal_velocities,
     require_scenario,
 )
 
@@ -246,7 +247,7 @@ def initial_orvd_wheel_rates(path: Path) -> np.ndarray:
     document = json.loads(path.read_text(encoding="utf-8"))
     rates = {}
     for joint in document["revolute_joint_startup_states"]:
-        rates[joint["joint_name"]] = joint["rate"]["angular_rate_radians_per_second"]
+        rates[joint["joint_name"]] = joint["angular_rate_radians_per_second"]
     names = (
         "rev_wheel_ff_l",
         "rev_wheel_ff_r",
@@ -315,11 +316,11 @@ def verify_run_scenario_identity(run_root: Path, scenario: Scenario) -> None:
         "ORVD run irregularity differs from the requested scenario",
     )
     require(
-        float(
-            orvd_metadata.get("initial_longitudinal_speed_meters_per_second", math.nan)
-        )
-        == scenario.initial_speed_kilometres_per_hour / 3.6,
-        "ORVD run speed differs from the requested scenario",
+        orvd_manifest["startup_scaling"]["target_speed_metres_per_second"]
+        == scenario.initial_speed_kilometres_per_hour / 3.6
+        and orvd_metadata["initial_longitudinal_velocities_meters_per_second"]
+        == read_startup_longitudinal_velocities(Path(orvd_manifest["resolved_startup_state"])),
+        "ORVD initial body velocities differ from the requested scenario",
     )
     geometry = orvd_metadata.get("input_paths", {}).get("track_geometry", "")
     require(
@@ -489,8 +490,8 @@ def plot(run_root: Path, scenario_identifier: str) -> dict[str, object]:
             "maximum_absolute_forward_wheel_rate_difference_radians_per_second": (
                 float(np.max(np.abs(startup_rates - simpack_initial_rates)))
             ),
-            "orvd_reported_initial_speed_metres_per_second": float(
-                orvd_metadata["initial_longitudinal_speed_meters_per_second"]
+            "orvd_reported_initial_longitudinal_velocities_metres_per_second": (
+                orvd_metadata["initial_longitudinal_velocities_meters_per_second"]
             ),
             "simpack_configured_startvel_metres_per_second": (
                 scenario.initial_speed_kilometres_per_hour / 3.6

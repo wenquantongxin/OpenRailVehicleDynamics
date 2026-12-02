@@ -19,7 +19,6 @@ using strict_json::RequireExactKeys;
 using strict_json::RequireFiniteNumber;
 using strict_json::RequireFiniteVector3;
 using strict_json::RequireIdentifier;
-using strict_json::RequireObject;
 using strict_json::RequireString;
 using strict_json::ThrowExpected;
 
@@ -34,19 +33,6 @@ Eigen::Quaterniond RequireQuaternion(const Json& value,
                               RequireFiniteNumber(value.at("x"), path + ".x"),
                               RequireFiniteNumber(value.at("y"), path + ".y"),
                               RequireFiniteNumber(value.at("z"), path + ".z"));
-}
-
-StartupRunningDirection RequireRunningDirection(const Json& value,
-                                                const std::string& path) {
-    const std::string direction = RequireString(value, path);
-    if (direction == "increasing_track_station") {
-        return StartupRunningDirection::kIncreasingTrackStation;
-    }
-    throw std::invalid_argument(
-        path + " is '" + direction +
-        "'; only 'increasing_track_station' is admitted. Reverse and "
-        "through-zero start-up await qualification of the longitudinal "
-        "creepage and creep force near and across zero speed");
 }
 
 StartupVehicleBinding ParseVehicleBinding(const Json& value,
@@ -110,31 +96,17 @@ WheelPairTargetSupportForces ParseTargetSupportForces(
     return forces;
 }
 
-std::optional<CommonWheelSpinGeneration> ParseCommonWheelSpinGeneration(
-    const Json& value, const std::string& path) {
-    if (value.is_null()) {
-        return std::nullopt;
-    }
-    RequireExactKeys(value, path, {"effective_rolling_radius_meters"});
-    return CommonWheelSpinGeneration{RequireFiniteNumber(
-        value.at("effective_rolling_radius_meters"),
-        path + ".effective_rolling_radius_meters")};
-}
-
 FreeBodyStartupState ParseFreeBodyStartupState(const Json& value,
                                                const std::string& path) {
+    constexpr char kOriginVelocity[] =
+        "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second";
+    constexpr char kAngularVelocity[] =
+        "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second";
     RequireExactKeys(
         value, path,
         {"body_name", "rotation_local_track_from_body", "track_station_from_layout_zero_meters",
          "lateral_offset_in_local_track_frame_meters",
-         "vertical_offset_in_local_track_frame_meters",
-         "explicit_body_angular_velocity_in_inertial_expressed_in_body_"
-         "frame_radians_per_second",
-         "common_wheel_spin_coefficient_in_body_frame",
-         "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_"
-         "frame_meters_per_second",
-         "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_"
-         "frame_meters_per_second"});
+         "vertical_offset_in_local_track_frame_meters", kOriginVelocity, kAngularVelocity});
     FreeBodyStartupState body;
     body.body_name = RequireString(value.at("body_name"), path + ".body_name");
     if (body.body_name.empty()) {
@@ -152,69 +124,17 @@ FreeBodyStartupState ParseFreeBodyStartupState(const Json& value,
     body.vertical_offset_in_local_track_frame_meters = RequireFiniteNumber(
         value.at("vertical_offset_in_local_track_frame_meters"),
         path + ".vertical_offset_in_local_track_frame_meters");
-    body
-        .explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
-        RequireFiniteVector3(
-            value.at(
-                "explicit_body_angular_velocity_in_inertial_expressed_in_"
-                "body_frame_radians_per_second"),
-            path +
-                ".explicit_body_angular_velocity_in_inertial_expressed_in_"
-                "body_frame_radians_per_second");
-    body.common_wheel_spin_coefficient_in_body_frame = RequireFiniteVector3(
-        value.at("common_wheel_spin_coefficient_in_body_frame"),
-        path + ".common_wheel_spin_coefficient_in_body_frame");
-    body
-        .body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
-        RequireFiniteNumber(
-            value.at(
-                "body_origin_lateral_velocity_in_inertial_expressed_in_local_"
-                "track_frame_meters_per_second"),
-            path +
-                ".body_origin_lateral_velocity_in_inertial_expressed_in_"
-                "local_track_frame_meters_per_second");
-    body
-        .body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
-        RequireFiniteNumber(
-            value.at(
-                "body_origin_vertical_velocity_in_inertial_expressed_in_local_"
-                "track_frame_meters_per_second"),
-            path +
-                ".body_origin_vertical_velocity_in_inertial_expressed_in_"
-                "local_track_frame_meters_per_second");
+    body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
+        RequireFiniteVector3(value.at(kOriginVelocity), path + "." + kOriginVelocity);
+    body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+        RequireFiniteVector3(value.at(kAngularVelocity), path + "." + kAngularVelocity);
     return body;
-}
-
-RevoluteJointStartupRate ParseRevoluteJointStartupRate(
-    const Json& value, const std::string& path) {
-    RequireObject(value, path);
-    if (!value.contains("kind")) {
-        ThrowExpected(path, "an object containing the required key 'kind'");
-    }
-    const std::string kind = RequireString(value.at("kind"), path + ".kind");
-    if (kind == "explicit_angular_rate") {
-        RequireExactKeys(
-            value, path,
-            {"kind", "angular_rate_radians_per_second"});
-        return ExplicitRevoluteJointRate{RequireFiniteNumber(
-            value.at("angular_rate_radians_per_second"),
-            path + ".angular_rate_radians_per_second")};
-    }
-    if (kind == "per_common_wheel_spin_magnitude") {
-        RequireExactKeys(value, path, {"kind", "multiplier"});
-        return RevoluteJointRatePerCommonWheelSpin{RequireFiniteNumber(
-            value.at("multiplier"), path + ".multiplier")};
-    }
-    throw std::invalid_argument(
-        path + ".kind is '" + kind +
-        "'; expected 'explicit_angular_rate' or "
-        "'per_common_wheel_spin_magnitude'");
 }
 
 RevoluteJointStartupState ParseRevoluteJointStartupState(
     const Json& value, const std::string& path) {
     RequireExactKeys(value, path,
-                     {"joint_name", "position_radians", "rate"});
+                     {"joint_name", "position_radians", "angular_rate_radians_per_second"});
     RevoluteJointStartupState joint;
     joint.joint_name =
         RequireString(value.at("joint_name"), path + ".joint_name");
@@ -223,8 +143,8 @@ RevoluteJointStartupState ParseRevoluteJointStartupState(
     }
     joint.position_radians = RequireFiniteNumber(value.at("position_radians"),
                                                  path + ".position_radians");
-    joint.rate =
-        ParseRevoluteJointStartupRate(value.at("rate"), path + ".rate");
+    joint.angular_rate_radians_per_second = RequireFiniteNumber(
+        value.at("angular_rate_radians_per_second"), path + ".angular_rate_radians_per_second");
     return joint;
 }
 
@@ -319,8 +239,6 @@ ResolvedStartupState LoadResolvedStartupStateFromJsonFile(
         {"vehicle_binding", "wheel_rail_binding",
          "load_condition_identifier",
          "gravitational_acceleration_meters_per_second_squared",
-         "running_direction", "initial_longitudinal_speed_meters_per_second",
-         "common_wheel_spin_generation",
          "rail_profile_reference_vertical_offset_meters",
          "wheel_pair_target_support_forces",
          "free_body_startup_states",
@@ -333,7 +251,6 @@ ResolvedStartupState LoadResolvedStartupStateFromJsonFile(
     ResolvedStartupState state;
     state.vehicle_binding =
         ParseVehicleBinding(root.at("vehicle_binding"), "$.vehicle_binding");
-    RequireObject(root.at("wheel_rail_binding"), "$.wheel_rail_binding");
     state.wheel_rail_binding = ParseWheelRailBinding(
         root.at("wheel_rail_binding"), "$.wheel_rail_binding");
     state.load_condition_identifier =
@@ -344,14 +261,6 @@ ResolvedStartupState LoadResolvedStartupStateFromJsonFile(
         RequireFiniteNumber(
             root.at("gravitational_acceleration_meters_per_second_squared"),
             "$.gravitational_acceleration_meters_per_second_squared");
-    state.running_direction = RequireRunningDirection(
-        root.at("running_direction"), "$.running_direction");
-    state.initial_longitudinal_speed_meters_per_second = RequireFiniteNumber(
-        root.at("initial_longitudinal_speed_meters_per_second"),
-        "$.initial_longitudinal_speed_meters_per_second");
-    state.common_wheel_spin_generation = ParseCommonWheelSpinGeneration(
-        root.at("common_wheel_spin_generation"),
-        "$.common_wheel_spin_generation");
     state.rail_profile_reference_vertical_offset_meters = RequireFiniteNumber(
         root.at("rail_profile_reference_vertical_offset_meters"),
         "$.rail_profile_reference_vertical_offset_meters");

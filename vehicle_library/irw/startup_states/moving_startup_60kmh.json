@@ -10,9 +10,6 @@
   },
   "load_condition_identifier": "irw_balanced_nominal_preload",
   "gravitational_acceleration_meters_per_second_squared": 9.81,
-  "running_direction": "increasing_track_station",
-  "initial_longitudinal_speed_meters_per_second": 16.666666666666668,
-  "common_wheel_spin_generation": null,
   "rail_profile_reference_vertical_offset_meters": 2.3002624511718752e-08,
   "wheel_pair_target_support_forces": [
     {
@@ -48,18 +45,16 @@
       "track_station_from_layout_zero_meters": 0.0,
       "lateral_offset_in_local_track_frame_meters": -1.097034186889446e-16,
       "vertical_offset_in_local_track_frame_meters": 0.00011757754597536986,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "frame_front",
@@ -72,18 +67,16 @@
       "track_station_from_layout_zero_meters": 8.75,
       "lateral_offset_in_local_track_frame_meters": -1.0076393671195088e-15,
       "vertical_offset_in_local_track_frame_meters": -0.4299150376545036,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "frame_rear",
@@ -96,18 +89,16 @@
       "track_station_from_layout_zero_meters": -8.75,
       "lateral_offset_in_local_track_frame_meters": 5.973965005297243e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42991503765450345,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "axlebridge_ff",
@@ -120,18 +111,16 @@
       "track_station_from_layout_zero_meters": 9.999999994586057,
       "lateral_offset_in_local_track_frame_meters": 1.0674926879778026e-15,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433285,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "axlebridge_fr",
@@ -144,18 +133,16 @@
       "track_station_from_layout_zero_meters": 7.500000005413945,
       "lateral_offset_in_local_track_frame_meters": -1.0918693190044422e-15,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433274,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "axlebridge_rf",
@@ -168,18 +155,16 @@
       "track_station_from_layout_zero_meters": -7.500000005413945,
       "lateral_offset_in_local_track_frame_meters": 3.330143903182503e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433257,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     },
     {
       "body_name": "axlebridge_rr",
@@ -192,84 +177,58 @@
       "track_station_from_layout_zero_meters": -9.999999994586055,
       "lateral_offset_in_local_track_frame_meters": -3.344432695467895e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433257,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
-        "x": 0.0,
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
+        "x": 16.666666666666668,
         "y": 0.0,
         "z": 0.0
       },
-      "common_wheel_spin_coefficient_in_body_frame": {
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
         "x": 0.0,
         "y": 0.0,
         "z": 0.0
-      },
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.0
+      }
     }
   ],
   "revolute_joint_startup_states": [
     {
       "joint_name": "rev_wheel_ff_l",
       "position_radians": 0.3153339734718726,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205281
-      }
+      "angular_rate_radians_per_second": 38.78228502205281
     },
     {
       "joint_name": "rev_wheel_ff_r",
       "position_radians": -0.06317638965070542,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.782285022052854
-      }
+      "angular_rate_radians_per_second": 38.782285022052854
     },
     {
       "joint_name": "rev_wheel_fr_l",
       "position_radians": -0.025102324383414906,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205282
-      }
+      "angular_rate_radians_per_second": 38.78228502205282
     },
     {
       "joint_name": "rev_wheel_fr_r",
       "position_radians": -0.33709418242954087,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.782285022052854
-      }
+      "angular_rate_radians_per_second": 38.782285022052854
     },
     {
       "joint_name": "rev_wheel_rf_l",
       "position_radians": -0.002613479380619458,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205286
-      }
+      "angular_rate_radians_per_second": 38.78228502205286
     },
     {
       "joint_name": "rev_wheel_rf_r",
       "position_radians": 0.005577055870152081,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205285
-      }
+      "angular_rate_radians_per_second": 38.78228502205285
     },
     {
       "joint_name": "rev_wheel_rr_l",
       "position_radians": 0.0005341934393015048,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205285
-      }
+      "angular_rate_radians_per_second": 38.78228502205285
     },
     {
       "joint_name": "rev_wheel_rr_r",
       "position_radians": 0.00021224274270999753,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 38.78228502205286
-      }
+      "angular_rate_radians_per_second": 38.78228502205286
     }
   ],
   "ball_rpy_joint_startup_states": [

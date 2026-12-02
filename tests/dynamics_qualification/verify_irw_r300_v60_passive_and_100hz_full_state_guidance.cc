@@ -59,12 +59,11 @@ std::string ReadWholeFile(const std::filesystem::path& path) {
                        std::istreambuf_iterator<char>());
 }
 
-std::filesystem::path WriteJsonField(
-    const std::filesystem::path& source,
-    const std::filesystem::path& destination, std::string_view field,
-    const nlohmann::json& value) {
+std::filesystem::path WriteJsonField(const std::filesystem::path& source,
+                                     const std::filesystem::path& destination,
+                                     std::string_view pointer, const nlohmann::json& value) {
     nlohmann::json document = nlohmann::json::parse(ReadWholeFile(source));
-    document[std::string(field)] = value;
+    document.at(nlohmann::json::json_pointer(std::string(pointer))) = value;
     std::ofstream output(destination, std::ios::out | std::ios::binary);
     if (!output) {
         throw std::runtime_error("could not write " + destination.string());
@@ -606,10 +605,12 @@ void CheckRealIrwRun(char** argv, const std::filesystem::path& root) {
     configuration.track_geometry_path = std::filesystem::relative(argv[3]);
     configuration.resolved_startup_state_path = WriteJsonField(
         argv[2], root / "wrong-passive-speed.json",
-        "initial_longitudinal_speed_meters_per_second", 80.0 / 3.6);
+        "/free_body_startup_states/3/"
+        "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second/x",
+        80.0 / 3.6);
     configuration.output_directory = root / "wrong-passive-speed";
     Require(Throws([&] { (void)RunIrwPassiveScenario(configuration); }),
-            "the 60 km/h passive identity accepted an 80 km/h startup");
+            "the 60 km/h passive identity accepted one axle bridge starting at 80 km/h");
 
     configuration.resolved_startup_state_path = WriteFirstWheelPositionOffset(
         argv[2], root / "wrong-passive-wheel-phase.json", 0.01);
@@ -952,16 +953,13 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
     invalid = configuration;
     invalid.resolved_startup_state_path = root / "wrong-passive-speed.json";
     invalid.output_directory = root / "wrong-guidance-speed";
-    Require(Throws([&] {
-                (void)RunIrwR300Aar5V60At100HzFullStateGuidance(invalid);
-            }),
-            "the 60 km/h guidance identity accepted an 80 km/h startup");
+    Require(Throws([&] { (void)RunIrwR300Aar5V60At100HzFullStateGuidance(invalid); }),
+            "the 60 km/h guidance identity accepted one axle bridge starting at 80 km/h");
 
     invalid = configuration;
     invalid.controller_configuration_path = WriteJsonField(
         argv[5], root / "wrong-guidance-controller.json",
-        "irw_full_state_wheel_speed_guidance_controller_identifier",
-        "different_controller");
+        "/irw_full_state_wheel_speed_guidance_controller_identifier", "different_controller");
     invalid.output_directory = root / "wrong-guidance-controller";
     Require(Throws([&] {
                 (void)RunIrwR300Aar5V60At100HzFullStateGuidance(invalid);
@@ -971,8 +969,7 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
     invalid = configuration;
     invalid.torque_conditioner_configuration_path = WriteJsonField(
         argv[6], root / "wrong-guidance-conditioner.json",
-        "wheel_drive_torque_command_conditioner_identifier",
-        "different_conditioner");
+        "/wheel_drive_torque_command_conditioner_identifier", "different_conditioner");
     invalid.output_directory = root / "wrong-guidance-conditioner";
     Require(Throws([&] {
                 (void)RunIrwR300Aar5V60At100HzFullStateGuidance(invalid);

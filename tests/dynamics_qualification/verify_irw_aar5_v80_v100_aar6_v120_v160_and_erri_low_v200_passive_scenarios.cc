@@ -3,8 +3,6 @@
 // numerical recipe.
 
 #include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -75,52 +73,15 @@ std::filesystem::path WriteIrwStartupScaledFromV60(
     const std::filesystem::path& destination,
     double target_speed_meters_per_second) {
     nlohmann::json document = nlohmann::json::parse(ReadWholeFile(source));
-    const double source_speed =
-        document.at("initial_longitudinal_speed_meters_per_second")
-            .get<double>();
-    if (source_speed != kV60MetersPerSecond ||
-        !std::isfinite(target_speed_meters_per_second) ||
-        target_speed_meters_per_second <= 0.0) {
-        throw std::runtime_error(
-            "IRW start-up source is not the finite 60 km/h state");
+    const double scale = target_speed_meters_per_second / kV60MetersPerSecond;
+    for (auto& body : document.at("free_body_startup_states")) {
+        auto& velocity = body.at(
+            "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second");
+        velocity.at("x") = velocity.at("x").get<double>() * scale;
     }
-    const double scale = target_speed_meters_per_second / source_speed;
-    document["initial_longitudinal_speed_meters_per_second"] =
-        target_speed_meters_per_second;
-
-    constexpr std::array<std::string_view, 8> kWheelJoints{
-        "rev_wheel_ff_l", "rev_wheel_ff_r", "rev_wheel_fr_l",
-        "rev_wheel_fr_r", "rev_wheel_rf_l", "rev_wheel_rf_r",
-        "rev_wheel_rr_l", "rev_wheel_rr_r"};
-    std::array<bool, kWheelJoints.size()> seen{};
-    auto& states = document.at("revolute_joint_startup_states");
-    if (!states.is_array() || states.size() != kWheelJoints.size()) {
-        throw std::runtime_error(
-            "IRW start-up does not contain the closed eight-wheel set");
-    }
-    for (auto& state : states) {
-        const std::string name = state.at("joint_name").get<std::string>();
-        const auto iterator = std::ranges::find(kWheelJoints, name);
-        if (iterator == kWheelJoints.end()) {
-            throw std::runtime_error("IRW start-up contains an unknown wheel");
-        }
-        const std::size_t index =
-            static_cast<std::size_t>(iterator - kWheelJoints.begin());
-        if (seen[index]) {
-            throw std::runtime_error("IRW start-up repeats a wheel identity");
-        }
-        seen[index] = true;
-        auto& rate = state.at("rate");
-        if (rate.at("kind").get<std::string>() !=
-            "explicit_angular_rate") {
-            throw std::runtime_error("IRW wheel rate is not explicit");
-        }
-        const double source_rate =
-            rate.at("angular_rate_radians_per_second").get<double>();
-        if (!std::isfinite(source_rate)) {
-            throw std::runtime_error("IRW wheel rate is not finite");
-        }
-        rate["angular_rate_radians_per_second"] = source_rate * scale;
+    for (auto& joint : document.at("revolute_joint_startup_states")) {
+        auto& rate = joint.at("angular_rate_radians_per_second");
+        rate = rate.get<double>() * scale;
     }
     WriteJson(destination, document);
     return destination;
@@ -157,7 +118,6 @@ WriteIrwStartupsWithOneMismatchedWheelRate(
         nlohmann::json candidate = source;
         auto& rate = candidate.at("revolute_joint_startup_states")
                          .at(index)
-                         .at("rate")
                          .at("angular_rate_radians_per_second");
         rate = rate.get<double>() + 1.0;
         const std::filesystem::path path =
@@ -209,22 +169,19 @@ void CheckScenario(const ScenarioExpectation& expected,
         ReadWholeFile(configuration.output_directory / "metadata.json"));
     const auto& contract = metadata.at("numerical_execution_contract");
     const auto& input_paths = metadata.at("input_paths");
-    Require(metadata.at("qualification_vehicle_recipe") ==
-                    expected.metadata_label &&
-                metadata.at("initial_longitudinal_speed_meters_per_second") ==
-                    expected.speed_meters_per_second &&
-                metadata.at("track_irregularity_identifier") ==
-                    expected.irregularity &&
-                contract.at("integrator_recipe_identifier") ==
-                    "cvode_bdf5" &&
+    const auto& body_velocities = metadata.at("initial_longitudinal_velocities_meters_per_second");
+    Require(metadata.at("qualification_vehicle_recipe") == expected.metadata_label &&
+                body_velocities.size() == 7 &&
+                std::all_of(
+                    body_velocities.begin(), body_velocities.end(),
+                    [&](const auto& value) { return value == expected.speed_meters_per_second; }) &&
+                metadata.at("track_irregularity_identifier") == expected.irregularity &&
+                contract.at("integrator_recipe_identifier") == "cvode_bdf5" &&
                 contract.at("maximum_bdf_order") == 5 &&
                 contract.at("relative_tolerance") == 1.0e-9 &&
-                contract.at("generalized_position_absolute_tolerance") ==
-                    1.0e-9 &&
-                contract.at("generalized_velocity_absolute_tolerance") ==
-                    1.0e-8 &&
-                contract.at("series_force_absolute_tolerance_newtons") ==
-                    1.0e-7,
+                contract.at("generalized_position_absolute_tolerance") == 1.0e-9 &&
+                contract.at("generalized_velocity_absolute_tolerance") == 1.0e-8 &&
+                contract.at("series_force_absolute_tolerance_newtons") == 1.0e-7,
             "a declared scenario published the wrong physical or numerical "
             "identity");
     Require(std::filesystem::path(

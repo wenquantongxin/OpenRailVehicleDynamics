@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
+
+
+def read_startup_longitudinal_velocities(path: Path) -> dict[str, float]:
+    startup = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        body["body_name"]: body[
+            "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second"
+        ]["x"]
+        for body in startup["free_body_startup_states"]
+    }
 
 
 @dataclass(frozen=True)

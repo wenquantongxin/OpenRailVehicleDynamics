@@ -5,6 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -310,19 +311,10 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
     }
     const ResolvedStartupState& startup_state = expanded;
 
-    // 5. Resolve the optional rigid-wheelset authority before touching a
-    // context. IRW has no generated common spin: its axle-body angular
-    // velocity and its two wheel-to-axle relative rates are explicit state.
-    double common_wheel_spin_magnitude = 0.0;
-    if (startup_state.common_wheel_spin_generation.has_value()) {
-        common_wheel_spin_magnitude =
-            startup_state.initial_longitudinal_speed_meters_per_second /
-            startup_state.common_wheel_spin_generation
-                ->effective_rolling_radius_meters;
-        if (!std::isfinite(common_wheel_spin_magnitude)) {
-            Reject("initial_longitudinal_speed_meters_per_second divided by "
-                   "common_wheel_spin_generation."
-                   "effective_rolling_radius_meters is not finite");
+    std::unordered_set<std::string_view> contact_carrier_bodies;
+    if (contact_plan != nullptr) {
+        for (int i = 0; i < contact_plan->carrier_count(); ++i) {
+            contact_carrier_bodies.insert(contact_plan->carrier_definition(i).body_name);
         }
     }
 
@@ -353,6 +345,14 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
                    "' has a free-body start-up state, but this model does not "
                    "declare it free; its coordinates belong to the joints that "
                    "relate it");
+        }
+        // Near-zero and through-zero wheel-rail physics has not been qualified
+        // against the reference tool. This is a physics debt, not a missing accessor.
+        if (contact_carrier_bodies.contains(body.body_name) &&
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
+                    .x() <= 0.0) {
+            Reject("contact carrier body '" + body.body_name +
+                   "' requires positive initial longitudinal velocity");
         }
         const PlacedBody placed{&body, model.GetFreeBodyPositionRange(handle),
                                 model.GetFreeBodyVelocityRange(handle),
@@ -502,53 +502,21 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         // Both stated velocities are inertial velocities; only the basis they
         // are written in differs, so this is a change of basis and nothing
         // else. No transport term of the track frame enters.
-        const Eigen::Vector3d angular_velocity_in_body =
-            placed.state
-                ->explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second +
-            placed.state->common_wheel_spin_coefficient_in_body_frame *
-                common_wheel_spin_magnitude;
-        if (!angular_velocity_in_body.allFinite()) {
-            Reject("the expanded angular velocity of '" +
-                   placed.state->body_name + "' is not finite");
-        }
-        const Eigen::Vector3d angular_velocity_in_inertial =
-            body_pose.rotation_reference_from_body * angular_velocity_in_body;
-        const Eigen::Vector3d origin_velocity_in_track(
-            startup_state.initial_longitudinal_speed_meters_per_second,
-            placed.state
-                ->body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
-            placed.state
-                ->body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second);
-        const Eigen::Vector3d origin_velocity_in_inertial =
-            pose.rotation_inertial_from_track() *
-            origin_velocity_in_track;
-        const int velocity_start =
-            position_count + placed.velocities.start();
+        const int velocity_start = position_count + placed.velocities.start();
         continuous_state.segment<3>(velocity_start) =
-            angular_velocity_in_inertial;
+            body_pose.rotation_reference_from_body *
+            placed.state
+                ->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
         continuous_state.segment<3>(velocity_start + 3) =
-            origin_velocity_in_inertial;
+            pose.rotation_inertial_from_track() *
+            placed.state
+                ->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
     }
     for (const PlacedJoint& placed : placed_joints) {
         world_positions.revolute_joints.push_back(
             {placed.state->joint_name, placed.state->position_radians});
-        double rate = 0.0;
-        if (const auto* explicit_rate =
-                std::get_if<ExplicitRevoluteJointRate>(
-                    &placed.state->rate)) {
-            rate = explicit_rate->angular_rate_radians_per_second;
-        } else {
-            rate = std::get<RevoluteJointRatePerCommonWheelSpin>(
-                       placed.state->rate)
-                       .multiplier *
-                   common_wheel_spin_magnitude;
-        }
-        if (!std::isfinite(rate)) {
-            Reject("the resolved rate of joint '" +
-                   placed.state->joint_name + "' is not finite");
-        }
         continuous_state[position_count + placed.velocities.start()] =
-            rate;
+            placed.state->angular_rate_radians_per_second;
     }
     for (const PlacedBallRpyJoint& placed : placed_ball_joints) {
         world_positions.ball_rpy_joints.push_back(

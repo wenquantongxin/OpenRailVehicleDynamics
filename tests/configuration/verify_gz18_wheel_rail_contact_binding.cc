@@ -7,6 +7,9 @@
 // and a real
 // profile evaluation that stays allocation-free after preparation.
 
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -16,9 +19,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-
-#include <Eigen/Core>
-#include <Eigen/Geometry>
 
 #include "orvd/configuration/gz18_wheel_rail_contact.h"
 #include "orvd/configuration/load_profile_points.h"
@@ -123,8 +123,17 @@ WheelRailContactInput MakeInput(const Gz18WheelRailContact& contact,
         .roll_radians = 0.0,
         .yaw_radians = 0.0,
     };
-    pose_input.track_station_rate_meters_per_second =
-        startup.initial_longitudinal_speed_meters_per_second;
+    const auto wheelset =
+        std::ranges::find(startup.free_body_startup_states, "front_leading_wheelset",
+                          &orvd::configuration::FreeBodyStartupState::body_name);
+    if (wheelset == startup.free_body_startup_states.end()) {
+        throw std::runtime_error("GZ18 fixture has no front_leading_wheelset");
+    }
+    const auto& velocity =
+        wheelset->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+    const auto& omega =
+        wheelset->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
+    pose_input.track_station_rate_meters_per_second = velocity.x();
 
     WheelRailContactInput input;
     input.pose = BuildContactPoseScalars(constants, pose_input);
@@ -139,17 +148,10 @@ WheelRailContactInput MakeInput(const Gz18WheelRailContact& contact,
         0.0, constants.wheel_lateral_datum_meters,
         -constants.nominal_rolling_radius_meters);
     input.wheel.rotation_track_from_profile = Eigen::Matrix3d::Identity();
-    input.wheel.origin_velocity_track_meters_per_second = Eigen::Vector3d(
-        startup.initial_longitudinal_speed_meters_per_second, 0.0, 0.0);
-    const double spin =
-        -startup.initial_longitudinal_speed_meters_per_second /
-        startup.common_wheel_spin_generation
-            ->effective_rolling_radius_meters;
-    input.wheel.angular_velocity_track_radians_per_second =
-        Eigen::Vector3d(0.0, spin, 0.0);
-    input.wheel.arc_rate_meters_per_second =
-        startup.initial_longitudinal_speed_meters_per_second;
-    input.wheel.wheel_pitch_rate_radians_per_second = spin;
+    input.wheel.origin_velocity_track_meters_per_second = velocity;
+    input.wheel.angular_velocity_track_radians_per_second = omega;
+    input.wheel.arc_rate_meters_per_second = velocity.x();
+    input.wheel.wheel_pitch_rate_radians_per_second = omega.y();
     return input;
 }
 

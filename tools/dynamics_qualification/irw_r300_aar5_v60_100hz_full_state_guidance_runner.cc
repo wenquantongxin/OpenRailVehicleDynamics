@@ -732,9 +732,12 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     const auto startup =
         configuration::LoadResolvedStartupStateFromJsonFile(
             resolved.resolved_startup_state_path);
-    if (startup.initial_longitudinal_speed_meters_per_second != 60.0 / 3.6) {
-        Reject("the resolved startup state is not the closed 60 km/h "
-               "identity");
+    for (const auto& body : startup.free_body_startup_states) {
+        if (body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
+                .x() != 60.0 / 3.6) {
+            Reject("the 60 km/h guidance scenario requires 60 km/h longitudinal velocity for '" +
+                   body.body_name + "'");
+        }
     }
     auto line = configuration::LoadTrackGeometryFromJsonFile(
         resolved.track_geometry_path);

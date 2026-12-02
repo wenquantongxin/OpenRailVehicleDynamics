@@ -12,7 +12,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
@@ -29,14 +28,12 @@ namespace {
 using orvd::configuration::AssembledVehicleSystem;
 using orvd::configuration::AssembleResolvedInitialContext;
 using orvd::configuration::AssembleVehicleSystem;
-using orvd::configuration::ExplicitRevoluteJointRate;
 using orvd::configuration::FreeBodyStartupState;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
 using orvd::configuration::LoadTrackGeometryFromJsonFile;
 using orvd::configuration::LoadVehicleDefinitionFromJsonFile;
 using orvd::configuration::ResolvedInitialContext;
 using orvd::configuration::ResolvedStartupState;
-using orvd::configuration::RevoluteJointRatePerCommonWheelSpin;
 using orvd::configuration::VehicleDefinition;
 using orvd::track_geometry::TrackGeometry;
 using orvd::track_geometry::TrackScalarProfile;
@@ -100,55 +97,6 @@ FreeBodyStartupState& MutableBodyState(ResolvedStartupState& state,
                            std::string(body_name));
 }
 
-Eigen::Vector3d GeneratedSpinInBody(const ResolvedStartupState& state,
-                                    std::string_view body_name) {
-    if (!state.common_wheel_spin_generation.has_value()) {
-        return Eigen::Vector3d::Zero();
-    }
-    const double magnitude = state.initial_longitudinal_speed_meters_per_second /
-                             state.common_wheel_spin_generation
-                                 ->effective_rolling_radius_meters;
-    for (const FreeBodyStartupState& body : state.free_body_startup_states) {
-        if (body.body_name == body_name) {
-            return magnitude *
-                   body.common_wheel_spin_coefficient_in_body_frame;
-        }
-    }
-    throw std::logic_error("test fixture has no body state for " +
-                           std::string(body_name));
-}
-
-double ResolvedJointRate(const ResolvedStartupState& state,
-                         const orvd::configuration::RevoluteJointStartupState&
-                             joint) {
-    if (const auto* explicit_rate =
-            std::get_if<ExplicitRevoluteJointRate>(&joint.rate)) {
-        return explicit_rate->angular_rate_radians_per_second;
-    }
-    if (!state.common_wheel_spin_generation.has_value()) {
-        throw std::logic_error(
-            "test fixture uses a generated joint rate without a common "
-            "wheel-spin authority");
-    }
-    const double magnitude = state.initial_longitudinal_speed_meters_per_second /
-                             state.common_wheel_spin_generation
-                                 ->effective_rolling_radius_meters;
-    return std::get<RevoluteJointRatePerCommonWheelSpin>(joint.rate)
-               .multiplier *
-           magnitude;
-}
-
-int CommonSpinBodyCount(const ResolvedStartupState& state) {
-    int count = 0;
-    for (const FreeBodyStartupState& body : state.free_body_startup_states) {
-        if (body.common_wheel_spin_coefficient_in_body_frame !=
-            Eigen::Vector3d::Zero()) {
-            ++count;
-        }
-    }
-    return count;
-}
-
 Eigen::VectorXd CopyState(const AssembledVehicleSystem& system,
                           const ResolvedInitialContext& resolved) {
     Eigen::VectorXd state(system.system().continuous_state_size());
@@ -177,17 +125,12 @@ void CheckStateMatchesRecord(const ResolvedStartupState& startup, const TrackGeo
                 Eigen::Vector3d(
                     0.0, body.lateral_offset_in_local_track_frame_meters,
                     body.vertical_offset_in_local_track_frame_meters);
-        const Eigen::Vector3d angular_velocity_in_body =
-            body.explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second +
-            GeneratedSpinInBody(startup, body.body_name);
         const Eigen::Vector3d expected_angular_velocity =
-            expected_rotation * angular_velocity_in_body;
+            expected_rotation *
+            body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
         const Eigen::Vector3d expected_origin_velocity =
             pose.rotation_inertial_from_track() *
-            Eigen::Vector3d(
-                startup.initial_longitudinal_speed_meters_per_second,
-                body.body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
-                body.body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second);
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
 
         const auto handle = model.GetRigidBodyByName(body.body_name);
         const auto q = model.GetFreeBodyPositionRange(handle);
@@ -202,16 +145,14 @@ void CheckStateMatchesRecord(const ResolvedStartupState& startup, const TrackGeo
                         .cwiseAbs()
                         .maxCoeff() < 1.0e-12,
                 "a body origin does not equal p_IT plus R_IT times its offset");
-        Require((velocities.segment<3>(v.start()) - expected_angular_velocity)
+        Require(
+            (velocities.segment<3>(v.start()) - expected_angular_velocity).cwiseAbs().maxCoeff() <
+                1.0e-12,
+            "a body angular velocity does not match its record");
+        Require((velocities.segment<3>(v.start() + 3) - expected_origin_velocity)
                         .cwiseAbs()
                         .maxCoeff() < 1.0e-12,
-                "a body angular velocity does not match the expanded record");
-        Require((velocities.segment<3>(v.start() + 3) -
-                 expected_origin_velocity)
-                        .cwiseAbs()
-                        .maxCoeff() < 1.0e-12,
-                "a body origin velocity does not match V0 and its stated "
-                "lateral and vertical components");
+                "a body origin velocity does not match its track-frame components");
     }
 
     for (const auto& joint : startup.revolute_joint_startup_states) {
@@ -220,7 +161,7 @@ void CheckStateMatchesRecord(const ResolvedStartupState& startup, const TrackGeo
                     joint.position_radians,
                 "a joint position was not mapped by name");
         Require(velocities[model.GetJointVelocityRange(handle).start()] ==
-                    ResolvedJointRate(startup, joint),
+                    joint.angular_rate_radians_per_second,
                 "a joint rate was not resolved from its named definition");
     }
     for (const auto& joint : startup.ball_rpy_joint_startup_states) {
@@ -265,42 +206,28 @@ void CheckStateMatchesRecord(const ResolvedStartupState& startup, const TrackGeo
             "nominal forces do not equal the values resolved by element name");
 }
 
-int CountBodiesWithChangedAngularVelocity(
-    const VehicleDefinition& vehicle, const AssembledVehicleSystem& system,
-    const ResolvedInitialContext& left, const ResolvedInitialContext& right) {
-    int changed = 0;
-    for (const auto& body : vehicle.rigid_bodies) {
-        if (!body.moves_freely_in_world)
-            continue;
-        const auto handle = system.model().GetRigidBodyByName(body.name);
-        const auto range = system.model().GetFreeBodyVelocityRange(handle);
-        if (left.context().generalized_velocities()
-                .segment<3>(range.start()) !=
-            right.context().generalized_velocities()
-                .segment<3>(range.start())) {
-            ++changed;
-        }
-    }
-    return changed;
-}
+void CheckIndependentBodyVelocities(const AssembledVehicleSystem& system,
+                                    ResolvedStartupState startup) {
+    auto& leading = MutableBodyState(startup, "front_leading_wheelset");
+    leading.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x() =
+        12.0;
+    auto& trailing = MutableBodyState(startup, "rear_trailing_wheelset");
+    trailing.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x() =
+        18.0;
+    auto& carbody = MutableBodyState(startup, "carbody");
+    carbody.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x() =
+        -2.0;
+    const auto resolved = AssembleResolvedInitialContext(system, startup, kLayoutReferenceStation);
+    CheckStateMatchesRecord(startup, system.contact_force_plan()->track_geometry(), system,
+                            resolved);
 
-int CountBodiesWithChangedOriginVelocity(
-    const VehicleDefinition& vehicle, const AssembledVehicleSystem& system,
-    const ResolvedInitialContext& left, const ResolvedInitialContext& right) {
-    int changed = 0;
-    for (const auto& body : vehicle.rigid_bodies) {
-        if (!body.moves_freely_in_world)
-            continue;
-        const auto handle = system.model().GetRigidBodyByName(body.name);
-        const auto range = system.model().GetFreeBodyVelocityRange(handle);
-        if (left.context().generalized_velocities()
-                .segment<3>(range.start() + 3) !=
-            right.context().generalized_velocities()
-                .segment<3>(range.start() + 3)) {
-            ++changed;
-        }
-    }
-    return changed;
+    leading.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x() =
+        0.0;
+    RequireRefusal(
+        [&] { (void)AssembleResolvedInitialContext(system, startup, kLayoutReferenceStation); },
+        "contact carrier body 'front_leading_wheelset' requires positive initial longitudinal "
+        "velocity",
+        "a stationary contact carrier");
 }
 
 void CheckPointToPointPlacement(const VehicleDefinition& vehicle,
@@ -384,6 +311,7 @@ void CheckThreeCarAssembly(const VehicleDefinition& vehicle, const ResolvedStart
     auto train = AssembleConsistContactScenario(
         vehicle, startup, consist, PrepareGz18VehicleContact(vehicle, startup, root), line, 0.0);
     const auto& single_system = single->vehicle_system();
+    CheckIndependentBodyVelocities(single_system, startup);
     const auto& consist_system = train->vehicle_system();
     Require(consist_system.instance_bindings().size() == 3 &&
                 consist_system.model().num_rigid_bodies() == 51 &&
@@ -662,49 +590,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        // V0 is active: changing it changes seven longitudinal velocities,
-        // four wheelset spins and eight pivot rates together.
-        {
-            ResolvedStartupState edited = startup;
-            edited.initial_longitudinal_speed_meters_per_second *= 0.73;
-            const ResolvedInitialContext other = AssembleResolvedInitialContext(
-                *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(edited, line, *system, other);
-            Require(CountBodiesWithChangedOriginVelocity(vehicle, *system,
-                                                         baseline, other) ==
-                        static_cast<int>(
-                            startup.free_body_startup_states.size()),
-                    "changing V0 did not reach every GZ18 free body");
-            Require(CountBodiesWithChangedAngularVelocity(vehicle, *system,
-                                                          baseline, other) ==
-                        CommonSpinBodyCount(startup),
-                    "changing V0 did not reach exactly the wheelsets' spins");
-        }
-
-        // The common effective radius only changes angular rates. It is a
-        // consumed input, not a descriptive magic number.
-        {
-            ResolvedStartupState edited = startup;
-            if (!edited.common_wheel_spin_generation.has_value()) {
-                throw std::logic_error(
-                    "the GZ18 record has no common wheel-spin generation");
-            }
-            edited.common_wheel_spin_generation
-                ->effective_rolling_radius_meters *= 1.37;
-            const ResolvedInitialContext other = AssembleResolvedInitialContext(
-                *system, edited, line, kLayoutReferenceStation);
-            CheckStateMatchesRecord(edited, line, *system, other);
-            Require(CountBodiesWithChangedOriginVelocity(vehicle, *system,
-                                                         baseline, other) == 0,
-                    "changing effective radius changed a body origin velocity");
-            Require(CountBodiesWithChangedAngularVelocity(vehicle, *system,
-                                                          baseline, other) ==
-                        CommonSpinBodyCount(startup),
-                    "changing effective radius did not reach exactly the "
-                    "wheelsets' spins");
-        }
-
-        // Name, not declaration order, selects every generated angular rate.
+        // Name, not declaration order, selects each body velocity and joint rate.
         {
             ResolvedStartupState edited = startup;
             const std::vector<Eigen::Vector3d> axes{
@@ -713,18 +599,16 @@ int main(int argc, char** argv) {
             for (std::size_t i = 0;
                  i < edited.wheel_pair_target_support_forces.size(); ++i) {
                 MutableBodyState(
-                    edited,
-                    edited.wheel_pair_target_support_forces[i]
-                        .station_reference_body_name)
-                    .common_wheel_spin_coefficient_in_body_frame = axes[i];
+                    edited, edited.wheel_pair_target_support_forces[i].station_reference_body_name)
+                    .body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+                    axes[i];
             }
             for (std::size_t i = 0;
                  i < edited.revolute_joint_startup_states.size(); ++i) {
                 edited.revolute_joint_startup_states[i].position_radians =
                     0.01 * static_cast<double>(i + 1);
-                edited.revolute_joint_startup_states[i].rate =
-                    RevoluteJointRatePerCommonWheelSpin{
-                        0.25 + 0.125 * static_cast<double>(i)};
+                edited.revolute_joint_startup_states[i].angular_rate_radians_per_second =
+                    0.25 + 0.125 * static_cast<double>(i);
             }
             for (std::size_t i = 0;
                  i < edited.series_spring_viscous_damper_force_states.size();
@@ -796,12 +680,11 @@ int main(int argc, char** argv) {
                 Eigen::AngleAxisd(-0.23, Eigen::Vector3d::UnitX());
             carbody.lateral_offset_in_local_track_frame_meters = 0.3;
             carbody.vertical_offset_in_local_track_frame_meters = -0.2;
-            carbody.explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+            carbody.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
                 Eigen::Vector3d(0.1, -0.2, 0.3);
-            carbody.body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
-                0.4;
-            carbody.body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
-                -0.5;
+            carbody
+                .body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
+                Eigen::Vector3d(12.3, 0.4, -0.5);
             const double carbody_station =
                 kLayoutReferenceStation + carbody.track_station_from_layout_zero_meters;
             double foremost_wheelset_station =
@@ -840,18 +723,6 @@ int main(int argc, char** argv) {
                     "reversed track/body rotation composition");
         }
 
-        {
-            ResolvedStartupState edited = startup;
-            edited.common_wheel_spin_generation.reset();
-            RequireRefusal(
-                [&] {
-                    (void)AssembleResolvedInitialContext(
-                        *system, edited, line, kLayoutReferenceStation);
-                },
-                "no common wheel-spin generation",
-                "a record omitting the authority consumed by GZ18 spin "
-                "coefficients");
-        }
         {
             ResolvedStartupState edited = startup;
             edited.vehicle_binding.mechanical_definition_identifier =

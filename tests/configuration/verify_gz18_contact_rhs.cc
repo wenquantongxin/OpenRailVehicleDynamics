@@ -634,8 +634,7 @@ int main(int argc, char** argv) {
         Eigen::AngleAxisd(kYawRadians, Eigen::Vector3d::UnitZ()) *
         Eigen::AngleAxisd(kAccumulatedSpinRadians,
                           Eigen::Vector3d::UnitY()));
-    yawed_body
-        .explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+    yawed_body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second +=
         Eigen::Vector3d(0.02, 0.0, -0.01);
     constexpr std::array<double, 9> fixture_stations{
         -20.0, 0.0, 8.8, 9.0, 9.1, 9.2, 9.4, 20.0, 40.0};

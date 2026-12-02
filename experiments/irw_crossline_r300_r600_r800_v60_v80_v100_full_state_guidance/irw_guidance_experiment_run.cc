@@ -19,7 +19,6 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <Eigen/Core>
@@ -92,7 +91,7 @@ struct ResolvedInputs final {
 struct IrwGuidanceExperimentDefinition final {
     std::string_view experiment_name;
     std::string_view control_profile_identity;
-    double initial_longitudinal_speed_meters_per_second{};
+    double target_speed_meters_per_second{};
     std::string_view track_geometry_relative_path;
     std::string_view track_geometry_label;
     std::string_view schedule_scope;
@@ -722,7 +721,7 @@ void ObserveAndWrite(
     const configuration::IrwFullStateControlObservationBinding& binding,
     system_assembly::SystemRuntimeContext& context,
     std::uint64_t sample_index, std::uint64_t time_nanoseconds,
-    double initial_longitudinal_speed_meters_per_second,
+    std::span<const configuration::FreeBodyStartupState> startup_bodies,
     forces::WheelRailContactForceWorkspace& contact_workspace,
     std::span<AppliedBodyWrench> contact_wrenches,
     std::span<WheelRailContactInterfaceObservation> contact_observations,
@@ -740,8 +739,15 @@ void ObserveAndWrite(
 
     control::IrwGuidanceAxleValues longitudinal_velocities{};
     if (!writer_state->has_previous_station) {
-        longitudinal_velocities.fill(
-            initial_longitudinal_speed_meters_per_second);
+        const auto& contact = *assembled.contact_force_plan();
+        for (std::size_t axle = 0; axle < kAxleCount; ++axle) {
+            const auto& carrier = contact.carrier_definition(static_cast<int>(axle));
+            const auto body = std::ranges::find(startup_bodies, carrier.body_name,
+                                                &configuration::FreeBodyStartupState::body_name);
+            const auto& velocity =
+                body->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+            longitudinal_velocities[axle] = velocity.x();
+        }
     } else {
         constexpr double kObservationPeriodSeconds =
             static_cast<double>(kObservationPeriodNanoseconds) * 1.0e-9;
@@ -949,11 +955,21 @@ void WriteMetadata(
         << ",\n"
         << "  \"vehicle_name\": "
         << JsonString(startup.vehicle_binding.vehicle_name) << ",\n"
-        << "  \"initial_longitudinal_speed_meters_per_second\": "
-        << startup.initial_longitudinal_speed_meters_per_second << ",\n"
+        << "  \"initial_longitudinal_velocities_meters_per_second\": {";
+    for (std::size_t i = 0; i < startup.free_body_startup_states.size(); ++i) {
+        const auto& body = startup.free_body_startup_states[i];
+        const auto& velocity =
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+        if (i != 0) {
+            output << ", ";
+        }
+        output << JsonString(body.body_name) << ": " << velocity.x();
+    }
+    output << "},\n"
         << "  \"startup_derivation\": "
         << JsonString(
-               "bundled resolved V60 state with only longitudinal speed and eight explicit independent-wheel rates scaled by their common speed ratio")
+               "bundled resolved V60 state with each longitudinal body velocity and eight "
+               "independent-wheel rates scaled by the scenario speed ratio")
         << ",\n"
         << "  \"duration_seconds\": " << summary.simulated_duration_seconds
         << ",\n"
@@ -1027,7 +1043,8 @@ void WriteMetadata(
         << "  \"contact_interface_ordinal_base\": 0,\n"
         << "  \"longitudinal_velocity_observation\": "
         << JsonString(
-               "backward difference of each axle projection station on the 0.5 ms clock; initial sample uses the resolved startup longitudinal speed")
+               "backward difference of each axle projection station on the 0.5 ms clock; initial "
+               "sample uses each axle bridge's longitudinal velocity from the startup record")
         << ",\n"
         << "  \"counts\": {\n"
         << "    \"observations\": " << summary.observation_count << ",\n"
@@ -1092,9 +1109,8 @@ IrwGuidanceExperimentRunSummary RunIrwGuidanceExperiment(
         definition.maximum_duration_nanoseconds %
                 kControlPeriodNanoseconds !=
             0 ||
-        !std::isfinite(
-            definition.initial_longitudinal_speed_meters_per_second) ||
-        !(definition.initial_longitudinal_speed_meters_per_second > 0.0) ||
+        !std::isfinite(definition.target_speed_meters_per_second) ||
+        !(definition.target_speed_meters_per_second > 0.0) ||
         definition.control_profile_identity.empty() ||
         !definition.operating_point_evaluator) {
         Reject("the run definition has an invalid duration or empty "
@@ -1106,31 +1122,16 @@ IrwGuidanceExperimentRunSummary RunIrwGuidanceExperiment(
 
     const auto vehicle = configuration::LoadVehicleDefinitionFromJsonFile(
         inputs.vehicle_definition);
-    auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
-        inputs.startup_state);
-    constexpr double kSourceSpeedMetersPerSecond = 60.0 / 3.6;
-    if (startup.initial_longitudinal_speed_meters_per_second !=
-            kSourceSpeedMetersPerSecond ||
-        startup.common_wheel_spin_generation.has_value() ||
-        startup.revolute_joint_startup_states.size() != kWheelCount) {
-        Reject("resolved startup state is not the prescribed 60 km/h startup");
+    auto startup = configuration::LoadResolvedStartupStateFromJsonFile(inputs.startup_state);
+    const double speed_ratio = definition.target_speed_meters_per_second / (60.0 / 3.6);
+    for (auto& body : startup.free_body_startup_states) {
+        auto& velocity =
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+        velocity.x() *= speed_ratio;
     }
-    const double startup_speed_scale =
-        definition.initial_longitudinal_speed_meters_per_second /
-        kSourceSpeedMetersPerSecond;
-    for (auto& joint_state : startup.revolute_joint_startup_states) {
-        auto* explicit_rate =
-            std::get_if<configuration::ExplicitRevoluteJointRate>(
-                &joint_state.rate);
-        if (explicit_rate == nullptr ||
-            !std::isfinite(explicit_rate->angular_rate_radians_per_second)) {
-            Reject("resolved IRW startup does not contain eight finite "
-                   "explicit independent-wheel rates");
-        }
-        explicit_rate->angular_rate_radians_per_second *= startup_speed_scale;
+    for (auto& wheel : startup.revolute_joint_startup_states) {
+        wheel.angular_rate_radians_per_second *= speed_ratio;
     }
-    startup.initial_longitudinal_speed_meters_per_second =
-        definition.initial_longitudinal_speed_meters_per_second;
     auto line = configuration::LoadTrackGeometryFromJsonFile(
         inputs.track_geometry);
     auto irregularity =
@@ -1229,7 +1230,7 @@ IrwGuidanceExperimentRunSummary RunIrwGuidanceExperiment(
     const Clock::time_point initial_observation_begin = Clock::now();
     ObserveAndWrite(
         assembled, observation_binding, *observation_context, 0, 0,
-        startup.initial_longitudinal_speed_meters_per_second,
+        startup.free_body_startup_states,
         *contact_workspace, contact_wrenches, contact_observations,
         &observation_stream, &patch_stream, &writer_state);
     ++summary.observation_count;
@@ -1292,8 +1293,7 @@ IrwGuidanceExperimentRunSummary RunIrwGuidanceExperiment(
                 *observation_context);
             ObserveAndWrite(
                 assembled, observation_binding, *observation_context,
-                sample_index, time_nanoseconds,
-                startup.initial_longitudinal_speed_meters_per_second,
+                sample_index, time_nanoseconds, startup.free_body_startup_states,
                 *contact_workspace, contact_wrenches, contact_observations,
                 &observation_stream, &patch_stream, &writer_state);
             ++summary.observation_count;
@@ -1393,7 +1393,7 @@ IrwGuidanceExperimentDefinition MakeCrosslineDefinition() {
         .experiment_name =
             "IRW cross-line R300/R600/R800 V60/V80/V100 full-state guidance",
         .control_profile_identity = "better2_crossline_schedule",
-        .initial_longitudinal_speed_meters_per_second = 60.0 / 3.6,
+        .target_speed_meters_per_second = 60.0 / 3.6,
         .track_geometry_relative_path =
             "track_library/geometries/"
             "crossline_r300_r600_r800_superelevation_2396p9m.json",
@@ -1424,8 +1424,7 @@ IrwGuidanceExperimentDefinition MakeSingleCurveNormalDefinition(
         .experiment_name = experiment_name,
         .control_profile_identity =
             "normal_curvature_differential_wheel_speed",
-        .initial_longitudinal_speed_meters_per_second =
-            initial_speed_meters_per_second,
+        .target_speed_meters_per_second = initial_speed_meters_per_second,
         .track_geometry_relative_path = track_geometry_relative_path,
         .track_geometry_label = track_geometry_label,
         .schedule_scope =
@@ -1480,8 +1479,7 @@ IrwGuidanceExperimentDefinition MakeSingleCurveFullStateGuidanceDefinition(
     return IrwGuidanceExperimentDefinition{
         .experiment_name = experiment_name,
         .control_profile_identity = profile.identity,
-        .initial_longitudinal_speed_meters_per_second =
-            initial_speed_meters_per_second,
+        .target_speed_meters_per_second = initial_speed_meters_per_second,
         .track_geometry_relative_path = track_geometry_relative_path,
         .track_geometry_label = track_geometry_label,
         .schedule_scope =

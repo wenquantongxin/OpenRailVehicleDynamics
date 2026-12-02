@@ -14,11 +14,9 @@ namespace orvd::configuration {
 //
 // What this layer refuses is what only this layer can name against a JSON path:
 // a missing, unknown or repeated key, a wrong type, a number the file states
-// but binary64 cannot hold, an identifier outside its character set, a running
-// direction outside the closed vocabulary, and the record's own numeric
-// invariants — every value finite, each quaternion and wheel-spin axis of unit
-// norm, the speed, effective rolling radius and gravity strictly positive,
-// each target wheel load positive, and no name repeated inside its family.
+// but binary64 cannot hold, an identifier outside its character set, and the
+// record's numeric invariants: finite values, unit quaternions, positive gravity
+// and target wheel loads, and distinct names within each family.
 //
 // What it deliberately does not do is anything that needs a second object. It
 // does not know how many free bodies a vehicle has, does not compare an

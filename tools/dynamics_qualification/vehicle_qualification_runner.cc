@@ -725,6 +725,15 @@ void WriteMetadata(const std::filesystem::path& path,
                    const QualificationSampleClock& clock, const BoundaryUse& before,
                    const BoundaryUse& after,
                    std::span<const std::size_t> longest_zero_contact_runs) {
+    nlohmann::json longitudinal_velocities = nlohmann::json::object();
+    for (const auto& instance : assembled.instance_bindings()) {
+        for (const auto& body : startup.free_body_startup_states) {
+            longitudinal_velocities[configuration::QualifyVehicleName(instance.instance_name,
+                                                                      body.body_name)] =
+                body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
+                    .x();
+        }
+    }
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) {
         Reject("could not open '" + path.string() + "'");
@@ -761,8 +770,8 @@ void WriteMetadata(const std::filesystem::path& path,
         output << "null";
     }
     output << ",\n"
-           << "  \"initial_longitudinal_speed_meters_per_second\": "
-           << startup.initial_longitudinal_speed_meters_per_second << ",\n"
+           << "  \"initial_longitudinal_velocities_meters_per_second\": "
+           << longitudinal_velocities.dump() << ",\n"
            << "  \"vehicle_layout_reference_track_station_meters\": "
            << kVehicleReferenceTrackStationMeters << ",\n"
            << "  \"input_paths\": {\n"

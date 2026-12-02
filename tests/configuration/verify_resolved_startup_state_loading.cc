@@ -6,7 +6,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <variant>
 
 #include <Eigen/Core>
 
@@ -15,9 +14,6 @@
 namespace {
 
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
-using orvd::configuration::ExplicitRevoluteJointRate;
-using orvd::configuration::RevoluteJointRatePerCommonWheelSpin;
-using orvd::configuration::StartupRunningDirection;
 
 constexpr std::string_view kRecord = R"json({
   "vehicle_binding": {
@@ -31,11 +27,6 @@ constexpr std::string_view kRecord = R"json({
   },
   "load_condition_identifier": "fixture_load",
   "gravitational_acceleration_meters_per_second_squared": 9.7,
-  "running_direction": "increasing_track_station",
-  "initial_longitudinal_speed_meters_per_second": 10.0,
-  "common_wheel_spin_generation": {
-    "effective_rolling_radius_meters": 0.4
-  },
   "rail_profile_reference_vertical_offset_meters": -0.0003,
   "wheel_pair_target_support_forces": [
     {
@@ -52,30 +43,22 @@ constexpr std::string_view kRecord = R"json({
       "track_station_from_layout_zero_meters": 0.125,
       "lateral_offset_in_local_track_frame_meters": -0.004,
       "vertical_offset_in_local_track_frame_meters": -0.42,
-      "explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second":
-        {"x": 0.01, "y": -0.02, "z": 0.03},
-      "common_wheel_spin_coefficient_in_body_frame":
-        {"x": 0.36, "y": -0.48, "z": 0.8},
-      "body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": 0.04,
-      "body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": -0.05
+      "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second":
+        {"x": 10.0, "y": 0.04, "z": -0.05},
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second":
+        {"x": 0.01, "y": -0.02, "z": 0.03}
     }
   ],
   "revolute_joint_startup_states": [
     {
       "joint_name": "pivot",
       "position_radians": 0.007,
-      "rate": {
-        "kind": "per_common_wheel_spin_magnitude",
-        "multiplier": 1.25
-      }
+      "angular_rate_radians_per_second": -1.25
     },
     {
       "joint_name": "wheel",
       "position_radians": -0.009,
-      "rate": {
-        "kind": "explicit_angular_rate",
-        "angular_rate_radians_per_second": 31.25
-      }
+      "angular_rate_radians_per_second": 31.25
     }
   ],
   "ball_rpy_joint_startup_states": [
@@ -167,14 +150,6 @@ int main(int argc, char** argv) {
     try {
         Write(path, valid);
         const auto state = LoadResolvedStartupStateFromJsonFile(path);
-        Require(state.running_direction ==
-                    StartupRunningDirection::kIncreasingTrackStation,
-                "the running direction was not mapped");
-        Require(state.initial_longitudinal_speed_meters_per_second == 10.0 &&
-                    state.common_wheel_spin_generation.has_value() &&
-                    state.common_wheel_spin_generation
-                            ->effective_rolling_radius_meters == 0.4,
-                "the two common start-up authorities were not mapped");
         Require(state.vehicle_binding.vehicle_name == "startup_fixture" &&
                     state.vehicle_binding.mechanical_definition_identifier ==
                         "fixture_mechanics" &&
@@ -199,32 +174,18 @@ int main(int argc, char** argv) {
                     body.lateral_offset_in_local_track_frame_meters == -0.004 &&
                     body.vertical_offset_in_local_track_frame_meters == -0.42,
                 "the initial orientation and position were not mapped");
-        Require(body
-                        .explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second ==
-                    Eigen::Vector3d(0.01, -0.02, 0.03) &&
-                    body.common_wheel_spin_coefficient_in_body_frame ==
-                        Eigen::Vector3d(0.36, -0.48, 0.8) &&
-                    body.body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second ==
-                        0.04 &&
-                    body.body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second ==
-                        -0.05,
-                "the non-shared velocity components were not mapped");
-        const auto& generated_joint =
-            state.revolute_joint_startup_states.front();
-        const auto& explicit_joint = state.revolute_joint_startup_states.back();
-        Require(generated_joint.position_radians == 0.007 &&
-                    std::holds_alternative<
-                        RevoluteJointRatePerCommonWheelSpin>(
-                        generated_joint.rate) &&
-                    std::get<RevoluteJointRatePerCommonWheelSpin>(
-                        generated_joint.rate)
-                            .multiplier == 1.25 &&
-                    explicit_joint.position_radians == -0.009 &&
-                    std::holds_alternative<ExplicitRevoluteJointRate>(
-                        explicit_joint.rate) &&
-                    std::get<ExplicitRevoluteJointRate>(explicit_joint.rate)
-                            .angular_rate_radians_per_second == 31.25,
-                "the two typed joint-rate definitions were not mapped");
+        Require(
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second ==
+                    Eigen::Vector3d(10.0, 0.04, -0.05) &&
+                body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second ==
+                    Eigen::Vector3d(0.01, -0.02, 0.03),
+            "the body origin and angular velocities were not mapped");
+        const auto& pivot = state.revolute_joint_startup_states.front();
+        const auto& wheel = state.revolute_joint_startup_states.back();
+        Require(pivot.position_radians == 0.007 && pivot.angular_rate_radians_per_second == -1.25 &&
+                    wheel.position_radians == -0.009 &&
+                    wheel.angular_rate_radians_per_second == 31.25,
+                "the revolute joint positions or rates were not mapped");
         const auto& ball = state.ball_rpy_joint_startup_states.front();
         Require(ball.roll_pitch_yaw_angles_radians ==
                         Eigen::Vector3d(0.11, -0.22, 0.33) &&
@@ -280,30 +241,11 @@ int main(int argc, char** argv) {
                     "\"vertical_offset_in_local_track_frame_meters\": \"low\""),
         "finite JSON number", "a value with the wrong JSON type was accepted");
     ExpectRefusal(path,
-                  ReplaceOnce(valid, "\"increasing_track_station\"",
-                              "\"decreasing_track_station\""),
-                  "creep force near and across zero",
-                  "reverse running was accepted");
-    ExpectRefusal(path,
-                  ReplaceOnce(valid,
-                              "\"effective_rolling_radius_meters\": 0.4",
-                              "\"effective_rolling_radius_meters\": 0.0"),
-                  "strictly positive", "a zero effective radius was accepted");
-    ExpectRefusal(path,
-                  ReplaceOnce(
-                      valid,
-                      "\"common_wheel_spin_generation\": {\n"
-                      "    \"effective_rolling_radius_meters\": 0.4\n"
-                      "  }",
-                      "\"common_wheel_spin_generation\": null"),
-                  "no common wheel-spin generation",
-                  "a generated body spin without its authority was accepted");
-    ExpectRefusal(path,
-                  ReplaceOnce(valid,
-                              "\"per_common_wheel_spin_magnitude\"",
-                              "\"wheel_rpm\""),
-                  "expected 'explicit_angular_rate'",
-                  "an unknown revolute-joint rate definition was accepted");
+                  ReplaceOnce(valid, "\"load_condition_identifier\":",
+                              "\"initial_longitudinal_speed_meters_per_second\":10, "
+                              "\"load_condition_identifier\":"),
+                  "$.initial_longitudinal_speed_meters_per_second is an unknown key",
+                  "an obsolete whole-vehicle speed was accepted");
     ExpectRefusal(path,
                   ReplaceOnce(valid, "\"w\": 0.9689124217106447",
                               "\"w\": 0.5"),

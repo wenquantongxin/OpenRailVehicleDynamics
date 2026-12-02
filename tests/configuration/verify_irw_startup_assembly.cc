@@ -27,7 +27,6 @@ using orvd::configuration::AssembledVehicleSystem;
 using orvd::configuration::AssembleResolvedInitialContext;
 using orvd::configuration::AssembleVehicleSystem;
 using orvd::configuration::BallRpyJointStartupState;
-using orvd::configuration::ExplicitRevoluteJointRate;
 using orvd::configuration::FreeBodyStartupState;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
 using orvd::configuration::LoadTrackGeometryFromJsonFile;
@@ -176,11 +175,6 @@ void CheckRecordIdentity(const ResolvedStartupState& state) {
                 state.vehicle_binding.mechanical_definition_identifier ==
                     "irw_reference_mechanical_definition",
             "the record is bound to the IRW mechanics");
-    Require(!state.common_wheel_spin_generation.has_value(),
-            "IRW must not carry a rigid-wheelset common-spin authority");
-    Require(state.initial_longitudinal_speed_meters_per_second ==
-                16.666666666666668,
-            "the station speed is the 60 km/h value");
     Require(state.free_body_startup_states.size() == 7 &&
                 state.revolute_joint_startup_states.size() == 8 &&
                 state.ball_rpy_joint_startup_states.size() == 8 &&
@@ -206,13 +200,12 @@ void CheckRecordIdentity(const ResolvedStartupState& state) {
             "rear-D Ball-RPY keeps its distinct transformed coordinate");
 
     for (const auto& body : state.free_body_startup_states) {
-        Require(body.common_wheel_spin_coefficient_in_body_frame ==
-                        Eigen::Vector3d::Zero() &&
-                    body
-                            .explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second ==
-                        Eigen::Vector3d::Zero(),
-                "every free body states its own zero initial angular "
-                "velocity without generated wheel spin");
+        Require(
+            body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second ==
+                    Eigen::Vector3d::Zero() &&
+                body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second ==
+                    Eigen::Vector3d(60.0 / 3.6, 0.0, 0.0),
+            "the bundled 60 km/h free-body velocities changed");
     }
 }
 
@@ -251,16 +244,12 @@ void CheckWrittenState(const ResolvedStartupState& startup, const TrackGeometry&
                             .maxCoeff() < 1.0e-13,
                 "free body '" + body.body_name +
                     "' was placed from its named Track-T record");
-        Require(v.segment<3>(v_range.start()) == Eigen::Vector3d::Zero() &&
-                    v.segment<3>(v_range.start() + 3) ==
-                        track_pose.rotation_inertial_from_track() *
-                            Eigen::Vector3d(
-                                startup
-                                    .initial_longitudinal_speed_meters_per_second,
-                                0.0, 0.0),
-                "free body '" + body.body_name +
-                    "' keeps zero body spin and the common longitudinal "
-                    "origin velocity");
+        Require(
+            v.segment<3>(v_range.start()) == Eigen::Vector3d::Zero() &&
+                v.segment<3>(v_range.start() + 3) ==
+                    track_pose.rotation_inertial_from_track() *
+                        body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
+            "free body '" + body.body_name + "' initial velocity differs from its record");
     }
 
     for (const WheelState& expected : kWheelStates) {

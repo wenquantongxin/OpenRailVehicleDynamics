@@ -2,30 +2,17 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
-#include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 // A start-up state somebody else already resolved.
 //
 // This module loads such a state; it does not solve for one. There is no
 // equilibrium search, no preload solver and no iteration here: the numbers
-// below are inputs. A record may explicitly request one algebraic expansion of
-// those inputs, the common wheel-spin relation used by a rigid wheelset. That
-// relation is part of the record's contract, not an equilibrium or contact
-// solve.
+// below are inputs.
 //
-// Two consequences run through the field names.
-//
-// First, a rigid-wheelset record may carry a common start-up effective rolling
-// radius. The vehicle start velocity divided by that radius is expanded through
-// explicitly stated body-axis coefficients and joint-rate multipliers. An
-// independently rotating wheelset does not carry that relation: its axle body
-// angular velocity and its two wheel-to-axle joint rates are separate state.
-//
-// Second, nothing carries absolute mileage. Where the vehicle sits on a line is
-// selected by the run. Each free body states its complete station relative to the layout zero.
+// Where the vehicle sits on a line is selected by the run. Each free body
+// states its complete station relative to the layout zero.
 //
 // The state is expressed in the local track frame at each body's own station,
 // because that is the frame a human author can write down and check. The
@@ -34,23 +21,13 @@
 
 namespace orvd::configuration {
 
-// Along which way the track station runs as the vehicle moves forward.
-//
-// Only the increasing direction is admitted, and zero or negative V0 is
-// refused. Near-zero and later through-zero wheel-rail physics has not been
-// qualified against the reference tool; accepting a positive scalar is not a
-// claim that those regimes have been validated. This is a physics debt, not a
-// missing accessor: adding a support-end query to the line would not discharge
-// it.
-enum class StartupRunningDirection {
-    kIncreasingTrackStation,
-};
-
 // Which vehicle this state was resolved for. Both are compared for equality
 // when a start-up context is assembled.
 struct StartupVehicleBinding {
     std::string vehicle_name;
     std::string mechanical_definition_identifier;
+
+    bool operator==(const StartupVehicleBinding&) const = default;
 };
 
 // Which wheel-rail objects this state was resolved against.
@@ -63,32 +40,14 @@ struct StartupWheelRailBinding {
     std::string wheel_profile_identifier;
     std::string rail_profile_identifier;
     std::string wheel_rail_contact_strategy_identifier;
-};
 
-// The one optional generated angular-speed authority.
-//
-// Its magnitude is the positive start speed divided by the stated effective
-// rolling radius. GZ18 consumes it through the coefficients carried by its
-// rigid wheelset bodies and axlebox-pivot joints. IRW has no such authority:
-// its axle bodies and wheel-to-axle joints state their own initial velocities.
-struct CommonWheelSpinGeneration {
-    double effective_rolling_radius_meters{0.0};
+    bool operator==(const StartupWheelRailBinding&) const = default;
 };
 
 // One free body's resolved place and motion, in the local track frame at that
 // body's own station.
 //
 // The absolute station adds the run and vehicle instance offsets to the recorded station.
-//
-// The explicit angular velocity is an inertial angular velocity expressed in
-// the body frame. When the record has a common wheel-spin generation, the
-// dimensionless body-frame coefficient multiplies that one generated magnitude
-// and is added to the explicit value. GZ18's four rigid wheelsets use
-// `(0,-1,0)`; IRW's independently rotating wheelset axle bodies use zero and
-// keep their own free-body angular velocity here. The lateral and vertical
-// origin velocities are inertial velocity components expressed in the local
-// track frame. The longitudinal component is generated from the vehicle start
-// velocity instead of being copied into every body as a second authority.
 struct FreeBodyStartupState {
     std::string body_name;
     // The rotation taking body-frame components to local-track-frame
@@ -99,30 +58,21 @@ struct FreeBodyStartupState {
     double track_station_from_layout_zero_meters{0.0};
     double lateral_offset_in_local_track_frame_meters{0.0};
     double vertical_offset_in_local_track_frame_meters{0.0};
+    // The body origin's inertial velocity is expressed in the local track frame.
+    // This mapping is qualified for the bundled GZ18 and IRW H3 start-ups on
+    // their straight, level, zero-superelevation starting segments. Other line
+    // geometries remain accepted for research use, but this module does not
+    // claim that simply using this value reproduces the source tool's complete
+    // Joint-7 transport kinematics there.
     Eigen::Vector3d
-        explicit_body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second{
+        body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second{
             Eigen::Vector3d::Zero()};
-    Eigen::Vector3d common_wheel_spin_coefficient_in_body_frame{
+    // The body's inertial angular velocity is expressed in the body frame.
+    Eigen::Vector3d body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second{
         Eigen::Vector3d::Zero()};
-    double
-        body_origin_lateral_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second{
-            0.0};
-    double
-        body_origin_vertical_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second{
-            0.0};
-};
 
-struct ExplicitRevoluteJointRate {
-    double angular_rate_radians_per_second{0.0};
+    bool operator==(const FreeBodyStartupState&) const = default;
 };
-
-struct RevoluteJointRatePerCommonWheelSpin {
-    double multiplier{0.0};
-};
-
-using RevoluteJointStartupRate =
-    std::variant<ExplicitRevoluteJointRate,
-                 RevoluteJointRatePerCommonWheelSpin>;
 
 // One revolute joint's resolved coordinate and rate. Weld joints have no
 // coordinate, so they are not listed: an entry for one would state a number
@@ -130,10 +80,9 @@ using RevoluteJointStartupRate =
 struct RevoluteJointStartupState {
     std::string joint_name;
     double position_radians{0.0};
-    // An explicit wheel-to-axle relative rate for IRW, or a multiplier of the
-    // common generated magnitude for GZ18's axlebox pivots. These are distinct
-    // physical definitions, not two spellings of one value.
-    RevoluteJointStartupRate rate{ExplicitRevoluteJointRate{}};
+    double angular_rate_radians_per_second{0.0};
+
+    bool operator==(const RevoluteJointStartupState&) const = default;
 };
 
 // One Ball-RPY joint's resolved coordinates and physical relative angular
@@ -146,6 +95,8 @@ struct BallRpyJointStartupState {
     Eigen::Vector3d
         angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second{
             Eigen::Vector3d::Zero()};
+
+    bool operator==(const BallRpyJointStartupState&) const = default;
 };
 
 // One series spring-viscous element's internal force state, along that
@@ -157,12 +108,16 @@ struct BallRpyJointStartupState {
 struct SeriesSpringViscousDamperForceState {
     std::string element_name;
     double reference_end_axial_force_newtons{0.0};
+
+    bool operator==(const SeriesSpringViscousDamperForceState&) const = default;
 };
 
 // Axial force along the two attachment points; positive force is tensile.
 struct PointToPointSeriesSpringBilinearDamperForceState {
     std::string element_name;
     double reference_end_axial_force_newtons{0.0};
+
+    bool operator==(const PointToPointSeriesSpringBilinearDamperForceState&) const = default;
 };
 
 // One translational element's resolved preload: the force on its reference end,
@@ -171,6 +126,8 @@ struct TranslationalSpringDamperNominalForce {
     std::string element_name;
     Eigen::Vector3d force_on_reference_end_in_reference_frame_newtons{
         Eigen::Vector3d::Zero()};
+
+    bool operator==(const TranslationalSpringDamperNominalForce&) const = default;
 };
 
 // The support force each of one left/right wheel pair is resolved to carry.
@@ -187,6 +144,8 @@ struct WheelPairTargetSupportForces {
     std::string station_reference_body_name;
     double left_support_force_newtons{0.0};
     double right_support_force_newtons{0.0};
+
+    bool operator==(const WheelPairTargetSupportForces&) const = default;
 };
 
 struct ResolvedStartupState {
@@ -203,22 +162,6 @@ struct ResolvedStartupState {
     // describes. Gravity is not part of a vehicle's mechanical identity, which
     // is why it is stated here and not in the vehicle definition.
     double gravitational_acceleration_meters_per_second_squared{0.0};
-    StartupRunningDirection running_direction{
-        StartupRunningDirection::kIncreasingTrackStation};
-    // The Vehicle Globals style station speed applied to every vehicle free
-    // body represented by a General Rail Track Joint in the source model.
-    // Strictly positive: the direction is carried by the enumeration above.
-    //
-    // This expansion is qualified for the bundled GZ18 and IRW H3 start-ups on
-    // their straight, level, zero-superelevation starting segments. Other line
-    // geometries remain accepted for research use, but this module does not
-    // claim that simply using this value reproduces the source tool's complete
-    // Joint-7 transport kinematics there.
-    double initial_longitudinal_speed_meters_per_second{0.0};
-    // Absent for an independently rotating wheelset whose axle and wheel-joint
-    // velocities are already explicit. No inactive radius or sentinel is
-    // carried in that case.
-    std::optional<CommonWheelSpinGeneration> common_wheel_spin_generation;
     // The station of the vehicle layout zero is a run's assembly argument.
     // This static point of the line belongs to no body and does not move with
     // the vehicle. The same resolved start-up state can be placed at every
@@ -241,6 +184,8 @@ struct ResolvedStartupState {
         point_to_point_series_spring_bilinear_damper_force_states;
     std::vector<TranslationalSpringDamperNominalForce>
         translational_spring_damper_nominal_forces;
+
+    bool operator==(const ResolvedStartupState&) const = default;
 };
 
 }  // namespace orvd::configuration
