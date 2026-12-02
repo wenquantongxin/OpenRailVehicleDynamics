@@ -9,7 +9,7 @@ configuration::VehicleDefinition GenerateVehicleDefinition(const VehicleProject&
     if (project.contact_record.has_value()) {
         vehicle.mechanical_track_station_layout.wheel_pair_station_reference_body_names =
             configuration::CollectWheelPairStationReferenceBodyNames(
-                project.contact_record->declaration);
+                project.contact_record->definition.declaration);
     }
     return vehicle;
 }
@@ -21,7 +21,7 @@ configuration::VehicleContactRecord GenerateVehicleContactRecord(const VehiclePr
             "contact declaration, wheel and rail contact configuration and contact computation "
             "settings, has not been provided yet");
     }
-    return *project.contact_record;
+    return project.contact_record->definition;
 }
 
 }  // namespace orvd::vehicle_project

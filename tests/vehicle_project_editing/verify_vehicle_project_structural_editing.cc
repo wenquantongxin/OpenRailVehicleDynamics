@@ -130,6 +130,56 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
             "redoing the addition did not bring the added record back");
 }
 
+// A force or carrier owns its initial record throughout the same undoable edits.
+void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
+    const auto opened = PlacedProjectWithContact(gz18);
+    const auto check =
+        [&]<ElementKind kind>(
+            vehicle_project::ElementKindRecords<kind>, std::string_view name_property,
+            const PropertyValuesByName& references,
+            typename vehicle_project::ElementKindRecords<kind>::InitialRecord zero_state) {
+            using Kind = vehicle_project::ElementKindRecords<kind>;
+            VehicleProjectEditingSession session(opened);
+            auto expected = opened.initial_state;
+            auto& entries = expected.*Kind::kInitialRecords;
+            const auto added = RequireAccepted(session.AddElement(kind, "new_element", references),
+                                               "adding an element with an initial record");
+            auto& entry = entries.emplace_back(std::move(zero_state));
+            Require(session.project().initial_state == expected,
+                    "creating an element must give it one zero record");
+            RequireAccepted(
+                session.SetSubjectProperty(added, name_property, ElementOwnName{"renamed_element"}),
+                "renaming an element with an initial record");
+            entry.*Kind::kInitialName = "renamed_element";
+            Require(session.project().initial_state == expected,
+                    "initial record did not follow the new name");
+            RequireAccepted(session.RemoveElement({kind, "renamed_element"}),
+                            "removing the renamed element");
+            Require(session.project().initial_state == opened.initial_state,
+                    "removing the owner left its record");
+            session.Undo();
+            Require(session.project().initial_state == expected,
+                    "undo did not restore the renamed record");
+            session.Redo();
+            Require(session.project().initial_state == opened.initial_state,
+                    "redo left the restored record");
+        };
+    const auto& suspension = gz18.definition.translational_spring_dampers.front();
+    const PropertyValuesByName ends{
+        {"reference_frame_name", ReferencedElementName{suspension.reference_frame_name}},
+        {"opposite_frame_name", ReferencedElementName{suspension.opposite_frame_name}}};
+    check(vehicle_project::ElementKindRecords<ElementKind::kSeriesSpringViscousDamper>{}, "name",
+          ends, {"new_element", 0.0});
+    check(
+        vehicle_project::ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper>{},
+        "name", ends, {"new_element", 0.0});
+    check(vehicle_project::ElementKindRecords<ElementKind::kTranslationalSpringDamper>{}, "name",
+          ends, {"new_element", Eigen::Vector3d::Zero()});
+    check(vehicle_project::ElementKindRecords<ElementKind::kContactCarrier>{}, "carrier_name",
+          {{"body_name", ReferencedElementName{gz18.definition.rigid_bodies.front().name}}},
+          {"new_element", 0.0, 0.0});
+}
+
 // --- Removing ----------------------------------------------------------------
 
 bool AmongNames(const std::vector<std::string>& names, const std::string& name) {
@@ -193,13 +243,13 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
     take_force_elements(ElementKind::kPointToPointHystereticSpring,
                         vehicle.point_to_point_hysteretic_springs);
     std::vector<std::string> taken_carriers;
-    for (const auto& carrier : project.contact_record->declaration.carriers) {
+    for (const auto& carrier : project.contact_record->definition.declaration.carriers) {
         if (carrier.body_name == body) {
             taken.push_back({ElementKind::kContactCarrier, carrier.carrier_name});
             taken_carriers.push_back(carrier.carrier_name);
         }
     }
-    for (const auto& interface : project.contact_record->declaration.interfaces) {
+    for (const auto& interface : project.contact_record->definition.declaration.interfaces) {
         if (interface.wheel_body_name == body ||
             AmongNames(taken_carriers, interface.carrier_name) ||
             (interface.independent_wheel_revolute_joint_name.has_value() &&
@@ -424,21 +474,18 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
             expected_interface.wheel_body_name = new_name;
         }
     }
-    Require(Same(expected_contact, *session.project().contact_record),
+    Require(Same(expected_contact, session.project().contact_record->definition),
             "the renamed body's carrier did not keep its own name while naming the renamed body, "
             "or its interfaces did not follow");
 
-    const configuration::FreeBodyInitialPose* const old_pose = FindInitialPose(opened, old_name);
-    const configuration::FreeBodyInitialPose* const new_pose =
+    const vehicle_project::FreeBodyInitialState* const old_pose = FindInitialPose(opened, old_name);
+    const vehicle_project::FreeBodyInitialState* const new_pose =
         FindInitialPose(session.project(), new_name);
-    Require(old_pose != nullptr && new_pose != nullptr &&
-                FindInitialPose(session.project(), old_name) == nullptr &&
-                vehicle_project_comparison::SameInitialPose(
-                    {.body_name = new_name,
-                     .position_meters = old_pose->position_meters,
-                     .rotation_reference_from_body = old_pose->rotation_reference_from_body},
-                    *new_pose),
-            "the renamed body's pose did not follow it");
+    Require(old_pose && new_pose && !FindInitialPose(session.project(), old_name),
+            "the renamed body's initial state did not follow it");
+    auto expected_state = *old_pose;
+    expected_state.body_name = new_name;
+    Require(*new_pose == expected_state, "renaming the free body changed its initial state");
     auto expected_visual = *opened.visual_definition;
     expected_visual.boxes.front().body_name = new_name;
     Require(session.project().visual_definition == expected_visual,
@@ -561,7 +608,7 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
     const double leading_station = FindInitialPose(project, leading_name)->position_meters.x();
     const double axle_spacing =
         leading_station - FindInitialPose(project, "front_trailing_wheelset")->position_meters.x();
-    const configuration::FreeBodyInitialPose& leading_pose =
+    const vehicle_project::FreeBodyInitialState& leading_pose =
         *FindInitialPose(project, leading_name);
     const std::string wheelset = "front_third_wheelset";
     RequireAccepted(
@@ -653,7 +700,7 @@ void VerifyOptionalReference(const ReferenceVehicle& gz18) {
                                                ReferencedElementName{joint}),
                     "naming an independent-wheel joint for a GZ18 interface");
     Require(session.project()
-                    .contact_record->declaration.interfaces.front()
+                    .contact_record->definition.declaration.interfaces.front()
                     .independent_wheel_revolute_joint_name == joint,
             "the interface does not name the joint it was given");
     Require(!session.CheckMechanics().refusals.empty(),
@@ -704,7 +751,9 @@ void VerifyCurve(const ReferenceVehicle& gz18) {
 void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
                                              const ReferenceVehicle& irw) {
     VehicleProject project = PlacedProject(gz18);
-    project.contact_record = irw.contact_record;
+    project.contact_record.emplace(irw.contact_record);
+    project.initial_state.contact_carriers =
+        PlacedProjectWithContact(irw).initial_state.contact_carriers;
     VehicleProjectEditingSession session(std::move(project));
     Require(!session.CheckMechanics().refusals.empty(),
             "GZ18 with IRW's contact record passed the check");
@@ -819,6 +868,7 @@ int main(int argc, char** argv) {
             editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6]);
 
         VerifyAddingAForceElement(gz18);
+        VerifyInitialRecordsFollowEdits(gz18);
         VerifyRemovingBodies(gz18, irw);
         VerifyRenamingARigidBody(gz18);
         VerifyRenamingTheCarBody(gz18);

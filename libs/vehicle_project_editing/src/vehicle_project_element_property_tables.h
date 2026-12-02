@@ -2,6 +2,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -533,8 +534,8 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualAxes
     });
 }
 
-constexpr auto PropertiesOfRecord(std::type_identity<configuration::FreeBodyInitialPose>) {
-    using Pose = configuration::FreeBodyInitialPose;
+constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::FreeBodyInitialState>) {
+    using Pose = vehicle_project::FreeBodyInitialState;
     return std::to_array<RecordProperty<Pose>>({
         {"initial_state.position_meters",
          {"Position", "位置"},
@@ -546,14 +547,14 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::FreeBodyInit
          PropertySection::kInitialPose},
     });
 }
-constexpr auto PropertiesOfRecord(std::type_identity<configuration::RevoluteJointInitialPosition>) {
-    using Pose = configuration::RevoluteJointInitialPosition;
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::RevoluteJointStartupState>) {
+    using Pose = configuration::RevoluteJointStartupState;
     return std::to_array<RecordProperty<Pose>>({
         {"initial_state.position_radians", {"Initial angle", "初始角度"}, &Pose::position_radians},
     });
 }
-constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJointInitialPosition>) {
-    using Pose = configuration::BallRpyJointInitialPosition;
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJointStartupState>) {
+    using Pose = configuration::BallRpyJointStartupState;
     return std::to_array<RecordProperty<Pose>>({
         {"initial_state.roll_pitch_yaw_angles_radians",
          {"Initial angles", "初始角度"},
@@ -565,6 +566,26 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJoint
 
 template <typename Record>
 inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<Record>{});
+
+template <typename Kind>
+concept KindWithInitialProperties =
+    requires { PropertiesOfRecord(std::type_identity<typename Kind::InitialRecord>{}); };
+
+// Visits the mechanical record and the initial record it owns, if present.
+template <typename Kind, typename Project, typename Record, typename Visit>
+void VisitPropertyRecords(Project& project, Record& record, Visit visit) {
+    visit(record);
+    if constexpr (KindWithInitialProperties<Kind>) {
+        if (Kind::HasInitialRecord(record)) {
+            auto& initial = project.initial_state.*Kind::kInitialRecords;
+            const auto found =
+                std::ranges::find(initial, record.*Kind::kElementName, Kind::kInitialName);
+            if (found != initial.end()) {
+                visit(*found);
+            }
+        }
+    }
+}
 
 // Whether the one plain text member KindRecords' table lists is the member
 // ElementKindRecords states as the element's own name.

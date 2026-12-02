@@ -365,7 +365,7 @@ struct SettingsRecords<ProjectSettings::kWheel> {
     static constexpr std::string_view kSettingsWord = "wheel";
     static constexpr std::string_view kSettingsDescription = "wheel settings";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->wheel : nullptr;
+        return project.contact_record ? &project.contact_record->definition.wheel : nullptr;
     }
 };
 
@@ -375,7 +375,7 @@ struct SettingsRecords<ProjectSettings::kRail> {
     static constexpr std::string_view kSettingsWord = "rail";
     static constexpr std::string_view kSettingsDescription = "rail settings";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->rail : nullptr;
+        return project.contact_record ? &project.contact_record->definition.rail : nullptr;
     }
 };
 
@@ -385,7 +385,7 @@ struct SettingsRecords<ProjectSettings::kContactComputation> {
     static constexpr std::string_view kSettingsWord = "contact_computation";
     static constexpr std::string_view kSettingsDescription = "contact computation settings";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->computation : nullptr;
+        return project.contact_record ? &project.contact_record->definition.computation : nullptr;
     }
 };
 

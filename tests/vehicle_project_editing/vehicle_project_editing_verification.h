@@ -17,7 +17,7 @@
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
-#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
@@ -42,11 +42,11 @@ inline void Require(bool condition, const std::string& detail) {
     }
 }
 
-inline const configuration::FreeBodyInitialPose* FindInitialPose(
+inline const vehicle_project::FreeBodyInitialState* FindInitialPose(
     const vehicle_project::VehicleProject& project, const std::string& body_name) {
-    const auto& bodies = project.initial_state.positions.free_bodies;
+    const auto& bodies = project.initial_state.free_bodies;
     const auto found =
-        std::ranges::find(bodies, body_name, &configuration::FreeBodyInitialPose::body_name);
+        std::ranges::find(bodies, body_name, &vehicle_project::FreeBodyInitialState::body_name);
     return found == bodies.end() ? nullptr : &*found;
 }
 
@@ -68,22 +68,17 @@ inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
             std::move(contact_record)};
 }
 
-// The project the vehicle opens as, every free body placed at its reference
-// start-up pose and checked under that start-up state's gravity, without the
-// contact record.
-inline vehicle_project::VehicleProject PlacedProject(const ReferenceVehicle& reference) {
-    vehicle_project::VehicleProject project =
-        vehicle_project::MakeVehicleProject(reference.definition);
-    vehicle_project::ImportInitialPositions(project, reference.startup_state);
-    project.gravitational_acceleration_meters_per_second_squared =
-        reference.startup_state.gravitational_acceleration_meters_per_second_squared;
+inline vehicle_project::VehicleProject PlacedProjectWithContact(const ReferenceVehicle& reference) {
+    auto project =
+        vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    vehicle_project::ImportInitialState(project, reference.startup_state);
     return project;
 }
 
-// The placed project with its contact record.
-inline vehicle_project::VehicleProject PlacedProjectWithContact(const ReferenceVehicle& reference) {
-    vehicle_project::VehicleProject project = PlacedProject(reference);
-    project.contact_record = reference.contact_record;
+inline vehicle_project::VehicleProject PlacedProject(const ReferenceVehicle& reference) {
+    auto project = PlacedProjectWithContact(reference);
+    project.contact_record.reset();
+    project.initial_state.contact_carriers.clear();
     return project;
 }
 

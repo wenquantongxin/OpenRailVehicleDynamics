@@ -18,7 +18,8 @@
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
-#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 
 // Both bundled vehicles generate their original mechanical records. Free bodies
@@ -71,12 +72,15 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
                 project.element_groups.empty() && !project.visual_definition,
             vehicle_name + ": an imported project holds more than its vehicle definition");
     vehicle_project::RequireVehicleProjectInvariants(project);
+    RequireRefusal([&] { (void)vehicle_project::GenerateResolvedStartupState(project); },
+                   "requires the track reference frame",
+                   "generating a start-up record from world coordinates");
     Require(Same(reference.definition, vehicle_project::GenerateVehicleDefinition(project)),
             vehicle_name +
                 ": the definition generated from the imported project differs from "
                 "the loaded one");
 
-    for (const auto& pose : project.initial_state.positions.free_bodies) {
+    for (const auto& pose : project.initial_state.free_bodies) {
         Require(
             pose.position_meters.isZero(0) && pose.rotation_reference_from_body.coeffs() ==
                                                   Eigen::Quaterniond::Identity().coeffs(),
@@ -91,7 +95,7 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
 void VerifyContactCarriersProvideStations(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
     VehicleProject project{.vehicle_definition = reference.definition};
-    project.contact_record = reference.contact_record;
+    project.contact_record.emplace(reference.contact_record);
     // With the imported list emptied, the stations can only come from the
     // carriers.
     project.vehicle_definition.mechanical_track_station_layout
@@ -112,60 +116,52 @@ void VerifyContactCarriersProvideStations(const ReferenceVehicle& reference) {
             vehicle_name + ": the generated contact record differs from the project's");
 }
 
-void VerifyInitialPositionRefusals(const VehicleProject& placed) {
+void VerifyInitialRecordRefusals(const VehicleProject& placed) {
     const std::string& vehicle_name = placed.vehicle_definition.vehicle_name;
     VehicleProject project = placed;
     const auto check_project = [&project] {
         vehicle_project::RequireVehicleProjectInvariants(project);
     };
 
-    const auto require_missing_record = [&](auto& coordinates, const auto name_member) {
+    vehicle_project::VisitInitialRecordKinds([&]<typename Kind>(Kind) {
+        auto& coordinates = project.initial_state.*Kind::kInitialRecords;
+        const auto name_member = Kind::kInitialName;
         if (!coordinates.empty()) {
             const auto last = coordinates.back();
             coordinates.pop_back();
             RequireRefusal(check_project, "omits '" + last.*name_member + "'",
-                           vehicle_name + ": missing initial coordinate");
+                           vehicle_name + ": missing initial record");
             coordinates.push_back(last);
+            coordinates.push_back(last);
+            RequireRefusal(check_project, "repeats '" + last.*name_member + "'",
+                           vehicle_name + ": duplicate initial record");
+            coordinates.pop_back();
         }
-    };
-    require_missing_record(project.initial_state.positions.free_bodies,
-                           &configuration::FreeBodyInitialPose::body_name);
-    require_missing_record(project.initial_state.positions.revolute_joints,
-                           &configuration::RevoluteJointInitialPosition::joint_name);
-    require_missing_record(project.initial_state.positions.ball_rpy_joints,
-                           &configuration::BallRpyJointInitialPosition::joint_name);
+    });
 
     const auto jointed_body =
         std::ranges::find(placed.vehicle_definition.rigid_bodies, false,
                           &configuration::VehicleRigidBodyDefinition::moves_freely_in_world);
     Require(jointed_body != placed.vehicle_definition.rigid_bodies.end(),
             vehicle_name + " has no body that is not free");
-    project.initial_state.positions.free_bodies.push_back({.body_name = jointed_body->name});
-    RequireRefusal(check_project,
-                   "initial_state.positions.free_bodies['" + jointed_body->name + "']",
+    project.initial_state.free_bodies.push_back({.body_name = jointed_body->name});
+    RequireRefusal(check_project, "initial_state.free_bodies['" + jointed_body->name + "']",
                    vehicle_name + ": a pose of a body that does not move freely");
 
-    const configuration::FreeBodyInitialPose& first =
-        placed.initial_state.positions.free_bodies.front();
+    const vehicle_project::FreeBodyInitialState& first = placed.initial_state.free_bodies.front();
     project = placed;
-    project.initial_state.positions.free_bodies.push_back(first);
-    RequireRefusal(check_project, "repeats '" + first.body_name + "'",
-                   vehicle_name + ": a second pose of one body");
-
-    project = placed;
-    project.initial_state.positions.free_bodies.front().position_meters.y() =
+    project.initial_state.free_bodies.front().position_meters.y() =
         std::numeric_limits<double>::quiet_NaN();
     RequireRefusal(check_project,
-                   "initial_state.positions.free_bodies['" + first.body_name + "'].position_meters",
+                   "initial_state.free_bodies['" + first.body_name + "'].position_meters",
                    vehicle_name + ": a nonfinite initial position");
 
     project = placed;
-    project.initial_state.positions.free_bodies.front().rotation_reference_from_body.coeffs() *=
-        2.0;
-    RequireRefusal(check_project,
-                   "initial_state.positions.free_bodies['" + first.body_name +
-                       "'].rotation_reference_from_body",
-                   vehicle_name + ": a rotation that is not a unit quaternion");
+    project.initial_state.free_bodies.front().rotation_reference_from_body.coeffs() *= 2.0;
+    RequireRefusal(
+        check_project,
+        "initial_state.free_bodies['" + first.body_name + "'].rotation_reference_from_body",
+        vehicle_name + ": a rotation that is not a unit quaternion");
 }
 
 // A carrier and its body share a name; as members of different kinds they are
@@ -173,7 +169,7 @@ void VerifyInitialPositionRefusals(const VehicleProject& placed) {
 std::vector<ElementGroup> MakeElementGroups(const VehicleProject& project) {
     const configuration::VehicleDefinition& vehicle = project.vehicle_definition;
     const configuration::VehicleContactDeclaration& declaration =
-        project.contact_record->declaration;
+        project.contact_record->definition.declaration;
     return {
         {.name = "running gear",
          .members = {{ElementKind::kContactCarrier, declaration.carriers.front().carrier_name}},
@@ -225,7 +221,7 @@ void VerifyGroupingOnlyOrganises(VehicleProject project) {
 void VerifyGroupRefusals(const VehicleProject& grouped) {
     const std::string& vehicle_name = grouped.vehicle_definition.vehicle_name;
     const configuration::VehicleContactCarrierDeclaration& carrier =
-        grouped.contact_record->declaration.carriers.front();
+        grouped.contact_record->definition.declaration.carriers.front();
     VehicleProject project = grouped;
     const auto check_project = [&project] {
         vehicle_project::RequireVehicleProjectInvariants(project);
@@ -242,6 +238,7 @@ void VerifyGroupRefusals(const VehicleProject& grouped) {
 
     project = grouped;
     project.contact_record.reset();
+    project.initial_state.contact_carriers.clear();
     RequireRefusal(check_project, "contact carrier '" + carrier.carrier_name + "'",
                    vehicle_name + ": a contact carrier as a member of a project without contact");
 
@@ -273,27 +270,48 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
     VerifyImportAndGeneration(reference);
     VerifyContactCarriersProvideStations(reference);
 
-    VehicleProject project = vehicle_project::MakeVehicleProject(reference.definition);
-    vehicle_project::ImportInitialPositions(project, reference.startup_state);
-    VerifyInitialPositionRefusals(project);
+    VehicleProject project =
+        vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    vehicle_project::ImportInitialState(project, reference.startup_state);
+    VerifyInitialRecordRefusals(project);
 
-    project.contact_record = reference.contact_record;
     VerifyGroupingOnlyOrganises(project);
     project.element_groups = MakeElementGroups(project);
     VerifyGroupRefusals(project);
 }
 
 void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehicle& irw) {
-    VehicleProject project{.vehicle_definition = irw.definition};
-    vehicle_project::ImportInitialPositions(project, irw.startup_state);
-    RequireRefusal([&] { vehicle_project::ImportInitialPositions(project, gz18.startup_state); },
+    auto project = vehicle_project::MakeVehicleProject(irw.definition, irw.contact_record);
+    vehicle_project::ImportInitialState(project, irw.startup_state);
+    RequireRefusal([&] { vehicle_project::ImportInitialState(project, gz18.startup_state); },
                    "'" + gz18.startup_state.vehicle_binding.vehicle_name + "'",
                    "placing the IRW project at the GZ18 start-up poses");
+
+    auto other_contact = irw.startup_state;
+    other_contact.wheel_rail_binding.rail_profile_identifier += "_other";
+    RequireRefusal([&] { vehicle_project::ImportInitialState(project, other_contact); }, "contact",
+                   "importing a different rail profile");
+
+    auto& declaration = project.contact_record->definition.declaration;
+    auto& carrier = declaration.carriers.front();
+    const std::string old_carrier_name = carrier.carrier_name;
+    carrier.carrier_name = "independent_carrier_name";
+    for (auto& interface : declaration.interfaces) {
+        if (interface.carrier_name == old_carrier_name) {
+            interface.carrier_name = carrier.carrier_name;
+        }
+    }
+    vehicle_project::ImportInitialState(project, irw.startup_state);
+    Require(std::ranges::find(project.initial_state.contact_carriers, carrier.carrier_name,
+                              &vehicle_project::CarrierTargetSupportForces::carrier_name) !=
+                    project.initial_state.contact_carriers.end() &&
+                vehicle_project::GenerateResolvedStartupState(project) == irw.startup_state,
+            "target support forces did not follow the carrier's name and its supporting body");
 
     // The mechanical definition identifier binds as well as the vehicle name.
     configuration::ResolvedStartupState other_mechanics = irw.startup_state;
     other_mechanics.vehicle_binding.mechanical_definition_identifier = "edited_irw_mechanics";
-    RequireRefusal([&] { vehicle_project::ImportInitialPositions(project, other_mechanics); },
+    RequireRefusal([&] { vehicle_project::ImportInitialState(project, other_mechanics); },
                    "'edited_irw_mechanics'",
                    "placing the IRW project at poses resolved for another mechanical definition");
 }

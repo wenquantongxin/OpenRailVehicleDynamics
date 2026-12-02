@@ -4,13 +4,16 @@
 
 namespace orvd::vehicle_project {
 
-// Checks the parts of a project this library owns: its initial positions and grouping tree. The
+// Checks the named initial records against the elements that own them.
+void RequireInitialStateInvariants(const VehicleProject& project);
+
+// Checks the parts of a project this library owns: its initial state and grouping tree. The
 // vehicle definition and the contact record belong to configuration, whose loaders and assemblies
 // check them; they are not checked a second time here.
 //
-// Every free body, revolute joint and Ball-RPY joint has exactly one initial
-// record of its kind. Coordinates must be finite and a body's rotation must
-// have unit norm within the tolerance used for a resolved start-up state.
+// Each element kind declaring initial data has one record per owner. Initial
+// values must be finite; body rotations must have unit norm within the
+// tolerance used for a resolved start-up state.
 //
 // Each group name must be non-empty and differ from its siblings'. Each member
 // must name an element the project contains, a contact carrier or interface

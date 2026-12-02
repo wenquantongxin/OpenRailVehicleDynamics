@@ -3,27 +3,40 @@
   "element_groups": [],
   "gravitational_acceleration_meters_per_second_squared": 9.81,
   "initial_state": {
-    "positions": {
-      "ball_rpy_joints": [],
-      "free_bodies": [
-        {
-          "body_name": "body",
-          "position_meters": {
-            "x": 0.0,
-            "y": 0.0,
-            "z": -0.5
-          },
-          "rotation_reference_from_body": {
-            "w": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "z": 0.0
-          }
+    "ball_rpy_joints": [],
+    "contact_carriers": [],
+    "free_bodies": [
+      {
+        "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "body_name": "body",
+        "body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "position_meters": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": -0.5
+        },
+        "rotation_reference_from_body": {
+          "w": 1.0,
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
         }
-      ],
-      "revolute_joints": []
-    },
-    "reference_frame": "world"
+      }
+    ],
+    "load_condition_identifier": "",
+    "point_to_point_series_spring_bilinear_dampers": [],
+    "reference_frame": "world",
+    "revolute_joints": [],
+    "series_spring_viscous_dampers": [],
+    "translational_spring_dampers": []
   },
   "vehicle_definition": {
     "ball_rpy_joints": [],

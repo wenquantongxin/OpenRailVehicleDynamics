@@ -33,7 +33,7 @@ std::size_t DeclarationIndex(const VehicleProject& project, const ElementReferen
 std::set<std::string> BodiesWithWheelPositions(const VehicleProject& project) {
     std::set<std::string> bodies;
     if (project.visual_definition && project.contact_record) {
-        const auto& declaration = project.contact_record->declaration;
+        const auto& declaration = project.contact_record->definition.declaration;
         for (const auto& carrier : declaration.carriers) {
             if (std::ranges::find(
                     declaration.interfaces, carrier.carrier_name,

@@ -50,9 +50,9 @@ void StateMovesFreely(VehicleProject& project, const std::string& body_name, boo
     auto& record = *vehicle_project::FindElementRecord<Body>(project, body_name);
     record.moves_freely_in_world = moves_freely;
     if (moves_freely) {
-        vehicle_project::AddDefaultInitialPosition<Body>(project, record);
+        vehicle_project::AddDefaultInitialRecord<Body>(project, record);
     } else {
-        RemoveFreeBodyInitialPose(project, body_name);
+        RemoveFreeBodyInitialState(project, body_name);
     }
 }
 

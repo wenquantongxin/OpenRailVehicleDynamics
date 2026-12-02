@@ -11,7 +11,6 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
-#include "vehicle_project_records_following_elements.h"
 #include "vehicle_project_settings_property_tables.h"
 
 namespace orvd::vehicle_project_editing {
@@ -30,7 +29,7 @@ using internal::TextTokenMember;
 using internal::ValueTokenMember;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
-using vehicle_project::PositionReferenceFrame;
+using vehicle_project::InitialStateReferenceFrame;
 using vehicle_project::VehicleProject;
 using vehicle_project::VisitElementKind;
 
@@ -106,12 +105,12 @@ PropertyDescription DescribeMember(std::string_view name, Eigen::Quaterniond Rec
     return Described(name, PropertyValueKind::kRotation);
 }
 
-void DescribeInitialPoseFrame(PropertyDescription& description, PositionReferenceFrame frame) {
+void DescribeInitialPoseFrame(PropertyDescription& description, InitialStateReferenceFrame frame) {
     static constexpr PropertyTitle world_axes[]{
         {"X axis", "X 轴"}, {"Y axis", "Y 轴"}, {"Z axis", "Z 轴"}};
     static constexpr PropertyTitle track_axes[]{
         {"Station", "里程"}, {"Lateral", "横向"}, {"Vertical", "竖向"}};
-    const bool world = frame == PositionReferenceFrame::kWorld;
+    const bool world = frame == InitialStateReferenceFrame::kWorld;
     description.section =
         world ? Title{"World frame", "世界坐标系"} : Title{"Track frame", "轨道坐标系"};
     if (description.value_kind == PropertyValueKind::kVector3) {
@@ -121,7 +120,7 @@ void DescribeInitialPoseFrame(PropertyDescription& description, PositionReferenc
 
 template <typename Record>
 PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
-                                     std::optional<PositionReferenceFrame> frame) {
+                                     std::optional<InitialStateReferenceFrame> frame) {
     auto description = std::visit(
         [&](const auto& member) { return DescribeMember(property.name, member); }, property.member);
     description.title = property.title;
@@ -138,7 +137,7 @@ PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
 }
 
 template <typename Kind>
-std::vector<PropertyDescription> Descriptions(std::optional<PositionReferenceFrame> frame) {
+std::vector<PropertyDescription> Descriptions(std::optional<InitialStateReferenceFrame> frame) {
     static_assert(internal::ListsOwnNameAsTheOnlyPlainText<Kind>());
     std::vector<PropertyDescription> descriptions;
     const auto append = [&](const auto& properties) {
@@ -147,8 +146,8 @@ std::vector<PropertyDescription> Descriptions(std::optional<PositionReferenceFra
         }
     };
     append(kRecordProperties<typename Kind::Record>);
-    if constexpr (vehicle_project::KindWithInitialPosition<Kind>) {
-        append(kRecordProperties<typename Kind::InitialPosition>);
+    if constexpr (internal::KindWithInitialProperties<Kind>) {
+        append(kRecordProperties<typename Kind::InitialRecord>);
     }
     return descriptions;
 }
@@ -374,7 +373,7 @@ std::span<const PropertyDescription> DescribeElementProperties(ElementKind kind)
 }
 
 std::vector<PropertyDescription> DescribeElementProperties(ElementKind kind,
-                                                           PositionReferenceFrame frame) {
+                                                           InitialStateReferenceFrame frame) {
     return VisitElementKind(kind,
                             [frame]<typename Kind>(Kind) { return Descriptions<Kind>(frame); });
 }

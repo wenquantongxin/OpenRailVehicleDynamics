@@ -30,7 +30,7 @@ int main() {
         vehicle_project::VehicleProject project{
             .vehicle_definition = std::move(vehicle),
             .gravitational_acceleration_meters_per_second_squared = 9.81,
-            .initial_state = {.positions = {.free_bodies = {{.body_name = "carbody"}}}}};
+            .initial_state = {.free_bodies = {{.body_name = "carbody"}}}};
 
         vehicle_project_editing::VehicleProjectEditingSession session(std::move(project));
         const vehicle_project::ElementReference carbody{vehicle_project::ElementKind::kRigidBody,
@@ -50,7 +50,7 @@ int main() {
             vehicle_project_editing::ReadSubjectProperties(session.project(), carbody);
         const bool undone =
             session.revision() == 2 && session.can_redo() && !session.has_unsaved_changes() &&
-            session.project().initial_state.positions.free_bodies[0].position_meters.z() == 0.0;
+            session.project().initial_state.free_bodies[0].position_meters.z() == 0.0;
         const auto tree = vehicle_project_editing::DescribeModelTree(session.project());
         const bool body_in_tree =
             tree.size() > 1 && tree[1].children.size() == 1 &&

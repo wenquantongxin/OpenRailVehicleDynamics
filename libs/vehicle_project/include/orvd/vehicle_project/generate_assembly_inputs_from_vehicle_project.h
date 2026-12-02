@@ -5,8 +5,7 @@
 #include "orvd/vehicle_project/vehicle_project.h"
 
 // What the solver side receives from a project: the records a vehicle assembly
-// consumes. Initial coordinates, visual parts and groups take no part in either, and
-// neither function checks them.
+// consumes.
 
 namespace orvd::vehicle_project {
 
@@ -22,6 +21,10 @@ namespace orvd::vehicle_project {
 // Throws std::invalid_argument when the project has no contact record yet; the
 // message names the wheel-rail contact record as what has not been provided.
 [[nodiscard]] configuration::VehicleContactRecord GenerateVehicleContactRecord(
+    const VehicleProject& project);
+
+// Generates a resolved start-up record in the track reference frame.
+[[nodiscard]] configuration::ResolvedStartupState GenerateResolvedStartupState(
     const VehicleProject& project);
 
 }  // namespace orvd::vehicle_project

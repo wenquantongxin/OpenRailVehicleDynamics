@@ -390,7 +390,7 @@ VehicleProject Gz18Holding(const ReferenceVehicle& gz18, const Eigen::Matrix3d& 
             frame.rotation_in_body_frame = matrix;
         }
     }
-    for (configuration::FreeBodyInitialPose& pose : project.initial_state.positions.free_bodies) {
+    for (vehicle_project::FreeBodyInitialState& pose : project.initial_state.free_bodies) {
         if (pose.body_name == "carbody") {
             pose.rotation_reference_from_body = quaternion;
         }

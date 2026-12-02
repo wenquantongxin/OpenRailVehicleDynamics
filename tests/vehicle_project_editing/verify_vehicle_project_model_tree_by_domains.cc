@@ -415,7 +415,7 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                 ": the contact carriers row is missing, has no note or does not offer "
                 "a carrier");
     const configuration::VehicleContactDeclaration& declaration =
-        project.contact_record->declaration;
+        project.contact_record->definition.declaration;
     Require(ElementsOf(carriers->children) ==
                 OutlineElements(project, std::array{ElementKind::kContactCarrier}),
             vehicle_name + ": the carriers row does not list every carrier in outline order");
@@ -601,7 +601,7 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
     orphan_contact.interface_name = "contact_without_carrier";
     orphan_contact.carrier_name = "carrier_not_in_project";
     orphan_contact.wheel_body_name = "carbody";
-    orphaned.contact_record->declaration.interfaces.push_back(orphan_contact);
+    orphaned.contact_record->definition.declaration.interfaces.push_back(orphan_contact);
     const std::vector<ModelTreeNode> tree = vehicle_project_editing::DescribeModelTree(orphaned);
     const ModelTreeNode* const markers_not_found =
         ChildTitled(DomainTitled(tree, "Bodies"), "Owner not found");

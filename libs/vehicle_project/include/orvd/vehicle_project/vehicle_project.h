@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "orvd/configuration/initial_positions.h"
+#include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/visual_definition.h"
@@ -19,7 +19,7 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
-// - named initial body and joint positions, visual parts and element groups.
+// - named initial body, joint, force and carrier states, visual parts and element groups.
 //
 // Like the vehicle definition it carries, this is deliberately a mutable value
 // record: a caller may build any part of it directly and edit it in place.
@@ -31,11 +31,47 @@
 
 namespace orvd::vehicle_project {
 
-enum class PositionReferenceFrame { kWorld, kTrack };
+enum class InitialStateReferenceFrame { kWorld, kTrack };
+
+struct FreeBodyInitialState {
+    std::string body_name;
+    Eigen::Vector3d position_meters{Eigen::Vector3d::Zero()};
+    Eigen::Quaterniond rotation_reference_from_body{Eigen::Quaterniond::Identity()};
+    Eigen::Vector3d body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second{
+        Eigen::Vector3d::Zero()};
+    Eigen::Vector3d body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second{
+        Eigen::Vector3d::Zero()};
+
+    bool operator==(const FreeBodyInitialState&) const = default;
+};
+
+struct CarrierTargetSupportForces {
+    std::string carrier_name;
+    double left_support_force_newtons{};
+    double right_support_force_newtons{};
+
+    bool operator==(const CarrierTargetSupportForces&) const = default;
+};
+
+struct ProjectContactRecord {
+    configuration::VehicleContactRecord definition;
+    double rail_profile_reference_vertical_offset_meters{};
+};
 
 struct ProjectInitialState {
-    PositionReferenceFrame reference_frame{PositionReferenceFrame::kWorld};
-    configuration::InitialPositions positions;
+    InitialStateReferenceFrame reference_frame{InitialStateReferenceFrame::kWorld};
+    std::string load_condition_identifier{};
+    std::vector<FreeBodyInitialState> free_bodies{};
+    std::vector<configuration::RevoluteJointStartupState> revolute_joints{};
+    std::vector<configuration::BallRpyJointStartupState> ball_rpy_joints{};
+    std::vector<configuration::SeriesSpringViscousDamperForceState> series_spring_viscous_dampers{};
+    std::vector<configuration::PointToPointSeriesSpringBilinearDamperForceState>
+        point_to_point_series_spring_bilinear_dampers{};
+    std::vector<configuration::TranslationalSpringDamperNominalForce>
+        translational_spring_dampers{};
+    std::vector<CarrierTargetSupportForces> contact_carriers{};
+
+    bool operator==(const ProjectInitialState&) const = default;
 };
 
 // Every kind of element a project contains: each element family of
@@ -114,7 +150,7 @@ struct VehicleProject {
 
     // Absent until the contact record has been provided. Absence says nothing
     // about whether the vehicle runs in wheel-rail contact.
-    std::optional<configuration::VehicleContactRecord> contact_record{};
+    std::optional<ProjectContactRecord> contact_record{};
 
     // The magnitude of the gravitational acceleration the vehicle is checked
     // under. Absent until someone states it, as a start-up state or a project

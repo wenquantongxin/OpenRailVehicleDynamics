@@ -8,37 +8,9 @@
 
 // Part-by-part comparison of two vehicle projects: the configuration records
 // member by member (configuration_record_comparison.h), and the gravity, the
-// initial positions, grouping tree and typed visual definition. A structured binding names every
-// member of each type it compares, so a member added to one stops the tests
-// using it compiling until it is compared too.
+// initial state, grouping tree and typed visual definition.
 
 namespace orvd::vehicle_project_comparison {
-
-inline bool SameInitialPose(const configuration::FreeBodyInitialPose& a,
-                            const configuration::FreeBodyInitialPose& b) {
-    const auto& [name, position, rotation] = a;
-    return name == b.body_name && position == b.position_meters &&
-           rotation.coeffs() == b.rotation_reference_from_body.coeffs();
-}
-
-inline bool SameInitialState(const vehicle_project::ProjectInitialState& expected,
-                             const vehicle_project::ProjectInitialState& actual) {
-    const auto& [frame, positions] = expected;
-    const auto& [bodies, revolute, ball] = positions;
-    return frame == actual.reference_frame &&
-           std::ranges::equal(bodies, actual.positions.free_bodies, SameInitialPose) &&
-           std::ranges::equal(revolute, actual.positions.revolute_joints,
-                              [](const auto& left, const auto& right) {
-                                  const auto& [name, angle] = left;
-                                  return name == right.joint_name &&
-                                         angle == right.position_radians;
-                              }) &&
-           std::ranges::equal(
-               ball, actual.positions.ball_rpy_joints, [](const auto& left, const auto& right) {
-                   const auto& [name, angles] = left;
-                   return name == right.joint_name && angles == right.roll_pitch_yaw_angles_radians;
-               });
-}
 
 inline bool SameGroups(const std::vector<vehicle_project::ElementGroup>& expected,
                        const std::vector<vehicle_project::ElementGroup>& actual) {
@@ -58,10 +30,13 @@ inline bool SameProject(const vehicle_project::VehicleProject& expected,
     return configuration_record_comparison::Same(vehicle_definition, actual.vehicle_definition) &&
            contact_record.has_value() == actual.contact_record.has_value() &&
            (!contact_record.has_value() ||
-            configuration_record_comparison::Same(*contact_record, *actual.contact_record)) &&
+            (configuration_record_comparison::Same(contact_record->definition,
+                                                   actual.contact_record->definition) &&
+             contact_record->rail_profile_reference_vertical_offset_meters ==
+                 actual.contact_record->rail_profile_reference_vertical_offset_meters)) &&
            gravitational_acceleration ==
                actual.gravitational_acceleration_meters_per_second_squared &&
-           SameInitialState(initial_state, actual.initial_state) &&
+           initial_state == actual.initial_state &&
            SameGroups(element_groups, actual.element_groups) &&
            visual_definition == actual.visual_definition;
 }

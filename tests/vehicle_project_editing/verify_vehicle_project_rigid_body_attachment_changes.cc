@@ -78,9 +78,8 @@ bool MovesFreely(const VehicleProject& project, const std::string& body) {
 
 // The free body starts at the origin with identity rotation.
 bool HasZeroFreeBodyRecords(const VehicleProject& project, const std::string& body) {
-    const configuration::FreeBodyInitialPose* const pose = FindInitialPose(project, body);
-    return pose != nullptr &&
-           vehicle_project_comparison::SameInitialPose({.body_name = body}, *pose);
+    const vehicle_project::FreeBodyInitialState* const pose = FindInitialPose(project, body);
+    return pose != nullptr && *pose == vehicle_project::FreeBodyInitialState{.body_name = body};
 }
 
 bool HasNoFreeBodyRecords(const VehicleProject& project, const std::string& body) {
@@ -303,7 +302,7 @@ void VerifyIrwWheelPivot(const ReferenceVehicle& irw) {
                             wheel, JointAttachment{replacement.kind, replacement.name, properties}),
                         "an IRW wheel taking a revolute joint under a new name");
     const VehicleProject& replaced = session.project();
-    const auto& interfaces = replaced.contact_record->declaration.interfaces;
+    const auto& interfaces = replaced.contact_record->definition.declaration.interfaces;
     const auto interface =
         std::ranges::find(interfaces, interface_name,
                           &configuration::VehicleContactInterfaceDeclaration::interface_name);
@@ -388,7 +387,7 @@ void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
                 session.revision() == 1,
             "creating a free body did not return it as one edit");
     const VehicleProject& created = session.project();
-    const configuration::FreeBodyInitialPose* const pose = FindInitialPose(created, body);
+    const vehicle_project::FreeBodyInitialState* const pose = FindInitialPose(created, body);
     Require(MovesFreely(created, body) && pose != nullptr && pose->position_meters.x() == 2.5 &&
                 pose->position_meters.y() == 0.25 && pose->position_meters.z() == 1.5 &&
                 ReadRigidBodyAttachment(created, body).state == RigidBodyAttachmentState::kFree,
@@ -414,9 +413,9 @@ void VerifyCreatingABodyWithAJoint(const ReferenceVehicle& gz18) {
         "creating a body hanging on a ball joint on the car body");
     const VehicleProject& created = session.project();
     const auto& record = Named(created.vehicle_definition.ball_rpy_joints, ball_joint.name);
-    const auto& initial = created.initial_state.positions.ball_rpy_joints;
+    const auto& initial = created.initial_state.ball_rpy_joints;
     const auto coordinates = std::ranges::find(
-        initial, ball_joint.name, &configuration::BallRpyJointInitialPosition::joint_name);
+        initial, ball_joint.name, &configuration::BallRpyJointStartupState::joint_name);
     Require(coordinates != initial.end() &&
                 coordinates->roll_pitch_yaw_angles_radians == default_angles,
             "a new ball joint must start at its mechanical default angles");

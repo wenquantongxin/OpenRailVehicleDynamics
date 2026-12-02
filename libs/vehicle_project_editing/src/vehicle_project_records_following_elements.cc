@@ -1,6 +1,9 @@
 #include "vehicle_project_records_following_elements.h"
 
+#include <algorithm>
 #include <vector>
+
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 
 namespace orvd::vehicle_project_editing::internal {
 namespace {
@@ -35,8 +38,8 @@ void RenameRecordsFollowingElement(VehicleProject& project, const ElementReferen
                                    const std::string& new_name) {
     RenameGroupMembers(project.element_groups, element, new_name);
     vehicle_project::VisitElementKind(element.kind, [&]<typename KindRecords>(KindRecords) {
-        if constexpr (vehicle_project::KindWithInitialPosition<KindRecords>) {
-            for (auto& initial : project.initial_state.positions.*KindRecords::kInitialPositions) {
+        if constexpr (vehicle_project::KindWithInitialRecord<KindRecords>) {
+            for (auto& initial : project.initial_state.*KindRecords::kInitialRecords) {
                 if (initial.*KindRecords::kInitialName == element.name) {
                     initial.*KindRecords::kInitialName = new_name;
                 }
@@ -62,16 +65,16 @@ void RenameRecordsFollowingElement(VehicleProject& project, const ElementReferen
 }
 
 template <typename Kind>
-void EraseInitialCoordinate(VehicleProject& project, const std::string& name) {
-    std::erase_if(project.initial_state.positions.*Kind::kInitialPositions,
-                  [&](const auto& pose) { return pose.*Kind::kInitialName == name; });
+void EraseInitialRecord(VehicleProject& project, const std::string& name) {
+    std::erase_if(project.initial_state.*Kind::kInitialRecords,
+                  [&](const auto& record) { return record.*Kind::kInitialName == name; });
 }
 
 void RemoveRecordsFollowingElement(VehicleProject& project, const ElementReference& element) {
     RemoveGroupMembers(project.element_groups, element);
     vehicle_project::VisitElementKind(element.kind, [&]<typename KindRecords>(KindRecords) {
-        if constexpr (vehicle_project::KindWithInitialPosition<KindRecords>) {
-            EraseInitialCoordinate<KindRecords>(project, element.name);
+        if constexpr (vehicle_project::KindWithInitialRecord<KindRecords>) {
+            EraseInitialRecord<KindRecords>(project, element.name);
         }
     });
     if (project.visual_definition && element.kind == ElementKind::kContactInterface) {
@@ -88,9 +91,9 @@ void RemoveRecordsFollowingElement(VehicleProject& project, const ElementReferen
     }
 }
 
-void RemoveFreeBodyInitialPose(VehicleProject& project, const std::string& body_name) {
-    EraseInitialCoordinate<vehicle_project::ElementKindRecords<ElementKind::kRigidBody>>(project,
-                                                                                         body_name);
+void RemoveFreeBodyInitialState(VehicleProject& project, const std::string& body_name) {
+    EraseInitialRecord<vehicle_project::ElementKindRecords<ElementKind::kRigidBody>>(project,
+                                                                                     body_name);
 }
 
 }  // namespace orvd::vehicle_project_editing::internal

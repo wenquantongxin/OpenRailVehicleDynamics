@@ -183,9 +183,9 @@
 //                  "startup_state_path": "<path>",
 //                  "contact_record_path": "<path>",
 //                  "visual_definition_path": "<path>" or null}
-//     Loads the three records with the strict loaders. The start-up record
-//     supplies initial body and joint coordinates and the gravity the project is checked
-//     under; contact declaration problems are reported by check. When given,
+//     Loads the three records with the strict loaders. The start-up record supplies the initial state and
+//     gravity and must match the vehicle and wheel-rail bindings. Contact
+//     declaration problems are reported by check. When given,
 //     the visual definition supplies named parts in their owning bodies' frames
 //     and the optional wheel section. Opens a new
 //     session: revision 0, empty history, no preview, no project file and
@@ -525,12 +525,11 @@
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
-#include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
-#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/visual_definition.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
@@ -895,7 +894,7 @@ Json EncodeAttachmentDescription(const RigidBodyAttachmentDescription& descripti
                 {"free_only_properties", std::move(free_only_properties)}};
 }
 
-Json DescribeElementKinds(orvd::vehicle_project::PositionReferenceFrame frame) {
+Json DescribeElementKinds(orvd::vehicle_project::InitialStateReferenceFrame frame) {
     Json kinds = Json::array();
     for (const ElementKind kind : orvd::vehicle_project::kElementKinds) {
         Json properties = Json::array();
@@ -1104,17 +1103,15 @@ Json RefusedEdit(const Json& id, const SubjectEditRefusal& refusal) {
 }
 
 VehicleProjectEditingSession OpenVehicle(const Json& request) {
-    VehicleProject project = orvd::vehicle_project::MakeVehicleProject(
-        orvd::configuration::LoadVehicleDefinitionFromJsonFile(
-            request.at("vehicle_definition_path").get<std::string>()));
-    const orvd::configuration::ResolvedStartupState startup_state =
-        orvd::configuration::LoadResolvedStartupStateFromJsonFile(
-            request.at("startup_state_path").get<std::string>());
-    orvd::vehicle_project::ImportInitialPositions(project, startup_state);
-    project.gravitational_acceleration_meters_per_second_squared =
-        startup_state.gravitational_acceleration_meters_per_second_squared;
-    project.contact_record = orvd::configuration::LoadVehicleContactRecordFromJsonFile(
-        request.at("contact_record_path").get<std::string>());
+    VehicleProject project{
+        .vehicle_definition = orvd::configuration::LoadVehicleDefinitionFromJsonFile(
+            request.at("vehicle_definition_path").get<std::string>()),
+        .contact_record = orvd::vehicle_project::ProjectContactRecord{
+            orvd::configuration::LoadVehicleContactRecordFromJsonFile(
+                request.at("contact_record_path").get<std::string>())}};
+    orvd::vehicle_project::ImportInitialState(
+        project, orvd::configuration::LoadResolvedStartupStateFromJsonFile(
+                     request.at("startup_state_path").get<std::string>()));
     if (const Json& visual_definition_path = request.at("visual_definition_path");
         !visual_definition_path.is_null()) {
         project.visual_definition = orvd::vehicle_project::ReadVisualDefinitionFromFile(

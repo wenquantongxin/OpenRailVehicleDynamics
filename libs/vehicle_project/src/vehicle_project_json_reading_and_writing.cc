@@ -11,6 +11,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_definition_json_reading_and_writing.h"
+#include "vehicle_project_initial_state_fields.h"
 #include "visual_definition_json.h"
 
 namespace orvd::vehicle_project::internal {
@@ -21,42 +22,42 @@ using configuration::strict_json::Json;
 using configuration::strict_json::RequireArray;
 using configuration::strict_json::RequireExactKeys;
 using configuration::strict_json::RequireFiniteNumber;
-using configuration::strict_json::RequireObject;
 using configuration::strict_json::RequireString;
 
 constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_second_squared";
 
-constexpr auto kFreeBodiesKey = ElementKindRecords<ElementKind::kRigidBody>::kInitialPositionsKey;
-constexpr auto kRevoluteJointsKey =
-    ElementKindRecords<ElementKind::kRevoluteJoint>::kInitialPositionsKey;
-constexpr auto kBallRpyJointsKey =
-    ElementKindRecords<ElementKind::kBallRpyJoint>::kInitialPositionsKey;
+constexpr const char* kRailDatumKey = "rail_profile_reference_vertical_offset_meters";
 
-Json EncodeVector(const Eigen::Vector3d& v) {
-    return {{"x", v.x()}, {"y", v.y()}, {"z", v.z()}};
+Json EncodeValue(double value) {
+    return value;
+}
+Json EncodeValue(const std::string& value) {
+    return value;
 }
 
-Json EncodePose(const configuration::FreeBodyInitialPose& pose) {
-    const auto& r = pose.rotation_reference_from_body;
-    return {
-        {"body_name", pose.body_name},
-        {"position_meters", EncodeVector(pose.position_meters)},
-        {"rotation_reference_from_body", {{"w", r.w()}, {"x", r.x()}, {"y", r.y()}, {"z", r.z()}}}};
+Json EncodeValue(const Eigen::Vector3d& value) {
+    return {{"x", value.x()}, {"y", value.y()}, {"z", value.z()}};
 }
 
-configuration::FreeBodyInitialPose DecodePose(const Json& value, const std::string& path) {
-    RequireExactKeys(value, path, {"body_name", "position_meters", "rotation_reference_from_body"});
-    const auto& r = value.at("rotation_reference_from_body");
-    const auto rotation_path = path + ".rotation_reference_from_body";
-    RequireExactKeys(r, rotation_path, {"w", "x", "y", "z"});
-    return {.body_name = RequireString(value.at("body_name"), path + ".body_name"),
-            .position_meters = configuration::strict_json::RequireFiniteVector3(
-                value.at("position_meters"), path + ".position_meters"),
-            .rotation_reference_from_body =
-                Eigen::Quaterniond(RequireFiniteNumber(r.at("w"), rotation_path + ".w"),
-                                   RequireFiniteNumber(r.at("x"), rotation_path + ".x"),
-                                   RequireFiniteNumber(r.at("y"), rotation_path + ".y"),
-                                   RequireFiniteNumber(r.at("z"), rotation_path + ".z"))};
+Json EncodeValue(const Eigen::Quaterniond& value) {
+    return {{"w", value.w()}, {"x", value.x()}, {"y", value.y()}, {"z", value.z()}};
+}
+
+void DecodeValue(const Json& value, const std::string& path, double& out) {
+    out = RequireFiniteNumber(value, path);
+}
+void DecodeValue(const Json& value, const std::string& path, std::string& out) {
+    out = RequireString(value, path);
+}
+void DecodeValue(const Json& value, const std::string& path, Eigen::Vector3d& out) {
+    out = configuration::strict_json::RequireFiniteVector3(value, path);
+}
+void DecodeValue(const Json& value, const std::string& path, Eigen::Quaterniond& out) {
+    RequireExactKeys(value, path, {"w", "x", "y", "z"});
+    out = Eigen::Quaterniond(RequireFiniteNumber(value.at("w"), path + ".w"),
+                             RequireFiniteNumber(value.at("x"), path + ".x"),
+                             RequireFiniteNumber(value.at("y"), path + ".y"),
+                             RequireFiniteNumber(value.at("z"), path + ".z"));
 }
 
 Json EncodeGroups(const std::vector<ElementGroup>& groups) {
@@ -107,79 +108,67 @@ std::vector<ElementGroup> DecodeGroups(const Json& value, const std::string& pat
     return groups;
 }
 
-template <typename Element, typename Encode>
-Json EncodeArray(const std::vector<Element>& elements, Encode encode) {
-    Json encoded = Json::array();
-    for (const Element& element : elements) {
-        encoded.push_back(encode(element));
+Json EncodeInitialState(const VehicleProject& project) {
+    const auto& state = project.initial_state;
+    Json encoded = {
+        {"reference_frame",
+         state.reference_frame == InitialStateReferenceFrame::kWorld ? "world" : "track"},
+        {"load_condition_identifier", state.load_condition_identifier}};
+    if (project.contact_record) {
+        encoded[kRailDatumKey] =
+            project.contact_record->rail_profile_reference_vertical_offset_meters;
     }
+    VisitInitialRecordKinds([&]<typename Kind>(Kind) {
+        Json rows = Json::array();
+        for (const auto& row : state.*Kind::kInitialRecords) {
+            rows.push_back(std::apply(
+                [&](auto... field) { return Json{{field.key, EncodeValue(row.*field.member)}...}; },
+                InitialFields(std::type_identity<typename Kind::InitialRecord>{})));
+        }
+        encoded[Kind::kInitialRecordsKey] = std::move(rows);
+    });
     return encoded;
 }
 
-template <typename Element, typename Decode>
-std::vector<Element> DecodeArray(const Json& value, const std::string& path, Decode decode) {
-    RequireArray(value, path);
-    std::vector<Element> elements;
-    elements.reserve(value.size());
-    for (std::size_t index = 0; index < value.size(); ++index) {
-        elements.push_back(decode(value[index], ElementPath(path, index)));
+void DecodeInitialState(const Json& state, VehicleProject& project) {
+    const std::string path = "$.initial_state";
+    std::vector<std::string_view> keys{"reference_frame", "load_condition_identifier"};
+    VisitInitialRecordKinds([&]<typename Kind>(Kind) { keys.push_back(Kind::kInitialRecordsKey); });
+    if (project.contact_record) {
+        keys.push_back(kRailDatumKey);
     }
-    return elements;
-}
-
-Json EncodeInitialState(const ProjectInitialState& state) {
-    Json positions;
-    positions[kFreeBodiesKey] = EncodeArray(state.positions.free_bodies, EncodePose);
-    positions[kRevoluteJointsKey] =
-        EncodeArray(state.positions.revolute_joints, [](const auto& joint) -> Json {
-            return {{"joint_name", joint.joint_name}, {"position_radians", joint.position_radians}};
-        });
-    positions[kBallRpyJointsKey] =
-        EncodeArray(state.positions.ball_rpy_joints, [](const auto& joint) -> Json {
-            return {{"joint_name", joint.joint_name},
-                    {"roll_pitch_yaw_angles_radians",
-                     EncodeVector(joint.roll_pitch_yaw_angles_radians)}};
-        });
-    return {{"reference_frame",
-             state.reference_frame == PositionReferenceFrame::kWorld ? "world" : "track"},
-            {"positions", std::move(positions)}};
-}
-
-ProjectInitialState DecodeInitialState(const Json& state) {
-    const std::string path = "$.initial_state.positions";
-    RequireExactKeys(state, "$.initial_state", {"reference_frame", "positions"});
-    const auto& positions = state.at("positions");
-    RequireExactKeys(positions, path, {kFreeBodiesKey, kRevoluteJointsKey, kBallRpyJointsKey});
-    const auto frame =
-        RequireString(state.at("reference_frame"), "$.initial_state.reference_frame");
+    RequireExactKeys(state, path, keys);
+    const auto frame = RequireString(state.at("reference_frame"), path + ".reference_frame");
     if (frame != "world" && frame != "track") {
-        configuration::strict_json::ThrowExpected("$.initial_state.reference_frame",
-                                                  "world or track");
+        configuration::strict_json::ThrowExpected(path + ".reference_frame", "world or track");
     }
-    ProjectInitialState decoded;
-    decoded.reference_frame =
-        frame == "world" ? PositionReferenceFrame::kWorld : PositionReferenceFrame::kTrack;
-    decoded.positions.free_bodies = DecodeArray<configuration::FreeBodyInitialPose>(
-        positions.at(kFreeBodiesKey), path + "." + kFreeBodiesKey, DecodePose);
-    decoded.positions.revolute_joints = DecodeArray<configuration::RevoluteJointInitialPosition>(
-        positions.at(kRevoluteJointsKey), path + "." + kRevoluteJointsKey,
-        [](const Json& row, const std::string& row_path) {
-            RequireExactKeys(row, row_path, {"joint_name", "position_radians"});
-            return configuration::RevoluteJointInitialPosition{
-                RequireString(row.at("joint_name"), row_path + ".joint_name"),
-                RequireFiniteNumber(row.at("position_radians"), row_path + ".position_radians")};
-        });
-    decoded.positions.ball_rpy_joints = DecodeArray<configuration::BallRpyJointInitialPosition>(
-        positions.at(kBallRpyJointsKey), path + "." + kBallRpyJointsKey,
-        [](const Json& row, const std::string& row_path) {
-            RequireExactKeys(row, row_path, {"joint_name", "roll_pitch_yaw_angles_radians"});
-            return configuration::BallRpyJointInitialPosition{
-                RequireString(row.at("joint_name"), row_path + ".joint_name"),
-                configuration::strict_json::RequireFiniteVector3(
-                    row.at("roll_pitch_yaw_angles_radians"),
-                    row_path + ".roll_pitch_yaw_angles_radians")};
-        });
-    return decoded;
+    auto& initial = project.initial_state;
+    initial.reference_frame =
+        frame == "world" ? InitialStateReferenceFrame::kWorld : InitialStateReferenceFrame::kTrack;
+    initial.load_condition_identifier =
+        RequireString(state.at("load_condition_identifier"), path + ".load_condition_identifier");
+    if (project.contact_record) {
+        project.contact_record->rail_profile_reference_vertical_offset_meters =
+            RequireFiniteNumber(state.at(kRailDatumKey), path + "." + kRailDatumKey);
+    }
+    VisitInitialRecordKinds([&]<typename Kind>(Kind) {
+        const auto& rows = state.at(Kind::kInitialRecordsKey);
+        const std::string family_path = path + "." + Kind::kInitialRecordsKey;
+        RequireArray(rows, family_path);
+        auto& records = initial.*Kind::kInitialRecords;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            auto& record = records.emplace_back();
+            const std::string row_path = ElementPath(family_path, i);
+            std::apply(
+                [&](auto... field) {
+                    RequireExactKeys(rows[i], row_path, {field.key...});
+                    (DecodeValue(rows[i].at(field.key), row_path + "." + field.key,
+                                 record.*field.member),
+                     ...);
+                },
+                InitialFields(std::type_identity<typename Kind::InitialRecord>{}));
+        }
+    });
 }
 
 }  // namespace
@@ -196,10 +185,10 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
                                    project.vehicle_definition, "$.vehicle_definition")},
         {"contact_record", project.contact_record.has_value()
                                ? configuration::internal::EncodeVehicleContactRecordToJson(
-                                     *project.contact_record, "$.contact_record")
+                                     project.contact_record->definition, "$.contact_record")
                                : Json(nullptr)},
         {kGravityKey, *project.gravitational_acceleration_meters_per_second_squared},
-        {"initial_state", EncodeInitialState(project.initial_state)},
+        {"initial_state", EncodeInitialState(project)},
         {"element_groups", EncodeGroups(project.element_groups)},
         {"visual_definition",
          project.visual_definition
@@ -221,12 +210,12 @@ VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
                                configuration::internal::DecodeVehicleDefinitionFromJson(
                                    document.at("vehicle_definition"), "$.vehicle_definition")};
     if (const Json& contact_record = document.at("contact_record"); !contact_record.is_null()) {
-        project.contact_record = configuration::internal::DecodeVehicleContactRecordFromJson(
-            contact_record, "$.contact_record");
+        project.contact_record.emplace(configuration::internal::DecodeVehicleContactRecordFromJson(
+            contact_record, "$.contact_record"));
     }
     project.gravitational_acceleration_meters_per_second_squared =
         RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
-    project.initial_state = DecodeInitialState(document.at("initial_state"));
+    DecodeInitialState(document.at("initial_state"), project);
     project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");
     const Json& visual_definition = document.at("visual_definition");
     if (visual_definition.is_object()) {

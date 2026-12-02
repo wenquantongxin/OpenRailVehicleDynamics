@@ -75,22 +75,28 @@ concept ConstOrMutableVehicleProject = std::same_as<std::remove_const_t<Project>
 template <ElementKind kind>
 struct ElementKindRecords;
 
+template <auto records, auto name>
+struct NamedInitialRecords {
+    static constexpr auto kInitialRecords = records;
+    static constexpr auto kInitialName = name;
+    using InitialRecord =
+        typename std::remove_cvref_t<decltype(std::declval<ProjectInitialState>().*
+                                              records)>::value_type;
+
+    static constexpr bool HasInitialRecord(const auto&) { return true; }
+};
+
 // Each Records() returns a pointer to the project's container of the kind's
 // records. It is never null for a kind the vehicle definition declares; for a
 // contact kind it is null while the project has no contact record.
 
 template <>
-struct ElementKindRecords<ElementKind::kRigidBody> {
+struct ElementKindRecords<ElementKind::kRigidBody>
+    : NamedInitialRecords<&ProjectInitialState::free_bodies, &FreeBodyInitialState::body_name> {
     using Record = configuration::VehicleRigidBodyDefinition;
-    using InitialPosition = configuration::FreeBodyInitialPose;
-    static constexpr auto kInitialPositions = &configuration::InitialPositions::free_bodies;
-    static constexpr auto kInitialName = &InitialPosition::body_name;
-    static constexpr char kInitialPositionsKey[] = "free_bodies";
-    static constexpr bool HasIndependentInitialPosition(const Record& record) {
+    static constexpr char kInitialRecordsKey[] = "free_bodies";
+    static constexpr bool HasInitialRecord(const Record& record) {
         return record.moves_freely_in_world;
-    }
-    static InitialPosition DefaultInitialPosition(const Record& record) {
-        return {.body_name = record.name};
     }
     static constexpr std::string_view kKindDescription = "rigid body";
     static constexpr std::string_view kKindWord = "rigid_body";
@@ -112,16 +118,11 @@ struct ElementKindRecords<ElementKind::kFixedFrame> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kRevoluteJoint> {
+struct ElementKindRecords<ElementKind::kRevoluteJoint>
+    : NamedInitialRecords<&ProjectInitialState::revolute_joints,
+                          &configuration::RevoluteJointStartupState::joint_name> {
     using Record = configuration::VehicleRevoluteJointDefinition;
-    using InitialPosition = configuration::RevoluteJointInitialPosition;
-    static constexpr auto kInitialPositions = &configuration::InitialPositions::revolute_joints;
-    static constexpr auto kInitialName = &InitialPosition::joint_name;
-    static constexpr char kInitialPositionsKey[] = "revolute_joints";
-    static constexpr bool HasIndependentInitialPosition(const Record&) { return true; }
-    static InitialPosition DefaultInitialPosition(const Record& record) {
-        return {.joint_name = record.name};
-    }
+    static constexpr char kInitialRecordsKey[] = "revolute_joints";
     static constexpr std::string_view kKindDescription = "revolute joint";
     static constexpr std::string_view kKindWord = "revolute_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -131,16 +132,13 @@ struct ElementKindRecords<ElementKind::kRevoluteJoint> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kBallRpyJoint> {
+struct ElementKindRecords<ElementKind::kBallRpyJoint>
+    : NamedInitialRecords<&ProjectInitialState::ball_rpy_joints,
+                          &configuration::BallRpyJointStartupState::joint_name> {
     using Record = configuration::VehicleBallRpyJointDefinition;
-    using InitialPosition = configuration::BallRpyJointInitialPosition;
-    static constexpr auto kInitialPositions = &configuration::InitialPositions::ball_rpy_joints;
-    static constexpr auto kInitialName = &InitialPosition::joint_name;
-    static constexpr char kInitialPositionsKey[] = "ball_rpy_joints";
-    static constexpr bool HasIndependentInitialPosition(const Record&) { return true; }
-    static InitialPosition DefaultInitialPosition(const Record& record) {
-        return {.joint_name = record.name,
-                .roll_pitch_yaw_angles_radians = record.default_roll_pitch_yaw_angles_radians};
+    static constexpr char kInitialRecordsKey[] = "ball_rpy_joints";
+    static void SetInitialDefaults(InitialRecord& initial, const Record& joint) {
+        initial.roll_pitch_yaw_angles_radians = joint.default_roll_pitch_yaw_angles_radians;
     }
     static constexpr std::string_view kKindDescription = "Ball-RPY joint";
     static constexpr std::string_view kKindWord = "ball_rpy_joint";
@@ -162,8 +160,11 @@ struct ElementKindRecords<ElementKind::kWeldJoint> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kTranslationalSpringDamper> {
+struct ElementKindRecords<ElementKind::kTranslationalSpringDamper>
+    : NamedInitialRecords<&ProjectInitialState::translational_spring_dampers,
+                          &configuration::TranslationalSpringDamperNominalForce::element_name> {
     using Record = configuration::VehicleTranslationalSpringDamperDefinition;
+    static constexpr char kInitialRecordsKey[] = "translational_spring_dampers";
     static constexpr std::string_view kKindDescription = "translational spring-damper";
     static constexpr std::string_view kKindWord = "translational_spring_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -184,8 +185,11 @@ struct ElementKindRecords<ElementKind::kRollSpringDamperCouple> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper> {
+struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper>
+    : NamedInitialRecords<&ProjectInitialState::series_spring_viscous_dampers,
+                          &configuration::SeriesSpringViscousDamperForceState::element_name> {
     using Record = configuration::VehicleSeriesSpringViscousDamperDefinition;
+    static constexpr char kInitialRecordsKey[] = "series_spring_viscous_dampers";
     static constexpr std::string_view kKindDescription = "series spring-viscous damper";
     static constexpr std::string_view kKindWord = "series_spring_viscous_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
@@ -195,8 +199,12 @@ struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper> {
+struct ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper>
+    : NamedInitialRecords<
+          &ProjectInitialState::point_to_point_series_spring_bilinear_dampers,
+          &configuration::PointToPointSeriesSpringBilinearDamperForceState::element_name> {
     using Record = configuration::VehiclePointToPointSeriesSpringBilinearDamperDefinition;
+    static constexpr char kInitialRecordsKey[] = "point_to_point_series_spring_bilinear_dampers";
     static constexpr std::string_view kKindDescription =
         "point-to-point series spring-bilinear damper";
     static constexpr std::string_view kKindWord = "point_to_point_series_spring_bilinear_damper";
@@ -251,13 +259,17 @@ struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kContactCarrier> {
+struct ElementKindRecords<ElementKind::kContactCarrier>
+    : NamedInitialRecords<&ProjectInitialState::contact_carriers,
+                          &CarrierTargetSupportForces::carrier_name> {
     using Record = configuration::VehicleContactCarrierDeclaration;
+    static constexpr char kInitialRecordsKey[] = "contact_carriers";
     static constexpr std::string_view kKindDescription = "contact carrier";
     static constexpr std::string_view kKindWord = "contact_carrier";
     static constexpr std::string Record::* kElementName = &Record::carrier_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->declaration.carriers : nullptr;
+        return project.contact_record ? &project.contact_record->definition.declaration.carriers
+                                      : nullptr;
     }
 };
 
@@ -268,7 +280,8 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
     static constexpr std::string_view kKindWord = "contact_interface";
     static constexpr std::string Record::* kElementName = &Record::interface_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->declaration.interfaces : nullptr;
+        return project.contact_record ? &project.contact_record->definition.declaration.interfaces
+                                      : nullptr;
     }
 };
 
@@ -370,24 +383,27 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
 }
 
 template <typename Kind>
-concept KindWithInitialPosition = requires { typename Kind::InitialPosition; };
+concept KindWithInitialRecord = requires { typename Kind::InitialRecord; };
 
 template <typename Visitor>
-void VisitInitialPositionKinds(Visitor&& visitor) {
+void VisitInitialRecordKinds(Visitor&& visitor) {
     for (const ElementKind kind : kElementKinds) {
         VisitElementKind(kind, [&]<typename Kind>(Kind records) {
-            if constexpr (KindWithInitialPosition<Kind>) {
+            if constexpr (KindWithInitialRecord<Kind>) {
                 visitor(records);
             }
         });
     }
 }
 
-template <KindWithInitialPosition Kind>
-void AddDefaultInitialPosition(VehicleProject& project, const typename Kind::Record& record) {
-    if (Kind::HasIndependentInitialPosition(record)) {
-        (project.initial_state.positions.*Kind::kInitialPositions)
-            .push_back(Kind::DefaultInitialPosition(record));
+template <KindWithInitialRecord Kind>
+void AddDefaultInitialRecord(VehicleProject& project, const typename Kind::Record& record) {
+    if (Kind::HasInitialRecord(record)) {
+        auto& initial = (project.initial_state.*Kind::kInitialRecords).emplace_back();
+        initial.*Kind::kInitialName = record.*Kind::kElementName;
+        if constexpr (requires { Kind::SetInitialDefaults(initial, record); }) {
+            Kind::SetInitialDefaults(initial, record);
+        }
     }
 }
 

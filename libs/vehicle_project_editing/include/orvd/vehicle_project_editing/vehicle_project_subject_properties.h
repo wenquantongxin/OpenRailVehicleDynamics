@@ -189,7 +189,7 @@ struct PropertyReading {
 
 // Descriptions for creating elements in the given reference frame.
 [[nodiscard]] std::vector<PropertyDescription> DescribeElementProperties(
-    vehicle_project::ElementKind kind, vehicle_project::PositionReferenceFrame frame);
+    vehicle_project::ElementKind kind, vehicle_project::InitialStateReferenceFrame frame);
 
 // The properties of `settings`, in the order described above, whether or not
 // a project holds them.

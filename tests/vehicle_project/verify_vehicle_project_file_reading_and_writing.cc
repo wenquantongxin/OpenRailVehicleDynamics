@@ -1,6 +1,9 @@
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -16,16 +19,20 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/assemble_resolved_initial_context.h"
+#include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
+#include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
-#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/visual_definition.h"
 #include "vehicle_project_comparison.h"
 
@@ -116,18 +123,14 @@ struct ReferenceVehicleFiles {
 };
 
 // The project the modelling service opens from a vehicle's own files: the
-// definition, every free body placed at its start-up pose, the start-up
-// state's gravity, the contact record and the visual definition.
+// mechanical and contact definitions, resolved initial state and visual definition.
 VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files) {
     VehicleProject project = vehicle_project::MakeVehicleProject(
-        configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition));
+        configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition),
+        configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record));
     const configuration::ResolvedStartupState startup_state =
         configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
-    vehicle_project::ImportInitialPositions(project, startup_state);
-    project.gravitational_acceleration_meters_per_second_squared =
-        startup_state.gravitational_acceleration_meters_per_second_squared;
-    project.contact_record =
-        configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record);
+    vehicle_project::ImportInitialState(project, startup_state);
     project.visual_definition =
         vehicle_project::ReadVisualDefinitionFromFile(files.visual_definition);
     return project;
@@ -151,8 +154,7 @@ VehicleProject RequireReadBackAsWritten(const VehicleProject& project,
 }
 
 // The file holds one JSON document with exactly the project file's keys, in
-// two-space indentation and followed by one newline, and writes each pose
-// under the keys a start-up state writes a free body's pose with.
+// two-space indentation and followed by one newline.
 void RequireProjectFileLayout(const std::filesystem::path& project_path,
                               const std::filesystem::path& startup_state_path,
                               const std::string& what) {
@@ -178,52 +180,79 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
                 what + ": '" + key + "' is not written at two-space indentation");
     }
 
-    const Json startup_state = Json::parse(ReadBytes(startup_state_path));
-    const Json& startup_poses = startup_state.at("free_body_startup_states");
-    const auto& positions = document.at("initial_state").at("positions");
-    Require(document.at("initial_state").at("reference_frame") == "track" &&
-                positions.at("free_bodies").size() == startup_poses.size(),
-            what + ": the imported poses lost their track frame or a free body");
-    for (std::size_t i = 0; i < startup_poses.size(); ++i) {
-        const auto& pose = positions.at("free_bodies").at(i);
-        const auto& given = startup_poses.at(i);
-        Require(pose.at("body_name") == given.at("body_name") &&
-                    pose.at("rotation_reference_from_body") ==
-                        given.at("rotation_local_track_from_body") &&
-                    pose.at("position_meters") ==
-                        Json{{"x", given.at("track_station_from_layout_zero_meters")},
-                             {"y", given.at("lateral_offset_in_local_track_frame_meters")},
-                             {"z", given.at("vertical_offset_in_local_track_frame_meters")}},
-                what + ": the saved body pose differs from its public start-up record");
+    const auto source = Json::parse(ReadBytes(startup_state_path));
+    const auto& initial = document.at("initial_state");
+    const auto& bodies = source.at("free_body_startup_states");
+    Require(initial.at("reference_frame") == "track" &&
+                initial.at("free_bodies").size() == bodies.size(),
+            what + ": wrong saved body count or reference frame");
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        const auto& saved = initial.at("free_bodies")[i];
+        const auto& body = bodies[i];
+        Require(saved.at("body_name") == body.at("body_name") &&
+                    saved.at("position_meters") ==
+                        Json{{"x", body.at("track_station_from_layout_zero_meters")},
+                             {"y", body.at("lateral_offset_in_local_track_frame_meters")},
+                             {"z", body.at("vertical_offset_in_local_track_frame_meters")}} &&
+                    saved.at("rotation_reference_from_body") ==
+                        body.at("rotation_local_track_from_body") &&
+                    saved.at("body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_"
+                             "per_second") == body.at("body_origin_velocity_in_inertial_expressed_"
+                                                      "in_local_track_frame_meters_per_second") &&
+                    saved.at("body_angular_velocity_in_inertial_expressed_in_body_frame_radians_"
+                             "per_second") == body.at("body_angular_velocity_in_inertial_expressed_"
+                                                      "in_body_frame_radians_per_second"),
+                what + ": the saved body coordinates or velocities differ from the public record");
     }
-    const auto check_joint_coordinates = [&](const char* family, const char* source,
-                                             const char* field) {
-        const auto& saved = positions.at(family);
-        const auto& given = startup_state.at(source);
-        Require(saved.size() == given.size(), what + ": different joint count");
-        for (std::size_t i = 0; i < given.size(); ++i) {
-            Require(saved.at(i).at("joint_name") == given.at(i).at("joint_name") &&
-                        saved.at(i).at(field) == given.at(i).at(field),
-                    what + ": different initial joint coordinates");
-        }
-    };
-    check_joint_coordinates("revolute_joints", "revolute_joint_startup_states", "position_radians");
-    check_joint_coordinates("ball_rpy_joints", "ball_rpy_joint_startup_states",
-                            "roll_pitch_yaw_angles_radians");
+    Require(initial.at("revolute_joints") == source.at("revolute_joint_startup_states") &&
+                initial.at("ball_rpy_joints") == source.at("ball_rpy_joint_startup_states"),
+            what + ": a saved joint coordinate or velocity differs from the public record");
 }
 
 void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
                                              const ReferenceVehicleFiles& files,
+                                             const track_geometry::TrackGeometry& line,
                                              const std::filesystem::path& directory) {
     const std::string& vehicle_name = opened.vehicle_definition.vehicle_name;
     Require(opened.gravitational_acceleration_meters_per_second_squared.has_value() &&
-                opened.contact_record.has_value() &&
-                !opened.initial_state.positions.free_bodies.empty(),
+                opened.contact_record.has_value() && !opened.initial_state.free_bodies.empty(),
             vehicle_name + " did not open with its gravity, contact record and poses");
     const Json public_visual = Json::parse(ReadBytes(files.visual_definition));
     const VehicleProjectFileLocation location{directory, "reference_" + vehicle_name};
     const VehicleProject read =
         RequireReadBackAsWritten(opened, location, vehicle_name + " opened from its files");
+    const auto expected_start =
+        configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
+    const auto generated = vehicle_project::GenerateResolvedStartupState(read);
+    Require(generated == expected_start,
+            vehicle_name + ": the resolved state changed after reopening");
+    const auto assemble = [&](const auto& definition, const auto& startup) {
+        auto system = configuration::AssembleVehicleSystem(
+            definition, startup.gravitational_acceleration_meters_per_second_squared);
+        auto initial = configuration::AssembleResolvedInitialContext(*system, startup, line, 0.0);
+        return std::pair{std::move(system), std::move(initial)};
+    };
+    const auto [original_system, original] = assemble(
+        configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition), expected_start);
+    const auto [project_system, reopened] =
+        assemble(vehicle_project::GenerateVehicleDefinition(read), generated);
+    const auto same_bits = [](const Eigen::VectorXd& left, const Eigen::VectorXd& right) {
+        return left.size() == right.size() &&
+               (left.size() == 0 ||
+                std::memcmp(left.data(), right.data(), left.size() * sizeof(double)) == 0);
+    };
+    const auto& before = original.context();
+    const auto& after = reopened.context();
+    Require(
+        same_bits(before.generalized_positions(), after.generalized_positions()) &&
+            same_bits(before.generalized_velocities(), after.generalized_velocities()) &&
+            same_bits(before.series_spring_damper_forces(), after.series_spring_damper_forces()) &&
+            same_bits(before.nominal_forces(), after.nominal_forces()) &&
+            std::bit_cast<std::uint64_t>(
+                original.rail_profile_reference_vertical_offset_meters()) ==
+                std::bit_cast<std::uint64_t>(
+                    reopened.rail_profile_reference_vertical_offset_meters()),
+        vehicle_name + ": assembled state, preload or rail datum changed after reopening");
     const auto path = vehicle_project::VehicleProjectFilePath(location);
     Require(Json::parse(ReadBytes(path)).at("visual_definition") == public_visual,
             vehicle_name + ": storing the visual parts changed the public asset's values");
@@ -284,8 +313,8 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
          .reference_frame_name = vehicle.rigid_bodies.front().name,
          .opposite_frame_name = "body_of_zero_mass",
          .stiffness_newtons_per_meter = 1.0e5});
-    unfinished_gz18.initial_state.positions.free_bodies.erase(
-        unfinished_gz18.initial_state.positions.free_bodies.begin());
+    unfinished_gz18.initial_state.free_bodies.erase(
+        unfinished_gz18.initial_state.free_bodies.begin());
     unfinished_gz18.element_groups = NestedGroupsOfEveryKind();
     unfinished_gz18.contact_record.reset();
     unfinished_gz18.visual_definition.reset();
@@ -293,13 +322,13 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
                              "the unfinished GZ18 project");
 
     VehicleProject unfinished_irw = irw;
-    auto& interfaces = unfinished_irw.contact_record->declaration.interfaces;
+    auto& interfaces = unfinished_irw.contact_record->definition.declaration.interfaces;
     Require(interfaces.size() >= 2, "IRW has fewer than two contact interfaces");
     interfaces[0].independent_wheel_revolute_joint_name.reset();
     interfaces[1].independent_wheel_revolute_joint_name = std::string();
     const VehicleProject read_irw = RequireReadBackAsWritten(
         unfinished_irw, {directory, "unfinished_irw"}, "the unfinished IRW project");
-    const auto& read_interfaces = read_irw.contact_record->declaration.interfaces;
+    const auto& read_interfaces = read_irw.contact_record->definition.declaration.interfaces;
     Require(!read_interfaces[0].independent_wheel_revolute_joint_name.has_value() &&
                 read_interfaces[1].independent_wheel_revolute_joint_name == std::string(),
             "a null wheel joint reference and an empty one did not read back as themselves");
@@ -328,6 +357,22 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
                                          const std::filesystem::path& directory) {
     const Json document = WrittenDocument(project, directory);
 
+    Json old_shape = document;
+    old_shape["initial_state"] = {{"reference_frame", "track"}, {"positions", Json::object()}};
+    RequireReadingRefused(old_shape.dump(), directory, {"$.initial_state.positions", "unknown key"},
+                          "the old positions object");
+
+    Json missing_datum = document;
+    missing_datum["initial_state"].erase("rail_profile_reference_vertical_offset_meters");
+    RequireReadingRefused(missing_datum.dump(), directory,
+                          {"rail_profile_reference_vertical_offset_meters", "required"},
+                          "a contact record without its datum");
+    Json extra_datum = document;
+    extra_datum["contact_record"] = nullptr;
+    RequireReadingRefused(extra_datum.dump(), directory,
+                          {"rail_profile_reference_vertical_offset_meters", "unknown key"},
+                          "a datum without a contact record");
+
     Json unknown_key = document;
     unknown_key["vehicle_colour"] = "red";
     RequireReadingRefused(unknown_key.dump(2), directory, {"$.vehicle_colour"}, "an unknown key");
@@ -351,7 +396,6 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     const std::string text = document.dump(2);
     const std::string body_name_line = "\"body_name\": " +
                                        document.at("initial_state")
-                                           .at("positions")
                                            .at("free_bodies")
                                            .at(0)
                                            .at("body_name")
@@ -363,8 +407,7 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
             "the first pose's body name is not in the written text");
     std::string repeated_key = text;
     repeated_key.insert(first_pose_body_name, body_name_line + " ");
-    RequireReadingRefused(repeated_key, directory,
-                          {"$.initial_state.positions.free_bodies[0]", "body_name"},
+    RequireReadingRefused(repeated_key, directory, {"$.initial_state.free_bodies[0]", "body_name"},
                           "a key repeated inside a pose");
 
     Json wrong_member_type = document;
@@ -458,9 +501,9 @@ void VerifyFailedWritesLeaveTheDirectoryAsItWas(const VehicleProject& project,
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
-            spoiled.initial_state.positions.free_bodies.at(1).position_meters.y() = kNotANumber;
+            spoiled.initial_state.free_bodies.at(1).position_meters.y() = kNotANumber;
         },
-        "$.initial_state.positions.free_bodies[1]", "a position component that is not a number");
+        "$.initial_state.free_bodies[1]", "a position component that is not a number");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
@@ -529,23 +572,24 @@ void VerifyVisualDefinitionFilesAreReadStrictly(const std::filesystem::path& dir
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 10) {
+    if (argc != 11) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_file_reading_and_writing GZ18_VEHICLE "
                      "GZ18_STARTUP_STATE GZ18_CONTACT GZ18_VISUAL_DEFINITION IRW_VEHICLE "
-                     "IRW_STARTUP_STATE IRW_CONTACT IRW_VISUAL_DEFINITION WORK_DIRECTORY\n");
+                     "IRW_STARTUP_STATE IRW_CONTACT IRW_VISUAL_DEFINITION WORK_DIRECTORY LINE\n");
         return 2;
     }
     try {
         const ReferenceVehicleFiles gz18_files{argv[1], argv[2], argv[3], argv[4]};
         const ReferenceVehicleFiles irw_files{argv[5], argv[6], argv[7], argv[8]};
         const std::filesystem::path work_directory = argv[9];
+        const auto line = configuration::LoadTrackGeometryFromJsonFile(argv[10]);
         const VehicleProject gz18 = OpenAsTheModelingServiceDoes(gz18_files);
         const VehicleProject irw = OpenAsTheModelingServiceDoes(irw_files);
 
-        VerifyReferenceVehicleReadBackAsWritten(gz18, gz18_files,
+        VerifyReferenceVehicleReadBackAsWritten(gz18, gz18_files, line,
                                                 FreshDirectory(work_directory, "gz18"));
-        VerifyReferenceVehicleReadBackAsWritten(irw, irw_files,
+        VerifyReferenceVehicleReadBackAsWritten(irw, irw_files, line,
                                                 FreshDirectory(work_directory, "irw"));
         VerifyUnfinishedProjectsReadBackAsWritten(gz18, irw,
                                                   FreshDirectory(work_directory, "unfinished"));

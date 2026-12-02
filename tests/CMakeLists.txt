@@ -1525,7 +1525,7 @@ add_test(NAME verify_scene_description COMMAND verify_scene_description)
 # and start-up bindings are reported by name.
 add_executable(verify_vehicle_project
     vehicle_project/vehicle_project_header_self_containment.cc
-    vehicle_project/vehicle_project_initial_positions_header_self_containment.cc
+    vehicle_project/vehicle_project_initial_state_header_self_containment.cc
     vehicle_project/generate_assembly_inputs_from_vehicle_project_header_self_containment.cc
     vehicle_project/vehicle_project_invariants_header_self_containment.cc
     vehicle_project/vehicle_project_element_kind_records_header_self_containment.cc
@@ -1566,7 +1566,8 @@ add_test(NAME verify_vehicle_project_file_reading_and_writing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/visualization/visual_definition.json
-             ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-files)
+             ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-files
+             ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json)
 
 # The editing layer: every property of every element kind is described as
 # what it is, a rigid body's in its sections, and reads and writes the member

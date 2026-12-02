@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "vehicle_project_initial_state_fields.h"
 
 namespace orvd::vehicle_project {
 namespace {
@@ -22,52 +23,53 @@ constexpr double kUnitQuaternionNormTolerance = 1.0e-12;
     throw std::invalid_argument("vehicle project." + detail);
 }
 
-void CheckCoordinates(const configuration::FreeBodyInitialPose& pose, const std::string& entry) {
-    if (!pose.position_meters.allFinite()) {
-        Reject(entry + ".position_meters must be finite");
+void CheckInitialValue(double value, const std::string& path) {
+    if (!std::isfinite(value)) {
+        Reject(path + " must be finite");
     }
-    if (!(std::abs(pose.rotation_reference_from_body.norm() - 1.0) <=
-          kUnitQuaternionNormTolerance)) {
-        Reject(entry + ".rotation_reference_from_body must be a unit quaternion");
+}
+void CheckInitialValue(const Eigen::Vector3d& value, const std::string& path) {
+    if (!value.allFinite()) {
+        Reject(path + " must be finite");
+    }
+}
+void CheckInitialValue(const Eigen::Quaterniond& value, const std::string& path) {
+    if (!(std::abs(value.norm() - 1.0) <= kUnitQuaternionNormTolerance)) {
+        Reject(path + " must be a unit quaternion");
     }
 }
 
-void CheckCoordinates(const configuration::RevoluteJointInitialPosition& pose,
-                      const std::string& entry) {
-    if (!std::isfinite(pose.position_radians)) {
-        Reject(entry + ".position_radians must be finite");
-    }
-}
-
-void CheckCoordinates(const configuration::BallRpyJointInitialPosition& pose,
-                      const std::string& entry) {
-    if (!pose.roll_pitch_yaw_angles_radians.allFinite()) {
-        Reject(entry + ".roll_pitch_yaw_angles_radians must be finite");
-    }
-}
-
-template <KindWithInitialPosition Kind>
-void CheckInitialPositions(const VehicleProject& project) {
-    const std::string path = std::string("initial_state.positions.") + Kind::kInitialPositionsKey;
+template <KindWithInitialRecord Kind>
+void CheckInitialRecords(const VehicleProject& project) {
+    const std::string path = std::string("initial_state.") + Kind::kInitialRecordsKey;
     std::map<std::string, bool> has_initial_record;
-    for (const auto& record : *Kind::Records(project)) {
-        if (Kind::HasIndependentInitialPosition(record)) {
-            has_initial_record.emplace(record.*Kind::kElementName, false);
+    if (const auto* records = Kind::Records(project)) {
+        for (const auto& record : *records) {
+            if (Kind::HasInitialRecord(record)) {
+                has_initial_record.emplace(record.*Kind::kElementName, false);
+            }
         }
     }
-    for (const auto& pose : project.initial_state.positions.*Kind::kInitialPositions) {
-        const std::string& name = pose.*Kind::kInitialName;
+    for (const auto& initial : project.initial_state.*Kind::kInitialRecords) {
+        const std::string& name = initial.*Kind::kInitialName;
         const std::string entry = path + "['" + name + "']";
         const auto found = has_initial_record.find(name);
         if (found == has_initial_record.end()) {
             Reject(entry + " names no " + std::string(Kind::kKindDescription) +
-                   " with independent initial coordinates");
+                   " with an independent initial record");
         }
         if (found->second) {
             Reject(path + " repeats '" + name + "'");
         }
         found->second = true;
-        CheckCoordinates(pose, entry);
+        const auto check = [&](auto field) {
+            if constexpr (!std::same_as<std::remove_cvref_t<decltype(initial.*field.member)>,
+                                        std::string>) {
+                CheckInitialValue(initial.*field.member, entry + "." + field.key);
+            }
+        };
+        std::apply([&](auto... field) { (check(field), ...); },
+                   internal::InitialFields(std::type_identity<typename Kind::InitialRecord>{}));
     }
     for (const auto& [name, present] : has_initial_record) {
         if (!present) {
@@ -113,9 +115,17 @@ void RequireGroupInvariants(
 
 }  // namespace
 
+void RequireInitialStateInvariants(const VehicleProject& project) {
+    if (project.contact_record) {
+        CheckInitialValue(project.contact_record->rail_profile_reference_vertical_offset_meters,
+                          "initial_state.rail_profile_reference_vertical_offset_meters");
+    }
+    VisitInitialRecordKinds(
+        [&project]<typename Kind>(Kind) { CheckInitialRecords<Kind>(project); });
+}
+
 void RequireVehicleProjectInvariants(const VehicleProject& project) {
-    VisitInitialPositionKinds(
-        [&project]<typename Kind>(Kind) { CheckInitialPositions<Kind>(project); });
+    RequireInitialStateInvariants(project);
     std::map<std::pair<ElementKind, std::string>, std::string> containing_group_of_element;
     RequireGroupInvariants(project, project.element_groups, "element_groups",
                            containing_group_of_element);

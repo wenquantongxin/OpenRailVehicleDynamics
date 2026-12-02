@@ -96,9 +96,11 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
             if (auto assigned = assign_given(kRecordProperties<typename Kind::Record>); !assigned) {
                 return std::unexpected(assigned.error());
             }
-            if constexpr (vehicle_project::KindWithInitialPosition<Kind>) {
-                vehicle_project::AddDefaultInitialPosition<Kind>(project, created);
-                if (auto assigned = assign_given(kRecordProperties<typename Kind::InitialPosition>);
+            if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
+                vehicle_project::AddDefaultInitialRecord<Kind>(project, created);
+            }
+            if constexpr (KindWithInitialProperties<Kind>) {
+                if (auto assigned = assign_given(kRecordProperties<typename Kind::InitialRecord>);
                     !assigned) {
                     return std::unexpected(assigned.error());
                 }

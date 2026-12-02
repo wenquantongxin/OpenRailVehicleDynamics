@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <nlohmann/json.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -68,7 +69,11 @@ void RequireArray(const Json& value, const std::string& path);
 // being read as an absent one, and a field nobody reads from sitting unnoticed
 // in a product record.
 void RequireExactKeys(const Json& object, const std::string& path,
-                      std::initializer_list<std::string_view> expected_keys);
+                      std::span<const std::string_view> expected_keys);
+inline void RequireExactKeys(const Json& object, const std::string& path,
+                             std::initializer_list<std::string_view> expected_keys) {
+    RequireExactKeys(object, path, std::span(expected_keys));
+}
 
 // A number the document states and binary64 holds exactly enough to use.
 //

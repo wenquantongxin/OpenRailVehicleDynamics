@@ -1229,11 +1229,12 @@ def main():
     assert edited["result"] == {"subject": {"element": suspension}}
     assert properties_of(suspension)["stiffness_newtons_per_meter"] == edited_stiffness
 
-    # Missing records are refused without replacing the edited session.
+    # Missing records and mismatched start-up bindings keep the edited session.
     without_contact = {key: value for key, value in gz18.items() if key != "contact_record_path"}
     refused_opens = (
         without_contact,
         {**gz18, "contact_record_path": str(vehicle_library / "absent_contact_record.json")},
+        {**gz18, "contact_record_path": irw["contact_record_path"]},
     )
     for arguments in refused_opens:
         refusal = service.refused("open_vehicle", **arguments)
@@ -1379,23 +1380,16 @@ def main():
 
     # An unfinished project opens; a mismatched contact declaration is
     # reported by check and leaves the preview absent.
-    contact_records = {
-        name: json.loads(Path(arguments["contact_record_path"]).read_text())
-        for name, arguments in (("gz18", gz18), ("irw", irw))
-    }
-    wrong_contacts = (
-        ({**irw, "contact_record_path": gz18["contact_record_path"]},
-         contact_records["gz18"]["declaration"]["carriers"][0]["body_name"]),
-        ({**gz18, "contact_record_path": irw["contact_record_path"]},
-         contact_records["irw"]["declaration"]["carriers"][0]["body_name"]),
-    )
-    for arguments, missing_body in wrong_contacts:
-        opened = service.accepted("open_vehicle", **arguments)
-        assert (opened["revision"], opened["can_undo"], opened["can_redo"]) == (0, False, False)
-        report = service.accepted("check")["result"]
-        assert not report["passed"]
-        assert any(missing_body in refusal for refusal in report["refusals"]), report
-        assert service.accepted("get_preview")["result"]["preview"] is None
+    contact = json.loads(Path(irw["contact_record_path"]).read_text())
+    missing_body = "missing_wheel_body"
+    contact["declaration"]["interfaces"][0]["wheel_body_name"] = missing_body
+    bad_contact_path = work_directory / "contact_with_missing_wheel.json"
+    bad_contact_path.write_text(json.dumps(contact))
+    opened = service.accepted("open_vehicle", **{**irw, "contact_record_path": str(bad_contact_path)})
+    assert (opened["revision"], opened["can_undo"], opened["can_redo"]) == (0, False, False)
+    report = service.accepted("check")["result"]
+    assert not report["passed"] and any(missing_body in message for message in report["refusals"]), report
+    assert service.accepted("get_preview")["result"]["preview"] is None
 
     reopened = service.accepted("open_vehicle", **irw)
     assert (reopened["revision"], reopened["can_undo"], reopened["can_redo"]) == (0, False, False)

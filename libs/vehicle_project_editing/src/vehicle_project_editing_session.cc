@@ -291,7 +291,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         try {
             system = configuration::AssembleVehicleSystem(
                 vehicle, *gravity,
-                project_.contact_record ? &project_.contact_record->declaration : nullptr);
+                project_.contact_record ? &project_.contact_record->definition.declaration
+                                        : nullptr);
         } catch (const std::exception& refusal) {
             report.refusals.emplace_back(refusal.what());
         }

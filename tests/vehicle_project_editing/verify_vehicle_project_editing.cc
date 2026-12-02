@@ -29,7 +29,7 @@
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
-#include "orvd/vehicle_project/vehicle_project_initial_positions.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
@@ -64,7 +64,6 @@
 namespace {
 
 using namespace orvd;
-using configuration::FreeBodyInitialPose;
 using configuration_record_comparison::Members;
 using configuration_record_comparison::Same;
 using editing_verification::Fail;
@@ -73,6 +72,7 @@ using editing_verification::ReferenceVehicle;
 using editing_verification::Require;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
+using vehicle_project::FreeBodyInitialState;
 using vehicle_project::VehicleProject;
 using vehicle_project_comparison::SameProject;
 using vehicle_project_editing::ElementOwnName;
@@ -292,15 +292,14 @@ VehicleProject MakePropertyProbeProject() {
 
     return {
         .vehicle_definition = std::move(vehicle),
-        .contact_record = std::move(contact_record),
-        .initial_state = {
-            .positions = {.free_bodies = {{.body_name = "probe_body",
+        .contact_record = vehicle_project::ProjectContactRecord{std::move(contact_record)},
+        .initial_state = {.free_bodies = {{.body_name = "probe_body",
                                            .position_meters = {5.0, 5.1, 5.2},
                                            .rotation_reference_from_body = Eigen::Quaterniond(
                                                Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY()))},
                                           {.body_name = "probe_second_body"}},
                           .revolute_joints = {{"probe_revolute_joint", 0.42}},
-                          .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}}}}}};
+                          .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}}}}};
 }
 
 struct ExpectedProperty {
@@ -332,9 +331,10 @@ std::string WheelSideToken(wheel_rail_contact::WheelSide side) {
 
 std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& probe) {
     const configuration::VehicleDefinition& vehicle = probe.vehicle_definition;
-    const configuration::VehicleContactDeclaration& declaration = probe.contact_record->declaration;
+    const configuration::VehicleContactDeclaration& declaration =
+        probe.contact_record->definition.declaration;
     const auto& body = vehicle.rigid_bodies.front();
-    const FreeBodyInitialPose& pose = probe.initial_state.positions.free_bodies.front();
+    const FreeBodyInitialState& pose = probe.initial_state.free_bodies.front();
     const auto& frame = vehicle.fixed_frames.front();
     const auto& revolute = vehicle.revolute_joints.front();
     const auto& ball_rpy = vehicle.ball_rpy_joints.front();
@@ -862,7 +862,7 @@ void VerifyPropertiesWriteTheirMembers(const VehicleProject& probe,
 
 void VerifyPropertySections() {
     const auto body = vehicle_project_editing::DescribeElementProperties(
-        ElementKind::kRigidBody, vehicle_project::PositionReferenceFrame::kWorld);
+        ElementKind::kRigidBody, vehicle_project::InitialStateReferenceFrame::kWorld);
     const auto section_of = [&](std::string_view name) {
         const auto field = std::ranges::find(body, name, &PropertyDescription::name);
         Require(field != body.end(), "missing body property " + std::string(name));
@@ -1083,8 +1083,7 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
         session.preview().has_value() && session.preview()->project_revision == session.revision(),
         vehicle_name + ": the passing check left no preview of the current revision");
 
-    VehicleProject with_contact_record = PlacedProject(reference);
-    with_contact_record.contact_record = reference.contact_record;
+    VehicleProject with_contact_record = PlacedProjectWithContact(reference);
     VehicleProjectEditingSession contact_session(with_contact_record);
     const MechanicalCheckReport contact_report = contact_session.CheckMechanics();
     Require(contact_report.refusals.empty(),
@@ -1125,8 +1124,7 @@ void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
 }
 
 void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& irw) {
-    VehicleProject project = PlacedProject(irw);
-    project.contact_record = irw.contact_record;
+    VehicleProject project = PlacedProjectWithContact(irw);
     VehicleProjectEditingSession session(std::move(project));
     Require(session.CheckMechanics().refusals.empty(),
             "IRW did not pass the check with its contact declaration");
@@ -1205,9 +1203,9 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
 // about all three axes, so that no pose is left-right symmetric and no
 // two bodies are placed alike.
 VehicleProject AsymmetricallyPlacedProject(const ReferenceVehicle& reference) {
-    VehicleProject project = PlacedProject(reference);
+    VehicleProject project = PlacedProjectWithContact(reference);
     double step = 0.0;
-    for (FreeBodyInitialPose& pose : project.initial_state.positions.free_bodies) {
+    for (FreeBodyInitialState& pose : project.initial_state.free_bodies) {
         step += 1.0;
         pose.position_meters.y() += 0.013 * step;
         pose.position_meters.z() -= 0.007 * step;
@@ -1305,7 +1303,7 @@ std::multiset<std::pair<ElementKind, std::string>> ElementsOfDrawnKinds(
     add(ElementKind::kPointToPointHystereticSpring, vehicle.point_to_point_hysteretic_springs);
     if (project.contact_record.has_value()) {
         for (const configuration::VehicleContactInterfaceDeclaration& interface :
-             project.contact_record->declaration.interfaces) {
+             project.contact_record->definition.declaration.interfaces) {
             elements.emplace(ElementKind::kContactInterface, interface.interface_name);
         }
     }
@@ -1439,7 +1437,7 @@ const configuration::VehicleContactCarrierDeclaration& CarrierOf(
 void RequireWheelsOnTheirCarriers(const VehicleProjectPreview& preview,
                                   const VehicleProject& project) {
     const std::string& vehicle_name = project.vehicle_definition.vehicle_name;
-    const configuration::VehicleContactRecord& contact_record = *project.contact_record;
+    const configuration::VehicleContactRecord& contact_record = project.contact_record->definition;
     for (const WheelDrawing& wheel : preview.wheels) {
         const std::string what = vehicle_name + ": the wheel of '" + wheel.interface_name + "'";
         const auto interface =
@@ -1474,7 +1472,6 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
     const configuration::VehicleDefinition& vehicle = reference.definition;
     const std::string& vehicle_name = vehicle.vehicle_name;
     VehicleProject project = AsymmetricallyPlacedProject(reference);
-    project.contact_record = reference.contact_record;
     VehicleProjectEditingSession session(project);
     Require(session.CheckMechanics().refusals.empty(),
             vehicle_name + " with asymmetric poses did not pass the check");
@@ -1493,8 +1490,7 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
 // left and +z up. The wheels follow the contact declaration's interface order.
 void VerifyWheelsPointToTheirSides(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
-    VehicleProject project = PlacedProject(reference);
-    project.contact_record = reference.contact_record;
+    VehicleProject project = PlacedProjectWithContact(reference);
     VehicleProjectEditingSession session(std::move(project));
     Require(session.CheckMechanics().refusals.empty(),
             vehicle_name + " did not pass the check with its contact record");

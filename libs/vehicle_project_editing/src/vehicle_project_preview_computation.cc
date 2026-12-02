@@ -13,6 +13,7 @@
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 
 namespace orvd::vehicle_project_editing::internal {
@@ -26,8 +27,8 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
     // are world coordinates, as are the XYZ of a world-referenced project.
     const auto context = model.CreateDefaultContext();
     Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());
-    configuration::CalcInitialGeneralizedPositions(model, project.initial_state.positions,
-                                                   positions);
+    configuration::CalcInitialGeneralizedPositions(
+        model, vehicle_project::ExtractInitialPositions(project.initial_state), positions);
     model.SetGeneralizedPositions(context.get(), positions);
 
     const auto pose_of_frame = [&](const std::string& frame_name) {
@@ -91,7 +92,8 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
     // scene_topology.h gives for SceneWheelPlacement; the contact declaration
     // check that reason needs has passed, as this function requires.
     if (project.contact_record.has_value()) {
-        const configuration::VehicleContactRecord& contact_record = *project.contact_record;
+        const configuration::VehicleContactRecord& contact_record =
+            project.contact_record->definition;
         std::unordered_map<std::string, Eigen::Matrix3d> rotation_body_from_profile_of_carrier;
         for (const configuration::VehicleContactCarrierDeclaration& carrier :
              contact_record.declaration.carriers) {

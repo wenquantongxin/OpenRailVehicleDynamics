@@ -218,7 +218,7 @@ void RequireArray(const Json& value, const std::string& path) {
 }
 
 void RequireExactKeys(const Json& object, const std::string& path,
-                      std::initializer_list<std::string_view> expected_keys) {
+                      std::span<const std::string_view> expected_keys) {
     RequireObject(object, path);
     for (const auto& [key, unused] : object.items()) {
         (void)unused;

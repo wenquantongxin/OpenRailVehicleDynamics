@@ -29,7 +29,7 @@ constexpr std::string_view kOtherEndProperty = "parent_frame_name";
 // A free body's independent initial coordinates.
 constexpr auto kFreeOnlyProperties = [] {
     constexpr auto& properties = internal::kRecordProperties<
-        vehicle_project::ElementKindRecords<ElementKind::kRigidBody>::InitialPosition>;
+        vehicle_project::ElementKindRecords<ElementKind::kRigidBody>::InitialRecord>;
     std::array<std::string_view, properties.size()> names{};
     for (std::size_t index = 0; index < names.size(); ++index) {
         names[index] = properties[index].name;

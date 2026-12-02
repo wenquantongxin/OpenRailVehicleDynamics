@@ -71,7 +71,7 @@ ModelTreeNode DescribeVehicleLayoutZero() {
                           .zh = "运行时模型布局原点在线路上的里程。"}};
 }
 
-ModelTreeNode DescribeGlobals(vehicle_project::PositionReferenceFrame frame) {
+ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame) {
     ModelTreeNode globals{
         .key = "globals",
         .title = Title{.en = "Globals", .zh = "全局"},
@@ -82,7 +82,7 @@ ModelTreeNode DescribeGlobals(vehicle_project::PositionReferenceFrame frame) {
                         Title{.en = "Save as gives the model both names.",
                               .zh = "另存为时设定这两个名称。"}),
         }};
-    if (frame == vehicle_project::PositionReferenceFrame::kTrack) {
+    if (frame == vehicle_project::InitialStateReferenceFrame::kTrack) {
         globals.children.push_back(DescribeVehicleLayoutZero());
     }
     globals.children.insert(
@@ -283,7 +283,7 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
     wheel_rail.children.push_back(SettingsRow(ProjectSettings::kContactComputation,
                                               {.en = "Contact computation", .zh = "接触计算"}));
     wheel_rail.children.push_back(
-        DescribeContactCarriers(project.contact_record->declaration, keys));
+        DescribeContactCarriers(project.contact_record->definition.declaration, keys));
     return wheel_rail;
 }
 

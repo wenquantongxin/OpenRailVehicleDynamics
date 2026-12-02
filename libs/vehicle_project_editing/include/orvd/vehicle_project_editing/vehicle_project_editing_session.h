@@ -116,7 +116,7 @@ class VehicleProjectEditingSession {
     //   frame, and is held by no other element of the element's name space,
     //   shared respectively by bodies and frames, joints, force elements, or visual parts.
     // Renaming changes every reference to the element and every record that
-    // follows it: its group memberships, initial coordinates and, for a rigid
+    // follows it: its group memberships, initial records and, for a rigid
     // body, the wheel-pair station list and the owner of its visual parts.
     // SetRigidBodyAttachment changes whether a body moves freely. Settings are judged no
     // further: the check judges the gravity, and a run the wheel and rail
