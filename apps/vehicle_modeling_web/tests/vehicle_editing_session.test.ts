@@ -19,7 +19,7 @@ const vehicle: ProjectStartingPoint = {
   title: { en: 'Fake vehicle', zh: '假车辆' },
   description: { en: 'A made-up vehicle.', zh: '虚构车辆。' },
   category: { en: 'Made-up things', zh: '虚构之物' },
-  openCommand: 'open_vehicle',
+  parameters: [], openCommand: 'open_vehicle',
   openArguments: {
     vehicle_definition_path: '/fake/vehicle.json',
     startup_state_path: '/fake/startup.json',
@@ -34,7 +34,7 @@ const template: ProjectStartingPoint = {
   title: { en: 'Made-up template', zh: '虚构模板' },
   description: { en: 'A made-up template.', zh: '虚构模板。' },
   category: { en: 'Other made-up things', zh: '其他虚构之物' },
-  openCommand: 'new_project_from_template',
+  parameters: [], openCommand: 'new_project_from_template',
   openArguments: { directory: '/fake/templates', name: 'made_up' },
 };
 

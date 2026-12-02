@@ -1,3 +1,4 @@
+import { ChoiceActionForm } from './CommandParameterInput.tsx';
 import type { CSSProperties } from 'react';
 
 import {
@@ -27,6 +28,7 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 
 /** What every row of one tree is drawn with. */
 export interface ModelTreeRowSurroundings {
+  onAction: (command: string, args: Record<string, string>) => void;
   kinds: readonly ElementKindDescription[];
   /** The kinds bodies are attached by. */
   attachingKinds: readonly string[];
@@ -45,6 +47,7 @@ export interface ModelTreeRowSurroundings {
 export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode | null; depth: number; surroundings: ModelTreeRowSurroundings }) {
   const { row, depth, surroundings } = props;
   const { filtered } = surroundings;
+  const action = row.choiceAction;
   if (filtered !== null && !filtered.shown.has(row.key)) return null;
   const element = subjectElement(row.subject);
   const opens = row.provided && row.children.length > 0;
@@ -104,7 +107,10 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
             {opens && chevron}
           </span>
         )}
-        {row.provided && row.subject !== null ? (
+        {action ? (
+          <ChoiceActionForm choice={action}
+            onConfirm={(value) => surroundings.onAction(action.command, { [action.parameter]: value })} />
+        ) : row.provided && row.subject !== null ? (
           <button type="button" className="row-label" aria-current={selected || undefined} onClick={() => surroundings.onSelect(row.subject!)}>
             {label}
           </button>

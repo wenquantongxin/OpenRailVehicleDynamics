@@ -94,12 +94,14 @@ interface PickTarget {
   letsRayThrough: boolean;
 }
 
-function posedGroup(rotation: MatrixRows, origin: Vector3): THREE.Group {
+export function drawingPoseMatrix(rotation: MatrixRows, origin: Vector3): THREE.Matrix4 {
   const [[r00, r01, r02], [r10, r11, r12], [r20, r21, r22]] = rotation;
+  return new THREE.Matrix4().set(r00, r01, r02, origin[0], r10, r11, r12, origin[1], r20, r21, r22, origin[2], 0, 0, 0, 1);
+}
+
+function posedGroup(rotation: MatrixRows, origin: Vector3): THREE.Group {
   const group = new THREE.Group();
-  new THREE.Matrix4()
-    .set(r00, r01, r02, origin[0], r10, r11, r12, origin[1], r20, r21, r22, origin[2], 0, 0, 0, 1)
-    .decompose(group.position, group.quaternion, group.scale);
+  group.applyMatrix4(drawingPoseMatrix(rotation, origin));
   return group;
 }
 
@@ -133,6 +135,7 @@ export function assignPartsToDrawnBodies(visualGeometry: VisualGeometry | null, 
 export class VehiclePreviewScene {
   /** Holds everything, turned from the drawing frame into three's world. */
   readonly root = new THREE.Group();
+  private readonly vehicle = new THREE.Group();
   readonly drawings: Drawing[] = [];
   /** Exactly the shapes drawn now, by the object a ray hits for each: a part's mesh, a mark's proxy. */
   private readonly pickTargets = new Map<THREE.Object3D, PickTarget>();
@@ -148,6 +151,11 @@ export class VehiclePreviewScene {
   constructor(preview: Preview, visualGeometry: VisualGeometry | null, palette: ModelPalette) {
     this.palette = palette;
     this.root.rotation.x = Math.PI / 2;
+    this.root.add(this.vehicle);
+    if (preview.trackCenterlineMeters.length) {
+      const points = preview.trackCenterlineMeters.map((point) => new THREE.Vector3(...point));
+      this.root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), palette.trackCenterline));
+    }
     this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
     this.drawWheels(preview, visualGeometry?.wheelSection ?? standardWheelSectionSizes);
     this.drawFrames(preview);
@@ -168,7 +176,7 @@ export class VehiclePreviewScene {
   private drawBodies(preview: Preview, partsByBody: Map<string, VisualPart[]>): void {
     for (const body of preview.rigidBodies) {
       const group = posedGroup(body.rotationDrawingFromLocal, body.originInDrawingFrameMeters);
-      this.root.add(group);
+      this.vehicle.add(group);
       const drawing: Drawing = { element: body.element, layer: 'parts', parts: [], marks: [], companions: [] };
       for (const part of partsByBody.get(elementKey(body.element))!) {
         if (part.kind === 'axes') {
@@ -212,7 +220,7 @@ export class VehiclePreviewScene {
       const group = new THREE.Group();
       group.position.set(...wheel.datumInDrawingFrameMeters);
       group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...wheel.outwardSpinAxisInDrawingFrame));
-      this.root.add(group);
+      this.vehicle.add(group);
       for (const [geometry, usual] of [
         [section.body, this.palette.wheelBody],
         [section.tread, this.palette.wheelTread],
@@ -227,7 +235,7 @@ export class VehiclePreviewScene {
   private drawFrames(preview: Preview): void {
     for (const frame of preview.fixedFrames) {
       const group = posedGroup(frame.rotationDrawingFromLocal, frame.originInDrawingFrameMeters);
-      this.root.add(group);
+      this.vehicle.add(group);
       const dot = new THREE.Mesh(new THREE.SphereGeometry(markSizes.frameDotRadius, 12, 8), this.palette.frameDot);
       const axes = axesLines(markSizes.frameAxisLength, [viewColors.axisX, viewColors.axisY, viewColors.axisZ], this.palette.frameAxes);
       const drawing: Drawing = {
@@ -243,7 +251,7 @@ export class VehiclePreviewScene {
   }
 
   private addMark(element: ElementReference, drawn: Mark): void {
-    this.add({ element, layer: 'marks', parts: [], marks: [drawn], companions: [] }, this.root);
+    this.add({ element, layer: 'marks', parts: [], marks: [drawn], companions: [] }, this.vehicle);
   }
 
   private drawJoints(preview: Preview): void {
@@ -380,15 +388,16 @@ export class VehiclePreviewScene {
     }
   }
 
-  /** Bounds of the scene geometry in three's world; null until there is geometry to frame. */
+  /** Frame the vehicle at its station, or the line when it is the only geometry. */
   bounds(): THREE.Box3 | null {
-    const bounds = new THREE.Box3().setFromObject(this.root);
+    const bounds = new THREE.Box3().setFromObject(this.vehicle);
+    if (bounds.isEmpty()) bounds.setFromObject(this.root);
     return bounds.isEmpty() ? null : bounds;
   }
 
   dispose(): void {
     this.root.traverse((object) => {
-      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+      if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
         (object.geometry as THREE.BufferGeometry).dispose();
       }
     });

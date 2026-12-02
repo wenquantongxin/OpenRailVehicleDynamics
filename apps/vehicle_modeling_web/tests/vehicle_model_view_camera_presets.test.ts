@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 
-import { framedBox, presetPlacement, viewPresets } from '../src/scene/vehicle_model_view_camera_presets.ts';
+import { framedBox, viewPlacement, viewPresets } from '../src/scene/vehicle_model_view_camera_presets.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
 import { readPreview, readVisualGeometry } from '../src/service/vehicle_modeling_service_protocol.ts';
@@ -24,7 +24,7 @@ test('every preset frames every box inside the picture, at every aspect', () => 
     for (const [name, drawn] of Object.entries(boxes)) {
       const box = framedBox(drawn);
       for (const aspect of [16 / 10, 4 / 3, 0.8]) {
-        const placement = presetPlacement(preset, drawn, aspect);
+        const placement = viewPlacement(preset, drawn, aspect);
         const camera = new THREE.PerspectiveCamera(placement.fov, aspect, 0.01, 5000);
         camera.position.copy(placement.position);
         camera.lookAt(placement.target);
@@ -47,6 +47,18 @@ test('every preset frames every box inside the picture, at every aspect', () => 
   }
 });
 
+test('refitting an orbit view to a relocated vehicle preserves its direction and field of view', () => {
+  const camera = new THREE.PerspectiveCamera(22, 1.6, 0.05, 2000);
+  camera.position.set(17, 9, 4);
+  camera.lookAt(1, -2, 3);
+  const moved = boxes.vehicle!.clone().translate(new THREE.Vector3(300, 5, -42));
+  const placement = viewPlacement(camera, moved, camera.aspect);
+  assert.ok(placement.target.equals(moved.getCenter(new THREE.Vector3())));
+  assert.equal(placement.fov, camera.fov);
+  const direction = placement.target.clone().sub(placement.position).normalize();
+  assert.ok(direction.distanceTo(camera.getWorldDirection(new THREE.Vector3())) < 1e-12);
+});
+
 test('a drawing at least three metres along and across is framed as it is; a smaller one as three metres wide about its centre, its height as it is', () => {
   assert.deepEqual(framedBox(boxes['vehicle']!), boxes['vehicle'], 'a vehicle 22 m long and 3.2 m wide');
   const cube = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
@@ -57,7 +69,7 @@ test('a drawing at least three metres along and across is framed as it is; a sma
 });
 
 test('the plan looks down with forward to the right of the picture', () => {
-  const placement = presetPlacement('plan', boxes['vehicle']!, 1.6);
+  const placement = viewPlacement('plan', boxes['vehicle']!, 1.6);
   const camera = new THREE.PerspectiveCamera(placement.fov, 1.6, 0.01, 5000);
   camera.position.copy(placement.position);
   camera.lookAt(placement.target);
@@ -72,6 +84,8 @@ test('an empty body gains camera bounds with its first solid shape', () => {
   const body = { kind: 'kind_body', name: 'placed' };
   const preview = readPreview({
     preview: {
+      layout_frame: null,
+      track_centerline_meters: [],
       project_revision: 0,
       rigid_bodies: [{
         element: body,
@@ -93,7 +107,7 @@ test('an empty body gains camera bounds with its first solid shape', () => {
   });
   const bounds = new VehiclePreviewScene(preview, geometry, palette).bounds();
   assert.ok(bounds);
-  const view = presetPlacement('overview', bounds, 1);
+  const view = viewPlacement('overview', bounds, 1);
   assert.deepEqual(view.target.toArray(), [10, 0, 0]);
   assert.ok(view.position.toArray().every(Number.isFinite));
 });

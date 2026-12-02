@@ -36,6 +36,8 @@ const ownWheel = { kind: 'kind_interface', name: 'own_wheel.right' };
 const bearing = { kind: 'kind_hinge', name: 'own_wheel_bearing' };
 
 const previewJson = {
+  layout_frame: null,
+  track_centerline_meters: [],
   project_revision: 2,
   rigid_bodies: [
     { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },
@@ -104,6 +106,20 @@ const link = (name: string): ElementReference => ({ kind: 'kind_link', name });
 function near(actual: THREE.Vector3, expected: THREE.Vector3, what: string): void {
   assert.ok(actual.distanceTo(expected) < 1e-9, `${what}: ${actual.toArray()} vs ${expected.toArray()}`);
 }
+
+test('the centerline uses the vehicle’s world frame and the camera still frames the vehicle', () => {
+  const palette = createModelPalette();
+  const points: [number, number, number][] = [[0, 0, 0], [500, 30, -10], [900, 150, -35]];
+  const onTrack = readPreview({ preview: { ...previewJson, track_centerline_meters: points } })!;
+  const scene = new VehiclePreviewScene(onTrack, visualGeometry, palette);
+  const line = scene.root.getObjectsByProperty('type', 'Line').find((object) => object instanceof THREE.Line && object.material === palette.trackCenterline);
+  assert.ok(line instanceof THREE.Line);
+  for (const [index, [x, y, z]] of points.entries()) {
+    const vertex = new THREE.Vector3().fromBufferAttribute(line.geometry.getAttribute('position'), index);
+    near(line.localToWorld(vertex), world(x, y, z), 'centerline');
+  }
+  assert.ok(scene.bounds()!.equals(build(palette).bounds()!));
+});
 
 test('parts hang under their body at its pose, in the body’s own frame', () => {
   const turned = drawingOf(build(), turnedBody);

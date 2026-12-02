@@ -127,6 +127,7 @@ export function VehicleModelingInterface() {
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       <div className="workspace" inert={state.opening !== null}>
         <VehicleModelTree
+          onAction={(command, args) => void session.applyCommand(command, args)}
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}
           kinds={state.elementKinds}

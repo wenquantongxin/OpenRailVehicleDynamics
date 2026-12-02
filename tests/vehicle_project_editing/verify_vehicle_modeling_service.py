@@ -63,11 +63,11 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
-           ("Constraints", False), ("Wheel-rail", True), ("Track", False),
+           ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Substructures", False)]
-SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "wheel", "rail",
+SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel", "rail",
                   "contact_computation"]
-NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "children"}
+NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"
@@ -81,8 +81,8 @@ GRAVITY = "gravitational_acceleration_meters_per_second_squared"
 
 
 class Service:
-    def __init__(self, executable):
-        self.process = subprocess.Popen([str(executable)], stdin=subprocess.PIPE,
+    def __init__(self, service_command):
+        self.process = subprocess.Popen(service_command, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, bufsize=1)
         self.last_id = 0
@@ -290,10 +290,10 @@ def require_model_tree(service, vehicle_name):
     return nodes
 
 
-def verify_model_tree_and_settings(executable, gz18, irw):
+def verify_model_tree_and_settings(service_command, gz18, irw):
     """The model tree of both vehicles, creating through a row's offer, and
     settings read, set and refused through the subject forms."""
-    service = Service(executable)
+    service = Service(service_command)
     service.accepted("open_vehicle", **irw)
     require_model_tree(service, "IRW")
 
@@ -358,13 +358,13 @@ def verify_model_tree_and_settings(executable, gz18, irw):
     service.finish()
 
 
-def verify_attachments(executable, gz18, irw):
+def verify_attachments(service_command, gz18, irw):
     """How rigid bodies are attached, through commands alone: the attachment
     described with the rigid body kind and read with a body's properties, the
     joints row's bodies to attach, a free body hung on a joint, a hanging one
     made free and a body created with a joint, each one edit passing the
     check, and refusals naming the body or the joint and its property."""
-    service = Service(executable)
+    service = Service(service_command)
     service.accepted("open_vehicle", **gz18)
     kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
     described = {kind["kind"]: [prop["name"] for prop in kind["properties"]] for kind in kinds}
@@ -530,23 +530,65 @@ def verify_attachments(executable, gz18, irw):
     service.finish()
 
 
-def verify_vehicle_layout_zero(executable, gz18, work_directory):
+def verify_project_track(service_command, vehicle, work_directory):
+    service = Service(service_command)
+    service.accepted("open_vehicle", **vehicle)
+    station = "vehicle_layout_reference_track_station_meters"
+    service.accepted("set_property", subject={"settings": "vehicle_layout_zero"}, property=station, value=300)
+    def preview():
+        return service.accepted("get_preview")["result"]["preview"]
+    def checked():
+        assert service.accepted("check")["result"]["passed"]
+        return preview()
+    straight = checked()
+    curve = Path(vehicle["track_geometry_path"]).with_name("r300_centerline_superelevation_1100m.json")
+    service.accepted("replace_track_geometry", track_geometry_path=str(curve))
+    curved = checked()
+    assert curved["rigid_bodies"] != straight["rigid_bodies"]
+    assert curved["track_centerline_meters"] != straight["track_centerline_meters"]
+    service.accepted("undo")
+    restored = checked()
+    assert restored["rigid_bodies"] == straight["rigid_bodies"]
+    assert restored["track_centerline_meters"] == straight["track_centerline_meters"]
+    service.accepted("redo")
+    good = checked()
+
+    invalid = json.loads(curve.read_text())
+    invalid["station_node_spacing_meters"] = -1.0
+    invalid_file = work_directory / "invalid_geometry.json"
+    invalid_file.write_text(json.dumps(invalid))
+    service.accepted("replace_track_geometry", track_geometry_path=str(invalid_file))
+    report = service.accepted("check")
+    assert not report["result"]["passed"] and "spacing" in report["result"]["refusals"][0]["message"]
+    assert preview() == good and good["project_revision"] < report["revision"]
+
+    location = {"directory": str(work_directory), "name": "unfinished_line"}
+    service.accepted("save_vehicle_project_as", **location)
+    saved = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
+    assert saved["track"] == {"geometry": invalid}
+    assert saved["initial_state"][station] == 300 and "reference_frame" not in saved["initial_state"]
+    service.accepted("open_vehicle_project", **location)
+    assert service.accepted("check")["result"]["refusals"] == report["result"]["refusals"]
+    assert preview() is None
+    service.finish()
+
+
+def verify_vehicle_layout_zero(service_command, gz18, work_directory):
     """The vehicle layout zero, through commands alone: the settings words, the
     row under Globals, the car body attached, removed and renamed like any free
     body, the station section's title, and a project file holding a key the
     station layout no longer has refused on opening."""
-    service = Service(executable)
+    service = Service(service_command)
     service.accepted("open_vehicle", **gz18)
     car_body = {"kind": "rigid_body", "name": "carbody"}
 
-    # Six rows under Globals, the third saying where the run places
-    # the layout origin, selecting and creating nothing; "station_layout" names no
+    # Six rows under Globals, the third editing the layout station; "station_layout" names no
     # settings, as an unknown word does not.
     globals_row = service.accepted("get_model_tree")["result"]["nodes"][0]
     assert len(globals_row["children"]) == 6, globals_row
     layout = globals_row["children"][2]
-    assert layout["key"] == "vehicle_layout_zero" and is_title(layout["title"]) and is_title(layout["note"])
-    assert layout["subject"] is None and layout["provided"]
+    assert layout["key"] == "vehicle_layout_zero" and is_title(layout["title"])
+    assert layout["subject"] == {"settings": "vehicle_layout_zero"} and layout["provided"]
     assert layout["creates"] == layout["attaches"] == layout["children"] == []
     for word in ("station_layout", "colour"):
         refusal = service.refused("get_properties", subject={"settings": word})
@@ -612,7 +654,7 @@ def verify_vehicle_layout_zero(executable, gz18, work_directory):
     service.finish()
 
 
-def verify_new_project_from_template(executable, templates, work_directory):
+def verify_new_project_from_template(service_command, templates, work_directory, line_file):
     """A new project started from the single rigid body's template: a session
     without a project file over one free cube of 1 m and 1 kg resting on the
     ground plane, which passes its check, has no contact record, refuses Save
@@ -622,7 +664,7 @@ def verify_new_project_from_template(executable, templates, work_directory):
     it, the check still passing. The template itself is never written."""
     template_path = templates / "single_body.vehicle_project.json"
     template_bytes = template_path.read_bytes()
-    service = Service(executable)
+    service = Service(service_command)
     single_body = {"directory": str(templates), "name": "single_body"}
     started = service.accepted("new_project_from_template", **single_body)
     assert started["result"] == {} and session_of(started) == (0, False, False, False), started
@@ -667,6 +709,15 @@ def verify_new_project_from_template(executable, templates, work_directory):
     wheel_rail = next(node for node in nodes
                       if node["title"]["en"] == "Wheel-rail")
     assert wheel_rail["children"] == [] and wheel_rail["note"] == {"en": "Not configured", "zh": "未配置"}, wheel_rail
+    track = next(node for node in nodes if node["key"] == "track")
+    assert track["children"] == [] and track["note"] == wheel_rail["note"]
+    layout = {"settings": "vehicle_layout_zero"}
+    for refusal in (service.refused("get_properties", subject=layout),
+                    service.refused("set_property", subject=layout,
+                                    property="vehicle_layout_reference_track_station_meters", value=1)):
+        assert "track required" in refusal["message"], refusal
+    refusal = service.refused("replace_track_geometry", track_geometry_path=line_file)
+    assert "track" in refusal["message"], refusal
     geometry = service.accepted("get_visual_geometry")["result"]
     assert [part["body"] for part in geometry["parts"]] == [body], geometry
     assert geometry["wheel_section"] is None and not geometry["problems"], geometry
@@ -747,12 +798,12 @@ def near(first, second, tolerance=1.0e-12):
     return abs(first - second) <= tolerance
 
 
-def verify_orientations(executable, irw, templates):
+def verify_orientations(service_command, irw, templates):
     """Orientations through commands alone: a rotation read as its matrix and
     the radians that give it, on IRW's carriers and a turned marker; a
     initial orientation edited and a marker created turned on the single rigid body,
     read back and drawn so; and the other forms of a rotation refused."""
-    service = Service(executable)
+    service = Service(service_command)
     service.accepted("open_vehicle", **irw)
 
     def orientation_of(element, property_name):
@@ -843,14 +894,14 @@ def everything_read_of(service):
             "geometry": geometry}
 
 
-def verify_saving_and_reopening(executable, gz18, irw, work_directory):
+def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     """Save As, Save and opening a project through commands alone, and what the
     session and its unsaved changes say at each step."""
     projects = work_directory / "vehicle_projects"
     projects.mkdir()
     inputs = work_directory / "inputs"
     inputs.mkdir()
-    service = Service(executable)
+    service = Service(service_command)
 
     # While nothing is open, only the session and the list of projects are
     # answered, with the session fields null.
@@ -1119,14 +1170,16 @@ def verify_visual_references(service, gz18, projects):
 
 
 def main():
-    executable = Path(sys.argv[1]).resolve()
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
+    service_command = [str(Path(sys.argv[1]).resolve()), "--track-geometries",
+                       str(vehicle_library.parent / "track_library/geometries")]
     templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
                  "project_templates")
     work_directory = Path(sys.argv[3]).resolve()
     shutil.rmtree(work_directory, ignore_errors=True)
     work_directory.mkdir(parents=True)
-    gz18, irw = ({"vehicle_definition_path": str(vehicle_library / name / "vehicle_definition.json"),
+    gz18, irw = ({"track_geometry_path": str(vehicle_library.parent / "track_library/geometries/straight_level_2000m.json"),
+                  "vehicle_definition_path": str(vehicle_library / name / "vehicle_definition.json"),
                   "startup_state_path": str(vehicle_library / name / "startup_states" /
                                             "moving_startup_60kmh.json"),
                   "contact_record_path": str(vehicle_library / name / "contact_record.json"),
@@ -1135,7 +1188,7 @@ def main():
                  for name in ("gz18", "irw"))
     reference_files = {path: path.read_bytes() for name in ("gz18", "irw")
                        for path in sorted((vehicle_library / name).rglob("*")) if path.is_file()}
-    service = Service(executable)
+    service = Service(service_command)
 
     refusal = service.refused("get_outline")
     assert refusal["subject"] is None and refusal["property"] is None
@@ -1433,12 +1486,13 @@ def main():
     verify_visual_references(service, gz18, work_directory)
     service.finish()
 
-    verify_model_tree_and_settings(executable, gz18, irw)
-    verify_attachments(executable, gz18, irw)
-    verify_vehicle_layout_zero(executable, gz18, work_directory)
-    verify_new_project_from_template(executable, templates, work_directory)
-    verify_orientations(executable, irw, templates)
-    verify_saving_and_reopening(executable, gz18, irw, work_directory)
+    verify_model_tree_and_settings(service_command, gz18, irw)
+    verify_attachments(service_command, gz18, irw)
+    verify_vehicle_layout_zero(service_command, gz18, work_directory)
+    verify_project_track(service_command, gz18, work_directory)
+    verify_new_project_from_template(service_command, templates, work_directory, gz18["track_geometry_path"])
+    verify_orientations(service_command, irw, templates)
+    verify_saving_and_reopening(service_command, gz18, irw, work_directory)
     assert {path: path.read_bytes() for path in reference_files} == reference_files, (
         "a reference vehicle's file changed")
     print("vehicle modelling service protocol passed")

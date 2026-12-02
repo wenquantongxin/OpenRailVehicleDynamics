@@ -1,37 +1,50 @@
-[
-  {
-    "name": "single_body",
-    "title": { "en": "Single rigid body", "zh": "单个刚体" },
-    "description": { "en": "Free cube, 1 m per side, 1 kg.", "zh": "自由立方体，边长 1 m，质量 1 kg。" },
-    "category": { "en": "General", "zh": "通用" },
-    "source": { "vehicle_project_template": { "directory": "../../tools/vehicle_modeling_service/project_templates", "name": "single_body" } }
-  },
-  {
-    "name": "GZ18",
-    "title": { "en": "Bogie vehicle with rigid wheelsets", "zh": "刚性轮对转向架车辆" },
-    "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
-    "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-    "source": {
-      "vehicle_files": {
-        "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
-        "startup_state_path": "../../vehicle_library/gz18/startup_states/moving_startup_60kmh.json",
-        "contact_record_path": "../../vehicle_library/gz18/contact_record.json",
-        "visual_definition_path": "../../vehicle_library/gz18/visualization/visual_definition.json"
+{
+  "parameters": [
+    {
+      "name": "track_geometry_path",
+      "title": { "en": "Line geometry", "zh": "线形" },
+      "options_command": "list_track_geometries",
+      "default_label": "straight_level_2000m"
+    }
+  ],
+  "starting_points": [
+    {
+      "name": "single_body",
+      "title": { "en": "Single rigid body", "zh": "单个刚体" },
+      "description": { "en": "Free cube, 1 m per side, 1 kg.", "zh": "自由立方体，边长 1 m，质量 1 kg。" },
+      "category": { "en": "General", "zh": "通用" },
+      "parameters": [],
+      "source": { "vehicle_project_template": { "directory": "../../tools/vehicle_modeling_service/project_templates", "name": "single_body" } }
+    },
+    {
+      "name": "GZ18",
+      "title": { "en": "Bogie vehicle with rigid wheelsets", "zh": "刚性轮对转向架车辆" },
+      "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
+      "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
+      "parameters": ["track_geometry_path"],
+      "source": {
+        "vehicle_files": {
+          "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
+          "startup_state_path": "../../vehicle_library/gz18/startup_states/moving_startup_60kmh.json",
+          "contact_record_path": "../../vehicle_library/gz18/contact_record.json",
+          "visual_definition_path": "../../vehicle_library/gz18/visualization/visual_definition.json"
+        }
+      }
+    },
+    {
+      "name": "IRW",
+      "title": { "en": "Bogie vehicle with independently rotating wheels", "zh": "独立旋转车轮转向架车辆" },
+      "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
+      "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
+      "parameters": ["track_geometry_path"],
+      "source": {
+        "vehicle_files": {
+          "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",
+          "startup_state_path": "../../vehicle_library/irw/startup_states/moving_startup_60kmh.json",
+          "contact_record_path": "../../vehicle_library/irw/contact_record.json",
+          "visual_definition_path": "../../vehicle_library/irw/visualization/visual_definition.json"
+        }
       }
     }
-  },
-  {
-    "name": "IRW",
-    "title": { "en": "Bogie vehicle with independently rotating wheels", "zh": "独立旋转车轮转向架车辆" },
-    "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
-    "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-    "source": {
-      "vehicle_files": {
-        "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",
-        "startup_state_path": "../../vehicle_library/irw/startup_states/moving_startup_60kmh.json",
-        "contact_record_path": "../../vehicle_library/irw/contact_record.json",
-        "visual_definition_path": "../../vehicle_library/irw/visualization/visual_definition.json"
-      }
-    }
-  }
-]
+  ]
+}

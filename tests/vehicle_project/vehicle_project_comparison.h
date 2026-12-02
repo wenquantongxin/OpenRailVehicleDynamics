@@ -25,8 +25,8 @@ inline bool SameGroups(const std::vector<vehicle_project::ElementGroup>& expecte
 
 inline bool SameProject(const vehicle_project::VehicleProject& expected,
                         const vehicle_project::VehicleProject& actual) {
-    const auto& [vehicle_definition, contact_record, gravitational_acceleration, initial_state,
-                 element_groups, visual_definition] = expected;
+    const auto& [vehicle_definition, contact_record, gravitational_acceleration, track,
+                 initial_state, element_groups, visual_definition] = expected;
     return configuration_record_comparison::Same(vehicle_definition, actual.vehicle_definition) &&
            contact_record.has_value() == actual.contact_record.has_value() &&
            (!contact_record.has_value() ||
@@ -36,7 +36,7 @@ inline bool SameProject(const vehicle_project::VehicleProject& expected,
                  actual.contact_record->rail_profile_reference_vertical_offset_meters)) &&
            gravitational_acceleration ==
                actual.gravitational_acceleration_meters_per_second_squared &&
-           initial_state == actual.initial_state &&
+           track == actual.track && initial_state == actual.initial_state &&
            SameGroups(element_groups, actual.element_groups) &&
            visual_definition == actual.visual_definition;
 }

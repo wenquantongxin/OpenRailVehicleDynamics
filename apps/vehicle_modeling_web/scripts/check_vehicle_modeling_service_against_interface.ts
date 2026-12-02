@@ -41,6 +41,7 @@
 //
 // Usage: npm run check-service -- <service binary> <repository root>
 
+import { bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -82,7 +83,7 @@ if (servicePath === undefined || repositoryRoot === undefined) {
 
 const library = (folder: string, ...path: string[]): string => resolve(join(repositoryRoot, 'vehicle_library', folder, ...path));
 
-async function vehicleWithMissingWheel(directory: string): Promise<ProjectStartingPointCatalogueEntry> {
+async function vehicleWithMissingWheel(directory: string, source: ProjectStartingPointCatalogueEntry): Promise<ProjectStartingPointCatalogueEntry> {
   const contact = JSON.parse(await readFile(library('irw', 'contact_record.json'), 'utf8'));
   contact.declaration.interfaces[0].wheel_body_name = 'missing_wheel_body';
   const contactPath = join(directory, 'contact_with_missing_wheel.json');
@@ -92,15 +93,7 @@ async function vehicleWithMissingWheel(directory: string): Promise<ProjectStarti
     title: { en: 'IRW with a missing wheel', zh: '车轮缺失的 IRW' },
     description: { en: 'A wheel interface names a missing body.', zh: '车轮接口引用的刚体缺失。' },
     category: { en: 'Checks', zh: '检查' },
-    open: {
-      command: 'open_vehicle',
-      arguments: {
-        vehicle_definition_path: library('irw', 'vehicle_definition.json'),
-        startup_state_path: library('irw', 'startup_states', 'moving_startup_60kmh.json'),
-        contact_record_path: contactPath,
-        visual_definition_path: null,
-      },
-    },
+    open: { ...source.open, arguments: { ...source.open.arguments, contact_record_path: contactPath, visual_definition_path: null } },
   };
 }
 
@@ -194,7 +187,14 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   // The outline lists the elements kind by kind: each kind is one run.
   assert.equal(kinds.length, outline.elements.filter((element, index) => outline.elements[index - 1]?.kind !== element.kind).length);
   // The model tree holds every element of the outline exactly once, whatever it nests under what.
-  const inTree = treeRows(state.modelTree ?? fail('no model tree after opening')).flatMap((row) => {
+  const rows = treeRows(state.modelTree ?? fail('no model tree after opening'));
+  const actions = rows.flatMap((row) => row.choiceAction ? [row.choiceAction] : []);
+  assert.ok(actions.length, `${vehicle.name} offers no choice action`);
+  for (const action of actions) {
+    assert.ok(action.command && action.parameter && action.title.en && action.title.zh);
+    assert.ok(action.options.length && action.options.every(({ label, value }) => label && value));
+  }
+  const inTree = rows.flatMap((row) => {
     const element = subjectElement(row.subject);
     return element === null ? [] : [elementKey(element)];
   });
@@ -825,9 +825,10 @@ const workDirectory = await mkdtemp(join(tmpdir(), 'orvd-check-service-'));
 try {
   const vehicleProjectsDirectory = join(workDirectory, 'projects');
   await mkdir(vehicleProjectsDirectory);
-  const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory);
+  const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),
+    trackGeometriesDirectory: bundledTrackGeometriesDirectory,
     host: '127.0.0.1',
     port: 0,
     staticDirectory: fileURLToPath(new URL('../dist', import.meta.url)),

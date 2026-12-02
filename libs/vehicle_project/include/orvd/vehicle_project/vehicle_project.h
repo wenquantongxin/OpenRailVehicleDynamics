@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/visual_definition.h"
@@ -19,6 +20,7 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
+// - the line geometry and layout station for a track-referenced project;
 // - named initial body, joint, force and carrier states, visual parts and element groups.
 //
 // Like the vehicle definition it carries, this is deliberately a mutable value
@@ -58,8 +60,15 @@ struct ProjectContactRecord {
     double rail_profile_reference_vertical_offset_meters{};
 };
 
+// The layout station is an initial condition present exactly when the project has a track.
+struct ProjectTrack {
+    configuration::TrackGeometryRecord geometry;
+    double vehicle_layout_reference_track_station_meters{};
+
+    bool operator==(const ProjectTrack&) const = default;
+};
+
 struct ProjectInitialState {
-    InitialStateReferenceFrame reference_frame{InitialStateReferenceFrame::kWorld};
     std::string load_condition_identifier{};
     std::vector<FreeBodyInitialState> free_bodies{};
     std::vector<configuration::RevoluteJointStartupState> revolute_joints{};
@@ -158,12 +167,17 @@ struct VehicleProject {
     // is judged.
     std::optional<double> gravitational_acceleration_meters_per_second_squared{};
 
+    std::optional<ProjectTrack> track{};
     ProjectInitialState initial_state{};
 
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};
 
     std::optional<VisualDefinition> visual_definition{};
+
+    [[nodiscard]] InitialStateReferenceFrame reference_frame() const {
+        return track ? InitialStateReferenceFrame::kTrack : InitialStateReferenceFrame::kWorld;
+    }
 };
 
 }  // namespace orvd::vehicle_project

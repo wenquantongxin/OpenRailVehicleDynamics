@@ -124,12 +124,14 @@ struct ReferenceVehicleFiles {
 
 // The project the modelling service opens from a vehicle's own files: the
 // mechanical and contact definitions, resolved initial state and visual definition.
-VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files) {
+VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files,
+                                            const configuration::TrackGeometryRecord& track) {
     VehicleProject project = vehicle_project::MakeVehicleProject(
         configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition),
         configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record));
     const configuration::ResolvedStartupState startup_state =
         configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
+    project.track = vehicle_project::ProjectTrack{track};
     vehicle_project::ImportInitialState(project, startup_state);
     project.visual_definition =
         vehicle_project::ReadVisualDefinitionFromFile(files.visual_definition);
@@ -172,6 +174,7 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
         "element_groups",
         "gravitational_acceleration_meters_per_second_squared",
         "initial_state",
+        "track",
         "vehicle_definition",
         "visual_definition"};
     Require(keys == expected_keys, what + ": the document does not hold exactly the project keys");
@@ -183,7 +186,8 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
     const auto source = Json::parse(ReadBytes(startup_state_path));
     const auto& initial = document.at("initial_state");
     const auto& bodies = source.at("free_body_startup_states");
-    Require(initial.at("reference_frame") == "track" &&
+    Require(document.at("track").contains("geometry") &&
+                initial.at("vehicle_layout_reference_track_station_meters") == 0 &&
                 initial.at("free_bodies").size() == bodies.size(),
             what + ": wrong saved body count or reference frame");
     for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -361,6 +365,22 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     old_shape["initial_state"] = {{"reference_frame", "track"}, {"positions", Json::object()}};
     RequireReadingRefused(old_shape.dump(), directory, {"$.initial_state.positions", "unknown key"},
                           "the old positions object");
+
+    Json old_frame = document;
+    old_frame["initial_state"]["reference_frame"] = "track";
+    RequireReadingRefused(old_frame.dump(), directory,
+                          {"$.initial_state.reference_frame", "unknown key"},
+                          "a separately declared reference frame");
+
+    constexpr char station[] = "vehicle_layout_reference_track_station_meters";
+    Json wrong_station = document;
+    wrong_station["track"] = nullptr;
+    RequireReadingRefused(wrong_station.dump(), directory, {station, "unknown key"},
+                          "a layout station without a line");
+    wrong_station = document;
+    wrong_station["initial_state"].erase(station);
+    RequireReadingRefused(wrong_station.dump(), directory, {station, "required"},
+                          "a line without its layout station");
 
     Json missing_datum = document;
     missing_datum["initial_state"].erase("rail_profile_reference_vertical_offset_meters");
@@ -583,9 +603,10 @@ int main(int argc, char** argv) {
         const ReferenceVehicleFiles gz18_files{argv[1], argv[2], argv[3], argv[4]};
         const ReferenceVehicleFiles irw_files{argv[5], argv[6], argv[7], argv[8]};
         const std::filesystem::path work_directory = argv[9];
-        const auto line = configuration::LoadTrackGeometryFromJsonFile(argv[10]);
-        const VehicleProject gz18 = OpenAsTheModelingServiceDoes(gz18_files);
-        const VehicleProject irw = OpenAsTheModelingServiceDoes(irw_files);
+        const auto track = configuration::LoadTrackGeometryRecordFromJsonFile(argv[10]);
+        const auto line = configuration::BuildTrackGeometry(track);
+        const VehicleProject gz18 = OpenAsTheModelingServiceDoes(gz18_files, track);
+        const VehicleProject irw = OpenAsTheModelingServiceDoes(irw_files, track);
 
         VerifyReferenceVehicleReadBackAsWritten(gz18, gz18_files, line,
                                                 FreshDirectory(work_directory, "gz18"));

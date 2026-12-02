@@ -9,7 +9,7 @@ import { startingPointsByCategory } from '../src/ui/group_project_starting_point
 // the server's order, a category known by its title alone.
 
 function point(name: string, category: { en: string; zh: string }): ProjectStartingPoint {
-  return { name, title: { en: name, zh: name }, description: { en: '-', zh: '-' }, category, openCommand: 'made_up', openArguments: {} };
+  return { name, title: { en: name, zh: name }, description: { en: '-', zh: '-' }, category, parameters: [], openCommand: 'made_up', openArguments: {} };
 }
 
 test('the categories come in the order they first appear, each with its starting points in the server’s order', () => {

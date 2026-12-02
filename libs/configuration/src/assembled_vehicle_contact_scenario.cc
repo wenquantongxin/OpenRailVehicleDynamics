@@ -117,7 +117,7 @@ internal::VehicleInstanceAssembler::AssembleContactScenario(
                        "station carrier '" + carrier.body_name +
                            "' is missing from the resolved free-body start-up family");
             }
-            carrier.initial_projection_station_meters = station->second;
+            carrier.initial_projection_station_meters = station->second.station_meters;
             expanded.carriers.push_back(std::move(carrier));
         }
         for (auto interface : contact.topology.interfaces) {

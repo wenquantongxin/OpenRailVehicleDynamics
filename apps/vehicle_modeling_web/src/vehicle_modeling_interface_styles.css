@@ -2170,6 +2170,29 @@ button.message.refused:hover {
   gap: 6px;
 }
 
+.template-choice,
+.command-parameter {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.command-parameter {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.command-parameter select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.choice-action {
+  display: flex;
+  align-items: end;
+  min-width: 0;
+}
+
 /* A starting point: its title, its line of description, and its name. */
 .open-choice {
   display: flex;

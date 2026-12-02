@@ -114,6 +114,7 @@ export interface ModelTreeNode {
   creates: CreationOffer[];
   /** The bodies the row's "+" attaches, in outline order. */
   attaches: ElementReference[];
+  choiceAction: (ChoiceDescription & { command: string; parameter: string }) | null;
   children: ModelTreeNode[];
 }
 
@@ -284,6 +285,8 @@ export interface WheelDrawing {
  */
 export interface Preview {
   projectRevision: number;
+  layoutFrame: { rotation: MatrixRows; origin: Vector3 } | null;
+  trackCenterlineMeters: Vector3[];
   rigidBodies: PosedDrawing[];
   fixedFrames: PosedDrawing[];
   revoluteJoints: RevoluteJointDrawing[];
@@ -579,6 +582,45 @@ export function readElementKinds(result: unknown): ElementKindDescription[] {
   });
 }
 
+export interface ChoiceDescription {
+  title: BilingualTitle;
+  options: { label: string; value: string }[];
+}
+
+export interface CommandParameter extends ChoiceDescription {
+  name: string;
+  defaultValue: string;
+}
+
+function choiceText(value: unknown, what: string): string {
+  const result = text(value, what);
+  if (!result.trim()) throw new Error(`modelling service answer: ${what} is empty`);
+  return result;
+}
+
+export function readChoiceOptions(result: unknown, what: string): ChoiceDescription['options'] {
+  return list(field(result, 'options', what), `${what}.options`).map((option) => ({
+    label: choiceText(field(option, 'label', what), `${what}.option.label`),
+    value: choiceText(field(option, 'value', what), `${what}.option.value`),
+  }));
+}
+
+function readChoiceDescription(value: unknown, what: string): ChoiceDescription {
+  const title = readTitle(field(value, 'title', what), `${what}.title`);
+  if (!title.en.trim() || !title.zh.trim()) throw new Error(`modelling service answer: ${what}.title is incomplete`);
+  return { title, options: readChoiceOptions(value, what) };
+}
+
+export function readCommandParameters(result: unknown): CommandParameter[] {
+  return list(result, 'command parameters').map((item) => {
+    const name = choiceText(field(item, 'name', 'command parameter'), 'command parameter.name');
+    const description = readChoiceDescription(item, name);
+    const defaultValue = choiceText(field(item, 'default_value', name), `${name}.default_value`);
+    if (!description.options.some(({ value }) => value === defaultValue)) throw new Error(`command parameter '${name}' lacks its default option`);
+    return { name, ...description, defaultValue };
+  });
+}
+
 function modelTreeNode(node: unknown): ModelTreeNode {
   const key = text(field(node, 'key', 'model tree row'), 'model tree row.key');
   return {
@@ -590,6 +632,11 @@ function modelTreeNode(node: unknown): ModelTreeNode {
     creates: list(field(node, 'creates', key), `${key}.creates`).map((offer) => ({
       kind: text(field(offer, 'kind', `${key} offer`), `${key} offer.kind`),
       fixedProperties: field(offer, 'fixed_properties', `${key} offer`) as Readonly<Record<string, unknown>>,
+    })),
+    choiceAction: nullable(field(node, 'choice_action', key), (action) => ({
+      ...readChoiceDescription(action, `${key}.choice_action`),
+      command: choiceText(field(action, 'command', key), `${key}.choice_action.command`),
+      parameter: choiceText(field(action, 'parameter', key), `${key}.choice_action.parameter`),
     })),
     attaches: elementList(field(node, 'attaches', key), `${key}.attaches`),
     children: list(field(node, 'children', key), `${key}.children`).map(modelTreeNode),
@@ -647,6 +694,11 @@ export function readPreview(result: unknown): Preview | null {
   const drawings = (key: string) => list(field(preview, key, 'preview'), `preview.${key}`);
   return {
     projectRevision: number(field(preview, 'project_revision', 'preview'), 'preview.project_revision'),
+    layoutFrame: nullable(field(preview, 'layout_frame', 'preview'), (frame) => ({
+      rotation: matrixRows(field(frame, 'rotation', 'layout frame'), 'layout frame.rotation'),
+      origin: vector(field(frame, 'origin', 'layout frame'), 'layout frame.origin'),
+    })),
+    trackCenterlineMeters: drawings('track_centerline_meters').map((point) => vector(point, 'track centerline point')),
     rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({

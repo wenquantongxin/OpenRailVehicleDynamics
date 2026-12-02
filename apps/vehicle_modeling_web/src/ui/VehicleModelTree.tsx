@@ -15,6 +15,7 @@ import { ModelTreeRow } from './ModelTreeRow.tsx';
 // the element rows it matches with the rows above them, opened.
 
 export function VehicleModelTree(props: {
+  onAction: (command: string, args: Record<string, string>) => void;
   tree: ModelTreeNode[] | null;
   /** How many elements the vehicle has. */
   elementCount: number | null;
@@ -74,6 +75,7 @@ export function VehicleModelTree(props: {
     });
   const filtered = tree === null || filter.trim() === '' ? null : rowsShownByFilter(tree, filter, selection);
   const surroundings = {
+    onAction: props.onAction,
     kinds: props.kinds,
     attachingKinds: props.kinds.flatMap((kind) => kind.attachment?.jointKinds ?? []),
     selection,

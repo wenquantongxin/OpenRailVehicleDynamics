@@ -477,17 +477,18 @@ void VerifyCreationRefusals(const ReferenceVehicle& gz18) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 8) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_rigid_body_attachment_changes GZ18_VEHICLE "
-                     "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT\n");
+                     "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
+                     "STRAIGHT_TRACK\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
         VerifyFreeBodyTakingAJoint(gz18);
         VerifyCarBodyTakingAJoint(gz18);
         VerifyTakingAJointRefusals(gz18);

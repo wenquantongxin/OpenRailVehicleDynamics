@@ -24,6 +24,7 @@
 //                                it does not exist, a server run in a terminal
 //                                asks whether to create it, and one run
 //                                without a terminal refuses to start
+//   --track-geometries DIRECTORY  folder of line geometries offered by the service.
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
 //                                read_project_starting_point_catalogue.ts);
@@ -44,11 +45,12 @@
 //     refused with 403, so that no page of another origin drives the service.
 //   GET /api/project_starting_points
 //     [{"name", "title", "description", "category", "open": {"command",
-//     "arguments"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
+//     "arguments", "parameters"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
 //     the service command that starts a new project from the starting point,
 //     new_project_from_template for a template and open_vehicle for a
 //     vehicle's own files, with its arguments, their paths absolute; the
-//     interface sends them as given and reads none of them.
+//     parameters describe each choice offered before opening: name, bilingual
+//     title, options with label and value, and default_value.
 //   GET /api/vehicle_projects_directory
 //     {"directory": "<absolute path>"}: the folder of projects, which the
 //     interface passes to the service's commands that take a folder.
@@ -64,12 +66,15 @@ import { readProjectStartingPointCatalogue } from './read_project_starting_point
 import { terminalConversation } from './terminal_conversation.ts';
 import { startVehicleModelingHttpServer } from './vehicle_modeling_http_server.ts';
 
+export const bundledTrackGeometriesDirectory = fileURLToPath(new URL('../../../track_library/geometries', import.meta.url));
+
 export interface VehicleModelingServerArguments {
   servicePath: string;
   vehicleProjectsDirectory: string;
   host: string;
   port: number;
   startingPointsPath: string | null;
+  trackGeometriesDirectory: string;
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
@@ -77,6 +82,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
   let port = 6651;
+  let trackGeometriesDirectory = bundledTrackGeometriesDirectory;
   let startingPointsPath: string | null = null;
   const seen = new Set<string>();
   for (let index = 0; index < args.length; index += 2) {
@@ -87,6 +93,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     seen.add(key);
     if (key === '--service') servicePath = resolve(value);
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
+    else if (key === '--track-geometries') trackGeometriesDirectory = resolve(value);
     else if (key === '--starting-points') startingPointsPath = resolve(value);
     else if (key === '--host') host = value;
     else if (key === '--port') {
@@ -96,16 +103,16 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   }
   if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath };
+  return { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath } = parseVehicleModelingServerArguments(process.argv.slice(2));
+    const { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory } = parseVehicleModelingServerArguments(process.argv.slice(2));
     const startingPoints = startingPointsPath === null ? [] : await readProjectStartingPointCatalogue(startingPointsPath);
     const staticDirectory = fileURLToPath(new URL('../dist', import.meta.url));
     const terminal = terminalConversation();
-    const server = await startVehicleModelingHttpServer({ servicePath, host, port, staticDirectory, startingPoints, vehicleProjectsDirectory, terminal }, (ending) => {
+    const server = await startVehicleModelingHttpServer({ servicePath, host, port, staticDirectory, trackGeometriesDirectory, startingPoints, vehicleProjectsDirectory, terminal }, (ending) => {
       process.stderr.write(`The modelling service ${ending}; the modelling server stops.\n`);
       process.exit(1);
     });

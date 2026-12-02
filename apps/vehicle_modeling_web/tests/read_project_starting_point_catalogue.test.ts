@@ -14,7 +14,10 @@ const texts = {
   category: { en: 'Made-up', zh: '虚构' },
 };
 
+const parameter = { name: 'fixture_path', title: texts.title, options_command: 'available_fixtures', default_label: 'one' };
+
 const fromFiles = {
+  parameters: [parameter.name],
   name: 'A',
   ...texts,
   source: {
@@ -27,10 +30,10 @@ const fromFiles = {
   },
 };
 
-const fromTemplate = { name: 'T', ...texts, source: { vehicle_project_template: { directory: '../templates', name: 'made_up' } } };
+const fromTemplate = { parameters: [], name: 'T', ...texts, source: { vehicle_project_template: { directory: '../templates', name: 'made_up' } } };
 
 function parse(entries: unknown): ReturnType<typeof parseProjectStartingPointCatalogue> {
-  return parseProjectStartingPointCatalogue(JSON.stringify(entries), '/catalogues/apps');
+  return parseProjectStartingPointCatalogue(JSON.stringify({ parameters: [parameter], starting_points: entries }), '/catalogues/apps');
 }
 
 test('entries are read in order with their texts; each opens by its kind of source’s command, its paths relative to the catalogue’s folder', () => {
@@ -41,6 +44,7 @@ test('entries are read in order with their texts; each opens by its kind of sour
     ...texts,
     open: {
       command: 'open_vehicle',
+      parameters: [parameter],
       arguments: {
         vehicle_definition_path: '/catalogues/library/a/vehicle_definition.json',
         startup_state_path: '/catalogues/library/a/startup.json',
@@ -49,7 +53,7 @@ test('entries are read in order with their texts; each opens by its kind of sour
       },
     },
   });
-  assert.deepEqual(t?.open, { command: 'new_project_from_template', arguments: { directory: '/catalogues/templates', name: 'made_up' } }, 'a template’s name is no path');
+  assert.deepEqual(t?.open, { command: 'new_project_from_template', arguments: { directory: '/catalogues/templates', name: 'made_up' }, parameters: [] }, 'a template’s name is no path');
   assert.equal(b?.open.arguments['visual_definition_path'], null, 'files that name no visual definition open with none');
 });
 
@@ -57,8 +61,9 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
   const { visual_definition_path: _, ...filesWithoutVisual } = fromFiles.source.vehicle_files;
   const { description: __, ...withoutDescription } = fromFiles;
   for (const [entries, message] of [
-    [{ ...fromFiles }, /does not hold a list/],
+    [{ ...fromFiles }, /starting_points is not a list/],
     [[{ ...fromFiles, colour: 'red' }], /entry 0 has the unknown key 'colour'/],
+    [[{ ...fromTemplate, parameters: ['absent'] }], /T.parameters names unknown parameter 'absent'/],
     [[withoutDescription], /entry 0 lacks 'description'/],
     [[{ ...fromFiles, name: ' ' }], /entry 0\.name is not a non-empty string/],
     [[{ ...fromFiles, category: { en: 'Made-up' } }], /A\.category lacks 'zh'/],

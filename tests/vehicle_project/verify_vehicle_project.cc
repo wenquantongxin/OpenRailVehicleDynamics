@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "configuration_record_comparison.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
+#include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/vehicle_contact_record.h"
@@ -21,6 +21,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "vehicle_project_comparison.h"
 
 // Both bundled vehicles generate their original mechanical records. Free bodies
 // start at the origin and contact carriers supply the wheel-pair stations.
@@ -266,12 +267,14 @@ void VerifyGroupRefusals(const VehicleProject& grouped) {
                    vehicle_name + ": a group without a name");
 }
 
-void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
+void VerifyReferenceVehicle(const ReferenceVehicle& reference,
+                            const vehicle_project::ProjectTrack& track) {
     VerifyImportAndGeneration(reference);
     VerifyContactCarriersProvideStations(reference);
 
     VehicleProject project =
         vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    project.track = track;
     vehicle_project::ImportInitialState(project, reference.startup_state);
     VerifyInitialRecordRefusals(project);
 
@@ -280,8 +283,10 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference) {
     VerifyGroupRefusals(project);
 }
 
-void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehicle& irw) {
+void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehicle& irw,
+                               const vehicle_project::ProjectTrack& track) {
     auto project = vehicle_project::MakeVehicleProject(irw.definition, irw.contact_record);
+    project.track = track;
     vehicle_project::ImportInitialState(project, irw.startup_state);
     RequireRefusal([&] { vehicle_project::ImportInitialState(project, gz18.startup_state); },
                    "'" + gz18.startup_state.vehicle_binding.vehicle_name + "'",
@@ -319,10 +324,10 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 8) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project GZ18_VEHICLE GZ18_STARTUP_STATE GZ18_CONTACT "
-                     "IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT\n");
+                     "IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT STRAIGHT_TRACK\n");
         return 2;
     }
     try {
@@ -341,9 +346,11 @@ int main(int argc, char** argv) {
                                                          gz18.contact_record.declaration);
         (void)configuration::BuildVehicleContactTopology(irw.definition,
                                                          irw.contact_record.declaration);
-        VerifyReferenceVehicle(gz18);
-        VerifyReferenceVehicle(irw);
-        VerifyStartupStateBinding(gz18, irw);
+        const vehicle_project::ProjectTrack track{
+            configuration::LoadTrackGeometryRecordFromJsonFile(argv[7])};
+        VerifyReferenceVehicle(gz18, track);
+        VerifyReferenceVehicle(irw, track);
+        VerifyStartupStateBinding(gz18, irw, track);
         std::puts(
             "vehicle project import, generation, start-up pose, grouping and "
             "refusals passed for GZ18 and IRW");

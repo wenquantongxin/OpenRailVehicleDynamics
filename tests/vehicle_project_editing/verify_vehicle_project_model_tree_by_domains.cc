@@ -30,7 +30,7 @@
 // outline order; the domains come in the contract's order, provided or not;
 // keys are unique; each row offers what the contract says it creates, the
 // joints row nothing; the vehicle layout zero is the third row under Globals,
-// selecting and creating nothing; the joints row attaches every free body; and
+// selecting its editable track station; the joints row attaches every free body; and
 // no body's row has a note. The tree follows
 // edits, keeping the keys of the rows an edit leaves alone; a body left
 // unattached by a removed joint, and the bodies a joint joins to two free
@@ -281,7 +281,7 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
         {.en = "Joints", .zh = "铰"},        {.en = "Force elements", .zh = "力元"},
         {.en = "Constraints", .zh = "约束"}, {.en = "Wheel-rail", .zh = "轮轨"},
         {.en = "Track", .zh = "线路"},       {.en = "Substructures", .zh = "子结构"}};
-    const std::vector<bool> domains_provided = {true, true, true, true, false, true, false, false};
+    const std::vector<bool> domains_provided = {true, true, true, true, false, true, true, false};
     Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has not eight domains");
     for (std::size_t index = 0; index < tree.size(); ++index) {
         Require(tree[index].title == domain_titles[index] &&
@@ -307,8 +307,7 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                          OutlineElements(project, vehicle_project::kElementKinds)),
             vehicle_name + ": the tree does not hold every element of the outline exactly once");
 
-    // The settings rows, the vehicle layout zero, which selects and creates
-    // nothing, and the rows not provided yet.
+    // The settings rows, the vehicle layout zero and the rows not provided yet.
     const ModelTreeNode& globals = DomainTitled(tree, "Globals");
     Require(globals.children.size() == 6 &&
                 SettingsOf(globals.children[0]) == ProjectSettings::kGravity &&
@@ -326,15 +325,9 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
             vehicle_name +
                 ": globals must list gravity, model identity, layout zero, initial conditions, "
                 "views and simulation settings");
-    const ModelTreeNode& layout_zero = globals.children[2];
-    Require(layout_zero.key == "vehicle_layout_zero" && layout_zero.provided &&
-                !layout_zero.subject.has_value() && layout_zero.creates.empty() &&
-                layout_zero.attaches.empty() && layout_zero.children.empty() && layout_zero.title &&
-                !layout_zero.title->en.empty() && !layout_zero.title->zh.empty() &&
-                layout_zero.note.has_value() && !layout_zero.note->en.empty() &&
-                !layout_zero.note->zh.empty(),
-            vehicle_name +
-                ": the track layout zero must be a descriptive row with no selection or actions");
+    Require(SettingsOf(globals.children[2]) == ProjectSettings::kVehicleLayoutZero &&
+                DomainTitled(tree, "Track").children.at(0).choice_action.has_value(),
+            vehicle_name + ": the tree must offer layout station editing and line replacement");
 
     // Bodies with their markers; each marker under the body it names.
     const ModelTreeNode& bodies = DomainTitled(tree, "Bodies");
@@ -658,17 +651,18 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 8) {
         std::fprintf(stderr,
                      "usage: verify_vehicle_project_model_tree_by_domains GZ18_VEHICLE "
-                     "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT\n");
+                     "GZ18_STARTUP_STATE GZ18_CONTACT IRW_VEHICLE IRW_STARTUP_STATE IRW_CONTACT "
+                     "STRAIGHT_TRACK\n");
         return 2;
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(gz18));
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(irw));
         VerifyTreeFollowsEdits(gz18);

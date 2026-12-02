@@ -63,14 +63,6 @@ ModelTreeNode NotProvidedRow(std::string key, Title title, Title note) {
             .note = std::move(note)};
 }
 
-// The track station assigned to the layout origin for a run.
-ModelTreeNode DescribeVehicleLayoutZero() {
-    return {.key = "vehicle_layout_zero",
-            .title = Title{.en = "Vehicle layout zero", .zh = "车辆布局零点"},
-            .note = Title{.en = "Track station where the run places the model's layout origin.",
-                          .zh = "运行时模型布局原点在线路上的里程。"}};
-}
-
 ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame) {
     ModelTreeNode globals{
         .key = "globals",
@@ -83,7 +75,8 @@ ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame)
                               .zh = "另存为时设定这两个名称。"}),
         }};
     if (frame == vehicle_project::InitialStateReferenceFrame::kTrack) {
-        globals.children.push_back(DescribeVehicleLayoutZero());
+        globals.children.push_back(SettingsRow(ProjectSettings::kVehicleLayoutZero,
+                                               {"Vehicle layout zero", "车辆布局零点"}));
     }
     globals.children.insert(
         globals.children.end(),
@@ -268,10 +261,12 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
     return carriers;
 }
 
+const Title kNotConfigured{"Not configured", "未配置"};
+
 ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& keys) {
     ModelTreeNode wheel_rail{.key = "wheel_rail", .title = Title{.en = "Wheel-rail", .zh = "轮轨"}};
     if (!project.contact_record.has_value()) {
-        wheel_rail.note = Title{.en = "Not configured", .zh = "未配置"};
+        wheel_rail.note = kNotConfigured;
         return wheel_rail;
     }
     wheel_rail.children.push_back(
@@ -287,10 +282,11 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 
 }  // namespace
 
-std::vector<ModelTreeNode> DescribeModelTree(const VehicleProject& project) {
+std::vector<ModelTreeNode> DescribeModelTree(
+    const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
-    domains.push_back(DescribeGlobals(project.initial_state.reference_frame));
+    domains.push_back(DescribeGlobals(project.reference_frame()));
     domains.push_back(DescribeBodies(project, keys));
     domains.push_back(DescribeJoints(project, keys));
     domains.push_back(DescribeForceElements(project, keys));
@@ -298,11 +294,18 @@ std::vector<ModelTreeNode> DescribeModelTree(const VehicleProject& project) {
         "constraints", {.en = "Constraints", .zh = "约束"},
         {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
     domains.push_back(DescribeWheelRail(project, keys));
-    domains.push_back(
-        NotProvidedRow("track", {.en = "Track", .zh = "线路"},
-                       {.en = "The line: straights, curves, vertical curves, transitions and track "
-                              "irregularities.",
-                        .zh = "线路：直线、曲线、竖曲线、缓和曲线与轨道不平顺。"}));
+    ModelTreeNode track{.key = "track", .title = Title{"Track", "线路"}};
+    if (project.track) {
+        ModelTreeChoiceAction replace{"replace_track_geometry",
+                                      "track_geometry_path",
+                                      {"Replace line geometry", "替换线形"},
+                                      track_geometries};
+        track.children.push_back(
+            {.key = replace.command, .title = replace.title, .choice_action = std::move(replace)});
+    } else {
+        track.note = kNotConfigured;
+    }
+    domains.push_back(std::move(track));
     domains.push_back(NotProvidedRow("substructures", {.en = "Substructures", .zh = "子结构"},
                                      {.en = "Other models included in this one, nested to any "
                                             "depth.",

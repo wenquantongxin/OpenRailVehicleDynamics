@@ -76,8 +76,8 @@ std::expected<void, SubjectEditRefusal> Assign(VehicleProject& project, ProjectS
             SubjectEditRefusal{settings, std::string(property_name), std::move(reason)});
     };
     Record* const record = Records::RecordIn(project);
-    if (record == nullptr) {
-        return refuse(DescribeMissingSettingsRecord(settings));
+    if (const auto missing = internal::MissingSettingsRecord<Records>(record)) {
+        return refuse(*missing);
     }
     const std::expected<const PropertyDescription*, std::string> described =
         DescribeSubjectProperty(settings, property_name);

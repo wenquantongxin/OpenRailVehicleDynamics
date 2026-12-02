@@ -6,12 +6,17 @@
 
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "track_initial_pose.h"
 
 namespace orvd::vehicle_project {
 
 namespace {
 
 const configuration::VehicleContactRecord& ContactDefinition(const VehicleProject& project) {
+    if (!project.track) {
+        throw std::invalid_argument(
+            "vehicle project: a resolved start-up state requires the track reference frame");
+    }
     if (!project.contact_record) {
         throw std::invalid_argument(
             "vehicle project: a resolved start-up state requires a contact record");
@@ -65,7 +70,6 @@ void ImportInitialState(VehicleProject& project,
     }
 
     ProjectInitialState initial{
-        .reference_frame = InitialStateReferenceFrame::kTrack,
         .load_condition_identifier = startup_state.load_condition_identifier,
         .revolute_joints = startup_state.revolute_joint_startup_states,
         .ball_rpy_joints = startup_state.ball_rpy_joint_startup_states,
@@ -75,10 +79,7 @@ void ImportInitialState(VehicleProject& project,
         .translational_spring_dampers = startup_state.translational_spring_damper_nominal_forces};
     for (const auto& body : startup_state.free_body_startup_states) {
         initial.free_bodies.push_back(
-            {body.body_name,
-             {body.track_station_from_layout_zero_meters,
-              body.lateral_offset_in_local_track_frame_meters,
-              body.vertical_offset_in_local_track_frame_meters},
+            {body.body_name, configuration::internal::TrackPositionOf(body),
              body.rotation_local_track_from_body,
              body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
              body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
@@ -98,11 +99,6 @@ void ImportInitialState(VehicleProject& project,
 
 configuration::ResolvedStartupState GenerateResolvedStartupState(const VehicleProject& project) {
     const auto& initial = project.initial_state;
-    if (initial.reference_frame != InitialStateReferenceFrame::kTrack) {
-        throw std::invalid_argument(
-            "vehicle project: generating a resolved start-up state "
-            "requires the track reference frame");
-    }
     const auto& contact = ContactDefinition(project);
     if (!project.gravitational_acceleration_meters_per_second_squared) {
         throw std::invalid_argument(
@@ -127,11 +123,14 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
             initial.point_to_point_series_spring_bilinear_dampers,
         .translational_spring_damper_nominal_forces = initial.translational_spring_dampers};
     for (const auto& body : initial.free_bodies) {
-        state.free_body_startup_states.push_back(
-            {body.body_name, body.rotation_reference_from_body, body.position_meters.x(),
-             body.position_meters.y(), body.position_meters.z(),
-             body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second,
-             body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
+        auto& startup_body = state.free_body_startup_states.emplace_back(configuration::FreeBodyStartupState{
+            .body_name = body.body_name,
+            .rotation_local_track_from_body = body.rotation_reference_from_body,
+            .body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
+                body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second,
+            .body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+                body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
+        configuration::internal::SetTrackPosition(startup_body, body.position_meters);
     }
     for (const auto& target : initial.contact_carriers) {
         const auto& carrier = RequireCarrier(contact, target.carrier_name, &Carrier::carrier_name);

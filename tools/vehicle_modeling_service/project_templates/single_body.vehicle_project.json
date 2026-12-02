@@ -33,11 +33,11 @@
     ],
     "load_condition_identifier": "",
     "point_to_point_series_spring_bilinear_dampers": [],
-    "reference_frame": "world",
     "revolute_joints": [],
     "series_spring_viscous_dampers": [],
     "translational_spring_dampers": []
   },
+  "track": null,
   "vehicle_definition": {
     "ball_rpy_joints": [],
     "fixed_frames": [],

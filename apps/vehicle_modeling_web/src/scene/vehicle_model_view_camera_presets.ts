@@ -94,9 +94,13 @@ function worldFromLocal(local: THREE.Vector3): THREE.Vector3 {
   return new THREE.Vector3(local.x, local.z, -local.y);
 }
 
-/** Camera position, look-at target and field of view in three's world for a preset framing the drawing in the given world box. */
-export function presetPlacement(preset: ViewPreset, bounds: THREE.Box3, aspect: number): { position: THREE.Vector3; target: THREE.Vector3; fov: number } {
-  const spec = presets[preset];
+/** Frame the box from a preset or from the current camera direction and field of view. */
+export function viewPlacement(view: ViewPreset | THREE.PerspectiveCamera, bounds: THREE.Box3, aspect: number): { position: THREE.Vector3; target: THREE.Vector3; fov: number } {
+  const spec = typeof view === 'string' ? presets[view] : {
+    direction: localFromWorld(view.getWorldDirection(new THREE.Vector3()).negate()).toArray(),
+    fov: view.fov,
+    margin: presets.overview.margin,
+  };
   const framed = framedBox(bounds);
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((corner) =>
     localFromWorld(new THREE.Vector3(corner & 1 ? framed.max.x : framed.min.x, corner & 2 ? framed.max.y : framed.min.y, corner & 4 ? framed.max.z : framed.min.z)),

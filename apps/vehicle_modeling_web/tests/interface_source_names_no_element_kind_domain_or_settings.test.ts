@@ -40,7 +40,9 @@ const elementKinds = [
   'visual_axes',
 ];
 
-const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation'];
+const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero'];
+const domainKeys = ['track'];
+const domainCommands = ['replace_track_geometry', 'list_track_geometries'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 
 /**
@@ -49,6 +51,8 @@ const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
  */
 const propertyNames = [
   'moves_freely_in_world',
+  'track_geometry_path',
+  'vehicle_layout_reference_track_station_meters',
   'mass_kilograms',
   'center_of_mass_in_body_frame_meters',
   'inertia_moments_about_center_of_mass_kilogram_square_meters',
@@ -69,6 +73,8 @@ const propertyNames = [
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['Line geometry', '线形'],
+  ['Replace line geometry', '替换线形'],
   ['Globals', '全局'],
   ['Gravity', '重力加速度'],
   ['Model identity', '模型标识'],
@@ -118,7 +124,7 @@ const titles = [
 ].flat();
 
 /** The starting points of this app's catalogue: their names, and their titles, descriptions and categories in both languages. */
-const catalogue = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'project_starting_point_catalogue.json'), 'utf8')) as {
+const catalogue = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'project_starting_point_catalogue.json'), 'utf8')).starting_points as {
   name: string;
   title: { en: string; zh: string };
   description: { en: string; zh: string };
@@ -157,11 +163,11 @@ test('the interface’s source names no element kind, no settings word, no such 
     const content = readFileSync(path, 'utf8');
     const where = relative(source, path);
     content.split('\n').forEach((line, index) => {
-      for (const word of [...elementKinds, ...distinctiveSettingsWords, ...propertyNames, ...startingPointNames]) if (token(word).test(line)) found.push(`${where}:${index + 1}: ${word}`);
+      for (const word of [...elementKinds, ...distinctiveSettingsWords, ...propertyNames, ...domainCommands, ...startingPointNames]) if (token(word).test(line)) found.push(`${where}:${index + 1}: ${word}`);
     });
     if (!/\.tsx?$/.test(path)) continue;
     for (const { text, line } of textsOf(path, content)) {
-      if (settingsWords.includes(text) || titles.includes(text) || startingPointTexts.includes(text)) found.push(`${where}:${line}: '${text}'`);
+      if (settingsWords.includes(text) || domainKeys.includes(text) || titles.includes(text) || startingPointTexts.includes(text)) found.push(`${where}:${line}: '${text}'`);
     }
   }
   assert.deepEqual(found, []);

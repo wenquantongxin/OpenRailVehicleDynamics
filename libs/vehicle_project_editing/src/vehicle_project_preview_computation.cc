@@ -1,6 +1,7 @@
 #include "vehicle_project_preview_computation.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -19,23 +20,47 @@
 namespace orvd::vehicle_project_editing::internal {
 using vehicle_project::ElementKind;
 
-VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::VehicleProject& project,
-                                                   const configuration::VehicleDefinition& vehicle,
-                                                   const multibody_model::MultibodyModel& model,
-                                                   std::uint64_t project_revision) {
-    // With the layout zero at the drawing origin on a level tangent, (s, y, z)
-    // are world coordinates, as are the XYZ of a world-referenced project.
+VehicleProjectPreview ComputeVehicleProjectPreview(
+    const vehicle_project::ProjectInitialState& initial_state,
+    const configuration::VehicleDefinition& vehicle,
+    const configuration::VehicleContactRecord* contact,
+    const multibody_model::MultibodyModel& model, const std::optional<PreviewTrack>& track,
+    std::uint64_t project_revision) {
+    VehicleProjectPreview preview{.project_revision = project_revision};
+    auto initial = vehicle_project::ExtractInitialPositions(initial_state);
+    if (track) {
+        const auto& line = track->line;
+        preview.layout_frame = line.EvaluateTrackFrame(track->zero.station_meters).pose();
+        const double start = line.start_track_station_meters();
+        const double end = line.end_track_station_meters();
+        constexpr int overview_intervals = 512;
+        std::vector<double> stations;
+        stations.reserve(overview_intervals + 1 + initial.free_bodies.size());
+        for (int i = 0; i <= overview_intervals; ++i) {
+            stations.push_back(std::lerp(start, end, static_cast<double>(i) / overview_intervals));
+        }
+        // Include the actual stations under the vehicle, also along either tangent extension.
+        for (auto& body : initial.free_bodies) {
+            auto located = track->zero.Locate(std::move(body));
+            stations.push_back(located.station_meters);
+            body = located.PlaceOn(line).world_pose;
+        }
+        std::ranges::sort(stations);
+        stations.erase(std::ranges::unique(stations).begin(), stations.end());
+        for (double station : stations) {
+            preview.track_centerline_meters.push_back(
+                line.CenterlinePositionInInertialMeters(station));
+        }
+    }
     const auto context = model.CreateDefaultContext();
     Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());
-    configuration::CalcInitialGeneralizedPositions(
-        model, vehicle_project::ExtractInitialPositions(project.initial_state), positions);
+    configuration::CalcInitialGeneralizedPositions(model, initial, positions);
     model.SetGeneralizedPositions(context.get(), positions);
 
     const auto pose_of_frame = [&](const std::string& frame_name) {
         return model.CalcPoseInWorld(*context, model.GetFrameByName(frame_name));
     };
 
-    VehicleProjectPreview preview{.project_revision = project_revision};
     for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
         const multibody_model::RigidPose pose =
             model.CalcPoseInWorld(*context, model.GetRigidBodyByName(body.name));
@@ -91,19 +116,16 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
     // gives are the wheel body's own for the reason scene_observation's
     // scene_topology.h gives for SceneWheelPlacement; the contact declaration
     // check that reason needs has passed, as this function requires.
-    if (project.contact_record.has_value()) {
-        const configuration::VehicleContactRecord& contact_record =
-            project.contact_record->definition;
+    if (contact) {
         std::unordered_map<std::string, Eigen::Matrix3d> rotation_body_from_profile_of_carrier;
         for (const configuration::VehicleContactCarrierDeclaration& carrier :
-             contact_record.declaration.carriers) {
+             contact->declaration.carriers) {
             rotation_body_from_profile_of_carrier.emplace(
                 carrier.carrier_name, carrier.rotation_body_from_nonspinning_wheel_profile);
         }
-        const double datum_magnitude_meters =
-            contact_record.wheel.wheel_lateral_datum_magnitude_meters;
+        const double datum_magnitude_meters = contact->wheel.wheel_lateral_datum_magnitude_meters;
         for (const configuration::VehicleContactInterfaceDeclaration& interface :
-             contact_record.declaration.interfaces) {
+             contact->declaration.interfaces) {
             // +magnitude for the right wheel, -magnitude for the left: the
             // sign MakePoseConstants gives the lateral datum in configuration's
             // wheel-rail contact assembly.
@@ -122,7 +144,7 @@ VehicleProjectPreview ComputeVehicleProjectPreview(const vehicle_project::Vehicl
                          Eigen::Vector3d(0.0, signed_lateral_datum_meters, 0.0),
                  rotation_drawing_from_profile *
                      Eigen::Vector3d(0.0, std::copysign(1.0, signed_lateral_datum_meters), 0.0),
-                 contact_record.wheel.nominal_rolling_radius_meters});
+                 contact->wheel.nominal_rolling_radius_meters});
         }
     }
     return preview;

@@ -7,8 +7,8 @@
 // (vehicle_project_files_in_directory.h): UTF-8 JSON with two-space
 // indentation and one final newline, holding the vehicle definition as the
 // project holds it, the contact record or null, the gravitational
-// acceleration, the initial state, the groups, and the visual definition or null.
-// Each visual part names its owning body directly.
+// acceleration, the track or null, the initial state, the groups, and the visual definition or
+// null. Each visual part names its owning body directly.
 //
 // Saving does not depend on whether the vehicle passes a check: neither
 // function judges the vehicle, so an unfinished project, a zero mass or an

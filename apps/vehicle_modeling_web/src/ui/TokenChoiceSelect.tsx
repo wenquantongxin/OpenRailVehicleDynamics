@@ -15,7 +15,18 @@ export function TokenChoiceSelect(props: {
   refused: boolean;
   onChoose: (token: string) => void;
 }) {
-  const shown = shownChoice(props.value, props.choices);
+  return <ChoiceSelect {...props} options={props.choices.map((value) => ({ value, label: titleText(props.titles[value]!) }))} />;
+}
+
+export function ChoiceSelect(props: {
+  label: string;
+  options: readonly { label: string; value: string }[];
+  value: string | null | undefined;
+  disabled?: boolean;
+  refused?: boolean;
+  onChoose: (value: string) => void;
+}) {
+  const shown = shownChoice(props.value, props.options.map((option) => option.value));
   return (
     <select
       className={`token-select ${shown === undefined ? 'unchosen' : ''}`}
@@ -30,9 +41,9 @@ export function TokenChoiceSelect(props: {
           Choose · 选择
         </option>
       )}
-      {props.choices.map((choice) => (
-        <option key={choice} value={choice}>
-          {titleText(props.titles[choice]!)}
+      {props.options.map(({ value, label }) => (
+        <option key={value} value={value}>
+          {label}
         </option>
       ))}
     </select>

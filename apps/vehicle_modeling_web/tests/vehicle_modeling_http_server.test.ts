@@ -25,6 +25,12 @@ let held = 0;
 let received = 0;
 lines.on('line', (line) => {
   const request = JSON.parse(line);
+  if (request.command === 'list_fixtures') {
+    const [, folder] = process.argv.slice(2);
+    const options = ['one', 'two'].map((label) => ({ label, value: require('node:path').join(folder, label) }));
+    process.stdout.write(JSON.stringify({ ok: true, revision: null, result: { options } }) + '\\n');
+    return;
+  }
   if (request.command === 'end') process.exit(request.code);
   const heldOnArrival = held++;
   const receivedSoFar = ++received;
@@ -41,7 +47,7 @@ const startingPoints: ProjectStartingPointCatalogueEntry[] = [
     title: { en: 'Template T', zh: '模板 T' },
     description: { en: 'A made-up template.', zh: '虚构模板。' },
     category: { en: 'Made-up', zh: '虚构' },
-    open: { command: 'new_project_from_template', arguments: { directory: '/templates', name: 't' } },
+    open: { parameters: [], command: 'new_project_from_template', arguments: { directory: '/templates', name: 't' } },
   },
   {
     name: 'A',
@@ -50,6 +56,7 @@ const startingPoints: ProjectStartingPointCatalogueEntry[] = [
     category: { en: 'Other made-up', zh: '其他虚构' },
     open: {
       command: 'open_vehicle',
+      parameters: [{ name: 'fixture', title: { en: 'Fixture', zh: '示例' }, options_command: 'list_fixtures', default_label: 'two' }],
       arguments: { vehicle_definition_path: '/a.json', startup_state_path: '/a_start.json', contact_record_path: '/a_contact.json', visual_definition_path: null },
     },
   },
@@ -67,7 +74,7 @@ async function serverFiles() {
   await writeFile(join(directory, 'secret.txt'), 'outside dist');
   const vehicleProjectsDirectory = join(directory, 'projects');
   await mkdir(vehicleProjectsDirectory);
-  return { directory, options: { servicePath, host: '127.0.0.1', port: 0, staticDirectory, startingPoints, vehicleProjectsDirectory, terminal: null } };
+  return { directory, options: { servicePath, trackGeometriesDirectory: directory, host: '127.0.0.1', port: 0, staticDirectory, startingPoints, vehicleProjectsDirectory, terminal: null } };
 }
 
 /** The person at the terminal, answering the questions with the answers given, in turn; what was asked and told is kept. */
@@ -132,12 +139,15 @@ test('commands are relayed one at a time, each answered with its own answer line
 test('the starting points with the commands that open them, the folder of projects and the built files are served; nothing else is', { timeout: 10000 }, async () => {
   const { directory, server, origin, vehicleProjectsDirectory } = await fixture();
   try {
-    assert.deepEqual(await (await fetch(`${origin}/api/project_starting_points`)).json(), startingPoints);
-    assert.deepEqual(
-      await fetchProjectStartingPoints(origin),
-      startingPoints.map(({ open, ...entry }) => ({ ...entry, openCommand: open.command, openArguments: open.arguments })),
-      'the interface reads each starting point whole, the command that opens it unread',
-    );
+    const offered = await fetchProjectStartingPoints(origin);
+    assert.deepEqual(offered.map((entry) => entry.name), startingPoints.map((entry) => entry.name));
+    assert.deepEqual(offered[0]?.openArguments, startingPoints[0]?.open.arguments);
+    assert.deepEqual(offered[0]?.parameters, []);
+    assert.deepEqual(offered[1]?.parameters, [{
+      name: 'fixture', title: { en: 'Fixture', zh: '示例' }, defaultValue: join(directory, 'two'),
+      options: ['one', 'two'].map((label) => ({ label, value: join(directory, label) })),
+    }]);
+    assert.deepEqual(offered[1]?.openArguments, { ...startingPoints[1]?.open.arguments, fixture: join(directory, 'two') });
     assert.deepEqual(await (await fetch(`${origin}/api/vehicle_projects_directory`)).json(), { directory: vehicleProjectsDirectory });
     assert.match(await (await fetch(`${origin}/?starting_point=A`)).text(), /modelling/);
     for (const path of ['/api/reference_vehicles', '/api/project_starting_points/A', '/api/other', '/%2e%2e/secret.txt', '/missing.js']) {

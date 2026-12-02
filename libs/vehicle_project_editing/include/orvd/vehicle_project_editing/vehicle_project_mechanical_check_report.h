@@ -15,6 +15,7 @@
 // definition, and, unless those refused or the project states no gravity, the
 // start-up-free assembly (configuration::AssembleVehicleSystem) under the
 // project's gravity, including the contact declaration when one is provided.
+// An embedded line is checked by constructing its geometry.
 // Each refusal carries the step's own reason and any location the rule identifies.
 // Nothing here restates or anticipates their rules, and a faulty project never
 // makes a check throw. The check passes when nothing was refused.

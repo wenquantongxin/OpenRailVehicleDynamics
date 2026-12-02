@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-import type { ElementReference, Preview } from '../service/vehicle_modeling_service_protocol.ts';
+import { sameElement, type ElementReference, type Preview } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
-import { presetPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
+import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
-import { VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { drawingPoseMatrix, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
 // preview, with picking. It renders only when something changed: a camera
@@ -15,6 +15,20 @@ import { VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.
 
 /** A press and release closer than this, in pixels, is a click; anything longer moved the camera. */
 const clickTolerancePixels = 4;
+
+function vehicleLayoutMoved(before: Preview, after: Preview): boolean {
+  const from = before.layoutFrame;
+  const to = after.layoutFrame;
+  if (!from || !to) return false;
+  if (!drawingPoseMatrix(from.rotation, from.origin).equals(drawingPoseMatrix(to.rotation, to.origin))) return true;
+  // Two lines can share a frame at the layout zero and place the vehicle elsewhere.
+  return after.rigidBodies.length > 0 && before.rigidBodies.length === after.rigidBodies.length &&
+    after.rigidBodies.every((body, index) => {
+      const previous = before.rigidBodies[index]!;
+      return sameElement(previous.element, body.element) &&
+        body.originInDrawingFrameMeters.some((coordinate, axis) => coordinate !== previous.originInDrawingFrameMeters[axis]);
+    });
+}
 
 export interface ViewportCallbacks {
   /** A click hit this drawing, or nothing. */
@@ -38,12 +52,14 @@ export class VehicleModelViewport {
   private readonly raycaster = new THREE.Raycaster();
   private preview: VehiclePreviewScene | null = null;
   private grid: THREE.Group | null = null;
+  private lastPreview: Preview | null = null;
   private display: SceneDisplay = { parts: 'solid', frames: false };
   private highlighted: ElementReference | null = null;
   private needsRender = true;
   private animationFrame = 0;
   private pressedAt: { x: number; y: number } | null = null;
   private hoverAt: { x: number; y: number } | null = null;
+  private hoverMoved = false;
 
   constructor(container: HTMLElement, callbacks: ViewportCallbacks) {
     this.container = container;
@@ -87,15 +103,19 @@ export class VehicleModelViewport {
     });
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointermove', this.onPointerMove);
-    canvas.addEventListener('pointerleave', this.onPointerLeave);
+    canvas.addEventListener('pointerenter', this.updateHoverPosition);
+    canvas.addEventListener('pointermove', this.updateHoverPosition);
+    canvas.addEventListener('pointerleave', this.clearHover);
     this.loop();
   }
 
   /**
-   * Frames the first geometry in a project and returns whether the view has a drawing.
+   * Frames a new project, or refits the current direction when the whole vehicle has moved.
    */
   showPreview(preview: Preview | null, visualGeometry: VisualGeometry | null, newProject: boolean): boolean {
+    const frameOnOpen = newProject || this.grid === null;
+    const previous = this.lastPreview;
+    this.lastPreview = preview;
     if (this.preview !== null) {
       this.scene.remove(this.preview.root);
       this.preview.dispose();
@@ -109,15 +129,19 @@ export class VehicleModelViewport {
       this.preview = drawn;
     }
     const bounds = this.preview?.bounds() ?? null;
-    if (this.grid !== null && (newProject || bounds === null)) {
+    if (this.grid !== null) {
       this.scene.remove(this.grid);
       disposeGroundGrid(this.grid);
       this.grid = null;
     }
-    if (bounds !== null && this.grid === null) {
-      this.grid = buildGroundGrid(bounds);
+    if (bounds !== null && preview !== null) {
+      this.grid = buildGroundGrid(bounds, preview.layoutFrame);
       this.scene.add(this.grid);
-      this.applyPreset('overview', bounds);
+      if (frameOnOpen) {
+        this.frameView('overview', bounds);
+      } else if (previous && vehicleLayoutMoved(previous, preview)) {
+        this.frameView(this.camera, bounds);
+      }
     }
     this.needsRender = true;
     return bounds !== null;
@@ -135,9 +159,9 @@ export class VehicleModelViewport {
     this.needsRender = true;
   }
 
-  applyPreset(preset: ViewPreset, bounds = this.preview?.bounds()): void {
+  frameView(view: ViewPreset | THREE.PerspectiveCamera, bounds = this.preview?.bounds()): void {
     if (!bounds) return;
-    const placement = presetPlacement(preset, bounds, this.camera.aspect);
+    const placement = viewPlacement(view, bounds, this.camera.aspect);
     this.camera.position.copy(placement.position);
     this.camera.fov = placement.fov;
     this.camera.updateProjectionMatrix();
@@ -171,17 +195,15 @@ export class VehicleModelViewport {
 
   private loop = (): void => {
     this.animationFrame = requestAnimationFrame(this.loop);
-    if (this.hoverAt !== null) {
-      this.showHover(this.hoverAt);
-      this.hoverAt = null;
-    }
     // With damping the camera keeps gliding for a while after a drag; each step is a change.
     this.controls.update();
     if (this.needsRender) {
       this.preview?.fitMarksToScreen(this.camera, this.renderer.domElement.clientHeight);
       this.renderer.render(this.scene, this.camera);
-      this.needsRender = false;
     }
+    if (this.hoverAt !== null && (this.needsRender || this.hoverMoved)) this.showHover(this.hoverAt);
+    this.needsRender = false;
+    this.hoverMoved = false;
   };
 
   private drawingAt(clientX: number, clientY: number): ElementReference | null {
@@ -211,23 +233,29 @@ export class VehicleModelViewport {
 
   private onPointerDown = (event: PointerEvent): void => {
     this.pressedAt = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
-    this.hoverLabel.style.display = 'none';
+    this.clearHover();
   };
 
   private onPointerUp = (event: PointerEvent): void => {
+    this.updateHoverPosition(event);
     const pressedAt = this.pressedAt;
     this.pressedAt = null;
     if (pressedAt === null || Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > clickTolerancePixels) return;
     this.callbacks.pick(this.drawingAt(event.clientX, event.clientY));
   };
 
-  private onPointerMove = (event: PointerEvent): void => {
-    // Hover is resolved once per frame, not once per pointer event.
-    this.hoverAt = event.buttons === 0 ? { x: event.clientX, y: event.clientY } : null;
+  private updateHoverPosition = (event: PointerEvent): void => {
+    if (event.buttons !== 0) {
+      this.clearHover();
+      return;
+    }
+    this.hoverAt = { x: event.clientX, y: event.clientY };
+    this.hoverMoved = true;
   };
 
-  private onPointerLeave = (): void => {
+  private clearHover = (): void => {
     this.hoverAt = null;
     this.hoverLabel.style.display = 'none';
+    this.renderer.domElement.style.cursor = '';
   };
 }

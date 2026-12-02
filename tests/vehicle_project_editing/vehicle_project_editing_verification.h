@@ -10,6 +10,7 @@
 
 #include "orvd/configuration/initial_positions.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
+#include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
@@ -54,23 +55,27 @@ struct ReferenceVehicle {
     configuration::VehicleDefinition definition;
     configuration::ResolvedStartupState startup_state;
     configuration::VehicleContactRecord contact_record;
+    vehicle_project::ProjectTrack track;
 };
 
 inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
                                              const char* startup_state_path,
-                                             const char* contact_record_path) {
+                                             const char* contact_record_path,
+                                             const char* track_geometry_path) {
     configuration::VehicleDefinition definition =
         configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
     configuration::VehicleContactRecord contact_record =
         configuration::LoadVehicleContactRecordFromJsonFile(contact_record_path);
     return {std::move(definition),
             configuration::LoadResolvedStartupStateFromJsonFile(startup_state_path),
-            std::move(contact_record)};
+            std::move(contact_record),
+            {configuration::LoadTrackGeometryRecordFromJsonFile(track_geometry_path)}};
 }
 
 inline vehicle_project::VehicleProject PlacedProjectWithContact(const ReferenceVehicle& reference) {
     auto project =
         vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    project.track = reference.track;
     vehicle_project::ImportInitialState(project, reference.startup_state);
     return project;
 }

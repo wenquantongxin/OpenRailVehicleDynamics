@@ -9,8 +9,8 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 
 // The 3D view with its controls: view presets, how body parts are shown, the
 // fixed frames switch, a legend, and a badge when the drawing is older than
-// the project. The camera frames the vehicle when it is opened and is left
-// alone after edits. Without WebGL the view says so, and the panels around it
+// the project. The camera frames the vehicle when opened and refits the current
+// direction on an edit that moves the whole vehicle. Without WebGL the view says so, and the panels around it
 // work as before.
 
 const presetNames: Record<ViewPreset, { en: string; zh: string }> = {
@@ -112,7 +112,7 @@ export function VehicleModelView(props: {
               View <span className="zh">视角</span>
             </span>
             {viewPresets.map((preset) => (
-              <button type="button" key={preset} className="chip" onClick={() => viewport.current?.applyPreset(preset)}>
+              <button type="button" key={preset} className="chip" onClick={() => viewport.current?.frameView(preset)}>
                 <span className="en">{presetNames[preset].en}</span>
                 <span className="zh">{presetNames[preset].zh}</span>
               </button>

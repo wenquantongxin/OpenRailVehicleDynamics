@@ -74,6 +74,7 @@ export interface ModelPalette {
   byAppearance: Record<string, THREE.Material>;
   /** Every solid part when the parts are shown as x-ray. */
   ghost: THREE.Material;
+  trackCenterline: THREE.LineBasicMaterial;
   wheelBody: THREE.Material;
   wheelTread: THREE.Material;
   forceElement: THREE.Material;
@@ -103,6 +104,7 @@ export function createModelPalette(): ModelPalette {
       dark: matte('#4d5661'),
     },
     ghost: createXrayMaterial('#6f7a85', 0.035, 0.42, 2.2),
+    trackCenterline: new THREE.LineBasicMaterial({ color: '#486979' }),
     wheelBody: matte('#5a646f'),
     wheelTread: matte('#8b959f'),
     forceElement: matte(viewColors.forceElement),
@@ -118,6 +120,7 @@ export function createModelPalette(): ModelPalette {
   const materials: THREE.Material[] = [
     ...Object.values(palette.byAppearance),
     palette.ghost,
+    palette.trackCenterline,
     palette.wheelBody,
     palette.wheelTread,
     palette.forceElement,

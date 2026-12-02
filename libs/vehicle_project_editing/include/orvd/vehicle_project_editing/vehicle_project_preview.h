@@ -6,13 +6,13 @@
 #include <string>
 #include <vector>
 
+#include "orvd/track_geometry/track_frame_pose.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 
 // What a 3D view draws for one revision of a vehicle project.
 //
 // Poses are evaluated in the world frame from the project's initial body and
-// joint coordinates. For a track-referenced project the drawing uses a level
-// tangent with layout zero at the origin (+x forward, +y right, +z down).
+// joint coordinates, using the embedded line's frame at each free body's station.
 // A rotation R_drawing_from_body takes body components to this frame.
 
 namespace orvd::vehicle_project_editing {
@@ -83,6 +83,8 @@ struct VehicleProjectPreview {
     // from. A session's revision only increases, so a value below the session's
     // current revision marks a preview of an older project.
     std::uint64_t project_revision{0};
+    std::optional<track_geometry::TrackFramePose> layout_frame{};
+    std::vector<Eigen::Vector3d> track_centerline_meters{};
     std::vector<RigidBodyDrawing> rigid_bodies{};
     std::vector<FixedFrameDrawing> fixed_frames{};
     std::vector<RevoluteJointDrawing> revolute_joints{};

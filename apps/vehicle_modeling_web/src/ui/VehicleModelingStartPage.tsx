@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { CommandParameterInput } from './CommandParameterInput.tsx';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import type { OpenChoice } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -50,15 +52,7 @@ export function VehicleModelingStartPage(props: {
                 </h3>
                 <div className="open-choices">
                   {startingPoints.map((startingPoint) => (
-                    <button type="button" key={startingPoint.name} className="open-choice" onClick={() => props.onOpen({ source: 'starting_point', startingPoint })}>
-                      <span className="choice-title">
-                        <BilingualTitleText title={startingPoint.title} />
-                      </span>
-                      <span className="choice-description">
-                        <BilingualTitleText title={startingPoint.description} />
-                      </span>
-                      <span className="choice-tag">{startingPoint.name}</span>
-                    </button>
+                    <TemplateChoice key={startingPoint.name} startingPoint={startingPoint} onOpen={props.onOpen} />
                   ))}
                 </div>
               </section>
@@ -90,6 +84,30 @@ export function VehicleModelingStartPage(props: {
           </section>
         </div>
       </section>
+    </div>
+  );
+}
+
+function TemplateChoice({ startingPoint, onOpen }: {
+  startingPoint: ProjectStartingPoint;
+  onOpen: (choice: OpenChoice) => void;
+}) {
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const open = (): void => {
+    const openArguments = { ...startingPoint.openArguments, ...selected };
+    onOpen({ source: 'starting_point', startingPoint: { ...startingPoint, openArguments } });
+  };
+  return (
+    <div className="template-choice">
+      <button type="button" className="open-choice" onClick={open}>
+        <span className="choice-title"><BilingualTitleText title={startingPoint.title} /></span>
+        <span className="choice-description"><BilingualTitleText title={startingPoint.description} /></span>
+        <span className="choice-tag">{startingPoint.name}</span>
+      </button>
+      {startingPoint.parameters.map((parameter) => (
+        <CommandParameterInput key={parameter.name} choice={parameter} value={selected[parameter.name] ?? parameter.defaultValue}
+          onChoose={(value) => setSelected((previous) => ({ ...previous, [parameter.name]: value }))} />
+      ))}
     </div>
   );
 }

@@ -81,10 +81,15 @@ struct SettingsRecordMember {
 template <typename Record>
 struct SettingsIdentifierMember : SettingsRecordMember<Record, std::string> {};
 
-// A member holding the value one of `tokens` stands for.
 template <typename Record, typename Value>
+struct DerivedSettingsMember {
+    Value (*in_const)(const Record&);
+};
+
+// A member holding the value one of `tokens` stands for.
+template <typename Record, typename Value, typename Access = SettingsRecordMember<Record, Value>>
 struct SettingsTokenMember {
-    SettingsRecordMember<Record, Value> member;
+    Access member;
     std::span<const std::string_view> tokens;
     std::span<const PropertyTitle> titles;
     std::span<const Value> values;
@@ -92,12 +97,12 @@ struct SettingsTokenMember {
 
 // What a read-only member holds.
 template <typename Record>
-using ReadOnlySettingsMember =
-    std::variant<SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
-                 SettingsRecordMember<Record, std::string>,
-                 SettingsRecordMember<Record, std::filesystem::path>,
-                 SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame>,
-                 SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
+using ReadOnlySettingsMember = std::variant<
+    SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
+    SettingsRecordMember<Record, std::string>, SettingsRecordMember<Record, std::filesystem::path>,
+    SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame,
+                        DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>>,
+    SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
 
 // What an editable member holds.
 template <typename Record>
@@ -151,10 +156,12 @@ constexpr auto SettingsMember() {
         [](Record& record) -> Value& { return ReachMember<first, rest...>(record); }};
 }
 
-template <typename Record, typename Value, std::size_t count>
-constexpr SettingsTokenMember<Record, Value> SettingsToken(
-    SettingsRecordMember<Record, Value> member, const ValueTokens<Value, count>& tokens) {
-    return {member, tokens.choices.tokens, tokens.choices.titles, tokens.values};
+template <template <typename, typename> class Access, typename Record, typename Value,
+          std::size_t count>
+constexpr auto SettingsToken(Access<Record, Value> member,
+                             const ValueTokens<Value, count>& tokens) {
+    return SettingsTokenMember<Record, Value, Access<Record, Value>>{
+        member, tokens.choices.tokens, tokens.choices.titles, tokens.values};
 }
 
 // Every member of each settings record, in declaration order.
@@ -166,6 +173,16 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Ve
          {"Gravitational acceleration", "重力加速度"},
          EditableSettingsMember<Record>(
              SettingsMember<&Record::gravitational_acceleration_meters_per_second_squared>())},
+    });
+}
+
+constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::ProjectTrack>) {
+    using Record = vehicle_project::ProjectTrack;
+    return std::to_array<SettingsRecordProperty<Record>>({
+        {"vehicle_layout_reference_track_station_meters",
+         {"Track station", "线路里程"},
+         EditableSettingsMember<Record>(
+             SettingsMember<&Record::vehicle_layout_reference_track_station_meters>())},
     });
 }
 
@@ -349,7 +366,7 @@ struct SettingsRecords;
 // Each RecordIn() returns a pointer to the settings' record in the project,
 // sharing its constness. It is never null for settings the project always
 // holds; for the wheel, the rail and the contact computation it is null while
-// the project has no contact record.
+// the project has no contact record. The layout zero requires a track.
 
 template <>
 struct SettingsRecords<ProjectSettings::kGravity> {
@@ -382,10 +399,22 @@ struct SettingsRecords<ProjectSettings::kInitialConditions> {
 };
 
 template <>
+struct SettingsRecords<ProjectSettings::kVehicleLayoutZero> {
+    using Record = vehicle_project::ProjectTrack;
+    static constexpr std::string_view kSettingsWord = "vehicle_layout_zero";
+    static constexpr std::string_view kSettingsDescription = "vehicle layout zero";
+    static constexpr std::string_view kRequiredRecord = "track";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return project.track ? &*project.track : nullptr;
+    }
+};
+
+template <>
 struct SettingsRecords<ProjectSettings::kWheel> {
     using Record = configuration::VehicleWheelContactConfiguration;
     static constexpr std::string_view kSettingsWord = "wheel";
     static constexpr std::string_view kSettingsDescription = "wheel settings";
+    static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
         return project.contact_record ? &project.contact_record->definition.wheel : nullptr;
     }
@@ -396,6 +425,7 @@ struct SettingsRecords<ProjectSettings::kRail> {
     using Record = configuration::VehicleRailContactConfiguration;
     static constexpr std::string_view kSettingsWord = "rail";
     static constexpr std::string_view kSettingsDescription = "rail settings";
+    static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
         return project.contact_record ? &project.contact_record->definition.rail : nullptr;
     }
@@ -406,6 +436,7 @@ struct SettingsRecords<ProjectSettings::kContactComputation> {
     using Record = configuration::VehicleContactComputationSettings;
     static constexpr std::string_view kSettingsWord = "contact_computation";
     static constexpr std::string_view kSettingsDescription = "contact computation settings";
+    static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
         return project.contact_record ? &project.contact_record->definition.computation : nullptr;
     }
@@ -424,9 +455,10 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
         return std::to_array<SettingsRecordProperty<Record>>({
             {"reference_frame",
              {"Reference frame", "参考系"},
-             ReadOnlySettingsMember<Record>(
-                 SettingsToken(SettingsMember<&Record::initial_state, &State::reference_frame>(),
-                               kInitialFrameTokens))},
+             ReadOnlySettingsMember<Record>(SettingsToken(
+                 DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>{
+                     [](const Record& project) { return project.reference_frame(); }},
+                 kInitialFrameTokens))},
             {"load_condition_identifier",
              {"Load condition", "载荷工况名"},
              EditableSettingsMember<Record>(SettingsIdentifierMember<Record>{
@@ -454,6 +486,8 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kVehicleIdentity>{});
         case ProjectSettings::kInitialConditions:
             return visitor(SettingsRecords<ProjectSettings::kInitialConditions>{});
+        case ProjectSettings::kVehicleLayoutZero:
+            return visitor(SettingsRecords<ProjectSettings::kVehicleLayoutZero>{});
         case ProjectSettings::kWheel:
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
         case ProjectSettings::kRail:
@@ -473,11 +507,15 @@ inline std::string_view DescribeProjectSettings(ProjectSettings settings) {
         settings, []<typename Records>(Records) { return Records::kSettingsDescription; });
 }
 
-// Why the project holds no record for the settings, which only the wheel, the
-// rail and the contact computation can lack, with the contact record.
-inline std::string DescribeMissingSettingsRecord(ProjectSettings settings) {
-    return "wheel-rail contact record required for " +
-           std::string(DescribeProjectSettings(settings));
+template <typename Records>
+std::optional<std::string> MissingSettingsRecord(const typename Records::Record* record) {
+    if constexpr (requires { Records::kRequiredRecord; }) {
+        if (!record) {
+            return std::string(Records::kRequiredRecord) + " required for " +
+                   std::string(Records::kSettingsDescription);
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace orvd::vehicle_project_editing::internal

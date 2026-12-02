@@ -8,8 +8,9 @@
 //   {"vehicle_definition": <a vehicle definition file's object>,
 //    "contact_record": <a contact record file's object> or null,
 //    "gravitational_acceleration_meters_per_second_squared": <number>,
-//    "initial_state": <reference frame, load condition, named element states,
-//                      and the rail profile datum when contact is present>,
+//    "track": {"geometry": <a line geometry file's object>} or null,
+//    "initial_state": <load condition, named element states, layout station with a line,
+//                      and the rail profile datum with contact>,
 //    "element_groups": [{"name": <name>, "members": [{"kind", "name"}, ...],
 //                        "subgroups": [<group>, ...]}, ...],
 //    "visual_definition": <object> or null}

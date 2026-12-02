@@ -2,6 +2,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 #include "orvd/configuration/initial_positions.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "resolved_startup_state_invariants.h"
+#include "track_initial_pose.h"
 #include "vehicle_instance_assembly.h"
 
 namespace orvd::configuration {
@@ -22,6 +24,12 @@ namespace {
 using multibody_model::MultibodyModel;
 using system_assembly::SystemInstance;
 using system_assembly::SystemRuntimeContext;
+
+// The three track coordinates in the same order as a project's position vector.
+constexpr auto kTrackPositionMembers =
+    std::to_array({&FreeBodyStartupState::track_station_from_layout_zero_meters,
+                   &FreeBodyStartupState::lateral_offset_in_local_track_frame_meters,
+                   &FreeBodyStartupState::vertical_offset_in_local_track_frame_meters});
 
 std::string Describe(double value) { return std::to_string(value); }
 
@@ -119,15 +127,6 @@ void RequireFiniteStation(double station, const std::string& body_name) {
     }
 }
 
-FreeBodyInitialPose ExpressTrackPoseInWorld(const FreeBodyStartupState& body,
-                                            const track_geometry::TrackFramePose& track_frame) {
-    const auto& rotation = track_frame.rotation_inertial_from_track();
-    const Eigen::Vector3d offset(0.0, body.lateral_offset_in_local_track_frame_meters,
-                                 body.vertical_offset_in_local_track_frame_meters);
-    return {body.body_name, track_frame.origin_in_inertial_meters() + rotation * offset,
-            Eigen::Quaterniond(rotation) * body.rotation_local_track_from_body};
-}
-
 ResolvedStartupState QualifyStartupState(const ResolvedStartupState& source,
                                          std::string_view instance_name) {
     auto state = source;
@@ -157,20 +156,57 @@ ResolvedStartupState QualifyStartupState(const ResolvedStartupState& source,
 }
 }  // namespace
 
+Eigen::Vector3d internal::TrackPositionOf(const FreeBodyStartupState& body) {
+    Eigen::Vector3d position;
+    for (int i = 0; i < 3; ++i) {
+        position[i] = body.*kTrackPositionMembers[i];
+    }
+    return position;
+}
+
+void internal::SetTrackPosition(FreeBodyStartupState& body, const Eigen::Vector3d& position) {
+    for (int i = 0; i < 3; ++i) {
+        body.*kTrackPositionMembers[i] = position[i];
+    }
+}
+
+internal::TrackLayoutZero::TrackLayoutZero(double station) : station_meters(station) {
+    if (!std::isfinite(station)) {
+        Reject("layout reference station must be finite");
+    }
+}
+
+internal::TrackBodyAtStation internal::TrackLayoutZero::Locate(
+    FreeBodyInitialPose body, double instance_offset_meters) const {
+    const double station = (station_meters + instance_offset_meters) + body.position_meters.x();
+    RequireFiniteStation(station, body.body_name);
+    return {std::move(body), station};
+}
+
+internal::PlacedTrackBody internal::TrackBodyAtStation::PlaceOn(
+    const track_geometry::TrackGeometry& line) const {
+    const auto& position = local_pose.position_meters;
+    const auto frame = line.EvaluateTrackFrame(station_meters).pose();
+    const auto& rotation = frame.rotation_inertial_from_track();
+    FreeBodyInitialPose world_pose{
+        local_pose.body_name,
+        frame.origin_in_inertial_meters() +
+            rotation * Eigen::Vector3d(0, position.y(), position.z()),
+        Eigen::Quaterniond(rotation) * local_pose.rotation_reference_from_body};
+    return {rotation, std::move(world_pose)};
+}
+
 internal::InitialBodyStations internal::ResolveInitialBodyStations(
     const std::vector<VehicleInstanceBinding>& bindings, const ResolvedStartupState& startup_state,
     double layout_station) {
-    if (!std::isfinite(layout_station)) {
-        Reject("layout reference station must be finite");
-    }
+    const TrackLayoutZero zero(layout_station);
     InitialBodyStations stations;
     for (const auto& entry : bindings) {
-        const double reference_station = layout_station + entry.station_offset_meters;
         for (const auto& body : startup_state.free_body_startup_states) {
-            const std::string name = QualifyVehicleName(entry.instance_name, body.body_name);
-            const double station = reference_station + body.track_station_from_layout_zero_meters;
-            RequireFiniteStation(station, name);
-            stations.emplace(name, station);
+            const auto name = QualifyVehicleName(entry.instance_name, body.body_name);
+            stations.emplace(name, zero.Locate({name, TrackPositionOf(body),
+                                                body.rotation_local_track_from_body},
+                                               entry.station_offset_meters));
         }
     }
     return stations;
@@ -197,7 +233,7 @@ ResolvedInitialContext::~ResolvedInitialContext() = default;
 
 ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContext(
     const AssembledVehicleSystem& system, const ResolvedStartupState& source_startup_state,
-    const track_geometry::TrackGeometry& line, const InitialBodyStations& station_of_body) {
+    const track_geometry::TrackGeometry& line, const InitialBodyStations& stations_by_body) {
     internal::RequireResolvedStartupStateInvariants(source_startup_state,
                                                     "resolved start-up state");
     const auto* contact_plan = system.contact_force_plan();
@@ -330,7 +366,7 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         const FreeBodyStartupState* state;
         multibody_model::GeneralizedPositionRange positions;
         multibody_model::GeneralizedVelocityRange velocities;
-        double station_meters;
+        const TrackBodyAtStation& location;
     };
     std::vector<PlacedBody> placed_bodies;
     std::vector<ClaimedRange> position_claims;
@@ -356,7 +392,7 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         }
         const PlacedBody placed{&body, model.GetFreeBodyPositionRange(handle),
                                 model.GetFreeBodyVelocityRange(handle),
-                                station_of_body.at(body.body_name)};
+                                stations_by_body.at(body.body_name)};
         position_claims.push_back(ClaimedRange{
             placed.positions.start(), placed.positions.size(), body.body_name});
         velocity_claims.push_back(
@@ -490,14 +526,9 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         Eigen::VectorXd::Zero(instance.continuous_state_size());
     InitialPositions world_positions;
     for (const auto& placed : placed_bodies) {
-        // The complete formula is used on every line. The bundled GZ18 demo is
-        // qualified only on straight, level, zero-superelevation track, but a
-        // researcher may deliberately place the same input on another line;
-        // this layer does not prohibit or silently simplify that experiment.
-        const track_geometry::TrackFramePose pose =
-            line.EvaluateTrackFrame(placed.station_meters).pose();
+        auto placement = placed.location.PlaceOn(line);
         const auto& body_pose =
-            world_positions.free_bodies.emplace_back(ExpressTrackPoseInWorld(*placed.state, pose));
+            world_positions.free_bodies.emplace_back(std::move(placement.world_pose));
 
         // Both stated velocities are inertial velocities; only the basis they
         // are written in differs, so this is a change of basis and nothing
@@ -508,7 +539,7 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
             placed.state
                 ->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
         continuous_state.segment<3>(velocity_start + 3) =
-            pose.rotation_inertial_from_track() *
+            placement.rotation_inertial_from_track *
             placed.state
                 ->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
     }
@@ -551,15 +582,15 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
          startup_state.wheel_pair_target_support_forces) {
         placements.push_back(ResolvedWheelPairPlacement{
             forces.station_reference_body_name,
-            station_of_body.at(forces.station_reference_body_name),
-            forces.left_support_force_newtons,
-            forces.right_support_force_newtons});
+            stations_by_body.at(forces.station_reference_body_name).station_meters,
+            forces.left_support_force_newtons, forces.right_support_force_newtons});
     }
 
     std::vector<ResolvedBodyPlacement> body_placements;
     body_placements.reserve(startup_state.free_body_startup_states.size());
     for (const auto& body : startup_state.free_body_startup_states) {
-        body_placements.push_back({body.body_name, station_of_body.at(body.body_name)});
+        body_placements.push_back(
+            {body.body_name, stations_by_body.at(body.body_name).station_meters});
     }
     return ResolvedInitialContext(
         std::move(context), std::move(placements), std::move(body_placements),

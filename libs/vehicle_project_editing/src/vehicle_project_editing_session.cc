@@ -269,6 +269,16 @@ void VehicleProjectEditingSession::Redo() {
     redo_snapshots_.pop_back();
 }
 
+void VehicleProjectEditingSession::ReplaceTrackGeometry(
+    configuration::TrackGeometryRecord geometry) {
+    if (!project_.track) {
+        throw std::invalid_argument("replacing track geometry requires a project with a track");
+    }
+    auto edited = project_;
+    edited.track->geometry = std::move(geometry);
+    AdoptEdit(std::move(edited));
+}
+
 void VehicleProjectEditingSession::SaveVehicleProject() {
     if (!associated_file_.has_value()) {
         throw std::logic_error(
@@ -336,27 +346,38 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
              "the project states no gravitational acceleration to check the vehicle under"});
         assembly_attempted = false;
     }
+    const auto* contact = project_.contact_record ? &project_.contact_record->definition : nullptr;
     std::unique_ptr<configuration::AssembledVehicleSystem> system;
     if (assembly_attempted) {
         report.coverage_statements.emplace_back(
             "Multibody assembly: bodies, joints, force elements and gravity.");
-        if (project_.contact_record) {
+        if (contact) {
             report.coverage_statements.emplace_back(
                 "Wheel-rail contact declarations: carriers and interfaces.");
         }
         try {
             system = configuration::AssembleVehicleSystem(
-                vehicle, *gravity,
-                project_.contact_record ? &project_.contact_record->definition.declaration
-                                        : nullptr);
+                vehicle, *gravity, contact ? &contact->declaration : nullptr);
         } catch (const std::exception& refusal) {
             report.refusals.push_back(LocateRefusal(project_, refusal));
         }
     }
 
-    if (report.refusals.empty()) {
-        preview_ =
-            internal::ComputeVehicleProjectPreview(project_, vehicle, system->model(), revision_);
+    try {
+        std::optional<internal::PreviewTrack> track;
+        if (project_.track) {
+            report.coverage_statements.emplace_back(
+                "Track geometry: curvature, superelevation and vertical profiles.");
+            track.emplace(configuration::BuildTrackGeometry(project_.track->geometry),
+                          configuration::internal::TrackLayoutZero{
+                              project_.track->vehicle_layout_reference_track_station_meters});
+        }
+        if (report.refusals.empty()) {
+            preview_ = internal::ComputeVehicleProjectPreview(
+                project_.initial_state, vehicle, contact, system->model(), track, revision_);
+        }
+    } catch (const std::invalid_argument& refusal) {
+        report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     // Group membership can depend on a visual part; recheck those invariants independently.
     if (project_invariants_hold) {

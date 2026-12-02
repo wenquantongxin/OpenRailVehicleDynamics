@@ -18,7 +18,7 @@
 // them, and every element of the outline is one row of it, exactly once. Its
 // first level is the domains, in this order:
 // - Globals: gravity, model identity and initial conditions are settings. Track
-//   coordinates also have an informational vehicle layout zero row. Views and
+//   coordinates also have an editable vehicle layout zero. Views and
 //   simulation settings are not provided yet.
 // - Bodies: every rigid body, with its markers (fixed frames) and visual parts. An
 //   unattached or conflicting body's row carries its attachment's note
@@ -36,7 +36,8 @@
 //   naming it; interfaces naming a carrier the project does not have are
 //   listed under "Owner not found". Without a contact record the domain has no
 //   rows and a note saying so.
-// - Track and substructures: not provided yet.
+// - Track: geometry replacement for a project with a line, otherwise marked unconfigured.
+// - Substructures: not provided yet.
 // A row's offers say what its "+" creates and with which properties fixed: a
 // marker or shape on its body, a contact interface on its carrier. A row with neither
 // offers nor bodies to attach has no "+".
@@ -51,6 +52,18 @@ namespace orvd::vehicle_project_editing {
 struct ModelTreeCreationOffer {
     vehicle_project::ElementKind kind{vehicle_project::ElementKind::kRigidBody};
     PropertyValuesByName fixed_properties{};
+};
+
+struct ModelTreeChoiceOption {
+    std::string label;
+    std::string value;
+};
+
+struct ModelTreeChoiceAction {
+    std::string command;
+    std::string parameter;
+    Title title;
+    std::vector<ModelTreeChoiceOption> options;
 };
 
 struct ModelTreeNode {
@@ -71,12 +84,15 @@ struct ModelTreeNode {
     // The rigid bodies the row's "+" attaches, in outline order: empty but for
     // the joints row.
     std::vector<vehicle_project::ElementReference> attaches{};
+    // A command offered after the user chooses a value for its parameter.
+    std::optional<ModelTreeChoiceAction> choice_action{};
     std::vector<ModelTreeNode> children{};
 };
 
 // The domains of the project's model tree, in the order above.
 [[nodiscard]] std::vector<ModelTreeNode> DescribeModelTree(
-    const vehicle_project::VehicleProject& project);
+    const vehicle_project::VehicleProject& project,
+    const std::vector<ModelTreeChoiceOption>& track_geometries = {});
 
 // The name people know `kind` by: a row's tag in a list of several kinds, and
 // a choice among the kinds a row creates.

@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { build } from 'vite';
 
-import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_http_server.ts';
+import { modelingBrowser } from './modeling_browser.ts';
 
-test('both check lists select and focus a located refusal and show an unlocated reason as text', async (t) => {
-  const servicePath = process.argv[2];
-  assert.ok(servicePath, 'usage: npm run test:browser -- <service executable>');
-  const directory = await mkdtemp(join(tmpdir(), 'orvd-refusal-navigation-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-
+test('both check lists navigate located refusals and show unlocated reasons as text', async (t) => {
+  const { directory, page, origin } = await modelingBrowser(t);
   const file = 'single_body.vehicle_project.json';
   const template = new URL(`../../../../tools/vehicle_modeling_service/project_templates/${file}`, import.meta.url);
   const project = JSON.parse(await readFile(template, 'utf8'));
@@ -22,17 +15,7 @@ test('both check lists select and focus a located refusal and show an unlocated 
   project.gravitational_acceleration_meters_per_second_squared = 0;
   await writeFile(join(directory, file), JSON.stringify(project));
 
-  const staticDirectory = join(directory, 'web');
-  await build({ logLevel: 'silent', build: { outDir: staticDirectory } });
-  const server = await startVehicleModelingHttpServer({
-    servicePath: resolve(servicePath), staticDirectory, vehicleProjectsDirectory: directory,
-    startingPoints: [], host: '127.0.0.1', port: 0, terminal: null,
-  }, (reason) => assert.fail(reason));
-  t.after(() => server.close());
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${server.port}/?project=single_body`);
+  await page.goto(`${origin}/?project=single_body`);
   const emptyView = page.locator('.no-drawing .check-refusals');
   const messages = page.getByRole('region', { name: 'Messages' }).locator('.check-refusals');
   await emptyView.waitFor();

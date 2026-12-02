@@ -1716,14 +1716,23 @@ void VerifyWheelsPointToTheirSides(const ReferenceVehicle& reference) {
 
 // Compare the project with an independently assembled railway start from the public files.
 void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
-                                            const track_geometry::TrackGeometry& line) {
-    VehicleProjectEditingSession session(editing_verification::PlacedProjectWithContact(reference));
+                                            const configuration::TrackGeometryRecord& geometry,
+                                            double station) {
+    auto project = editing_verification::PlacedProjectWithContact(reference);
+    project.track = vehicle_project::ProjectTrack{geometry, station};
+    VehicleProjectEditingSession session(std::move(project));
+    const auto line = configuration::BuildTrackGeometry(geometry);
     editing_verification::RequireCheckPasses(session, reference.definition.vehicle_name);
     const auto system = configuration::AssembleVehicleSystem(
         reference.definition,
         reference.startup_state.gravitational_acceleration_meters_per_second_squared);
-    const auto start =
-        configuration::AssembleResolvedInitialContext(*system, reference.startup_state, line, 0.0);
+    const auto start = configuration::AssembleResolvedInitialContext(
+        *system, reference.startup_state, line, station);
+    const auto origin = line.EvaluateTrackFrame(station).pose();
+    const auto& drawn_frame = session.preview()->layout_frame.value();
+    Require(drawn_frame.origin_in_inertial_meters() == origin.origin_in_inertial_meters() &&
+                drawn_frame.rotation_inertial_from_track() == origin.rotation_inertial_from_track(),
+            "the grid frame differs from the track frame at the vehicle layout zero");
     const auto multibody = system->system().GetMultibodyComponentView(
         start.context(), system->system().multibody_component());
     for (const auto& body : reference.definition.rigid_bodies) {
@@ -1768,13 +1777,27 @@ int main(int argc, char** argv) {
     }
     try {
         const ReferenceVehicle gz18 =
-            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3]);
+            editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7]);
         const ReferenceVehicle irw =
-            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6]);
+            editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7]);
 
-        const auto line = configuration::LoadTrackGeometryFromJsonFile(argv[7]);
-        VerifyInitialPoseAgainstRailwayStartup(gz18, line);
-        VerifyInitialPoseAgainstRailwayStartup(irw, line);
+        const std::filesystem::path straight = argv[7];
+        const auto directory = straight.parent_path();
+        const auto level = configuration::LoadTrackGeometryRecordFromJsonFile(straight);
+        const auto curve = configuration::LoadTrackGeometryRecordFromJsonFile(
+            directory / "r300_centerline_superelevation_1100m.json");
+        const auto graded =
+            configuration::LoadTrackGeometryRecordFromJsonFile(directory / "chunshen_station.json");
+        auto uphill = level;
+        std::get<track_geometry::ConstantGradeSegment>(uphill.vertical_profile.segments.front())
+            .centerline_upward_grade = 0.04;
+        for (const auto* vehicle : {&gz18, &irw}) {
+            VerifyInitialPoseAgainstRailwayStartup(*vehicle, level, 0);
+            VerifyInitialPoseAgainstRailwayStartup(*vehicle, curve, 300);
+            VerifyInitialPoseAgainstRailwayStartup(*vehicle, graded, 4200);
+            // Every body stands on the 4% tangent before the start of the line.
+            VerifyInitialPoseAgainstRailwayStartup(*vehicle, uphill, -50);
+        }
         VerifyPropertyDescriptions();
         VerifyPropertySections();
         VerifyPrimarySuspensionEdit(gz18);

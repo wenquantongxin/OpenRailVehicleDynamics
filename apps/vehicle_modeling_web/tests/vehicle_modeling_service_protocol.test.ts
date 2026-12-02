@@ -278,7 +278,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: { en: 'A note', zh: '注' },
         creates: [{ kind: 'kind_a', fixed_properties: {} }],
-        attaches: [],
+        choice_action: null, attaches: [],
         children: [
           {
             key: 'an element',
@@ -287,12 +287,12 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
             provided: true,
             note: null,
             creates: [{ kind: 'kind_b', fixed_properties: { owner_ref: 'a' } }],
-            attaches: [],
+            choice_action: null, attaches: [],
             children: [],
           },
-          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], attaches: [], children: [] },
-          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], attaches: [], children: [] },
-          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choice_action: null, attaches: [], children: [] },
+          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choice_action: null, attaches: [], children: [] },
+          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choice_action: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
         ],
       },
     ],
@@ -304,7 +304,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
     provided: true,
     note: { en: 'A note', zh: '注' },
     creates: [{ kind: 'kind_a', fixedProperties: {} }],
-    attaches: [],
+    choiceAction: null, attaches: [],
     children: [
       {
         key: 'an element',
@@ -313,20 +313,26 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: null,
         creates: [{ kind: 'kind_b', fixedProperties: { owner_ref: 'a' } }],
-        attaches: [],
+        choiceAction: null, attaches: [],
         children: [],
       },
-      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], attaches: [], children: [] },
-      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], attaches: [], children: [] },
-      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choiceAction: null, attaches: [], children: [] },
+      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choiceAction: null, attaches: [], children: [] },
+      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choiceAction: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
     ],
   });
-  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], attaches: [], children: [] };
+  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], choice_action: null, attaches: [], children: [] };
   assert.throws(() => readModelTree({ nodes: [without(row, 'children')] }), /k.children is missing/);
   assert.throws(() => readModelTree({ nodes: [without(row, 'provided')] }), /k.provided is missing/);
   assert.throws(() => readModelTree({ nodes: [{ ...row, subject: { neither: 1 } }] }), /settings is missing/);
   assert.throws(() => readModelTree({ nodes: [{ ...row, creates: [{ kind: 'kind_a' }] }] }), /fixed_properties is missing/);
   assert.throws(() => readModelTree({ nodes: [without(row, 'attaches')] }), /k.attaches is missing/);
+  const action = { command: 'set_fixture', parameter: 'file', title: { en: 'Fixture', zh: '示例' }, options: [{ label: 'Example', value: 'example.json' }] };
+  const withAction = (choice_action: unknown) => readModelTree({ nodes: [{ ...row, choice_action }] })[0]?.choiceAction;
+  assert.deepEqual(withAction(action), action);
+  assert.throws(() => withAction(without(action, 'options')), /choice_action.options is missing/);
+  assert.throws(() => withAction({ ...action, title: { en: 'Fixture' } }), /title.zh is missing/);
+  assert.throws(() => withAction({ ...action, options: [{ label: 'Example' }] }), /value is missing/);
 });
 
 test('a creation names the element it made, an edit the subject it leaves, and a removal everything it takes', () => {
@@ -353,7 +359,8 @@ test('a creation names the element it made, an edit the subject it leaves, and a
 test('every drawing of a preview names its element', () => {
   const vehicle = fakeVehicle();
   assert.equal(readPreview({ preview: null }), null);
-  const preview = readPreview({ preview: { project_revision: 7, ...vehicle.drawings } })!;
+  const drawing = { ...vehicle.drawings, project_revision: 7, layout_frame: null, track_centerline_meters: [] };
+  const preview = readPreview({ preview: drawing })!;
   assert.equal(preview.projectRevision, 7);
   assert.deepEqual(
     preview.rigidBodies.map((body) => body.element),
@@ -368,8 +375,8 @@ test('every drawing of a preview names its element', () => {
     ],
   );
   const { nominal_rolling_radius_meters: __, ...withoutRadius } = (vehicle.drawings['wheels'] as Record<string, unknown>[])[0]!;
-  assert.throws(() => readPreview({ preview: { ...vehicle.drawings, project_revision: 1, wheels: [withoutRadius] } }), /nominal_rolling_radius_meters is missing/);
+  assert.throws(() => readPreview({ preview: { ...drawing, wheels: [withoutRadius] } }), /nominal_rolling_radius_meters is missing/);
   const unnamed = { body_name: 'body_a', rotation_drawing_from_body: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], origin_in_drawing_frame_meters: [0, 0, 0] };
-  assert.throws(() => readPreview({ preview: { ...vehicle.drawings, project_revision: 1, rigid_bodies: [unnamed] } }), /element is missing/);
-  assert.throws(() => readPreview({ preview: { ...vehicle.drawings, project_revision: 1, weld_joints: undefined } }), /weld_joints/);
+  assert.throws(() => readPreview({ preview: { ...drawing, rigid_bodies: [unnamed] } }), /element is missing/);
+  assert.throws(() => readPreview({ preview: { ...drawing, weld_joints: undefined } }), /weld_joints/);
 });

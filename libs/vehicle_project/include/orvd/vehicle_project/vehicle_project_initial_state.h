@@ -5,7 +5,7 @@
 
 namespace orvd::vehicle_project {
 
-// Imports the resolved state after matching its mechanical and contact bindings.
+// Imports the resolved state into a project with a line, matching mechanical and contact bindings.
 void ImportInitialState(VehicleProject& project, const configuration::ResolvedStartupState& state);
 
 // The position part consumed by the multibody kinematics.

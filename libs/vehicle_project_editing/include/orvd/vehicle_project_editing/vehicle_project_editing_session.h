@@ -101,8 +101,7 @@ class VehicleProjectEditingSession {
     // named afterwards: an element renamed under its new name.
     //
     // The edit is checked in this order: the project contains the element, or
-    // holds the record of the settings, which the wheel, the rail and the
-    // contact computation lack while the project has no contact record; the
+    // holds the record required by the settings; the
     // subject has the property, the property is editable, the value holds the
     // property's value kind, and then by what the property holds:
     // - a number, a 3-vector or a curve has only finite numbers;
@@ -123,6 +122,9 @@ class VehicleProjectEditingSession {
     // values it assembles.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
         const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
+
+    // Changes the embedded geometry in one edit, retaining the layout station.
+    void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
 
     // Appends a new element of `kind` named `name` to its kind's records and
     // returns it. The element is its record type's default-constructed value

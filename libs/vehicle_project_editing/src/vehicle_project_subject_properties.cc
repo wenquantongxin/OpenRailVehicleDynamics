@@ -242,7 +242,7 @@ std::vector<PropertyReading> ReadProperties(const VehicleProject& project,
     internal::VisitPropertyRecords<KindRecords>(project, *record, [&](const auto& owner) {
         for (const auto& property : kRecordProperties<std::remove_cvref_t<decltype(owner)>>) {
             readings.push_back(
-                {DescribeProperty(property, project.initial_state.reference_frame),
+                {DescribeProperty(property, project.reference_frame()),
                  std::visit([&](const auto& member) { return ReadMember(owner, member); },
                             property.member)});
         }
@@ -274,9 +274,9 @@ PropertyDescription DescribeSettingsMember(std::string_view name,
     return {.name = name, .value_kind = SettingsValueKind<Value>()};
 }
 
-template <typename Record, typename Value>
-PropertyDescription DescribeSettingsMember(std::string_view name,
-                                           const SettingsTokenMember<Record, Value>& token) {
+template <typename Record, typename Value, typename Access>
+PropertyDescription DescribeSettingsMember(
+    std::string_view name, const SettingsTokenMember<Record, Value, Access>& token) {
     return {.name = name,
             .value_kind = PropertyValueKind::kToken,
             .choices = token.tokens,
@@ -343,19 +343,18 @@ std::optional<PropertyValue> ReadSettingsMember(
     return PropertyText{member.in_const(record).string()};
 }
 
-template <typename Record, typename Value>
-std::optional<PropertyValue> ReadSettingsMember(const Record& record,
-                                                const SettingsTokenMember<Record, Value>& token) {
+template <typename Record, typename Value, typename Access>
+std::optional<PropertyValue> ReadSettingsMember(
+    const Record& record, const SettingsTokenMember<Record, Value, Access>& token) {
     return TokenStandingFor(token.member.in_const(record), token.tokens, token.values);
 }
 
 template <typename Records>
-std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& project,
-                                                    ProjectSettings settings) {
+std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& project) {
     using Record = typename Records::Record;
     const Record* const record = Records::RecordIn(project);
-    if (record == nullptr) {
-        throw std::invalid_argument(internal::DescribeMissingSettingsRecord(settings));
+    if (const auto missing = internal::MissingSettingsRecord<Records>(record)) {
+        throw std::invalid_argument(*missing);
     }
     // The descriptions list the properties in the order this loop reads them.
     const std::span<const PropertyDescription> descriptions = SettingsDescriptions<Records>();
@@ -449,10 +448,9 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
                                 });
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
-    return internal::VisitProjectSettings(
-        settings, [&project, settings]<typename Records>(Records) {
-            return ReadSettingsProperties<Records>(project, settings);
-        });
+    return internal::VisitProjectSettings(settings, [&project]<typename Records>(Records) {
+        return ReadSettingsProperties<Records>(project);
+    });
 }
 
 }  // namespace orvd::vehicle_project_editing

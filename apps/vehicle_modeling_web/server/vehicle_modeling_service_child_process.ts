@@ -10,16 +10,18 @@ import { createInterface } from 'node:readline';
 
 export class VehicleModelingServiceChildProcess {
   private readonly child;
-  private pendingAnswer: ((line: string) => void) | null = null;
+  private pendingAnswer: { resolve: (line: string) => void; reject: (error: Error) => void } | null = null;
   private exchanges: Promise<unknown> = Promise.resolve();
   private state: 'running' | 'stopping' | 'ended' = 'running';
 
   /** onEnd is called once if the service ends or cannot be started, unless stop() asked for it. */
-  constructor(servicePath: string, onEnd: (ending: string) => void) {
-    this.child = spawn(servicePath, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(servicePath: string, trackGeometriesDirectory: string, onEnd: (ending: string) => void) {
+    this.child = spawn(servicePath, ['--track-geometries', trackGeometriesDirectory], { stdio: ['pipe', 'pipe', 'inherit'] });
     const end = (ending: string): void => {
       if (this.state === 'running') {
         this.state = 'ended';
+        this.pendingAnswer?.reject(new Error(`the modelling service ${ending}`));
+        this.pendingAnswer = null;
         onEnd(ending);
       }
     };
@@ -31,7 +33,7 @@ export class VehicleModelingServiceChildProcess {
         throw new Error(`the modelling service wrote a line no request asked for: ${line}`);
       }
       this.pendingAnswer = null;
-      answer(line);
+      answer.resolve(line);
     });
   }
 
@@ -39,8 +41,8 @@ export class VehicleModelingServiceChildProcess {
   exchange(requestLine: string): Promise<string> {
     const answered = this.exchanges.then(
       () =>
-        new Promise<string>((resolve) => {
-          this.pendingAnswer = resolve;
+        new Promise<string>((resolve, reject) => {
+          this.pendingAnswer = { resolve, reject };
           this.child.stdin.write(`${requestLine}\n`);
         }),
     );

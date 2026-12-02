@@ -593,11 +593,11 @@ export class VehicleEditingSession {
   }
 
   undo(): Promise<void> {
-    return this.step('undo');
+    return this.applyCommand('undo');
   }
 
   redo(): Promise<void> {
-    return this.step('redo');
+    return this.applyCommand('redo');
   }
 
   /** Forgets the latest refused edit, once its field is reverted. */
@@ -710,9 +710,9 @@ export class VehicleEditingSession {
     return { element, attachment, jointProperties };
   }
 
-  private step(command: 'undo' | 'redo'): Promise<void> {
+  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      const answer = await this.send(command);
+      const answer = await this.send(command, args);
       if (!answer.ok) {
         this.publish({ ...nothingPending, commandRefusal: answer.refusal });
         return;
