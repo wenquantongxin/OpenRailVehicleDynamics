@@ -985,8 +985,12 @@ Json EncodeModelTree(const VehicleProject& project) {
 }
 
 Json EncodeCheckReport(const MechanicalCheckReport& report) {
+    Json messages = Json::array();
+    for (const auto& refusal : report.refusals) {
+        messages.push_back(refusal.reason);
+    }
     return Json{{"passed", report.refusals.empty()},
-                {"refusals", report.refusals},
+                {"refusals", std::move(messages)},
                 {"coverage_statements", report.coverage_statements}};
 }
 

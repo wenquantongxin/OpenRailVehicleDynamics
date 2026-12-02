@@ -6,7 +6,7 @@
 
 static_assert(
     std::is_same_v<decltype(orvd::vehicle_project_editing::MechanicalCheckReport{}.refusals),
-                   std::vector<std::string>>);
+                   std::vector<orvd::vehicle_project_editing::MechanicalCheckRefusal>>);
 static_assert(std::is_same_v<
               decltype(orvd::vehicle_project_editing::MechanicalCheckReport{}.coverage_statements),
               std::vector<std::string>>);

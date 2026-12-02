@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "record_validation_error.h"
 #include "vehicle_project_initial_state_fields.h"
 
 namespace orvd::vehicle_project {
@@ -65,7 +66,10 @@ void CheckInitialRecords(const VehicleProject& project) {
         const auto check = [&](auto field) {
             if constexpr (!std::same_as<std::remove_cvref_t<decltype(initial.*field.member)>,
                                         std::string>) {
-                CheckInitialValue(initial.*field.member, entry + "." + field.key);
+                configuration::internal::WithRecordLocation(
+                    typeid(initial), name,
+                    [&] { CheckInitialValue(initial.*field.member, entry + "." + field.key); },
+                    field.key);
             }
         };
         std::apply([&](auto... field) { (check(field), ...); },

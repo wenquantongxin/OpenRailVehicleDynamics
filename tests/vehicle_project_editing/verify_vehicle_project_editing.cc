@@ -70,6 +70,7 @@ using editing_verification::Fail;
 using editing_verification::PlacedProject;
 using editing_verification::ReferenceVehicle;
 using editing_verification::Require;
+using editing_verification::RequireCheckRefusal;
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
 using vehicle_project::FreeBodyInitialState;
@@ -77,6 +78,7 @@ using vehicle_project::VehicleProject;
 using vehicle_project_comparison::SameProject;
 using vehicle_project_editing::ElementOwnName;
 using vehicle_project_editing::MechanicalCheckReport;
+using vehicle_project_editing::ProjectSettings;
 using vehicle_project_editing::PropertyDescription;
 using vehicle_project_editing::PropertyOrientation;
 using vehicle_project_editing::PropertyReading;
@@ -1101,8 +1103,9 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
     VehicleProjectEditingSession session(PlacedProject(reference));
     const MechanicalCheckReport report = session.CheckMechanics();
-    Require(report.refusals.empty(), vehicle_name + " did not pass the mechanical check: " +
-                                         (report.refusals.empty() ? "" : report.refusals.front()));
+    Require(report.refusals.empty(),
+            vehicle_name + " did not pass the mechanical check: " +
+                (report.refusals.empty() ? "" : report.refusals.front().reason));
     Require(
         !report.coverage_statements.empty() &&
             std::ranges::none_of(report.coverage_statements,
@@ -1144,7 +1147,8 @@ void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
             "the mechanical assembly accepted a negative primary suspension stiffness");
 
     const MechanicalCheckReport report = session.CheckMechanics();
-    Require(report.refusals == std::vector<std::string>{assembly_refusal},
+    RequireCheckRefusal(report, "stiffness has a negative component", kPrimarySuspension);
+    Require(report.refusals.front().reason == assembly_refusal,
             "the refused assembly is not reported with exactly its own message");
     Require(session.preview().has_value() &&
                 session.preview()->project_revision == checked_revision &&
@@ -1152,31 +1156,27 @@ void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
             "after the refused check, the earlier preview is gone or not marked as older");
 }
 
-void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& irw) {
-    VehicleProject project = PlacedProjectWithContact(irw);
-    VehicleProjectEditingSession session(std::move(project));
+void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& reference) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
     Require(session.CheckMechanics().refusals.empty(),
-            "IRW did not pass the check with its contact declaration");
+            "the reference vehicle did not pass the check with its contact declaration");
     const std::uint64_t checked_revision = session.revision();
 
-    const auto& interface = irw.contact_record.declaration.interfaces.front();
+    const auto& interface = reference.contact_record.declaration.interfaces.front();
     const std::string& joint_name = *interface.independent_wheel_revolute_joint_name;
-    const auto joint = std::ranges::find(irw.definition.revolute_joints, joint_name,
+    const ElementReference wheel_joint{ElementKind::kRevoluteJoint, joint_name};
+    const auto joint = std::ranges::find(reference.definition.revolute_joints, joint_name,
                                          &configuration::VehicleRevoluteJointDefinition::name);
-    Require(joint != irw.definition.revolute_joints.end(),
+    Require(joint != reference.definition.revolute_joints.end(),
             "the reference contact interface has no revolute joint");
     const Eigen::Vector3d reversed_axis = -joint->axis_in_parent_frame;
-    Require(session
-                .SetSubjectProperty(ElementReference{ElementKind::kRevoluteJoint, joint_name},
-                                    "axis_in_parent_frame", reversed_axis)
-                .has_value(),
-            "a wheel-axis edit was refused before checking its contact declaration");
+    Require(
+        session.SetSubjectProperty(wheel_joint, "axis_in_parent_frame", reversed_axis).has_value(),
+        "a wheel-axis edit was refused before checking its contact declaration");
 
     const MechanicalCheckReport report = session.CheckMechanics();
-    Require(std::ranges::any_of(report.refusals, [&](const std::string& refusal) {
-                return refusal.find(interface.interface_name) != std::string::npos;
-            }),
-            "the contact check did not identify the interface with an inconsistent wheel axis");
+    RequireCheckRefusal(report, "must have unit axis -R_BP * e_y", wheel_joint,
+                        "axis_in_parent_frame");
     Require(session.preview().has_value() &&
                 session.preview()->project_revision == checked_revision &&
                 checked_revision < session.revision(),
@@ -1186,6 +1186,167 @@ void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& ir
     Require(session.CheckMechanics().refusals.empty() && session.preview().has_value() &&
                 session.preview()->project_revision == session.revision(),
             "restoring the wheel axis did not restore a passing contact check and current preview");
+
+    const auto& frames = reference.definition.fixed_frames;
+    const auto mount = std::ranges::find(frames, joint->parent_frame_name,
+                                         &configuration::VehicleFixedFrameDefinition::body_name);
+    Require(mount != frames.end(), "the wheel carrier has no mounting frame");
+    Require(session
+                .SetSubjectProperty(wheel_joint, "parent_frame_name",
+                                    ReferencedElementName{mount->name})
+                .has_value(),
+            "a wheel mounting frame was refused before checking the contact declaration");
+    RequireCheckRefusal(session.CheckMechanics(), "directly to wheel body frame", wheel_joint);
+}
+
+void VerifyCheckLocations(const ReferenceVehicle& gz18) {
+    const VehicleProject reference = PlacedProjectWithContact(gz18);
+    const auto check = [&](const std::string& reason_fragment, auto change,
+                           const std::optional<PropertySubject>& subject,
+                           const std::optional<std::string>& property = std::nullopt) {
+        VehicleProject project = reference;
+        change(project);
+        VehicleProjectEditingSession session(std::move(project));
+        RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
+    };
+    const auto& vehicle = reference.vehicle_definition;
+    const ElementReference free_body{ElementKind::kRigidBody,
+                                     reference.initial_state.free_bodies.back().body_name};
+    const auto free_body_record = [&](VehicleProject& project) -> auto& {
+        using Bodies = vehicle_project::ElementKindRecords<ElementKind::kRigidBody>;
+        return *vehicle_project::FindElementRecord<Bodies>(project, free_body.name);
+    };
+    check(
+        "must have finite positive mass",
+        [&](VehicleProject& project) { free_body_record(project).mass_kilograms = 0; }, free_body);
+    check(
+        "positive-definite centre-of-mass inertia tensor",
+        [&](VehicleProject& project) {
+            free_body_record(project)
+                .inertia_moments_about_center_of_mass_kilogram_square_meters.setZero();
+        },
+        free_body);
+    check(
+        "names 'missing_body', which this description never declares",
+        [](VehicleProject& project) {
+            project.vehicle_definition.fixed_frames.front().body_name = "missing_body";
+        },
+        ElementReference{ElementKind::kFixedFrame, vehicle.fixed_frames.front().name}, "body_name");
+    check(
+        "names 'missing_frame', which this description never declares",
+        [](VehicleProject& project) {
+            project.vehicle_definition.weld_joints.front().parent_frame_name = "missing_frame";
+        },
+        ElementReference{ElementKind::kWeldJoint, vehicle.weld_joints.front().name},
+        "parent_frame_name");
+    check(
+        "another one closes a loop",
+        [](VehicleProject& project) {
+            auto joint = project.vehicle_definition.weld_joints.front();
+            joint.name = "closing_weld";
+            project.vehicle_definition.weld_joints.push_back(joint);
+        },
+        ElementReference{ElementKind::kWeldJoint, "closing_weld"});
+
+    const auto& declaration = reference.contact_record->definition.declaration;
+    const auto& carriers = declaration.carriers;
+    const ElementReference first_carrier{ElementKind::kContactCarrier, carriers[0].carrier_name};
+    const ElementReference second_carrier{ElementKind::kContactCarrier, carriers[1].carrier_name};
+    check(
+        "orthonormal non-spinning profile basis",
+        [](VehicleProject& project) {
+            project.contact_record->definition.declaration.carriers.front()
+                .rotation_body_from_nonspinning_wheel_profile.setZero();
+        },
+        first_carrier);
+    check(
+        "requires one left and one right interface",
+        [](VehicleProject& project) {
+            project.contact_record->definition.declaration.interfaces.pop_back();
+        },
+        ElementReference{ElementKind::kContactCarrier, declaration.interfaces.back().carrier_name});
+    const auto attached_body =
+        std::ranges::find(vehicle.rigid_bodies, false,
+                          &configuration::VehicleRigidBodyDefinition::moves_freely_in_world);
+    Require(attached_body != vehicle.rigid_bodies.end(),
+            "the reference vehicle has no attached body");
+    check(
+        "is not a free body in the mechanical definition",
+        [&](VehicleProject& project) {
+            project.contact_record->definition.declaration.carriers[0].body_name =
+                attached_body->name;
+        },
+        first_carrier, "body_name");
+    check(
+        "wheel_pair_station_reference_body_names repeats",
+        [](VehicleProject& project) {
+            auto& records = project.contact_record->definition.declaration.carriers;
+            records[1].body_name = records[0].body_name;
+        },
+        second_carrier, "body_name");
+
+    for (double gravity : {0.0, -1.0}) {
+        check(
+            "the magnitude must be finite and positive",
+            [gravity](VehicleProject& project) {
+                project.gravitational_acceleration_meters_per_second_squared = gravity;
+            },
+            std::nullopt);
+    }
+    check(
+        "must be a unit quaternion",
+        [](VehicleProject& project) {
+            project.initial_state.free_bodies.back().rotation_reference_from_body.w() = 2.0;
+        },
+        free_body, "initial_state.rotation_reference_from_body");
+    check(
+        "position_meters must be finite",
+        [](VehicleProject& project) {
+            project.initial_state.free_bodies.back().position_meters.y() =
+                std::numeric_limits<double>::quiet_NaN();
+        },
+        free_body, "initial_state.position_meters");
+
+    for (const auto& name : {std::string("missing_initial_owner"), attached_body->name}) {
+        check(
+            "['" + name + "'] names no rigid body with an independent initial record",
+            [&](VehicleProject& project) {
+                auto record = project.initial_state.free_bodies.back();
+                record.body_name = name;
+                project.initial_state.free_bodies.push_back(std::move(record));
+            },
+            std::nullopt);
+    }
+    check(
+        "free_bodies repeats '" + free_body.name + "'",
+        [](VehicleProject& project) {
+            auto& records = project.initial_state.free_bodies;
+            records.push_back(records.back());
+        },
+        std::nullopt);
+    check(
+        "free_bodies omits '" + free_body.name + "'",
+        [](VehicleProject& project) { project.initial_state.free_bodies.pop_back(); },
+        std::nullopt);
+    check(
+        "rail_profile_reference_vertical_offset_meters must be finite",
+        [](VehicleProject& project) {
+            project.contact_record->rail_profile_reference_vertical_offset_meters =
+                std::numeric_limits<double>::quiet_NaN();
+        },
+        std::nullopt);
+    check(
+        "repeats the group name 'group'",
+        [](VehicleProject& project) {
+            project.element_groups = {{.name = "group"}, {.name = "group"}};
+        },
+        std::nullopt);
+    check(
+        "an element belongs to at most one group",
+        [&](VehicleProject& project) {
+            project.element_groups = {{.name = "group", .members = {free_body, free_body}}};
+        },
+        std::nullopt);
 }
 
 // What a vehicle file's declaration rules refuse, and a project without a
@@ -1195,35 +1356,47 @@ void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& ir
 // goes unreported. A force element ending at `world` is one such project: the
 // assembly accepts it, and the preview could not draw it.
 void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
-    const auto require_refused_before_assembly = [](VehicleProject project, std::string_view place,
-                                                    const std::string& what) {
+    const auto require_refused_before_assembly = [](VehicleProject project,
+                                                    const std::string& reason_fragment,
+                                                    const std::optional<PropertySubject>& subject,
+                                                    const std::optional<std::string>& property =
+                                                        std::nullopt) {
         project.vehicle_definition.translational_spring_dampers.at(1).stiffness_newtons_per_meter =
             Eigen::Vector3d(0.0, 0.0, -1.4e6);
         VehicleProjectEditingSession session(std::move(project));
-        const MechanicalCheckReport report = session.CheckMechanics();
-        Require(
-            report.refusals.size() == 1 && report.refusals.front().find(place) != std::string::npos,
-            what + " is not the check's one refusal, naming " + std::string(place));
-        Require(!session.preview().has_value(), what + " was checked into a preview");
+        RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
+        Require(!session.preview().has_value(),
+                "the check computed a preview after '" + reason_fragment + "'");
     };
 
     VehicleProject ending_at_world = PlacedProject(gz18);
     ending_at_world.vehicle_definition.translational_spring_dampers.at(0).opposite_frame_name =
         "world";
     require_refused_before_assembly(
-        ending_at_world, "$.vehicle_definition.translational_spring_dampers[0].opposite_frame_name",
-        "a force element ending at world");
+        ending_at_world,
+        "$.vehicle_definition.translational_spring_dampers[0].opposite_frame_name names 'world'",
+        ElementReference{
+            ElementKind::kTranslationalSpringDamper,
+            ending_at_world.vehicle_definition.translational_spring_dampers.front().name},
+        "opposite_frame_name");
+
+    VehicleProject unnamed = PlacedProject(gz18);
+    unnamed.vehicle_definition.vehicle_name.clear();
+    require_refused_before_assembly(unnamed, "vehicle_name must be a non-empty string",
+                                    std::nullopt);
 
     VehicleProject spaced_identifier = PlacedProject(gz18);
     spaced_identifier.vehicle_definition.mechanical_definition_identifier = "gz18 edited";
-    require_refused_before_assembly(spaced_identifier,
-                                    "$.vehicle_definition.mechanical_definition_identifier",
-                                    "a mechanical definition identifier with a space");
+    require_refused_before_assembly(
+        spaced_identifier,
+        "mechanical definition identifier 'gz18 edited' containing a character outside",
+        std::nullopt);
 
     VehicleProject without_gravity = PlacedProject(gz18);
     without_gravity.gravitational_acceleration_meters_per_second_squared.reset();
-    require_refused_before_assembly(without_gravity, "gravitational acceleration",
-                                    "a project stating no gravity");
+    require_refused_before_assembly(
+        without_gravity, "the project states no gravitational acceleration",
+        ProjectSettings::kGravity, "gravitational_acceleration_meters_per_second_squared");
 }
 
 // --- Preview -------------------------------------------------------------------
@@ -1611,6 +1784,7 @@ int main(int argc, char** argv) {
         VerifyRefusedAssemblyKeepsOlderPreview(gz18);
         VerifyContactDeclarationRefusalKeepsOlderPreview(irw);
         VerifyCheckRefusesBeforeAssembly(gz18);
+        VerifyCheckLocations(gz18);
         VerifyPreviewPlacesWhatTheModelPlaces(gz18);
         VerifyPreviewPlacesWhatTheModelPlaces(irw);
         VerifyWheelsPointToTheirSides(gz18);

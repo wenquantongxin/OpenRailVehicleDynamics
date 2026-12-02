@@ -10,6 +10,7 @@
 
 #include "orvd/multibody_runtime/multibody_physical_parameters.h"
 #include "orvd/track_geometry/track_inertial_frame.h"
+#include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_instance_assembly.h"
 
@@ -80,8 +81,8 @@ FrameHandle ResolveFrame(
     return found->second;
 }
 
-forces::ForceElementAxis ParseAxis(const std::string& axis,
-                                   const std::string& what) {
+forces::ForceElementAxis ParseAxis(const auto& element, const std::string& what) {
+    const auto& axis = element.axis;
     if (axis == "longitudinal") {
         return forces::ForceElementAxis::kLongitudinal;
     }
@@ -91,8 +92,9 @@ forces::ForceElementAxis ParseAxis(const std::string& axis,
     if (axis == "vertical") {
         return forces::ForceElementAxis::kVertical;
     }
-    throw std::invalid_argument(what + " states an axis '" + axis +
-                                "' this library does not know");
+    throw internal::RecordValidationError(
+        typeid(element), element.name,
+        what + " states an axis '" + axis + "' this library does not know");
 }
 
 // Where a force element's end attaches, resolved once by name.  The finalized
@@ -101,14 +103,15 @@ forces::ForceElementAxis ParseAxis(const std::string& axis,
 struct EndResolver {
     const MultibodyModel* model;
 
-    forces::ForceElementEnd operator()(const std::string& frame_name,
+    forces::ForceElementEnd operator()(const auto& element, const std::string& frame_name,
                                        const std::string& what) const {
         try {
             return forces::ForceElementEnd{model->GetFrameByName(frame_name)};
         } catch (const std::invalid_argument&) {
-            throw std::invalid_argument(what + " names frame '" + frame_name +
-                                        "', which the assembled model does not "
-                                        "contain");
+            throw internal::RecordValidationError(typeid(element), element.name,
+                                                  what + " names frame '" + frame_name +
+                                                      "', which the assembled model does not "
+                                                      "contain");
         }
     }
 };
@@ -125,9 +128,9 @@ void internal::AppendPointToPointLinearSpringDampers(
         const std::string what = "point-to-point linear spring-damper '" + name + "'";
         elements.point_to_point_linear_spring_dampers.push_back(
             {name,
-             resolve(QualifyVehicleName(name_prefix, element.reference_frame_name),
+             resolve(element, QualifyVehicleName(name_prefix, element.reference_frame_name),
                      what + " reference end"),
-             resolve(QualifyVehicleName(name_prefix, element.opposite_frame_name),
+             resolve(element, QualifyVehicleName(name_prefix, element.opposite_frame_name),
                      what + " opposite end"),
              element.nominal_length_meters, element.stiffness_newtons_per_meter,
              element.damping_newton_seconds_per_meter});
@@ -144,9 +147,9 @@ void internal::AppendPointToPointHystereticSprings(
         const std::string what = "point-to-point hysteretic spring '" + name + "'";
         elements.point_to_point_hysteretic_springs.push_back(
             {name,
-             resolve(QualifyVehicleName(name_prefix, element.reference_frame_name),
+             resolve(element, QualifyVehicleName(name_prefix, element.reference_frame_name),
                      what + " reference end"),
-             resolve(QualifyVehicleName(name_prefix, element.opposite_frame_name),
+             resolve(element, QualifyVehicleName(name_prefix, element.opposite_frame_name),
                      what + " opposite end"),
              element.nominal_length_meters, element.stiffness_newtons_per_meter,
              element.hysteresis_ratio, element.hysteresis_transition_speed_meters_per_second});
@@ -168,8 +171,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
         const std::string what = "translational spring-damper '" + element.name + "'";
         translational.push_back(forces::TranslationalSpringDamper{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
             element.stiffness_newtons_per_meter, element.damping_newton_seconds_per_meter});
     }
 
@@ -179,8 +182,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
         const std::string what = "roll spring-damper couple '" + element.name + "'";
         roll.push_back(forces::RollSpringDamperCouple{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
             element.stiffness_newton_meters_per_radian,
             element.damping_newton_meter_seconds_per_radian});
     }
@@ -191,9 +194,9 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
         const std::string what = "series spring-viscous damper '" + element.name + "'";
         series.push_back(forces::SeriesSpringViscousDamper{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
-            ParseAxis(element.axis, what), element.series_stiffness_newtons_per_meter,
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
+            ParseAxis(element, what), element.series_stiffness_newtons_per_meter,
             element.series_damping_newton_seconds_per_meter});
     }
 
@@ -206,8 +209,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
             "point-to-point series spring-bilinear damper '" + element.name + "'";
         point_to_point.push_back(forces::PointToPointSeriesSpringBilinearDamper{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
             element.series_stiffness_newtons_per_meter,
             element.damping_below_knee_newton_seconds_per_meter, element.knee_force_newtons,
             element.damping_above_knee_newton_seconds_per_meter});
@@ -226,9 +229,9 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
         }
         clipped.push_back(forces::SaturatedPiecewiseLinearDamper{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
-            ParseAxis(element.axis, what), std::move(curve)});
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
+            ParseAxis(element, what), std::move(curve)});
     }
 
     std::vector<forces::ReferenceFrameLinearBushing> bushings;
@@ -238,8 +241,8 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
                                  element.name + "'";
         bushings.push_back(forces::ReferenceFrameLinearBushing{
             qualified(element.name),
-            resolve(qualified(element.reference_frame_name), what + " reference end"),
-            resolve(qualified(element.opposite_frame_name), what + " opposite end"),
+            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
             element.translational_stiffness_newtons_per_meter,
             element.translational_damping_newton_seconds_per_meter,
             element.rotational_damping_newton_meter_seconds_per_radian});
@@ -287,8 +290,9 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
     std::unordered_map<std::string, RigidBodyHandle> bodies;
     std::unordered_map<std::string, FrameHandle> frames;
     for (const VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
-        const RigidBodyHandle handle =
-            model.AddRigidBody(qualified(body.name), UnitInertiaAboutBodyOrigin(body));
+        const RigidBodyHandle handle = WithRecordLocation(typeid(body), body.name, [&] {
+            return model.AddRigidBody(qualified(body.name), UnitInertiaAboutBodyOrigin(body));
+        });
         bodies.emplace(body.name, handle);
         frames.emplace(body.name, model.body_frame(handle));
     }
@@ -299,40 +303,49 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
         pose.p_PoFo_P = frame.position_in_body_frame_meters;
         const auto carrier = bodies.find(frame.body_name);
         if (carrier == bodies.end()) {
-            throw std::invalid_argument(
-                "fixed frame '" + frame.name + "' names body '" +
-                frame.body_name +
-                "', which the vehicle description does not declare");
+            throw RecordValidationError(typeid(frame), frame.name,
+                                        "fixed frame '" + frame.name + "' names body '" +
+                                            frame.body_name +
+                                            "', which the vehicle description does not declare");
         }
-        frames.emplace(frame.name,
-                       model.AddFixedFrame(qualified(frame.name), carrier->second, pose));
+        const FrameHandle handle = WithRecordLocation(typeid(frame), frame.name, [&] {
+            return model.AddFixedFrame(qualified(frame.name), carrier->second, pose);
+        });
+        frames.emplace(frame.name, handle);
     }
 
     for (const VehicleWeldJointDefinition& joint : vehicle.weld_joints) {
-        model.AddWeldJoint(
-            qualified(joint.name),
-            ResolveFrame(frames, joint.parent_frame_name, "weld joint '" + joint.name + "' parent"),
-            ResolveFrame(frames, joint.child_frame_name, "weld joint '" + joint.name + "' child"));
+        WithRecordLocation(typeid(joint), joint.name, [&] {
+            model.AddWeldJoint(qualified(joint.name),
+                               ResolveFrame(frames, joint.parent_frame_name,
+                                            "weld joint '" + joint.name + "' parent"),
+                               ResolveFrame(frames, joint.child_frame_name,
+                                            "weld joint '" + joint.name + "' child"));
+        });
     }
 
     for (const VehicleRevoluteJointDefinition& joint : vehicle.revolute_joints) {
-        model.AddRevoluteJoint(qualified(joint.name),
-                               ResolveFrame(frames, joint.parent_frame_name,
-                                            "revolute joint '" + joint.name + "' parent"),
-                               ResolveFrame(frames, joint.child_frame_name,
-                                            "revolute joint '" + joint.name + "' child"),
-                               joint.axis_in_parent_frame,
-                               joint.damping_newton_metre_seconds_per_radian);
+        WithRecordLocation(typeid(joint), joint.name, [&] {
+            model.AddRevoluteJoint(qualified(joint.name),
+                                   ResolveFrame(frames, joint.parent_frame_name,
+                                                "revolute joint '" + joint.name + "' parent"),
+                                   ResolveFrame(frames, joint.child_frame_name,
+                                                "revolute joint '" + joint.name + "' child"),
+                                   joint.axis_in_parent_frame,
+                                   joint.damping_newton_metre_seconds_per_radian);
+        });
     }
 
     for (const VehicleBallRpyJointDefinition& joint :
          vehicle.ball_rpy_joints) {
-        model.AddBallRpyJoint(qualified(joint.name),
-                              ResolveFrame(frames, joint.parent_frame_name,
-                                           "Ball-RPY joint '" + joint.name + "' parent"),
-                              ResolveFrame(frames, joint.child_frame_name,
-                                           "Ball-RPY joint '" + joint.name + "' child"),
-                              joint.default_roll_pitch_yaw_angles_radians);
+        WithRecordLocation(typeid(joint), joint.name, [&] {
+            model.AddBallRpyJoint(qualified(joint.name),
+                                  ResolveFrame(frames, joint.parent_frame_name,
+                                               "Ball-RPY joint '" + joint.name + "' parent"),
+                                  ResolveFrame(frames, joint.child_frame_name,
+                                               "Ball-RPY joint '" + joint.name + "' child"),
+                                  joint.default_roll_pitch_yaw_angles_radians);
+        });
     }
 
     // Last, so that a description whose joints are wrong fails on the joint
@@ -340,7 +353,8 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
     // statement to notice the tree already closed.
     for (const VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
         if (body.moves_freely_in_world) {
-            model.DeclareFreeBody(bodies.at(body.name));
+            WithRecordLocation(typeid(body), body.name,
+                               [&] { model.DeclareFreeBody(bodies.at(body.name)); });
         }
     }
 }

@@ -1,10 +1,11 @@
 #pragma once
 
+#include <Eigen/Core>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
-
-#include <Eigen/Core>
 
 #include "orvd/forces/vehicle_force_elements.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -34,6 +35,14 @@ class SystemInstance;
 
 namespace orvd::forces {
 
+// The element the plan was validating when it refused the supplied collection.
+struct ForceElementValidationError : std::invalid_argument {
+    ForceElementValidationError(const std::string& name, const std::string& message)
+        : std::invalid_argument(message), element_name(name) {}
+
+    std::string element_name;
+};
+
 struct PointToPointLinearSpringDamperObservation {
     double length_meters{0.0};
     double length_rate_meters_per_second{0.0};
@@ -56,9 +65,9 @@ class VehicleForcePlan {
      // the plan and every system compiled from it. Every frame handle must
      // belong to that model.
      //
-     // Throws std::invalid_argument if an element name is empty or repeated, if
-     // any handle is foreign or invalid, if an element's two ends are one frame
-     // or one body, if an algebraic stiffness or damping is negative or not
+     // Throws ForceElementValidationError with the element's name if that name is
+     // empty or repeated, if any handle is foreign or invalid, if the two ends
+     // are one frame or one body, if an algebraic stiffness or damping is negative or not
      // finite, if a series element's stiffness or damping is not positive — a
      // series element with either at zero has no time constant and is not this
      // family — or if stiffness divided by damping is not finite. A clipped
@@ -72,7 +81,7 @@ class VehicleForcePlan {
      // length and finite non-negative stiffness and damping.
      // A hysteretic spring requires finite positive nominal length and
      // transition speed, finite non-negative stiffness, and ratio in [0, 1].
-     // Throws std::invalid_argument if an endpoint is the world frame.
+     // Neither endpoint may be the world frame.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);

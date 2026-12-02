@@ -87,8 +87,22 @@ inline vehicle_project_editing::MechanicalCheckReport RequireCheckPasses(
     const vehicle_project_editing::MechanicalCheckReport report = session.CheckMechanics();
     Require(report.refusals.empty(),
             what + " did not pass the check: " +
-                (report.refusals.empty() ? std::string() : report.refusals.front()));
+                (report.refusals.empty() ? std::string() : report.refusals.front().reason));
     return report;
+}
+
+inline void RequireCheckRefusal(
+    const vehicle_project_editing::MechanicalCheckReport& report,
+    const std::string& reason_fragment,
+    const std::optional<vehicle_project_editing::PropertySubject>& subject,
+    const std::optional<std::string>& property = std::nullopt) {
+    Require(report.refusals.size() == 1,
+            "expected one check refusal containing '" + reason_fragment + "'");
+    const auto& refusal = report.refusals.front();
+    Require(refusal.reason.find(reason_fragment) != std::string::npos,
+            "expected '" + reason_fragment + "' in the refusal: " + refusal.reason);
+    Require(refusal.subject == subject && refusal.property_name == property,
+            "incorrect location for " + refusal.reason);
 }
 
 // An accepted edit's result, or a failure saying what was refused and why.

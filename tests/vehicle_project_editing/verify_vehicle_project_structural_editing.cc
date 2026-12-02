@@ -733,11 +733,7 @@ void VerifyCurve(const ReferenceVehicle& gz18) {
             .curve.empty(),
         "a new saturated piecewise-linear damper does not start with an empty curve");
     const MechanicalCheckReport refused = session.CheckMechanics();
-    Require(std::ranges::any_of(refused.refusals,
-                                [&damper](const std::string& refusal) {
-                                    return refusal.find(damper.name) != std::string::npos;
-                                }),
-            "the check did not judge the new damper's empty curve");
+    editing_verification::RequireCheckRefusal(refused, "needs at least two curve points", damper);
     RequireAccepted(session.SetSubjectProperty(damper, "curve", beside.curve),
                     "setting the new damper's curve");
     RequireCheckPasses(session, "GZ18 with a new damper and its curve");

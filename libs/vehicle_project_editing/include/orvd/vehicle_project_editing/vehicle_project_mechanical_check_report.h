@@ -1,9 +1,12 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
-// What checking a vehicle project found, in words a user can be shown.
+#include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
+
+// What checking a vehicle project found and where a user can correct it.
 //
 // A check runs, in order, the project's own invariants
 // (vehicle_project::RequireVehicleProjectInvariants), generation of the
@@ -12,16 +15,23 @@
 // definition, and, unless those refused or the project states no gravity, the
 // start-up-free assembly (configuration::AssembleVehicleSystem) under the
 // project's gravity, including the contact declaration when one is provided.
-// Whatever a step refuses becomes a refusal carrying that step's own message;
-// nothing here restates or anticipates their rules, and a faulty project never
+// Each refusal carries the step's own reason and any location the rule identifies.
+// Nothing here restates or anticipates their rules, and a faulty project never
 // makes a check throw. The check passes when nothing was refused.
 
 namespace orvd::vehicle_project_editing {
 
+// The subject is the element or settings page where the problem can be corrected,
+// with a property when the rule singles one out. Both are empty for a reason alone.
+struct MechanicalCheckRefusal {
+    std::optional<PropertySubject> subject{};
+    std::optional<std::string> property_name{};
+    std::string reason;
+};
+
 struct MechanicalCheckReport {
-    // The message of each refusing step, exactly as the step stated it. Empty
-    // when the check passed.
-    std::vector<std::string> refusals{};
+    // The first refusal from each failing step, in check order.
+    std::vector<MechanicalCheckRefusal> refusals{};
 
     std::vector<std::string> coverage_statements{};
 };

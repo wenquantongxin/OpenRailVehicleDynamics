@@ -10,6 +10,7 @@
 
 #include "configuration_identifier_validation.h"
 #include "point_to_point_spring_definition_validation.h"
+#include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_definition_invariants.h"
 
@@ -21,10 +22,12 @@ std::string ElementPath(const std::string& path, std::size_t index) {
 }
 
 void RequireDeclared(const std::unordered_set<std::string>& declared, const std::string& name,
-                     const std::string& path) {
+                     const auto& record, const std::string& path, const char* field) {
     if (!declared.contains(name)) {
-        throw std::invalid_argument(path + " names '" + name +
-                                    "', which this description never declares");
+        throw RecordValidationError(
+            typeid(record), record.name,
+            path + "." + field + " names '" + name + "', which this description never declares",
+            field);
     }
 }
 
@@ -68,17 +71,18 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
     }
     for (std::size_t index = 0; index < vehicle.fixed_frames.size(); ++index) {
         const auto& frame = vehicle.fixed_frames[index];
-        RequireDeclared(body_names, frame.body_name,
-                        ElementPath(path + ".fixed_frames", index) + ".body_name");
+        RequireDeclared(body_names, frame.body_name, frame,
+                        ElementPath(path + ".fixed_frames", index), "body_name");
         frame_names.insert(frame.name);
     }
     const auto require_joint_ends = [&](const char* key, const auto& joints) {
         for (std::size_t index = 0; index < joints.size(); ++index) {
             const auto& joint = joints[index];
             const std::string joint_path = ElementPath(path + "." + key, index);
-            RequireDeclared(frame_names, joint.parent_frame_name,
-                            joint_path + ".parent_frame_name");
-            RequireDeclared(frame_names, joint.child_frame_name, joint_path + ".child_frame_name");
+            RequireDeclared(frame_names, joint.parent_frame_name, joint, joint_path,
+                            "parent_frame_name");
+            RequireDeclared(frame_names, joint.child_frame_name, joint, joint_path,
+                            "child_frame_name");
         }
     };
     require_joint_ends("revolute_joints", vehicle.revolute_joints);
@@ -92,17 +96,22 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
             const std::string element_path = ElementPath(path + "." + key, index);
             const std::string name_path = element_path + ".name";
             if (element.name.empty()) {
-                throw std::invalid_argument(name_path + " must be a non-empty force-element name");
+                throw RecordValidationError(typeid(element), element.name,
+                                            name_path + " must be a non-empty force-element name",
+                                            "name");
             }
             const auto [first, inserted] = force_name_paths.emplace(element.name, name_path);
             if (!inserted) {
-                throw std::invalid_argument(name_path + " repeats force-element name '" +
-                                            element.name + "', first declared at " + first->second);
+                throw RecordValidationError(typeid(element), element.name,
+                                            name_path + " repeats force-element name '" +
+                                                element.name + "', first declared at " +
+                                                first->second,
+                                            "name");
             }
-            RequireDeclared(frame_names, element.reference_frame_name,
-                            element_path + ".reference_frame_name");
-            RequireDeclared(frame_names, element.opposite_frame_name,
-                            element_path + ".opposite_frame_name");
+            RequireDeclared(frame_names, element.reference_frame_name, element, element_path,
+                            "reference_frame_name");
+            RequireDeclared(frame_names, element.opposite_frame_name, element, element_path,
+                            "opposite_frame_name");
         }
     };
     require_force_declarations("translational_spring_dampers",

@@ -275,6 +275,102 @@ PointToPointHystereticSpringObservation EvaluateHystereticPointToPoint(
     return {length, rate, spring, hysteresis, spring + hysteresis};
 }
 
+void RequireValidParameters(const TranslationalSpringDamper& element, const std::string& what) {
+    RequirePassive(element.stiffness_newtons_per_meter, what + " stiffness");
+    RequirePassive(element.damping_newton_seconds_per_meter, what + " damping");
+}
+
+void RequireValidParameters(const RollSpringDamperCouple& element, const std::string& what) {
+    if (!std::isfinite(element.stiffness_newton_meters_per_radian) ||
+        element.stiffness_newton_meters_per_radian < 0.0 ||
+        !std::isfinite(element.damping_newton_meter_seconds_per_radian) ||
+        element.damping_newton_meter_seconds_per_radian < 0.0) {
+        Reject(what + " needs finite non-negative stiffness and damping");
+    }
+}
+
+void RequireValidParameters(const SeriesSpringViscousDamper& element, const std::string& what) {
+    (void)AxisIndex(element.axis);
+    // Either constant at zero leaves the constitutive law without a time
+    // constant: the element would be algebraic, and belongs to a different
+    // family and to no state component.
+    if (!(element.series_stiffness_newtons_per_meter > 0.0) ||
+        !std::isfinite(element.series_stiffness_newtons_per_meter) ||
+        !(element.series_damping_newton_seconds_per_meter > 0.0) ||
+        !std::isfinite(element.series_damping_newton_seconds_per_meter)) {
+        Reject(what +
+               " needs a finite positive series stiffness and damping; with "
+               "either at zero it is an algebraic element and carries no "
+               "state");
+    }
+    if (!std::isfinite(element.series_stiffness_newtons_per_meter /
+                       element.series_damping_newton_seconds_per_meter)) {
+        Reject(what +
+               " has stiffness divided by damping outside the finite "
+               "binary64 range");
+    }
+}
+
+void RequireValidParameters(const PointToPointSeriesSpringBilinearDamper& element,
+                            const std::string& what) {
+    const double stiffness = element.series_stiffness_newtons_per_meter;
+    const double inner_damping = element.damping_below_knee_newton_seconds_per_meter;
+    const double knee_force = element.knee_force_newtons;
+    const double outer_damping = element.damping_above_knee_newton_seconds_per_meter;
+    for (const double value : {stiffness, inner_damping, knee_force, outer_damping}) {
+        if (!(value > 0.0) || !std::isfinite(value)) {
+            Reject(what + " needs four finite positive constants");
+        }
+    }
+    if (!std::isfinite(stiffness / inner_damping) || !std::isfinite(stiffness / outer_damping) ||
+        !std::isfinite(knee_force / inner_damping)) {
+        Reject(what +
+               " has a stiffness-to-damping ratio or knee velocity outside "
+               "the finite binary64 range");
+    }
+}
+
+void RequireValidParameters(const PointToPointLinearSpringDamper& element,
+                            const std::string& what) {
+    if (!(element.nominal_length_meters > 0.0) || !std::isfinite(element.nominal_length_meters) ||
+        !std::isfinite(element.stiffness_newtons_per_meter) ||
+        element.stiffness_newtons_per_meter < 0.0 ||
+        !std::isfinite(element.damping_newton_seconds_per_meter) ||
+        element.damping_newton_seconds_per_meter < 0.0) {
+        Reject(what +
+               " needs finite positive nominal length and finite "
+               "non-negative stiffness and damping");
+    }
+}
+
+void RequireValidParameters(const PointToPointHystereticSpring& element, const std::string& what) {
+    if (!(element.nominal_length_meters > 0.0) || !std::isfinite(element.nominal_length_meters) ||
+        !std::isfinite(element.stiffness_newtons_per_meter) ||
+        element.stiffness_newtons_per_meter < 0.0 || !std::isfinite(element.hysteresis_ratio) ||
+        element.hysteresis_ratio < 0.0 || element.hysteresis_ratio > 1.0 ||
+        !(element.hysteresis_transition_speed_meters_per_second > 0.0) ||
+        !std::isfinite(element.hysteresis_transition_speed_meters_per_second)) {
+        Reject(what +
+               " needs finite positive nominal length and transition speed, "
+               "non-negative stiffness and hysteresis ratio in [0, 1]");
+    }
+}
+
+void RequireValidParameters(const SaturatedPiecewiseLinearDamper& element,
+                            const std::string& what) {
+    (void)AxisIndex(element.axis);
+    ValidateSaturatedDamperCurve(element, what);
+}
+
+void RequireValidParameters(const ReferenceFrameLinearBushing& element, const std::string& what) {
+    RequirePassive(element.rotational_damping_newton_meter_seconds_per_radian,
+                   what + " rotational damping");
+    RequirePassive(element.translational_stiffness_newtons_per_meter,
+                   what + " translational stiffness");
+    RequirePassive(element.translational_damping_newton_seconds_per_meter,
+                   what + " translational damping");
+}
+
 }  // namespace
 
 VehicleForcePlan::VehicleForcePlan(
@@ -286,165 +382,29 @@ VehicleForcePlan::VehicleForcePlan(
     }
     const auto validation_context = model.CreateDefaultContext();
     std::unordered_set<std::string> names;
-    for (std::size_t index = 0;
-         index < elements_.translational_spring_dampers.size(); ++index) {
-        const auto& element = elements_.translational_spring_dampers[index];
-        const std::string what = ElementDescription(
-            "translational spring-damper", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        RequirePassive(element.stiffness_newtons_per_meter,
-                       what + " stiffness");
-        RequirePassive(element.damping_newton_seconds_per_meter,
-                       what + " damping");
-    }
-    for (std::size_t index = 0;
-         index < elements_.roll_spring_damper_couples.size(); ++index) {
-        const auto& element = elements_.roll_spring_damper_couples[index];
-        const std::string what = ElementDescription(
-            "roll spring-damper couple", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        if (!std::isfinite(element.stiffness_newton_meters_per_radian) ||
-            element.stiffness_newton_meters_per_radian < 0.0 ||
-            !std::isfinite(element.damping_newton_meter_seconds_per_radian) ||
-            element.damping_newton_meter_seconds_per_radian < 0.0) {
-            Reject(what +
-                   " needs finite non-negative stiffness and damping");
-        }
-    }
-    for (std::size_t index = 0;
-         index < elements_.series_spring_viscous_dampers.size(); ++index) {
-        const auto& element = elements_.series_spring_viscous_dampers[index];
-        const std::string what = ElementDescription(
-            "series spring-viscous damper", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        (void)AxisIndex(element.axis);
-        // Either constant at zero leaves the constitutive law without a time
-        // constant: the element would be algebraic, and belongs to a different
-        // family and to no state component.
-        if (!(element.series_stiffness_newtons_per_meter > 0.0) ||
-            !std::isfinite(element.series_stiffness_newtons_per_meter) ||
-            !(element.series_damping_newton_seconds_per_meter > 0.0) ||
-            !std::isfinite(element.series_damping_newton_seconds_per_meter)) {
-            Reject(what +
-                   " needs a finite positive series stiffness and damping; with "
-                   "either at zero it is an algebraic element and carries no "
-                   "state");
-        }
-        if (!std::isfinite(element.series_stiffness_newtons_per_meter /
-                           element.series_damping_newton_seconds_per_meter)) {
-            Reject(what +
-                   " has stiffness divided by damping outside the finite "
-                   "binary64 range");
-        }
-    }
-    for (std::size_t index = 0;
-         index < elements_.point_to_point_series_spring_bilinear_dampers.size();
-         ++index) {
-        const auto& element =
-            elements_.point_to_point_series_spring_bilinear_dampers[index];
-        const std::string what = ElementDescription(
-            "point-to-point series spring-bilinear damper", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        const double stiffness = element.series_stiffness_newtons_per_meter;
-        const double inner_damping =
-            element.damping_below_knee_newton_seconds_per_meter;
-        const double knee_force = element.knee_force_newtons;
-        const double outer_damping =
-            element.damping_above_knee_newton_seconds_per_meter;
-        for (const double value :
-             {stiffness, inner_damping, knee_force, outer_damping}) {
-            if (!(value > 0.0) || !std::isfinite(value)) {
-                Reject(what + " needs four finite positive constants");
+    const auto validate = [&](const auto& family, std::string_view description) {
+        for (std::size_t index = 0; index < family.size(); ++index) {
+            const auto& element = family[index];
+            const std::string what = ElementDescription(description, index, element.name);
+            try {
+                RequireUniqueName(element.name, what, &names);
+                RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
+                                        element.opposite_end, what);
+                RequireValidParameters(element, what);
+            } catch (const std::invalid_argument& error) {
+                throw ForceElementValidationError(element.name, error.what());
             }
         }
-        if (!std::isfinite(stiffness / inner_damping) ||
-            !std::isfinite(stiffness / outer_damping) ||
-            !std::isfinite(knee_force / inner_damping)) {
-            Reject(what +
-                   " has a stiffness-to-damping ratio or knee velocity outside "
-                   "the finite binary64 range");
-        }
-    }
-    for (std::size_t index = 0; index < elements_.point_to_point_linear_spring_dampers.size();
-         ++index) {
-        const auto& element = elements_.point_to_point_linear_spring_dampers[index];
-        const std::string what =
-            ElementDescription("point-to-point linear spring-damper", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        if (!(element.nominal_length_meters > 0.0) ||
-            !std::isfinite(element.nominal_length_meters) ||
-            !std::isfinite(element.stiffness_newtons_per_meter) ||
-            element.stiffness_newtons_per_meter < 0.0 ||
-            !std::isfinite(element.damping_newton_seconds_per_meter) ||
-            element.damping_newton_seconds_per_meter < 0.0) {
-            Reject(what +
-                   " needs finite positive nominal length and finite "
-                   "non-negative stiffness and damping");
-        }
-    }
-    for (std::size_t index = 0; index < elements_.point_to_point_hysteretic_springs.size();
-         ++index) {
-        const auto& element = elements_.point_to_point_hysteretic_springs[index];
-        const std::string what =
-            ElementDescription("point-to-point hysteretic spring", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        if (!(element.nominal_length_meters > 0.0) ||
-            !std::isfinite(element.nominal_length_meters) ||
-            !std::isfinite(element.stiffness_newtons_per_meter) ||
-            element.stiffness_newtons_per_meter < 0.0 || !std::isfinite(element.hysteresis_ratio) ||
-            element.hysteresis_ratio < 0.0 || element.hysteresis_ratio > 1.0 ||
-            !(element.hysteresis_transition_speed_meters_per_second > 0.0) ||
-            !std::isfinite(element.hysteresis_transition_speed_meters_per_second)) {
-            Reject(what +
-                   " needs finite positive nominal length and transition speed, "
-                   "non-negative stiffness and hysteresis ratio in [0, 1]");
-        }
-    }
-    for (std::size_t index = 0;
-         index < elements_.saturated_piecewise_linear_dampers.size();
-         ++index) {
-        const auto& element =
-            elements_.saturated_piecewise_linear_dampers[index];
-        const std::string what = ElementDescription(
-            "saturated piecewise linear damper", index, element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                element.opposite_end, what);
-        (void)AxisIndex(element.axis);
-        ValidateSaturatedDamperCurve(element, what);
-    }
-    for (std::size_t index = 0;
-         index < elements_.reference_frame_linear_bushings.size();
-         ++index) {
-        const auto& element =
-            elements_.reference_frame_linear_bushings[index];
-        const std::string what = ElementDescription(
-            "reference-frame linear bushing", index,
-            element.name);
-        RequireUniqueName(element.name, what, &names);
-        RequireDistinctLiveEnds(model, *validation_context,
-                                element.reference_end, element.opposite_end,
-                                what);
-        RequirePassive(
-            element.rotational_damping_newton_meter_seconds_per_radian,
-            what + " rotational damping");
-        RequirePassive(element.translational_stiffness_newtons_per_meter,
-                       what + " translational stiffness");
-        RequirePassive(element.translational_damping_newton_seconds_per_meter,
-                       what + " translational damping");
-    }
+    };
+    validate(elements_.translational_spring_dampers, "translational spring-damper");
+    validate(elements_.roll_spring_damper_couples, "roll spring-damper couple");
+    validate(elements_.series_spring_viscous_dampers, "series spring-viscous damper");
+    validate(elements_.point_to_point_series_spring_bilinear_dampers,
+             "point-to-point series spring-bilinear damper");
+    validate(elements_.point_to_point_linear_spring_dampers, "point-to-point linear spring-damper");
+    validate(elements_.point_to_point_hysteretic_springs, "point-to-point hysteretic spring");
+    validate(elements_.saturated_piecewise_linear_dampers, "saturated piecewise linear damper");
+    validate(elements_.reference_frame_linear_bushings, "reference-frame linear bushing");
 }
 
 int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(

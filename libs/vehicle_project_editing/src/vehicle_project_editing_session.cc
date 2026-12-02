@@ -10,10 +10,12 @@
 
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "record_validation_error.h"
 #include "vehicle_definition_validation.h"
 #include "vehicle_project_body_geometry.h"
 #include "vehicle_project_element_creation.h"
@@ -29,6 +31,59 @@ namespace orvd::vehicle_project_editing {
 using vehicle_project::ElementReference;
 
 namespace {
+
+MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidationError& error) {
+    for (const auto kind : vehicle_project::kElementKinds) {
+        const auto location = vehicle_project::VisitElementKind(
+            kind, [&]<typename Kind>(Kind) -> std::optional<MechanicalCheckRefusal> {
+                bool initial = false;
+                if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
+                    initial = error.record_type == typeid(typename Kind::InitialRecord);
+                }
+                if (!initial && error.record_type != typeid(typename Kind::Record)) {
+                    return std::nullopt;
+                }
+                MechanicalCheckRefusal refusal{.subject = ElementReference{kind, error.record_name},
+                                               .reason = error.what()};
+                if (!error.field_name.empty()) {
+                    refusal.property_name =
+                        initial ? "initial_state." + error.field_name : error.field_name;
+                }
+                return refusal;
+            });
+        if (location) {
+            return *location;
+        }
+    }
+    return {.reason = error.what()};
+}
+
+MechanicalCheckRefusal LocateRefusal(const vehicle_project::VehicleProject& project,
+                                     const std::exception& error) {
+    if (const auto* record =
+            dynamic_cast<const configuration::internal::RecordValidationError*>(&error)) {
+        return LocateRecord(*record);
+    }
+    if (const auto* station =
+            dynamic_cast<const configuration::internal::StationReferenceError*>(&error);
+        station && project.contact_record) {
+        // GenerateVehicleDefinition lists the carriers' body names in declaration order.
+        const auto& carrier =
+            project.contact_record->definition.declaration.carriers[station->index];
+        return {
+            ElementReference{vehicle_project::ElementKind::kContactCarrier, carrier.carrier_name},
+            "body_name", error.what()};
+    }
+    if (const auto* force = dynamic_cast<const forces::ForceElementValidationError*>(&error)) {
+        for (const auto kind : internal::kForceElementKinds) {
+            ElementReference element{kind, force->element_name};
+            if (vehicle_project::ContainsElement(project, element)) {
+                return {element, std::nullopt, error.what()};
+            }
+        }
+    }
+    return {.reason = error.what()};
+}
 
 // The names a project saved as `name` carries: its vehicle name and its
 // mechanical definition identifier.
@@ -251,7 +306,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     try {
         vehicle_project::RequireVehicleProjectInvariants(project_);
     } catch (const std::exception& refusal) {
-        report.refusals.emplace_back(refusal.what());
+        report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     const bool project_invariants_hold = report.refusals.empty();
     if (project_invariants_hold && mechanical_check_) {
@@ -270,14 +325,15 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         configuration::internal::RequireVehicleDefinitionDeclarationInvariants(
             vehicle, "$.vehicle_definition");
     } catch (const std::exception& refusal) {
-        report.refusals.emplace_back(refusal.what());
+        report.refusals.push_back(LocateRefusal(project_, refusal));
         assembly_attempted = false;
     }
     const std::optional<double>& gravity =
         project_.gravitational_acceleration_meters_per_second_squared;
     if (!gravity.has_value()) {
-        report.refusals.emplace_back(
-            "the project states no gravitational acceleration to check the vehicle under");
+        report.refusals.push_back(
+            {ProjectSettings::kGravity, "gravitational_acceleration_meters_per_second_squared",
+             "the project states no gravitational acceleration to check the vehicle under"});
         assembly_attempted = false;
     }
     std::unique_ptr<configuration::AssembledVehicleSystem> system;
@@ -294,7 +350,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
                 project_.contact_record ? &project_.contact_record->definition.declaration
                                         : nullptr);
         } catch (const std::exception& refusal) {
-            report.refusals.emplace_back(refusal.what());
+            report.refusals.push_back(LocateRefusal(project_, refusal));
         }
     }
 
