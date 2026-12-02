@@ -33,7 +33,7 @@ export function VehicleModelView(props: {
   revision: number;
   selection: ElementReference | null;
   /** The latest check's refusals, shown while there is no drawing. */
-  checkRefusals: string[];
+  checkRefusals: ReactNode;
   /** The element kinds with their titles, which name a drawing under the pointer. */
   kinds: readonly ElementKindDescription[];
   onPick: (element: ElementReference | null) => void;
@@ -177,13 +177,7 @@ export function VehicleModelView(props: {
       {viewFailure === null && vehicle !== null && preview === null && (
         <div className="view-notice no-drawing">
           Preview requires a successful model check. <span className="zh">模型检查通过后可预览。</span>
-          {props.checkRefusals.length > 0 && (
-            <ul className="notice-refusals">
-              {props.checkRefusals.map((refusal, index) => (
-                <li key={index}>{refusal}</li>
-              ))}
-            </ul>
-          )}
+          {props.checkRefusals}
         </div>
       )}
       {viewFailure === null && preview !== null && !hasDrawing && drawingFailure === null && (

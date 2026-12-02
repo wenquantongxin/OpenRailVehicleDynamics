@@ -539,7 +539,7 @@ export class FakeVehicleModelingService {
         const refusals = this.elements.flatMap((each) =>
           Object.entries(each.values)
             .filter(([property, value]) => !isRotation(each.kind, property) && negativeNumbers(value))
-            .map(([property]) => `${each.name}: ${property} is negative`),
+            .map(([property]) => ({ subject: { element: { kind: each.kind, name: each.name } }, property, message: `${each.name}: ${property} is negative` })),
         );
         if (refusals.length === 0) this.preview = { project_revision: this.revision, ...this.drawingsOfElements() };
         return this.accepted({ passed: refusals.length === 0, refusals, coverage_statements: ['It covers nothing.'] });

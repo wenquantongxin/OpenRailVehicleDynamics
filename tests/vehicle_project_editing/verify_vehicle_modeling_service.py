@@ -122,6 +122,14 @@ def session_of(response):
     return tuple(response[field] for field in SESSION_FIELDS)
 
 
+def require_check_refusal(service, subject, message_fragment):
+    report = service.accepted("check")["result"]
+    assert not report["passed"], report
+    refusal, = report["refusals"]
+    assert message_fragment in refusal["message"], refusal
+    assert refusal == {"subject": subject, "property": None, "message": refusal["message"]}, refusal
+
+
 def is_vector(value):
     return isinstance(value, list) and len(value) == 3 and all(
         isinstance(component, (int, float)) for component in value)
@@ -322,6 +330,9 @@ def verify_model_tree_and_settings(executable, gz18, irw):
     service.accepted("undo")
     assert service.accepted("get_properties", subject=gravity)["result"]["properties"][0][
         "value"] == stated
+    service.accepted("set_property", subject=gravity, property=GRAVITY, value=0)
+    require_check_refusal(service, None, "magnitude must be finite and positive")
+    service.accepted("undo")
 
     wheel = {"settings": "wheel"}
     radius = "nominal_rolling_radius_meters"
@@ -1402,8 +1413,9 @@ def main():
     bad_contact_path.write_text(json.dumps(contact))
     opened = service.accepted("open_vehicle", **{**irw, "contact_record_path": str(bad_contact_path)})
     assert (opened["revision"], opened["can_undo"], opened["can_redo"]) == (0, False, False)
-    report = service.accepted("check")["result"]
-    assert not report["passed"] and any(missing_body in message for message in report["refusals"]), report
+    interface = contact["declaration"]["interfaces"][0]
+    require_check_refusal(service, {"element": {"kind": "contact_interface",
+                                                "name": interface["interface_name"]}}, missing_body)
     assert service.accepted("get_preview")["result"]["preview"] is None
 
     reopened = service.accepted("open_vehicle", **irw)

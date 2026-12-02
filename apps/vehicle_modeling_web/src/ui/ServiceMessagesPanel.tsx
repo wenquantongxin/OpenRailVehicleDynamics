@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
-import { elementKey, subjectElement, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
-import type { EditRefusal, SessionState } from '../session/vehicle_editing_session.ts';
+import { elementKey, subjectElement, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
+import type { SessionState } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
@@ -18,12 +19,14 @@ export function ServiceMessagesPanel(props: {
   state: SessionState;
   /** Visual definition parts whose body the drawing does not have. */
   partsWithoutBody: VisualPart[];
-  onShowRefusal: (refusal: EditRefusal) => void;
+  checkRefusals: ReactNode;
+  onShowRefusal: (subject: PropertySubject, property: string | null) => void;
 }) {
   const { state } = props;
   const report = state.check?.report ?? null;
-  const refusedElement = subjectElement(state.editRefusal?.subject ?? null);
-  const refusedSettingsTitle = state.editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], state.editRefusal.subject)?.at(-1)?.title ?? null);
+  const { editRefusal } = state;
+  const refusedElement = subjectElement(editRefusal?.subject ?? null);
+  const refusedSettingsTitle = editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], editRefusal.subject)?.at(-1)?.title ?? null);
   return (
     <section className="panel messages-panel" aria-label="Messages">
       <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check && state.check.revision !== state.revision ? `Checked revision · 检查修订 ${state.check.revision}` : undefined} />
@@ -78,31 +81,27 @@ export function ServiceMessagesPanel(props: {
             </p>
           </section>
         )}
-        {state.editRefusal !== null && (
-          <button type="button" className="message refused edit-refusal" onClick={() => props.onShowRefusal(state.editRefusal!)}>
+        {editRefusal !== null && (
+          <button type="button" className="message refused" onClick={() => props.onShowRefusal(editRefusal.subject, editRefusal.property)}>
             <b>
               Edit refused <span className="zh">修改被拒绝</span>
             </b>
             <span className="refused-target">
               {refusedElement !== null && <WrappableElementName name={refusedElement.name} />}
               {refusedSettingsTitle !== null && <BilingualTitleText title={refusedSettingsTitle} />}
-              {state.editRefusal.title && <> · <BilingualTitleText title={state.editRefusal.title} /></>}
+              {editRefusal.title && <> · <BilingualTitleText title={editRefusal.title} /></>}
             </span>
-            <span>{state.editRefusal.message}</span>
+            <span>{editRefusal.message}</span>
           </button>
         )}
         {report !== null && (
           <>
-            {report.refusals.length > 0 && (
+            {props.checkRefusals && (
               <section className="message-group">
                 <h3 className="group-title failed">
                   Check refusals <span className="zh">检查未通过的原因</span> <span className="count">{report.refusals.length}</span>
                 </h3>
-                <ul className="check-refusals">
-                  {report.refusals.map((refusal, index) => (
-                    <li key={index}>{refusal}</li>
-                  ))}
-                </ul>
+                {props.checkRefusals}
               </section>
             )}
             <CollapsibleMessageGroup en="Check scope" zh="检查范围" count={report.coverageStatements.length}>

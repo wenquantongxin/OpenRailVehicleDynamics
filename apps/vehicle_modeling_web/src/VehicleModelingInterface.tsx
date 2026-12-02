@@ -6,7 +6,8 @@ import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
 import { subjectElement, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
-import { VehicleEditingSession, type EditRefusal, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
+import { VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
+import { CheckRefusalList } from './ui/CheckRefusalList.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
@@ -101,11 +102,15 @@ export function VehicleModelingInterface() {
     [session],
   );
   const showRefusal = useCallback(
-    (refusal: EditRefusal) => {
-      void session.select(refusal.subject);
-      setFocusRequest((previous) => ({ subject: refusal.subject, property: refusal.property, serial: (previous?.serial ?? 0) + 1 }));
+    (subject: PropertySubject, property: string | null) => {
+      void session.select(subject);
+      setFocusRequest((previous) => ({ subject, property, serial: (previous?.serial ?? 0) + 1 }));
     },
     [session],
+  );
+  const refusals = state.check?.report.refusals ?? [];
+  const checkRefusals = refusals.length > 0 && (
+    <CheckRefusalList refusals={refusals} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showRefusal} />
   );
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
 
@@ -138,7 +143,7 @@ export function VehicleModelingInterface() {
           preview={state.preview}
           revision={state.revision}
           selection={subjectElement(state.selection)}
-          checkRefusals={state.check?.report.refusals ?? []}
+          checkRefusals={checkRefusals}
           kinds={state.elementKinds}
           onPick={selectElement}
         >
@@ -171,7 +176,7 @@ export function VehicleModelingInterface() {
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
-        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onShowRefusal={showRefusal} />
+        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkRefusals={checkRefusals} onShowRefusal={showRefusal} />
       </div>
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

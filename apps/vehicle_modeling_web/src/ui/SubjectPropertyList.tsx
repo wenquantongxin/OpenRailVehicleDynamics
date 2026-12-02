@@ -14,7 +14,7 @@ import { SubjectPropertyRow } from './SubjectPropertyRow.tsx';
 /** Asks the list to focus one property's field once it shows that subject. */
 export interface PropertyFocusRequest {
   subject: PropertySubject;
-  property: string;
+  property: string | null;
   serial: number;
 }
 
@@ -38,7 +38,7 @@ export function SubjectPropertyList(props: {
   const focusedSerial = useRef(0);
 
   useEffect(() => {
-    if (focusRequest === null || focusRequest.serial === focusedSerial.current || !sameSubject(focusRequest.subject, selection)) return;
+    if (focusRequest?.property == null || focusRequest.serial === focusedSerial.current || !sameSubject(focusRequest.subject, selection)) return;
     const input = body.current?.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-property="${CSS.escape(focusRequest.property)}"] :is(input, select)`);
     if (input === null || input === undefined) return;
     focusedSerial.current = focusRequest.serial;

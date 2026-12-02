@@ -112,6 +112,10 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
+function checkReasons(state: SessionState): string {
+  return state.check?.report.refusals.map((refusal) => refusal.message).join('; ') ?? '';
+}
+
 /** The session's state once the action is done, with nothing refused and nothing failed. */
 async function settled(session: VehicleEditingSession, action: Promise<unknown>): Promise<SessionState> {
   await action;
@@ -185,7 +189,7 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   // The visual definition comes from the service, and the interface can draw from it.
   assert.ok(state.visualGeometry?.parts.length, `${vehicle.name} opens without drawable geometry`);
   assert.deepEqual(state.visualGeometry.problems, []);
-  assert.equal(checkStatus(state), 'passed', `${vehicle.name} does not pass its check when opened: ${state.check?.report.refusals.join('; ')}`);
+  assert.equal(checkStatus(state), 'passed', `${vehicle.name} does not pass its check when opened: ${checkReasons(state)}`);
   const kinds = [...new Set(outline.elements.map((element) => element.kind))];
   // The outline lists the elements kind by kind: each kind is one run.
   assert.equal(kinds.length, outline.elements.filter((element, index) => outline.elements[index - 1]?.kind !== element.kind).length);
@@ -238,7 +242,7 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   assert.equal(state.revision, 1);
   assert.equal(state.canUndo, true);
   assert.equal(state.properties.find((property) => property.name === edited.property.name)?.value, doubled);
-  assert.equal(checkStatus(state), 'passed', `doubling ${edited.property.name} was refused: ${state.check?.report.refusals.join('; ')}`);
+  assert.equal(checkStatus(state), 'passed', `doubling ${edited.property.name} was refused: ${checkReasons(state)}`);
   assert.equal(state.preview?.projectRevision, state.revision);
 
   // An edit the check refuses: the negative of an editable positive number, until one is refused.
@@ -253,7 +257,10 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
     await settled(session, session.undo());
   }
   refused ??= fail('no negated number made the check refuse');
-  assert.ok(refused.check!.report.refusals.length > 0);
+  const [refusal] = refused.check!.report.refusals;
+  assert.deepEqual(refusal?.subject, refused.selection);
+  assert.equal(refusal.property, null);
+  assert.ok(refusal.message.length > 0);
   assert.ok(previewIsStale(refused), 'a refused check keeps the older drawing');
 
   // Undo brings back a project the check passes, and a drawing of it; redo steps forward again.
@@ -274,7 +281,7 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
     `  contact_record_present ${String(rawOutline.result.contact_record_present)},`,
     `  ${drawn.drawings.length} drawings, each of its own element; ${sharedNames} of them share their name with an element of another kind,`,
     `  ${wheelElements.length} wheels, one per contact interface, turning with ${wheelBodies.size} drawn rigid bodies,`,
-    `  check passed on open, refused '${refused.check!.report.refusals[0]}', revision ${state.revision} after undo and redo`,
+    `  check passed on open, refused '${refusal.message}', revision ${state.revision} after undo and redo`,
   ].join('\n');
 }
 
@@ -397,7 +404,7 @@ async function checkOrientationEditing(origin: string, vehicle: ProjectStartingP
     const after = state.properties.find((property) => property.name === held.name)!.value as RotationReading;
     assert.ok(sameAngles(after.rollPitchYawRadians, angles), `${element.name}'s angles read back as ${String(after.rollPitchYawRadians)}`);
     assert.notEqual(after.matrixRows, null, `${element.name}'s rotation reads back without a matrix`);
-    assert.equal(checkStatus(state), 'passed', `turning ${element.name} was refused by the check: ${state.check?.report.refusals.join('; ')}`);
+    assert.equal(checkStatus(state), 'passed', `turning ${element.name} was refused by the check: ${checkReasons(state)}`);
     assert.equal(state.preview?.projectRevision, state.revision);
     assert.notDeepEqual(drawnRotation(element), before.drawn, `${element.name} is not drawn turned`);
     state = await settled(session, session.undo());
@@ -595,7 +602,7 @@ async function checkSettings(origin: string, vehicle: ProjectStartingPoint): Pro
       assert.deepEqual([session.state.revision, valueOf(property.name)], [revision + 1, changed], `${row.title?.en}: ${property.name} did not read back as set`);
       if (before === wheelRadius) {
         const preview = session.state.preview ?? fail('no drawing after setting the radius');
-        assert.equal(preview.projectRevision, session.state.revision, `the check refused a nominal rolling radius of ${changed}: ${session.state.check?.report.refusals.join('; ')}`);
+        assert.equal(preview.projectRevision, session.state.revision, `the check refused a nominal rolling radius of ${changed}: ${checkReasons(session.state)}`);
         assert.ok(preview.wheels.every((wheel) => wheel.nominalRollingRadiusMeters === changed), 'the wheels are not drawn at the new radius');
         wheelsRedrawnAt = changed;
       }
@@ -606,6 +613,14 @@ async function checkSettings(origin: string, vehicle: ProjectStartingPoint): Pro
   }
   assert.ok(edited.length > 0, 'no settings number can be set');
   assert.ok(wheelsRedrawnAt !== null, 'no settings number is the wheels\' nominal rolling radius in the drawing');
+  const gravity = { settings: 'gravity' };
+  state = await settled(session, session.select(gravity));
+  assert.equal(await session.setProperty(gravity, state.properties[0]!.name, 0), true);
+  const [gravityRefusal] = session.state.check!.report.refusals;
+  assert.ok(gravityRefusal);
+  assert.deepEqual([gravityRefusal.subject, gravityRefusal.property], [null, null]);
+  assert.match(gravityRefusal.message, /magnitude must be finite and positive/);
+  await settled(session, session.undo());
   const refusedOne = readOnly ?? fail('no settings property is read-only');
   const refused = await modelingServerCommandChannel(origin)('set_property', { subject: refusedOne.row.subject, property: refusedOne.property, value: refusedOne.value });
   if (refused.ok) fail(`${refusedOne.row.title?.en}: the read-only ${refusedOne.property} was set`);
@@ -630,7 +645,7 @@ async function checkNonFittingVehicle(origin: string, vehicle: ProjectStartingPo
   const read = await readEveryElement(session, outline.elements);
   assert.equal(session.state.preview, null);
   return [
-    `${vehicle.name}: opened, check refused '${refusals[0]}' (${refusals.length} refusal${refusals.length === 1 ? '' : 's'}), no preview,`,
+    `${vehicle.name}: opened, check refused '${refusals[0]!.message}' (${refusals.length} refusal${refusals.length === 1 ? '' : 's'}), no preview,`,
     `  ${outline.elements.length} elements outlined, ${read.properties} properties read`,
   ].join('\n');
 }
@@ -657,7 +672,7 @@ async function checkSingleBody(origin: string, startingPoint: ProjectStartingPoi
   const bodies = outline.elements.filter((element) => element.kind === attachedKind.kind);
   assert.equal(bodies.length, 1);
   const body = bodies[0]!;
-  assert.equal(checkStatus(state), 'passed', `${startingPoint.name} does not pass its check: ${state.check?.report.refusals.join('; ')}`);
+  assert.equal(checkStatus(state), 'passed', `${startingPoint.name} does not pass its check: ${checkReasons(state)}`);
   assert.deepEqual([state.vehicleProjectFile, state.hasUnsavedChanges, state.revision, state.canUndo], [null, false, 0, false]);
   assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: null });
   const rawOutline = await (await fetch(`${origin}/api/command`, { method: 'POST', body: JSON.stringify({ id: 0, command: 'get_outline' }) })).json();

@@ -1698,8 +1698,6 @@ table.value.curve {
 /* Everything the service refused, wherever it is shown. */
 .message,
 .field-message.refused,
-.check-refusals li,
-.notice-refusals li,
 .open-card .open-problem {
   padding: 5px 9px;
   border: 1px solid var(--alert-line);
@@ -1709,8 +1707,7 @@ table.value.curve {
 }
 
 .field-message.refused,
-.check-refusals li,
-.notice-refusals li,
+.check-refusals .message,
 .open-card .open-problem {
   color: var(--alert);
 }
@@ -1752,12 +1749,12 @@ table.value.curve {
   color: var(--ink1);
 }
 
-.edit-refusal {
+button.message.refused {
   width: 100%;
   cursor: pointer;
 }
 
-.edit-refusal:hover {
+button.message.refused:hover {
   border-color: var(--alert);
 }
 
@@ -1803,7 +1800,8 @@ table.value.curve {
   cursor: pointer;
 }
 
-.message-group ul {
+.message-group ul,
+.check-refusals {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2038,7 +2036,7 @@ table.value.curve {
   line-height: 1.55;
 }
 
-.view-notice .zh {
+.view-notice > .zh {
   display: block;
 }
 
@@ -2056,13 +2054,8 @@ table.value.curve {
   color: var(--ink1);
 }
 
-.notice-refusals {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.view-notice .check-refusals {
+  margin-top: 10px;
 }
 
 /* What can be started or opened, in two columns: the starting points of a new project as flat cards under their

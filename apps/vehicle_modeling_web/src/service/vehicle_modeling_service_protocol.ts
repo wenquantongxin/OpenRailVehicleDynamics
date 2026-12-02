@@ -119,7 +119,7 @@ export interface ModelTreeNode {
 
 export interface CheckReport {
   passed: boolean;
-  refusals: string[];
+  refusals: Refusal[];
   coverageStatements: string[];
 }
 
@@ -364,6 +364,14 @@ export function readSubject(value: unknown, what: string): PropertySubject {
   return { settings: text(field(value, 'settings', what), `${what}.settings`) };
 }
 
+function readRefusal(value: unknown, what: string): Refusal {
+  return {
+    subject: nullable(field(value, 'subject', what), (subject) => readSubject(subject, `${what}.subject`)),
+    property: nullable(field(value, 'property', what), (property) => text(property, `${what}.property`)),
+    message: text(field(value, 'message', what), `${what}.message`),
+  };
+}
+
 export function readAnswer(json: unknown): ServiceAnswer {
   if (field(json, 'ok', 'answer') === true) {
     // While nothing is open the four session fields are null; the revision says which it is.
@@ -382,15 +390,7 @@ export function readAnswer(json: unknown): ServiceAnswer {
       result: field(json, 'result', 'answer'),
     };
   }
-  const error = field(json, 'error', 'answer');
-  return {
-    ok: false,
-    refusal: {
-      subject: nullable(field(error, 'subject', 'error'), (subject) => readSubject(subject, 'error.subject')),
-      property: nullable(field(error, 'property', 'error'), (property) => text(property, 'error.property')),
-      message: text(field(error, 'message', 'error'), 'error.message'),
-    },
-  };
+  return { ok: false, refusal: readRefusal(field(json, 'error', 'answer'), 'error') };
 }
 
 export function readServiceSessionDescription(result: unknown): ServiceSessionDescription {
@@ -458,7 +458,7 @@ export function readOutline(result: unknown): Outline {
 export function readCheckReport(result: unknown): CheckReport {
   return {
     passed: truth(field(result, 'passed', 'check'), 'check.passed'),
-    refusals: texts(field(result, 'refusals', 'check'), 'check.refusals'),
+    refusals: list(field(result, 'refusals', 'check'), 'check.refusals').map((entry) => readRefusal(entry, 'check refusal')),
     coverageStatements: texts(field(result, 'coverage_statements', 'check'), 'check.coverage_statements'),
   };
 }

@@ -433,10 +433,11 @@
 //     changes nothing and leaves no file half written.
 //
 //   check
-//     result: {"passed": <bool>, "refusals": ["<message>", ...],
+//     result: {"passed": <bool>, "refusals": [<error>, ...],
 //              "coverage_statements": ["<sentence>", ...]}
 //     A mechanical and contact-declaration check of the current project. A
 //     faulty project is reported in refusals, never by refusing the command.
+//     Each refusal has the same subject, property and message as a command error.
 //     coverage_statements says, in words a user can be shown, what the check
 //     covered and what passing means. A check that passes replaces the preview
 //     with one of the current revision.
@@ -984,13 +985,20 @@ Json EncodeModelTree(const VehicleProject& project) {
     return Json{{"nodes", std::move(nodes)}};
 }
 
+Json EncodeRefusal(const std::optional<PropertySubject>& subject,
+                   const std::optional<std::string>& property, std::string_view message) {
+    return Json{{"subject", subject ? EncodeSubject(*subject) : Json(nullptr)},
+                {"property", property ? Json(*property) : Json(nullptr)},
+                {"message", std::string(message)}};
+}
+
 Json EncodeCheckReport(const MechanicalCheckReport& report) {
-    Json messages = Json::array();
+    Json refusals = Json::array();
     for (const auto& refusal : report.refusals) {
-        messages.push_back(refusal.reason);
+        refusals.push_back(EncodeRefusal(refusal.subject, refusal.property_name, refusal.reason));
     }
     return Json{{"passed", report.refusals.empty()},
-                {"refusals", std::move(messages)},
+                {"refusals", std::move(refusals)},
                 {"coverage_statements", report.coverage_statements}};
 }
 
@@ -1094,18 +1102,13 @@ Json AcceptedWhetherOrNotOpen(const Json& id,
                                : AcceptedWithNothingOpen(id, std::move(result));
 }
 
-Json Refused(const Json& id, Json subject, Json property, std::string_view message) {
-    return Json{{"id", id},
-                {"ok", false},
-                {"error", Json{{"subject", std::move(subject)},
-                               {"property", std::move(property)},
-                               {"message", std::string(message)}}}};
+Json Refused(const Json& id, const std::optional<PropertySubject>& subject,
+             const std::optional<std::string>& property, std::string_view message) {
+    return Json{{"id", id}, {"ok", false}, {"error", EncodeRefusal(subject, property, message)}};
 }
 
 Json RefusedEdit(const Json& id, const SubjectEditRefusal& refusal) {
-    return Refused(id, EncodeSubject(refusal.subject),
-                   refusal.property_name.has_value() ? Json(*refusal.property_name) : Json(nullptr),
-                   refusal.reason);
+    return Refused(id, refusal.subject, refusal.property_name, refusal.reason);
 }
 
 VehicleProjectEditingSession OpenVehicle(const Json& request) {
@@ -1252,7 +1255,7 @@ Json GetProperties(const Json& id, const Json& request,
     try {
         readings = orvd::vehicle_project_editing::ReadSubjectProperties(session.project(), subject);
     } catch (const std::invalid_argument& refusal) {
-        return Refused(id, EncodeSubject(subject), nullptr, refusal.what());
+        return Refused(id, subject, std::nullopt, refusal.what());
     }
     Json properties = Json::array();
     for (const PropertyReading& reading : readings) {
@@ -1288,7 +1291,7 @@ Json SetProperty(const Json& id, const Json& request, VehicleProjectEditingSessi
         orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
         request.at("value"));
     if (!value.has_value()) {
-        return Refused(id, EncodeSubject(subject), property_name, value.error());
+        return Refused(id, subject, property_name, value.error());
     }
     const auto edited = session.SetSubjectProperty(subject, property_name, *value);
     if (!edited.has_value()) {
@@ -1354,7 +1357,7 @@ Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSessio
     }
     if (element.kind != ElementKind::kRigidBody) {
         if (request.contains("attachment")) {
-            return Refused(id, EncodeSubject(element), nullptr,
+            return Refused(id, element, std::nullopt,
                            "only a rigid body is created with an attachment");
         }
         const auto created = session.AddElement(element.kind, element.name, *properties);
@@ -1364,7 +1367,7 @@ Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSessio
         return Accepted(id, session, Json{{"element", EncodeElement(*created)}});
     }
     if (!request.contains("attachment")) {
-        return Refused(id, EncodeSubject(element), nullptr,
+        return Refused(id, element, std::nullopt,
                        "a rigid body is created with its attachment");
     }
     const std::expected<RigidBodyAttachmentChoice, SubjectEditRefusal> attachment =
@@ -1382,7 +1385,7 @@ Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSessio
 Json SetAttachment(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
     const ElementReference body = DecodeElement(request.at("body"));
     if (body.kind != ElementKind::kRigidBody) {
-        return Refused(id, EncodeSubject(body), nullptr, "only a rigid body is attached");
+        return Refused(id, body, std::nullopt, "only a rigid body is attached");
     }
     const std::expected<RigidBodyAttachmentChoice, SubjectEditRefusal> attachment =
         DecodeAttachmentChoice(body, request.at("attachment"));
@@ -1511,7 +1514,7 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         }
         throw std::invalid_argument("'" + command + "' is not a command");
     } catch (const std::exception& refusal) {
-        return Refused(id, nullptr, nullptr, refusal.what());
+        return Refused(id, std::nullopt, std::nullopt, refusal.what());
     }
 }
 
