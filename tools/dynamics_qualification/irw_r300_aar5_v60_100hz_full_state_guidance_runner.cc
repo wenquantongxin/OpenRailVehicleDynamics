@@ -24,7 +24,9 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "qualification_integration_configuration.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_failure_archive.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
+#include "qualification_execution_conditions.h"
 #include "irw_integration_recipes.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
@@ -565,7 +567,7 @@ void WriteMetadata(
            << "  \"completed\": true,\n"
            << "  \"artifact_schema_identifier\": \"orvd.controlled_vehicle_qualification.v1\",\n"
            << "  \"continuous_state_observation_contract\": "
-           << vehicle_simulation::ContinuousStateObservationContract(observation_clock).dump() << ",\n"
+           << vehicle_simulation::SerializeContinuousStateObservationContract(observation_clock) << ",\n"
            << "  \"physical_observation_contract\": "
            << PhysicalObservationContract(assembled).dump() << ",\n"
            << "  \"qualification_vehicle_recipe\": "
@@ -698,7 +700,7 @@ void WritePerformance(
     const double dynamics_seconds = summary.advance_and_synchronization_wall_seconds +
         summary.control_wall_seconds;
     const double compute_seconds = dynamics_seconds + summary.observation_wall_seconds;
-    const nlohmann::json result{
+    nlohmann::json result{
         {"integrator_recipe_identifier", summary.integrator_recipe_identifier},
         {"advance_and_synchronization_wall_seconds", summary.advance_and_synchronization_wall_seconds},
         {"control_wall_seconds", summary.control_wall_seconds},
@@ -708,9 +710,9 @@ void WritePerformance(
         {"integrated_dynamics_wall_seconds", dynamics_seconds},
         {"qualification_compute_wall_seconds", compute_seconds},
         {"integrated_dynamics_realtime_factor", duration_seconds / dynamics_seconds},
-        {"qualification_compute_realtime_factor", duration_seconds / compute_seconds},
-        {"numerical_timings", vehicle_simulation::IntegrationTimingsToJson(summary.numerical_timings)},
-        {"integration_work", vehicle_simulation::IntegrationWorkToJson(summary.integration_work)}};
+        {"qualification_compute_realtime_factor", duration_seconds / compute_seconds}};
+    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
+        summary.integration_work, summary.numerical_timings)));
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) Reject("could not open '" + path.string() + "'");
     output << result.dump(2) << '\n';
@@ -833,8 +835,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
             numerical_recipe.velocity_absolute_tolerance,
             numerical_recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        vehicle_simulation::CaptureExecutionConditions(
-            *assembled.contact_force_plan());
+        CaptureExecutionConditions(*assembled.contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved.vehicle_definition_path.string()},
@@ -848,7 +849,9 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, observation_clock.terminal_time_seconds(),
         numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
-        vehicle_simulation::SimulationFailureArchive{resolved.output_directory, std::move(failure_metadata)});
+        vehicle_simulation::SimulationFailureArchive{
+            resolved.output_directory,
+            [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
     const auto method_identifier = integration.method_identifier();
     IrwR300Aar5V60At100HzFullStateGuidanceRunSummary summary(method_identifier);
     summary.control_wall_seconds = startup_control_wall_seconds;

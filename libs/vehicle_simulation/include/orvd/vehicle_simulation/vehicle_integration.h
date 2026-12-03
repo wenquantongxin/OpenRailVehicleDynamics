@@ -26,12 +26,13 @@ class IntegrationWorkLedger final {
     void Capture(const Statistics& current);
 
     // Preserve known work if reading a backend snapshot or accounting for it
-    // failed. A later successful read does not erase this qualification gap.
+    // failed. A later successful read does not restore those missing statistics.
     void MarkStatisticsUnavailable(std::string detail);
 
     [[nodiscard]] const Statistics& total_statistics() const noexcept {
         return total_;
     }
+    [[nodiscard]] std::uint64_t total_right_hand_side_evaluation_count() const;
     [[nodiscard]] std::uint64_t epoch_count() const noexcept { return epoch_count_; }
     [[nodiscard]] bool statistics_available() const noexcept { return available_; }
     [[nodiscard]] bool statistics_complete() const noexcept {

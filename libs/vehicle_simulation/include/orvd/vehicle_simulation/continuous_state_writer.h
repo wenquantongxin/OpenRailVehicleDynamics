@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <string>
 
 #include <Eigen/Core>
 
@@ -40,6 +41,10 @@ class ContinuousStateWriter final {
     std::ofstream output_;
     bool closed_{};
 };
+
+// Describes the archived columns, precision and integer sample clock as a JSON object.
+[[nodiscard]] std::string SerializeContinuousStateObservationContract(
+    const configuration::SimulationSampleClock& clock);
 
 void WriteContinuousStates(
     const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,

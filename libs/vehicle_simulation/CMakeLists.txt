@@ -1,8 +1,12 @@
 add_library(orvd_vehicle_simulation STATIC
     src/contact_observation_files.cc
     src/continuous_state_writer.cc
+    src/failure_result_publication.cc
+    src/integration_statistics_json.cc
+    src/integration_timing.cc
     src/integration_work_accounting.cc
     src/passive_contact_observations.cc
+    src/simulation_failure_archive.cc
     src/simulation_result_directory.cc
     src/simulation_state_layout.cc
     src/vehicle_integration.cc)
@@ -15,7 +19,7 @@ target_include_directories(orvd_vehicle_simulation
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/internal)
 target_link_libraries(orvd_vehicle_simulation
     PUBLIC orvd_configuration orvd_integrators orvd_scene_observation
-    PRIVATE OpenMP::OpenMP_CXX $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)
+    PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)
 
 set_target_properties(orvd_vehicle_simulation PROPERTIES EXPORT_NAME vehicle_simulation)
 add_library(ORVD::vehicle_simulation ALIAS orvd_vehicle_simulation)

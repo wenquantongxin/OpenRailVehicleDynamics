@@ -7,7 +7,7 @@
 
 #include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/scene_observation/track_heading.h"
-#include "simulation_result_stream.h"
+#include "simulation_result_error.h"
 
 namespace orvd::vehicle_simulation {
 namespace {

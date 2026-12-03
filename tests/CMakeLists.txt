@@ -1219,9 +1219,19 @@ foreach(test_name IN ITEMS verify_qualification_integration_configuration
     orvd_configure_first_party_target(${test_name})
     target_link_libraries(${test_name} PRIVATE orvd_dynamics_qualification_support
         OpenMP::OpenMP_CXX nlohmann_json::nlohmann_json)
-    target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal)
 endforeach()
 add_executable(verify_integration_work_accounting vehicle_simulation/verify_integration_work_accounting.cc)
+# Compile each installed simulation header as the only include of its translation unit.
+add_library(verify_vehicle_simulation_headers OBJECT)
+orvd_configure_first_party_target(verify_vehicle_simulation_headers)
+target_link_libraries(verify_vehicle_simulation_headers PRIVATE orvd_vehicle_simulation)
+foreach(header IN ITEMS continuous_state_writer passive_contact_observations
+                        simulation_failure_archive simulation_result_directory
+                        simulation_result_metadata vehicle_integration)
+    set(header_test "${CMAKE_CURRENT_BINARY_DIR}/vehicle_simulation/${header}_header_self_containment.cc")
+    file(GENERATE OUTPUT "${header_test}" CONTENT "#include \"orvd/vehicle_simulation/${header}.h\"\n")
+    target_sources(verify_vehicle_simulation_headers PRIVATE "${header_test}")
+endforeach()
 orvd_configure_first_party_target(verify_integration_work_accounting)
 target_include_directories(verify_integration_work_accounting PRIVATE
     ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal ${PROJECT_SOURCE_DIR}/libs/integrators/src)
@@ -1232,7 +1242,7 @@ add_test(NAME verify_qualification_integration_configuration
         ${CMAKE_CURRENT_BINARY_DIR}/qualification-integration-configuration-fixtures)
 add_test(NAME verify_integration_work_accounting
     COMMAND verify_integration_work_accounting
-        ${CMAKE_CURRENT_BINARY_DIR}/qualification-run-accounting-fixtures)
+        ${CMAKE_CURRENT_BINARY_DIR}/simulation-run-accounting-fixtures)
 add_test(NAME verify_vehicle_integrator_smoke
     COMMAND verify_vehicle_integrator_smoke ${CMAKE_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/vehicle-integrator-smoke-fixtures)

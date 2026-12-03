@@ -15,7 +15,8 @@
 #include "gz18_qualification_runner.h"
 #include "irw_passive_scenario_runs.h"
 #include "irw_r300_aar5_v60_100hz_full_state_guidance_run.h"
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_failure_archive.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 namespace {
 namespace dq = orvd::dynamics_qualification;
@@ -51,7 +52,8 @@ Result Capture(const Summary& summary, const std::string& method,
     Require(summary.terminal_continuous_state.size() > 0 &&
                 summary.terminal_continuous_state.allFinite(), "invalid terminal physical state");
     Require(summary.integration_work.statistics_complete(), "incomplete work ledger");
-    const auto work = orvd::vehicle_simulation::IntegrationWorkToJson(summary.integration_work);
+    const auto work = Json::parse(orvd::vehicle_simulation::SerializeIntegrationPerformance(
+        summary.integration_work, summary.numerical_timings)).at("integration_work");
     const auto& statistics = summary.integration_work.total_statistics();
     const std::uint64_t epochs = controlled ? 2 : 1;
     const auto steps = static_cast<std::uint64_t>(duration / step);

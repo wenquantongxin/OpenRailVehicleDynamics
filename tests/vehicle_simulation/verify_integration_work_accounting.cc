@@ -1,4 +1,8 @@
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_failure_archive.h"
+
+#include "integration_statistics_json.h"
+#include "integration_timing.h"
+#include "simulation_failure_json.h"
 
 #include <chrono>
 #include <cmath>
@@ -203,12 +207,11 @@ void CheckExceptionSafeTiming() {
 
 class TemporaryDirectory final {
    public:
-    TemporaryDirectory() {
+    explicit TemporaryDirectory(const std::filesystem::path& fixture_directory) {
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        const auto parent = std::filesystem::temp_directory_path();
+        std::filesystem::create_directories(fixture_directory);
         for (int ordinal = 0; ordinal < 100; ++ordinal) {
-            const auto candidate = parent / ("orvd-run-accounting-" + std::to_string(stamp) +
-                                             "-" + std::to_string(ordinal));
+            const auto candidate = fixture_directory / (std::to_string(stamp) + "-" + std::to_string(ordinal));
             if (std::filesystem::create_directory(candidate)) { path = candidate; return; }
         }
         throw std::runtime_error("could not reserve accounting test directory");
@@ -226,8 +229,8 @@ std::string ReadText(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
-void CheckFailureSidecarAndClassification() {
-    TemporaryDirectory temporary;
+void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_directory) {
+    TemporaryDirectory temporary(fixture_directory);
     const auto output = temporary.path / "run";
     const auto success_partial = temporary.path / "run.partial";
     std::filesystem::create_directory(success_partial);
@@ -249,7 +252,8 @@ void CheckFailureSidecarAndClassification() {
     const nlohmann::json payload{{"phase", "advance"}, {"failure", failure},
                                  {"method_configuration", {{"method", "zhai"}, {"step_size_seconds", 0.01}}}};
     RequireFailureResultDestinationAvailable(output);
-    Require(!TryPublishFailureResult(output, payload).has_value(),
+    const auto make_payload = [&] { return payload; };
+    Require(!TryPublishFailureResult(output, make_payload).has_value(),
             "a failure sidecar can publish while the success .partial directory remains alive");
     const auto destination = FailureResultPath(output);
     const auto bytes = ReadText(destination);
@@ -263,7 +267,7 @@ void CheckFailureSidecarAndClassification() {
 
     bool original_preserved = false;
     try {
-        const auto publication_error = TryPublishFailureResult(output, payload);
+        const auto publication_error = TryPublishFailureResult(output, make_payload);
         Require(publication_error.has_value(), "publishing a second failure refuses overwrite");
         std::rethrow_exception(original);
     } catch (const NumericalFailure& error) {
@@ -271,6 +275,15 @@ void CheckFailureSidecarAndClassification() {
     }
     Require(original_preserved && ReadText(destination) == bytes,
             "secondary publication failure neither overwrites prior evidence nor replaces the original exception");
+
+    const auto unencodable = temporary.path / "unencodable-input";
+    const nlohmann::json provenance{{"input_path", std::string(1, '\xFF')}};
+    const SimulationFailureArchive archive{unencodable, [&] { return provenance.dump(); }};
+    const IntegrationWorkLedger work;
+    const IntegrationTimings timings{};
+    archive({"advance", 0.5, 0.5, 0.0, original, work, timings});
+    Require(!std::filesystem::exists(FailureResultPath(unencodable)),
+            "unencodable input provenance leaves no failure record and preserves the original failure");
 
     const auto successful = temporary.path / "successful";
     std::filesystem::create_directory(successful);
@@ -303,17 +316,18 @@ void CheckFailureSidecarAndClassification() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
     try {
         CheckLedgerDeltasAndIdentity();
         CheckOverflowIsAtomic();
         CheckActualCoreInitializationAndFailedReset();
         CheckExceptionSafeTiming();
-        CheckFailureSidecarAndClassification();
-        std::cout << "qualification run accounting verified\n";
+        CheckFailureSidecarAndClassification(argv[1]);
+        std::cout << "simulation run accounting verified\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "qualification run accounting failed: " << error.what() << '\n';
+        std::cerr << "simulation run accounting failed: " << error.what() << '\n';
         return 1;
     }
 }

@@ -100,6 +100,11 @@ target_compile_features(vehicle_project_editing_installation_smoke PRIVATE cxx_s
 target_link_libraries(vehicle_project_editing_installation_smoke
     PRIVATE ORVD::vehicle_project_editing)
 
+add_executable(vehicle_simulation_installation_smoke
+    vehicle_simulation_installation_smoke.cc)
+target_compile_features(vehicle_simulation_installation_smoke PRIVATE cxx_std_23)
+target_link_libraries(vehicle_simulation_installation_smoke PRIVATE ORVD::vehicle_simulation)
+
 # This pair is a positive control for the installed-artifact dependency gate.
 # The executable calls an exported function, so linkers cannot discard the
 # Drake-identified shared library as unused.

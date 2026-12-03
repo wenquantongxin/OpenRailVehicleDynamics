@@ -14,7 +14,7 @@
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "qualification_integration_configuration.h"
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 namespace {
 namespace dq = orvd::dynamics_qualification;
@@ -219,7 +219,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     const orvd::configuration::OdeIntegrationParameters defaults{
         orvd::configuration::OdeIntegrationMethod::kCvodeBdf2, 2e-7, 3e-8, 4e-8, 5e-3};
     const auto resolved = dq::ResolveIntegrationConfiguration(request, *assembled, initial, defaults);
-    const auto layout = orvd::vehicle_simulation::DescribeContinuousStateLayout(*assembled, initial);
+    const auto layout = Json::parse(orvd::vehicle_simulation::SerializeContinuousStateLayout(*assembled, initial));
     Require(resolved.metadata.at("coordinate_layout") == layout,
             "Newmark did not use the shared physical layout");
     const auto& actual = std::get<ci::NewmarkConfiguration>(resolved.configuration.method);

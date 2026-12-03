@@ -38,7 +38,6 @@
 #include "orvd/scene_observation/scene_frame.h"
 #include "orvd/scene_observation/scene_topology.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
-#include "simulation_result_stream.h"
 #include "orvd/scene_observation/track_sampling.h"
 #include "orvd/scene_observation/wheel_spin_sampling.h"
 #include "orvd/scene_record/scene_record_writer.h"
@@ -46,7 +45,9 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "qualification_integration_configuration.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_failure_archive.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
+#include "qualification_execution_conditions.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
 #include "vehicle_qualification_runner_internal.h"
@@ -57,8 +58,11 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using configuration::AssembledVehicleContactScenario;
 using vehicle_simulation::CloseResultStream;
-using vehicle_simulation::RejectSimulationResult;
 constexpr double kVehicleReferenceTrackStationMeters = 0.0;
+
+[[noreturn]] void Reject(std::string detail) {
+    throw std::runtime_error("vehicle dynamics qualification: " + detail);
+}
 
 [[nodiscard]] double ElapsedSeconds(Clock::time_point begin,
                                     Clock::time_point end) {
@@ -71,7 +75,7 @@ constexpr double kVehicleReferenceTrackStationMeters = 0.0;
     const std::filesystem::path resolved =
         std::filesystem::canonical(input, error);
     if (error) {
-        RejectSimulationResult("could not resolve " + std::string(name) + " '" +
+        Reject("could not resolve " + std::string(name) + " '" +
                input.string() + "': " + error.message());
     }
     return resolved;
@@ -183,7 +187,7 @@ struct SceneRecordExport final {
     const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::in | std::ios::binary);
     if (!input) {
-        RejectSimulationResult("the scene record needs the parametric visual definition '" +
+        Reject("the scene record needs the parametric visual definition '" +
                path.string() + "', which could not be opened");
     }
     std::ostringstream text;
@@ -295,7 +299,7 @@ void WriteSceneTrack(const configuration::AssembledVehicleSystem& assembled,
     const double end =
         scene_export->maximum_carrier_station_meters + kMarginMeters;
     if (!std::isfinite(begin) || !std::isfinite(end) || !(end > begin)) {
-        RejectSimulationResult("the scene record observed no finite carrier station range");
+        Reject("the scene record observed no finite carrier station range");
     }
     const std::size_t count =
         static_cast<std::size_t>(std::floor((end - begin) / kSpacingMeters)) +
@@ -456,7 +460,7 @@ void WriteMetadata(const std::filesystem::path& path,
     }
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) {
-        RejectSimulationResult("could not open '" + path.string() + "'");
+        Reject("could not open '" + path.string() + "'");
     }
     output << std::setprecision(17)
            << "{\n"
@@ -520,7 +524,7 @@ void WriteMetadata(const std::filesystem::path& path,
            << assembled.contact_force_plan()->body_wrench_count() << "\n"
            << "  },\n"
            << "  \"continuous_state_observation_contract\": "
-           << vehicle_simulation::ContinuousStateObservationContract(clock).dump() << ",\n"
+           << vehicle_simulation::SerializeContinuousStateObservationContract(clock) << ",\n"
            << "  \"physical_observation_contract\": "
            << PhysicalObservationContract(assembled).dump() << ",\n"
            << "  \"numerical_execution_contract\": {\n";
@@ -584,24 +588,24 @@ void WriteMetadata(const std::filesystem::path& path,
                << longest_zero_contact_runs[index];
     }
     output << "]\n}\n";
-    CloseResultStream(&output, path);
+    CloseResultStream(output, path);
 }
 
 void WritePerformance(const std::filesystem::path& path,
                       const QualificationRunSummary& summary) {
-    const nlohmann::json result{
+    nlohmann::json result{
         {"integrator_recipe_identifier", summary.integrator_recipe_identifier},
         {"advance_wall_seconds", summary.advance_wall_seconds},
         {"observation_wall_seconds", summary.observation_wall_seconds},
         {"scene_record_frame_count", summary.scene_record_frame_count},
         {"scene_record_wall_seconds", summary.scene_record_wall_seconds},
-        {"data_and_metadata_write_wall_seconds", summary.data_and_metadata_write_wall_seconds},
-        {"numerical_timings", vehicle_simulation::IntegrationTimingsToJson(summary.numerical_timings)},
-        {"integration_work", vehicle_simulation::IntegrationWorkToJson(summary.integration_work)}};
+        {"data_and_metadata_write_wall_seconds", summary.data_and_metadata_write_wall_seconds}};
+    result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
+        summary.integration_work, summary.numerical_timings)));
     std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) RejectSimulationResult("could not open '" + path.string() + "'");
+    if (!output) Reject("could not open '" + path.string() + "'");
     output << result.dump(2) << '\n';
-    CloseResultStream(&output, path);
+    CloseResultStream(output, path);
 }
 
 void ReportBoundaryWarning(std::string_view side, const vehicle_simulation::TrackBoundaryUse& use) {
@@ -708,7 +712,7 @@ QualificationRunSummary RunVehicleQualification(
         assembled.force_plan().body_wrench_count() !=
             vehicle_count * recipe.expected_vehicle_wrench_count +
                 2 * static_cast<int>(linear_count + hysteretic_count)) {
-        RejectSimulationResult(std::string(recipe.vehicle_label) +
+        Reject(std::string(recipe.vehicle_label) +
                " assembled state or vehicle-wrench topology differs from "
                "its typed qualification recipe");
     }
@@ -722,7 +726,7 @@ QualificationRunSummary RunVehicleQualification(
         }
     }
     if (accepted.time_seconds() != 0.0 || sample_times.front() != 0.0) {
-        RejectSimulationResult("the qualification clock and resolved context must start at "
+        Reject("the qualification clock and resolved context must start at "
                "exactly zero seconds");
     }
     Eigen::VectorXd initial_continuous_state(
@@ -738,8 +742,7 @@ QualificationRunSummary RunVehicleQualification(
                                                 recipe.generalized_velocity_absolute_tolerance,
                                                 recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        vehicle_simulation::CaptureExecutionConditions(
-            *assembled.contact_force_plan());
+        CaptureExecutionConditions(*assembled.contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved_run_configuration.vehicle_definition_path.string()},
@@ -758,8 +761,9 @@ QualificationRunSummary RunVehicleQualification(
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, sample_clock.terminal_time_seconds(),
         numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
-        vehicle_simulation::SimulationFailureArchive{resolved_run_configuration.output_directory,
-                                                 std::move(failure_metadata)});
+        vehicle_simulation::SimulationFailureArchive{
+            resolved_run_configuration.output_directory,
+            [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
     const auto method_identifier = integration.method_identifier();
     auto trajectory = integration.AdvancePassiveWindow(sample_times, initial_continuous_state);
 
@@ -837,10 +841,10 @@ QualificationRunSummary RunVehicleQualification(
         output_directory.working_path() / "COMPLETE";
     std::ofstream complete(complete_path, std::ios::out | std::ios::trunc);
     if (!complete) {
-        RejectSimulationResult("could not open '" + complete_path.string() + "'");
+        Reject("could not open '" + complete_path.string() + "'");
     }
     complete << summary.sample_count << " samples\n";
-    CloseResultStream(&complete, complete_path);
+    CloseResultStream(complete, complete_path);
     output_directory.Publish();
 
     ReportBoundaryWarning("left", contact_samples.before_definition_interval);

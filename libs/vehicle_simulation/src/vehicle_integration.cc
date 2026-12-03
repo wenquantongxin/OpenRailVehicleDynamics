@@ -1,7 +1,7 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 
-#include "simulation_result_metadata.h"
-#include "simulation_result_stream.h"
+#include "integration_timing.h"
+#include "simulation_result_error.h"
 
 #include <cstdio>
 #include <exception>
@@ -35,7 +35,7 @@ auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
         case configuration::OdeIntegrationMethod::kRadau5:
             return integrators::Radau5Configuration{std::move(tolerances)};
     }
-    throw std::invalid_argument("qualification integration configuration: unsupported ODE preset");
+    throw std::invalid_argument("simulation integration configuration: unsupported ODE preset");
 }
 }  // namespace
 

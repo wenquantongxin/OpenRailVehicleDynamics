@@ -1,5 +1,4 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
-#include "simulation_result_metadata.h"
 
 #include <cmath>
 #include <cstdint>
@@ -101,14 +100,17 @@ void WriteContinuousStates(
     writer.Close();
 }
 
-nlohmann::json ContinuousStateObservationContract(const orvd::configuration::SimulationSampleClock& clock) {
-    return {{"file", "continuous_states.tsv"},
-            {"row_join_key", {"sample_index", "time_nanoseconds"}},
-            {"time_seconds_role", "audit_only"}, {"state_layout", "[q;v;z]"},
-            {"float_precision_digits", std::numeric_limits<double>::max_digits10},
-            {"sample_count", clock.sample_count()}, {"start_time_nanoseconds", 0},
-            {"terminal_time_nanoseconds", clock.terminal_time_nanoseconds()},
-            {"sample_period_nanoseconds", clock.sample_period_nanoseconds()}};
+std::string SerializeContinuousStateObservationContract(
+    const configuration::SimulationSampleClock& clock) {
+    const nlohmann::json contract{
+        {"file", "continuous_states.tsv"},
+        {"row_join_key", {"sample_index", "time_nanoseconds"}},
+        {"time_seconds_role", "audit_only"}, {"state_layout", "[q;v;z]"},
+        {"float_precision_digits", std::numeric_limits<double>::max_digits10},
+        {"sample_count", clock.sample_count()}, {"start_time_nanoseconds", 0},
+        {"terminal_time_nanoseconds", clock.terminal_time_nanoseconds()},
+        {"sample_period_nanoseconds", clock.sample_period_nanoseconds()}};
+    return contract.dump();
 }
 
 }  // namespace orvd::vehicle_simulation

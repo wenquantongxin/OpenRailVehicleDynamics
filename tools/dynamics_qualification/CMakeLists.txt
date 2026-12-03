@@ -5,6 +5,7 @@ add_library(orvd_dynamics_qualification_support STATIC
     gz18_qualification_runner.cc
     irw_passive_scenario_recipe_dispatch.cc
     irw_r300_aar5_v60_100hz_full_state_guidance_runner.cc
+    qualification_execution_conditions.cc
     qualification_integration_configuration.cc
     station_series_projection.cc
     vehicle_qualification_runner.cc)
@@ -28,7 +29,6 @@ target_compile_definitions(orvd_dynamics_qualification_support PRIVATE
 
 target_include_directories(orvd_dynamics_qualification_support
     PRIVATE ${PROJECT_SOURCE_DIR}/libs/configuration/internal
-            ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 

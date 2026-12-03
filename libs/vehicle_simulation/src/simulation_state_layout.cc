@@ -1,4 +1,4 @@
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -7,12 +7,16 @@
 #include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include "orvd/configuration/assembled_vehicle_system.h"
+
 namespace orvd::vehicle_simulation {
 namespace {
 using Json = nlohmann::json;
 
 [[noreturn]] void Invalid(const std::string& message) {
-    throw std::invalid_argument("qualification state layout: " + message);
+    throw std::invalid_argument("simulation state layout: " + message);
 }
 
 void Positive(double value, std::string_view field) {
@@ -40,8 +44,9 @@ void RequireComplete(const std::vector<bool>& covered) {
 
 }  // namespace
 
-Json DescribeContinuousStateLayout(const configuration::AssembledVehicleSystem& assembled,
-                      const Eigen::Ref<const Eigen::VectorXd>& initial) {
+std::string SerializeContinuousStateLayout(
+    const configuration::AssembledVehicleSystem& assembled,
+    const Eigen::Ref<const Eigen::VectorXd>& initial) {
     const auto& system = assembled.system();
     const auto& model = assembled.model();
     if (initial.size() != system.continuous_state_size() || !initial.allFinite()) {
@@ -152,11 +157,13 @@ Json DescribeContinuousStateLayout(const configuration::AssembledVehicleSystem& 
     RequireComplete(q_covered);
     RequireComplete(v_covered);
     RequireComplete(z_covered);
-    return {{"physical_positions", {{"start", qr.start()}, {"size", nq}}},
-            {"physical_velocities", {{"start", vr.start()}, {"size", vr.size()}}},
-            {"internal_state", {{"start", zr.start()}, {"size", nz}}},
-            {"coordinate_blocks", std::move(blocks)},
-            {"initial_quaternion_norms", std::move(norms)}};
+    const Json layout{
+        {"physical_positions", {{"start", qr.start()}, {"size", nq}}},
+        {"physical_velocities", {{"start", vr.start()}, {"size", vr.size()}}},
+        {"internal_state", {{"start", zr.start()}, {"size", nz}}},
+        {"coordinate_blocks", std::move(blocks)},
+        {"initial_quaternion_norms", std::move(norms)}};
+    return layout.dump();
 }
 
 }  // namespace orvd::vehicle_simulation

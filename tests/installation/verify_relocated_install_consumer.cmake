@@ -395,6 +395,7 @@ file(MAKE_DIRECTORY "${installed_consumer_vehicle_projects}")
 run_installed_consumer(vehicle_project_installation_smoke
     "${installed_consumer_vehicle_projects}")
 run_installed_consumer(vehicle_project_editing_installation_smoke "${installed_data_root}")
+run_installed_consumer(vehicle_simulation_installation_smoke "${WORK_ROOT}/simulation-result")
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")
@@ -429,5 +430,5 @@ message(STATUS
     "Drake-marker positive control rejected because its runtime dependency "
     "closure contains shared Drake")
 message(STATUS
-    "ten relocated find_package consumers, five integration methods, scene "
+    "eleven relocated find_package consumers, five integration methods, scene "
     "record round trip and runtime dependency discrimination all passed")

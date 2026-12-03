@@ -1,8 +1,12 @@
 #pragma once
 
 #include <filesystem>
+#include <iosfwd>
 
 namespace orvd::vehicle_simulation {
+
+// Flush and close a result file before publishing its directory.
+void CloseResultStream(std::ofstream& stream, const std::filesystem::path& path);
 
 // One unpublished simulation result directory.
 //

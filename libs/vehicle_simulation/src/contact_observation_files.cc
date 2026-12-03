@@ -3,7 +3,8 @@
 #include <fstream>
 #include <iomanip>
 
-#include "simulation_result_stream.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "simulation_result_error.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -146,7 +147,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     for (const VehicleContactSample& observation : observations_) {
         WriteObservation(&observation_output, observation);
     }
-    CloseResultStream(&observation_output, observation_path);
+    CloseResultStream(observation_output, observation_path);
 
     const std::filesystem::path patch_observation_path =
         directory / "contact_patches.tsv";
@@ -161,7 +162,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
          patch_observations_) {
         WritePatchObservation(patch_observation_output, observation);
     }
-    CloseResultStream(&patch_observation_output, patch_observation_path);
+    CloseResultStream(patch_observation_output, patch_observation_path);
 
     if (linear_count != 0) {
         const auto path =
@@ -185,7 +186,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
                        << '\t' << value.force_newtons << '\n';
             }
         }
-        CloseResultStream(&output, path);
+        CloseResultStream(output, path);
     }
 
     if (hysteretic_count != 0) {
@@ -209,7 +210,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
                        << value.hysteresis_force_newtons << '\t' << value.force_newtons << '\n';
             }
         }
-        CloseResultStream(&output, path);
+        CloseResultStream(output, path);
     }
 }
 

@@ -1,6 +1,7 @@
 #include "qualification_integration_configuration.h"
 
-#include "simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "simulation_settings_json.h"
 
 namespace orvd::dynamics_qualification {
@@ -73,7 +74,7 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
         !initial_physical_state.allFinite())
         Invalid("invalid initial physical state size or value");
     metadata["coordinate_layout"] =
-        vehicle_simulation::DescribeContinuousStateLayout(assembled, initial_physical_state);
+        Json::parse(vehicle_simulation::SerializeContinuousStateLayout(assembled, initial_physical_state));
     const auto selected = request.value_or(configuration::IntegrationParameters{
         scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
     if (!request)
