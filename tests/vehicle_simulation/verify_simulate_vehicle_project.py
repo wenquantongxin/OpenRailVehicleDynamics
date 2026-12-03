@@ -1,5 +1,6 @@
 """Run saved projects through the installed command's public file and process interfaces."""
 import csv
+from contextlib import contextmanager
 import filecmp
 import json
 from pathlib import Path
@@ -16,12 +17,32 @@ def write_json(path, document):
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
+@contextmanager
+def editing_session(service, root):
+    with subprocess.Popen([service, "--data-root", root], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as child:
+        def request(command, *, accepted=True, **arguments):
+            child.stdin.write(json.dumps(dict(id=1, command=command, **arguments)) + "\n")
+            child.stdin.flush()
+            reply = json.loads(child.stdout.readline())
+            assert reply["ok"] is accepted, reply
+            return reply
+        yield request
+        child.stdin.close()
+        assert child.wait() == 0
+
+
+def progress(result):
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
 def simulate(command, project, root, output, *, success=True):
     result = subprocess.run([command, project, "--data-root", root, "--output", output],
                             capture_output=True, text=True)
     if success:
         assert result.returncode == 0, result.stderr
-        assert "Completed " in result.stdout
+        last = progress(result)[-1]
+        assert last["phase"] == "complete" and last["output_directory"] == str(output), last
     else:
         assert result.returncode != 0 and not output.exists(), result
     return result
@@ -72,7 +93,15 @@ def verify_integration_methods(command, template, root, scratch):
         source = scratch / (method + ".vehicle_project.json")
         write_json(source, project)
         result = scratch / method
-        simulate(command, source, root, result)
+        events = progress(simulate(command, source, root, result))
+        assert events[0] == {"phase": "check"}
+        assert [event["phase"] for event in events[-3:]] == ["observation", "publication", "complete"]
+        advance = events[1:-3]
+        assert all(event["phase"] == "advance" for event in advance)
+        times = [event["accepted_time_seconds"] for event in advance]
+        assert times[0] == 0 and all(first < second for first, second in zip(times, times[1:]))
+        assert times[-1] == advance[0]["terminal_time_seconds"] == settings["duration_nanoseconds"] * 1e-9
+        assert all(event["accepted_time_seconds"] == times[-1] for event in events[-3:])
         check_free_fall_result(result, project)
         assert (result / "COMPLETE").read_text() == "21 samples\n"
         numerical = read_json(result / "metadata.json")["numerical_execution_contract"]
@@ -84,6 +113,7 @@ def verify_integration_methods(command, template, root, scratch):
         if fixed_step:
             assert work["successful_internal_step_count"] == steps
             assert numerical["step_size_seconds"] == integration["step_size_nanoseconds"] * 1e-9
+            assert times[1] == numerical["step_size_seconds"]
         elif method.startswith("cvode_bdf"):
             assert numerical["maximum_bdf_order"] == int(method[-1])
 
@@ -95,9 +125,11 @@ def verify_integration_methods(command, template, root, scratch):
         record = refused.with_suffix(".failure_result.json")
         if fixed_step:
             assert "simulation_settings." + budget in failure.stderr, failure
-            assert "Integrating" not in failure.stdout and not record.exists()
+            assert progress(failure) == [{"phase": "check"}] and not record.exists()
         else:
             assert "could not publish failure result" not in failure.stderr, failure
+            last = progress(failure)[-1]
+            assert last["phase"] == "advance" and 0 < last["accepted_time_seconds"] < times[-1]
             archive = read_json(record)
             assert archive["failure_stage"] == "advance" and not archive["completed"], archive
             assert archive["numerical_failure_reason"] == "advance_work_budget_exhausted", archive
@@ -123,7 +155,7 @@ def verify_refusals(command, template, root, scratch):
         output = scratch / "rejected"
         failure = simulate(command, broken, root, output, success=False)
         assert failure.returncode == 1 and reason in failure.stderr and location in failure.stderr, failure
-        assert "Integrating" not in failure.stdout
+        assert progress(failure) == [{"phase": "check"}]
         assert not output.with_suffix(".failure_result.json").exists() and not output.with_suffix(".partial").exists()
 
     # Even a project that cannot be opened must first be refused an occupied destination.
@@ -134,7 +166,7 @@ def verify_refusals(command, template, root, scratch):
         occupied.touch()
         failure = subprocess.run([command, absent_project, "--data-root", root, "--output", destination],
                                  capture_output=True, text=True)
-        assert failure.returncode == 1 and "already exists" in failure.stderr and "Checking" not in failure.stdout
+        assert failure.returncode == 1 and "already exists" in failure.stderr and not progress(failure)
         assert occupied.is_file()
         occupied.unlink()
 
@@ -188,11 +220,9 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     if dataset:
         requests.append(dict(command="select_track_irregularity", library_identifier=dataset))
     requests.append(dict(command="save_vehicle_project_as", directory=str(scratch), name=vehicle))
-    output = subprocess.run([service, "--data-root", root], check=True, text=True, capture_output=True,
-                            input="".join(json.dumps(dict(id=index, **request)) + "\n"
-                                          for index, request in enumerate(requests)))
-    for response in map(json.loads, output.stdout.splitlines()):
-        assert response["ok"], response
+    with editing_session(service, root) as request:
+        for arguments in requests:
+            request(**arguments)
 
     project_file = scratch / (vehicle + ".vehicle_project.json")
     project = read_json(project_file)
@@ -214,6 +244,82 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     assert all(value >= 0 for value in performance["numerical_timings"].values())
 
 
+def verify_project_snapshots(command, service, root, project_file, scratch):
+    saved = scratch / "saved"
+    saved.mkdir()
+    name = read_json(project_file)["vehicle_definition"]["vehicle_name"]
+    duration = {"subject": {"settings": "simulation_settings"}, "property": "duration_seconds"}
+    memory_snapshot = scratch / "memory-snapshot"
+    disk_snapshot = scratch / "disk-snapshot"
+    with editing_session(service, root) as request:
+        request("open_vehicle_project", directory=str(project_file.parent),
+                name=project_file.name.removesuffix(".vehicle_project.json"))
+        request("set_property", **duration, value="0.004")
+        request("save_vehicle_project_as", directory=str(saved), name=name)
+        request("new_project_from_template", directory=str(saved), name=name)
+        request("generate_track_irregularity", spectrum="aar5")
+        report = request("check")["result"]
+        assert report["passed"] and report["warnings"]
+        request("freeze_project", directory=str(scratch / "warning-only"))
+        request("undo")
+
+        survey = {"identifier": "survey"}
+        for channel in ("lateral", "vertical"):
+            survey[channel + "_file"] = {"name": channel + ".csv", "text": "s,m\n-20,0\n0,0.00001\n20,0\n"}
+            survey[channel + "_station"] = "s"
+            survey[channel + "_value"] = "m"
+        request("import_irregularity_columns", **survey)
+        request("set_property", **duration, value="-1")
+        refused = request("freeze_project", directory=str(memory_snapshot), accepted=False)
+        assert all(refused["error"][key] == value for key, value in duration.items())
+        assert not memory_snapshot.exists()
+        before = request("undo")
+        frozen = request("freeze_project", directory=str(memory_snapshot))
+        assert before["can_undo"] and before["can_redo"] and before["has_unsaved_changes"]
+        for field in ("revision", "can_undo", "can_redo", "has_unsaved_changes"):
+            assert frozen[field] == before[field]
+        filename = name + ".vehicle_project.json"
+        assert frozen["result"] == {"name": name, "file": str(memory_snapshot / filename),
+                                    "source_directory": None}
+        assert request("get_session")["result"]["vehicle_project_file"] is None
+        request("freeze_project", directory=str(memory_snapshot), accepted=False)
+        # Move the snapshot away before exercising history and saving the still-pending import.
+        retained = memory_snapshot.rename(scratch / "retained")
+        request("redo")
+        assert not request("check")["result"]["passed"]
+        request("undo")
+        request("save_vehicle_project_as", directory=str(saved), name=name)
+        disk = request("freeze_project", directory=str(disk_snapshot))
+        assert disk["result"] == {"name": name, "file": str(disk_snapshot / filename),
+                                  "source_directory": str(saved)}
+        originals = {path.relative_to(saved): path.read_bytes() for path in saved.rglob("*") if path.is_file()}
+        for directory in (retained, disk_snapshot):
+            assert originals == {path.relative_to(directory): path.read_bytes()
+                                 for path in directory.rglob("*") if path.is_file()}
+        saved_result = scratch / "saved-result"
+        simulate(command, saved / filename, root, saved_result)
+        manifest = Path(read_json(saved / filename)["track"]["irregularity"]["manifest_path"])
+        series = manifest.parent / "series" / (read_json(saved / manifest)["lateral_series_identifier"] + ".json")
+        data = read_json(saved / series)
+        data["displacement_meters"][1] *= 2
+        write_json(saved / series, data)
+        changed = scratch / "changed-source"
+        request("freeze_project", directory=str(changed))
+        assert read_json(changed / series) == data and (disk_snapshot / series).read_bytes() == originals[series]
+        (saved / manifest).unlink()
+        request("freeze_project", directory=str(scratch / "missing-source"), accepted=False)
+
+    # Run the frozen directory at the same absolute input location so provenance also compares byte for byte.
+    saved.rename(scratch / "edited-source")
+    retained.rename(saved)
+    frozen_result = scratch / "frozen-result"
+    simulate(command, saved / filename, root, frozen_result)
+    for filename in ("continuous_states.tsv", "observations.tsv", "contact_patches.tsv", "metadata.json", "COMPLETE"):
+        assert filecmp.cmp(saved_result / filename, frozen_result / filename, shallow=False), filename
+    assert read_json(saved_result / "performance.json")["integration_work"] == read_json(
+        frozen_result / "performance.json")["integration_work"]
+
+
 def main():
     root, command, service, gz18, irw = map(Path, sys.argv[1:])
     with tempfile.TemporaryDirectory() as directory:
@@ -232,6 +338,7 @@ def main():
             ("smooth", irw, "irw", curve, None, ["irw_r300_no_irregularity_v60_passive"]),
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
+        verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
 
 
 if __name__ == "__main__":

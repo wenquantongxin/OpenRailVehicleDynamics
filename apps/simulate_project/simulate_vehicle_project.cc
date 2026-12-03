@@ -1,3 +1,4 @@
+#include <chrono>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -7,6 +8,8 @@
 #include <type_traits>
 #include <unordered_set>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
@@ -97,6 +100,11 @@ void WriteCheckMessage(const vehicle_project_editing::MechanicalCheckMessage& me
     std::cerr << message.reason << '\n';
 }
 
+// Stdout carries one immediately readable JSON event per line. Diagnostics go to stderr.
+void WriteProgress(const nlohmann::json& event) {
+    std::cout << event << std::endl;
+}
+
 std::vector<std::string> NonCarrierFreeBodyNames(
     const configuration::AssembledVehicleSystem& assembled) {
     const auto& contact = *assembled.contact_force_plan();
@@ -120,7 +128,7 @@ int SimulateProject(const ProjectRunPaths& paths) {
         paths.project.parent_path(), paths.project.stem().stem().string()};
     if (vehicle_project::VehicleProjectFilePath(location) != paths.project)
         throw std::invalid_argument("expected a <name>.vehicle_project.json file");
-    std::cout << "Checking project" << std::endl;
+    WriteProgress({{"phase", "check"}});
     vehicle_project_editing::VehicleProjectEditingSession session(
         vehicle_project::ReadVehicleProjectFile(location), location, paths.data_root);
     const auto check = session.CheckMechanics();
@@ -154,18 +162,29 @@ int SimulateProject(const ProjectRunPaths& paths) {
         vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);
     };
-    std::cout << "Integrating to " << clock.terminal_time_seconds() << " s" << std::endl;
+    const char* phase = "advance";
+    WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()},
+                   {"terminal_time_seconds", clock.terminal_time_seconds()}});
     vehicle_simulation::VehicleIntegration integration(
         vehicle_simulation::MakeVehicleIntegrationConfiguration(settings.integration,
                                                                 assembled.system()),
         assembled, *context, clock.terminal_time_seconds(),
         configuration::IntegrationMethodWord(settings.integration.method), record_failure);
-    const char* phase = "advance";
     try {
-        const auto trajectory = integration.AdvancePassiveWindow(times, initial);
+        // Always report the first and final internal endpoints. Limit intervening pipe writes
+        // by wall time so a small integration step does not flood the reader.
+        auto next_update = std::chrono::steady_clock::time_point::min();
+        const auto report_step = [&](double accepted_time_seconds) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= next_update || accepted_time_seconds == clock.terminal_time_seconds()) {
+                WriteProgress({{"phase", phase}, {"accepted_time_seconds", accepted_time_seconds}});
+                next_update = now + std::chrono::milliseconds(250);
+            }
+        };
+        const auto trajectory = integration.AdvancePassiveWindow(times, initial, report_step);
         phase = "observation";
-        std::cout << "Observing " << times.size() << " samples at accepted time "
-                  << context->time_seconds() << " s" << std::endl;
+        WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()},
+                       {"sample_count", times.size()}});
         std::optional<vehicle_simulation::PassiveContactSamples> contact;
         if (scenario) {
             const vehicle_simulation::PassiveContactObservationPlan plan(
@@ -173,7 +192,7 @@ int SimulateProject(const ProjectRunPaths& paths) {
             contact.emplace(plan.Replay(*context, clock, times, trajectory.sampled_states));
         }
         phase = "publication";
-        std::cout << "Publishing results" << std::endl;
+        WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()}});
         vehicle_simulation::PublishPassiveSimulationResult(
             result, assembled, clock, times, trajectory.sampled_states, integration,
             contact ? &*contact : nullptr, inputs);
@@ -183,7 +202,8 @@ int SimulateProject(const ProjectRunPaths& paths) {
                         integration.timings()});
         throw;
     }
-    std::cout << "Completed " << times.size() << " samples in " << paths.output << '\n';
+    WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
+                   {"sample_count", times.size()}, {"output_directory", paths.output.string()}});
     return 0;
 }
 }  // namespace

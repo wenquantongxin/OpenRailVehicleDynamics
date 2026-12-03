@@ -447,8 +447,16 @@ void CheckDenseStateSamplingTransaction(
                            MakeTolerances(2));
 
     const std::array same_time{kInitialTime};
+    double last_step_time = kInitialTime;
+    std::size_t reported_steps = 0;
+    const auto observe_step = [&](double time_seconds) {
+        Expect(time_seconds > last_step_time && accepted->time_seconds() == kInitialTime,
+               "internal progress advances while the public context remains at entry");
+        last_step_time = time_seconds;
+        ++reported_steps;
+    };
     const Eigen::MatrixXd same_time_samples =
-        advancer->AdvanceToWithDenseStateSamples(kInitialTime, same_time);
+        advancer->AdvanceToWithDenseStateSamples(kInitialTime, same_time, observe_step);
     Expect(same_time_samples.rows() == 2 && same_time_samples.cols() == 1 &&
                same_time_samples.col(0) == initial,
            "a one-column same-time sample copies the accepted state exactly");
@@ -481,8 +489,11 @@ void CheckDenseStateSamplingTransaction(
     const std::array<double, 5> times{kInitialTime, 0.35, 0.4, 0.475,
                                       0.55};
     const Eigen::MatrixXd samples =
-        advancer->AdvanceToWithDenseStateSamples(times.back(), times);
+        advancer->AdvanceToWithDenseStateSamples(times.back(), times, observe_step);
     const auto integration_statistics = advancer->integration_statistics();
+    Expect(reported_steps == integration_statistics.successful_internal_step_count &&
+               last_step_time == times.back(),
+           "each accepted internal step reports its endpoint through the terminal time");
     Expect(integration_statistics.successful_internal_step_count > 0 &&
                integration_statistics.right_hand_side_evaluation_count > 0,
            "the system advancer exposes its backend work after one public advance");

@@ -95,10 +95,12 @@ class VehicleIntegration final {
     VehicleIntegration(const VehicleIntegration&) = delete;
     VehicleIntegration& operator=(const VehicleIntegration&) = delete;
 
-    Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times);
+    Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times,
+                            const std::function<void(double)>& on_accepted_step = {});
     [[nodiscard]] PassiveVehicleTrajectory AdvancePassiveWindow(
         std::span<const double> sample_times,
-        const Eigen::Ref<const Eigen::VectorXd>& initial_state);
+        const Eigen::Ref<const Eigen::VectorXd>& initial_state,
+        const std::function<void(double)>& on_accepted_step = {});
     void Synchronize();
     [[nodiscard]] std::string_view method_identifier() const noexcept;
     [[nodiscard]] const IntegrationWorkLedger& ledger() const { return ledger_; }

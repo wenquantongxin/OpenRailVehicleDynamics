@@ -78,8 +78,8 @@ VehicleProjectEditingSession::ResolvedSamples::ResolvedSamples(
     : data(std::move(samples)), field(configuration::ResolveTrackIrregularityField(data).field) {}
 
 void VehicleProjectEditingSession::ImportIrregularity(configuration::TrackIrregularityData data) {
-    ResolvedSamples imported(std::move(data));
-    const fs::path filename = imported.data.identifier + ".json";
+    auto imported = std::make_shared<const ResolvedSamples>(std::move(data));
+    const fs::path filename = imported->data.identifier + ".json";
     unsigned ordinal = 1;
     auto ref = PackagePath(filename, ordinal);
     while (import_origins_.contains(ref))
@@ -115,8 +115,10 @@ VehicleProjectEditingSession::ResolveIrregularityField() {
     configuration::TrackIrregularityData samples;
     if (const auto* ref = std::get_if<ImportedIrregularity>(&source)) {
         const auto& origin = import_origins_.at(ref->manifest_path);
-        if (const auto* pending = std::get_if<ResolvedSamples>(&origin))
-            return pending->field;
+        if (const auto* pending = std::get_if<std::shared_ptr<const ResolvedSamples>>(&origin)) {
+            resolved_samples_ = *pending;
+            return resolved_samples_->field;
+        }
         samples = configuration::internal::ReadImportedIrregularity(std::get<fs::path>(origin),
                                                                     ref->manifest_path);
     } else if (const auto* library = std::get_if<LibraryIrregularity>(&source)) {
@@ -125,9 +127,35 @@ VehicleProjectEditingSession::ResolveIrregularityField() {
         return {};
     }
     // Re-read external samples on every check, retaining the resolved field for identical data.
-    if (!referenced_samples_ || samples != referenced_samples_->data)
-        referenced_samples_.emplace(std::move(samples));
-    return referenced_samples_->field;
+    if (!resolved_samples_ || samples != resolved_samples_->data)
+        resolved_samples_ = std::make_shared<const ResolvedSamples>(std::move(samples));
+    return resolved_samples_->field;
+}
+
+std::expected<vehicle_project::VehicleProjectFileLocation, MechanicalCheckMessage>
+VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
+    auto report = CheckMechanics();
+    if (!report.refusals.empty())
+        return std::unexpected(std::move(report.refusals.front()));
+
+    vehicle_project::VehicleProjectFileLocation file{
+        fs::absolute(directory),
+        associated_file_ ? associated_file_->name : project_.vehicle_definition.vehicle_name};
+    if (!fs::create_directory(file.directory))
+        throw std::invalid_argument("snapshot directory already exists: " + file.directory.string());
+    try {
+        if (const auto* imported = ImportOf(project_)) {
+            const auto manifest = file.directory / imported->manifest_path;
+            fs::create_directories(manifest.parent_path());
+            configuration::internal::WriteTrackIrregularityPackage(resolved_samples_->data, manifest);
+        }
+        vehicle_project::WriteVehicleProjectFile(project_, file);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(file.directory, ignored);
+        throw;
+    }
+    return file;
 }
 
 bool VehicleProjectEditingSession::WriteProjectWithImports(
@@ -172,7 +200,7 @@ bool VehicleProjectEditingSession::WriteProjectWithImports(
                                                                   manifest);
         else
             configuration::internal::WriteTrackIrregularityPackage(
-                std::get<ResolvedSamples>(origin).data, manifest);
+                std::get<std::shared_ptr<const ResolvedSamples>>(origin)->data, manifest);
         fs::rename(pending, destination);
         published = true;
         auto saved = project;

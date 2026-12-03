@@ -131,14 +131,15 @@ class SystemContinuousStateAdvancer::Implementation final {
     }
 
     void AdvanceTo(double target_time_seconds) {
-        AdvanceToImpl(target_time_seconds, {}, nullptr);
+        AdvanceToImpl(target_time_seconds, {}, nullptr, {});
     }
 
     Eigen::MatrixXd AdvanceToWithDenseStateSamples(
         double target_time_seconds,
-        std::span<const double> sample_times_seconds) {
+        std::span<const double> sample_times_seconds,
+        const std::function<void(double)>& on_accepted_step) {
         Eigen::MatrixXd samples;
-        AdvanceToImpl(target_time_seconds, sample_times_seconds, &samples);
+        AdvanceToImpl(target_time_seconds, sample_times_seconds, &samples, on_accepted_step);
         return samples;
     }
 
@@ -152,7 +153,8 @@ class SystemContinuousStateAdvancer::Implementation final {
 
     void AdvanceToImpl(double target_time_seconds,
                        std::span<const double> sample_times_seconds,
-                       Eigen::MatrixXd* samples) {
+                       Eigen::MatrixXd* samples,
+                       const std::function<void(double)>& on_accepted_step) {
         if (!std::isfinite(target_time_seconds)) {
             throw std::invalid_argument(
                 "system continuous-state advancer: target time must be "
@@ -309,6 +311,8 @@ class SystemContinuousStateAdvancer::Implementation final {
                 }
                 expected_step_begin_time_seconds = step.end_time_seconds;
                 reached_target = step.reached_stop;
+                if (on_accepted_step)
+                    on_accepted_step(step.end_time_seconds);
             }
             if (samples != nullptr &&
                 next_sample + 1 != sample_times_seconds.size()) {
@@ -409,10 +413,11 @@ void SystemContinuousStateAdvancer::AdvanceTo(double target_time_seconds) {
 Eigen::MatrixXd
 SystemContinuousStateAdvancer::AdvanceToWithDenseStateSamples(
     double target_time_seconds,
-    std::span<const double> sample_times_seconds) {
+    std::span<const double> sample_times_seconds,
+    const std::function<void(double)>& on_accepted_step) {
     try {
         return implementation_->AdvanceToWithDenseStateSamples(
-            target_time_seconds, sample_times_seconds);
+            target_time_seconds, sample_times_seconds, on_accepted_step);
     } catch (const internal::CoordinateIntegrationFailure& failure) {
         internal::RethrowCoordinateNumericalFailure(failure);
     }

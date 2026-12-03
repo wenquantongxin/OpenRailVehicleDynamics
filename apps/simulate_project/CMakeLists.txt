@@ -1,7 +1,7 @@
 add_executable(orvd_simulate_project simulate_vehicle_project.cc)
 orvd_configure_first_party_target(orvd_simulate_project)
 target_link_libraries(orvd_simulate_project PRIVATE
-    orvd_vehicle_project_editing orvd_vehicle_simulation)
+    orvd_vehicle_project_editing orvd_vehicle_simulation nlohmann_json::nlohmann_json)
 # Installed products resolve co-installed libraries relative to the executable.
 # A separate shared dependency prefix is selected by the runtime loader environment.
 if(UNIX)

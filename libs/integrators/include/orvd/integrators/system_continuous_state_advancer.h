@@ -3,6 +3,7 @@
 /// @file
 /// Accepted/trial transaction boundary for continuous system advancement.
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -85,7 +86,9 @@ class SystemContinuousStateAdvancer final {
     /// increasing. Its first entry must equal the accepted time and its last
     /// entry must equal `target_time_seconds`. The first and last columns equal
     /// the entry and accepted endpoint states, respectively. Intermediate
-    /// sample times do not become numerical-backend stops.
+    /// sample times do not become numerical-backend stops. When supplied,
+    /// on_accepted_step receives each successful internal endpoint time in seconds.
+    /// The public context is committed only after the whole advance succeeds.
     ///
     /// The returned matrix and the accepted endpoint are one transaction. Any
     /// failure after entering the backend returns no matrix, leaves the
@@ -94,7 +97,8 @@ class SystemContinuousStateAdvancer final {
     /// backend.
     [[nodiscard]] Eigen::MatrixXd AdvanceToWithDenseStateSamples(
         double target_time_seconds,
-        std::span<const double> sample_times_seconds);
+        std::span<const double> sample_times_seconds,
+        const std::function<void(double)>& on_accepted_step = {});
 
     /// Returns cumulative backend work without entering the RHS hot path.
     /// The counters restart after a successful explicit synchronization,

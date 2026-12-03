@@ -262,6 +262,11 @@ class VehicleProjectEditingSession {
     // revision and the association as they were.
     void SaveVehicleProjectAs(const vehicle_project::VehicleProjectFileLocation& file);
 
+    // Write the checked revision and its imported samples into a new directory.
+    // A refusal leaves no snapshot. Freezing preserves the file association and edit history.
+    [[nodiscard]] std::expected<vehicle_project::VehicleProjectFileLocation, MechanicalCheckMessage>
+    FreezeProject(const std::filesystem::path& directory);
+
     // Checks the current project (vehicle_project_mechanical_check_report.h).
     // The most recent mechanically valid revision supplies the preview, independently
     // of simulation timing and integration settings.
@@ -296,9 +301,9 @@ class VehicleProjectEditingSession {
         configuration::TrackIrregularityData data;
         std::shared_ptr<const configuration::SpatialField> field;
     };
-    using ImportOrigin = std::variant<std::filesystem::path, ResolvedSamples>;
+    using ImportOrigin = std::variant<std::filesystem::path, std::shared_ptr<const ResolvedSamples>>;
     std::map<std::filesystem::path, ImportOrigin> import_origins_;
-    std::optional<ResolvedSamples> referenced_samples_;
+    std::shared_ptr<const ResolvedSamples> resolved_samples_;
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.

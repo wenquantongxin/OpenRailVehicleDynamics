@@ -99,12 +99,13 @@ void VehicleIntegration::Capture() {
 }
 
 Eigen::MatrixXd VehicleIntegration::Advance(
-    double stop, std::span<const double> sample_times) {
+    double stop, std::span<const double> sample_times,
+    const std::function<void(double)>& on_accepted_step) {
     try {
         Eigen::MatrixXd states;
         {
             ScopedIntegrationTimer timer(timings_.advance_wall_seconds);
-            states = advancer_->AdvanceToWithDenseStateSamples(stop, sample_times);
+            states = advancer_->AdvanceToWithDenseStateSamples(stop, sample_times, on_accepted_step);
         }
         Capture();
         return states;
@@ -115,8 +116,9 @@ Eigen::MatrixXd VehicleIntegration::Advance(
 }
 
 PassiveVehicleTrajectory VehicleIntegration::AdvancePassiveWindow(
-    std::span<const double> sample_times, const Eigen::Ref<const Eigen::VectorXd>& initial_state) {
-    auto dense_states = Advance(requested_terminal_time_seconds_, sample_times);
+    std::span<const double> sample_times, const Eigen::Ref<const Eigen::VectorXd>& initial_state,
+    const std::function<void(double)>& on_accepted_step) {
+    auto dense_states = Advance(requested_terminal_time_seconds_, sample_times, on_accepted_step);
     if (dense_states.rows() != system_.continuous_state_size() ||
         dense_states.cols() != static_cast<Eigen::Index>(sample_times.size()) ||
         !dense_states.allFinite() ||

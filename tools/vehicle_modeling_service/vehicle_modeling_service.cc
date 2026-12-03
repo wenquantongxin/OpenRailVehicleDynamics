@@ -479,6 +479,14 @@
 //     empty and holds only A-Z, a-z, 0-9, '.', '_' and '-'. A refused save
 //     changes nothing and leaves no file half written.
 //
+//   freeze_project  {"directory": "<new snapshot directory>"}
+//     result: {"name": "<project name>", "file": "<absolute snapshot file>",
+//              "source_directory": "<associated project directory>" or null}
+//     The response revision identifies the frozen project. An unsaved project uses its model
+//     name. The first check refusal keeps its location; warnings permit freezing. The new
+//     directory contains the project and the imported samples used in that check.
+//     The file association, revision and history stay with the live session.
+//
 //   check
 //     result: {"passed": <bool>, "refusals": [<error>, ...], "warnings": [<error>, ...],
 //              "coverage_statements": ["<sentence>", ...]}
@@ -1830,6 +1838,19 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "save_vehicle_project_as") {
             open_session.SaveVehicleProjectAs(DecodeVehicleProjectFileLocation(request));
             return Accepted(id, open_session, Json::object());
+        }
+        if (command == "freeze_project") {
+            const auto file = open_session.FreezeProject(request.at("directory").get<std::string>());
+            if (!file) {
+                const auto& refusal = file.error();
+                return Refused(id, refusal.subject, refusal.property_name, refusal.reason);
+            }
+            const auto& source = open_session.associated_file();
+            const Json directory = source ? Json(std::filesystem::absolute(source->directory).string())
+                                          : Json(nullptr);
+            return Accepted(id, open_session, Json{
+                {"name", file->name}, {"file", orvd::vehicle_project::VehicleProjectFilePath(*file).string()},
+                {"source_directory", directory}});
         }
         if (command == "get_visual_geometry") {
             return Accepted(id, open_session, EncodeVisualGeometry(open_session.project()));
