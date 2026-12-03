@@ -16,9 +16,6 @@ namespace orvd::configuration {
 
 wheel_rail_contact::ProfilePoints ContactProfileReference::ReadFrom(
     const std::filesystem::path& data_root) const {
-    if (data_root.empty())
-        throw std::invalid_argument(
-            "vehicle wheel-rail contact: the explicitly supplied ORVD data root is empty");
     try {
         return internal::WithRecordLocation(
             typeid(*this), {},
@@ -101,25 +98,14 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
         .material = settings.material,
         .creep_coefficients_outside_table = settings.creep_coefficients_outside_table,
     };
-    WithRecordLocation(
-        typeid(startup_binding), {},
-        [&] {
-            RequireMatchingLogicalIdentifier(
-                startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
-                "vehicle wheel-rail contact: wheel profile identifier", "contact record");
-        },
-        "wheel_profile_identifier");
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
+        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
     cross_section.RequireDatumProfile(startup_binding.rail_profile_identifier);
-    WithRecordLocation(
-        typeid(startup_binding), {},
-        [&] {
-            RequireMatchingLogicalIdentifier(
-                startup_binding.wheel_rail_contact_strategy_identifier,
-                record.computation.contact_strategy_identifier,
-                "vehicle wheel-rail contact: wheel-rail contact strategy identifier",
-                "contact record");
-        },
-        "wheel_rail_contact_strategy_identifier");
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_rail_contact_strategy_identifier,
+        record.computation.contact_strategy_identifier,
+        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
     if (!std::isfinite(rail_profile_reference_vertical_offset_meters)) {
         Reject(vehicle, "the rail profile reference vertical offset is not finite");
     }

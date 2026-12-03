@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -8,6 +9,14 @@
 #include "orvd/integrators/mechanical_integration_configuration.h"
 
 namespace orvd::integrators {
+
+namespace method_words {
+inline constexpr std::string_view kCvodeBdf2 = "cvode_bdf2";
+inline constexpr std::string_view kCvodeBdf5 = "cvode_bdf5";
+inline constexpr std::string_view kRadau5 = "radau5";
+inline constexpr std::string_view kNewmark = "newmark";
+inline constexpr std::string_view kZhai = "zhai";
+}  // namespace method_words
 
 inline constexpr std::size_t kDefaultMaximumInternalStepsPerAdvance = 1'000'000;
 

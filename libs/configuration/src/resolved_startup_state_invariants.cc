@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "configuration_identifier_validation.h"
 #include "record_validation_error.h"
 
 namespace orvd::configuration::internal {
@@ -34,23 +35,6 @@ void RequireFiniteVector(const Eigen::Vector3d& value,
                          const std::string& what) {
     if (!value.allFinite()) {
         Reject(what + " has a component that is not finite");
-    }
-}
-
-void RequireIdentifier(std::string_view identifier, const std::string& what) {
-    if (identifier.empty()) {
-        Reject(what + " is empty");
-    }
-    for (const char character : identifier) {
-        const bool admitted = (character >= 'A' && character <= 'Z') ||
-                              (character >= 'a' && character <= 'z') ||
-                              (character >= '0' && character <= '9') ||
-                              character == '.' || character == '_' ||
-                              character == '-';
-        if (!admitted) {
-            Reject(what + " is '" + std::string(identifier) +
-                   "', which contains a character outside [A-Za-z0-9._-]");
-        }
     }
 }
 
@@ -82,7 +66,10 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
                                 std::string_view prefix = {}) {
         WithRecordLocation(
             typeid(record), {},
-            [&] { RequireIdentifier(value, field(std::string(prefix) + std::string(member))); },
+            [&] {
+                RequireConfigurationIdentifier(value, field(std::string(prefix) + std::string(member)),
+                                               "logical identity");
+            },
             member);
     };
     identifier(state.vehicle_binding, state.vehicle_binding.mechanical_definition_identifier,

@@ -264,6 +264,13 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
     memory_snapshot = scratch / "memory-snapshot"
     disk_snapshot = scratch / "disk-snapshot"
     with editing_session(service, root) as request:
+        draft = read_json(project_file)
+        draft["vehicle_definition"]["vehicle_name"] = "unnamed model"
+        write_json(scratch / "draft.vehicle_project.json", draft)
+        request("new_project_from_template", directory=str(scratch), name="draft")
+        refused = request("freeze_project", directory=str(memory_snapshot), accepted=False)
+        assert "vehicle project name" in refused["error"]["message"] and not memory_snapshot.exists()
+
         request("open_vehicle_project", directory=str(project_file.parent),
                 name=project_file.name.removesuffix(".vehicle_project.json"))
         request("set_property", **duration, value="0.004")

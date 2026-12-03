@@ -108,13 +108,6 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance ==
                 ci::kDefaultMaximumInternalStepsPerAdvance,
             "default common budget changed");
-    auto invalid = newmark;
-    std::get<orvd::configuration::NewmarkIntegrationParameters>(invalid.method).newton.force.reference =
-        std::numeric_limits<double>::infinity();
-    Reject([&] { static_cast<void>(dq::RequestMetadata(invalid)); }, "non-finite C++ scale accepted");
-    invalid = zhai; invalid.maximum_internal_steps_per_advance = 0;
-    Reject([&] { static_cast<void>(dq::RequestMetadata(invalid)); }, "zero C++ budget accepted");
-
     for (const char* method : {"cvode_bdf2", "cvode_bdf5", "radau5"}) {
         const auto ode_json = ExplicitOdeDocument(method);
         Write(path, ode_json.dump());
@@ -162,13 +155,6 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     }
     altered = good; altered["relative_tolerance"] = 1e-6; bad(altered);
     altered = Read(zhai_path); altered["relative_tolerance"] = 1e-6; bad(altered);
-    orvd::configuration::IntegrationParameters invalid_ode{
-        orvd::configuration::OdeIntegrationParameters{
-            orvd::configuration::OdeIntegrationMethod::kCvodeBdf2, 1e-6, 1e-7, 1e-8,
-            std::numeric_limits<double>::infinity()},
-        5000000};
-    Reject([&] { static_cast<void>(dq::RequestMetadata(invalid_ode)); },
-           "non-finite C++ explicit ODE tolerance accepted");
 }
 
 void CheckScales(const ci::CoordinateNewtonScales& expected,

@@ -1,11 +1,10 @@
 #pragma once
 
-#include <string>
 #include <string_view>
 
 namespace orvd::configuration::internal {
 
-void RequireConfigurationIdentifier(const std::string& identifier, const std::string& path,
+void RequireConfigurationIdentifier(std::string_view identifier, std::string_view path,
                                     std::string_view what);
 
 void RequireMatchingLogicalIdentifier(std::string_view actual, std::string_view expected,

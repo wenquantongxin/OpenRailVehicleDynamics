@@ -183,8 +183,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     vehicle_simulation::VehicleIntegration integration(
         vehicle_simulation::MakeVehicleIntegrationConfiguration(settings.integration,
                                                                 assembled.system()),
-        assembled, *context, clock.terminal_time_seconds(),
-        configuration::IntegrationMethodWord(settings.integration.method), record_failure);
+        assembled, *context, clock.terminal_time_seconds(), record_failure);
     try {
         // Always report the first and final internal endpoints. Limit intervening pipe writes
         // by wall time so a small integration step does not flood the reader.

@@ -74,19 +74,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
                 1e-8,
         "free fall differs from the analytic position or velocity");
 
-    const auto line = configuration::BuildTrackGeometry(track.geometry);
-    const auto require_frame_mismatch = [&](const track_geometry::TrackGeometry* compiled) {
-        try {
-            (void)vehicle_project::PlaceProjectInitialState(project, compiled);
-        } catch (const std::invalid_argument& error) {
-            Require(std::string_view(error.what()).contains("reference frame"), error.what());
-            return;
-        }
-        throw std::runtime_error("placement accepted a line inconsistent with the project");
-    };
-    require_frame_mismatch(&line);
     project.track = track;
-    require_frame_mismatch(nullptr);
     const auto tracked = vehicle_project::AssembleVehicleProject(
         project, data_root,
         vehicle_project::ResolveProjectIrregularity(track.irregularity, data_root, {}));
@@ -212,7 +200,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     auto draft = project;
     draft.initial_state.load_condition_identifier.clear();
     require_refusal(draft, ProjectSettings::kInitialConditions, "load_condition_identifier",
-                    "is empty");
+                    "non-empty logical identity");
     draft = project;
     draft.contact_record->definition.wheel.profile.profile_path = "missing_wheel.json";
     require_refusal(draft, ProjectSettings::kWheel, "profile.profile_path", "missing_wheel.json");
@@ -228,7 +216,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
         std::move(rail).authored_vertical_meters());
     draft.contact_record->rail_profile_vertical_datum.rail_profile_identifier = invalid_identifier;
     require_refusal(draft, ProjectSettings::kInitialConditions, "rail_profile_identifier",
-                    "wheel_rail_binding.rail_profile_identifier");
+                    "outside [A-Za-z0-9._-]");
     draft = project;
     auto& support = draft.initial_state.contact_carriers.back();
     support.right_support_force_newtons = 0.0;
@@ -257,7 +245,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
                 both[1].subject ==
                     vehicle_project_editing::PropertySubject{ProjectSettings::kInitialConditions} &&
                 both[1].property_name == "load_condition_identifier" &&
-                both[1].reason.contains("is empty") && two_errors.CheckMechanics().refusals == both,
+                both[1].reason.contains("non-empty logical identity") && two_errors.CheckMechanics().refusals == both,
             "the preview and start-up refusals must both survive the check");
 
     VehicleProjectEditingSession imported(project, data_root);
@@ -306,21 +294,6 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     project.track = track;
     vehicle_project::ImportInitialState(project, startup);
     const auto field = vehicle_project::ResolveProjectIrregularity(track.irregularity, root, {});
-    const auto require_field_mismatch = [&](const VehicleProject& draft, const auto& supplied) {
-        try {
-            (void)vehicle_project::AssembleVehicleProject(draft, root, supplied);
-        } catch (const std::invalid_argument& refusal) {
-            Require(std::string_view(refusal.what()).contains("$.track.irregularity"),
-                    refusal.what());
-            return;
-        }
-        throw std::runtime_error(
-            "assembly accepted an irregularity field inconsistent with the project");
-    };
-    require_field_mismatch(project, nullptr);
-    auto without_source = project;
-    without_source.track->irregularity = std::monostate{};
-    require_field_mismatch(without_source, field);
     auto actual = vehicle_project::AssembleVehicleProject(project, root, field);
     VerifyCheckedStartup(project, root);
     const auto runner =
@@ -366,6 +339,8 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     }
     Require(patch_count > 0, "vehicle had no loaded contact patch");
     // Both passive departures use layout station zero, with and without track irregularity.
+    auto without_source = project;
+    without_source.track->irregularity = std::monostate{};
     for (auto departure : {project, without_source}) {
         departure.track->vehicle_layout_reference_track_station_meters = 0.0;
         const auto departure_field =

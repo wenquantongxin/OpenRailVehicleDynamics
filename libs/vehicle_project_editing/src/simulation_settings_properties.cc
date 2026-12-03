@@ -1,6 +1,7 @@
 #include <charconv>
 #include <limits>
 
+#include "integration_parameter_fields.h"
 #include "simulation_settings_editing.h"
 #include "vehicle_project_settings_property_tables.h"
 
@@ -114,6 +115,17 @@ Property MethodNumber(std::string_view name, PropertyTitle title) {
             Holds<Method>};
 }
 
+template <const auto& field>
+Property OdeTolerance(PropertyTitle title) {
+    return MethodNumber<field.member>(field.name, title);
+}
+
+template <const auto& family, const auto& scale>
+Property NewtonScale(PropertyTitle title) {
+    static const auto name = configuration::internal::NewtonParameterPath(family.name, scale.name);
+    return MethodNumber<&Newmark::newton, family.member, scale.member>(name, title);
+}
+
 template <auto access, bool seconds = false>
 constexpr ConvertedText IntegerProperty() {
     return {[](const Record& settings) {
@@ -133,11 +145,11 @@ constexpr ConvertedText IntegerProperty() {
 }
 
 constexpr auto kMethods = TokenChoices(std::to_array<TitledChoice>({
-    {"cvode_bdf2", {"CVODE BDF2", "后向差分（最高二阶）"}},
-    {"cvode_bdf5", {"CVODE BDF5", "后向差分（最高五阶）"}},
-    {"radau5", {"Radau5", "五阶 Radau 法"}},
-    {"newmark", {"Newmark", "平均加速度法"}},
-    {"zhai", {"Zhai", "翟方法"}},
+    {integrators::method_words::kCvodeBdf2, {"CVODE BDF2", "后向差分（最高二阶）"}},
+    {integrators::method_words::kCvodeBdf5, {"CVODE BDF5", "后向差分（最高五阶）"}},
+    {integrators::method_words::kRadau5, {"Radau5", "五阶 Radau 法"}},
+    {integrators::method_words::kNewmark, {"Newmark", "平均加速度法"}},
+    {integrators::method_words::kZhai, {"Zhai", "翟方法"}},
 }));
 
 }  // namespace
@@ -155,15 +167,15 @@ std::string_view SimulationPropertyForField(std::string_view field) {
 
 std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
 SimulationSettingsProperties() {
-    using Newton = integrators::NewmarkNewtonConfiguration;
-    using Coordinate = integrators::CoordinateNewtonScales;
-    using Force = integrators::SeriesForceNewtonScales;
+    using namespace integrators::newton_fields;
+    using namespace configuration::internal;
     using Selection = SettingsSelection<Record, std::string_view>;
     constexpr auto step = [](auto& settings) -> auto& {
         if (auto* method = std::get_if<Newmark>(&settings.integration.method))
             return method->step_size_nanoseconds;
         return std::get<Zhai>(settings.integration.method).step_size_nanoseconds;
     };
+    static const auto iterations = NewtonParameterPath({}, kMaximumIterations.name);
     static const auto properties = std::to_array<Property>({
         {SimulationPropertyForField("duration_nanoseconds"),
          {"Duration (s)", "时长 (s)"},
@@ -192,71 +204,47 @@ SimulationSettingsProperties() {
          Member(IntegerProperty<[](auto& settings) -> auto& {
              return settings.integration.maximum_internal_steps_per_advance;
          }>())},
-        MethodNumber<&Ode::relative_tolerance>("relative_tolerance",
-                                               {"Relative tolerance", "相对容差"}),
-        MethodNumber<&Ode::generalized_position_absolute_tolerance>(
-            "generalized_position_absolute_tolerance",
-            {"Position absolute tolerance", "广义位置绝对容差"}),
-        MethodNumber<&Ode::generalized_velocity_absolute_tolerance>(
-            "generalized_velocity_absolute_tolerance",
-            {"Velocity absolute tolerance", "广义速度绝对容差"}),
-        MethodNumber<&Ode::series_force_absolute_tolerance_newtons>(
-            "series_force_absolute_tolerance_newtons",
-            {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"}),
+        OdeTolerance<kRelativeTolerance>({"Relative tolerance", "相对容差"}),
+        OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
+        OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
+        OdeTolerance<kForceTolerance>({"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"}),
         {SimulationPropertyForField("step_size_nanoseconds"),
          {"Nominal step size (s)", "名义步长 (s)"},
          Member(IntegerProperty<step, true>()),
          [](const Record& settings) { return !Holds<Ode>(settings); }},
-        {"newton.maximum_iterations",
+        {iterations,
          {"Maximum Newton iterations", "Newton 迭代上限"},
          Member(IntegerProperty<[](auto& settings) -> auto& {
-             return MethodMember<&Newmark::newton, &Newton::maximum_iterations>(settings);
+             return MethodMember<&Newmark::newton, kMaximumIterations.member>(settings);
          }>()),
          Holds<Newmark>},
-        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::position_correction>(
-            "newton.scales.translation.position_correction",
+        NewtonScale<kTranslation, kPositionCorrection>(
             {"Translation position correction (m)", "平动位置修正尺度 (m)"}),
-        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::velocity_correction>(
-            "newton.scales.translation.velocity_correction",
+        NewtonScale<kTranslation, kVelocityCorrection>(
             {"Translation velocity correction (m/s)", "平动速度修正尺度 (m/s)"}),
-        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::acceleration_residual>(
-            "newton.scales.translation.acceleration_residual",
+        NewtonScale<kTranslation, kAccelerationResidual>(
             {"Translation acceleration residual (m/s²)", "平动加速度残差尺度 (m/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::acceleration_reference>(
-            "newton.scales.translation.acceleration_reference",
+        NewtonScale<kTranslation, kAccelerationReference>(
             {"Translation acceleration reference (m/s²)", "平动加速度参考尺度 (m/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::position_correction>(
-            "newton.scales.angle.position_correction",
+        NewtonScale<kAngle, kPositionCorrection>(
             {"Angle position correction (rad)", "转角位置修正尺度 (rad)"}),
-        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::velocity_correction>(
-            "newton.scales.angle.velocity_correction",
+        NewtonScale<kAngle, kVelocityCorrection>(
             {"Angle velocity correction (rad/s)", "转角速度修正尺度 (rad/s)"}),
-        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::acceleration_residual>(
-            "newton.scales.angle.acceleration_residual",
+        NewtonScale<kAngle, kAccelerationResidual>(
             {"Angle acceleration residual (rad/s²)", "转角加速度残差尺度 (rad/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::acceleration_reference>(
-            "newton.scales.angle.acceleration_reference",
+        NewtonScale<kAngle, kAccelerationReference>(
             {"Angle acceleration reference (rad/s²)", "转角加速度参考尺度 (rad/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::position_correction>(
-            "newton.scales.quaternion.position_correction",
+        NewtonScale<kQuaternion, kPositionCorrection>(
             {"Quaternion position correction (1)", "四元数位置修正尺度 (1)"}),
-        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::velocity_correction>(
-            "newton.scales.quaternion.velocity_correction",
+        NewtonScale<kQuaternion, kVelocityCorrection>(
             {"Quaternion velocity correction (1/s)", "四元数速度修正尺度 (1/s)"}),
-        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::acceleration_residual>(
-            "newton.scales.quaternion.acceleration_residual",
+        NewtonScale<kQuaternion, kAccelerationResidual>(
             {"Quaternion acceleration residual (1/s²)", "四元数加速度残差尺度 (1/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::acceleration_reference>(
-            "newton.scales.quaternion.acceleration_reference",
+        NewtonScale<kQuaternion, kAccelerationReference>(
             {"Quaternion acceleration reference (1/s²)", "四元数加速度参考尺度 (1/s²)"}),
-        MethodNumber<&Newmark::newton, &Newton::force, &Force::correction>(
-            "newton.scales.force.correction",
-            {"Series force correction (N)", "串联内力修正尺度 (N)"}),
-        MethodNumber<&Newmark::newton, &Newton::force, &Force::residual>(
-            "newton.scales.force.residual", {"Series force residual (N)", "串联内力残差尺度 (N)"}),
-        MethodNumber<&Newmark::newton, &Newton::force, &Force::reference>(
-            "newton.scales.force.reference",
-            {"Series force reference (N)", "串联内力参考尺度 (N)"}),
+        NewtonScale<kForce, kCorrection>({"Series force correction (N)", "串联内力修正尺度 (N)"}),
+        NewtonScale<kForce, kResidual>({"Series force residual (N)", "串联内力残差尺度 (N)"}),
+        NewtonScale<kForce, kReference>({"Series force reference (N)", "串联内力参考尺度 (N)"}),
     });
     return properties;
 }

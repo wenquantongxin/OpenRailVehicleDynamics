@@ -11,9 +11,9 @@ namespace orvd::configuration {
 namespace {
 
 constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
-    {OdeIntegrationMethod::kCvodeBdf2, "cvode_bdf2"},
-    {OdeIntegrationMethod::kCvodeBdf5, "cvode_bdf5"},
-    {OdeIntegrationMethod::kRadau5, "radau5"},
+    {OdeIntegrationMethod::kCvodeBdf2, integrators::method_words::kCvodeBdf2},
+    {OdeIntegrationMethod::kCvodeBdf5, integrators::method_words::kCvodeBdf5},
+    {OdeIntegrationMethod::kRadau5, integrators::method_words::kRadau5},
 };
 
 void RequireValidOdeTolerances(const OdeIntegrationParameters& method) {
@@ -43,9 +43,10 @@ std::string_view IntegrationMethodWord(const IntegrationMethod& method) {
         for (const auto& [value, word] : kOdeMethods)
             if (value == ode->method)
                 return word;
-        throw std::invalid_argument("unsupported ODE method");
+        std::unreachable();
     }
-    return std::holds_alternative<NewmarkIntegrationParameters>(method) ? "newmark" : "zhai";
+    return std::holds_alternative<NewmarkIntegrationParameters>(method)
+               ? integrators::method_words::kNewmark : integrators::method_words::kZhai;
 }
 
 OdeIntegrationMethod OdeMethodFromWord(std::string_view word) {
@@ -53,6 +54,11 @@ OdeIntegrationMethod OdeMethodFromWord(std::string_view word) {
         if (word == name)
             return value;
     throw std::invalid_argument("unknown integration method '" + std::string(word) + "'");
+}
+
+std::string internal::NewtonParameterPath(std::string_view family, std::string_view field) {
+    return family.empty() ? "newton." + std::string(field)
+                          : "newton.scales." + std::string(family) + "." + std::string(field);
 }
 
 void RequireValidIntegrationParameters(const IntegrationParameters& parameters) {
@@ -73,10 +79,8 @@ void RequireValidIntegrationParameters(const IntegrationParameters& parameters) 
                 try {
                     integrators::RequireValidNewtonParameters(method.newton);
                 } catch (const integrators::NewtonParameterError& error) {
-                    const auto field = error.family.empty()
-                                           ? "newton." + error.field
-                                           : "newton.scales." + error.family + "." + error.field;
-                    throw SimulationSettingsError(field, error.what());
+                    throw SimulationSettingsError(
+                        internal::NewtonParameterPath(error.family, error.field), error.what());
                 }
             }
         },

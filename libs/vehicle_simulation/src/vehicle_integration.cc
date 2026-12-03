@@ -35,7 +35,7 @@ auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
         case configuration::OdeIntegrationMethod::kRadau5:
             return integrators::Radau5Configuration{std::move(tolerances)};
     }
-    throw std::invalid_argument("simulation integration configuration: unsupported ODE preset");
+    std::unreachable();
 }
 }  // namespace
 
@@ -69,7 +69,6 @@ VehicleIntegration::VehicleIntegration(
     integrators::SystemIntegrationConfiguration config,
     const configuration::AssembledVehicleSystem& assembled,
     system_assembly::SystemRuntimeContext& accepted, double terminal,
-    std::string_view expected_method_identifier,
     std::function<void(const IntegrationFailure&)> record_failure)
     : record_failure_(std::move(record_failure)),
       system_(assembled.system()), accepted_(accepted), requested_terminal_time_seconds_(terminal) {
@@ -81,9 +80,6 @@ VehicleIntegration::VehicleIntegration(
                 std::move(config), integrators::NoCallTimeAppliedForces{});
         }
         ledger_.BeginEpoch(advancer_->integration_statistics());
-        if (expected_method_identifier != method_identifier()) {
-            throw std::logic_error("constructed backend differs from resolved integration configuration");
-        }
     } catch (...) {
         RecordFailure("construction", terminal, std::current_exception());
         throw;

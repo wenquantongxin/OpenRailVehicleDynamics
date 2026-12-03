@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <stdexcept>
 #include <string>
 
@@ -41,6 +42,44 @@ struct NewmarkNewtonConfiguration final {
     SeriesForceNewtonScales force;
     bool operator==(const NewmarkNewtonConfiguration&) const = default;
 };
+
+// A parameter's name follows its member through validation, file I/O and editing.
+template <class Record, class Value>
+struct IntegrationParameterField {
+    const char* name;
+    Value Record::* member;
+};
+
+namespace newton_fields {
+inline constexpr IntegrationParameterField kMaximumIterations{
+    "maximum_iterations", &NewmarkNewtonConfiguration::maximum_iterations};
+inline constexpr IntegrationParameterField kTranslation{
+    "translation", &NewmarkNewtonConfiguration::translation};
+inline constexpr IntegrationParameterField kAngle{"angle", &NewmarkNewtonConfiguration::angle};
+inline constexpr IntegrationParameterField kQuaternion{
+    "quaternion", &NewmarkNewtonConfiguration::quaternion};
+inline constexpr IntegrationParameterField kForce{"force", &NewmarkNewtonConfiguration::force};
+inline constexpr std::array kCoordinateFamilies{kTranslation, kAngle, kQuaternion};
+
+inline constexpr IntegrationParameterField kPositionCorrection{
+    "position_correction", &CoordinateNewtonScales::position_correction};
+inline constexpr IntegrationParameterField kVelocityCorrection{
+    "velocity_correction", &CoordinateNewtonScales::velocity_correction};
+inline constexpr IntegrationParameterField kAccelerationResidual{
+    "acceleration_residual", &CoordinateNewtonScales::acceleration_residual};
+inline constexpr IntegrationParameterField kAccelerationReference{
+    "acceleration_reference", &CoordinateNewtonScales::acceleration_reference};
+inline constexpr std::array kCoordinateScales{
+    kPositionCorrection, kVelocityCorrection, kAccelerationResidual, kAccelerationReference};
+
+inline constexpr IntegrationParameterField kCorrection{
+    "correction", &SeriesForceNewtonScales::correction};
+inline constexpr IntegrationParameterField kResidual{
+    "residual", &SeriesForceNewtonScales::residual};
+inline constexpr IntegrationParameterField kReference{
+    "reference", &SeriesForceNewtonScales::reference};
+inline constexpr std::array kForceScales{kCorrection, kResidual, kReference};
+}  // namespace newton_fields
 
 // A declared Newton parameter, with its scale family when it belongs to one.
 struct NewtonParameterError : std::invalid_argument {

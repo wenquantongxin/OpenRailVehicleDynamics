@@ -727,7 +727,6 @@ QualificationRunSummary RunVehicleQualification(
             ? nlohmann::json(*run_configuration.track_irregularity_identifier) : nlohmann::json(nullptr);
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, sample_clock.terminal_time_seconds(),
-        numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
         vehicle_simulation::SimulationFailureArchive{
             resolved_run_configuration.output_directory,
             [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
@@ -765,8 +764,8 @@ QualificationRunSummary RunVehicleQualification(
         accepted, sample_clock, sample_times, trajectory.sampled_states, consume_sample);
 
     QualificationRunSummary summary(method_identifier);
-    if (method_identifier == "cvode_bdf2") summary.maximum_bdf_order = 2;
-    if (method_identifier == "cvode_bdf5") summary.maximum_bdf_order = 5;
+    if (const auto& order = numerics.metadata.at("maximum_bdf_order"); !order.is_null())
+        summary.maximum_bdf_order = order.get<int>();
     summary.sample_count = sample_clock.sample_count();
     summary.advance_wall_seconds =
         integration.timings().advance_wall_seconds;

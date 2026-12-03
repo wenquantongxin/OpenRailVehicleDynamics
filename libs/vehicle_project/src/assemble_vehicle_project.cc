@@ -1,7 +1,6 @@
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 
 #include <algorithm>
-#include <stdexcept>
 #include <utility>
 
 #include "orvd/track_geometry/track_inertial_frame.h"
@@ -13,14 +12,6 @@
 
 namespace orvd::vehicle_project {
 namespace {
-
-void RequireMatchingProjectLine(const VehicleProject& project,
-                                const track_geometry::TrackGeometry* line) {
-    if (project.track.has_value() != (line != nullptr)) {
-        throw std::invalid_argument(
-            "vehicle project: the compiled line must match the project's reference frame");
-    }
-}
 
 std::array<double, 2> LineRange(const track_geometry::TrackGeometry& line) {
     return {line.start_track_station_meters(), line.end_track_station_meters()};
@@ -62,7 +53,6 @@ ProjectMechanicalDeclaration::AssembleMechanics(double gravity_meters_per_second
 
 PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project,
                                                    const track_geometry::TrackGeometry* line) {
-    RequireMatchingProjectLine(project, line);
     const auto& state = project.initial_state;
     PlacedProjectInitialState placed{{{},
                                       state.revolute_joints,
@@ -144,15 +134,9 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
     const track_geometry::TrackGeometry* line,
     const std::filesystem::path& data_root,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const {
-    const bool declares_irregularity =
-        project_.track && !std::holds_alternative<std::monostate>(project_.track->irregularity);
-    if (declares_irregularity != static_cast<bool>(irregularity))
-        throw std::invalid_argument(
-            "vehicle project: the resolved irregularity field must match $.track.irregularity");
     const double gravity = RequireProjectGravity(project_);
     if (const auto* record = contact()) {
         const auto startup = GenerateResolvedStartupState(project_);
-        RequireMatchingProjectLine(project_, line);
         const auto& track = project_.track.value();
         return AssembledVehicleProject(configuration::AssembleVehicleContactScenario(
             vehicle, startup, *record, *line, data_root, track.cross_section,

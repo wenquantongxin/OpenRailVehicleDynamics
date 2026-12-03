@@ -90,7 +90,7 @@ class VehicleIntegration final {
         integrators::SystemIntegrationConfiguration configuration,
         const configuration::AssembledVehicleSystem& assembled,
         system_assembly::SystemRuntimeContext& accepted,
-        double requested_terminal_time_seconds, std::string_view expected_method_identifier,
+        double requested_terminal_time_seconds,
         std::function<void(const IntegrationFailure&)> record_failure);
     VehicleIntegration(const VehicleIntegration&) = delete;
     VehicleIntegration& operator=(const VehicleIntegration&) = delete;

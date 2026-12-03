@@ -9,6 +9,7 @@
 namespace orvd::configuration {
 namespace {
 using namespace strict_json;
+using namespace integrators::newton_fields;
 
 template <class Integer>
 Integer ReadInteger(const Json& value, const std::string& path) {
@@ -44,15 +45,15 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
         } else {
             write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
             if constexpr (requires { method.newton; }) {
-                write({"newton", "maximum_iterations"}, method.newton.maximum_iterations);
+                write({"newton", kMaximumIterations.name}, method.newton.maximum_iterations);
                 const auto scales = [&](std::string_view family, const auto& record,
                                         const auto& fields) {
                     for (const auto& [name, member] : fields)
                         write({"newton", "scales", family, name}, record.*member);
                 };
-                for (const auto& [name, member] : internal::kCoordinateFamilies)
-                    scales(name, method.newton.*member, internal::kCoordinateScales);
-                scales("force", method.newton.force, internal::kForceScales);
+                for (const auto& [name, member] : kCoordinateFamilies)
+                    scales(name, method.newton.*member, kCoordinateScales);
+                scales(kForce.name, method.newton.force, kForceScales);
             }
         }
     }, parameters.method);
@@ -68,8 +69,8 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
         ThrowExpected(path + ".method", "present");
     const auto word = RequireString(object.at("method"), path + ".method");
     IntegrationParameters result{};
-    if (word == "newmark" || word == "zhai") {
-        if (word == "newmark")
+    if (word == integrators::method_words::kNewmark || word == integrators::method_words::kZhai) {
+        if (word == integrators::method_words::kNewmark)
             RequireExactKeys(object, path,
                              {"method", "step_size_nanoseconds", "newton",
                               "maximum_internal_steps_per_advance"});
@@ -79,24 +80,24 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
                 {"method", "step_size_nanoseconds", "maximum_internal_steps_per_advance"});
         const auto step = ReadInteger<std::uint64_t>(object.at("step_size_nanoseconds"),
                                                      path + ".step_size_nanoseconds");
-        if (word == "zhai") {
+        if (word == integrators::method_words::kZhai) {
             result.method = ZhaiIntegrationParameters{step};
         } else {
             auto& method = result.method.emplace<NewmarkIntegrationParameters>();
             method.step_size_nanoseconds = step;
             const auto& newton = object.at("newton");
             const auto newton_path = path + ".newton";
-            RequireExactKeys(newton, newton_path, {"maximum_iterations", "scales"});
+            RequireExactKeys(newton, newton_path, {kMaximumIterations.name, "scales"});
             method.newton.maximum_iterations = ReadInteger<int>(
-                newton.at("maximum_iterations"), newton_path + ".maximum_iterations");
+                newton.at(kMaximumIterations.name), newton_path + "." + kMaximumIterations.name);
             const auto& scales = newton.at("scales");
             RequireExactKeys(scales, newton_path + ".scales",
-                             {"translation", "angle", "quaternion", "force"});
+                             {kTranslation.name, kAngle.name, kQuaternion.name, kForce.name});
             for (const auto& [name, member] : kCoordinateFamilies)
                 DecodeNumbers(scales.at(name), newton_path + ".scales." + std::string(name),
                               method.newton.*member, kCoordinateScales);
-            DecodeNumbers(scales.at("force"), newton_path + ".scales.force", method.newton.force,
-                          kForceScales);
+            DecodeNumbers(scales.at(kForce.name), newton_path + ".scales." + kForce.name,
+                          method.newton.force, kForceScales);
         }
     } else {
         auto& method = std::get<OdeIntegrationParameters>(result.method);
@@ -142,7 +143,6 @@ SimulationSettings DecodeSimulationSettings(const Json& object, const std::strin
 
 void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameters,
                                           const IntegrationParameterSink& write) {
-    RequireValidIntegrationParameters(parameters);
     VisitIntegrationMethodFields(parameters, write);
     write({"integrator_recipe_identifier"}, IntegrationMethodWord(parameters.method));
     std::visit([&](const auto& method) {

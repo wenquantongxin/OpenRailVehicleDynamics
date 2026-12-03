@@ -92,29 +92,29 @@ NewmarkCoreConfiguration NewmarkCoordinateLayout::Expand(
     expanded.acceleration_residual_scales.resize(nq_);
     expanded.unknown_reference_scales.resize(nq_ + nz_);
     for (const auto& block : blocks_) {
-        const CoordinateNewtonScales* scales;
+        using namespace newton_fields;
+        const IntegrationParameterField<NewmarkNewtonConfiguration, CoordinateNewtonScales>* family;
         double factor = 1.0;
-        const char* family;
         switch (block.family) {
-            case Family::kTranslation: scales = &solver.translation; family = "translation"; break;
-            case Family::kAngle: scales = &solver.angle; family = "angle"; break;
+            case Family::kTranslation: family = &kTranslation; break;
+            case Family::kAngle: family = &kAngle; break;
             case Family::kQuaternion:
-                scales = &solver.quaternion;
-                family = "quaternion";
+                family = &kQuaternion;
                 factor = reference_q.segment<4>(block.start).norm();
                 RequirePositive(factor, "reference quaternion norm");
                 break;
             default: throw std::logic_error("unknown Newmark coordinate family");
         }
-        const auto put = [&](Eigen::VectorXd& target, double value, const char* field) {
-            const double scaled = factor * value;
-            RequirePositive(scaled, std::string("expanded ") + family + "." + field);
+        const auto& scales = solver.*family->member;
+        const auto put = [&](Eigen::VectorXd& target, const auto& field) {
+            const double scaled = factor * (scales.*field.member);
+            RequirePositive(scaled, std::string("expanded ") + family->name + "." + field.name);
             target.segment(block.start, block.size).setConstant(scaled);
         };
-        put(expanded.position_correction_scales, scales->position_correction, "position_correction");
-        put(expanded.velocity_correction_scales, scales->velocity_correction, "velocity_correction");
-        put(expanded.acceleration_residual_scales, scales->acceleration_residual, "acceleration_residual");
-        put(expanded.unknown_reference_scales, scales->acceleration_reference, "acceleration_reference");
+        put(expanded.position_correction_scales, kPositionCorrection);
+        put(expanded.velocity_correction_scales, kVelocityCorrection);
+        put(expanded.acceleration_residual_scales, kAccelerationResidual);
+        put(expanded.unknown_reference_scales, kAccelerationReference);
     }
     expanded.internal_state_correction_scales = Eigen::VectorXd::Constant(nz_, solver.force.correction);
     expanded.internal_state_residual_scales = Eigen::VectorXd::Constant(nz_, solver.force.residual);

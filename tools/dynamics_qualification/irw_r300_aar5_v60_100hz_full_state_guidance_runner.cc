@@ -848,15 +848,14 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     failure_metadata["sample_period_nanoseconds"] = kObservationPeriodNanoseconds;
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, observation_clock.terminal_time_seconds(),
-        numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
         vehicle_simulation::SimulationFailureArchive{
             resolved.output_directory,
             [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
     const auto method_identifier = integration.method_identifier();
     IrwR300Aar5V60At100HzFullStateGuidanceRunSummary summary(method_identifier);
     summary.control_wall_seconds = startup_control_wall_seconds;
-    if (method_identifier == "cvode_bdf2") summary.maximum_bdf_order = 2;
-    if (method_identifier == "cvode_bdf5") summary.maximum_bdf_order = 5;
+    if (const auto& order = numerics.metadata.at("maximum_bdf_order"); !order.is_null())
+        summary.maximum_bdf_order = order.get<int>();
     event_session.ConfirmBackendSynchronized();
 
     auto contact_workspace = assembled.contact_force_plan()->CreateWorkspace();

@@ -1,5 +1,6 @@
 #include "qualification_integration_configuration.h"
 
+#include "integration_parameter_fields.h"
 #include "orvd/configuration/integration_method_report.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
@@ -36,10 +37,10 @@ Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& 
     Json result{{"integration_configuration_schema_version", 1},
                 {"maximum_internal_steps_per_advance",
                  integrators::kDefaultMaximumInternalStepsPerAdvance}};
+    for (const auto& field : configuration::internal::kOdeTolerances)
+        result[field.name] = nullptr;
     for (const char* field :
-         {"relative_tolerance", "generalized_position_absolute_tolerance",
-          "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons",
-          "integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
+         {"integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
           "step_size_seconds", "newton"})
         result[field] = nullptr;
     if (request) {

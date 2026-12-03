@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <system_error>
 
 #include "configuration_identifier_validation.h"
 #include "orvd/configuration/resolve_track_irregularity_field.h"
@@ -149,25 +148,20 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
     vehicle_project::VehicleProjectFileLocation file{
         fs::absolute(directory),
         associated_file_ ? associated_file_->name : project_.vehicle_definition.vehicle_name};
+    (void)vehicle_project::VehicleProjectFilePath(file);
     if (!fs::create_directory(file.directory))
         throw std::invalid_argument("snapshot directory already exists: " + file.directory.string());
-    try {
-        auto frozen = project_;
-        if (auto* imported = ImportOf(frozen)) {
-            const auto source = imported->manifest_path;
-            auto local = source.lexically_normal();
-            // Keep a project-local package name. External sources get a name in the snapshot.
-            if (local.parent_path().parent_path() != kImportsDirectory)
-                local = PackagePath(source.filename(), 1);
-            WriteImportedPackage(source, file.directory / local);
-            imported->manifest_path = std::move(local);
-        }
-        vehicle_project::WriteVehicleProjectFile(frozen, file);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove_all(file.directory, ignored);
-        throw;
+    auto frozen = project_;
+    if (auto* imported = ImportOf(frozen)) {
+        const auto source = imported->manifest_path;
+        auto local = source.lexically_normal();
+        // Keep a project-local package name. External sources get a name in the snapshot.
+        if (local.parent_path().parent_path() != kImportsDirectory)
+            local = PackagePath(source.filename(), 1);
+        WriteImportedPackage(source, file.directory / local);
+        imported->manifest_path = std::move(local);
     }
+    vehicle_project::WriteVehicleProjectFile(frozen, file);
     return file;
 }
 

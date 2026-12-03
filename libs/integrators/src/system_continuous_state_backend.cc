@@ -215,7 +215,8 @@ class SystemDenseFiniteDifferenceJacobian final
 
 template <class Configuration, int Order>
 struct CvodeRuntime final {
-    static constexpr std::string_view kIdentifier = Order == 2 ? "cvode_bdf2" : "cvode_bdf5";
+    static constexpr auto kIdentifier =
+        Order == 2 ? method_words::kCvodeBdf2 : method_words::kCvodeBdf5;
 
     CvodeRuntime(const system_assembly::SystemInstance& system,
                  const system_assembly::CompiledSystemPlan& plan,
@@ -258,7 +259,7 @@ using CvodeBdf2Runtime = CvodeRuntime<CvodeBdf2Configuration, 2>;
 using CvodeBdf5Runtime = CvodeRuntime<CvodeBdf5Configuration, 5>;
 
 struct Radau5Runtime final {
-    static constexpr std::string_view kIdentifier = "radau5";
+    static constexpr std::string_view kIdentifier = method_words::kRadau5;
     Radau5Runtime(const system_assembly::SystemInstance& system,
                   const system_assembly::CompiledSystemPlan& plan,
                   system_assembly::SystemRuntimeContext& candidate,
@@ -284,7 +285,7 @@ struct Radau5Runtime final {
 template <class Configuration, class Advancer>
 struct CoordinateRuntime final {
     static constexpr std::string_view kIdentifier =
-        std::is_same_v<Configuration, NewmarkConfiguration> ? "newmark" : "zhai";
+        std::is_same_v<Configuration, NewmarkConfiguration> ? method_words::kNewmark : method_words::kZhai;
     CoordinateRuntime(const system_assembly::SystemInstance& system,
                       const system_assembly::CompiledSystemPlan& plan,
                       system_assembly::SystemRuntimeContext& candidate,

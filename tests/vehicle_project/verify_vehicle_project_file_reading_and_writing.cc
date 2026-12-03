@@ -545,6 +545,13 @@ void VerifyFailedWritesLeaveTheDirectoryAsItWas(const VehicleProject& project,
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
+            std::get<configuration::OdeIntegrationParameters>(spoiled.simulation.integration.method)
+                .relative_tolerance = kNotANumber;
+        },
+        "$.simulation.integration.relative_tolerance", "a tolerance that is not a number");
+    RequireSpoiledWriteRefused(
+        project, location,
+        [](VehicleProject& spoiled) {
             spoiled.gravitational_acceleration_meters_per_second_squared =
                 std::numeric_limits<double>::infinity();
         },

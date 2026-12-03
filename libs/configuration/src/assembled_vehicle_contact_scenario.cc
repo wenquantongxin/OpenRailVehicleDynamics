@@ -14,7 +14,6 @@
 #include "irw_closed_topology.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
-#include "record_validation_error.h"
 #include "resolved_startup_state_invariants.h"
 #include "vehicle_definition_invariants.h"
 #include "vehicle_instance_assembly.h"
@@ -55,11 +54,9 @@ void RequireAnchorsMatchResolvedPlacements(
         if (placement == resolved_station.end() ||
             placement->second !=
                 contact_plan.initial_projection_station_meters(ordinal)) {
-            throw internal::RecordValidationError<std::logic_error>(
-                typeid(FreeBodyStartupState), name,
+            throw std::logic_error(
                 std::string(scenario) + " contact scenario: initial projection anchor for '" +
-                    name + "' differs from its resolved wheel-pair station",
-                "track_station_from_layout_zero_meters");
+                    name + "' differs from its resolved wheel-pair station");
         }
     }
 }
