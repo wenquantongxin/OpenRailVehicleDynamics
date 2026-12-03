@@ -21,6 +21,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "simulation_settings_example.h"
 #include "vehicle_project_comparison.h"
 
 // Both bundled vehicles generate their original mechanical records. Free bodies
@@ -67,7 +68,8 @@ struct ReferenceVehicle {
 
 void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
-    const VehicleProject project = vehicle_project::MakeVehicleProject(reference.definition);
+    const VehicleProject project = vehicle_project::MakeVehicleProject(
+        reference.definition, orvd::testing::kSimulationSettingsExample);
     Require(!project.contact_record &&
                 !project.gravitational_acceleration_meters_per_second_squared &&
                 project.element_groups.empty() && !project.visual_definition,
@@ -95,7 +97,8 @@ void VerifyImportAndGeneration(const ReferenceVehicle& reference) {
 
 void VerifyContactCarriersProvideStations(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
-    VehicleProject project{.vehicle_definition = reference.definition};
+    VehicleProject project{.vehicle_definition = reference.definition,
+                           .simulation = orvd::testing::kSimulationSettingsExample};
     project.contact_record.emplace(reference.contact_record);
     // With the imported list emptied, the stations can only come from the
     // carriers.
@@ -272,8 +275,8 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference,
     VerifyImportAndGeneration(reference);
     VerifyContactCarriersProvideStations(reference);
 
-    VehicleProject project =
-        vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    VehicleProject project = vehicle_project::MakeVehicleProject(
+        reference.definition, orvd::testing::kSimulationSettingsExample, reference.contact_record);
     project.track = track;
     vehicle_project::ImportInitialState(project, reference.startup_state);
     VerifyInitialRecordRefusals(project);
@@ -285,7 +288,8 @@ void VerifyReferenceVehicle(const ReferenceVehicle& reference,
 
 void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehicle& irw,
                                const vehicle_project::ProjectTrack& track) {
-    auto project = vehicle_project::MakeVehicleProject(irw.definition, irw.contact_record);
+    auto project = vehicle_project::MakeVehicleProject(
+        irw.definition, orvd::testing::kSimulationSettingsExample, irw.contact_record);
     project.track = track;
     vehicle_project::ImportInitialState(project, irw.startup_state);
     RequireRefusal([&] { vehicle_project::ImportInitialState(project, gz18.startup_state); },

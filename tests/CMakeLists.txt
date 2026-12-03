@@ -860,6 +860,8 @@ add_test(NAME verify_track_station_projection
 add_executable(verify_track_geometry_json_loading
     configuration/load_track_geometry_header_self_containment.cc
     configuration/track_cross_section_header_self_containment.cc
+    configuration/simulation_settings_header_self_containment.cc
+    configuration/simulation_sample_clock_header_self_containment.cc
     configuration/track_geometry_record_header_self_containment.cc
     configuration/verify_track_geometry_json_loading.cc)
 orvd_configure_first_party_target(verify_track_geometry_json_loading)

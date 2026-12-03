@@ -12,6 +12,7 @@
 #include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/configuration/simulation_settings.h"
 #include "orvd/vehicle_project/project_irregularity.h"
 #include "orvd/vehicle_project/visual_definition.h"
 
@@ -182,6 +183,7 @@ struct VehicleProject {
 
     std::optional<ProjectTrack> track{};
     ProjectInitialState initial_state{};
+    configuration::SimulationSettings simulation;
 
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};

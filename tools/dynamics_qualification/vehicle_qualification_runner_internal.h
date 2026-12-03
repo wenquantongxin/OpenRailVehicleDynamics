@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "qualification_run_summary.h"
-#include "qualification_integration_configuration.h"
+#include "orvd/configuration/simulation_settings.h"
 
 #include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 
@@ -54,7 +54,7 @@ struct VehicleQualificationRecipe final {
         double relative_tolerance_value, double generalized_position_absolute_tolerance_value,
         double generalized_velocity_absolute_tolerance_value,
         double series_force_absolute_tolerance_newtons_value,
-        OdeIntegrationMethod default_integration_recipe_value,
+        configuration::OdeIntegrationMethod default_integration_recipe_value,
         int expected_generalized_position_count_value,
         int expected_generalized_velocity_count_value, int expected_series_force_state_count_value,
         int expected_vehicle_wrench_count_value,
@@ -85,7 +85,7 @@ struct VehicleQualificationRecipe final {
     double generalized_position_absolute_tolerance{};
     double generalized_velocity_absolute_tolerance{};
     double series_force_absolute_tolerance_newtons{};
-    OdeIntegrationMethod default_integration_recipe;
+    configuration::OdeIntegrationMethod default_integration_recipe;
     int expected_generalized_position_count{};
     int expected_generalized_velocity_count{};
     int expected_series_force_state_count{};

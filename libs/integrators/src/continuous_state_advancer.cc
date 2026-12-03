@@ -20,16 +20,17 @@ ContinuousStateErrorTolerances::ContinuousStateErrorTolerances(
       component_absolute_tolerances_(
           std::move(component_absolute_tolerances)) {
     if (!std::isfinite(relative_tolerance_) || relative_tolerance_ < 0.0) {
-        throw std::invalid_argument(
+        throw ToleranceParameterError(
+            std::nullopt,
             "continuous-state tolerances: relative tolerance must be finite "
             "and non-negative");
     }
-    for (Eigen::Index i = 0; i < component_absolute_tolerances_.size(); ++i) {
-        const double value = component_absolute_tolerances_[i];
+    for (Eigen::Index index = 0; index < component_absolute_tolerances_.size(); ++index) {
+        const double value = component_absolute_tolerances_[index];
         if (!std::isfinite(value) || value <= 0.0) {
-            throw std::invalid_argument(
-                "continuous-state tolerances: absolute tolerance at entry " +
-                std::to_string(i) + " must be finite and positive");
+            throw ToleranceParameterError(
+                index, "continuous-state tolerances: absolute tolerance at entry " +
+                           std::to_string(index) + " must be finite and positive");
         }
     }
 }

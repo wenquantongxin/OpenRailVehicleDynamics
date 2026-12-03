@@ -122,9 +122,8 @@ class VehicleProjectEditingSession {
     // Renaming changes every reference to the element and every record that
     // follows it: its group memberships, initial records and, for a rigid
     // body, the wheel-pair station list and the owner of its visual parts.
-    // SetRigidBodyAttachment changes whether a body moves freely. Settings are judged no
-    // further: the check judges the gravity, and a run the wheel and rail
-    // values it assembles.
+    // SetRigidBodyAttachment changes whether a body moves freely. Representable settings
+    // are editable as drafts and their numerical validity is assessed by CheckMechanics.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
         const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
 
@@ -260,15 +259,15 @@ class VehicleProjectEditingSession {
     void SaveVehicleProjectAs(const vehicle_project::VehicleProjectFileLocation& file);
 
     // Checks the current project (vehicle_project_mechanical_check_report.h).
-    // When the check passes, the preview of the current revision replaces the
-    // previous one; when it does not, the previous preview stays, marked with
-    // the revision it was computed from.
+    // The most recent mechanically valid revision supplies the preview, independently
+    // of simulation timing and integration settings.
     [[nodiscard]] MechanicalCheckReport CheckMechanics();
 
-    // The preview of the last check that passed; absent until one has.
+    // The last mechanically valid preview, if available.
     [[nodiscard]] const std::optional<VehicleProjectPreview>& preview() const { return preview_; }
 
   private:
+    MechanicalCheckReport CheckMechanicalModel();
     const track_geometry::TrackGeometry& ProjectLine();
     struct GeneratedField {
         vehicle_project::ProjectSpectrum parameters;
@@ -287,12 +286,12 @@ class VehicleProjectEditingSession {
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
-    void AdoptEdit(vehicle_project::VehicleProject edited, bool visual_only = false);
-    void AdvanceRevision(bool visual_only);
+    void AdoptEdit(vehicle_project::VehicleProject edited, bool preserves_mechanics = false);
+    void AdvanceRevision(bool preserves_mechanics);
 
     struct HistoryStep {
         vehicle_project::VehicleProject project;
-        bool visual_only;
+        bool preserves_mechanics;
     };
 
     vehicle_project::VehicleProject project_;
@@ -308,7 +307,7 @@ class VehicleProjectEditingSession {
     std::optional<std::size_t> saved_state_position_{0};
     std::uint64_t revision_{0};
     std::optional<VehicleProjectPreview> preview_;
-    // A visual-only revision can reuse these results and the checked poses.
+    // Edits confined to appearance or simulation settings preserve the mechanical model.
     std::optional<MechanicalCheckReport> mechanical_check_;
     std::optional<track_geometry::TrackGeometry> compiled_line_;
 };

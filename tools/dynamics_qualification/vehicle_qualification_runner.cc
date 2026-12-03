@@ -44,7 +44,7 @@
 #include "qualification_continuous_state_writer.h"
 #include "qualification_integration_configuration.h"
 #include "qualification_integration_run.h"
-#include "qualification_sample_clock.h"
+#include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
 #include "vehicle_qualification_runner_internal.h"
 
@@ -722,7 +722,7 @@ void WriteMetadata(const std::filesystem::path& path,
                    const nlohmann::json& numerical_metadata,
                    const configuration::ResolvedStartupState& startup,
                    const configuration::AssembledVehicleSystem& assembled,
-                   const QualificationSampleClock& clock, const BoundaryUse& before,
+                   const orvd::configuration::SimulationSampleClock& clock, const BoundaryUse& before,
                    const BoundaryUse& after,
                    std::span<const std::size_t> longest_zero_contact_runs) {
     nlohmann::json longitudinal_velocities = nlohmann::json::object();
@@ -928,23 +928,14 @@ QualificationRunSummary RunVehicleQualification(
             " dynamics qualification: a track irregularity was supplied to "
             "the explicit no-track-irregularity recipe");
     }
-    if (run_configuration.duration_nanoseconds <= 0 ||
-        run_configuration.sample_period_nanoseconds <= 0) {
-        throw std::invalid_argument(
-            std::string(recipe.vehicle_label) +
-            " dynamics qualification: duration and sample period must be "
-            "positive integer nanoseconds");
-    }
-    const QualificationSampleClock sample_clock(
-        static_cast<std::uint64_t>(run_configuration.duration_nanoseconds),
-        static_cast<std::uint64_t>(
-            run_configuration.sample_period_nanoseconds));
+    const configuration::SimulationSampleClock sample_clock(run_configuration.duration_nanoseconds,
+                                                          run_configuration.sample_period_nanoseconds);
     const std::vector<double> sample_times =
         sample_clock.MakeSampleTimesSeconds();
     const QualificationRunConfiguration resolved_run_configuration =
         ResolveInputPaths(run_configuration);
-    const auto integration_request = RequestIntegrationConfiguration(
-        run_configuration.integration_config_path);
+    const auto integration_request =
+        run_configuration.integration_config_path.transform(ReadIntegrationConfiguration);
     RequireFailureResultDestinationAvailable(resolved_run_configuration.output_directory);
     AtomicQualificationDirectory output_directory(
         resolved_run_configuration.output_directory);
@@ -1025,10 +1016,11 @@ QualificationRunSummary RunVehicleQualification(
 
     auto numerics = ResolveIntegrationConfiguration(
         integration_request, assembled, initial_continuous_state,
-        ExplicitOdeRequest{recipe.default_integration_recipe, recipe.relative_tolerance,
-            recipe.generalized_position_absolute_tolerance,
-            recipe.generalized_velocity_absolute_tolerance,
-            recipe.series_force_absolute_tolerance_newtons});
+        configuration::OdeIntegrationParameters{recipe.default_integration_recipe,
+                                                recipe.relative_tolerance,
+                                                recipe.generalized_position_absolute_tolerance,
+                                                recipe.generalized_velocity_absolute_tolerance,
+                                                recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
         CaptureQualificationExecutionConditions(
             *assembled.contact_force_plan());

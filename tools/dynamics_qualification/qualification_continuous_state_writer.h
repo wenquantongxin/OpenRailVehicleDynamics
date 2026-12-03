@@ -8,7 +8,7 @@
 #include <Eigen/Core>
 #include <nlohmann/json_fwd.hpp>
 
-#include "qualification_sample_clock.h"
+#include "orvd/configuration/simulation_sample_clock.h"
 
 namespace orvd::dynamics_qualification {
 
@@ -18,7 +18,7 @@ namespace orvd::dynamics_qualification {
 class QualificationContinuousStateWriter final {
    public:
     QualificationContinuousStateWriter(
-        const std::filesystem::path& path, const QualificationSampleClock& clock,
+        const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
         std::span<const double> sample_times_seconds,
         int generalized_position_count, int generalized_velocity_count,
         int series_force_state_count);
@@ -34,7 +34,7 @@ class QualificationContinuousStateWriter final {
 
    private:
     std::filesystem::path path_;
-    const QualificationSampleClock& clock_;
+    const orvd::configuration::SimulationSampleClock& clock_;
     std::span<const double> sample_times_seconds_;
     Eigen::Index state_size_{};
     std::size_t next_sample_{};
@@ -43,12 +43,12 @@ class QualificationContinuousStateWriter final {
 };
 
 void WriteQualificationContinuousStates(
-    const std::filesystem::path& path, const QualificationSampleClock& clock,
+    const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds,
     const Eigen::Ref<const Eigen::MatrixXd>& continuous_states,
     int generalized_position_count, int generalized_velocity_count,
     int series_force_state_count);
 
 [[nodiscard]] nlohmann::json ContinuousStateObservationContract(
-    const QualificationSampleClock& clock);
+    const orvd::configuration::SimulationSampleClock& clock);
 }  // namespace orvd::dynamics_qualification

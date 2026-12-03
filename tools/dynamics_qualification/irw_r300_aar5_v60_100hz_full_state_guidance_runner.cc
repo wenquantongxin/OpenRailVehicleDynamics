@@ -25,7 +25,7 @@
 #include "qualification_integration_configuration.h"
 #include "qualification_integration_run.h"
 #include "irw_integration_recipes.h"
-#include "qualification_sample_clock.h"
+#include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
 #include "vehicle_qualification_runner_internal.h"
 
@@ -554,7 +554,7 @@ void WriteMetadata(
     const nlohmann::json& numerical_metadata,
     std::string_view controller_identifier,
     std::string_view conditioner_identifier,
-    const QualificationSampleClock& observation_clock) {
+    const orvd::configuration::SimulationSampleClock& observation_clock) {
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) {
         Reject("could not open '" + path.string() + "'");
@@ -722,8 +722,8 @@ IrwR300Aar5V60At100HzFullStateGuidanceRunSummary
 RunIrwR300Aar5V60At100HzFullStateGuidance(
     const IrwR300Aar5V60At100HzFullStateGuidanceRunConfiguration& input) {
     const ResolvedConfiguration resolved = ResolveConfiguration(input);
-    const auto integration_request = RequestIntegrationConfiguration(
-        input.integration_config_path);
+    const auto integration_request =
+        input.integration_config_path.transform(ReadIntegrationConfiguration);
     RequireFailureResultDestinationAvailable(resolved.output_directory);
     AtomicQualificationDirectory output_directory(
         resolved.output_directory);
@@ -789,9 +789,8 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     const std::uint64_t terminal_event_ordinal =
         static_cast<std::uint64_t>(resolved.duration_nanoseconds /
                                    kEventPeriodNanoseconds);
-    const QualificationSampleClock observation_clock(
-        static_cast<std::uint64_t>(resolved.duration_nanoseconds),
-        static_cast<std::uint64_t>(kObservationPeriodNanoseconds));
+    const orvd::configuration::SimulationSampleClock observation_clock(
+        resolved.duration_nanoseconds, kObservationPeriodNanoseconds);
     std::vector<double> observation_times_seconds =
         observation_clock.MakeSampleTimesSeconds();
     if (observation_clock.sample_count() !=
@@ -827,8 +826,8 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     assembled.system().CopyContinuousState(accepted, integration_initial_state);
     auto numerics = ResolveIntegrationConfiguration(
         integration_request, assembled, integration_initial_state,
-        ExplicitOdeRequest{numerical_recipe.default_integration_recipe,
-            numerical_recipe.relative_tolerance,
+        configuration::OdeIntegrationParameters{
+            numerical_recipe.default_integration_recipe, numerical_recipe.relative_tolerance,
             numerical_recipe.position_absolute_tolerance,
             numerical_recipe.velocity_absolute_tolerance,
             numerical_recipe.series_force_absolute_tolerance_newtons});

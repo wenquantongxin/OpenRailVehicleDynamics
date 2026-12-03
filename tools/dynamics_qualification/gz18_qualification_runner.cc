@@ -13,7 +13,7 @@ constexpr internal::VehicleQualificationRecipe kRecipe{
     1.0e-7,
     1.0e-6,
     1.0e-1,
-    OdeIntegrationMethod::kCvodeBdf2,
+    configuration::OdeIntegrationMethod::kCvodeBdf2,
     57,
     50,
     2,

@@ -11,6 +11,7 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
+#include "vehicle_project/simulation_settings_example.h"
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
 
 // How rigid bodies are attached, read from the records alone. On both bundled
@@ -200,7 +201,8 @@ configuration::VehicleRigidBodyDefinition Body(const std::string& name, bool mov
 // - loop_root is free, and loop_first and loop_second close a loop with it;
 // - first_free and second_free are free, and between hangs between them.
 VehicleProject ProjectOfSeveralGroups() {
-    VehicleProject project;
+    VehicleProject project{.vehicle_definition = {},
+                           .simulation = orvd::testing::kSimulationSettingsExample};
     configuration::VehicleDefinition& vehicle = project.vehicle_definition;
     vehicle.vehicle_name = "several groups";
     vehicle.rigid_bodies = {

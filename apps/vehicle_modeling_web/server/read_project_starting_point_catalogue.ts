@@ -71,10 +71,11 @@ function openingOf(value: unknown, what: string, catalogueDirectory: string): Om
     return { command: 'new_project_from_template', arguments: { directory: path(fields, 'directory'), name: text(fields['name'], `${what}.${kind}.name`) } };
   }
   if (kind === 'vehicle_files') {
-    const fields = fieldsOf(source, ['vehicle_definition_path', 'startup_state_path', 'contact_record_path', 'visual_definition_path'], `${what}.${kind}`);
+    const fields = fieldsOf(source, ['simulation_settings_path', 'vehicle_definition_path', 'startup_state_path', 'contact_record_path', 'visual_definition_path'], `${what}.${kind}`);
     return {
       command: 'open_vehicle',
       arguments: {
+        simulation_settings_path: path(fields, 'simulation_settings_path'),
         vehicle_definition_path: path(fields, 'vehicle_definition_path'),
         startup_state_path: path(fields, 'startup_state_path'),
         contact_record_path: path(fields, 'contact_record_path'),

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "simulation_settings_json.h"
 #include "track_cross_section_json.h"
 #include "track_geometry_record_json_reading_and_writing.h"
 #include "track_irregularity_package.h"
@@ -315,6 +316,7 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
                     {"irregularity", EncodeIrregularity(project.track->irregularity)}}
              : Json(nullptr)},
         {"initial_state", EncodeInitialState(project)},
+        {"simulation", configuration::internal::EncodeSimulationSettings(project.simulation)},
         {"element_groups", EncodeGroups(project.element_groups)},
         {"visual_definition",
          project.visual_definition
@@ -331,10 +333,12 @@ Json EncodeVehicleProjectToJson(const VehicleProject& project) {
 VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
     RequireExactKeys(document, "$",
                      {"vehicle_definition", "contact_record", kGravityKey, "initial_state", "track",
-                      "element_groups", "visual_definition"});
-    VehicleProject project{.vehicle_definition =
-                               configuration::internal::DecodeVehicleDefinitionFromJson(
-                                   document.at("vehicle_definition"), "$.vehicle_definition")};
+                      "simulation", "element_groups", "visual_definition"});
+    VehicleProject project{
+        .vehicle_definition = configuration::internal::DecodeVehicleDefinitionFromJson(
+            document.at("vehicle_definition"), "$.vehicle_definition"),
+        .simulation = configuration::internal::DecodeSimulationSettings(document.at("simulation"),
+                                                                        "$.simulation")};
     if (const Json& contact_record = document.at("contact_record"); !contact_record.is_null()) {
         project.contact_record.emplace(configuration::internal::DecodeVehicleContactRecordFromJson(
             contact_record, "$.contact_record"));

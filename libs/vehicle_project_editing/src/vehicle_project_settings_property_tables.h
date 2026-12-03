@@ -99,6 +99,12 @@ struct SettingsTokenMember {
     std::span<const Value> values;
 };
 
+template <typename Record, typename Value>
+struct SettingsSelection {
+    Value (*in_const)(const Record&);
+    bool (*write)(Record&, const Value&);
+};
+
 // What a read-only member holds.
 template <typename Record>
 using ReadOnlySettingsMember = std::variant<
@@ -109,13 +115,21 @@ using ReadOnlySettingsMember = std::variant<
                         DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>>,
     SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
 
+// Computed settings that have a textual edit representation or select a variant.
+template <typename Record, typename Value>
+struct ConvertedSettingsMember {
+    Value (*in_const)(const Record&);
+    void (*write)(Record&, const Value&);
+};
+
 // What an editable member holds.
 template <typename Record>
-using EditableSettingsMember =
-    std::variant<SettingsRecordMember<Record, double>,
-                 SettingsRecordMember<Record, std::optional<double>>,
-                 SettingsIdentifierMember<Record>, SettingsSeedMember<Record>,
-                 SettingsTokenMember<Record, wheel_rail_contact::RailProfileOriginMode>>;
+using EditableSettingsMember = std::variant<
+    SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::optional<double>>,
+    SettingsIdentifierMember<Record>, SettingsSeedMember<Record>,
+    SettingsTokenMember<Record, wheel_rail_contact::RailProfileOriginMode>,
+    ConvertedSettingsMember<Record, std::string>,
+    SettingsTokenMember<Record, std::string_view, SettingsSelection<Record, std::string_view>>>;
 
 // One property: a member of the settings record and its name.
 template <typename Record>
@@ -438,6 +452,16 @@ struct SettingsRecords;
 // the project has no contact record. The layout zero requires a track.
 
 template <>
+struct SettingsRecords<ProjectSettings::kSimulationSettings> {
+    using Record = configuration::SimulationSettings;
+    static constexpr std::string_view kSettingsWord = "simulation_settings";
+    static constexpr std::string_view kSettingsDescription = "simulation settings";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return &project.simulation;
+    }
+};
+
+template <>
 struct SettingsRecords<ProjectSettings::kGravity> {
     using Record = vehicle_project::VehicleProject;
     static constexpr std::string_view kSettingsWord = "gravity";
@@ -565,6 +589,13 @@ template <typename Records>
 inline constexpr auto kSettingsProperties =
     PropertiesOfSettingsRecord(std::type_identity<typename Records::Record>{});
 
+[[nodiscard]] std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
+SimulationSettingsProperties();
+
+template <>
+inline const auto kSettingsProperties<SettingsRecords<ProjectSettings::kSimulationSettings>> =
+    SimulationSettingsProperties();
+
 template <>
 inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInitialConditions>> =
     [] {
@@ -606,6 +637,8 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
 template <typename Visitor>
 decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor) {
     switch (settings) {
+        case ProjectSettings::kSimulationSettings:
+            return visitor(SettingsRecords<ProjectSettings::kSimulationSettings>{});
         case ProjectSettings::kGravity:
             return visitor(SettingsRecords<ProjectSettings::kGravity>{});
         case ProjectSettings::kVehicleIdentity:

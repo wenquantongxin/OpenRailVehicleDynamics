@@ -1,0 +1,12 @@
+{
+  "duration_nanoseconds": 1000000000,
+  "sample_period_nanoseconds": 500000,
+  "integration": {
+    "method": "cvode_bdf2",
+    "relative_tolerance": 1e-06,
+    "generalized_position_absolute_tolerance": 1e-06,
+    "generalized_velocity_absolute_tolerance": 1e-05,
+    "series_force_absolute_tolerance_newtons": 1e-06,
+    "maximum_internal_steps_per_advance": 1000000
+  }
+}

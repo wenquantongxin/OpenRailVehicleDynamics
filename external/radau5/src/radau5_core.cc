@@ -280,6 +280,30 @@ enum class LinearSetupStatus {
 
 }  // namespace
 
+ToleranceTransformation::ToleranceTransformation(double relative_tolerance)
+    : requested_relative_(relative_tolerance) {
+    if (!std::isfinite(relative_tolerance) || !(relative_tolerance > 10.0 * kRoundingUnit))
+        throw std::invalid_argument("Radau5 core: relative tolerance must exceed 1e-15");
+    relative_ = 0.1 * std::pow(relative_tolerance, 2.0 / 3.0);
+    if (!IsStrictlyPositiveAndFinite(relative_))
+        throw std::invalid_argument("Radau5 core: transformed relative tolerance is invalid");
+    newton_ = std::max(10.0 * kRoundingUnit / relative_, std::min(0.03, std::sqrt(relative_)));
+    if (!IsStrictlyPositiveAndFinite(newton_))
+        throw std::invalid_argument("Radau5 core: Newton tolerance is invalid");
+}
+
+double ToleranceTransformation::Absolute(double absolute_tolerance) const {
+    if (!IsStrictlyPositiveAndFinite(absolute_tolerance))
+        throw std::invalid_argument("Radau5 core: absolute tolerances must be positive and finite");
+    const double ratio = absolute_tolerance / requested_relative_;
+    if (!IsStrictlyPositiveAndFinite(ratio))
+        throw std::invalid_argument("Radau5 core: absolute/relative tolerance ratio is invalid");
+    const double transformed = relative_ * ratio;
+    if (!IsStrictlyPositiveAndFinite(transformed))
+        throw std::invalid_argument("Radau5 core: transformed absolute tolerance is invalid");
+    return transformed;
+}
+
 Failure::Failure(Reason reason, const char* message)
     : std::runtime_error(message), reason_(reason) {}
 
@@ -407,8 +431,12 @@ class Core::Implementation final {
           dense_coefficient_1_(state_size_),
           dense_coefficient_2_(state_size_),
           dense_coefficient_3_(state_size_) {
-        ValidateConstruction(relative_tolerance);
-        TransformTolerances(relative_tolerance);
+        ValidateConstruction();
+        const ToleranceTransformation tolerances(relative_tolerance);
+        transformed_relative_tolerance_ = tolerances.relative();
+        newton_tolerance_ = tolerances.newton();
+        for (double& absolute : absolute_tolerances_)
+            absolute = tolerances.Absolute(absolute);
         ResetNumericalHistory();
     }
 
@@ -602,7 +630,7 @@ class Core::Implementation final {
         throw Failure(fallback_reason, fallback_message);
     }
 
-    void ValidateConstruction(double relative_tolerance) const {
+    void ValidateConstruction() const {
         if (state_size_ <= 0) {
             throw std::invalid_argument(
                 "Radau5 core: RHS state size must be positive");
@@ -619,58 +647,10 @@ class Core::Implementation final {
             throw std::invalid_argument(
                 "Radau5 core: initial state must be finite");
         }
-        if (!std::isfinite(relative_tolerance) ||
-            !(relative_tolerance > 10.0 * kRoundingUnit)) {
-            throw std::invalid_argument(
-                "Radau5 core: relative tolerance must exceed 1e-15");
-        }
         if (absolute_tolerances_.size() != state_size_) {
             throw std::invalid_argument(
                 "Radau5 core: absolute-tolerance size does not match the "
                 "RHS");
-        }
-        for (Eigen::Index index = 0; index < absolute_tolerances_.size();
-             ++index) {
-            if (!IsStrictlyPositiveAndFinite(absolute_tolerances_[index])) {
-                throw std::invalid_argument(
-                    "Radau5 core: absolute tolerances must be positive and "
-                    "finite");
-            }
-        }
-    }
-
-    void TransformTolerances(double relative_tolerance) {
-        transformed_relative_tolerance_ =
-            0.1 * std::pow(relative_tolerance, 2.0 / 3.0);
-        if (!IsStrictlyPositiveAndFinite(transformed_relative_tolerance_)) {
-            throw std::invalid_argument(
-                "Radau5 core: transformed relative tolerance is invalid");
-        }
-        for (Eigen::Index index = 0; index < absolute_tolerances_.size();
-             ++index) {
-            const double ratio =
-                absolute_tolerances_[index] / relative_tolerance;
-            if (!IsStrictlyPositiveAndFinite(ratio)) {
-                throw std::invalid_argument(
-                    "Radau5 core: absolute/relative tolerance ratio is "
-                    "invalid");
-            }
-            const double transformed_absolute_tolerance =
-                transformed_relative_tolerance_ * ratio;
-            if (!IsStrictlyPositiveAndFinite(
-                    transformed_absolute_tolerance)) {
-                throw std::invalid_argument(
-                    "Radau5 core: transformed absolute tolerance is "
-                    "invalid");
-            }
-            absolute_tolerances_[index] = transformed_absolute_tolerance;
-        }
-        newton_tolerance_ = std::max(
-            10.0 * kRoundingUnit / transformed_relative_tolerance_,
-            std::min(0.03, std::sqrt(transformed_relative_tolerance_)));
-        if (!IsStrictlyPositiveAndFinite(newton_tolerance_)) {
-            throw std::invalid_argument(
-                "Radau5 core: Newton tolerance is invalid");
         }
     }
 

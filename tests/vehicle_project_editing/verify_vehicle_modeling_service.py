@@ -65,7 +65,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
            ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Substructures", False)]
-SETTINGS_WORDS = ["gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel",
+SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "form_action", "children"}
@@ -289,6 +289,168 @@ def require_model_tree(service, vehicle_name):
         if element and element["kind"] == "contact_interface":
             assert element_of(above[-1])["kind"] == "contact_carrier", element
     return nodes
+
+
+def verify_simulation_settings(service_command, templates, gz18, irw, work):
+    service = Service(service_command)
+    subject = {"settings": "simulation_settings"}
+    budget = "maximum_internal_steps_per_advance"
+    step = "step_size_seconds"
+    duration = "duration_seconds"
+    period = "sample_period_seconds"
+    tolerances = ["relative_tolerance", "generalized_position_absolute_tolerance",
+                  "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"]
+
+    def values():
+        rows = service.accepted("get_properties", subject=subject)["result"]["properties"]
+        return {row["name"]: row["value"] for row in rows}
+
+    def edit(name, value):
+        return service.accepted("set_property", subject=subject, property=name, value=value)
+
+    def check(field=None):
+        report = service.accepted("check")["result"]
+        assert report["passed"] == (field is None), report
+        assert [(item["subject"], item["property"]) for item in report["refusals"]] == (
+            [] if field is None else [(subject, field)]), report
+
+    for starting_point, expected in [(gz18, [1e-6, 1e-7, 1e-6, 0.1]), (irw, [1e-6, 1e-6, 1e-5, 1e-6])]:
+        service.accepted("open_vehicle", **starting_point)
+        start = values()
+        assert [start[name] for name in tolerances] == expected
+        assert (start[duration], start[period], start[budget], start["method"]) == (
+            "1", "0.0005", "1000000", "cvode_bdf2")
+
+    service.accepted("new_project_from_template", directory=str(templates), name="single_body")
+    original = values()
+    changed = [2e-7, 3e-8, 4e-6, 0.25]
+    for key, value in zip(tolerances, changed):
+        edit(key, value)
+    for method in ["cvode_bdf5", "radau5", "cvode_bdf2"]:
+        revision = edit("method", method)["revision"]
+        current = values()
+        assert set(current) == set(original) and [current[name] for name in tolerances] == changed
+        assert edit("method", method)["revision"] == revision
+    edit(period, "0.00025")
+    before_switch = values()
+    edit("method", "newmark")
+    initial = values()
+    assert initial[period] == before_switch[period] == "0.00025"
+    assert initial[step] == "0.0000125" and initial["newton.maximum_iterations"] == "12"
+    assert not set(tolerances).intersection(initial)
+    for family in ("translation", "angle", "quaternion"):
+        for name, expected in zip(("position_correction", "velocity_correction", "acceleration_residual",
+                                   "acceleration_reference"), (1e-8, 1e-7, 1e-6, 10)):
+            assert initial[f"newton.scales.{family}.{name}"] == expected
+    assert [initial[f"newton.scales.force.{k}"] for k in ("correction", "residual", "reference")] == [0.01, 0.01, 1e5]
+    service.accepted("undo")
+    assert values() == before_switch
+    service.accepted("redo")
+    assert values() == initial
+    edit(duration, "20")
+    check(budget)
+    preview = service.accepted("get_preview")
+    assert preview["result"]["preview"]["project_revision"] == preview["revision"]
+    edit(budget, "1600000")
+    check()
+    edit(step, "0.000012499")  # A shortened terminal step counts too.
+    check(budget)
+    edit("method", "zhai")
+    zhai = values()
+    assert set(zhai) == {duration, period, budget, "method", step} and zhai[step] == initial[step]
+    assert zhai[period] == before_switch[period]
+    assert zhai[duration] == "20" and zhai[budget] == "1600000"
+    check()
+    edit(step, "12")  # One full step and a final eight seconds.
+    edit(budget, "2")
+    check()
+    edit(budget, "1")
+    check(budget)
+    edit(step, "0.0000125")
+    edit(budget, "1599999")
+    check(budget)
+    edit("method", "radau5")
+    assert all(values()[name] == original[name] for name in tolerances)
+    check()
+    edit("relative_tolerance", -0.125)
+    check("relative_tolerance")
+    edit("method", "newmark")
+    edit("newton.scales.quaternion.velocity_correction", 0.0)
+    check("newton.scales.quaternion.velocity_correction")
+    edit("newton.scales.quaternion.velocity_correction", 1e-7)
+    edit("newton.maximum_iterations", "0")
+    check("newton.maximum_iterations")
+    edit("newton.maximum_iterations", "12")
+    edit(step, "0")
+    check(step)
+    edit(step, "1.25e-5")
+    edit(period, "0")
+    check(period)
+    edit(period, "0.0005")
+    edit(duration, "-0.000000001")
+    check(duration)
+    edit(duration, "0.000500001")
+    check(duration)
+    edit(duration, "9007199.254740993")
+    service.refused("set_property", subject=subject, property=duration, value="0.0000000001")
+    for invalid in ("1e+-5", "1e--5", "1e+", "1ee2"):
+        assert "seconds" in service.refused("set_property", subject=subject, property=duration, value=invalid)["message"]
+    assert "non-negative seconds" in service.refused("set_property", subject=subject, property=step, value="-1")["message"]
+    assert "non-negative" in service.refused("set_property", subject=subject, property=budget, value="-1")["message"]
+    draft = values()
+    location = {"directory": str(work), "name": "simulation_draft"}
+    service.accepted("save_vehicle_project_as", **location)
+    path = work / "simulation_draft.vehicle_project.json"
+    stored = json.loads(path.read_text())
+    assert stored["simulation"]["duration_nanoseconds"] == 9007199254740993
+    assert stored["simulation"]["integration"]["step_size_nanoseconds"] == 12500
+    service.accepted("open_vehicle_project", **location)
+    assert values() == draft
+    check(duration)
+    # Round-trip the active fields of each method, including its edited numerical parameters.
+    edit(duration, "1")
+    for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
+        edit("method", method)
+        if method == "newmark":
+            for key in [key for key in values() if key.startswith("newton.scales.")]:
+                edit(key, 2 * values()[key])
+        elif method == "zhai":
+            edit(step, "0.000025")
+        else:
+            edit("relative_tolerance", 2e-6)
+        expected = values()
+        service.accepted("save_vehicle_project")
+        service.accepted("open_vehicle_project", **location)
+        assert values() == expected
+        check()
+    for method, field, invalid in (
+        ("cvode_bdf2", "relative_tolerance", -0.1),
+        ("radau5", "relative_tolerance", 1e-16),
+        ("newmark", "newton.scales.force.reference", 0),
+        ("zhai", step, "0"),
+        ("zhai", budget, "0"),
+    ):
+        edit("method", method)
+        previous = values()[field]
+        edit(field, invalid)
+        check(field)
+        service.accepted("save_vehicle_project")
+        service.accepted("open_vehicle_project", **location)
+        assert values()[field] == invalid
+        check(field)
+        edit(field, previous)
+    for method in ("cvode_bdf2", "cvode_bdf5"):
+        edit("method", method)
+        edit("relative_tolerance", 0)
+        check()
+    edit("method", "radau5")
+    for relative in (0, 1e-16, 1e-15):
+        edit("relative_tolerance", relative)
+        check("relative_tolerance")
+    edit("relative_tolerance", 2e-15)
+    edit("generalized_velocity_absolute_tolerance", 1e308)
+    check("generalized_velocity_absolute_tolerance")
+    service.finish()
 
 
 def verify_model_tree_and_settings(service_command, gz18, irw):
@@ -1199,7 +1361,8 @@ def main():
     work_directory = Path(sys.argv[3]).resolve()
     shutil.rmtree(work_directory, ignore_errors=True)
     work_directory.mkdir(parents=True)
-    gz18, irw = ({"track_cross_section_path": str(vehicle_library.parent / "track_library/cross_sections/standard_gauge.json"),
+    gz18, irw = ({"simulation_settings_path": str(vehicle_library.parent / "tools/vehicle_modeling_service/project_templates" / (name + ".simulation.json")),
+                  "track_cross_section_path": str(vehicle_library.parent / "track_library/cross_sections/standard_gauge.json"),
                   "track_geometry_path": str(vehicle_library.parent / "track_library/geometries/straight_level_2000m.json"),
                   "vehicle_definition_path": str(vehicle_library / name / "vehicle_definition.json"),
                   "startup_state_path": str(vehicle_library / name / "startup_states" /
@@ -1508,6 +1671,7 @@ def main():
     verify_visual_references(service, gz18, work_directory)
     service.finish()
 
+    verify_simulation_settings(service_command, templates, gz18, irw, work_directory)
     verify_model_tree_and_settings(service_command, gz18, irw)
     verify_attachments(service_command, gz18, irw)
     verify_vehicle_layout_zero(service_command, gz18, work_directory)

@@ -3,7 +3,8 @@
 #include <type_traits>
 #include <utility>
 
-static_assert(std::is_same_v<
-              decltype(orvd::vehicle_project::VehicleProject{
-                  .vehicle_definition = std::declval<orvd::configuration::VehicleDefinition>()}),
-              orvd::vehicle_project::VehicleProject>);
+static_assert(
+    std::is_same_v<decltype(orvd::vehicle_project::VehicleProject{
+                       .vehicle_definition = std::declval<orvd::configuration::VehicleDefinition>(),
+                       .simulation = std::declval<orvd::configuration::SimulationSettings>()}),
+                   orvd::vehicle_project::VehicleProject>);

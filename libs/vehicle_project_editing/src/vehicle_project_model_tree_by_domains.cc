@@ -89,9 +89,7 @@ ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame)
             NotProvidedRow(
                 "views", {.en = "Views", .zh = "观察视角"},
                 {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),
-            NotProvidedRow("simulation_settings", {.en = "Simulation settings", .zh = "仿真设置"},
-                           {.en = "Duration, solver, tolerances and parallel threads of a run",
-                            .zh = "一次运行的时长、求解器、容差与并行线程数"}),
+            SettingsRow(ProjectSettings::kSimulationSettings, {"Simulation settings", "仿真设置"}),
         });
     return globals;
 }

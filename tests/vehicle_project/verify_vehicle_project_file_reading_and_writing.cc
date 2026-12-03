@@ -34,6 +34,7 @@
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
 #include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project/visual_definition.h"
+#include "simulation_settings_example.h"
 #include "vehicle_project_comparison.h"
 
 // Vehicle projects saved as files of a directory of projects. Both bundled
@@ -128,6 +129,7 @@ VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files,
                                             const vehicle_project::ProjectTrack& track) {
     VehicleProject project = vehicle_project::MakeVehicleProject(
         configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition),
+        orvd::testing::kSimulationSettingsExample,
         configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record));
     const configuration::ResolvedStartupState startup_state =
         configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
@@ -174,6 +176,7 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
         "element_groups",
         "gravitational_acceleration_meters_per_second_squared",
         "initial_state",
+        "simulation",
         "track",
         "vehicle_definition",
         "visual_definition"};
@@ -360,6 +363,34 @@ void RequireReadingRefused(const std::string& text, const std::filesystem::path&
 void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
                                          const std::filesystem::path& directory) {
     const Json document = WrittenDocument(project, directory);
+
+    Json faulty_settings = document;
+    faulty_settings.erase("simulation");
+    RequireReadingRefused(faulty_settings.dump(), directory, {"$.simulation", "required"},
+                          "missing simulation settings");
+    faulty_settings = document;
+    faulty_settings["simulation"]["duration_nanoseconds"] = 1.5;
+    RequireReadingRefused(faulty_settings.dump(), directory,
+                          {"$.simulation.duration_nanoseconds", "integer"},
+                          "a fractional nanosecond count");
+    faulty_settings = document;
+    faulty_settings["simulation"]["integration"].erase("maximum_internal_steps_per_advance");
+    RequireReadingRefused(
+        faulty_settings.dump(), directory,
+        {"$.simulation.integration.maximum_internal_steps_per_advance", "required"},
+        "a missing integration budget");
+    faulty_settings = document;
+    faulty_settings["simulation"]["integration"]["schema_version"] = 1;
+    RequireReadingRefused(faulty_settings.dump(), directory,
+                          {"$.simulation.integration.schema_version", "unknown key"},
+                          "a tool-specific integration key");
+    auto newmark_project = project;
+    newmark_project.simulation.integration.method = configuration::NewmarkIntegrationParameters{};
+    faulty_settings = WrittenDocument(newmark_project, directory);
+    faulty_settings["simulation"]["integration"]["newton"]["scales"]["force"]["residual"] = "bad";
+    RequireReadingRefused(faulty_settings.dump(), directory,
+                          {"$.simulation.integration.newton.scales.force.residual", "number"},
+                          "a non-numeric Newton scale");
 
     Json old_shape = document;
     old_shape["initial_state"] = {{"reference_frame", "track"}, {"positions", Json::object()}};

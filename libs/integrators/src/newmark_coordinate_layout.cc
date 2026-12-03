@@ -15,28 +15,11 @@ void RequirePositive(double value, const std::string& field) {
     }
 }
 
-void ValidateFamily(const CoordinateNewtonScales& scales, const char* family) {
-    const std::string prefix = std::string("nonlinear_solver.") + family + ".";
-    RequirePositive(scales.position_correction, prefix + "position_correction");
-    RequirePositive(scales.velocity_correction, prefix + "velocity_correction");
-    RequirePositive(scales.acceleration_residual, prefix + "acceleration_residual");
-    RequirePositive(scales.acceleration_reference, prefix + "acceleration_reference");
-}
-
 }  // namespace
 
 void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration) {
     RequirePositive(configuration.nominal_step_size_seconds, "nominal_step_size_seconds");
-    const auto& solver = configuration.nonlinear_solver;
-    if (solver.maximum_iterations < 1) {
-        throw std::invalid_argument("Newmark configuration: nonlinear_solver.maximum_iterations must be positive");
-    }
-    ValidateFamily(solver.translation, "translation");
-    ValidateFamily(solver.angle, "angle");
-    ValidateFamily(solver.quaternion, "quaternion");
-    RequirePositive(solver.force.correction, "nonlinear_solver.force.correction");
-    RequirePositive(solver.force.residual, "nonlinear_solver.force.residual");
-    RequirePositive(solver.force.reference, "nonlinear_solver.force.reference");
+    RequireValidNewtonParameters(configuration.nonlinear_solver);
 }
 
 NewmarkCoordinateLayout::NewmarkCoordinateLayout(

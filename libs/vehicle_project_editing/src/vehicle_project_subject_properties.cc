@@ -277,6 +277,12 @@ PropertyDescription DescribeSettingsMember(std::string_view name,
 
 template <typename Record>
 PropertyDescription DescribeSettingsMember(
+    std::string_view name, const internal::ConvertedSettingsMember<Record, std::string>&) {
+    return {.name = name, .value_kind = PropertyValueKind::kText};
+}
+
+template <typename Record>
+PropertyDescription DescribeSettingsMember(
     std::string_view name, const internal::DerivedSettingsMember<Record, std::string>&) {
     return {.name = name, .value_kind = PropertyValueKind::kText};
 }

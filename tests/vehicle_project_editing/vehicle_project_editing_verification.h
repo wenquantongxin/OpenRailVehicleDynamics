@@ -23,6 +23,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_mechanical_check_report.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
+#include "vehicle_project/simulation_settings_example.h"
 #include "vehicle_project/vehicle_project_comparison.h"
 
 // What the vehicle project editing verifications share: failing with a
@@ -75,8 +76,8 @@ inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
 }
 
 inline vehicle_project::VehicleProject PlacedProjectWithContact(const ReferenceVehicle& reference) {
-    auto project =
-        vehicle_project::MakeVehicleProject(reference.definition, reference.contact_record);
+    auto project = vehicle_project::MakeVehicleProject(
+        reference.definition, orvd::testing::kSimulationSettingsExample, reference.contact_record);
     project.track = reference.track;
     vehicle_project::ImportInitialState(project, reference.startup_state);
     return project;

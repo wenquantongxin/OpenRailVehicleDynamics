@@ -68,7 +68,7 @@
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
-//   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero,
+//   settings word  one of gravity, vehicle_identity, initial_conditions, simulation_settings, vehicle_layout_zero,
 //                  wheel, contact_computation, track_geometry, track_cross_section,
 //                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
 //                  gauge_narrowing, track_roll: the project's settings, never created, removed,
@@ -105,6 +105,8 @@
 //                          identifier
 //     initial_conditions   the reference frame (read-only), load condition and,
 //                          with a contact record, the rail profile vertical datum offset
+//     simulation_settings  duration, output interval, internal step budget and active method parameters;
+//                          integer counts and seconds use decimal text on the editing protocol
 //     vehicle_layout_zero  the layout origin's track station, when the project has a line
 //     wheel, contact_computation  wheel and computational settings in the contact record
 //     track_geometry       line parameters
@@ -190,7 +192,7 @@
 //     Answered whether or not anything is open; changes nothing. Refused when
 //     the directory cannot be read.
 //
-//   open_vehicle  {"vehicle_definition_path": "<path>",
+//   open_vehicle  {"vehicle_definition_path": "<path>", "simulation_settings_path": "<path>",
 //                  "startup_state_path": "<path>",
 //                  "contact_record_path": "<path>", "track_geometry_path": "<path>",
 //                  "track_cross_section_path": "<path>",
@@ -243,9 +245,8 @@
 //     extensions. The project as a model tree divided into domains, made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
 //     are the domains, in this order:
-//       Globals         gravity, model identity and initial conditions are settings;
-//                       track projects also offer the editable vehicle layout zero; views and
-//                       simulation settings are not provided
+//       Globals         gravity, model identity, initial conditions and simulation settings;
+//                       track projects also offer the editable vehicle layout zero; views are not provided
 //       Bodies          every rigid body with its markers and visual parts;
 //                       items naming a missing body are under "Owner not found"
 //       Joints          one list of the joints, in outline order
@@ -479,13 +480,12 @@
 //   check
 //     result: {"passed": <bool>, "refusals": [<error>, ...], "warnings": [<error>, ...],
 //              "coverage_statements": ["<sentence>", ...]}
-//     A mechanical and contact-declaration check of the current project. A
+//     Checks the mechanical model, contact declarations and simulation settings. A
 //     faulty project is reported in refusals, never by refusing the command.
 //     Refusals and warnings have the same subject, property and message as a command error.
 //     Only refusals affect whether the check passes.
 //     coverage_statements says, in words a user can be shown, what the check
-//     covered and what passing means. A check that passes replaces the preview
-//     with one of the current revision.
+//     covered and what passing means. A mechanically valid revision supplies the preview.
 //
 //   get_visual_geometry
 //     result: {"parts": [<drawing>, ...], "wheel_section": <sizes> or null,
@@ -496,7 +496,7 @@
 //     and are available independently of a mechanical check.
 //
 //   get_preview
-//     result: {"preview": null} before any check has passed, otherwise
+//     result: {"preview": null} before any mechanical preview is available, otherwise
 //     {"preview": {
 //       "project_revision": <integer>,
 //       "layout_frame": {"rotation": <rotation>, "origin": <vector>} or null,
@@ -530,7 +530,7 @@
 //     the one the drawing's list implies, a force element's being one of the
 //     force-element kinds. Each rigid body, fixed frame, joint, force element
 //     and contact interface has one drawing.
-//     The preview of the last check that passed. project_revision is the
+//     The latest mechanically valid preview. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
 //     the preview shows an older project. Poses use the world frame. With a line, each free body
 //     uses the local track frame at its initial station. The path extends along its end tangents
@@ -1282,11 +1282,14 @@ VehicleProjectEditingSession OpenVehicle(const Json& request,
             orvd::vehicle_project::ProjectContactRecord{
                 orvd::configuration::LoadVehicleContactRecordFromJsonFile(
                     request.at("contact_record_path").get<std::string>())},
-        .track = orvd::vehicle_project::ProjectTrack{
-            orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
-                request.at("track_geometry_path").get<std::string>()),
-            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
-                request.at("track_cross_section_path").get<std::string>())}};
+        .track =
+            orvd::vehicle_project::ProjectTrack{
+                orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
+                    request.at("track_geometry_path").get<std::string>()),
+                orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+                    request.at("track_cross_section_path").get<std::string>())},
+        .simulation = orvd::configuration::ReadSimulationSettings(
+            request.at("simulation_settings_path").get<std::string>())};
     orvd::vehicle_project::ImportInitialState(
         project, orvd::configuration::LoadResolvedStartupStateFromJsonFile(
                      request.at("startup_state_path").get<std::string>()));

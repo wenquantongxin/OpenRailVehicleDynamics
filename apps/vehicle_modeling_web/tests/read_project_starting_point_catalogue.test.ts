@@ -22,6 +22,7 @@ const fromFiles = {
   ...texts,
   source: {
     vehicle_files: {
+      simulation_settings_path: '../settings.json',
       vehicle_definition_path: '../library/a/vehicle_definition.json',
       startup_state_path: '../library/a/startup.json',
       contact_record_path: '../library/a/contact_record.json',
@@ -46,6 +47,7 @@ test('entries are read in order with their texts; each opens by its kind of sour
       command: 'open_vehicle',
       parameters: [parameter],
       arguments: {
+        simulation_settings_path: '/catalogues/settings.json',
         vehicle_definition_path: '/catalogues/library/a/vehicle_definition.json',
         startup_state_path: '/catalogues/library/a/startup.json',
         contact_record_path: '/catalogues/library/a/contact_record.json',

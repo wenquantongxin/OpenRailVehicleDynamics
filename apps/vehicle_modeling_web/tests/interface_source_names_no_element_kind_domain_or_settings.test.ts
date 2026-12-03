@@ -40,8 +40,8 @@ const elementKinds = [
   'visual_axes',
 ];
 
-const distinctiveSettingsWords = ['gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll', 'spectrum_parameters'];
-const domainKeys = ['alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions', 'spectrum', 'components', 'transitions', 'transition', 'aar5', 'aar6', 'erri_b176_low', 'erri_b176_high',
+const distinctiveSettingsWords = ['simulation_settings', 'gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll', 'spectrum_parameters'];
+const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', 'zhai', 'alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions', 'spectrum', 'components', 'transitions', 'transition', 'aar5', 'aar6', 'erri_b176_low', 'erri_b176_high',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic'];
 const domainCommands = ['generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
@@ -51,7 +51,14 @@ const domainMessageTerms = ['relative phases', 'harmonics'];
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
-const propertyNames = ['minimum_wavelength_meters', 'maximum_wavelength_meters', 'frequency_count', 'realization_seed',
+const propertyNames = ['duration_seconds', 'sample_period_seconds', 'maximum_internal_steps_per_advance',
+  'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
+  'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons', 'newton.maximum_iterations',
+  ...['translation', 'angle', 'quaternion'].flatMap((family) =>
+    ['position_correction', 'velocity_correction', 'acceleration_residual', 'acceleration_reference']
+      .map((field) => `newton.scales.${family}.${field}`)),
+  ...['correction', 'residual', 'reference'].map((field) => `newton.scales.force.${field}`),
+  'minimum_wavelength_meters', 'maximum_wavelength_meters', 'frequency_count', 'realization_seed',
   'station_grid.start_meters', 'station_grid.end_meters', 'station_grid.spacing_meters', 'placement.start_meters', 'placement.end_meters',
   'placement.fade_in_length_meters', 'placement.fade_out_length_meters', 'library_identifier', 'manifest_path',
   ...['lateral', 'vertical', 'gauge', 'roll'].flatMap((channel) => ['file', 'station', 'value'].map((field) => `${channel}_${field}`)),
@@ -83,6 +90,36 @@ const propertyNames = ['minimum_wavelength_meters', 'maximum_wavelength_meters',
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['CVODE BDF2', '后向差分（最高二阶）'],
+  ['CVODE BDF5', '后向差分（最高五阶）'],
+  ['Radau5', '五阶 Radau 法'],
+  ['Newmark', '平均加速度法'],
+  ['Zhai', '翟方法'],
+  ['Duration (s)', '时长 (s)'],
+  ['Output interval (s)', '输出间隔 (s)'],
+  ['Integration method', '积分方法'],
+  ['Internal step budget per run', '每次运行的内部步数预算'],
+  ['Relative tolerance', '相对容差'],
+  ['Position absolute tolerance', '广义位置绝对容差'],
+  ['Velocity absolute tolerance', '广义速度绝对容差'],
+  ['Series force absolute tolerance (N)', '串联内力绝对容差 (N)'],
+  ['Nominal step size (s)', '名义步长 (s)'],
+  ['Maximum Newton iterations', 'Newton 迭代上限'],
+  ['Translation position correction (m)', '平动位置修正尺度 (m)'],
+  ['Translation velocity correction (m/s)', '平动速度修正尺度 (m/s)'],
+  ['Translation acceleration residual (m/s²)', '平动加速度残差尺度 (m/s²)'],
+  ['Translation acceleration reference (m/s²)', '平动加速度参考尺度 (m/s²)'],
+  ['Angle position correction (rad)', '转角位置修正尺度 (rad)'],
+  ['Angle velocity correction (rad/s)', '转角速度修正尺度 (rad/s)'],
+  ['Angle acceleration residual (rad/s²)', '转角加速度残差尺度 (rad/s²)'],
+  ['Angle acceleration reference (rad/s²)', '转角加速度参考尺度 (rad/s²)'],
+  ['Quaternion position correction (1)', '四元数位置修正尺度 (1)'],
+  ['Quaternion velocity correction (1/s)', '四元数速度修正尺度 (1/s)'],
+  ['Quaternion acceleration residual (1/s²)', '四元数加速度残差尺度 (1/s²)'],
+  ['Quaternion acceleration reference (1/s²)', '四元数加速度参考尺度 (1/s²)'],
+  ['Series force correction (N)', '串联内力修正尺度 (N)'],
+  ['Series force residual (N)', '串联内力残差尺度 (N)'],
+  ['Series force reference (N)', '串联内力参考尺度 (N)'],
   ['Generate from spectrum', '按谱生成'], ['Spectrum parameters', '谱参数'], ['Random seed', '随机种子'],
   ['Spectrum components', '谱分量'], ['Spectrum transitions', '谱过渡区间'], ['Transition interval', '过渡区间'],
   ['Spectrum', '谱种类与等级'], ['AAR5', 'AAR5'], ['AAR6', 'AAR6'],

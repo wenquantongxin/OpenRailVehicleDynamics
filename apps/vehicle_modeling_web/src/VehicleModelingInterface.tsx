@@ -6,7 +6,7 @@ import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
-import { VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
+import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
 
@@ -148,9 +148,10 @@ export function VehicleModelingInterface() {
           vehicle={state.vehicle}
           visualGeometry={state.visualGeometry}
           preview={state.preview}
+          stale={previewIsStale(state)}
           revision={state.revision}
           selection={subjectElement(state.selection)}
-          checkRefusals={checkRefusals} checkFailed={state.check?.report.passed === false}
+          checkRefusals={checkRefusals}
           kinds={state.elementKinds}
           onPick={selectElement}
         >

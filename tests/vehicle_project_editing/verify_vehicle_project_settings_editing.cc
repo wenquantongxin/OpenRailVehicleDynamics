@@ -66,6 +66,14 @@ constexpr std::string_view kGravity = "gravitational_acceleration_meters_per_sec
 // independently of the library; every other settings property is read-only.
 const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsProperties = {
     {ProjectSettings::kGravity, std::string(kGravity)},
+    {ProjectSettings::kSimulationSettings, "duration_seconds"},
+    {ProjectSettings::kSimulationSettings, "sample_period_seconds"},
+    {ProjectSettings::kSimulationSettings, "method"},
+    {ProjectSettings::kSimulationSettings, "maximum_internal_steps_per_advance"},
+    {ProjectSettings::kSimulationSettings, "relative_tolerance"},
+    {ProjectSettings::kSimulationSettings, "generalized_position_absolute_tolerance"},
+    {ProjectSettings::kSimulationSettings, "generalized_velocity_absolute_tolerance"},
+    {ProjectSettings::kSimulationSettings, "series_force_absolute_tolerance_newtons"},
     {ProjectSettings::kVehicleLayoutZero, "vehicle_layout_reference_track_station_meters"},
     {ProjectSettings::kTrackGeometry, "start_track_station_meters"},
     {ProjectSettings::kTrackGeometry, "station_node_spacing_meters"},
@@ -141,6 +149,32 @@ void RequireRefused(VehicleProjectEditingSession& session, ProjectSettings setti
     Require(SameProject(before, session.project()) && session.revision() == revision &&
                 session.can_undo() == could_undo,
             what + " changed the session");
+}
+
+void VerifySimulationEditPreservesPreview(const ReferenceVehicle& reference,
+                                         std::optional<track_irregularity::AarTrackClass> spectrum) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    if (spectrum)
+        session.SelectIrregularitySpectrum(*spectrum);
+    Require(session.CheckMechanics().refusals.empty() && !session.preview()->path_frames.empty(),
+            "the reference line has no checked drawing");
+    const auto* path_frames = session.preview()->path_frames.data();
+    const auto require_preview = [&](bool passed) {
+        Require(session.CheckMechanics().refusals.empty() == passed &&
+                    session.preview()->project_revision == session.revision() &&
+                    session.preview()->path_frames.data() == path_frames,
+                "a simulation edit lost the current mechanical preview");
+    };
+    Require(session
+                .SetSubjectProperty(ProjectSettings::kSimulationSettings, "duration_seconds",
+                                    PropertyText{"-1"})
+                .has_value(),
+            "the negative duration draft was refused");
+    require_preview(false);
+    session.Undo();
+    require_preview(true);
+    session.Redo();
+    require_preview(false);
 }
 
 void VerifyGravity(const ReferenceVehicle& gz18) {
@@ -442,6 +476,7 @@ void VerifySettingsWords() {
         {ProjectSettings::kGravity, "gravity"},
         {ProjectSettings::kVehicleIdentity, "vehicle_identity"},
         {ProjectSettings::kInitialConditions, "initial_conditions"},
+        {ProjectSettings::kSimulationSettings, "simulation_settings"},
         {ProjectSettings::kVehicleLayoutZero, "vehicle_layout_zero"},
         {ProjectSettings::kWheel, "wheel"},
         {ProjectSettings::kContactComputation, "contact_computation"},
@@ -610,6 +645,8 @@ int main(int argc, char** argv) {
 
         VerifySettingsWords();
         VerifyLineRefusalLocations(gz18);
+        VerifySimulationEditPreservesPreview(gz18, std::nullopt);
+        VerifySimulationEditPreservesPreview(gz18, track_irregularity::AarTrackClass::kAar5);
         VerifyGravity(gz18);
         VerifyWheelRadiusReachesPreview(gz18);
         VerifyEditedGauge(gz18, argv[10]);

@@ -30,6 +30,7 @@
       "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
+          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json",
           "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
           "startup_state_path": "../../vehicle_library/gz18/startup_states/moving_startup_60kmh.json",
           "contact_record_path": "../../vehicle_library/gz18/contact_record.json",
@@ -45,6 +46,7 @@
       "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
+          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/irw.simulation.json",
           "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",
           "startup_state_path": "../../vehicle_library/irw/startup_states/moving_startup_60kmh.json",
           "contact_record_path": "../../vehicle_library/irw/contact_record.json",

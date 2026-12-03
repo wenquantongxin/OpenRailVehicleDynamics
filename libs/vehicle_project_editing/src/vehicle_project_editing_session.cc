@@ -16,6 +16,7 @@
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 #include "record_validation_error.h"
+#include "simulation_settings_editing.h"
 #include "vehicle_definition_validation.h"
 #include "vehicle_project_body_geometry.h"
 #include "vehicle_project_element_creation.h"
@@ -147,25 +148,6 @@ std::expected<ElementReference, SubjectEditRefusal> ValidateEditedElement(
         });
 }
 
-// Sets one property of `subject` in `project`, through the element tables or
-// the settings tables.
-std::expected<PropertySubject, SubjectEditRefusal> AssignSubjectProperty(
-    vehicle_project::VehicleProject& project, const PropertySubject& subject,
-    std::string_view property_name, const PropertyValue& value) {
-    if (const auto* const element = std::get_if<ElementReference>(&subject)) {
-        return internal::AssignElementProperty(project, *element, property_name, value)
-            .and_then([&](const ElementReference& assigned) {
-                return ValidateEditedElement(project, assigned, std::string(property_name));
-            });
-    }
-    if (const auto* row = std::get_if<SequenceSubject>(&subject)) {
-        return internal::AssignSequenceRowProperty(project, *row, property_name, value);
-    }
-    return internal::AssignSettingsProperty(project, std::get<ProjectSettings>(subject),
-                                            property_name, value)
-        .transform([&subject] { return subject; });
-}
-
 }  // namespace
 
 VehicleProjectEditingSession::VehicleProjectEditingSession(vehicle_project::VehicleProject project,
@@ -183,12 +165,25 @@ VehicleProjectEditingSession::VehicleProjectEditingSession(
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
     const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
     vehicle_project::VehicleProject edited = project_;
-    std::expected<PropertySubject, SubjectEditRefusal> assigned =
-        AssignSubjectProperty(edited, subject, property_name, value);
-    if (assigned.has_value()) {
-        const auto* const element = std::get_if<ElementReference>(&subject);
-        AdoptEdit(std::move(edited), element && internal::IsVisualPart(element->kind));
+    if (const auto* settings = std::get_if<ProjectSettings>(&subject)) {
+        const auto changed =
+            internal::AssignSettingsProperty(edited, *settings, property_name, value);
+        if (!changed)
+            return std::unexpected(changed.error());
+        if (*changed)
+            AdoptEdit(std::move(edited), *settings == ProjectSettings::kSimulationSettings);
+        return subject;
     }
+    const auto* element = std::get_if<ElementReference>(&subject);
+    const auto assigned =
+        element ? internal::AssignElementProperty(edited, *element, property_name, value)
+                      .and_then([&](const ElementReference& result) {
+                          return ValidateEditedElement(edited, result, std::string(property_name));
+                      })
+                : internal::AssignSequenceRowProperty(edited, std::get<SequenceSubject>(subject),
+                                                      property_name, value);
+    if (assigned)
+        AdoptEdit(std::move(edited), element && internal::IsVisualPart(element->kind));
     return assigned;
 }
 
@@ -263,27 +258,27 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference&
     return consequences;
 }
 
-void VehicleProjectEditingSession::AdvanceRevision(bool visual_only) {
+void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
     ++revision_;
-    if (!visual_only) {
+    if (!preserves_mechanics) {
         mechanical_check_.reset();
         compiled_line_.reset();
-    } else if (mechanical_check_ && mechanical_check_->refusals.empty()) {
+    } else if (mechanical_check_ && preview_ && preview_->project_revision == revision_ - 1) {
         preview_->project_revision = revision_;
     }
 }
 
 void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited,
-                                             bool visual_only) {
+                                             bool preserves_mechanics) {
     internal::RestoreDefaultCubes(project_, edited);
     // The redo history goes, and with it the saved state when it lay there.
     if (saved_state_position_.has_value() && *saved_state_position_ > undo_snapshots_.size()) {
         saved_state_position_.reset();
     }
-    undo_snapshots_.push_back({std::move(project_), visual_only});
+    undo_snapshots_.push_back({std::move(project_), preserves_mechanics});
     project_ = std::move(edited);
     redo_snapshots_.clear();
-    AdvanceRevision(visual_only);
+    AdvanceRevision(preserves_mechanics);
 }
 
 void VehicleProjectEditingSession::Undo() {
@@ -291,9 +286,9 @@ void VehicleProjectEditingSession::Undo() {
         throw std::logic_error("vehicle project editing: there is no step to undo");
     }
     HistoryStep& step = undo_snapshots_.back();
-    redo_snapshots_.push_back({std::move(project_), step.visual_only});
+    redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics});
     project_ = std::move(step.project);
-    AdvanceRevision(step.visual_only);
+    AdvanceRevision(step.preserves_mechanics);
     undo_snapshots_.pop_back();
 }
 
@@ -302,9 +297,9 @@ void VehicleProjectEditingSession::Redo() {
         throw std::logic_error("vehicle project editing: there is no step to redo");
     }
     HistoryStep& step = redo_snapshots_.back();
-    undo_snapshots_.push_back({std::move(project_), step.visual_only});
+    undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics});
     project_ = std::move(step.project);
-    AdvanceRevision(step.visual_only);
+    AdvanceRevision(step.preserves_mechanics);
     redo_snapshots_.pop_back();
 }
 
@@ -379,6 +374,20 @@ void VehicleProjectEditingSession::SaveVehicleProjectAs(
 }
 
 MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
+    auto report = CheckMechanicalModel();
+    report.coverage_statements.emplace_back(
+        "Simulation timing, integration parameters and internal step budget.");
+    try {
+        configuration::RequireValidSimulationSettings(project_.simulation);
+    } catch (const configuration::SimulationSettingsError& error) {
+        report.refusals.push_back({ProjectSettings::kSimulationSettings,
+                                   std::string(internal::SimulationPropertyForField(error.field)),
+                                   error.what()});
+    }
+    return report;
+}
+
+MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
     MechanicalCheckReport report;
     try {
         vehicle_project::RequireVehicleProjectInvariants(project_);
@@ -386,8 +395,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     const bool project_invariants_hold = report.refusals.empty();
-    if (project_invariants_hold && mechanical_check_ &&
-        (!project_.track || std::holds_alternative<std::monostate>(project_.track->irregularity))) {
+    if (project_invariants_hold && mechanical_check_) {
         return *mechanical_check_;
     }
     report.coverage_statements.emplace_back(
@@ -484,7 +492,10 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         }
     }
     // Group membership can depend on a visual part; recheck those invariants independently.
-    if (project_invariants_hold) {
+    // A referenced irregularity must be read from its source again on the next check.
+    if (project_invariants_hold &&
+        (!project_.track || std::holds_alternative<std::monostate>(project_.track->irregularity) ||
+         std::holds_alternative<vehicle_project::ProjectSpectrum>(project_.track->irregularity))) {
         mechanical_check_ = report;
     } else {
         mechanical_check_.reset();

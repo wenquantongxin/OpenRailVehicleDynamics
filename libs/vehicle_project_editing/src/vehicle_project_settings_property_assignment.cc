@@ -23,7 +23,7 @@ using vehicle_project::VehicleProject;
 // stated is stated so. Nothing here judges a settings number further: the
 // check judges what it covers, and a run what it assembles.
 template <typename Record, typename Number>
-std::expected<void, std::string> AssignSettingsMember(
+std::expected<bool, std::string> AssignSettingsMember(
     Record& record, std::string_view property_name,
     const SettingsRecordMember<Record, Number>& member, const PropertyValue& value) {
     const double given = std::get<double>(value);
@@ -31,11 +31,11 @@ std::expected<void, std::string> AssignSettingsMember(
         return std::unexpected(QuotePropertyName(property_name) + " must be finite");
     }
     member.write(record, given);
-    return {};
+    return true;
 }
 
 template <typename Record>
-std::expected<void, std::string> AssignSettingsMember(
+std::expected<bool, std::string> AssignSettingsMember(
     Record& record, std::string_view property_name, const SettingsIdentifierMember<Record>& member,
     const PropertyValue& value) {
     const auto& text = std::get<PropertyText>(value).text;
@@ -48,39 +48,55 @@ std::expected<void, std::string> AssignSettingsMember(
         }
     }
     member.write(record, text);
-    return {};
+    return true;
 }
 
 template <typename Record>
-std::expected<void, std::string> AssignSettingsMember(Record& record, std::string_view,
+std::expected<bool, std::string> AssignSettingsMember(Record& record, std::string_view,
                                                       const SettingsSeedMember<Record>& member,
                                                       const PropertyValue& value) {
     try {
         member.write(record,
                      vehicle_project::ParseRealizationSeed(std::get<PropertyText>(value).text));
-        return {};
+        return true;
+    } catch (const std::invalid_argument& error) {
+        return std::unexpected(error.what());
+    }
+}
+
+template <typename Record>
+std::expected<bool, std::string> AssignSettingsMember(
+    Record& record, std::string_view, const ConvertedSettingsMember<Record, std::string>& member,
+    const PropertyValue& value) {
+    try {
+        member.write(record, std::get<PropertyText>(value).text);
+        return true;
     } catch (const std::invalid_argument& error) {
         return std::unexpected(error.what());
     }
 }
 
 // A token must be one of its choices.
-template <typename Record, typename Value>
-std::expected<void, std::string> AssignSettingsMember(
-    Record& record, std::string_view property_name, const SettingsTokenMember<Record, Value>& token,
-    const PropertyValue& value) {
+template <typename Record, typename Value, typename Access>
+std::expected<bool, std::string> AssignSettingsMember(
+    Record& record, std::string_view property_name,
+    const SettingsTokenMember<Record, Value, Access>& token, const PropertyValue& value) {
     const std::string& given = std::get<PropertyToken>(value).token;
     const auto chosen = std::ranges::find(token.tokens, given);
     if (chosen == token.tokens.end()) {
         return std::unexpected(RefuseTokenOutsideChoices(property_name, token.tokens, given));
     }
-    token.member.write(record,
-                       token.values[static_cast<std::size_t>(chosen - token.tokens.begin())]);
-    return {};
+    const auto choice = token.values[static_cast<std::size_t>(chosen - token.tokens.begin())];
+    if constexpr (std::is_same_v<Access, SettingsSelection<Record, Value>>) {
+        return token.member.write(record, choice);
+    } else {
+        token.member.write(record, choice);
+        return true;
+    }
 }
 
 template <typename Records>
-std::expected<void, SubjectEditRefusal> Assign(VehicleProject& project, ProjectSettings settings,
+std::expected<bool, SubjectEditRefusal> Assign(VehicleProject& project, ProjectSettings settings,
                                                std::string_view property_name,
                                                const PropertyValue& value) {
     using Record = typename Records::Record;
@@ -111,7 +127,7 @@ std::expected<void, SubjectEditRefusal> Assign(VehicleProject& project, ProjectS
     if (!property.available(*record)) {
         return refuse(QuotePropertyName(property_name) + " is not available in this project");
     }
-    const std::expected<void, std::string> assigned = std::visit(
+    const std::expected<bool, std::string> assigned = std::visit(
         [record, property_name, &value](const auto& member) {
             return AssignSettingsMember(*record, property_name, member, value);
         },
@@ -119,12 +135,12 @@ std::expected<void, SubjectEditRefusal> Assign(VehicleProject& project, ProjectS
     if (!assigned.has_value()) {
         return refuse(assigned.error());
     }
-    return {};
+    return *assigned;
 }
 
 }  // namespace
 
-std::expected<void, SubjectEditRefusal> AssignSettingsProperty(VehicleProject& project,
+std::expected<bool, SubjectEditRefusal> AssignSettingsProperty(VehicleProject& project,
                                                                ProjectSettings settings,
                                                                std::string_view property_name,
                                                                const PropertyValue& value) {

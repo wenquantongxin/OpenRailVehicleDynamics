@@ -317,11 +317,8 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                                                   .zh = "另存为时设定这两个名称。"} &&
                 SettingsOf(globals.children[3]) == ProjectSettings::kInitialConditions &&
                 globals.children[3].provided && !globals.children[4].provided &&
-                !globals.children[5].provided &&
-                globals.children[5].title == Title{.en = "Simulation settings", .zh = "仿真设置"} &&
-                globals.children[5].note ==
-                    Title{.en = "Duration, solver, tolerances and parallel threads of a run",
-                          .zh = "一次运行的时长、求解器、容差与并行线程数"},
+                SettingsOf(globals.children[5]) == ProjectSettings::kSimulationSettings &&
+                globals.children[5].provided,
             vehicle_name +
                 ": globals must list gravity, model identity, layout zero, initial conditions, "
                 "views and simulation settings");

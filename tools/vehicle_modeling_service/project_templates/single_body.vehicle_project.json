@@ -37,6 +37,18 @@
     "series_spring_viscous_dampers": [],
     "translational_spring_dampers": []
   },
+  "simulation": {
+    "duration_nanoseconds": 1000000000,
+    "integration": {
+      "generalized_position_absolute_tolerance": 1e-07,
+      "generalized_velocity_absolute_tolerance": 1e-06,
+      "maximum_internal_steps_per_advance": 1000000,
+      "method": "cvode_bdf2",
+      "relative_tolerance": 1e-06,
+      "series_force_absolute_tolerance_newtons": 0.1
+    },
+    "sample_period_nanoseconds": 500000
+  },
   "track": null,
   "vehicle_definition": {
     "ball_rpy_joints": [],

@@ -245,7 +245,7 @@ void CheckStateArtifact(
 
 void CheckContinuousStateWriter(const std::filesystem::path& root) {
     using namespace orvd::dynamics_qualification;
-    const QualificationSampleClock clock(2'000'000, 1'000'000);
+    const orvd::configuration::SimulationSampleClock clock(2'000'000, 1'000'000);
     auto times = clock.MakeSampleTimesSeconds();
     // Preserve the caller's binary64 event-time value, not a recomputed clock.
     times[1] = std::nextafter(times[1], 1.0);

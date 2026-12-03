@@ -21,6 +21,8 @@ struct Radau5Configuration final {
     ContinuousStateErrorTolerances tolerances;
 };
 
+void RequireValidRadau5Tolerances(const ContinuousStateErrorTolerances& tolerances);
+
 using SystemIntegrationMethodConfiguration =
     std::variant<CvodeBdf2Configuration, CvodeBdf5Configuration,
                  Radau5Configuration, NewmarkConfiguration, ZhaiConfiguration>;

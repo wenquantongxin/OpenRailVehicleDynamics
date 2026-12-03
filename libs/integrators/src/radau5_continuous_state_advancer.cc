@@ -7,9 +7,25 @@
 #include <string>
 #include <utility>
 
+#include "orvd/integrators/system_integration_configuration.h"
 #include "orvd/radau5/radau5_core.h"
 
 namespace orvd::integrators {
+
+void RequireValidRadau5Tolerances(const ContinuousStateErrorTolerances& tolerances) {
+    std::optional<Eigen::Index> absolute_entry;
+    try {
+        const radau5::ToleranceTransformation transform(tolerances.relative_tolerance());
+        const auto& absolute = tolerances.component_absolute_tolerances();
+        for (Eigen::Index index = 0; index < absolute.size(); ++index) {
+            absolute_entry = index;
+            (void)transform.Absolute(absolute[index]);
+        }
+    } catch (const std::invalid_argument& error) {
+        throw ToleranceParameterError(absolute_entry, error.what());
+    }
+}
+
 namespace {
 
 [[nodiscard]] std::optional<ContinuousStateNumericalFailure::Reason>

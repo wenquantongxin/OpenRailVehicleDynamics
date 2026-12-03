@@ -26,6 +26,7 @@ enum class ProjectSettings {
     // identifier, which saving a project as a named project sets.
     kVehicleIdentity,
     kInitialConditions,
+    kSimulationSettings,
     kVehicleLayoutZero,
     // The wheel and the contact computation of the wheel-rail
     // contact record, which a project without the record has none of.
@@ -45,6 +46,7 @@ enum class ProjectSettings {
 inline constexpr std::array kProjectSettings{ProjectSettings::kGravity,
                                              ProjectSettings::kVehicleIdentity,
                                              ProjectSettings::kInitialConditions,
+                                             ProjectSettings::kSimulationSettings,
                                              ProjectSettings::kVehicleLayoutZero,
                                              ProjectSettings::kWheel,
                                              ProjectSettings::kContactComputation,

@@ -575,7 +575,7 @@ test('an edit the check refuses keeps the older preview, which is then stale', a
   await session.select(subject(spring));
   const sent = service.log.length;
   assert.equal(await session.setProperty(subject(spring), 'rate_quantity', [-1, 2, 3]), true);
-  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_outline', 'get_model_tree', 'get_properties']);
+  assert.deepEqual(commandsSince(service, sent), ['set_property', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);
   const state = session.state;
   assert.equal(checkStatus(state), 'failed');
   assert.equal(state.check?.report.refusals.length, 1);

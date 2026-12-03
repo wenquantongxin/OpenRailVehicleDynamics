@@ -10,7 +10,6 @@ add_library(orvd_dynamics_qualification_support STATIC
     qualification_integration_configuration.cc
     qualification_integration_run.cc
     qualification_run_accounting.cc
-    qualification_sample_clock.cc
     qualification_state_layout.cc
     station_series_projection.cc
     vehicle_qualification_runner.cc)
@@ -33,6 +32,7 @@ target_compile_definitions(orvd_dynamics_qualification_support PRIVATE
     ORVD_QUALIFICATION_BUILD_TYPE="$<CONFIG>")
 
 target_include_directories(orvd_dynamics_qualification_support
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/configuration/internal
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 

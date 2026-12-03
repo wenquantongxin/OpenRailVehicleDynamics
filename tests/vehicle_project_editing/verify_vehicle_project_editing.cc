@@ -314,7 +314,8 @@ VehicleProject MakePropertyProbeProject() {
             .series_spring_viscous_dampers = {{"probe_series_spring_viscous_damper", 31}},
             .point_to_point_series_spring_bilinear_dampers = {{"probe_bilinear_damper", -32}},
             .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}}},
-            .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}}};
+            .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}},
+        .simulation = orvd::testing::kSimulationSettingsExample};
 }
 
 struct ExpectedProperty {

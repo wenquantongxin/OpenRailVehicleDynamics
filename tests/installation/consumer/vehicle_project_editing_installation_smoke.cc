@@ -30,7 +30,9 @@ int main() {
         vehicle_project::VehicleProject project{
             .vehicle_definition = std::move(vehicle),
             .gravitational_acceleration_meters_per_second_squared = 9.81,
-            .initial_state = {.free_bodies = {{.body_name = "carbody"}}}};
+            .initial_state = {.free_bodies = {{.body_name = "carbody"}}},
+            .simulation = {
+                1'000'000, 100'000, {orvd::configuration::ZhaiIntegrationParameters{10'000}, 100}}};
 
         vehicle_project_editing::VehicleProjectEditingSession session(std::move(project));
         const vehicle_project::ElementReference carbody{vehicle_project::ElementKind::kRigidBody,

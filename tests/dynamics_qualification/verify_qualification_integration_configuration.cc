@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "orvd/configuration/load_vehicle_definition.h"
+#include "orvd/integrators/system_continuous_state_advancer.h"
 #include "qualification_integration_configuration.h"
 #include "qualification_state_layout.h"
 
@@ -57,9 +58,9 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     const auto zhai_path = examples / "zhai_explicit_trial.json";
     const auto newmark = dq::ReadIntegrationConfiguration(newmark_path);
     const auto zhai = dq::ReadIntegrationConfiguration(zhai_path);
-    Require(std::holds_alternative<dq::NewmarkRequest>(newmark.method), "Newmark tag was lost");
-    Require(std::holds_alternative<dq::ZhaiRequest>(zhai.method), "Zhai tag was lost");
-    Require(std::get<dq::NewmarkRequest>(newmark.method).step_size_nanoseconds == 25000,
+    Require(std::holds_alternative<orvd::configuration::NewmarkIntegrationParameters>(newmark.method), "Newmark tag was lost");
+    Require(std::holds_alternative<orvd::configuration::ZhaiIntegrationParameters>(zhai.method), "Zhai tag was lost");
+    Require(std::get<orvd::configuration::NewmarkIntegrationParameters>(newmark.method).step_size_nanoseconds == 25000,
             "integer step changed during parsing");
     Require(!dq::RequestMetadata(newmark).at("newton").contains("quaternion_scale_convention"),
             "tool configuration must not duplicate the library quaternion convention");
@@ -90,7 +91,8 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = good; altered["newton"]["scales"]["angle"]["physical_velocity"] = 1; bad(altered);
     altered = Read(zhai_path); altered["newton"] = good.at("newton"); bad(altered);
     Write(path, R"({"schema_version":1,"method":"zhai","method":"newmark","step_size_nanoseconds":1})");
-    Reject([&] { static_cast<void>(dq::ReadIntegrationConfiguration(path)); }, "duplicate key accepted");
+    Reject([&] { static_cast<void>(dq::ReadIntegrationConfiguration(path)); },
+           "duplicate key accepted");
     std::string duplicate = good.dump();
     const auto key = duplicate.find("\"position_correction\":");
     Require(key != std::string::npos, "missing nested-key fixture");
@@ -99,19 +101,15 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Reject([&] { static_cast<void>(dq::ReadIntegrationConfiguration(path)); },
            "nested escape-equivalent duplicate key accepted");
     Write(path, R"({"schema_version":1,"method":"zhai","step_size_nanoseconds":1e500})");
-    Reject([&] { static_cast<void>(dq::ReadIntegrationConfiguration(path)); }, "non-finite JSON accepted");
+    Reject([&] { static_cast<void>(dq::ReadIntegrationConfiguration(path)); },
+           "non-finite JSON accepted");
     altered = Read(zhai_path); altered.erase("maximum_internal_steps_per_advance");
     Write(path, altered.dump());
-    Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance == ci::kDefaultMaximumInternalStepsPerAdvance,
+    Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance ==
+                ci::kDefaultMaximumInternalStepsPerAdvance,
             "default common budget changed");
-    Require(std::holds_alternative<dq::ScenarioDefaultRequest>(
-                dq::RequestIntegrationConfiguration(std::nullopt).method),
-            "no-option request lost scenario default");
-    Require(std::holds_alternative<dq::NewmarkRequest>(
-                dq::RequestIntegrationConfiguration(newmark_path).method),
-            "explicit configuration path lost its requested method");
     auto invalid = newmark;
-    std::get<dq::NewmarkRequest>(invalid.method).force.reference =
+    std::get<orvd::configuration::NewmarkIntegrationParameters>(invalid.method).newton.force.reference =
         std::numeric_limits<double>::infinity();
     Reject([&] { static_cast<void>(dq::RequestMetadata(invalid)); }, "non-finite C++ scale accepted");
     invalid = zhai; invalid.maximum_internal_steps_per_advance = 0;
@@ -121,7 +119,8 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         const auto ode_json = ExplicitOdeDocument(method);
         Write(path, ode_json.dump());
         const auto ode_request = dq::ReadIntegrationConfiguration(path);
-        const auto& ode = std::get<dq::ExplicitOdeRequest>(ode_request.method);
+        const auto& ode =
+            std::get<orvd::configuration::OdeIntegrationParameters>(ode_request.method);
         Require(ode.relative_tolerance == 2e-11 &&
                     ode.generalized_position_absolute_tolerance == 3e-12 &&
                     ode.generalized_velocity_absolute_tolerance == 4e-12 &&
@@ -134,7 +133,12 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         for (const char* field : {"relative_tolerance", "generalized_position_absolute_tolerance",
                                  "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"}) {
             altered = ode_json; altered.erase(field); bad(altered);
-            altered = ode_json; altered[field] = 0; bad(altered);
+            if (std::string_view(field) != "relative_tolerance" ||
+                std::string_view(method) == "radau5") {
+                altered = ode_json;
+                altered[field] = 0;
+                bad(altered);
+            }
             altered = ode_json; altered[field] = -1; bad(altered);
             altered = ode_json; altered[field] = "1e-12"; bad(altered);
             altered = ode_json; altered[field] = true; bad(altered);
@@ -147,7 +151,8 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         altered = ode_json; altered["maximum_internal_steps_per_advance"] = 5e6; bad(altered);
         altered = ode_json; altered.erase("maximum_internal_steps_per_advance");
         Write(path, altered.dump());
-        Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance == ci::kDefaultMaximumInternalStepsPerAdvance,
+        Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance ==
+                    ci::kDefaultMaximumInternalStepsPerAdvance,
                 "explicit ODE changed the default budget");
         duplicate = ode_json.dump();
         duplicate.insert(1, R"("relative_tolerance":1e-10,)");
@@ -157,14 +162,16 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     }
     altered = good; altered["relative_tolerance"] = 1e-6; bad(altered);
     altered = Read(zhai_path); altered["relative_tolerance"] = 1e-6; bad(altered);
-    dq::IntegrationRequest invalid_ode{dq::ExplicitOdeRequest{
-        dq::OdeIntegrationMethod::kCvodeBdf2, 1e-6, 1e-7, 1e-8,
-        std::numeric_limits<double>::infinity()}, 5000000};
+    orvd::configuration::IntegrationParameters invalid_ode{
+        orvd::configuration::OdeIntegrationParameters{
+            orvd::configuration::OdeIntegrationMethod::kCvodeBdf2, 1e-6, 1e-7, 1e-8,
+            std::numeric_limits<double>::infinity()},
+        5000000};
     Reject([&] { static_cast<void>(dq::RequestMetadata(invalid_ode)); },
            "non-finite C++ explicit ODE tolerance accepted");
 }
 
-void CheckScales(const dq::CoordinateNewtonScales& expected,
+void CheckScales(const ci::CoordinateNewtonScales& expected,
                  const orvd::integrators::CoordinateNewtonScales& actual) {
     Require(actual.position_correction == expected.position_correction &&
                 actual.velocity_correction == expected.velocity_correction &&
@@ -173,7 +180,7 @@ void CheckScales(const dq::CoordinateNewtonScales& expected,
             "public coordinate family differs from the declared tool request");
 }
 
-void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationRequest& input,
+void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuration::IntegrationParameters& input,
              bool empty_force_state) {
     auto definition = orvd::configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
     const auto& linear = definition.series_spring_viscous_dampers.at(0);
@@ -203,14 +210,14 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
         norm = norm > 0.0 ? -(norm + 0.25) : -norm + 0.25;
     }
     auto request = input;
-    auto& newmark = std::get<dq::NewmarkRequest>(request.method);
+    auto& newmark = std::get<orvd::configuration::NewmarkIntegrationParameters>(request.method);
     // Distinct units/families make accidental cross-family reuse visible.
-    newmark.translation = {1e-8, 2e-7, 3e-6, 4.0};
-    newmark.angle = {5e-8, 6e-7, 7e-6, 8.0};
-    newmark.quaternion = {9e-8, 1e-6, 2e-5, 3.0};
-    newmark.force = {0.02, 0.03, 40000};
-    const dq::ExplicitOdeRequest defaults{dq::OdeIntegrationMethod::kCvodeBdf2,
-                                         2e-7, 3e-8, 4e-8, 5e-3};
+    newmark.newton.translation = {1e-8, 2e-7, 3e-6, 4.0};
+    newmark.newton.angle = {5e-8, 6e-7, 7e-6, 8.0};
+    newmark.newton.quaternion = {9e-8, 1e-6, 2e-5, 3.0};
+    newmark.newton.force = {0.02, 0.03, 40000};
+    const orvd::configuration::OdeIntegrationParameters defaults{
+        orvd::configuration::OdeIntegrationMethod::kCvodeBdf2, 2e-7, 3e-8, 4e-8, 5e-3};
     const auto resolved = dq::ResolveIntegrationConfiguration(request, *assembled, initial, defaults);
     const auto layout = dq::BuildQualificationStateLayout(*assembled, initial);
     Require(resolved.metadata.at("coordinate_layout") == layout,
@@ -226,9 +233,9 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
     Require(nz == (empty_force_state ? 0 : linear_count + existing_point_to_point_count + 1),
             "mixed force-state fixture lost a family");
     const auto& scales = actual.nonlinear_solver;
-    CheckScales(newmark.translation, scales.translation);
-    CheckScales(newmark.angle, scales.angle);
-    CheckScales(newmark.quaternion, scales.quaternion);
+    CheckScales(newmark.newton.translation, scales.translation);
+    CheckScales(newmark.newton.angle, scales.angle);
+    CheckScales(newmark.newton.quaternion, scales.quaternion);
     Require(scales.force.correction == 0.02 && scales.force.residual == 0.03 &&
                 scales.force.reference == 40000,
             "public force family differs from the declared tool request");
@@ -322,7 +329,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
             "metadata velocity blocks omit a physical velocity");
     Require(std::all_of(force_covered.begin(), force_covered.end(), [](bool value) { return value; }),
             "metadata force blocks omit a series force");
-    dq::IntegrationRequest zhai{dq::ZhaiRequest{25000}, 1000000};
+    orvd::configuration::IntegrationParameters zhai{orvd::configuration::ZhaiIntegrationParameters{25000}, 1000000};
     const auto zrsl = dq::ResolveIntegrationConfiguration(zhai, *assembled, initial, defaults);
     Require(zrsl.metadata.at("newton").is_null() &&
                 zrsl.metadata.at("coordinate_layout") == resolved.metadata.at("coordinate_layout"),
@@ -339,18 +346,19 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
     invalid_initial = initial; invalid_initial.segment(first.start(), 4).setZero();
     Reject([&] { static_cast<void>(dq::ResolveIntegrationConfiguration(request, *assembled, invalid_initial, defaults)); },
            "zero quaternion silently normalized");
-    const auto scenario_default = dq::ResolveIntegrationConfiguration(
-        dq::RequestIntegrationConfiguration(std::nullopt), *assembled, initial, defaults);
+    const auto scenario_default =
+        dq::ResolveIntegrationConfiguration(std::nullopt, *assembled, initial, defaults);
     Require(scenario_default.metadata.at("relative_tolerance") == defaults.relative_tolerance &&
                 scenario_default.metadata.at("maximum_bdf_order") == 2,
             "no-option ODE defaults changed");
     Require(scenario_default.metadata.at("coordinate_layout") == layout,
             "scenario-default ODE lost the shared layout");
-    for (const auto method : {dq::OdeIntegrationMethod::kCvodeBdf2,
-                              dq::OdeIntegrationMethod::kCvodeBdf5,
-                              dq::OdeIntegrationMethod::kRadau5}) {
-        const dq::IntegrationRequest explicit_request{dq::ExplicitOdeRequest{
-            method, 2e-11, 3e-12, 4e-12, 5e-9}, 5000000};
+    for (const auto method : {orvd::configuration::OdeIntegrationMethod::kCvodeBdf2,
+                              orvd::configuration::OdeIntegrationMethod::kCvodeBdf5,
+                              orvd::configuration::OdeIntegrationMethod::kRadau5}) {
+        const orvd::configuration::IntegrationParameters explicit_request{
+            orvd::configuration::OdeIntegrationParameters{method, 2e-11, 3e-12, 4e-12, 5e-9},
+            5000000};
         const auto explicit_result = dq::ResolveIntegrationConfiguration(
             explicit_request, *assembled, initial, defaults);
         Require(explicit_result.configuration.maximum_internal_steps_per_advance == 5000000 &&
@@ -374,21 +382,41 @@ void Vehicle(const std::filesystem::path& vehicle_path, const dq::IntegrationReq
                             values.segment(zr.start(), nz).isConstant(5e-9),
                         "explicit physical tolerances did not reach their actual ranges");
                 if constexpr (std::is_same_v<Method, ci::CvodeBdf2Configuration>) {
-                    Require(method == dq::OdeIntegrationMethod::kCvodeBdf2 &&
+                    Require(method == orvd::configuration::OdeIntegrationMethod::kCvodeBdf2 &&
                                 explicit_result.metadata.at("maximum_bdf_order") == 2,
                             "explicit BDF2 method identity changed");
                 } else if constexpr (std::is_same_v<Method, ci::CvodeBdf5Configuration>) {
-                    Require(method == dq::OdeIntegrationMethod::kCvodeBdf5 &&
+                    Require(method == orvd::configuration::OdeIntegrationMethod::kCvodeBdf5 &&
                                 explicit_result.metadata.at("maximum_bdf_order") == 5,
                             "explicit BDF5 method identity changed");
                 } else {
-                    Require(method == dq::OdeIntegrationMethod::kRadau5 &&
+                    Require(method == orvd::configuration::OdeIntegrationMethod::kRadau5 &&
                                 explicit_result.metadata.at("maximum_bdf_order").is_null(),
                             "explicit Radau5 method identity changed");
                 }
             } else { Require(false, "explicit ODE request resolved to a mechanical method"); }
         }, explicit_result.configuration.method);
     }
+    const auto construct_checked = [&](orvd::configuration::IntegrationParameters parameters) {
+        const orvd::configuration::SimulationSettings settings{1'000'000, 10'000, parameters};
+        orvd::configuration::RequireValidSimulationSettings(settings);
+        auto resolved_method =
+            dq::ResolveIntegrationConfiguration(parameters, *assembled, initial, defaults);
+        ci::SystemContinuousStateAdvancer advancer(system, assembled->compiled_plan(), *context,
+                                                   std::move(resolved_method.configuration),
+                                                   ci::NoCallTimeAppliedForces{});
+    };
+    using orvd::configuration::OdeIntegrationMethod;
+    for (const auto method : {OdeIntegrationMethod::kCvodeBdf2, OdeIntegrationMethod::kCvodeBdf5,
+                              OdeIntegrationMethod::kRadau5}) {
+        const double relative =
+            method == OdeIntegrationMethod::kRadau5 ? std::nextafter(1e-15, 1.0) : 0.0;
+        construct_checked(
+            {orvd::configuration::OdeIntegrationParameters{method, relative, 1e-7, 1e-6, 0.1},
+             1000});
+    }
+    construct_checked(input);
+    construct_checked({orvd::configuration::ZhaiIntegrationParameters{12'500}, 1000});
     if (empty_force_state) Require(nz == 0, "empty-z fixture was not empty");
 }
 }  // namespace
@@ -404,7 +432,8 @@ int main(int argc, char* argv[]) {
         std::filesystem::create_directories(work);
         const auto examples = source / "tools/dynamics_qualification/integration_configurations";
         Parsing(examples, work);
-        const auto request = dq::ReadIntegrationConfiguration(examples / "newmark_explicit_trial.json");
+        const auto request =
+            dq::ReadIntegrationConfiguration(examples / "newmark_explicit_trial.json");
         Vehicle(source / "vehicle_library/gz18/vehicle_definition.json", request, false);
         Vehicle(source / "vehicle_library/irw/vehicle_definition.json", request, false);
         Vehicle(source / "vehicle_library/gz18/vehicle_definition.json", request, true);

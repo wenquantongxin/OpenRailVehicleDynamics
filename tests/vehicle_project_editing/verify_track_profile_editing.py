@@ -232,7 +232,8 @@ def main():
     executable, root, comparator = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
     library = root / "track_library/geometries"
     vehicle = root / "vehicle_library/gz18"
-    params = dict(track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
+    params = dict(simulation_settings_path=str(root / "tools/vehicle_modeling_service/project_templates/gz18.simulation.json"),
+                  track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
                   track_geometry_path=str(library / "straight_level_2000m.json"),
                   vehicle_definition_path=str(vehicle / "vehicle_definition.json"),
                   contact_record_path=str(vehicle / "contact_record.json"),

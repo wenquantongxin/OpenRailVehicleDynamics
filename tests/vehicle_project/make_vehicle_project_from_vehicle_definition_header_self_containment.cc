@@ -4,5 +4,6 @@
 #include <utility>
 
 static_assert(std::is_same_v<decltype(orvd::vehicle_project::MakeVehicleProject(
-                                 std::declval<orvd::configuration::VehicleDefinition>())),
+                                 std::declval<orvd::configuration::VehicleDefinition>(),
+                                 std::declval<orvd::configuration::SimulationSettings>())),
                              orvd::vehicle_project::VehicleProject>);

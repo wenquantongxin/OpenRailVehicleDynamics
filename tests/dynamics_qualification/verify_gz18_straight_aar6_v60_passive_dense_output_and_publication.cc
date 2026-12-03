@@ -18,7 +18,7 @@
 
 #include "atomic_qualification_directory.h"
 #include "gz18_qualification_runner.h"
-#include "qualification_sample_clock.h"
+#include "orvd/configuration/simulation_sample_clock.h"
 #include "scene_record_checks.h"
 #include "station_series_projection.h"
 
@@ -28,7 +28,7 @@ using orvd::dynamics_qualification::AtomicQualificationDirectory;
 using orvd::dynamics_qualification::Gz18QualificationRunConfiguration;
 using orvd::dynamics_qualification::QualificationRunSummary;
 using orvd::dynamics_qualification::ProjectMonotoneSeriesToStationGrid;
-using orvd::dynamics_qualification::QualificationSampleClock;
+using orvd::configuration::SimulationSampleClock;
 using orvd::dynamics_qualification::RunGz18Qualification;
 int failures = 0;
 
@@ -120,9 +120,9 @@ std::size_t FindColumn(const std::vector<std::string>& header,
 }
 
 void CheckIntegerClock() {
-    const QualificationSampleClock ten_seconds(10'000'000'000ULL,
+    const SimulationSampleClock ten_seconds(10'000'000'000ULL,
                                                 500'000ULL);
-    const QualificationSampleClock twenty_seconds(20'000'000'000ULL,
+    const SimulationSampleClock twenty_seconds(20'000'000'000ULL,
                                                    500'000ULL);
     Require(ten_seconds.sample_count() == 20'001 &&
                 twenty_seconds.sample_count() == 40'001,
@@ -134,7 +134,7 @@ void CheckIntegerClock() {
             "the integer-index clock differs from the WRL multiplication "
             "contract");
     Require(Throws([] {
-                (void)QualificationSampleClock(1'000'001ULL, 500'000ULL);
+                (void)SimulationSampleClock(1'000'001ULL, 500'000ULL);
             }),
             "a terminal time not divisible by the sample period was accepted");
 

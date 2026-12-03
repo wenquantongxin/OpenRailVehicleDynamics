@@ -1,101 +1,35 @@
 #include "qualification_integration_configuration.h"
 
 #include "qualification_state_layout.h"
-
-#include <cmath>
-#include <fstream>
-#include <initializer_list>
-#include <limits>
-#include <set>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include "simulation_settings_json.h"
 
 namespace orvd::dynamics_qualification {
 namespace {
 using Json = nlohmann::json;
-using Recipe = OdeIntegrationMethod;
 
 [[noreturn]] void Invalid(const std::string& message) {
     throw std::invalid_argument("qualification integration configuration: " + message);
 }
 
-void Positive(double value, std::string_view field) {
-    if (!std::isfinite(value) || value <= 0.0) {
-        Invalid(std::string(field) + " must be positive and finite");
-    }
-}
-
-double StepSeconds(std::uint64_t nanoseconds) {
-    if (nanoseconds == 0) Invalid("step_size_nanoseconds must be positive");
-    const double seconds = static_cast<double>(nanoseconds) * 1e-9;
-    Positive(seconds, "step_size_seconds");
-    return seconds;
-}
-
-void Fields(const Json& value, std::initializer_list<std::string_view> required,
-            std::initializer_list<std::string_view> optional = {}) {
-    if (!value.is_object()) Invalid("expected a JSON object");
-    std::set<std::string> allowed;
-    for (const auto name : required) {
-        allowed.emplace(name);
-        if (!value.contains(std::string(name))) Invalid("missing field " + std::string(name));
-    }
-    for (const auto name : optional) allowed.emplace(name);
-    for (const auto& item : value.items()) {
-        if (!allowed.contains(item.key())) Invalid("unknown field " + item.key());
-    }
-}
-
-std::uint64_t PositiveInteger(const Json& value, const char* field) {
-    if (!value.is_number_integer() ||
-        (!value.is_number_unsigned() && value.get<std::int64_t>() <= 0)) {
-        Invalid(std::string(field) + " must be a positive integer");
-    }
-    const auto result = value.get<std::uint64_t>();
-    if (result == 0) Invalid(std::string(field) + " must be a positive integer");
-    return result;
-}
-
-double PositiveNumber(const Json& value, const char* field) {
-    if (!value.is_number()) Invalid(std::string(field) + " must be a number");
-    const double result = value.get<double>();
-    Positive(result, field);
-    return result;
-}
-
-std::string_view OdeIdentifier(Recipe method) {
-    switch (method) {
-        case Recipe::kCvodeBdf2: return "cvode_bdf2";
-        case Recipe::kCvodeBdf5: return "cvode_bdf5";
-        case Recipe::kRadau5: return "radau5";
-    }
-    Invalid("unsupported ODE method");
-}
-
-void ExplicitOdeMetadata(const ExplicitOdeRequest& request, Json& result) {
-    Positive(request.relative_tolerance, "relative_tolerance");
-    Positive(request.generalized_position_absolute_tolerance,
-             "generalized_position_absolute_tolerance");
-    Positive(request.generalized_velocity_absolute_tolerance,
-             "generalized_velocity_absolute_tolerance");
-    Positive(request.series_force_absolute_tolerance_newtons,
-             "series_force_absolute_tolerance_newtons");
-    result["integrator_recipe_identifier"] = OdeIdentifier(request.method);
-    result["relative_tolerance"] = request.relative_tolerance;
-    result["generalized_position_absolute_tolerance"] = request.generalized_position_absolute_tolerance;
-    result["generalized_velocity_absolute_tolerance"] = request.generalized_velocity_absolute_tolerance;
-    result["series_force_absolute_tolerance_newtons"] = request.series_force_absolute_tolerance_newtons;
-    if (request.method != Recipe::kRadau5) {
-        result["maximum_bdf_order"] = request.method == Recipe::kCvodeBdf2 ? 2 : 5;
+void SetMethodMetadata(const configuration::IntegrationParameters& parameters, Json& metadata) {
+    configuration::RequireValidIntegrationParameters(parameters);
+    auto fields = configuration::internal::EncodeIntegrationParameters(parameters);
+    metadata["integrator_recipe_identifier"] = fields.at("method");
+    fields.erase("method");
+    metadata.update(fields);
+    if (const auto* ode =
+            std::get_if<configuration::OdeIntegrationParameters>(&parameters.method)) {
+        if (ode->method != configuration::OdeIntegrationMethod::kRadau5)
+            metadata["maximum_bdf_order"] =
+                ode->method == configuration::OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5;
+    } else {
+        metadata["step_size_seconds"] = fields.at("step_size_nanoseconds").get<double>() * 1e-9;
     }
 }
 
 integrators::ContinuousStateErrorTolerances PhysicalTolerances(
-    const system_assembly::SystemInstance& system, double relative,
-    double position, double velocity, double force) {
+    const system_assembly::SystemInstance& system, double relative, double position,
+    double velocity, double force) {
     Eigen::VectorXd absolute(system.continuous_state_size());
     const auto q = system.generalized_positions_state_range();
     const auto v = system.generalized_velocities_state_range();
@@ -106,212 +40,91 @@ integrators::ContinuousStateErrorTolerances PhysicalTolerances(
     return {relative, std::move(absolute)};
 }
 
-CoordinateNewtonScales ReadCoordinateScales(const Json& value) {
-    Fields(value, {"position_correction", "velocity_correction",
-                   "acceleration_residual", "acceleration_reference"});
-    return {PositiveNumber(value.at("position_correction"), "position_correction"),
-            PositiveNumber(value.at("velocity_correction"), "velocity_correction"),
-            PositiveNumber(value.at("acceleration_residual"), "acceleration_residual"),
-            PositiveNumber(value.at("acceleration_reference"), "acceleration_reference")};
-}
-
-Json CoordinateScalesJson(const CoordinateNewtonScales& scales) {
-    Positive(scales.position_correction, "position_correction");
-    Positive(scales.velocity_correction, "velocity_correction");
-    Positive(scales.acceleration_residual, "acceleration_residual");
-    Positive(scales.acceleration_reference, "acceleration_reference");
-    return {{"position_correction", scales.position_correction},
-            {"velocity_correction", scales.velocity_correction},
-            {"acceleration_residual", scales.acceleration_residual},
-            {"acceleration_reference", scales.acceleration_reference}};
-}
-
-Json NewmarkJson(const NewmarkRequest& request) {
-    if (request.maximum_iterations <= 0) Invalid("maximum_iterations must be positive");
-    Positive(request.force.correction, "force correction");
-    Positive(request.force.residual, "force residual");
-    Positive(request.force.reference, "force reference");
-    return {{"maximum_iterations", request.maximum_iterations},
-            {"scales", {{"translation", CoordinateScalesJson(request.translation)},
-                        {"angle", CoordinateScalesJson(request.angle)},
-                        {"quaternion", CoordinateScalesJson(request.quaternion)},
-                        {"force", {{"correction", request.force.correction},
-                                   {"residual", request.force.residual},
-                                   {"reference", request.force.reference}}}}}};
-}
-
-auto MakeOdeMethodConfiguration(Recipe recipe,
-    integrators::ContinuousStateErrorTolerances tolerances)
+auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
+                                integrators::ContinuousStateErrorTolerances tolerances)
     -> integrators::SystemIntegrationMethodConfiguration {
     switch (recipe) {
-        case Recipe::kCvodeBdf2: return integrators::CvodeBdf2Configuration{std::move(tolerances)};
-        case Recipe::kCvodeBdf5: return integrators::CvodeBdf5Configuration{std::move(tolerances)};
-        case Recipe::kRadau5: return integrators::Radau5Configuration{std::move(tolerances)};
+        case configuration::OdeIntegrationMethod::kCvodeBdf2:
+            return integrators::CvodeBdf2Configuration{std::move(tolerances)};
+        case configuration::OdeIntegrationMethod::kCvodeBdf5:
+            return integrators::CvodeBdf5Configuration{std::move(tolerances)};
+        case configuration::OdeIntegrationMethod::kRadau5:
+            return integrators::Radau5Configuration{std::move(tolerances)};
     }
     Invalid("unsupported ODE preset");
 }
 }  // namespace
 
-IntegrationRequest ReadIntegrationConfiguration(const std::filesystem::path& path) {
-    std::ifstream input(path);
-    if (!input) throw std::runtime_error("cannot open integration configuration: " + path.string());
-    // Reject duplicates instead of silently allowing a later value to replace
-    // the configuration that a reader sees first.
-    std::vector<std::set<std::string>> object_keys;
-    Json document;
-    try {
-        document = Json::parse(input, [&](int, Json::parse_event_t event, Json& value) {
-            if (event == Json::parse_event_t::object_start) object_keys.emplace_back();
-            if (event == Json::parse_event_t::key &&
-                !object_keys.back().insert(value.get<std::string>()).second) {
-                Invalid("duplicate field " + value.get<std::string>());
-            }
-            if (event == Json::parse_event_t::object_end) object_keys.pop_back();
-            return true;
-        });
-    } catch (const Json::exception& error) {
-        Invalid(std::string("invalid JSON: ") + error.what());
-    }
-    if (!document.is_object() || !document.contains("schema_version") ||
-        !document.contains("method")) {
-        Invalid("expected an object with schema_version and method");
-    }
-    if (PositiveInteger(document.at("schema_version"), "schema_version") != 1) {
-        Invalid("unsupported schema_version");
-    }
-    if (!document.at("method").is_string()) Invalid("method must be a string");
-    const auto method = document.at("method").get<std::string>();
-    const bool is_ode = method == "cvode_bdf2" || method == "cvode_bdf5" || method == "radau5";
-    if (is_ode) {
-        Fields(document, {"schema_version", "method", "relative_tolerance",
-                          "generalized_position_absolute_tolerance",
-                          "generalized_velocity_absolute_tolerance",
-                          "series_force_absolute_tolerance_newtons"},
-               {"maximum_internal_steps_per_advance"});
-    } else if (method == "newmark") {
-        Fields(document, {"schema_version", "method", "step_size_nanoseconds", "newton"},
-               {"maximum_internal_steps_per_advance"});
-    } else if (method == "zhai") {
-        Fields(document, {"schema_version", "method", "step_size_nanoseconds"},
-               {"maximum_internal_steps_per_advance"});
-    } else {
-        Invalid("unsupported method; expected cvode_bdf2, cvode_bdf5, radau5, newmark or zhai");
-    }
-    IntegrationRequest result;
-    if (document.contains("maximum_internal_steps_per_advance")) {
-        const auto budget = PositiveInteger(document.at("maximum_internal_steps_per_advance"),
-                                            "maximum_internal_steps_per_advance");
-        if (budget > std::numeric_limits<std::size_t>::max()) Invalid("advance budget is too large");
-        result.maximum_internal_steps_per_advance = static_cast<std::size_t>(budget);
-    }
-    if (is_ode) {
-        const auto ode_method = method == "cvode_bdf2" ? OdeIntegrationMethod::kCvodeBdf2 :
-                                method == "cvode_bdf5" ? OdeIntegrationMethod::kCvodeBdf5 :
-                                                        OdeIntegrationMethod::kRadau5;
-        result.method = ExplicitOdeRequest{
-            ode_method,
-            PositiveNumber(document.at("relative_tolerance"), "relative_tolerance"),
-            PositiveNumber(document.at("generalized_position_absolute_tolerance"),
-                           "generalized_position_absolute_tolerance"),
-            PositiveNumber(document.at("generalized_velocity_absolute_tolerance"),
-                           "generalized_velocity_absolute_tolerance"),
-            PositiveNumber(document.at("series_force_absolute_tolerance_newtons"),
-                           "series_force_absolute_tolerance_newtons")};
-        return result;
-    }
-    const auto step = PositiveInteger(document.at("step_size_nanoseconds"), "step_size_nanoseconds");
-    if (method == "zhai") {
-        if (document.contains("newton")) Invalid("zhai does not accept newton configuration");
-        result.method = ZhaiRequest{step};
-    } else if (method == "newmark") {
-        if (!document.contains("newton")) Invalid("newmark requires newton configuration");
-        const auto& newton = document.at("newton");
-        Fields(newton, {"maximum_iterations", "scales"});
-        const auto iterations = PositiveInteger(newton.at("maximum_iterations"), "maximum_iterations");
-        if (iterations > static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
-            Invalid("maximum_iterations is too large");
-        }
-        const auto& scales = newton.at("scales");
-        Fields(scales, {"translation", "angle", "quaternion", "force"});
-        const auto& force = scales.at("force");
-        Fields(force, {"correction", "residual", "reference"});
-        result.method = NewmarkRequest{
-            step, static_cast<int>(iterations),
-            ReadCoordinateScales(scales.at("translation")),
-            ReadCoordinateScales(scales.at("angle")),
-            ReadCoordinateScales(scales.at("quaternion")),
-            {PositiveNumber(force.at("correction"), "force correction"),
-             PositiveNumber(force.at("residual"), "force residual"),
-             PositiveNumber(force.at("reference"), "force reference")}};
-    }
-    return result;
+configuration::IntegrationParameters ReadIntegrationConfiguration(
+    const std::filesystem::path& path) {
+    using namespace configuration::strict_json;
+    auto object = ParseStrictJson(ReadWholeFile(path, "integration configuration"));
+    RequireObject(object, "$");
+    if (!object.contains("schema_version") || !object.at("schema_version").is_number_integer() ||
+        object.at("schema_version") != 1)
+        throw std::invalid_argument("integration configuration: expected schema_version 1");
+    object.erase("schema_version");
+    if (!object.contains("maximum_internal_steps_per_advance"))
+        object["maximum_internal_steps_per_advance"] =
+            integrators::kDefaultMaximumInternalStepsPerAdvance;
+    auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
+    RequireValidIntegrationParameters(parameters);
+    return parameters;
 }
 
-IntegrationRequest RequestIntegrationConfiguration(
-    const std::optional<std::filesystem::path>& configuration_path) {
-    return configuration_path ? ReadIntegrationConfiguration(*configuration_path)
-                              : IntegrationRequest{};
-}
-
-Json RequestMetadata(const IntegrationRequest& request) {
-    if (request.maximum_internal_steps_per_advance == 0) Invalid("advance budget must be positive");
+Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request) {
     Json result{{"integration_configuration_schema_version", 1},
-                {"maximum_internal_steps_per_advance", request.maximum_internal_steps_per_advance},
-                {"step_size_nanoseconds", nullptr}, {"step_size_seconds", nullptr},
-                {"newton", nullptr}};
-    for (const char* field : {"relative_tolerance", "generalized_position_absolute_tolerance",
-                              "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons",
-                              "integrator_recipe_identifier", "maximum_bdf_order"}) {
+                {"maximum_internal_steps_per_advance",
+                 integrators::kDefaultMaximumInternalStepsPerAdvance}};
+    for (const char* field :
+         {"relative_tolerance", "generalized_position_absolute_tolerance",
+          "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons",
+          "integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
+          "step_size_seconds", "newton"})
         result[field] = nullptr;
-    }
-    if (const auto* newmark = std::get_if<NewmarkRequest>(&request.method)) {
-        result["integrator_recipe_identifier"] = "newmark";
-        result["step_size_nanoseconds"] = newmark->step_size_nanoseconds;
-        result["step_size_seconds"] = StepSeconds(newmark->step_size_nanoseconds);
-        result["newton"] = NewmarkJson(*newmark);
-    } else if (const auto* zhai = std::get_if<ZhaiRequest>(&request.method)) {
-        result["integrator_recipe_identifier"] = "zhai";
-        result["step_size_nanoseconds"] = zhai->step_size_nanoseconds;
-        result["step_size_seconds"] = StepSeconds(zhai->step_size_nanoseconds);
-    } else if (const auto* ode = std::get_if<ExplicitOdeRequest>(&request.method)) {
-        ExplicitOdeMetadata(*ode, result);
-    }
+    if (request)
+        SetMethodMetadata(*request, result);
     return result;
 }
 
 ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
-    const IntegrationRequest& request,
+    const std::optional<configuration::IntegrationParameters>& request,
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial_physical_state,
-    const ExplicitOdeRequest& scenario_defaults) {
+    const configuration::OdeIntegrationParameters& scenario_defaults) {
     Json metadata = RequestMetadata(request);
     const auto& system = assembled.system();
     if (initial_physical_state.size() != system.continuous_state_size() ||
-        !initial_physical_state.allFinite()) Invalid("invalid initial physical state size or value");
-    metadata["coordinate_layout"] = BuildQualificationStateLayout(assembled, initial_physical_state);
-    const auto budget = request.maximum_internal_steps_per_advance;
-    if (const auto* newmark = std::get_if<NewmarkRequest>(&request.method)) {
-        integrators::NewmarkNewtonConfiguration newton{
-            newmark->maximum_iterations, newmark->translation, newmark->angle,
-            newmark->quaternion, newmark->force};
+        !initial_physical_state.allFinite())
+        Invalid("invalid initial physical state size or value");
+    metadata["coordinate_layout"] =
+        BuildQualificationStateLayout(assembled, initial_physical_state);
+    const auto selected = request.value_or(configuration::IntegrationParameters{
+        scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
+    const auto budget = selected.maximum_internal_steps_per_advance;
+    if (const auto* newmark =
+            std::get_if<configuration::NewmarkIntegrationParameters>(&selected.method)) {
         const double step_seconds = metadata.at("step_size_seconds").get<double>();
-        return {integrators::SystemIntegrationConfiguration{integrators::NewmarkConfiguration{
-                     step_seconds, std::move(newton)}, budget},
+        return {integrators::SystemIntegrationConfiguration{
+                    integrators::NewmarkConfiguration{step_seconds, newmark->newton}, budget},
                 std::move(metadata)};
     }
-    if (std::holds_alternative<ZhaiRequest>(request.method)) {
+    if (std::holds_alternative<configuration::ZhaiIntegrationParameters>(selected.method)) {
         const double step_seconds = metadata.at("step_size_seconds").get<double>();
-        return {integrators::SystemIntegrationConfiguration{integrators::ZhaiConfiguration{step_seconds}, budget},
+        return {integrators::SystemIntegrationConfiguration{
+                    integrators::ZhaiConfiguration{step_seconds}, budget},
                 std::move(metadata)};
     }
-    const auto* explicit_ode = std::get_if<ExplicitOdeRequest>(&request.method);
-    const auto& ode = explicit_ode ? *explicit_ode : scenario_defaults;
-    ExplicitOdeMetadata(ode, metadata);
-    return {integrators::SystemIntegrationConfiguration{MakeOdeMethodConfiguration(
-                 ode.method, PhysicalTolerances(system, ode.relative_tolerance,
-                     ode.generalized_position_absolute_tolerance,
-                     ode.generalized_velocity_absolute_tolerance,
-                     ode.series_force_absolute_tolerance_newtons)), budget},
+    const auto& ode = std::get<configuration::OdeIntegrationParameters>(selected.method);
+    if (!request)
+        SetMethodMetadata(selected, metadata);
+    return {integrators::SystemIntegrationConfiguration{
+                MakeOdeMethodConfiguration(
+                    ode.method, PhysicalTolerances(system, ode.relative_tolerance,
+                                                   ode.generalized_position_absolute_tolerance,
+                                                   ode.generalized_velocity_absolute_tolerance,
+                                                   ode.series_force_absolute_tolerance_newtons)),
+                budget},
             std::move(metadata)};
 }
 

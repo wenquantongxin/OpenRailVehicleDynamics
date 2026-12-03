@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { modelingBrowser } from './modeling_browser.ts';
 
-test('select a library dataset, map uploaded station and value columns, then view both gauge curves', async (t) => {
+test('import station and value columns, plot both gauge curves and mark the preview stale if the package disappears', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
@@ -43,5 +43,36 @@ test('select a library dataset, map uploaded station and value columns, then vie
   await source.getByText('imports/survey_data/survey.json', { exact: true }).waitFor();
   await mkdir(join(directory, 'imports', 'survey_data'), { recursive: true });
   await save.click();
-  await source.getByText('imports/survey_data_2/survey.json', { exact: true }).waitFor();
+  const manifest = 'imports/survey_data_2/survey.json';
+  await source.getByText(manifest, { exact: true }).waitFor();
+
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
+  const duration = page.locator('[data-property="duration_seconds"] input');
+  const originalDuration = await duration.inputValue();
+  const passed = page.getByText('Check passed', { exact: true });
+  const stale = page.locator('.stale-badge');
+  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  const requireCurrent = async (seconds: string) => {
+    assert.equal(await duration.inputValue(), seconds);
+    assert.ok(await passed.isVisible());
+    assert.equal(await stale.isVisible(), false);
+  };
+
+  await duration.fill('2');
+  await duration.press('Enter');
+  await unsaved.waitFor();
+  await requireCurrent('2');
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await unsaved.waitFor({ state: 'hidden' });
+  await requireCurrent(originalDuration);
+  await page.getByRole('button', { name: /Redo 重做/ }).click();
+  await unsaved.waitFor();
+  await requireCurrent('2');
+
+  await unlink(join(directory, manifest));
+  await duration.fill('3');
+  await duration.press('Enter');
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /survey\.json/ }).waitFor();
+  assert.ok(await stale.isVisible());
 });

@@ -728,7 +728,7 @@ function joint(value: unknown, what: string): JointDrawing {
   };
 }
 
-/** The preview of the last check that passed, or null before any check has passed. */
+/** The latest mechanically valid preview, or null until one is available. */
 export function readPreview(result: unknown): Preview | null {
   const preview = field(result, 'preview', 'get_preview');
   if (preview === null) {

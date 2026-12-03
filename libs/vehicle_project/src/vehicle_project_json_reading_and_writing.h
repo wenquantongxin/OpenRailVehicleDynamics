@@ -9,6 +9,7 @@
 //    "contact_record": <a contact record file's object> or null,
 //    "gravitational_acceleration_meters_per_second_squared": <number>,
 //    "track": {"geometry": <a line geometry file's object>} or null,
+//    "simulation": <run duration, output interval and active integration parameters>,
 //    "initial_state": <load condition, named element states, layout station with a line,
 //                      and the rail profile datum with contact>,
 //    "element_groups": [{"name": <name>, "members": [{"kind", "name"}, ...],

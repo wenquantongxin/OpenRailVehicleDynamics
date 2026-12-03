@@ -1,0 +1,264 @@
+#include <charconv>
+#include <limits>
+
+#include "simulation_settings_editing.h"
+#include "vehicle_project_settings_property_tables.h"
+
+namespace orvd::vehicle_project_editing::internal {
+namespace {
+
+using Record = configuration::SimulationSettings;
+using Ode = configuration::OdeIntegrationParameters;
+using Newmark = configuration::NewmarkIntegrationParameters;
+using Zhai = configuration::ZhaiIntegrationParameters;
+using Member = EditableSettingsMember<Record>;
+using Property = SettingsRecordProperty<Record>;
+using ConvertedText = ConvertedSettingsMember<Record, std::string>;
+
+template <typename Integer>
+Integer DecimalInteger(
+    std::string_view text,
+    const char* reason = std::is_unsigned_v<Integer>
+                             ? "expected a representable non-negative decimal integer"
+                             : "expected a representable decimal integer") {
+    Integer result;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), result);
+    if (error != std::errc{} || end != text.data() + text.size())
+        throw std::invalid_argument(reason);
+    return result;
+}
+
+// Put the decimal point nine places to the left of the stored nanosecond count.
+// Both directions work on decimal digits, including for counts larger than 2^53.
+std::string SecondsText(std::string ticks) {
+    const bool negative = ticks.starts_with('-');
+    if (negative)
+        ticks.erase(0, 1);
+    if (ticks.size() < 10)
+        ticks.insert(0, 10 - ticks.size(), '0');
+    ticks.insert(ticks.size() - 9, 1, '.');
+    ticks.erase(ticks.find_last_not_of('0') + 1);
+    if (ticks.back() == '.')
+        ticks.pop_back();
+    return negative ? "-" + ticks : ticks;
+}
+
+template <typename Integer>
+Integer ReadSeconds(std::string_view text) {
+    constexpr auto reason =
+        std::is_unsigned_v<Integer>
+            ? "expected non-negative seconds representable as a whole number of nanoseconds"
+            : "expected seconds representable as a whole number of nanoseconds";
+    const bool negative = text.starts_with('-');
+    if (negative || text.starts_with('+'))
+        text.remove_prefix(1);
+    const auto exponent_mark = text.find_first_of("eE");
+    int exponent = 0;
+    if (exponent_mark != text.npos) {
+        auto power = text.substr(exponent_mark + 1);
+        if (power.starts_with('+')) {
+            power.remove_prefix(1);
+            if (power.starts_with('-'))
+                throw std::invalid_argument(reason);
+        }
+        exponent = DecimalInteger<int>(power, reason);
+        text = text.substr(0, exponent_mark);
+    }
+    const auto point = text.find('.');
+    std::string digits(text);
+    if (point != text.npos)
+        digits.erase(point, 1);
+    if (digits.empty() || digits.find_first_not_of("0123456789") != digits.npos)
+        throw std::invalid_argument(reason);
+    const auto first = digits.find_first_not_of('0');
+    if (first == digits.npos)
+        return 0;
+    digits.erase(0, first);
+    auto places = 9LL + exponent;
+    if (point != text.npos)
+        places -= static_cast<long long>(text.size() - point - 1);
+    while (places < 0 && digits.ends_with('0')) {
+        digits.pop_back();
+        ++places;
+    }
+    if (places < 0 || places > std::numeric_limits<Integer>::digits10 + 1)
+        throw std::invalid_argument(reason);
+    digits.append(static_cast<std::size_t>(places), '0');
+    if (negative)
+        digits.insert(0, 1, '-');
+    return DecimalInteger<Integer>(digits, reason);
+}
+
+template <typename Method>
+bool Holds(const Record& settings) {
+    return std::holds_alternative<Method>(settings.integration.method);
+}
+
+template <auto member, auto... nested>
+decltype(auto) MethodMember(auto& settings) {
+    using Method = typename ClassOfMember<decltype(member)>::Type;
+    return ReachMember<member, nested...>(std::get<Method>(settings.integration.method));
+}
+
+template <auto member, auto... nested>
+Property MethodNumber(std::string_view name, PropertyTitle title) {
+    using Method = typename ClassOfMember<decltype(member)>::Type;
+    return {name, title,
+            Member(SettingsRecordMember<Record, double>{
+                [](const Record& settings) -> const double& {
+                    return MethodMember<member, nested...>(settings);
+                },
+                [](Record& settings, const double& value) {
+                    MethodMember<member, nested...>(settings) = value;
+                }}),
+            Holds<Method>};
+}
+
+template <auto access, bool seconds = false>
+constexpr ConvertedText IntegerProperty() {
+    return {[](const Record& settings) {
+                auto text = std::to_string(access(settings));
+                if constexpr (seconds)
+                    return SecondsText(std::move(text));
+                return text;
+            },
+            [](Record& settings, const std::string& text) {
+                auto& target = access(settings);
+                using Integer = std::remove_cvref_t<decltype(target)>;
+                if constexpr (seconds)
+                    target = ReadSeconds<Integer>(text);
+                else
+                    target = DecimalInteger<Integer>(text);
+            }};
+}
+
+constexpr auto kMethods = TokenChoices(std::to_array<TitledChoice>({
+    {"cvode_bdf2", {"CVODE BDF2", "后向差分（最高二阶）"}},
+    {"cvode_bdf5", {"CVODE BDF5", "后向差分（最高五阶）"}},
+    {"radau5", {"Radau5", "五阶 Radau 法"}},
+    {"newmark", {"Newmark", "平均加速度法"}},
+    {"zhai", {"Zhai", "翟方法"}},
+}));
+
+}  // namespace
+
+std::string_view SimulationPropertyForField(std::string_view field) {
+    constexpr std::pair<std::string_view, std::string_view> times[] = {
+        {"duration_nanoseconds", "duration_seconds"},
+        {"sample_period_nanoseconds", "sample_period_seconds"},
+        {"step_size_nanoseconds", "step_size_seconds"}};
+    for (const auto& [record_field, property] : times)
+        if (record_field == field)
+            return property;
+    return field;
+}
+
+std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
+SimulationSettingsProperties() {
+    using Newton = integrators::NewmarkNewtonConfiguration;
+    using Coordinate = integrators::CoordinateNewtonScales;
+    using Force = integrators::SeriesForceNewtonScales;
+    using Selection = SettingsSelection<Record, std::string_view>;
+    constexpr auto step = [](auto& settings) -> auto& {
+        if (auto* method = std::get_if<Newmark>(&settings.integration.method))
+            return method->step_size_nanoseconds;
+        return std::get<Zhai>(settings.integration.method).step_size_nanoseconds;
+    };
+    static const auto properties = std::to_array<Property>({
+        {SimulationPropertyForField("duration_nanoseconds"),
+         {"Duration (s)", "时长 (s)"},
+         Member(IntegerProperty<
+                [](auto& settings) -> auto& { return settings.duration_nanoseconds; }, true>())},
+        {SimulationPropertyForField("sample_period_nanoseconds"),
+         {"Output interval (s)", "输出间隔 (s)"},
+         Member(IntegerProperty<[](auto& settings) -> auto& {
+             return settings.sample_period_nanoseconds;
+         },
+                                true>())},
+        {"method",
+         {"Integration method", "积分方法"},
+         Member(SettingsTokenMember<Record, std::string_view, Selection>{
+             {[](const Record& settings) {
+                  return configuration::IntegrationMethodWord(settings.integration.method);
+              },
+              [](Record& settings, const std::string_view& word) {
+                  return SelectSimulationMethod(settings, word);
+              }},
+             kMethods.tokens,
+             kMethods.titles,
+             kMethods.tokens})},
+        {"maximum_internal_steps_per_advance",
+         {"Internal step budget per run", "每次运行的内部步数预算"},
+         Member(IntegerProperty<[](auto& settings) -> auto& {
+             return settings.integration.maximum_internal_steps_per_advance;
+         }>())},
+        MethodNumber<&Ode::relative_tolerance>("relative_tolerance",
+                                               {"Relative tolerance", "相对容差"}),
+        MethodNumber<&Ode::generalized_position_absolute_tolerance>(
+            "generalized_position_absolute_tolerance",
+            {"Position absolute tolerance", "广义位置绝对容差"}),
+        MethodNumber<&Ode::generalized_velocity_absolute_tolerance>(
+            "generalized_velocity_absolute_tolerance",
+            {"Velocity absolute tolerance", "广义速度绝对容差"}),
+        MethodNumber<&Ode::series_force_absolute_tolerance_newtons>(
+            "series_force_absolute_tolerance_newtons",
+            {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"}),
+        {SimulationPropertyForField("step_size_nanoseconds"),
+         {"Nominal step size (s)", "名义步长 (s)"},
+         Member(IntegerProperty<step, true>()),
+         [](const Record& settings) { return !Holds<Ode>(settings); }},
+        {"newton.maximum_iterations",
+         {"Maximum Newton iterations", "Newton 迭代上限"},
+         Member(IntegerProperty<[](auto& settings) -> auto& {
+             return MethodMember<&Newmark::newton, &Newton::maximum_iterations>(settings);
+         }>()),
+         Holds<Newmark>},
+        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::position_correction>(
+            "newton.scales.translation.position_correction",
+            {"Translation position correction (m)", "平动位置修正尺度 (m)"}),
+        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::velocity_correction>(
+            "newton.scales.translation.velocity_correction",
+            {"Translation velocity correction (m/s)", "平动速度修正尺度 (m/s)"}),
+        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::acceleration_residual>(
+            "newton.scales.translation.acceleration_residual",
+            {"Translation acceleration residual (m/s²)", "平动加速度残差尺度 (m/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::translation, &Coordinate::acceleration_reference>(
+            "newton.scales.translation.acceleration_reference",
+            {"Translation acceleration reference (m/s²)", "平动加速度参考尺度 (m/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::position_correction>(
+            "newton.scales.angle.position_correction",
+            {"Angle position correction (rad)", "转角位置修正尺度 (rad)"}),
+        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::velocity_correction>(
+            "newton.scales.angle.velocity_correction",
+            {"Angle velocity correction (rad/s)", "转角速度修正尺度 (rad/s)"}),
+        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::acceleration_residual>(
+            "newton.scales.angle.acceleration_residual",
+            {"Angle acceleration residual (rad/s²)", "转角加速度残差尺度 (rad/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::angle, &Coordinate::acceleration_reference>(
+            "newton.scales.angle.acceleration_reference",
+            {"Angle acceleration reference (rad/s²)", "转角加速度参考尺度 (rad/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::position_correction>(
+            "newton.scales.quaternion.position_correction",
+            {"Quaternion position correction (1)", "四元数位置修正尺度 (1)"}),
+        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::velocity_correction>(
+            "newton.scales.quaternion.velocity_correction",
+            {"Quaternion velocity correction (1/s)", "四元数速度修正尺度 (1/s)"}),
+        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::acceleration_residual>(
+            "newton.scales.quaternion.acceleration_residual",
+            {"Quaternion acceleration residual (1/s²)", "四元数加速度残差尺度 (1/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::quaternion, &Coordinate::acceleration_reference>(
+            "newton.scales.quaternion.acceleration_reference",
+            {"Quaternion acceleration reference (1/s²)", "四元数加速度参考尺度 (1/s²)"}),
+        MethodNumber<&Newmark::newton, &Newton::force, &Force::correction>(
+            "newton.scales.force.correction",
+            {"Series force correction (N)", "串联内力修正尺度 (N)"}),
+        MethodNumber<&Newmark::newton, &Newton::force, &Force::residual>(
+            "newton.scales.force.residual", {"Series force residual (N)", "串联内力残差尺度 (N)"}),
+        MethodNumber<&Newmark::newton, &Newton::force, &Force::reference>(
+            "newton.scales.force.reference",
+            {"Series force reference (N)", "串联内力参考尺度 (N)"}),
+    });
+    return properties;
+}
+
+}  // namespace orvd::vehicle_project_editing::internal

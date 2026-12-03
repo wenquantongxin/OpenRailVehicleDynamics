@@ -51,6 +51,14 @@ class ContinuousStateNumericalFailure final : public std::runtime_error {
     int backend_code_;
 };
 
+class ToleranceParameterError final : public std::invalid_argument {
+  public:
+    ToleranceParameterError(std::optional<Eigen::Index> absolute_entry, const std::string& reason)
+        : std::invalid_argument(reason), absolute_entry(absolute_entry) {}
+    // An empty index identifies the relative tolerance.
+    std::optional<Eigen::Index> absolute_entry;
+};
+
 /// Numerical error tolerances for one dynamically sized continuous state.
 class ContinuousStateErrorTolerances {
    public:

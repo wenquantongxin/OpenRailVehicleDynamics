@@ -12,6 +12,20 @@
 
 namespace orvd::radau5 {
 
+/// Internal error weights and Newton threshold for one Radau5 tolerance pair.
+class ToleranceTransformation {
+  public:
+    explicit ToleranceTransformation(double relative_tolerance);
+    [[nodiscard]] double Absolute(double absolute_tolerance) const;
+    [[nodiscard]] double relative() const { return relative_; }
+    [[nodiscard]] double newton() const { return newton_; }
+
+  private:
+    double requested_relative_;
+    double relative_;
+    double newton_;
+};
+
 /// Result of one RHS attempt across the core's non-throwing callback boundary.
 enum class RhsEvaluationStatus {
     kSuccess,

@@ -32,7 +32,7 @@ Eigen::Index StateSize(int nq, int nv, int nz) {
 }  // namespace
 
 QualificationContinuousStateWriter::QualificationContinuousStateWriter(
-    const std::filesystem::path& path, const QualificationSampleClock& clock,
+    const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds, int nq, int nv, int nz)
     : path_(path), clock_(clock), sample_times_seconds_(sample_times_seconds),
       state_size_(StateSize(nq, nv, nz)) {
@@ -85,7 +85,7 @@ void QualificationContinuousStateWriter::Close() {
 }
 
 void WriteQualificationContinuousStates(
-    const std::filesystem::path& path, const QualificationSampleClock& clock,
+    const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds,
     const Eigen::Ref<const Eigen::MatrixXd>& continuous_states,
     int nq, int nv, int nz) {
@@ -100,7 +100,7 @@ void WriteQualificationContinuousStates(
     writer.Close();
 }
 
-nlohmann::json ContinuousStateObservationContract(const QualificationSampleClock& clock) {
+nlohmann::json ContinuousStateObservationContract(const orvd::configuration::SimulationSampleClock& clock) {
     return {{"file", "continuous_states.tsv"},
             {"row_join_key", {"sample_index", "time_nanoseconds"}},
             {"time_seconds_role", "audit_only"}, {"state_layout", "[q;v;z]"},

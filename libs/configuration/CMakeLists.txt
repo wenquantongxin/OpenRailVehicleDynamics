@@ -29,6 +29,9 @@ add_library(orvd_configuration STATIC
     src/point_to_point_spring_definition_validation.cc
     src/resolve_track_irregularity_field.cc
     src/resolved_startup_state_invariants.cc
+    src/simulation_sample_clock.cc
+    src/simulation_settings.cc
+    src/simulation_settings_json.cc
     src/strict_json.cc
     src/track_cross_section.cc
     src/track_geometry_record.cc
@@ -52,7 +55,7 @@ target_include_directories(orvd_configuration
     PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>)
 
 target_link_libraries(orvd_configuration
-    PUBLIC orvd_actuation orvd_control orvd_forces orvd_multibody_model
+    PUBLIC orvd_actuation orvd_control orvd_forces orvd_integrators orvd_multibody_model
            orvd_system_assembly orvd_track_geometry orvd_track_irregularity
            orvd_wheel_rail_contact
     PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)

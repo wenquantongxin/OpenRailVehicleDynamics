@@ -1,5 +1,8 @@
 #pragma once
 
+#include <stdexcept>
+#include <string>
+
 namespace orvd::integrators {
 
 /// Dimensional Newton scales, not local integration error tolerances.
@@ -9,6 +12,8 @@ struct CoordinateNewtonScales final {
     double velocity_correction{};
     double acceleration_residual{};
     double acceleration_reference{};
+
+    bool operator==(const CoordinateNewtonScales&) const = default;
 };
 
 /// Scales for series spring-damper force states, all in N.
@@ -16,6 +21,8 @@ struct SeriesForceNewtonScales final {
     double correction{};
     double residual{};
     double reference{};
+
+    bool operator==(const SeriesForceNewtonScales&) const = default;
 };
 
 struct NewmarkNewtonConfiguration final {
@@ -32,7 +39,17 @@ struct NewmarkNewtonConfiguration final {
     CoordinateNewtonScales quaternion;
     /// Series spring-damper internal forces. Empty force state is supported.
     SeriesForceNewtonScales force;
+    bool operator==(const NewmarkNewtonConfiguration&) const = default;
 };
+
+// A declared Newton parameter, with its scale family when it belongs to one.
+struct NewtonParameterError : std::invalid_argument {
+    NewtonParameterError(std::string family, std::string field, std::string requirement);
+    std::string family;
+    std::string field;
+};
+
+void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver);
 
 struct NewmarkConfiguration final {
     /// Positive finite nominal and maximum step size, in seconds.

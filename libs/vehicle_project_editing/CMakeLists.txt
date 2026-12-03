@@ -8,6 +8,8 @@
 # internal directory, which is not installed.
 
 add_library(orvd_vehicle_project_editing STATIC
+    src/simulation_method_selection.cc
+    src/simulation_settings_properties.cc
     src/vehicle_project_body_geometry.cc
     src/vehicle_project_editing_session.cc
     src/vehicle_project_element_creation.cc

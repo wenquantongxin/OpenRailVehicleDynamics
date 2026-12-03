@@ -196,7 +196,7 @@ export interface SessionState {
   /** Every element kind with its title and properties, as the service describes them; empty while no vehicle is open. */
   elementKinds: ElementKindDescription[];
   check: CheckOutcome | null;
-  /** The preview of the last check that passed; older than the project when its revision is lower. */
+  /** The most recent mechanical preview; older than the project when its revision is lower. */
   preview: Preview | null;
   selection: PropertySubject | null;
   /** The selection's properties at the current revision; empty without a selection. */
@@ -390,7 +390,7 @@ export class VehicleEditingSession {
         return;
       }
       const updated = openSession(answer).revision === this.current.revision ? envelope(answer) :
-        await this.readProject(this.current.selection, this.current.preview);
+        await this.readProject(this.current.selection);
       this.publish({ ...updated, commandRefusal: null });
     });
   }
@@ -443,7 +443,7 @@ export class VehicleEditingSession {
         return;
       }
       // Saving as renamed the vehicle, which is one more revision: check, draw and outline it again.
-      this.publish({ ...(await this.readProject(this.current.selection, this.current.preview)), vehicleProjectFile: { directory, name }, saveAs: null, commandRefusal: null });
+      this.publish({ ...(await this.readProject(this.current.selection)), vehicleProjectFile: { directory, name }, saveAs: null, commandRefusal: null });
       await this.listVehicleProjects();
     });
   }
@@ -509,7 +509,7 @@ export class VehicleEditingSession {
         this.publish({ attachmentChange: { ...change, refusal: answer.refusal } });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection, this.current.preview)) });
+      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)) });
       accepted = true;
     }).then(() => accepted);
   }
@@ -541,7 +541,7 @@ export class VehicleEditingSession {
         refusal = answer.refusal;
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject({ element: readCreatedElement(answer.result) }, this.current.preview)) });
+      this.publish({ ...nothingPending, ...(await this.readProject({ element: readCreatedElement(answer.result) })) });
     }).then(() => refusal);
   }
 
@@ -566,7 +566,7 @@ export class VehicleEditingSession {
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
-      this.publish({ ...nothingPending, ...(await this.readProject(selection, this.current.preview)), editRefusal: null });
+      this.publish({ ...nothingPending, ...(await this.readProject(selection)), editRefusal: null });
       accepted = true;
     }).then(() => {
       if (renames) this.publish({ renaming: null });
@@ -597,7 +597,7 @@ export class VehicleEditingSession {
         return;
       }
       const removedElements = readRemovedElements(answer.result);
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection, this.current.preview)), removedElements });
+      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)), removedElements });
     });
   }
 
@@ -748,7 +748,7 @@ export class VehicleEditingSession {
         this.publish({ ...nothingPending, commandRefusal: answer.refusal });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result), this.current.preview)) });
+      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))) });
     });
   }
 
@@ -759,21 +759,20 @@ export class VehicleEditingSession {
         this.publish({ ...nothingPending, commandRefusal: answer.refusal });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection, this.current.preview)) });
+      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)) });
     });
   }
 
   /**
-   * Everything shown after the project changed: the check, the preview when
-   * the check passed (otherwise the one given, which the service kept), the
+   * Everything shown after the project changed: the check and its latest mechanical preview, the
    * outline, the model tree, and the selection's properties when the tree
    * still has the selection.
    */
-  private async readProject(selection: PropertySubject | null, keptPreview: Preview | null): Promise<Partial<SessionState>> {
+  private async readProject(selection: PropertySubject | null): Promise<Partial<SessionState>> {
     const visualGeometry = readVisualGeometry((await this.accepted('get_visual_geometry')).result);
     const checked = await this.accepted('check');
     const report = readCheckReport(checked.result);
-    const preview = report.passed ? readPreview((await this.accepted('get_preview')).result) : keptPreview;
+    const preview = readPreview((await this.accepted('get_preview')).result);
     const outline = readOutline((await this.accepted('get_outline')).result);
     const treed = await this.accepted('get_model_tree');
     const modelTree = readModelTree(treed.result);
