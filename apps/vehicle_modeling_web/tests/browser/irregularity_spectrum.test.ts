@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { modelingBrowser } from './modeling_browser.ts';
 
-test('generate a spectrum, edit its full-width seed and navigate to an invalid wavelength', async (t) => {
+test('generate a spectrum, edit its full-width seed and navigate from a warning and a refusal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
@@ -46,9 +46,10 @@ test('generate a spectrum, edit its full-width seed and navigate to an invalid w
   const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.vehicle_project.json'), 'utf8'));
   assert.equal(saved.track.irregularity.spectrum.realization_seed, decimal);
 
-  await parameters.locator('.row-toggle').click();
-  await page.locator('[data-subject="sequence/spectrum/components/"] .row-label').click();
-  await page.locator('.sequence-editor').getByRole('button', { name: '0', exact: true }).click();
+  const warning = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m/ });
+  await warning.click();
+  await page.locator('[data-property="frequency_count"] input:focus').waitFor();
+  await page.locator('[data-subject="sequence/spectrum/components/0"] [aria-current="true"]').waitFor();
   const wavelength = page.locator('[data-property="minimum_wavelength_meters"] input');
   await wavelength.fill('0');
   await wavelength.press('Enter');

@@ -1801,13 +1801,26 @@ button.message.refused:hover {
 }
 
 .message-group ul,
-.check-refusals {
+.check-refusals,
+.check-warnings {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.check-warning {
+  color: var(--ink1);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+}
+
+button.check-warning:hover {
+  text-decoration: underline;
 }
 
 .coverage li {

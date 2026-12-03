@@ -69,6 +69,9 @@ struct ProjectSpectrum {
 using ProjectIrregularity =
     std::variant<std::monostate, LibraryIrregularity, ImportedIrregularity, ProjectSpectrum>;
 
+[[nodiscard]] std::vector<track_irregularity::GenerationParameterWarning>
+CollectProjectSpectrumWarnings(const ProjectSpectrum& spectrum);
+
 // Resolve the selected source at the saved project location for drawing or assembly.
 [[nodiscard]] std::shared_ptr<const wheel_rail_contact::TrackIrregularityField>
 ResolveProjectIrregularity(const ProjectIrregularity& source,

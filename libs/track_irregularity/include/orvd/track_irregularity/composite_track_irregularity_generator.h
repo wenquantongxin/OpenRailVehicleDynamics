@@ -57,4 +57,9 @@ struct GeneratedCompositeTrackIrregularity {
 GenerateCompositeTrackIrregularity(
     const CompositeTrackIrregularityGenerationSpec& specification);
 
+/// Warnings for a validated specification, in component order. Both components
+/// are active within their shared transition where it overlaps the excitation.
+[[nodiscard]] std::vector<GenerationParameterWarning> CollectSpectrumWarnings(
+    const CompositeTrackIrregularityGenerationSpec& specification);
+
 }  // namespace orvd::track_irregularity

@@ -45,6 +45,7 @@ const domainKeys = ['alignment', 'track', 'track_geometry', 'curvature_profile',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic'];
 const domainCommands = ['generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
+const domainMessageTerms = ['relative phases', 'harmonics'];
 
 /**
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has
@@ -200,7 +201,7 @@ test('the interface’s source names no element kind, no settings word, no such 
     const content = readFileSync(path, 'utf8');
     const where = relative(source, path);
     content.split('\n').forEach((line, index) => {
-      for (const word of [...elementKinds, ...distinctiveSettingsWords, ...propertyNames, ...domainCommands, ...startingPointNames]) if (token(word).test(line)) found.push(`${where}:${index + 1}: ${word}`);
+      for (const word of [...elementKinds, ...distinctiveSettingsWords, ...propertyNames, ...domainCommands, ...domainMessageTerms, ...startingPointNames]) if (token(word).test(line)) found.push(`${where}:${index + 1}: ${word}`);
     });
     if (!/\.tsx?$/.test(path)) continue;
     for (const { text, line } of textsOf(path, content)) {

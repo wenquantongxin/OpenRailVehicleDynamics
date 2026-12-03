@@ -477,11 +477,12 @@
 //     changes nothing and leaves no file half written.
 //
 //   check
-//     result: {"passed": <bool>, "refusals": [<error>, ...],
+//     result: {"passed": <bool>, "refusals": [<error>, ...], "warnings": [<error>, ...],
 //              "coverage_statements": ["<sentence>", ...]}
 //     A mechanical and contact-declaration check of the current project. A
 //     faulty project is reported in refusals, never by refusing the command.
-//     Each refusal has the same subject, property and message as a command error.
+//     Refusals and warnings have the same subject, property and message as a command error.
+//     Only refusals affect whether the check passes.
 //     coverage_statements says, in words a user can be shown, what the check
 //     covered and what passing means. A check that passes replaces the preview
 //     with one of the current revision.
@@ -1118,20 +1119,24 @@ Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets
     return Json{{"nodes", std::move(nodes)}};
 }
 
-Json EncodeRefusal(const std::optional<PropertySubject>& subject,
-                   const std::optional<std::string>& property, std::string_view message) {
+Json EncodeLocatedMessage(const std::optional<PropertySubject>& subject,
+                          const std::optional<std::string>& property, std::string_view message) {
     return Json{{"subject", subject ? EncodeSubject(*subject) : Json(nullptr)},
                 {"property", property ? Json(*property) : Json(nullptr)},
                 {"message", std::string(message)}};
 }
 
 Json EncodeCheckReport(const MechanicalCheckReport& report) {
-    Json refusals = Json::array();
-    for (const auto& refusal : report.refusals) {
-        refusals.push_back(EncodeRefusal(refusal.subject, refusal.property_name, refusal.reason));
-    }
+    const auto encode = [](const auto& messages) {
+        Json entries = Json::array();
+        for (const auto& message : messages)
+            entries.push_back(
+                EncodeLocatedMessage(message.subject, message.property_name, message.reason));
+        return entries;
+    };
     return Json{{"passed", report.refusals.empty()},
-                {"refusals", std::move(refusals)},
+                {"refusals", encode(report.refusals)},
+                {"warnings", encode(report.warnings)},
                 {"coverage_statements", report.coverage_statements}};
 }
 
@@ -1260,7 +1265,8 @@ Json AcceptedWhetherOrNotOpen(const Json& id,
 
 Json Refused(const Json& id, const std::optional<PropertySubject>& subject,
              const std::optional<std::string>& property, std::string_view message) {
-    return Json{{"id", id}, {"ok", false}, {"error", EncodeRefusal(subject, property, message)}};
+    return Json{
+        {"id", id}, {"ok", false}, {"error", EncodeLocatedMessage(subject, property, message)}};
 }
 
 Json RefusedEdit(const Json& id, const SubjectEditRefusal& refusal) {

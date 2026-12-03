@@ -12,7 +12,7 @@ vehicle_project::ProjectSpectrumComponent NewSpectrumComponent(
 ModelTreeChoiceAction SelectSpectrumAction();
 void AppendSpectrumTables(const vehicle_project::ProjectSpectrum& spectrum,
                           std::vector<ModelTreeNode>& rows);
-MechanicalCheckRefusal LocateSpectrumRefusal(
-    const track_irregularity::GenerationParameterError& error);
+MechanicalCheckMessage LocateSpectrumMessage(
+    const track_irregularity::GenerationParameterLocation& location, std::string reason);
 
 }  // namespace orvd::vehicle_project_editing::internal

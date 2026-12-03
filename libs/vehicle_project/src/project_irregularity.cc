@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <charconv>
 #include <stdexcept>
-#include <utility>
 
 #include "orvd/configuration/resolve_track_irregularity_field.h"
 
@@ -63,7 +62,24 @@ FrequencyGrid FrequenciesOf(const ProjectSpectrumComponent& component) {
             band.*p.frequency = 1.0 / (component.*p.wavelength);
     return band;
 }
+
+track_irregularity::CompositeTrackIrregularityGenerationSpec GenerationSpecOf(
+    const ProjectSpectrum& spectrum) {
+    track_irregularity::CompositeTrackIrregularityGenerationSpec spec{{},
+                                                                      spectrum.transitions,
+                                                                      spectrum.station_grid,
+                                                                      spectrum.placement,
+                                                                      spectrum.realization_seed};
+    for (const auto& component : spectrum.components)
+        spec.components.push_back({component.spectrum, FrequenciesOf(component)});
+    return spec;
+}
 }  // namespace
+
+std::vector<track_irregularity::GenerationParameterWarning> CollectProjectSpectrumWarnings(
+    const ProjectSpectrum& spectrum) {
+    return track_irregularity::CollectSpectrumWarnings(GenerationSpecOf(spectrum));
+}
 
 std::optional<std::string> SpectrumPropertyForParameter(std::string_view parameter) {
     const auto match = std::ranges::find(parameters, parameter, &Parameter::kernel);
@@ -85,19 +101,11 @@ std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> ResolveProject
                    data_root,
                    ImportedTrackIrregularityFieldSource{project_directory, imported->manifest_path})
             .field;
-    if (const auto* spectrum = std::get_if<ProjectSpectrum>(&source)) {
-        track_irregularity::CompositeTrackIrregularityGenerationSpec spec{
-            {},
-            spectrum->transitions,
-            spectrum->station_grid,
-            spectrum->placement,
-            spectrum->realization_seed};
-        for (const auto& component : spectrum->components)
-            spec.components.push_back({component.spectrum, FrequenciesOf(component)});
+    if (const auto* spectrum = std::get_if<ProjectSpectrum>(&source))
         return ResolveTrackIrregularityField(
-                   data_root, GeneratedCompositeTrackIrregularityFieldSource{std::move(spec)})
+                   data_root,
+                   GeneratedCompositeTrackIrregularityFieldSource{GenerationSpecOf(*spectrum)})
             .field;
-    }
     return {};
 }
 }  // namespace orvd::vehicle_project

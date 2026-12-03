@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -460,6 +461,19 @@ GeneratedTrackIrregularityCore GenerateTrackIrregularityCore(
 }
 
 }  // namespace internal
+
+std::optional<GenerationParameterWarning> HarmonicPhaseRecurrenceWarning(
+    const SpatialFrequencyGridSpec& grid, double active_start_meters, double active_end_meters) {
+    const double length = active_end_meters - active_start_meters;
+    const double period = 1.0 / internal::FrequencySpacingCyclesPerMeter(grid);
+    if (length > period)
+        return GenerationParameterWarning{
+            {GenerationParameterGroup::kComponent, "frequency_count"},
+            std::format("Over the {:g} m active interval, the relative phases of the harmonics "
+                        "repeat every {:g} m.",
+                        length, period)};
+    return std::nullopt;
+}
 
 double Smoothstep5(double unit_interval) noexcept {
     if (unit_interval <= 0.0) {

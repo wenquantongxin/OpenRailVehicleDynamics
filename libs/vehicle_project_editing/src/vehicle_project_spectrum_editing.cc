@@ -255,13 +255,13 @@ void RegisterSpectrumSequences(SequenceRegistry& registry) {
     registry.emplace(kSpectrumGroup, &operations);
 }
 
-MechanicalCheckRefusal LocateSpectrumRefusal(
-    const track_irregularity::GenerationParameterError& error) {
+MechanicalCheckMessage LocateSpectrumMessage(
+    const track_irregularity::GenerationParameterLocation& location, std::string reason) {
     using enum track_irregularity::GenerationParameterGroup;
     PropertySubject subject{ProjectSettings::kSpectrumParameters};
-    if (error.group != kCommon)
-        subject = Subject(error.group == kComponent ? components : transitions, error.index);
-    return {std::move(subject), vehicle_project::SpectrumPropertyForParameter(error.field),
-            error.what()};
+    if (location.group != kCommon)
+        subject = Subject(location.group == kComponent ? components : transitions, location.index);
+    return {std::move(subject), vehicle_project::SpectrumPropertyForParameter(location.field),
+            std::move(reason)};
 }
 }  // namespace orvd::vehicle_project_editing::internal

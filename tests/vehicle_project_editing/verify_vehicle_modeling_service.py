@@ -1348,8 +1348,8 @@ def main():
     checked = service.accepted("check")
     assert checked["revision"] == 1
     report = checked["result"]
-    assert set(report) == {"passed", "refusals", "coverage_statements"}
-    assert report["passed"] and report["refusals"] == []
+    assert set(report) == {"passed", "refusals", "warnings", "coverage_statements"}
+    assert report["passed"] and report["refusals"] == [] and report["warnings"] == []
     assert report["coverage_statements"] and all(report["coverage_statements"])
 
     preview = service.accepted("get_preview")["result"]["preview"]

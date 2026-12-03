@@ -67,13 +67,14 @@ export interface Accepted {
   result: unknown;
 }
 
-export interface Refusal {
-  /** What the refusal concerns, when it concerns a subject or a property of one; for add_element, the element that was to be created. */
+export interface LocatedMessage {
+  /** The subject or property the message concerns; for add_element, the element that was to be created. */
   subject: PropertySubject | null;
   property: string | null;
   message: string;
 }
 
+export type Refusal = LocatedMessage;
 export type ServiceAnswer = Accepted | { ok: false; refusal: Refusal };
 
 /** A project file as the service names it: the folder of projects it lies in, and the project's name. */
@@ -127,7 +128,8 @@ export interface ModelTreeNode {
 
 export interface CheckReport {
   passed: boolean;
-  refusals: Refusal[];
+  refusals: LocatedMessage[];
+  warnings: LocatedMessage[];
   coverageStatements: string[];
 }
 
@@ -386,7 +388,7 @@ export function readSubject(value: unknown, what: string): PropertySubject {
   return { settings: text(field(value, 'settings', what), `${what}.settings`) };
 }
 
-function readRefusal(value: unknown, what: string): Refusal {
+function readLocatedMessage(value: unknown, what: string): LocatedMessage {
   return {
     subject: nullable(field(value, 'subject', what), (subject) => readSubject(subject, `${what}.subject`)),
     property: nullable(field(value, 'property', what), (property) => text(property, `${what}.property`)),
@@ -412,7 +414,7 @@ export function readAnswer(json: unknown): ServiceAnswer {
       result: field(json, 'result', 'answer'),
     };
   }
-  return { ok: false, refusal: readRefusal(field(json, 'error', 'answer'), 'error') };
+  return { ok: false, refusal: readLocatedMessage(field(json, 'error', 'answer'), 'error') };
 }
 
 export function readServiceSessionDescription(result: unknown): ServiceSessionDescription {
@@ -478,9 +480,12 @@ export function readOutline(result: unknown): Outline {
 }
 
 export function readCheckReport(result: unknown): CheckReport {
+  const messages = (key: 'refusals' | 'warnings') =>
+    list(field(result, key, 'check'), `check.${key}`).map((entry) => readLocatedMessage(entry, `check.${key} entry`));
   return {
     passed: truth(field(result, 'passed', 'check'), 'check.passed'),
-    refusals: list(field(result, 'refusals', 'check'), 'check.refusals').map((entry) => readRefusal(entry, 'check refusal')),
+    refusals: messages('refusals'),
+    warnings: messages('warnings'),
     coverageStatements: texts(field(result, 'coverage_statements', 'check'), 'check.coverage_statements'),
   };
 }

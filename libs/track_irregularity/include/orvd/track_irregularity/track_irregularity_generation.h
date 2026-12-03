@@ -55,13 +55,21 @@ struct TrackIrregularitySpatialTransition {
 enum class GenerationParameterGroup { kCommon, kComponent, kTransition };
 
 // A rule on shared sampling parameters or on one row of a composite spectrum.
-struct GenerationParameterError : std::invalid_argument {
-    GenerationParameterError(std::string reason, GenerationParameterGroup group,
-                             std::string_view field, std::optional<std::size_t> index = {})
-        : std::invalid_argument(reason), group(group), field(field), index(index) {}
+struct GenerationParameterLocation {
     GenerationParameterGroup group;
     std::string field;
-    std::optional<std::size_t> index;
+    std::optional<std::size_t> index{};
+};
+
+struct GenerationParameterError : std::invalid_argument, GenerationParameterLocation {
+    GenerationParameterError(std::string reason, GenerationParameterGroup group,
+                             std::string_view field, std::optional<std::size_t> index = {})
+        : std::invalid_argument(reason),
+          GenerationParameterLocation{group, std::string(field), index} {}
+};
+
+struct GenerationParameterWarning : GenerationParameterLocation {
+    std::string reason;
 };
 
 enum class TrackIrregularityDirection {
@@ -75,6 +83,11 @@ struct SpatialFrequencyGridSpec {
     double maximum_cycles_per_meter{0.0};
     std::size_t frequency_count{0};
 };
+
+/// Reports a recurrence of relative harmonic phases inside the active interval
+/// of a validated frequency grid, including any fade or transition.
+[[nodiscard]] std::optional<GenerationParameterWarning> HarmonicPhaseRecurrenceWarning(
+    const SpatialFrequencyGridSpec& grid, double active_start_meters, double active_end_meters);
 
 /// Uniform output grid. Both stated endpoints are samples.
 struct TrackStationGridSpec {

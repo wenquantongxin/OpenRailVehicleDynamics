@@ -36,14 +36,14 @@ using vehicle_project::ElementReference;
 
 namespace {
 
-MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidationError& error) {
+MechanicalCheckMessage LocateRecord(const configuration::internal::RecordValidationError& error) {
     if (error.record_type == typeid(vehicle_project::RailProfileVerticalDatum)) {
         return {ProjectSettings::kInitialConditions,
                 "rail_profile_reference_vertical_offset_meters", error.what()};
     }
     for (const auto kind : vehicle_project::kElementKinds) {
         const auto location = vehicle_project::VisitElementKind(
-            kind, [&]<typename Kind>(Kind) -> std::optional<MechanicalCheckRefusal> {
+            kind, [&]<typename Kind>(Kind) -> std::optional<MechanicalCheckMessage> {
                 bool initial = false;
                 if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
                     initial = error.record_type == typeid(typename Kind::InitialRecord);
@@ -51,7 +51,7 @@ MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidat
                 if (!initial && error.record_type != typeid(typename Kind::Record)) {
                     return std::nullopt;
                 }
-                MechanicalCheckRefusal refusal{.subject = ElementReference{kind, error.record_name},
+                MechanicalCheckMessage refusal{.subject = ElementReference{kind, error.record_name},
                                                .reason = error.what()};
                 if (!error.field_name.empty()) {
                     refusal.property_name =
@@ -66,7 +66,7 @@ MechanicalCheckRefusal LocateRecord(const configuration::internal::RecordValidat
     return {.reason = error.what()};
 }
 
-MechanicalCheckRefusal LocateRefusal(const vehicle_project::VehicleProject& project,
+MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& project,
                                      const std::exception& error) {
     if (const auto* gauge = dynamic_cast<const wheel_rail_contact::RailGaugeError*>(&error)) {
         using Field = wheel_rail_contact::RailGaugeField;
@@ -438,8 +438,14 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     if (project_.track) {
         try {
             irregularity = ResolveIrregularityField();
+            if (const auto* spectrum =
+                    std::get_if<vehicle_project::ProjectSpectrum>(&project_.track->irregularity)) {
+                for (auto& warning : vehicle_project::CollectProjectSpectrumWarnings(*spectrum))
+                    report.warnings.push_back(
+                        internal::LocateSpectrumMessage(warning, std::move(warning.reason)));
+            }
         } catch (const track_irregularity::GenerationParameterError& failure) {
-            report.refusals.push_back(internal::LocateSpectrumRefusal(failure));
+            report.refusals.push_back(internal::LocateSpectrumMessage(failure, failure.what()));
         } catch (const std::exception& failure) {
             ProjectSettings location = ProjectSettings::kIrregularity;
             if (const auto* series =

@@ -9,8 +9,8 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 import { openChoiceInSentence } from './open_choice_and_edited_project_wording.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
-// The latest check (refusals and scope), refused edits and commands, removed
-// elements and visual parts without a body. Check refusals carry the kernel's
+// The latest check (refusals, warnings and scope), refused edits and commands, removed
+// elements and visual parts without a body. Check messages carry the kernel's
 // wording. Besides, two notices of the session's
 // own: a link the page was opened with that was not followed because a
 // session was open, and a visual definition the view cannot draw from.
@@ -20,6 +20,7 @@ export function ServiceMessagesPanel(props: {
   /** Visual definition parts whose body the drawing does not have. */
   partsWithoutBody: VisualPart[];
   checkRefusals: ReactNode;
+  checkWarnings: ReactNode;
   onShowRefusal: (subject: PropertySubject, property: string | null) => void;
 }) {
   const { state } = props;
@@ -104,6 +105,7 @@ export function ServiceMessagesPanel(props: {
                 {props.checkRefusals}
               </section>
             )}
+            {props.checkWarnings}
             <CollapsibleMessageGroup en="Check scope" zh="检查范围" count={report.coverageStatements.length}>
               <ul className="coverage">
                 {report.coverageStatements.map((statement, index) => (

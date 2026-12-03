@@ -10,7 +10,7 @@ namespace orvd::vehicle_project_editing::internal {
 void RegisterTrackProfileSequences(SequenceRegistry& registry);
 void AppendTrackProfiles(const configuration::TrackGeometryRecord& geometry,
                          std::vector<ModelTreeNode>& nodes);
-[[nodiscard]] MechanicalCheckRefusal LocateTrackGeometryRefusal(
+[[nodiscard]] MechanicalCheckMessage LocateTrackGeometryRefusal(
     const configuration::TrackGeometryRecord& geometry,
     const track_geometry::TrackGeometryValidationError& error);
 

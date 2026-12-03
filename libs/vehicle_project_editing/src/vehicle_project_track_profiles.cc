@@ -638,13 +638,13 @@ void internal::RegisterTrackProfileSequences(SequenceRegistry& registry) {
         registry.emplace(profile.key, &operations);
 }
 
-MechanicalCheckRefusal internal::LocateTrackGeometryRefusal(
+MechanicalCheckMessage internal::LocateTrackGeometryRefusal(
     const TrackGeometryRecord& geometry,
     const track_geometry::TrackGeometryValidationError& error) {
     using Part = track_geometry::TrackGeometryPart;
     const auto& at = error.location;
     const auto setting = [&](std::optional<std::string> field) {
-        return MechanicalCheckRefusal{ProjectSettings::kTrackGeometry, std::move(field),
+        return MechanicalCheckMessage{ProjectSettings::kTrackGeometry, std::move(field),
                                       error.what()};
     };
     switch (at.field) {

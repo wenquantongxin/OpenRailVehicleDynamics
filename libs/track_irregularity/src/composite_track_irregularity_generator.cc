@@ -43,6 +43,25 @@ auto ComponentSpec(const CompositeTrackIrregularityGenerationSpec& spec, std::si
 
 }  // namespace
 
+std::vector<GenerationParameterWarning> CollectSpectrumWarnings(
+    const CompositeTrackIrregularityGenerationSpec& spec) {
+    std::vector<GenerationParameterWarning> warnings;
+    for (std::size_t i = 0; i < spec.components.size(); ++i) {
+        const double start =
+            i == 0 ? spec.placement.start_meters
+                   : std::max(spec.placement.start_meters, spec.transitions[i - 1].start_meters);
+        const double end = i < spec.transitions.size()
+                               ? std::min(spec.placement.end_meters, spec.transitions[i].end_meters)
+                               : spec.placement.end_meters;
+        if (auto warning =
+                HarmonicPhaseRecurrenceWarning(spec.components[i].frequency_grid, start, end)) {
+            warning->index = i;
+            warnings.push_back(std::move(*warning));
+        }
+    }
+    return warnings;
+}
+
 GeneratedCompositeTrackIrregularity GenerateCompositeTrackIrregularity(
     const CompositeTrackIrregularityGenerationSpec& specification) {
     if (specification.components.empty() ||

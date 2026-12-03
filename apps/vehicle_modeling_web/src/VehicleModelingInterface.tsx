@@ -7,7 +7,7 @@ import { modelingServerCommandChannel } from './service/modeling_server_command_
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
 import { VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
-import { CheckRefusalList } from './ui/CheckRefusalList.tsx';
+import { CheckMessageList } from './ui/CheckMessageList.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
@@ -103,17 +103,20 @@ export function VehicleModelingInterface() {
     (kind: string, name: string, properties: Readonly<Record<string, EditValue>>, attachment: AttachmentSetting | null) => session.createElement(kind, name, properties, attachment),
     [session],
   );
-  const showRefusal = useCallback(
+  const showLocation = useCallback(
     (subject: PropertySubject, property: string | null) => {
       void session.select(subject);
       setFocusRequest((previous) => ({ subject, property, serial: (previous?.serial ?? 0) + 1 }));
     },
     [session],
   );
-  const refusals = state.check?.report.refusals ?? [];
-  const checkRefusals = refusals.length > 0 && (
-    <CheckRefusalList refusals={refusals} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showRefusal} />
-  );
+  const checkMessages = (level: 'refusals' | 'warnings') => {
+    const messages = state.check?.report[level];
+    return messages && messages.length > 0 && (
+      <CheckMessageList level={level} messages={messages} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />
+    );
+  };
+  const checkRefusals = checkMessages('refusals');
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
@@ -147,7 +150,7 @@ export function VehicleModelingInterface() {
           preview={state.preview}
           revision={state.revision}
           selection={subjectElement(state.selection)}
-          checkRefusals={checkRefusals} checkFailed={refusals.length > 0}
+          checkRefusals={checkRefusals} checkFailed={state.check?.report.passed === false}
           kinds={state.elementKinds}
           onPick={selectElement}
         >
@@ -185,7 +188,7 @@ export function VehicleModelingInterface() {
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
-        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkRefusals={checkRefusals} onShowRefusal={showRefusal} />
+        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkRefusals={checkRefusals} checkWarnings={checkMessages('warnings')} onShowRefusal={showLocation} />
       </div>
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

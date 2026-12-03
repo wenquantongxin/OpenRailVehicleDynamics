@@ -89,6 +89,63 @@ void RequireLocation(VehicleProjectEditingSession& session, const PropertySubjec
                               : problems.front().property_name.value_or("table") + ": " +
                                     problems.front().reason));
 }
+
+void VerifySpectrumWarnings(const vehicle_project::VehicleProject& project,
+                            const std::filesystem::path& root, const std::filesystem::path& work) {
+    for (const double length : {80., 199.75, 200., 200.25}) {
+        const auto warning = ti::HarmonicPhaseRecurrenceWarning(band, 10., 10. + length);
+        Require(warning.has_value() == (length == 200.25), "wrong recurrence boundary");
+    }
+    const auto rounded = ti::HarmonicPhaseRecurrenceWarning(
+        {1.0 / 70.0, 1.0 / 2.0, 101}, 50'000, 52'123.4);
+    Require(rounded && rounded->reason.contains("2123.4 m") &&
+                rounded->reason.contains("205.882 m"),
+            "expected compact lengths in the recurrence warning");
+    // Here the lowest frequency is 1.5 frequency steps. A shift of 16 m
+    // advances every harmonic by a half-turn, preserving their relative phases.
+    const auto shifted = ti::HarmonicPhaseRecurrenceWarning({.09375, .21875, 3}, 0, 32);
+    Require(
+        shifted && shifted->reason.contains("relative phases") && shifted->reason.contains("16 m"),
+        "expected a relative-phase recurrence");
+
+    // Only the middle component spans more than 200 m, including both blends
+    // and clipped at both ends by the excitation [60, 261].
+    const auto blends = ti::CollectSpectrumWarnings({{{ti::AarTrackClass::kAar5, band},
+                                                      {ti::ErriB176IrregularityLevel::kLow, band},
+                                                      {ti::AarTrackClass::kAar6, band}},
+                                                     {{10, 70}, {210, 270}},
+                                                     {0, 400, .25},
+                                                     {60, 261, 10, 10},
+                                                     seed});
+    Require(
+        blends.size() == 1 && blends.front().index == 1 && blends.front().reason.contains("201 m"),
+        "wrong active interval for a component");
+
+    VehicleProjectEditingSession session(project);
+    session.SelectIrregularitySpectrum(ti::AarTrackClass::kAar5);
+    const auto check = [](VehicleProjectEditingSession& opened) {
+        const auto report = opened.CheckMechanics();
+        Require(report.refusals.empty() && report.warnings.size() == 1 && opened.preview() &&
+                    opened.preview()->project_revision == opened.revision(),
+                "the default spectrum must pass with one warning and a current preview");
+        const auto& warning = report.warnings.front();
+        Require(warning.subject == PropertySubject{SequenceSubject{"spectrum", "components", 0}} &&
+                    warning.property_name == "frequency_count" &&
+                    warning.reason.contains("2000 m") && warning.reason.contains("200 m"),
+                "expected the 200 m recurrence at the component's frequency count");
+    };
+    check(session);
+    const vehicle_project::VehicleProjectFileLocation file{work, "spectrum_warning"};
+    session.SaveVehicleProjectAs(file);
+    auto reopened = VehicleProjectEditingSession::OpenTemplate(file, root);
+    check(reopened);
+    const auto& spec =
+        std::get<vehicle_project::ProjectSpectrum>(reopened.project().track->irregularity);
+    Compare(reopened,
+            ti::GenerateAarTrackIrregularity({ti::AarTrackClass::kAar5, band, spec.station_grid,
+                                              spec.placement, spec.realization_seed}));
+}
+
 void Exercise(const std::filesystem::path& root, const std::filesystem::path& work) {
     const auto dir = root / "tools/vehicle_modeling_service/project_templates";
     auto project = vehicle_project::ReadVehicleProjectFile({dir, "single_body"});
@@ -96,6 +153,8 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
                               root / "track_library/geometries/straight_level_2000m.json"),
                           configuration::LoadTrackCrossSectionFromJsonFile(
                               root / "track_library/cross_sections/standard_gauge.json"));
+    std::filesystem::create_directories(work);
+    VerifySpectrumWarnings(project, root, work);
     auto& geometry = project.track->geometry;
     geometry.start_track_station_meters = 50000.;
     for (auto* profile : {&geometry.curvature_profile, &geometry.superelevation_profile})
@@ -151,7 +210,6 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
     Set(session, first, "maximum_wavelength_meters", 20.);
     Set(session, first, "frequency_count", static_cast<double>(band.frequency_count));
 
-    std::filesystem::create_directories(work);
     const vehicle_project::VehicleProjectFileLocation file{work, "spectrum_probe"};
     for (const auto& choice : vehicle_project::kSpectrumChoices) {
         Set(session, first, "spectrum", PropertyToken{std::string(choice.word)});
