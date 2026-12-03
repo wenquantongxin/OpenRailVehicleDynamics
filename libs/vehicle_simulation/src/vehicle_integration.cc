@@ -45,13 +45,13 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const auto budget = parameters.maximum_internal_steps_per_advance;
     if (const auto* newmark = std::get_if<configuration::NewmarkIntegrationParameters>(
             &parameters.method)) {
-        const double step_seconds = IntegrationStepSeconds(newmark->step_size_nanoseconds);
+        const double step_seconds = configuration::IntegrationStepSeconds(newmark->step_size_nanoseconds);
         return integrators::SystemIntegrationConfiguration{
             integrators::NewmarkConfiguration{step_seconds, newmark->newton}, budget};
     }
     if (const auto* zhai = std::get_if<configuration::ZhaiIntegrationParameters>(
             &parameters.method)) {
-        const double step_seconds = IntegrationStepSeconds(zhai->step_size_nanoseconds);
+        const double step_seconds = configuration::IntegrationStepSeconds(zhai->step_size_nanoseconds);
         return integrators::SystemIntegrationConfiguration{
             integrators::ZhaiConfiguration{step_seconds}, budget};
     }

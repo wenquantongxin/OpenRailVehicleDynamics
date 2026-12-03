@@ -334,7 +334,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
 
 void VerifyContact(const std::filesystem::path& root, const std::filesystem::path& scratch,
                    const char* vehicle_name, vehicle_project::ProjectTrack track,
-                   const auto assemble_runner) {
+                   int runner_torque_channels, const auto assemble_runner) {
     const auto files = root / "vehicle_library" / vehicle_name;
     const auto vehicle =
         configuration::LoadVehicleDefinitionFromJsonFile(files / "vehicle_definition.json");
@@ -375,8 +375,17 @@ void VerifyContact(const std::filesystem::path& root, const std::filesystem::pat
     auto& runner_context = runner->initial_context().context();
     auto& project_context = actual.initial_context();
     CompareMechanicalState(project_context, runner_context);
-    RequireSameBits(Derivatives(actual.vehicle_system(), project_context),
-                    Derivatives(reference, runner_context), "initial RHS");
+    const auto compare_initial_rhs = [&](auto& passive, const auto& qualification) {
+        auto& source = qualification.initial_context().context();
+        const auto& torques = source.held_independent_wheel_active_torques_newton_metres();
+        Require(passive.vehicle_system().system().held_active_torque_count() == 0 &&
+                    torques.size() == runner_torque_channels && torques.isZero(0.0),
+                "expected passive project and zero held wheel torques in the reference");
+        RequireSameBits(Derivatives(passive.vehicle_system(), passive.initial_context()),
+                        Derivatives(qualification.vehicle_system(), source),
+                        "initial RHS");
+    };
+    compare_initial_rhs(actual, *runner);
     const auto expected = ContactObservations(reference, runner_context);
     const auto observations = ContactObservations(actual.vehicle_system(), project_context);
     Require(observations.size() == expected.size(), "contact interface count");
@@ -398,6 +407,21 @@ void VerifyContact(const std::filesystem::path& root, const std::filesystem::pat
         }
     }
     Require(patch_count > 0, "vehicle had no loaded contact patch");
+    // Both passive departures use layout station zero, with and without track irregularity.
+    for (auto departure : {project, without_source}) {
+        departure.track->vehicle_layout_reference_track_station_meters = 0.0;
+        const auto departure_field =
+            vehicle_project::ResolveProjectIrregularity(departure.track->irregularity, root, {});
+        auto passive = vehicle_project::AssembleVehicleProject(departure, root, departure_field);
+        auto runner_field = departure_field
+            ? std::make_unique<wheel_rail_contact::TrackIrregularityField>(
+                  configuration::LoadTrackIrregularityFieldFromDataRoot(root, dataset))
+            : nullptr;
+        auto departure_runner = assemble_runner(
+            vehicle, startup, configuration::BuildTrackGeometry(track.geometry), root,
+            track.cross_section, 0.0, std::move(runner_field));
+        compare_initial_rhs(passive, *departure_runner);
+    }
     project.contact_record.reset();
     project.initial_state.contact_carriers.clear();
     const auto without_contact = vehicle_project::AssembleVehicleProject(project, root, field);
@@ -428,8 +452,8 @@ int main(int argc, char** argv) {
             vehicle_project::ReadVehicleProjectFile(
                 {root / "tools/vehicle_modeling_service/project_templates", "single_body"}),
             track, root);
-        VerifyContact(root, argv[2], "gz18", track, configuration::AssembleGz18ContactScenario);
-        VerifyContact(root, argv[2], "irw", track, configuration::AssembleIrwContactScenario);
+        VerifyContact(root, argv[2], "gz18", track, 0, configuration::AssembleGz18ContactScenario);
+        VerifyContact(root, argv[2], "irw", track, 8, configuration::AssembleIrwContactScenario);
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());
         return 1;

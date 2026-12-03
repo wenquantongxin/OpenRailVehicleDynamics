@@ -38,6 +38,7 @@
 #include "orvd/scene_observation/scene_frame.h"
 #include "orvd/scene_observation/scene_topology.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
+#include "orvd/vehicle_simulation/passive_simulation_archive.h"
 #include "orvd/scene_observation/track_sampling.h"
 #include "orvd/scene_observation/wheel_spin_sampling.h"
 #include "orvd/scene_record/scene_record_writer.h"
@@ -407,39 +408,6 @@ void WriteBoundaryUse(std::ofstream* output, std::string_view key,
     *output << (trailing_comma ? ",\n" : "\n");
 }
 
-nlohmann::json PhysicalObservationContract(
-    const configuration::AssembledVehicleSystem& assembled) {
-    nlohmann::json carriers = nlohmann::json::array();
-    nlohmann::json interfaces = nlohmann::json::array();
-    const auto& contact = *assembled.contact_force_plan();
-    for (int i = 0; i < contact.carrier_count(); ++i) {
-        const std::string name(contact.carrier_name(i));
-        carriers.push_back({{"name", name},
-                            {"station_column", name + ".track_station_meters"},
-                            {"lateral_column", name + ".lateral_meters"},
-                            {"yaw_column", name + ".yaw_radians"},
-                            {"yaw_basis", "wheel_axle_heading_in_track_T_positive_right"}});
-    }
-    for (int i = 0; i < contact.interface_count(); ++i) {
-        const std::string name(contact.interface_name(i));
-        const std::string prefix = name + ".";
-        interfaces.push_back({{"name", name},
-            {"station_column", prefix + "rail_profile_reference_marker_track_station_meters"},
-            {"patch_count_column", prefix + "contact_patch_count"},
-            {"normal_force_column", prefix + "normal_force_newtons"},
-            {"support_force_column", prefix + "vertical_support_force_on_wheel_newtons"},
-            {"force_columns", {{"x", prefix + "total_force_on_wheel_in_carrier_track_frame_x_newtons"},
-                               {"y", prefix + "total_force_on_wheel_in_carrier_track_frame_y_newtons"},
-                               {"z", prefix + "total_force_on_wheel_in_carrier_track_frame_z_newtons"}}}});
-    }
-    return {{"schema_identifier", "orvd.qualification_physical_observations.v1"},
-            {"file", "observations.tsv"},
-            {"row_join_key", {"sample_index", "time_nanoseconds"}},
-            {"time_seconds_role", "audit_only"},
-            {"force_frame", "carrier_projection_track_T"},
-            {"carriers", std::move(carriers)}, {"interfaces", std::move(interfaces)}};
-}
-
 void WriteMetadata(const std::filesystem::path& path,
                    const QualificationRunConfiguration& configuration,
                    const VehicleQualificationRecipe& recipe,
@@ -458,6 +426,7 @@ void WriteMetadata(const std::filesystem::path& path,
                     .x();
         }
     }
+    const auto patch_convention = vehicle_simulation::DescribeContactPatchConvention();
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) {
         Reject("could not open '" + path.string() + "'");
@@ -525,8 +494,10 @@ void WriteMetadata(const std::filesystem::path& path,
            << "  },\n"
            << "  \"continuous_state_observation_contract\": "
            << vehicle_simulation::SerializeContinuousStateObservationContract(clock) << ",\n"
-           << "  \"physical_observation_contract\": "
-           << PhysicalObservationContract(assembled).dump() << ",\n"
+           << "  \"physical_observation_contract\": ";
+    vehicle_simulation::WriteContactObservationColumns(
+        output, *assembled.contact_force_plan(), "orvd.qualification_physical_observations.v1");
+    output << ",\n"
            << "  \"numerical_execution_contract\": {\n";
     for (const auto& [key, value] : numerical_metadata.items()) {
         output << "    " << JsonString(key) << ": ";
@@ -565,18 +536,14 @@ void WriteMetadata(const std::filesystem::path& path,
                   ->track_geometry()
                   .end_track_station_meters()
            << "],\n"
-           << "  \"contact_observation_contract\": {\n"
-           << "    \"interface_totals_frame\": \"carrier-projection "
-              "Track-T axes\",\n"
-           << "    \"contact_point_origin\": \"carrier-projection "
-              "Track-T origin; compliant wheel-surface point P\",\n"
-           << "    \"local_tangential_forces\": \"one row per patch in "
-              "contact_patches.tsv\",\n"
-           << "    \"primary_patch_rule\": \"maximum normal force; "
-              "summary convenience only\",\n"
-           << "    \"maximum_returned_patch_count\": "
-           << wheel_rail_contact::kMaxContactPatches << "\n"
-           << "  },\n"
+           << "  \"contact_observation_contract\": "
+           << "{\n"
+           << "    \"interface_totals_frame\": " << JsonString(patch_convention.interface_totals_frame) << ",\n"
+           << "    \"contact_point_origin\": " << JsonString(patch_convention.contact_point_origin) << ",\n"
+           << "    \"local_tangential_forces\": " << JsonString(patch_convention.local_tangential_forces) << ",\n"
+           << "    \"primary_patch_rule\": " << JsonString(patch_convention.primary_patch_rule) << ",\n"
+           << "    \"maximum_returned_patch_count\": " << patch_convention.maximum_returned_patch_count
+           << "\n  },\n"
            << "  \"boundary_use\": {\n";
     WriteBoundaryUse(&output, "before_definition_interval", before, true);
     WriteBoundaryUse(&output, "after_definition_interval", after, false);

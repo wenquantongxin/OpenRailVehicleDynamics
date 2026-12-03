@@ -10,6 +10,11 @@
 
 namespace orvd::vehicle_simulation {
 
+struct IntegrationFailure;
+void RecordIntegrationFailure(const std::filesystem::path& output_directory,
+                              const IntegrationFailure& failure,
+                              const std::function<nlohmann::json()>& configuration);
+
 // Records public numerical classifications and original non-numerical
 // exception categories. Private core failures are translated by the library.
 [[nodiscard]] nlohmann::json IntegrationFailureToJson(std::exception_ptr failure);

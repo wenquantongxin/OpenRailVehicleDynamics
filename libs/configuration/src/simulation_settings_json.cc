@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "integration_parameter_fields.h"
+#include "orvd/configuration/integration_method_report.h"
 
 namespace orvd::configuration {
 namespace {
@@ -32,11 +33,29 @@ void DecodeNumbers(const Json& object, const std::string& path, auto& record, co
         record.*member = RequireFiniteNumber(object.at(name), path + "." + std::string(name));
 }
 
-Json EncodeNumbers(const auto& record, const auto& fields) {
-    Json object = Json::object();
-    for (const auto& [name, member] : fields)
-        object[name] = record.*member;
-    return object;
+void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
+                                  const detail::IntegrationParameterSink& write) {
+    write({"maximum_internal_steps_per_advance"},
+          static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
+    std::visit([&](const auto& method) {
+        if constexpr (requires { method.relative_tolerance; }) {
+            for (const auto& [name, member] : internal::kOdeTolerances)
+                write({name}, method.*member);
+        } else {
+            write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
+            if constexpr (requires { method.newton; }) {
+                write({"newton", "maximum_iterations"}, method.newton.maximum_iterations);
+                const auto scales = [&](std::string_view family, const auto& record,
+                                        const auto& fields) {
+                    for (const auto& [name, member] : fields)
+                        write({"newton", "scales", family, name}, record.*member);
+                };
+                for (const auto& [name, member] : internal::kCoordinateFamilies)
+                    scales(name, method.newton.*member, internal::kCoordinateScales);
+                scales("force", method.newton.force, internal::kForceScales);
+            }
+        }
+    }, parameters.method);
 }
 
 }  // namespace
@@ -96,25 +115,8 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
 }
 
 Json EncodeIntegrationParameters(const IntegrationParameters& parameters) {
-    auto object = std::visit(
-        [](const auto& method) -> Json {
-            if constexpr (requires { method.relative_tolerance; }) {
-                return EncodeNumbers(method, kOdeTolerances);
-            } else {
-                Json record{{"step_size_nanoseconds", method.step_size_nanoseconds}};
-                if constexpr (requires { method.newton.maximum_iterations; }) {
-                    Json scales{{"force", EncodeNumbers(method.newton.force, kForceScales)}};
-                    for (const auto& [name, member] : kCoordinateFamilies)
-                        scales[name] = EncodeNumbers(method.newton.*member, kCoordinateScales);
-                    record["newton"] = {{"maximum_iterations", method.newton.maximum_iterations},
-                                        {"scales", std::move(scales)}};
-                }
-                return record;
-            }
-        },
-        parameters.method);
-    object["method"] = IntegrationMethodWord(parameters.method);
-    object["maximum_internal_steps_per_advance"] = parameters.maximum_internal_steps_per_advance;
+    Json object{{"method", IntegrationMethodWord(parameters.method)}};
+    VisitIntegrationMethodFields(parameters, detail::FieldsInIntegrationRecord(object));
     return object;
 }
 
@@ -137,6 +139,20 @@ SimulationSettings DecodeSimulationSettings(const Json& object, const std::strin
 }
 
 }  // namespace internal
+
+void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameters,
+                                          const IntegrationParameterSink& write) {
+    RequireValidIntegrationParameters(parameters);
+    VisitIntegrationMethodFields(parameters, write);
+    write({"integrator_recipe_identifier"}, IntegrationMethodWord(parameters.method));
+    std::visit([&](const auto& method) {
+        if constexpr (requires { method.step_size_nanoseconds; }) {
+            write({"step_size_seconds"}, IntegrationStepSeconds(method.step_size_nanoseconds));
+        } else if (method.method != OdeIntegrationMethod::kRadau5) {
+            write({"maximum_bdf_order"}, method.method == OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5);
+        }
+    }, parameters.method);
+}
 
 SimulationSettings ReadSimulationSettings(const std::filesystem::path& path) {
     return internal::DecodeSimulationSettings(

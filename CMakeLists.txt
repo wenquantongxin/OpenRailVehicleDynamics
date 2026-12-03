@@ -161,7 +161,8 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     libs/vehicle_simulation
     libs/scene_record
     libs/scene_stream
-    libs/equilibrium)
+    libs/equilibrium
+    apps/simulate_project)
 foreach(product_module_relative_path IN LISTS ORVD_PRODUCT_MODULE_DIRECTORIES)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${product_module_relative_path}/CMakeLists.txt")
         add_subdirectory(${product_module_relative_path})

@@ -766,6 +766,8 @@ if(NOT CMAKE_CROSSCOMPILING)
             -DCMAKE_MAKE_PROGRAM_PATH=${CMAKE_MAKE_PROGRAM}
             -DBUILD_CONFIG=${orvd_installation_build_config}
             -DEXECUTABLE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+            -DINSTALL_BINDIR=${CMAKE_INSTALL_BINDIR}
+            -DINSTALL_LIBDIR=${CMAKE_INSTALL_LIBDIR}
             -DINSTALL_DATADIR=${CMAKE_INSTALL_DATADIR}
             -DMULTI_CONFIG=${orvd_installation_multi_config}
             -DDEPENDENCY_PREFIX_PATH=${orvd_installation_dependency_prefix_path}
@@ -860,6 +862,7 @@ add_test(NAME verify_track_station_projection
 add_executable(verify_track_geometry_json_loading
     configuration/load_track_geometry_header_self_containment.cc
     configuration/track_cross_section_header_self_containment.cc
+    configuration/integration_method_report_header_self_containment.cc
     configuration/simulation_settings_header_self_containment.cc
     configuration/simulation_sample_clock_header_self_containment.cc
     configuration/track_geometry_record_header_self_containment.cc
@@ -1225,7 +1228,7 @@ add_executable(verify_integration_work_accounting vehicle_simulation/verify_inte
 add_library(verify_vehicle_simulation_headers OBJECT)
 orvd_configure_first_party_target(verify_vehicle_simulation_headers)
 target_link_libraries(verify_vehicle_simulation_headers PRIVATE orvd_vehicle_simulation)
-foreach(header IN ITEMS continuous_state_writer passive_contact_observations
+foreach(header IN ITEMS continuous_state_writer passive_contact_observations passive_simulation_archive
                         simulation_failure_archive simulation_result_directory
                         simulation_result_metadata vehicle_integration)
     set(header_test "${CMAKE_CURRENT_BINARY_DIR}/vehicle_simulation/${header}_header_self_containment.cc")
@@ -1569,6 +1572,13 @@ add_test(NAME verify_vehicle_project
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
+
+add_test(NAME verify_simulate_vehicle_project
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_simulate_vehicle_project.py
+        ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_project> $<TARGET_FILE:orvd_vehicle_modeling_service>
+        $<TARGET_FILE:orvd_gz18_dynamics_qualification> $<TARGET_FILE:orvd_irw_passive_scenario>)
+set_tests_properties(verify_simulate_vehicle_project PROPERTIES PROCESSORS 8
+    ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
 
 add_executable(verify_vehicle_project_assembly
     vehicle_project/verify_vehicle_project_assembly.cc

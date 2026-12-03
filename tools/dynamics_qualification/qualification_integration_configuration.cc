@@ -1,5 +1,6 @@
 #include "qualification_integration_configuration.h"
 
+#include "orvd/configuration/integration_method_report.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "simulation_settings_json.h"
@@ -10,23 +11,6 @@ using Json = nlohmann::json;
 
 [[noreturn]] void Invalid(const std::string& message) {
     throw std::invalid_argument("qualification integration configuration: " + message);
-}
-
-void SetMethodMetadata(const configuration::IntegrationParameters& parameters, Json& metadata) {
-    configuration::RequireValidIntegrationParameters(parameters);
-    auto fields = configuration::internal::EncodeIntegrationParameters(parameters);
-    metadata["integrator_recipe_identifier"] = fields.at("method");
-    fields.erase("method");
-    metadata.update(fields);
-    if (const auto* ode =
-            std::get_if<configuration::OdeIntegrationParameters>(&parameters.method)) {
-        if (ode->method != configuration::OdeIntegrationMethod::kRadau5)
-            metadata["maximum_bdf_order"] =
-                ode->method == configuration::OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5;
-    } else {
-        metadata["step_size_seconds"] = vehicle_simulation::IntegrationStepSeconds(
-            fields.at("step_size_nanoseconds").get<std::uint64_t>());
-    }
 }
 
 }  // namespace
@@ -58,8 +42,9 @@ Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& 
           "integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
           "step_size_seconds", "newton"})
         result[field] = nullptr;
-    if (request)
-        SetMethodMetadata(*request, result);
+    if (request) {
+        configuration::EncodeIntegrationMethodReport(result, *request);
+    }
     return result;
 }
 
@@ -77,8 +62,9 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
         Json::parse(vehicle_simulation::SerializeContinuousStateLayout(assembled, initial_physical_state));
     const auto selected = request.value_or(configuration::IntegrationParameters{
         scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
-    if (!request)
-        SetMethodMetadata(selected, metadata);
+    if (!request) {
+        configuration::EncodeIntegrationMethodReport(metadata, selected);
+    }
     return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),
             std::move(metadata)};
 }

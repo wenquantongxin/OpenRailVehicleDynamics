@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "orvd/configuration/assembled_vehicle_system.h"
+#include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -44,7 +45,7 @@ void RequireComplete(const std::vector<bool>& covered) {
 
 }  // namespace
 
-std::string SerializeContinuousStateLayout(
+nlohmann::json ContinuousStateLayout(
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial) {
     const auto& system = assembled.system();
@@ -157,13 +158,18 @@ std::string SerializeContinuousStateLayout(
     RequireComplete(q_covered);
     RequireComplete(v_covered);
     RequireComplete(z_covered);
-    const Json layout{
+    return Json{
         {"physical_positions", {{"start", qr.start()}, {"size", nq}}},
         {"physical_velocities", {{"start", vr.start()}, {"size", vr.size()}}},
         {"internal_state", {{"start", zr.start()}, {"size", nz}}},
         {"coordinate_blocks", std::move(blocks)},
         {"initial_quaternion_norms", std::move(norms)}};
-    return layout.dump();
+}
+
+std::string SerializeContinuousStateLayout(
+    const configuration::AssembledVehicleSystem& assembled,
+    const Eigen::Ref<const Eigen::VectorXd>& initial) {
+    return ContinuousStateLayout(assembled, initial).dump();
 }
 
 }  // namespace orvd::vehicle_simulation

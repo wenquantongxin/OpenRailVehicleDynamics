@@ -44,6 +44,11 @@ struct IntegrationParameters {
     bool operator==(const IntegrationParameters&) const = default;
 };
 
+// Fixed and nominal method steps are recorded as integer nanoseconds.
+[[nodiscard]] constexpr double IntegrationStepSeconds(std::uint64_t nanoseconds) {
+    return static_cast<double>(nanoseconds) * 1e-9;
+}
+
 struct SimulationSettings {
     constexpr SimulationSettings(std::int64_t duration, std::int64_t sample_period,
                                  IntegrationParameters parameters)

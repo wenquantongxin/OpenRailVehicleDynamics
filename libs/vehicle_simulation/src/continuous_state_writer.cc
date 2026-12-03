@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "passive_simulation_metadata.h"
+
 namespace orvd::vehicle_simulation {
 namespace {
 
@@ -100,9 +102,9 @@ void WriteContinuousStates(
     writer.Close();
 }
 
-std::string SerializeContinuousStateObservationContract(
+nlohmann::json ContinuousStateObservationContract(
     const configuration::SimulationSampleClock& clock) {
-    const nlohmann::json contract{
+    return nlohmann::json{
         {"file", "continuous_states.tsv"},
         {"row_join_key", {"sample_index", "time_nanoseconds"}},
         {"time_seconds_role", "audit_only"}, {"state_layout", "[q;v;z]"},
@@ -110,7 +112,11 @@ std::string SerializeContinuousStateObservationContract(
         {"sample_count", clock.sample_count()}, {"start_time_nanoseconds", 0},
         {"terminal_time_nanoseconds", clock.terminal_time_nanoseconds()},
         {"sample_period_nanoseconds", clock.sample_period_nanoseconds()}};
-    return contract.dump();
+}
+
+std::string SerializeContinuousStateObservationContract(
+    const configuration::SimulationSampleClock& clock) {
+    return ContinuousStateObservationContract(clock).dump();
 }
 
 }  // namespace orvd::vehicle_simulation

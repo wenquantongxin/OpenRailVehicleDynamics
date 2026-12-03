@@ -9,6 +9,8 @@ foreach(required_variable
         CMAKE_CXX_COMPILER_PATH
         BUILD_CONFIG
         EXECUTABLE_SUFFIX
+        INSTALL_BINDIR
+        INSTALL_LIBDIR
         INSTALL_DATADIR
         OPENMP_REFERENCE_CACHE)
     if(NOT DEFINED ${required_variable})
@@ -396,6 +398,36 @@ run_installed_consumer(vehicle_project_installation_smoke
     "${installed_consumer_vehicle_projects}")
 run_installed_consumer(vehicle_project_editing_installation_smoke "${installed_data_root}")
 run_installed_consumer(vehicle_simulation_installation_smoke "${WORK_ROOT}/simulation-result")
+
+set(project_simulation_result "${WORK_ROOT}/free-fall")
+# Supply separately installed shared dependencies at launch. The installed command's own
+# search path stays relative to its prefix, including after the prefix is moved.
+if(WIN32)
+    set(loader_path PATH)
+    set(runtime_subdirectory "${INSTALL_BINDIR}")
+elseif(APPLE)
+    set(loader_path DYLD_LIBRARY_PATH)
+    set(runtime_subdirectory "${INSTALL_LIBDIR}")
+else()
+    set(loader_path LD_LIBRARY_PATH)
+    set(runtime_subdirectory "${INSTALL_LIBDIR}")
+endif()
+if(DEPENDENCY_PREFIX_PATH)
+    cmake_path(CONVERT "$ENV{${loader_path}}" TO_CMAKE_PATH_LIST runtime_directories)
+    foreach(prefix IN LISTS DEPENDENCY_PREFIX_PATH)
+        list(APPEND runtime_directories "${prefix}/${runtime_subdirectory}")
+    endforeach()
+    cmake_path(CONVERT "${runtime_directories}" TO_NATIVE_PATH_LIST runtime_search_path)
+    set(ENV{${loader_path}} "${runtime_search_path}")
+endif()
+run_checked("simulating a project with the relocated command"
+    "${relocated_prefix}/${INSTALL_BINDIR}/orvd_simulate_project${EXECUTABLE_SUFFIX}"
+    "${ORVD_SOURCE_DIR}/tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json"
+    --data-root "${installed_data_root}" --output "${project_simulation_result}")
+file(STRINGS "${project_simulation_result}/COMPLETE" project_simulation_completion)
+if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")
+    message(FATAL_ERROR "the relocated simulation did not publish its samples")
+endif()
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")

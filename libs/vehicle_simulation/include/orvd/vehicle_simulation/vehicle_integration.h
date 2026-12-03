@@ -73,11 +73,6 @@ struct IntegrationFailure {
     const IntegrationTimings& timings;
 };
 
-// The method parameters store fixed or nominal integration steps in integer nanoseconds.
-[[nodiscard]] constexpr double IntegrationStepSeconds(std::uint64_t step_size_nanoseconds) {
-    return static_cast<double>(step_size_nanoseconds) * 1e-9;
-}
-
 [[nodiscard]] integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const configuration::IntegrationParameters& parameters,
     const system_assembly::SystemInstance& system);

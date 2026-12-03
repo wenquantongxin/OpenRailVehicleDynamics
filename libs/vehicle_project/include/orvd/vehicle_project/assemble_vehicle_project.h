@@ -52,6 +52,12 @@ struct PlacedProjectInitialState {
 class AssembledVehicleProject {
   public:
     [[nodiscard]] const configuration::AssembledVehicleSystem& vehicle_system() const;
+    // Present when the checked assembly owns contact bindings and projection seeds.
+    [[nodiscard]] const configuration::AssembledVehicleContactScenario* contact_scenario() const {
+        const auto* contact =
+            std::get_if<std::unique_ptr<configuration::AssembledVehicleContactScenario>>(&assembly_);
+        return contact ? contact->get() : nullptr;
+    }
     [[nodiscard]] system_assembly::SystemRuntimeContext& initial_context() {
         return *owned_context();
     }
