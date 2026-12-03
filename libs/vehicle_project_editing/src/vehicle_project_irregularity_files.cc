@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "configuration_identifier_validation.h"
 #include "orvd/configuration/resolve_track_irregularity_field.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
@@ -30,11 +29,6 @@ vehicle_project::ProjectSpectrum DefaultSpectrumFor(
     return {{start, end, spacing}, {start, end, fade, fade}, 0, {}, {}};
 }
 
-auto& IrregularityOf(auto& project) {
-    if (!project.track)
-        throw std::invalid_argument("track irregularity requires a project with a line");
-    return project.track->irregularity;
-}
 auto* ImportOf(auto& project) {
     return project.track ? std::get_if<ImportedIrregularity>(&project.track->irregularity)
                          : nullptr;
@@ -61,16 +55,14 @@ void VehicleProjectEditingSession::LocateImportedManifest(const fs::path& direct
 
 void VehicleProjectEditingSession::SetIrregularity(vehicle_project::ProjectIrregularity source) {
     auto edited = project_;
-    IrregularityOf(edited) = std::move(source);
+    edited.track.value().irregularity = std::move(source);
     AdoptEdit(std::move(edited));
 }
 
 void VehicleProjectEditingSession::SelectLibraryIrregularity(std::optional<std::string> id) {
-    if (id) {
-        configuration::internal::RequireConfigurationIdentifier(
-            *id, "track.irregularity.library_identifier", "track irregularity identifier");
+    if (id)
         SetIrregularity(LibraryIrregularity{std::move(*id)});
-    } else
+    else
         SetIrregularity(std::monostate{});
 }
 
@@ -91,10 +83,11 @@ void VehicleProjectEditingSession::ImportIrregularity(configuration::TrackIrregu
 
 void VehicleProjectEditingSession::SelectIrregularitySpectrum(
     vehicle_project::TrackIrregularitySpectrum spectrum) {
-    const auto* current = std::get_if<vehicle_project::ProjectSpectrum>(&IrregularityOf(project_));
+    const auto& track = project_.track.value();
+    const auto* current = std::get_if<vehicle_project::ProjectSpectrum>(&track.irregularity);
     if (current && !current->components.empty() && current->components.front().spectrum == spectrum)
         return;
-    auto selected = current ? *current : DefaultSpectrumFor(project_.track->geometry);
+    auto selected = current ? *current : DefaultSpectrumFor(track.geometry);
     if (selected.components.empty())
         selected.components.push_back(internal::NewSpectrumComponent(spectrum));
     else

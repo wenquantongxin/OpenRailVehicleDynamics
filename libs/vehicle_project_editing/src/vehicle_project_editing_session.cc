@@ -332,21 +332,15 @@ const track_geometry::TrackGeometry& VehicleProjectEditingSession::ProjectLine()
 
 void VehicleProjectEditingSession::ReplaceTrackGeometry(
     configuration::TrackGeometryRecord geometry) {
-    if (!project_.track) {
-        throw std::invalid_argument("replacing track geometry requires a project with a track");
-    }
     auto edited = project_;
-    edited.track->geometry = std::move(geometry);
+    edited.track.value().geometry = std::move(geometry);
     AdoptEdit(std::move(edited));
 }
 
 void VehicleProjectEditingSession::ReplaceTrackCrossSection(
     configuration::TrackCrossSection section) {
-    if (!project_.track) {
-        throw std::invalid_argument("replacing a cross section requires a project with a track");
-    }
     auto edited = project_;
-    edited.track->cross_section = std::move(section);
+    edited.track.value().cross_section = std::move(section);
     AdoptEdit(std::move(edited));
 }
 

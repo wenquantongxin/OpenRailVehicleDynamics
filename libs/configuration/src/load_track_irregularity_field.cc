@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "configuration_identifier_validation.h"
 #include "orvd/configuration/resolve_track_irregularity_field.h"
 #include "strict_json.h"
 #include "track_irregularity_package.h"
@@ -28,12 +29,6 @@ using strict_json::ThrowExpected;
 
 constexpr std::string_view kCoordinateFrame =
     "track_lateral_right_vertical_down";
-
-std::string RequireCallerIdentifier(std::string_view identifier) {
-    return RequireIdentifier(Json(std::string(identifier)),
-                             "track_irregularity_identifier",
-                             "track irregularity identifier");
-}
 
 std::vector<double> RequireFiniteColumn(const Json& root,
                                         std::string_view key) {
@@ -167,10 +162,6 @@ TrackIrregularityData internal::ReadTrackIrregularityPackage(
 }
 
 SpatialField TrackIrregularityData::MakeField() const {
-    RequireCallerIdentifier(identifier);
-    for (const auto& channel : channels)
-        if (!channel.identifier.empty())
-            RequireCallerIdentifier(channel.identifier);
     const auto& [lateral, vertical, gauge, roll] = channels;
     return {lateral.stations, lateral.values, vertical.stations, vertical.values,
             gauge.stations,   gauge.values,   roll.stations,     roll.values};
@@ -184,8 +175,9 @@ std::filesystem::path TrackIrregularityLibrary(const std::filesystem::path& root
 
 TrackIrregularityData ReadLibraryIrregularity(const std::filesystem::path& root,
                                               std::string_view identifier) {
-    const auto directory = TrackIrregularityLibrary(root);
-    const auto manifest = directory / (RequireCallerIdentifier(identifier) + ".json");
+    internal::RequireConfigurationIdentifier(identifier, "track_irregularity_identifier",
+                                             "track irregularity identifier");
+    const auto manifest = TrackIrregularityLibrary(root) / (std::string(identifier) + ".json");
     return internal::ReadTrackIrregularityPackage(manifest, identifier);
 }
 

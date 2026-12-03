@@ -631,7 +631,6 @@ export function readChoiceOptions(result: unknown, what: string): ChoiceDescript
 
 function readChoiceDescription(value: unknown, what: string): ChoiceDescription {
   const title = readTitle(field(value, 'title', what), `${what}.title`);
-  if (!title.en.trim() || !title.zh.trim()) throw new Error(`modelling service answer: ${what}.title is incomplete`);
   return { title, options: readChoiceOptions(value, what) };
 }
 
@@ -646,26 +645,19 @@ export function readCommandParameters(result: unknown): CommandParameter[] {
 }
 
 function readCommandForm(action: unknown, key: string): CommandForm {
-  const names = new Set<string>();
   const fields = list(field(action, 'fields', key), key).map((item): CommandForm['fields'][number] => {
-    const name = choiceText(field(item, 'name', key), key);
-    if (names.has(name)) throw new Error(`duplicate form field '${name}'`);
-    names.add(name);
+    const name = text(field(item, 'name', key), key);
     const kind = field(item, 'kind', name);
     if (kind !== 'text' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
     const title = readTitle(field(item, 'title', name), name);
-    if (!title.en.trim() || !title.zh.trim()) throw new Error(`missing form field title for '${name}'`);
     return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
   });
-  if (!fields.length) throw new Error(`empty command form '${key}'`);
-  return { command: choiceText(field(action, 'command', key), key), fields };
+  return { command: text(field(action, 'command', key), key), fields };
 }
 
 function modelTreeNode(node: unknown): ModelTreeNode {
   const key = text(field(node, 'key', 'model tree row'), 'model tree row.key');
   const title = nullable(field(node, 'title', key), (label) => readTitle(label, `${key}.title`));
-  const form = nullable(field(node, 'form_action', key), (action) => readCommandForm(action, key));
-  if (form && (!title?.en.trim() || !title.zh.trim())) throw new Error(`command form '${key}' needs a title`);
   return {
     key, title,
     subject: nullable(field(node, 'subject', key), (subject) => readSubject(subject, `${key}.subject`)),
@@ -680,7 +672,7 @@ function modelTreeNode(node: unknown): ModelTreeNode {
       command: choiceText(field(action, 'command', key), `${key}.choice_action.command`),
       parameter: choiceText(field(action, 'parameter', key), `${key}.choice_action.parameter`),
     })),
-    formAction: form,
+    formAction: nullable(field(node, 'form_action', key), (action) => readCommandForm(action, key)),
     attaches: elementList(field(node, 'attaches', key), `${key}.attaches`),
     children: list(field(node, 'children', key), `${key}.children`).map(modelTreeNode),
   };
@@ -739,13 +731,6 @@ export function readPreview(result: unknown): Preview | null {
     rotation: matrixRows(field(frame, 'rotation', 'path frame'), 'path rotation'),
     origin: vector(field(frame, 'origin', 'path frame'), 'path origin'),
   });
-  const sections = drawings('swept_sections').map((section) => polyline(section, 'swept section'));
-  const sectionFrames = drawings('section_frames').map((path) => {
-    const frames = list(path, 'section frames').map(pose);
-    if (frames.length < 2) throw new Error('a section path requires two or more frames');
-    return frames;
-  });
-  if (sectionFrames.length && sectionFrames.length !== sections.length) throw new Error('each swept section needs its own frame path');
   return {
     projectRevision: number(field(preview, 'project_revision', 'preview'), 'preview.project_revision'),
     layoutFrame: nullable(field(preview, 'layout_frame', 'preview'), (frame) => ({
@@ -754,7 +739,8 @@ export function readPreview(result: unknown): Preview | null {
     })),
     pathFrames: drawings('path_frames').map(pose),
     pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),
-    sweptSections: sections, sectionFrames,
+    sweptSections: drawings('swept_sections').map((section) => polyline(section, 'swept section')),
+    sectionFrames: drawings('section_frames').map((path) => list(path, 'section frames').map(pose)),
     rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({
@@ -855,16 +841,12 @@ export type PlotRange = [number, number];
 
 function numericPair(value: unknown, what: string): [number, number] {
   const pair = list(value, what);
-  if (pair.length !== 2 || !pair.every((n) => typeof n === 'number' && Number.isFinite(n))) {
-    throw new Error(`invalid ${what}: expected two finite coordinates`);
-  }
-  return [pair[0] as number, pair[1] as number];
+  if (pair.length !== 2) throw new Error(`invalid ${what}: expected two coordinates`);
+  return [number(pair[0], what), number(pair[1], what)];
 }
 
 function polyline(value: unknown, what: string): [number, number][] {
-  const points = list(value, what).map((point) => numericPair(point, what));
-  if (points.length < 2) throw new Error(`invalid ${what}: a polyline needs at least two points`);
-  return points;
+  return list(value, what).map((point) => numericPair(point, what));
 }
 
 interface PlotAxis { title: BilingualTitle; unit: string }

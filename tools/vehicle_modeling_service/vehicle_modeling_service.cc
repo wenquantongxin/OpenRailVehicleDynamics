@@ -1665,11 +1665,8 @@ orvd::configuration::TrackIrregularityData ImportManifest(const Json& request) {
     const auto& series =
         request.at(orvd::vehicle_project_editing::kSeriesUploads).get_ref<const Json::array_t&>();
     std::map<std::string, const Json*> uploads;
-    for (const auto& file : series) {
-        const auto name = file.at("name").get<std::string>();
-        if (!uploads.emplace(name, &file.at("text")).second)
-            throw std::invalid_argument("duplicate series file: " + name);
-    }
+    for (const auto& file : series)
+        uploads[file.at("name").get<std::string>()] = &file.at("text");
     return orvd::configuration::DecodeTrackIrregularityData(
         request.at(orvd::vehicle_project_editing::kManifestUpload).at("text").get<std::string>(),
         [&](const std::string& identifier) {

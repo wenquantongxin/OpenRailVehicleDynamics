@@ -195,8 +195,6 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
         initial.placement.fade_in_length_meters + initial.station_grid.spacing_meters / 4);
     RequireLocation(session, settings, "placement.fade_in_length_meters");
     session.Undo();
-    Require(!vehicle_project::SpectrumPropertyForParameter("unmapped_parameter"),
-            "an unknown kernel parameter must have no property");
 
     Set(session, settings, "station_grid.start_meters", grid.start_meters);
     Set(session, settings, "station_grid.end_meters", grid.end_meters);

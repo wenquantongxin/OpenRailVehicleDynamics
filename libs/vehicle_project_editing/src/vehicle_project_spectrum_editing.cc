@@ -4,7 +4,6 @@
 #include <numeric>
 #include <type_traits>
 
-#include "vehicle_project_property_edit_value_checks.h"
 #include "vehicle_project_sequence_edit.h"
 
 namespace orvd::vehicle_project_editing::internal {
@@ -68,17 +67,14 @@ decltype(auto) WithTable(const SequenceSubject& row, auto visit) {
 }
 
 auto& SpectrumOf(auto& project) {
-    auto* spectrum =
-        project.track ? std::get_if<ProjectSpectrum>(&project.track->irregularity) : nullptr;
-    if (!spectrum)
-        throw std::invalid_argument("spectrum parameters require a spectrum source");
-    return *spectrum;
+    return std::get<ProjectSpectrum>(project.track.value().irregularity);
 }
 
-auto& RowAt(auto& rows, const SequenceSubject& subject) {
-    if (!subject.index || *subject.index >= rows.size())
-        throw std::invalid_argument("the selected spectrum row does not exist");
-    return rows[*subject.index];
+std::size_t SpectrumColumnIndex(const auto& columns, std::string_view name) {
+    const auto column = std::ranges::find(columns, name, [](const auto& item) {
+        return item.property.name;
+    });
+    return static_cast<std::size_t>(column - columns.begin());
 }
 
 PropertyValue ReadValue(const auto& row, const auto& column) {
@@ -150,9 +146,9 @@ std::expected<const PropertyDescription*, std::string> DescribeSpectrumRowProper
         row,
         [&](const Table&, auto,
             const auto& columns) -> std::expected<const PropertyDescription*, std::string> {
-            for (const auto& col : columns)
-                if (row.index && col.property.name == name)
-                    return &col.property;
+            const auto index = SpectrumColumnIndex(columns, name);
+            if (row.index && index < columns.size())
+                return &columns[index].property;
             return std::unexpected("no spectrum row property named '" + std::string(name) + "'");
         });
 }
@@ -163,7 +159,7 @@ std::vector<PropertyReading> ReadSpectrumRowProperties(
         std::vector<PropertyReading> readings;
         const auto& rows = SpectrumOf(project).*member;
         if (subject.index) {
-            const auto& row = RowAt(rows, subject);
+            const auto& row = rows.at(subject.index.value());
             for (const auto& column : columns)
                 readings.push_back({column.property, ReadValue(row, column)});
         }
@@ -197,15 +193,8 @@ void AssignSpectrumRowProperty(vehicle_project::VehicleProject& project,
                                const SequenceSubject& subject, std::string_view name,
                                const PropertyValue& value) {
     WithTable(subject, [&](const Table&, auto member, const auto& columns) {
-        auto& row = RowAt(SpectrumOf(project).*member, subject);
-        const auto column =
-            std::ranges::find_if(columns, [&](const auto& c) { return c.property.name == name; });
-        if (column == columns.end())
-            throw std::invalid_argument("no spectrum row property named '" + std::string(name) +
-                                        "'");
-        const auto valid = RequireEditableAndGivenItsValueKind(column->property, value);
-        if (!valid)
-            throw std::invalid_argument(valid.error());
+        auto& row = (SpectrumOf(project).*member).at(subject.index.value());
+        const auto& column = columns.at(SpectrumColumnIndex(columns, name));
         std::visit(
             [&](auto ptr) {
                 auto& target = row.*ptr;
@@ -217,7 +206,7 @@ void AssignSpectrumRowProperty(vehicle_project::VehicleProject& project,
                     target = SequenceNumber<Value>(std::get<double>(value), name);
                 }
             },
-            column->member);
+            column.member);
     });
 }
 
@@ -233,8 +222,6 @@ SequenceSubject EditSpectrumSequence(vehicle_project::VehicleProject& project,
                               Component>) {
                 return NewSpectrumComponent(vehicle_project::SpectrumFromWord(choice));
             } else {
-                if (choice != "transition")
-                    throw std::invalid_argument("unknown spectrum transition");
                 const double left =
                     index == 0 ? spec.placement.start_meters : rows[index - 1].end_meters;
                 const double right =

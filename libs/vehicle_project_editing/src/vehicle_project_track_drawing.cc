@@ -237,8 +237,6 @@ DerivativeBounds BoundsOf(const wheel_rail_contact::NaturalCubicSpline::SegmentP
 void AddFieldStations(const wheel_rail_contact::NaturalCubicSpline& spline,
                       configuration::IrregularityComponent channel, double first, double last,
                       double arm, double roll_arm, const auto& insert) {
-    if (first >= last)
-        return;
     using enum configuration::IrregularityComponent;
     const double amplitude = channel == kRoll ? roll_arm : (channel == kGauge ? 0.5 : 1.0);
     const double slope_arm = channel == kRoll ? 0.0 : (channel == kGauge ? 0.5 * arm : arm);

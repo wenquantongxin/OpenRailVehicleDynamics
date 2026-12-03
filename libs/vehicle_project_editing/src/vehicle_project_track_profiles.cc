@@ -67,13 +67,6 @@ decltype(auto) WithProfile(auto& geometry, Kind kind, auto&& visit) {
     throw std::invalid_argument("unknown track profile");
 }
 
-auto& GeometryOf(auto& project) {
-    if (!project.track) {
-        throw std::invalid_argument("line geometry requires a project with a track");
-    }
-    return project.track->geometry;
-}
-
 struct Choice {
     std::string_view word;
     PropertyTitle title;
@@ -495,7 +488,7 @@ std::expected<const PropertyDescription*, std::string> DescribeProfileRowPropert
 std::vector<PropertyReading> ReadProfileRowProperties(
     const vehicle_project::VehicleProject& project, const SequenceSubject& subject) {
     const auto kind = ProfileOf(subject).kind;
-    return WithProfile(GeometryOf(project), kind,
+    return WithProfile(project.track.value().geometry, kind,
                        [&](const auto& profile) { return ReadRow(profile, kind, subject); });
 }
 
@@ -503,7 +496,7 @@ void AssignProfileRowProperty(vehicle_project::VehicleProject& project, const Se
                               std::string_view name, const PropertyValue& value) {
     const auto kind = ProfileOf(row).kind;
     WithProfile(
-        GeometryOf(project), kind, [&](auto& profile) {
+        project.track.value().geometry, kind, [&](auto& profile) {
             RequireRow(profile, row);
             if (row.table == segments && name == "shape") {
                 const auto* token = std::get_if<PropertyToken>(&value);
@@ -547,7 +540,7 @@ SequenceSubject EditProfileSequence(vehicle_project::VehicleProject& project,
                                     const SequenceSubject& table, std::size_t index,
                                     const SequenceEdit& edit) {
     const auto kind = ProfileOf(table).kind;
-    return WithProfile(GeometryOf(project), kind, [&](auto& profile) {
+    return WithProfile(project.track.value().geometry, kind, [&](auto& profile) {
         return ChangeTable(profile, kind, table, index, edit);
     });
 }
@@ -610,7 +603,7 @@ SequenceTable ReadProfileTable(const vehicle_project::VehicleProject& project,
             table.insert_choices.push_back({shapes.choices[i], shapes.choice_titles[i]});
         }
     }
-    WithProfile(GeometryOf(project), group.kind, [&](const auto& profile) {
+    WithProfile(project.track.value().geometry, group.kind, [&](const auto& profile) {
         auto row = subject;
         for (std::size_t i = 0; i < RowCount(profile, seam); ++i) {
             row.index = i;
@@ -834,7 +827,7 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
     const PropertySubject& subject, std::optional<std::array<double, 2>> range, std::size_t count) {
     if (!PlotSubjectFor(subject))
         throw std::invalid_argument("the subject has no plot");
-    const auto& geometry = GeometryOf(project_);
+    const auto& geometry = project_.track.value().geometry;
     if (count < 2 || count > 4096) {
         throw std::invalid_argument("a plot requires between 2 and 4096 samples");
     }

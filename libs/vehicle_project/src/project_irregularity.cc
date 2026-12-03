@@ -31,23 +31,13 @@ std::uint64_t ParseRealizationSeed(std::string_view decimal, std::string_view pa
 
 namespace {
 using FrequencyGrid = track_irregularity::SpatialFrequencyGridSpec;
-struct Parameter {
+struct FrequencyParameter {
     std::string_view kernel;
-    std::string_view property = kernel;
-    double FrequencyGrid::* frequency = nullptr;
-    double ProjectSpectrumComponent::* wavelength = nullptr;
+    std::string_view property;
+    double FrequencyGrid::* frequency;
+    double ProjectSpectrumComponent::* wavelength;
 };
-constexpr Parameter parameters[] = {
-    {"station_grid.start_meters"},
-    {"station_grid.end_meters"},
-    {"station_grid.spacing_meters"},
-    {"placement.start_meters"},
-    {"placement.end_meters"},
-    {"placement.fade_in_length_meters"},
-    {"placement.fade_out_length_meters"},
-    {"frequency_count"},
-    {"start_meters"},
-    {"end_meters"},
+constexpr FrequencyParameter frequency_parameters[] = {
     {"minimum_cycles_per_meter", "maximum_wavelength_meters",
      &FrequencyGrid::minimum_cycles_per_meter,
      &ProjectSpectrumComponent::maximum_wavelength_meters},
@@ -57,9 +47,8 @@ constexpr Parameter parameters[] = {
 };
 FrequencyGrid FrequenciesOf(const ProjectSpectrumComponent& component) {
     FrequencyGrid band{.frequency_count = component.frequency_count};
-    for (const auto& p : parameters)
-        if (p.frequency)
-            band.*p.frequency = 1.0 / (component.*p.wavelength);
+    for (const auto& parameter : frequency_parameters)
+        band.*parameter.frequency = 1.0 / (component.*parameter.wavelength);
     return band;
 }
 
@@ -82,10 +71,12 @@ std::vector<track_irregularity::GenerationParameterWarning> CollectProjectSpectr
 }
 
 std::optional<std::string> SpectrumPropertyForParameter(std::string_view parameter) {
-    const auto match = std::ranges::find(parameters, parameter, &Parameter::kernel);
-    if (match == std::end(parameters))
+    if (parameter.empty())
         return std::nullopt;
-    return std::string(match->property);
+    for (const auto& frequency : frequency_parameters)
+        if (parameter == frequency.kernel)
+            return std::string(frequency.property);
+    return std::string(parameter);
 }
 
 std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> ResolveProjectIrregularity(

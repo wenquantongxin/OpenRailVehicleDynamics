@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "configuration_identifier_validation.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
 
 namespace orvd::configuration {
@@ -87,8 +88,6 @@ void ReadSeries(IrregularitySeries& series, const DelimitedSeriesMapping& map) {
     if (suffix != ".csv" && suffix != ".tsv")
         throw std::invalid_argument("select a comma-separated .csv or tab-separated .tsv file");
     std::size_t columns = 0, station = 0, value = 0;
-    if (map.station_column == map.value_column)
-        throw std::invalid_argument("station and value must name different columns");
     ReadTable(map.text, suffix == ".csv" ? ',' : '\t', [&](const Row& row, std::size_t row_number) {
         if (columns == 0) {
             columns = row.size();
@@ -121,6 +120,8 @@ void ReadSeries(IrregularitySeries& series, const DelimitedSeriesMapping& map) {
 
 TrackIrregularityData ImportDelimitedTrackIrregularity(
     std::string identifier, const std::array<std::optional<DelimitedSeriesMapping>, 4>& mappings) {
+    internal::RequireConfigurationIdentifier(identifier, "track_irregularity_identifier",
+                                             "track irregularity identifier");
     TrackIrregularityData data{.identifier = std::move(identifier)};
     for (std::size_t i = 0; i < mappings.size(); ++i) {
         const auto& spec = kIrregularityChannels[i];

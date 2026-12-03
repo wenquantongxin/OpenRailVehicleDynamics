@@ -8,7 +8,6 @@ export function CommandFormButton({ title, form, onAction }: {
 }) {
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
-  const [error, setError] = useState('');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -29,18 +28,18 @@ export function CommandFormButton({ title, form, onAction }: {
       }
       onAction(form.command, args);
       setOpen(false);
-    } catch (problem) { setError(String(problem)); }
-    finally { setReading(false); }
+    } finally {
+      setReading(false);
+    }
   };
   return <>
-    <button type="button" className="row-label" onClick={() => { setError(''); setOpen(true); }}><BilingualTitleText title={title} /></button>
+    <button type="button" className="row-label" onClick={() => setOpen(true)}><BilingualTitleText title={title} /></button>
     {open && <CenteredModalDialog {...title} className="command-form-dialog" onDismiss={() => { if (!reading) setOpen(false); }}>
       <form onSubmit={submit}>
         {form.fields.map((field) => <label key={field.name}><span><BilingualTitleText title={field.title} />{!field.required && <small> · Optional 选填</small>}</span>
           <input name={field.name} required={field.required} type={field.kind === 'text' ? 'text' : 'file'}
             accept={field.accept || undefined} multiple={field.kind === 'files'} />
         </label>)}
-        {error && <p role="alert">{error}</p>}
         <footer><button disabled={reading}>Apply 应用</button><button type="button" disabled={reading} onClick={() => setOpen(false)}>Cancel 取消</button></footer>
       </form>
     </CenteredModalDialog>}

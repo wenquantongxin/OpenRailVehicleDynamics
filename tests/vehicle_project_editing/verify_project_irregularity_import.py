@@ -59,6 +59,8 @@ def exercise(service, root, folder):
                 vertical_file=dict(name="b.tsv", text="s\tz\n-2\t-0.04\n0\t0.003\n3\t0.01\n"), vertical_station="s", vertical_value="z",
                 gauge_file=dict(name="g.csv", text="s,n\n1,0.005\n3,0.007\n"), gauge_station="s", gauge_value="n",
                 roll_file=dict(name="r.csv", text="s,a\n-1,0.001\n2,-0.003\n"), roll_station="s", roll_value="a")
+    error = service.refused("import_irregularity_columns", **{**data, "identifier": "survey 1"})
+    assert "track_irregularity_identifier" in error["message"], error
     missing = {key: val for key, val in data.items() if not key.startswith("vertical_")}
     assert "vertical channel mapping is required" in service.refused("import_irregularity_columns", **missing)["message"]
     assert "absent" in service.refused("import_irregularity_columns", **{**data, "lateral_station": "absent"})["message"]

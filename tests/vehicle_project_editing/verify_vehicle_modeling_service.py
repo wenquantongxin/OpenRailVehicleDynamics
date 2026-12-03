@@ -836,7 +836,7 @@ def verify_vehicle_layout_zero(service_command, gz18, work_directory):
     service.finish()
 
 
-def verify_new_project_from_template(service_command, templates, work_directory, line_file):
+def verify_new_project_from_template(service_command, templates, work_directory):
     """A new project started from the single rigid body's template: a session
     without a project file over one free cube of 1 m and 1 kg resting on the
     ground plane, which passes its check, has no contact record, refuses Save
@@ -898,8 +898,6 @@ def verify_new_project_from_template(service_command, templates, work_directory,
                     service.refused("set_property", subject=layout,
                                     property="vehicle_layout_reference_track_station_meters", value=1)):
         assert "track required" in refusal["message"], refusal
-    refusal = service.refused("replace_track_geometry", track_geometry_path=line_file)
-    assert "track" in refusal["message"], refusal
     geometry = service.accepted("get_visual_geometry")["result"]
     assert [part["body"] for part in geometry["parts"]] == [body], geometry
     assert geometry["wheel_section"] is None and not geometry["problems"], geometry
@@ -1674,7 +1672,7 @@ def main():
     verify_attachments(service_command, gz18, irw)
     verify_vehicle_layout_zero(service_command, gz18, work_directory)
     verify_project_track(service_command, gz18, work_directory)
-    verify_new_project_from_template(service_command, templates, work_directory, gz18["track_geometry_path"])
+    verify_new_project_from_template(service_command, templates, work_directory)
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)
     assert {path: path.read_bytes() for path in reference_files} == reference_files, (

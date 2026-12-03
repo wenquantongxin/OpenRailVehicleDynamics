@@ -27,9 +27,8 @@ SequenceSubject ChangeSequenceRows(auto& rows, SequenceSubject table, std::size_
                                    const SequenceEdit& edit, auto make_row) {
     const auto* insert = std::get_if<InsertSequenceRow>(&edit);
     const auto* move = std::get_if<MoveSequenceRow>(&edit);
-    if (table.index || index > rows.size() || (!insert && index == rows.size()) ||
-        (move && move->to >= rows.size()))
-        throw std::invalid_argument("invalid table or row index for sequence edit");
+    if ((insert ? index > rows.size() : index >= rows.size()) || (move && move->to >= rows.size()))
+        throw std::invalid_argument("invalid row index for sequence edit");
     const auto from = rows.begin() + index;
     if (insert) {
         rows.insert(from, make_row(insert->choice));

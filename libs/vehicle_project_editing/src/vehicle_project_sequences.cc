@@ -13,11 +13,7 @@ const internal::SequenceOperations& internal::OperationsFor(const SequenceSubjec
         RegisterSpectrumSequences(registry);
         return registry;
     }();
-    const auto group = groups.find(subject.group);
-    if (group == groups.end())
-        throw std::invalid_argument("unknown sequence '" + subject.group + "/" + subject.table +
-                                    "'");
-    return *group->second;
+    return *groups.at(subject.group);
 }
 
 SequenceTable ReadSequenceTable(const vehicle_project::VehicleProject& project,
