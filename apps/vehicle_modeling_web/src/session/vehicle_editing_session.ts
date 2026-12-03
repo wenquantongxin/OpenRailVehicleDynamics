@@ -348,13 +348,13 @@ export class VehicleEditingSession {
     });
   }
 
-  async requestJobAction({ command, ...args }: { command: 'start_job' } | { command: 'cancel_job'; job_id: number }): Promise<void> {
+  requestJobAction({ command, ...args }: { command: 'start_job' } | { command: 'cancel_job'; job_id: number }): Promise<void> {
     this.publish({ jobActionPending: true });
-    await this.enqueue(async () => {
+    return this.enqueue(async () => {
       const answer = await this.send(command, args);
-      this.publish(answer.ok ? { job: jobFrom(answer), commandRefusal: null } : { commandRefusal: answer.refusal });
+      const result = answer.ok ? { job: jobFrom(answer), commandRefusal: null } : { commandRefusal: answer.refusal };
+      this.publish({ ...result, jobActionPending: false });
     });
-    this.publish({ jobActionPending: false });
   }
 
   refreshRunningJob(): Promise<void> {
@@ -847,7 +847,7 @@ export class VehicleEditingSession {
       try {
         await action();
       } catch (error) {
-        this.publish({ failure: error instanceof Error ? error.message : String(error), opening: null });
+        this.publish({ failure: error instanceof Error ? error.message : String(error), opening: null, jobActionPending: false });
       }
     });
     this.actions = run;

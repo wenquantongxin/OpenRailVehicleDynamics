@@ -183,10 +183,14 @@ test('cancel waits for the answer and keeps either cancellation or publication, 
     const poll = session.refreshRunningJob();
     assert.equal(session.state.jobActionPending, true);
     assert.equal(session.state.job?.status, 'running');
+    let pendingAtEnd: boolean | undefined;
+    session.subscribe(() => {
+      if (session.state.job?.status === status) pendingAtEnd ??= session.state.jobActionPending;
+    });
     const ended = { ...runningJob, status, result_directory: status === 'completed' ? '/results/example' : null };
     finish(ended);
     await Promise.all([cancelling, poll]);
-    assert.equal(session.state.jobActionPending, false);
+    assert.equal(pendingAtEnd, false);
     assert.deepEqual(session.state.job, ended);
     assert.equal(reads, 1);
   }

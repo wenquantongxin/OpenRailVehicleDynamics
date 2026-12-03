@@ -18,7 +18,7 @@ async function openJobTemplate(t: TestContext, settings: Record<string, unknown>
 
 test('run locates a refused field, then shows the completed time and the published result after reload', async (t) => {
   const { page, controls } = await openJobTemplate(t, { duration_nanoseconds: 0 });
-  const run = controls.getByRole('button', { name: 'Run 运行' });
+  const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
   await run.click();
   await page.getByRole('alert').getByRole('button', { name: /terminal time must be positive/ }).click();
   const duration = page.locator('[data-property="duration_seconds"] input:focus');
@@ -32,7 +32,7 @@ test('run locates a refused field, then shows the completed time and the publish
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '41 samples\n');
   await page.reload();
   await controls.getByText(directory, { exact: true }).waitFor();
-  assert.equal(await run.isEnabled(), true);
+  await run.waitFor();
 });
 
 test('a running job shows accepted time, resumes on reload and can be cancelled', async (t) => {
@@ -41,7 +41,7 @@ test('a running job shows accepted time, resumes on reload and can be cancelled'
   const step = 5;
   const { page, controls } = await openJobTemplate(t, { duration_nanoseconds: duration,
     integration: { method: 'zhai', step_size_nanoseconds: step, maximum_internal_steps_per_advance: duration / step } });
-  const run = controls.getByRole('button', { name: 'Run 运行' });
+  const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
   await run.click();
   await controls.getByText(/Stage 阶段 · advance/).waitFor();
   const progress = controls.locator('progress:not([value="0"])');
@@ -49,11 +49,11 @@ test('a running job shows accepted time, resumes on reload and can be cancelled'
   const before = await time();
   assert.ok(before.value > 0 && before.value < before.end);
   assert.equal(before.end, duration / 1e9);
-  assert.equal(await run.isDisabled(), true);
+  await controls.getByRole('button', { name: 'Run 运行', disabled: true }).waitFor();
   await page.reload();
   assert.ok((await time()).value >= before.value);
   await controls.getByRole('button', { name: 'Cancel 取消' }).click();
   await controls.getByText('Cancelled', { exact: true }).waitFor();
-  assert.equal(await run.isEnabled(), true);
-  assert.equal(await controls.locator('code').count(), 0);
+  await run.waitFor();
+  await controls.locator('code').waitFor({ state: 'detached' });
 });
