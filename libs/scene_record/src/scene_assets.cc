@@ -32,19 +32,11 @@ void RequireFiniteRows(const Rows& rows, const char* what) {
 }
 
 void WriteWholeFile(const std::filesystem::path& path, const std::string& text) {
-    std::ofstream output(path, std::ios::out | std::ios::binary);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    std::ofstream output;
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    output.open(path, std::ios::binary);
     output.write(text.data(), static_cast<std::streamsize>(text.size()));
-    output.flush();
-    if (!output) {
-        Reject("could not write '" + path.string() + "'");
-    }
     output.close();
-    if (!output) {
-        Reject("could not close '" + path.string() + "'");
-    }
 }
 
 nlohmann::json RailDatumJson(scene_observation::RailDatumPlacement datum) {
@@ -248,13 +240,10 @@ nlohmann::json ReadSceneDocument(const std::filesystem::path& path) {
 }
 
 void CreateSceneDirectory(const std::filesystem::path& directory) {
-    std::error_code error;
-    if (std::filesystem::exists(directory, error) || error) {
-        Reject("'" + directory.string() + "' already exists or cannot be inspected");
+    if (std::filesystem::exists(directory)) {
+        Reject("'" + directory.string() + "' already exists");
     }
-    if (!std::filesystem::create_directories(directory, error) || error) {
-        Reject("could not create '" + directory.string() + "'");
-    }
+    std::filesystem::create_directories(directory);
 }
 
 void WriteVisualDefinition(const std::filesystem::path& directory,

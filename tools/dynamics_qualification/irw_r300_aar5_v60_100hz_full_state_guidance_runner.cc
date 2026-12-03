@@ -160,17 +160,6 @@ struct ControlledPatchObservation final {
     };
 }
 
-void CloseChecked(std::ofstream* stream, const std::filesystem::path& path) {
-    stream->flush();
-    if (!*stream) {
-        Reject("could not flush '" + path.string() + "'");
-    }
-    stream->close();
-    if (!*stream) {
-        Reject("could not close '" + path.string() + "'");
-    }
-}
-
 [[nodiscard]] std::string JsonString(std::string_view input) {
     std::ostringstream output;
     output << '"';
@@ -310,10 +299,7 @@ void WriteControlAudits(
     constexpr std::array<std::string_view, 8> kWheels{
         "ff_l", "ff_r", "fr_l", "fr_r", "rf_l", "rf_r", "rr_l",
         "rr_r"};
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "event_kind\tperiodic_event_ordinal\tevent_time_seconds";
     WriteArrayHeader(&output, "input.station.", kAxles);
@@ -411,7 +397,7 @@ void WriteControlAudits(
         WriteControllerState(&output, audit.controller_result.next_state);
         output << '\n';
     }
-    CloseChecked(&output, path);
+    output.close();
 }
 
 void WriteObservations(const std::filesystem::path& path,
@@ -421,10 +407,7 @@ void WriteObservations(const std::filesystem::path& path,
     constexpr std::array<std::string_view, 8> kWheels{
         "ff_l", "ff_r", "fr_l", "fr_r", "rf_l", "rf_r", "rr_l",
         "rr_r"};
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "sample_index\ttime_nanoseconds\ttime_seconds";
     WriteArrayHeader(&output, "station.", kAxles);
@@ -459,17 +442,14 @@ void WriteObservations(const std::filesystem::path& path,
         WriteArray(&output, observation.rail_profile_reference_marker_track_station_meters);
         output << '\n';
     }
-    CloseChecked(&output, path);
+    output.close();
 }
 
 void WritePatchObservations(
     const std::filesystem::path& path,
     const std::vector<ControlledPatchObservation>& observations,
     const configuration::AssembledVehicleSystem& assembled) {
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "sample_index\ttime_nanoseconds\ttime_seconds\tinterface_name"
               "\tpatch_ordinal\tnormal_force_newtons"
@@ -508,7 +488,7 @@ void WritePatchObservations(
                << patch.force_on_wheel_in_carrier_track_frame_newtons.z()
                << '\n';
     }
-    CloseChecked(&output, path);
+    output.close();
 }
 
 [[nodiscard]] nlohmann::json PhysicalObservationContract(
@@ -558,10 +538,7 @@ void WriteMetadata(
     std::string_view controller_identifier,
     std::string_view conditioner_identifier,
     const orvd::configuration::SimulationSampleClock& observation_clock) {
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "{\n"
            << "  \"completed\": true,\n"
@@ -689,7 +666,7 @@ void WriteMetadata(
            << JsonString(configuration.torque_conditioner_configuration_path
                              .string())
            << "\n  }\n}\n";
-    CloseChecked(&output, path);
+    output.close();
 }
 
 void WritePerformance(
@@ -713,10 +690,9 @@ void WritePerformance(
         {"qualification_compute_realtime_factor", duration_seconds / compute_seconds}};
     result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
         summary.integration_work, summary.numerical_timings)));
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) Reject("could not open '" + path.string() + "'");
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << result.dump(2) << '\n';
-    CloseChecked(&output, path);
+    output.close();
 }
 
 }  // namespace
@@ -971,14 +947,10 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
                   numerics.metadata,
                   controller_identifier, conditioner_identifier,
                   observation_clock);
-    const std::filesystem::path complete_path =
-        output_directory.working_path() / "COMPLETE";
-    std::ofstream complete(complete_path, std::ios::out | std::ios::trunc);
-    if (!complete) {
-        Reject("could not open '" + complete_path.string() + "'");
-    }
+    auto complete =
+        vehicle_simulation::OpenSimulationResultFile(output_directory.working_path() / "COMPLETE");
     complete << summary.observation_count << " controlled observations\n";
-    CloseChecked(&complete, complete_path);
+    complete.close();
     const Clock::time_point write_end = Clock::now();
     summary.data_and_metadata_write_wall_seconds +=
         ElapsedSeconds(write_begin, write_end);

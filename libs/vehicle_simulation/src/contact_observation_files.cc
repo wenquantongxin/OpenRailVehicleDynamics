@@ -5,7 +5,6 @@
 
 #include "contact_observation_columns.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
-#include "simulation_result_error.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -125,41 +124,26 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
         assembled.force_plan().point_to_point_linear_spring_damper_count());
     const auto hysteretic_count =
         static_cast<std::size_t>(assembled.force_plan().point_to_point_hysteretic_spring_count());
-    const std::filesystem::path observation_path =
-        directory / "observations.tsv";
-    std::ofstream observation_output(observation_path,
-                                     std::ios::out | std::ios::trunc);
-    if (!observation_output) {
-        RejectSimulationResult("could not open '" + observation_path.string() + "'");
-    }
+    auto observation_output = OpenSimulationResultFile(directory / "observations.tsv");
     observation_output << std::setprecision(17);
     WriteObservationHeader(&observation_output, assembled, representative_body_names_);
     for (const VehicleContactSample& observation : observations_) {
         WriteObservation(&observation_output, observation);
     }
-    CloseResultStream(observation_output, observation_path);
+    observation_output.close();
 
-    const std::filesystem::path patch_observation_path =
-        directory / "contact_patches.tsv";
-    std::ofstream patch_observation_output(
-        patch_observation_path, std::ios::out | std::ios::trunc);
-    if (!patch_observation_output) {
-        RejectSimulationResult("could not open '" + patch_observation_path.string() + "'");
-    }
+    auto patch_observation_output = OpenSimulationResultFile(directory / "contact_patches.tsv");
     patch_observation_output << std::setprecision(17);
     WritePatchObservationHeader(&patch_observation_output);
     for (const ContactPatchSample& observation :
          patch_observations_) {
         WritePatchObservation(patch_observation_output, observation);
     }
-    CloseResultStream(patch_observation_output, patch_observation_path);
+    patch_observation_output.close();
 
     if (linear_count != 0) {
-        const auto path =
-            directory / "point_to_point_linear_spring_dampers.tsv";
-        std::ofstream output(path, std::ios::out | std::ios::trunc);
-        if (!output)
-            RejectSimulationResult("could not open '" + path.string() + "'");
+        auto output =
+            OpenSimulationResultFile(directory / "point_to_point_linear_spring_dampers.tsv");
         output << std::setprecision(17)
                << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
                   "\tlength_meters\tlength_rate_meters_per_second"
@@ -176,14 +160,11 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
                        << '\t' << value.force_newtons << '\n';
             }
         }
-        CloseResultStream(output, path);
+        output.close();
     }
 
     if (hysteretic_count != 0) {
-        const auto path = directory / "point_to_point_hysteretic_springs.tsv";
-        std::ofstream output(path, std::ios::out | std::ios::trunc);
-        if (!output)
-            RejectSimulationResult("could not open '" + path.string() + "'");
+        auto output = OpenSimulationResultFile(directory / "point_to_point_hysteretic_springs.tsv");
         output << std::setprecision(17)
                << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
                   "\tlength_meters\tlength_rate_meters_per_second"
@@ -200,7 +181,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
                        << value.hysteresis_force_newtons << '\t' << value.force_newtons << '\n';
             }
         }
-        CloseResultStream(output, path);
+        output.close();
     }
 }
 

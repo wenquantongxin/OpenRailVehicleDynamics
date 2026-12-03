@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
@@ -27,16 +28,12 @@ Eigen::Index StateSize(int nq, int nv, int nz) {
     return static_cast<Eigen::Index>(size);
 }
 
-[[noreturn]] void FileError(const std::filesystem::path& path) {
-    throw std::runtime_error("continuous-state writer: could not write '" + path.string() + "'");
-}
-
 }  // namespace
 
 ContinuousStateWriter::ContinuousStateWriter(
     const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds, int nq, int nv, int nz)
-    : path_(path), clock_(clock), sample_times_seconds_(sample_times_seconds),
+    : clock_(clock), sample_times_seconds_(sample_times_seconds),
       state_size_(StateSize(nq, nv, nz)) {
     if (sample_times_seconds_.size() != clock_.sample_count() ||
         sample_times_seconds_.empty() || sample_times_seconds_.front() != 0.0) {
@@ -48,15 +45,13 @@ ContinuousStateWriter::ContinuousStateWriter(
             throw std::invalid_argument("continuous-state writer: sample times must be finite and increasing");
         }
     }
-    output_.open(path_, std::ios::out | std::ios::trunc);
-    if (!output_) FileError(path_);
+    output_ = OpenSimulationResultFile(path);
     output_ << std::setprecision(std::numeric_limits<double>::max_digits10)
             << "sample_index\ttime_nanoseconds\ttime_seconds";
     for (int i = 0; i < nq; ++i) output_ << "\tq." << i;
     for (int i = 0; i < nv; ++i) output_ << "\tv." << i;
     for (int i = 0; i < nz; ++i) output_ << "\tz." << i;
     output_ << '\n';
-    if (!output_) FileError(path_);
 }
 
 void ContinuousStateWriter::Append(
@@ -73,7 +68,6 @@ void ContinuousStateWriter::Append(
             << '\t' << sample_times_seconds_[sample_index];
     for (Eigen::Index i = 0; i < state_size_; ++i) output_ << '\t' << physical_state[i];
     output_ << '\n';
-    if (!output_) FileError(path_);
     ++next_sample_;
 }
 
@@ -82,7 +76,6 @@ void ContinuousStateWriter::Close() {
         throw std::invalid_argument("continuous-state writer: incomplete sample clock or already closed");
     }
     output_.close();
-    if (!output_) FileError(path_);
     closed_ = true;
 }
 

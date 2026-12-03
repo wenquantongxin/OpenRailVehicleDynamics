@@ -280,24 +280,11 @@ void RequireRealtimeExecutionContract(
 }
 
 [[nodiscard]] std::ofstream OpenOutput(const std::filesystem::path& path) {
-    std::ofstream output(path);
-    if (!output) {
-        Reject("could not open output file '" + path.string() + "'");
-    }
+    std::ofstream output;
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    output.open(path);
     output << std::setprecision(17);
     return output;
-}
-
-void CloseChecked(std::ofstream* output,
-                  const std::filesystem::path& path) {
-    output->flush();
-    if (!*output) {
-        Reject("could not flush output file '" + path.string() + "'");
-    }
-    output->close();
-    if (!*output) {
-        Reject("could not close output file '" + path.string() + "'");
-    }
 }
 
 [[nodiscard]] std::string JsonString(std::string_view input) {
@@ -891,14 +878,17 @@ void WriteMetadata(
            << summary.realtime_loop_wall_time_seconds
            << "\n"
            << "}\n";
-    CloseChecked(&output, path);
+    output.close();
 }
 
 void WriteFailure(const std::filesystem::path& partial,
                   std::string_view detail) noexcept {
     try {
-        std::ofstream output(partial / "failure.txt", std::ios::app);
+        std::ofstream output;
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        output.open(partial / "failure.txt", std::ios::app);
         output << detail << '\n';
+        output.close();
     } catch (...) {
     }
 }
@@ -942,13 +932,9 @@ void ValidateControllerContract(
             conditioner_path);
     ValidateControllerContract(controller_asset, conditioner);
 
-    const std::filesystem::path observations_path =
-        partial / "observations.tsv";
-    const std::filesystem::path patches_path = partial / "contact_patches.tsv";
-    const std::filesystem::path controls_path = partial / "control_events.tsv";
-    std::ofstream observations = OpenOutput(observations_path);
-    std::ofstream patches = OpenOutput(patches_path);
-    std::ofstream controls = OpenOutput(controls_path);
+    auto observations = OpenOutput(partial / "observations.tsv");
+    auto patches = OpenOutput(partial / "contact_patches.tsv");
+    auto controls = OpenOutput(partial / "control_events.tsv");
 
     SimpackRealtimeInstance instance({
         run_configuration.simpack_installation_path,
@@ -1064,9 +1050,6 @@ void ValidateControllerContract(
             observations.flush();
             patches.flush();
             controls.flush();
-            if (!observations || !patches || !controls) {
-                Reject("streaming output flush failed");
-            }
         }
     }
     summary.realtime_loop_wall_time_seconds =
@@ -1076,9 +1059,9 @@ void ValidateControllerContract(
                "the simulation-time cap");
     }
 
-    CloseChecked(&observations, observations_path);
-    CloseChecked(&patches, patches_path);
-    CloseChecked(&controls, controls_path);
+    observations.close();
+    patches.close();
+    controls.close();
     WriteMetadata(partial / "metadata.json", run_configuration, instance,
                   controller_asset, conditioner, summary);
     return summary;

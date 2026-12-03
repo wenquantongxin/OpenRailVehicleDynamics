@@ -58,7 +58,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using configuration::AssembledVehicleContactScenario;
-using vehicle_simulation::CloseResultStream;
 constexpr double kVehicleReferenceTrackStationMeters = 0.0;
 
 [[noreturn]] void Reject(std::string detail) {
@@ -427,10 +426,7 @@ void WriteMetadata(const std::filesystem::path& path,
         }
     }
     const auto patch_convention = vehicle_simulation::DescribeContactPatchConvention();
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) {
-        Reject("could not open '" + path.string() + "'");
-    }
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "{\n"
            << "  \"completed\": true,\n"
@@ -555,7 +551,7 @@ void WriteMetadata(const std::filesystem::path& path,
                << longest_zero_contact_runs[index];
     }
     output << "]\n}\n";
-    CloseResultStream(output, path);
+    output.close();
 }
 
 void WritePerformance(const std::filesystem::path& path,
@@ -569,10 +565,9 @@ void WritePerformance(const std::filesystem::path& path,
         {"data_and_metadata_write_wall_seconds", summary.data_and_metadata_write_wall_seconds}};
     result.update(nlohmann::json::parse(vehicle_simulation::SerializeIntegrationPerformance(
         summary.integration_work, summary.numerical_timings)));
-    std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) Reject("could not open '" + path.string() + "'");
+    auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << result.dump(2) << '\n';
-    CloseResultStream(output, path);
+    output.close();
 }
 
 void ReportBoundaryWarning(std::string_view side, const vehicle_simulation::TrackBoundaryUse& use) {
@@ -802,14 +797,10 @@ QualificationRunSummary RunVehicleQualification(
     summary.data_and_metadata_write_wall_seconds =
         ElapsedSeconds(write_begin, write_end);
     WritePerformance(output_directory.working_path() / "performance.json", summary);
-    const std::filesystem::path complete_path =
-        output_directory.working_path() / "COMPLETE";
-    std::ofstream complete(complete_path, std::ios::out | std::ios::trunc);
-    if (!complete) {
-        Reject("could not open '" + complete_path.string() + "'");
-    }
+    auto complete =
+        vehicle_simulation::OpenSimulationResultFile(output_directory.working_path() / "COMPLETE");
     complete << summary.sample_count << " samples\n";
-    CloseResultStream(complete, complete_path);
+    complete.close();
     output_directory.Publish();
 
     ReportBoundaryWarning("left", contact_samples.before_definition_interval);

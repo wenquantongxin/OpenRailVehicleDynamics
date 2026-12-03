@@ -23,12 +23,9 @@ namespace orvd::vehicle_project {
 // there whole or not at all: the document is completed in memory, written to
 // a pending file beside the target and renamed over it.
 //
-// Throws, leaving the target as it was and no pending file behind, when the
-// name is not a project name (std::invalid_argument), when the document
-// cannot be completed (std::invalid_argument naming the place: a number that
-// is not finite, no gravitational acceleration, invalid visual metadata),
-// and when the file cannot be written
-// (std::runtime_error naming it).
+// An invalid project name or a document that cannot be encoded raises
+// std::invalid_argument before the pending file is opened. Write and rename
+// errors propagate. The next save overwrites any pending file.
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location);
 

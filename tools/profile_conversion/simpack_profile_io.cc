@@ -470,11 +470,9 @@ void WriteSimpackProfile(const std::filesystem::path& profile_path,
     // Validate before opening with truncation: a role/extension mistake must
     // not destroy an existing local research asset.
     RequireRoleMatchesExtension(profile_path, is_wheel);
-    std::ofstream output(profile_path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        throw std::runtime_error("SIMPACK profile '" + profile_path.string() +
-                                 "' cannot be opened for writing");
-    }
+    std::ofstream output;
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    output.open(profile_path, std::ios::binary);
     output << "! Written by OpenRailVehicleDynamics for local research use.\n";
     output << "! Profile identifier : " << profile.points.identifier() << "\n";
     output << "\n";
@@ -543,10 +541,7 @@ void WriteSimpackProfile(const std::filesystem::path& profile_path,
     output << "    point.end\n";
     output << "  spline.end\n";
 
-    if (!output) {
-        throw std::runtime_error("SIMPACK profile '" + profile_path.string() +
-                                 "' could not be written to its end");
-    }
+    output.close();
 }
 
 }  // namespace orvd::profile_conversion

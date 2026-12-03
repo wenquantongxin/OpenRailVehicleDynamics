@@ -33,7 +33,6 @@ class ContinuousStateWriter final {
     void Close();
 
    private:
-    std::filesystem::path path_;
     const orvd::configuration::SimulationSampleClock& clock_;
     std::span<const double> sample_times_seconds_;
     Eigen::Index state_size_{};

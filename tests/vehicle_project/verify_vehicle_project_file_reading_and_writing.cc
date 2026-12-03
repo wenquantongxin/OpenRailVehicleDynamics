@@ -584,9 +584,9 @@ void VerifyFailedWritesLeaveTheDirectoryAsItWas(const VehicleProject& project,
 
     const std::filesystem::path missing_directory = directory / "missing_directory";
     const std::vector<std::string> entries = EntriesOf(directory);
-    RequireRefusal<std::runtime_error>(
+    RequireRefusal<std::ios_base::failure>(
         [&] { vehicle_project::WriteVehicleProjectFile(project, {missing_directory, "lost"}); },
-        {missing_directory.string()}, "writing into a directory that does not exist");
+        {}, "writing into a directory that does not exist");
     Require(!std::filesystem::exists(missing_directory) && EntriesOf(directory) == entries,
             "writing into a directory that does not exist created something");
 }

@@ -1,6 +1,5 @@
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
 
-#include <fstream>
 #include <iomanip>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -18,15 +17,8 @@ namespace orvd::vehicle_simulation {
 namespace {
 using Json = nlohmann::json;
 
-std::ofstream OpenResult(const std::filesystem::path& path) {
-    std::ofstream output;
-    output.exceptions(std::ios::failbit | std::ios::badbit);
-    output.open(path);
-    return output;
-}
-
 void WriteJsonResult(const std::filesystem::path& path, const Json& document) {
-    auto output = OpenResult(path);
+    auto output = OpenSimulationResultFile(path);
     output << document.dump(2) << '\n';
     output.close();
 }
@@ -47,7 +39,7 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
                                 const Eigen::Ref<const Eigen::MatrixXd>& states) {
     const scene_observation::BodyStateSampler sampler(assembled.model());
     auto context = assembled.system().CreateDefaultRuntimeContext(0.0);
-    auto output = OpenResult(path);
+    auto output = OpenSimulationResultFile(path);
     output << std::setprecision(std::numeric_limits<double>::max_digits10)
            << "sample_index\ttime_nanoseconds\ttime_seconds";
     for (const auto& name : sampler.names()) {
@@ -151,7 +143,7 @@ void PublishPassiveSimulationResult(
     performance["observation_wall_seconds"] = observation_seconds;
     performance["data_and_metadata_write_wall_seconds"] = write_seconds;
     WriteJsonResult(working / "performance.json", performance);
-    auto complete = OpenResult(working / "COMPLETE");
+    auto complete = OpenSimulationResultFile(working / "COMPLETE");
     complete << clock.sample_count() << " samples\n";
     complete.close();
     directory.Publish();

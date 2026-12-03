@@ -51,17 +51,6 @@ void AppendIntegerIdentity(std::vector<unsigned char>& out,
     AppendLittleEndian(out, as_double);
 }
 
-void CloseChecked(std::ofstream& stream, const std::filesystem::path& path) {
-    stream.flush();
-    if (!stream) {
-        Reject("could not flush '" + path.string() + "'");
-    }
-    stream.close();
-    if (!stream) {
-        Reject("could not close '" + path.string() + "'");
-    }
-}
-
 }  // namespace
 
 SceneRecordWriter::SceneRecordWriter(
@@ -84,18 +73,10 @@ SceneRecordWriter::SceneRecordWriter(
     }
     internal::CreateSceneDirectory(directory_);
     internal::WriteVisualDefinition(directory_, assets_);
-    const std::filesystem::path frames_path =
-        directory_ / internal::kFramesFileName;
-    frames_.open(frames_path, std::ios::out | std::ios::binary);
-    if (!frames_) {
-        Reject("could not open '" + frames_path.string() + "'");
-    }
-    const std::filesystem::path statuses_path =
-        directory_ / internal::kStatusesFileName;
-    statuses_.open(statuses_path, std::ios::out | std::ios::binary);
-    if (!statuses_) {
-        Reject("could not open '" + statuses_path.string() + "'");
-    }
+    frames_.exceptions(std::ios::failbit | std::ios::badbit);
+    frames_.open(directory_ / internal::kFramesFileName, std::ios::binary);
+    statuses_.exceptions(std::ios::failbit | std::ios::badbit);
+    statuses_.open(directory_ / internal::kStatusesFileName, std::ios::binary);
     row_bytes_.reserve(8 * (internal::kIdentityValueCount +
                             internal::kValuesPerBody * description_.topology.bodies.size() +
                             wheel_spin_angle_count_ +
@@ -164,16 +145,10 @@ void SceneRecordWriter::WriteFrame(const scene_observation::SceneFrame& frame) {
     }
     frames_.write(reinterpret_cast<const char*>(row_bytes_.data()),
                   static_cast<std::streamsize>(row_bytes_.size()));
-    if (!frames_) {
-        Reject("could not write a frame row");
-    }
     if (!description_.scalar_definitions.empty()) {
         statuses_.write(
             reinterpret_cast<const char*>(frame.scalars.statuses.data()),
             static_cast<std::streamsize>(frame.scalars.statuses.size()));
-        if (!statuses_) {
-            Reject("could not write a scalar status row");
-        }
     }
     ++frame_count_;
 }
@@ -194,8 +169,8 @@ void SceneRecordWriter::Close() {
     if (closed_) {
         Reject("the record is already closed");
     }
-    CloseChecked(frames_, directory_ / internal::kFramesFileName);
-    CloseChecked(statuses_, directory_ / internal::kStatusesFileName);
+    frames_.close();
+    statuses_.close();
 
     nlohmann::json body_value_layout = nlohmann::json::array();
     for (const std::string_view name : internal::kBodyValueLayout) {

@@ -1,24 +1,17 @@
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 
-#include <fstream>
 #include <system_error>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include "simulation_result_error.h"
-
 namespace orvd::vehicle_simulation {
 
-void CloseResultStream(std::ofstream& stream, const std::filesystem::path& path) {
-    stream.flush();
-    if (!stream) {
-        RejectSimulationResult("could not flush '" + path.string() + "'");
-    }
-    stream.close();
-    if (!stream) {
-        RejectSimulationResult("could not close '" + path.string() + "'");
-    }
+std::ofstream OpenSimulationResultFile(const std::filesystem::path& path) {
+    std::ofstream output;
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    output.open(path);
+    return output;
 }
 
 SimulationResultDirectory::SimulationResultDirectory(
