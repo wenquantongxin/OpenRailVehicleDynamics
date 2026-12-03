@@ -7,7 +7,7 @@
 
 #include <Eigen/Core>
 
-#include "qualification_run_accounting.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
 
 namespace orvd::dynamics_qualification {
 
@@ -30,8 +30,8 @@ struct QualificationRunSummary final {
     std::size_t scene_record_frame_count{};
     double scene_record_wall_seconds{};
     double data_and_metadata_write_wall_seconds{};
-    QualificationIntegrationWorkLedger integration_work;
-    QualificationRunTimings numerical_timings;
+    vehicle_simulation::IntegrationWorkLedger integration_work;
+    vehicle_simulation::IntegrationTimings numerical_timings;
     Eigen::VectorXd terminal_continuous_state;
     bool used_before_track_definition_interval{false};
     bool used_after_track_definition_interval{false};

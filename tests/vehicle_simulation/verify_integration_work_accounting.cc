@@ -1,4 +1,4 @@
-#include "qualification_run_accounting.h"
+#include "simulation_result_metadata.h"
 
 #include <chrono>
 #include <cmath>
@@ -18,7 +18,7 @@
 
 namespace {
 
-using namespace orvd::dynamics_qualification;
+using namespace orvd::vehicle_simulation;
 using Statistics = orvd::integrators::ContinuousStateIntegrationStatistics;
 using NumericalFailure = orvd::integrators::ContinuousStateNumericalFailure;
 
@@ -38,8 +38,8 @@ Statistics Counted(std::uint64_t value, int workers = 0) {
 }
 
 void CheckLedgerDeltasAndIdentity() {
-    QualificationIntegrationWorkLedger ledger;
-    const auto unavailable = ledger.ToJson();
+    IntegrationWorkLedger ledger;
+    const auto unavailable = IntegrationWorkToJson(ledger);
     Require(!ledger.statistics_available() && !ledger.statistics_complete() &&
                 unavailable.at("availability") == "unavailable" &&
                 unavailable.at("integration_statistics").is_null() &&
@@ -57,13 +57,13 @@ void CheckLedgerDeltasAndIdentity() {
             "mechanical initialization is counted and worker zero is a real identity");
     auto current = Counted(5);
     ledger.Capture(current);
-    const auto captured = ledger.ToJson();
+    const auto captured = IntegrationWorkToJson(ledger);
     ledger.Capture(current);
-    Require(ledger.ToJson() == captured, "repeated snapshots add no work");
+    Require(IntegrationWorkToJson(ledger) == captured, "repeated snapshots add no work");
     current = Counted(8);
     ledger.Capture(current);
-    Require(QualificationStatisticsToJson(ledger.total_statistics()) ==
-                QualificationStatisticsToJson(current),
+    Require(IntegrationStatisticsToJson(ledger.total_statistics()) ==
+                IntegrationStatisticsToJson(current),
             "all counters use within-epoch differences across public calls");
 
     ledger.BeginEpoch(initial);
@@ -77,10 +77,10 @@ void CheckLedgerDeltasAndIdentity() {
     ledger.Capture(next);
     Require(ledger.total_statistics().successful_internal_step_count == 11 &&
                 ledger.total_statistics().right_hand_side_evaluation_count == 12 &&
-                ledger.ToJson().at("total_right_hand_side_evaluation_count") == 20,
+                IntegrationWorkToJson(ledger).at("total_right_hand_side_evaluation_count") == 20,
             "a second epoch adds ordinary and Jacobian work without double counting");
 
-    const auto before_refusals = ledger.ToJson();
+    const auto before_refusals = IntegrationWorkToJson(ledger);
     auto changed_identity = next;
     changed_identity.requested_dense_finite_difference_jacobian_worker_count = 1;
     Throws<std::logic_error>([&] { ledger.Capture(changed_identity); },
@@ -91,35 +91,35 @@ void CheckLedgerDeltasAndIdentity() {
     decreased.right_hand_side_evaluation_count = 1;
     Throws<std::logic_error>([&] { ledger.Capture(decreased); },
                               "a decreased counter does not infer a successful reset");
-    Require(ledger.ToJson() == before_refusals,
+    Require(IntegrationWorkToJson(ledger) == before_refusals,
             "an invalid snapshot changes none of the accumulated work or epoch state");
     ledger.MarkStatisticsUnavailable("failed synchronization returned a decreased counter");
     Require(ledger.statistics_available() && !ledger.statistics_complete() &&
-                ledger.ToJson().at("availability") == "partial" &&
+                IntegrationWorkToJson(ledger).at("availability") == "partial" &&
                 ledger.total_statistics().right_hand_side_evaluation_count == 12,
             "a missing observation preserves known work and marks completeness honestly");
     ledger.BeginEpoch(initial);
     Require(!ledger.statistics_complete(), "a later snapshot does not erase the earlier accounting gap");
 
-    QualificationIntegrationWorkLedger ode;
+    IntegrationWorkLedger ode;
     ode.BeginEpoch(Counted(0, 1));
     ode.Capture(Counted(4, 1));
-    Require(!ode.ToJson().contains("coordinate_diagnostics"),
+    Require(!IntegrationWorkToJson(ode).contains("coordinate_diagnostics"),
             "the tool ledger exposes public work statistics only");
 }
 
 void CheckOverflowIsAtomic() {
-    QualificationIntegrationWorkLedger ledger;
+    IntegrationWorkLedger ledger;
     auto initial = Counted(0);
     initial.successful_internal_step_count = std::numeric_limits<std::uint64_t>::max();
     ledger.BeginEpoch(initial);
-    const auto before = ledger.ToJson();
+    const auto before = IntegrationWorkToJson(ledger);
     auto overflow = Counted(0);
     overflow.successful_internal_step_count = 1;
     Throws<std::overflow_error>([&] { ledger.BeginEpoch(overflow); }, "epoch total overflow is rejected");
-    Require(ledger.ToJson() == before, "overflow does not partly add another epoch");
+    Require(IntegrationWorkToJson(ledger) == before, "overflow does not partly add another epoch");
 
-    QualificationIntegrationWorkLedger combined;
+    IntegrationWorkLedger combined;
     auto rhs = Counted(0);
     rhs.right_hand_side_evaluation_count = std::numeric_limits<std::uint64_t>::max();
     rhs.linear_solver_right_hand_side_evaluation_count = 1;
@@ -147,7 +147,7 @@ void CheckActualCoreInitializationAndFailedReset() {
     const CoordinateState initial{0.0, Eigen::VectorXd::Zero(1),
                                   Eigen::VectorXd::Zero(1), Eigen::VectorXd(0)};
     ZhaiCore core(problem, orvd::integrators::ZhaiConfiguration{0.1}, initial);
-    QualificationIntegrationWorkLedger ledger;
+    IntegrationWorkLedger ledger;
     ledger.BeginEpoch(core.integration_statistics());
     for (int step = 0; step < 10; ++step) core.AdvanceOneStep();
     ledger.Capture(core.integration_statistics());
@@ -182,22 +182,22 @@ void CheckActualCoreInitializationAndFailedReset() {
 }
 
 void CheckExceptionSafeTiming() {
-    QualificationRunTimings times;
+    IntegrationTimings times;
     try {
-        ScopedQualificationRunTimer timer(times.backend_construction_wall_seconds);
+        ScopedIntegrationTimer timer(times.backend_construction_wall_seconds);
         const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(50);
         while (std::chrono::steady_clock::now() < until) {}
         throw std::runtime_error("construction failed after work");
     } catch (const std::runtime_error&) {}
     Require(times.backend_construction_wall_seconds > 0.0 &&
-                times.ToJson().at("total_wall_seconds") == times.backend_construction_wall_seconds,
+                IntegrationTimingsToJson(times).at("total_wall_seconds") == times.backend_construction_wall_seconds,
             "exception unwinding closes the construction timer");
     times.advance_wall_seconds = 2.0;
     times.synchronization_wall_seconds = 3.0;
     Require(std::abs(times.total_wall_seconds() - (times.backend_construction_wall_seconds + 5.0)) < 1e-14,
             "numerical lifetime total contains construction, advance and synchronization");
     double invalid = -1.0;
-    Throws<std::invalid_argument>([&] { ScopedQualificationRunTimer timer(invalid); },
+    Throws<std::invalid_argument>([&] { ScopedIntegrationTimer timer(invalid); },
                                   "invalid timer accumulator is rejected before measurement");
 }
 
@@ -240,7 +240,7 @@ void CheckFailureSidecarAndClassification() {
                                0, "one public advance exhausted its step budget");
     } catch (...) {
         original = std::current_exception();
-        failure = QualificationFailureToJson(original);
+        failure = IntegrationFailureToJson(original);
     }
     Require(failure.at("reason") == "advance_work_budget_exhausted" &&
                 failure.at("backend_code") == 0 &&
@@ -293,7 +293,7 @@ void CheckFailureSidecarAndClassification() {
 
     try { throw std::runtime_error("physical model refused the trial"); }
     catch (...) {
-        const auto value = QualificationFailureToJson(std::current_exception());
+        const auto value = IntegrationFailureToJson(std::current_exception());
         Require(value.at("exception_type") == "runtime_error" &&
                     value.at("reason").is_null() && value.at("backend_code").is_null() &&
                     value.at("message") == "physical model refused the trial",

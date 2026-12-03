@@ -6,27 +6,26 @@
 #include <span>
 
 #include <Eigen/Core>
-#include <nlohmann/json_fwd.hpp>
 
 #include "orvd/configuration/simulation_sample_clock.h"
 
-namespace orvd::dynamics_qualification {
+namespace orvd::vehicle_simulation {
 
 // Streams only states already returned by the integrator. The owning runner
 // places this file inside its unpublished atomic artifact directory. The clock
 // and exact binary64 sample times must outlive the writer.
-class QualificationContinuousStateWriter final {
+class ContinuousStateWriter final {
    public:
-    QualificationContinuousStateWriter(
+    ContinuousStateWriter(
         const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
         std::span<const double> sample_times_seconds,
         int generalized_position_count, int generalized_velocity_count,
         int series_force_state_count);
 
-    QualificationContinuousStateWriter(const QualificationContinuousStateWriter&) = delete;
-    QualificationContinuousStateWriter& operator=(const QualificationContinuousStateWriter&) = delete;
-    QualificationContinuousStateWriter(QualificationContinuousStateWriter&&) = delete;
-    QualificationContinuousStateWriter& operator=(QualificationContinuousStateWriter&&) = delete;
+    ContinuousStateWriter(const ContinuousStateWriter&) = delete;
+    ContinuousStateWriter& operator=(const ContinuousStateWriter&) = delete;
+    ContinuousStateWriter(ContinuousStateWriter&&) = delete;
+    ContinuousStateWriter& operator=(ContinuousStateWriter&&) = delete;
 
     void Append(std::size_t sample_index,
                 const Eigen::Ref<const Eigen::VectorXd>& physical_state);
@@ -42,13 +41,11 @@ class QualificationContinuousStateWriter final {
     bool closed_{};
 };
 
-void WriteQualificationContinuousStates(
+void WriteContinuousStates(
     const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds,
     const Eigen::Ref<const Eigen::MatrixXd>& continuous_states,
     int generalized_position_count, int generalized_velocity_count,
     int series_force_state_count);
 
-[[nodiscard]] nlohmann::json ContinuousStateObservationContract(
-    const orvd::configuration::SimulationSampleClock& clock);
-}  // namespace orvd::dynamics_qualification
+}  // namespace orvd::vehicle_simulation

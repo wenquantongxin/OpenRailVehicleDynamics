@@ -2,26 +2,26 @@
 
 #include <filesystem>
 
-namespace orvd::dynamics_qualification {
+namespace orvd::vehicle_simulation {
 
-// One unpublished qualification artefact directory.
+// One unpublished simulation result directory.
 //
 // Construction creates a sibling `<final-name>.partial` directory. The caller
 // writes and closes every file below `working_path()` and then calls Publish(),
 // which performs one same-parent rename. A failed or abandoned instance removes
 // only the partial directory it created. Existing partial and final paths are
 // refused and are never removed or overwritten.
-class AtomicQualificationDirectory final {
+class SimulationResultDirectory final {
    public:
-    explicit AtomicQualificationDirectory(
+    explicit SimulationResultDirectory(
         std::filesystem::path final_path);
-    ~AtomicQualificationDirectory();
+    ~SimulationResultDirectory();
 
-    AtomicQualificationDirectory(const AtomicQualificationDirectory&) = delete;
-    AtomicQualificationDirectory& operator=(
-        const AtomicQualificationDirectory&) = delete;
-    AtomicQualificationDirectory(AtomicQualificationDirectory&&) = delete;
-    AtomicQualificationDirectory& operator=(AtomicQualificationDirectory&&) =
+    SimulationResultDirectory(const SimulationResultDirectory&) = delete;
+    SimulationResultDirectory& operator=(
+        const SimulationResultDirectory&) = delete;
+    SimulationResultDirectory(SimulationResultDirectory&&) = delete;
+    SimulationResultDirectory& operator=(SimulationResultDirectory&&) =
         delete;
 
     [[nodiscard]] const std::filesystem::path& final_path() const noexcept {
@@ -41,4 +41,4 @@ class AtomicQualificationDirectory final {
     bool published_{false};
 };
 
-}  // namespace orvd::dynamics_qualification
+}  // namespace orvd::vehicle_simulation

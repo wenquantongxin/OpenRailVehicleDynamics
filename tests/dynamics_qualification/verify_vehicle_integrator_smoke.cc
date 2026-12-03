@@ -15,7 +15,7 @@
 #include "gz18_qualification_runner.h"
 #include "irw_passive_scenario_runs.h"
 #include "irw_r300_aar5_v60_100hz_full_state_guidance_run.h"
-#include "qualification_run_accounting.h"
+#include "simulation_result_metadata.h"
 
 namespace {
 namespace dq = orvd::dynamics_qualification;
@@ -51,7 +51,7 @@ Result Capture(const Summary& summary, const std::string& method,
     Require(summary.terminal_continuous_state.size() > 0 &&
                 summary.terminal_continuous_state.allFinite(), "invalid terminal physical state");
     Require(summary.integration_work.statistics_complete(), "incomplete work ledger");
-    const auto work = summary.integration_work.ToJson();
+    const auto work = orvd::vehicle_simulation::IntegrationWorkToJson(summary.integration_work);
     const auto& statistics = summary.integration_work.total_statistics();
     const std::uint64_t epochs = controlled ? 2 : 1;
     const auto steps = static_cast<std::uint64_t>(duration / step);
@@ -144,7 +144,7 @@ Result Run(const fs::path& source, const fs::path& artifacts,
                              "observations.tsv", "contact_patches.tsv"}) {
         Require(fs::is_regular_file(output / file), "missing published file " + std::string(file));
     }
-    Require(!fs::exists(dq::FailureResultPath(output)), "successful run also published failure");
+    Require(!fs::exists(orvd::vehicle_simulation::FailureResultPath(output)), "successful run also published failure");
     const auto metadata = ReadJson(output / "metadata.json");
     const auto& contract = metadata.at("numerical_execution_contract");
     Require(contract.at("integrator_recipe_identifier") == method &&
@@ -165,7 +165,7 @@ void CheckBudgetFailure(const fs::path& source, const fs::path& artifacts) {
     try { (void)Run(source, artifacts, kScenarios[0], "zhai", "_budget", 500'000, 1); }
     catch (const std::exception&) { failed = true; }
     Require(failed && !fs::exists(output), "budget failure published a success directory");
-    const auto failure = ReadJson(dq::FailureResultPath(output));
+    const auto failure = ReadJson(orvd::vehicle_simulation::FailureResultPath(output));
     Require(failure.at("numerical_failure_reason") == "advance_work_budget_exhausted" &&
                 failure.at("last_public_accepted_time_seconds") == 0.0 &&
                 failure.at("work").at("availability") == "complete" &&

@@ -20,10 +20,11 @@
 
 #include <Eigen/Core>
 
-#include "atomic_qualification_directory.h"
-#include "qualification_continuous_state_writer.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "qualification_integration_configuration.h"
-#include "qualification_integration_run.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
+#include "simulation_result_metadata.h"
 #include "irw_integration_recipes.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
@@ -564,7 +565,7 @@ void WriteMetadata(
            << "  \"completed\": true,\n"
            << "  \"artifact_schema_identifier\": \"orvd.controlled_vehicle_qualification.v1\",\n"
            << "  \"continuous_state_observation_contract\": "
-           << ContinuousStateObservationContract(observation_clock).dump() << ",\n"
+           << vehicle_simulation::ContinuousStateObservationContract(observation_clock).dump() << ",\n"
            << "  \"physical_observation_contract\": "
            << PhysicalObservationContract(assembled).dump() << ",\n"
            << "  \"qualification_vehicle_recipe\": "
@@ -708,8 +709,8 @@ void WritePerformance(
         {"qualification_compute_wall_seconds", compute_seconds},
         {"integrated_dynamics_realtime_factor", duration_seconds / dynamics_seconds},
         {"qualification_compute_realtime_factor", duration_seconds / compute_seconds},
-        {"numerical_timings", summary.numerical_timings.ToJson()},
-        {"integration_work", summary.integration_work.ToJson()}};
+        {"numerical_timings", vehicle_simulation::IntegrationTimingsToJson(summary.numerical_timings)},
+        {"integration_work", vehicle_simulation::IntegrationWorkToJson(summary.integration_work)}};
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) Reject("could not open '" + path.string() + "'");
     output << result.dump(2) << '\n';
@@ -724,8 +725,8 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     const ResolvedConfiguration resolved = ResolveConfiguration(input);
     const auto integration_request =
         input.integration_config_path.transform(ReadIntegrationConfiguration);
-    RequireFailureResultDestinationAvailable(resolved.output_directory);
-    AtomicQualificationDirectory output_directory(
+    vehicle_simulation::RequireFailureResultDestinationAvailable(resolved.output_directory);
+    vehicle_simulation::SimulationResultDirectory output_directory(
         resolved.output_directory);
     const auto vehicle = configuration::LoadVehicleDefinitionFromJsonFile(
         resolved.vehicle_definition_path);
@@ -832,7 +833,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
             numerical_recipe.velocity_absolute_tolerance,
             numerical_recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        CaptureQualificationExecutionConditions(
+        vehicle_simulation::CaptureExecutionConditions(
             *assembled.contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
@@ -844,10 +845,11 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         {"torque_conditioner_configuration", resolved.torque_conditioner_configuration_path.string()}};
     failure_metadata["track_irregularity_identifier"] = kIrregularityIdentifier;
     failure_metadata["sample_period_nanoseconds"] = kObservationPeriodNanoseconds;
-    QualificationIntegrationRun integration(resolved.output_directory, std::move(failure_metadata),
-        std::move(numerics.configuration), assembled, accepted,
-        observation_clock.terminal_time_seconds());
-    const auto method_identifier = integration.advancer().method_identifier();
+    vehicle_simulation::VehicleIntegration integration(
+        std::move(numerics.configuration), assembled, accepted, observation_clock.terminal_time_seconds(),
+        numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
+        vehicle_simulation::SimulationFailureArchive{resolved.output_directory, std::move(failure_metadata)});
+    const auto method_identifier = integration.method_identifier();
     IrwR300Aar5V60At100HzFullStateGuidanceRunSummary summary(method_identifier);
     summary.control_wall_seconds = startup_control_wall_seconds;
     if (method_identifier == "cvode_bdf2") summary.maximum_bdf_order = 2;
@@ -876,7 +878,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     // Persist only the already requested dense samples, outside all numerical
     // and observation timing scopes. Adjacent event boundaries are written once.
     const Clock::time_point state_writer_begin = Clock::now();
-    QualificationContinuousStateWriter state_writer(
+    vehicle_simulation::ContinuousStateWriter state_writer(
         output_directory.working_path() / "continuous_states.tsv",
         observation_clock, observation_times_seconds,
         assembled.model().num_generalized_positions(),

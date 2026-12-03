@@ -1,6 +1,6 @@
 #include "qualification_integration_configuration.h"
 
-#include "qualification_state_layout.h"
+#include "simulation_result_metadata.h"
 #include "simulation_settings_json.h"
 
 namespace orvd::dynamics_qualification {
@@ -23,36 +23,11 @@ void SetMethodMetadata(const configuration::IntegrationParameters& parameters, J
             metadata["maximum_bdf_order"] =
                 ode->method == configuration::OdeIntegrationMethod::kCvodeBdf2 ? 2 : 5;
     } else {
-        metadata["step_size_seconds"] = fields.at("step_size_nanoseconds").get<double>() * 1e-9;
+        metadata["step_size_seconds"] = vehicle_simulation::IntegrationStepSeconds(
+            fields.at("step_size_nanoseconds").get<std::uint64_t>());
     }
 }
 
-integrators::ContinuousStateErrorTolerances PhysicalTolerances(
-    const system_assembly::SystemInstance& system, double relative, double position,
-    double velocity, double force) {
-    Eigen::VectorXd absolute(system.continuous_state_size());
-    const auto q = system.generalized_positions_state_range();
-    const auto v = system.generalized_velocities_state_range();
-    const auto z = system.series_spring_damper_force_state_range();
-    absolute.segment(q.start(), q.size()).setConstant(position);
-    absolute.segment(v.start(), v.size()).setConstant(velocity);
-    absolute.segment(z.start(), z.size()).setConstant(force);
-    return {relative, std::move(absolute)};
-}
-
-auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
-                                integrators::ContinuousStateErrorTolerances tolerances)
-    -> integrators::SystemIntegrationMethodConfiguration {
-    switch (recipe) {
-        case configuration::OdeIntegrationMethod::kCvodeBdf2:
-            return integrators::CvodeBdf2Configuration{std::move(tolerances)};
-        case configuration::OdeIntegrationMethod::kCvodeBdf5:
-            return integrators::CvodeBdf5Configuration{std::move(tolerances)};
-        case configuration::OdeIntegrationMethod::kRadau5:
-            return integrators::Radau5Configuration{std::move(tolerances)};
-    }
-    Invalid("unsupported ODE preset");
-}
 }  // namespace
 
 configuration::IntegrationParameters ReadIntegrationConfiguration(
@@ -98,33 +73,12 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
         !initial_physical_state.allFinite())
         Invalid("invalid initial physical state size or value");
     metadata["coordinate_layout"] =
-        BuildQualificationStateLayout(assembled, initial_physical_state);
+        vehicle_simulation::DescribeContinuousStateLayout(assembled, initial_physical_state);
     const auto selected = request.value_or(configuration::IntegrationParameters{
         scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
-    const auto budget = selected.maximum_internal_steps_per_advance;
-    if (const auto* newmark =
-            std::get_if<configuration::NewmarkIntegrationParameters>(&selected.method)) {
-        const double step_seconds = metadata.at("step_size_seconds").get<double>();
-        return {integrators::SystemIntegrationConfiguration{
-                    integrators::NewmarkConfiguration{step_seconds, newmark->newton}, budget},
-                std::move(metadata)};
-    }
-    if (std::holds_alternative<configuration::ZhaiIntegrationParameters>(selected.method)) {
-        const double step_seconds = metadata.at("step_size_seconds").get<double>();
-        return {integrators::SystemIntegrationConfiguration{
-                    integrators::ZhaiConfiguration{step_seconds}, budget},
-                std::move(metadata)};
-    }
-    const auto& ode = std::get<configuration::OdeIntegrationParameters>(selected.method);
     if (!request)
         SetMethodMetadata(selected, metadata);
-    return {integrators::SystemIntegrationConfiguration{
-                MakeOdeMethodConfiguration(
-                    ode.method, PhysicalTolerances(system, ode.relative_tolerance,
-                                                   ode.generalized_position_absolute_tolerance,
-                                                   ode.generalized_velocity_absolute_tolerance,
-                                                   ode.series_force_absolute_tolerance_newtons)),
-                budget},
+    return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),
             std::move(metadata)};
 }
 

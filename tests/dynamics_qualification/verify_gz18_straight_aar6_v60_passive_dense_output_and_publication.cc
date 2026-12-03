@@ -16,7 +16,7 @@
 #include <omp.h>
 #include <nlohmann/json.hpp>
 
-#include "atomic_qualification_directory.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "gz18_qualification_runner.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "scene_record_checks.h"
@@ -24,7 +24,7 @@
 
 namespace {
 
-using orvd::dynamics_qualification::AtomicQualificationDirectory;
+using orvd::vehicle_simulation::SimulationResultDirectory;
 using orvd::dynamics_qualification::Gz18QualificationRunConfiguration;
 using orvd::dynamics_qualification::QualificationRunSummary;
 using orvd::dynamics_qualification::ProjectMonotoneSeriesToStationGrid;
@@ -163,7 +163,7 @@ void CheckStationProjection() {
 void CheckAtomicDirectory(const std::filesystem::path& root) {
     const std::filesystem::path abandoned = root / "abandoned";
     {
-        AtomicQualificationDirectory transaction(abandoned);
+        SimulationResultDirectory transaction(abandoned);
         std::ofstream partial(transaction.working_path() / "one-row.tsv");
         partial << "one row\n";
     }
@@ -173,7 +173,7 @@ void CheckAtomicDirectory(const std::filesystem::path& root) {
 
     const std::filesystem::path successful = root / "prior-success";
     {
-        AtomicQualificationDirectory transaction(successful);
+        SimulationResultDirectory transaction(successful);
         std::ofstream sentinel(transaction.working_path() / "sentinel.txt",
                                std::ios::out | std::ios::binary);
         sentinel << "prior success\n";
@@ -181,7 +181,7 @@ void CheckAtomicDirectory(const std::filesystem::path& root) {
         transaction.Publish();
     }
     Require(Throws([&] {
-                (void)AtomicQualificationDirectory(successful);
+                (void)SimulationResultDirectory(successful);
             }) &&
                 ReadWholeFile(successful / "sentinel.txt") ==
                     "prior success\n",

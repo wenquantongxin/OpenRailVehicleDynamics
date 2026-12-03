@@ -1,7 +1,8 @@
-#include "qualification_run_accounting.h"
+#include "simulation_result_metadata.h"
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -18,10 +19,10 @@
 #include <sched.h>
 #endif
 
-namespace orvd::dynamics_qualification {
+namespace orvd::vehicle_simulation {
 namespace {
 
-using Statistics = QualificationIntegrationWorkLedger::Statistics;
+using Statistics = IntegrationWorkLedger::Statistics;
 using CounterMember = std::uint64_t Statistics::*;
 constexpr std::array<CounterMember, 8> kCounters{
     &Statistics::successful_internal_step_count,
@@ -111,7 +112,7 @@ class OwnedFailureTemporaryDirectory final {
 
 }  // namespace
 
-nlohmann::json CaptureQualificationExecutionConditions(
+nlohmann::json CaptureExecutionConditions(
     const forces::WheelRailContactForcePlan& contact_plan) {
     const int maximum_threads = omp_get_max_threads();
     nlohmann::json affinity = nullptr;
@@ -133,17 +134,17 @@ nlohmann::json CaptureQualificationExecutionConditions(
             {"cpu_affinity_at_start", std::move(affinity)}};
 }
 
-void QualificationIntegrationWorkLedger::BeginEpoch(
+void IntegrationWorkLedger::BeginEpoch(
     const Statistics& current) {
     Account(current, true);
 }
 
-void QualificationIntegrationWorkLedger::Capture(
+void IntegrationWorkLedger::Capture(
     const Statistics& current) {
     Account(current, false);
 }
 
-void QualificationIntegrationWorkLedger::Account(
+void IntegrationWorkLedger::Account(
     const Statistics& current, bool begin_epoch) {
     if (!begin_epoch && !available_) {
         throw std::logic_error("qualification accounting: no statistics epoch has begun");
@@ -174,12 +175,12 @@ void QualificationIntegrationWorkLedger::Account(
     available_ = true;
 }
 
-void QualificationIntegrationWorkLedger::MarkStatisticsUnavailable(std::string detail) {
+void IntegrationWorkLedger::MarkStatisticsUnavailable(std::string detail) {
     complete_ = false;
     errors_.push_back(std::move(detail));
 }
 
-nlohmann::json QualificationStatisticsToJson(const Statistics& value) {
+nlohmann::json IntegrationStatisticsToJson(const Statistics& value) {
     return {
         {"successful_internal_step_count", value.successful_internal_step_count},
         {"right_hand_side_evaluation_count", value.right_hand_side_evaluation_count},
@@ -192,52 +193,52 @@ nlohmann::json QualificationStatisticsToJson(const Statistics& value) {
         {"requested_dense_finite_difference_jacobian_worker_count", value.requested_dense_finite_difference_jacobian_worker_count}};
 }
 
-nlohmann::json QualificationIntegrationWorkLedger::ToJson() const {
+nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
     nlohmann::json result{
-        {"availability", !available_ ? "unavailable" : (complete_ ? "complete" : "partial")},
-        {"epoch_count", epoch_count_},
+        {"availability", !work.statistics_available() ? "unavailable" : (work.statistics_complete() ? "complete" : "partial")},
+        {"epoch_count", work.epoch_count()},
         {"integration_statistics", nullptr},
         {"total_right_hand_side_evaluation_count", nullptr},
-        {"statistics_errors", errors_}};
-    if (available_) {
-        result["integration_statistics"] = QualificationStatisticsToJson(total_);
+        {"statistics_errors", work.statistics_errors()}};
+    if (work.statistics_available()) {
+        result["integration_statistics"] = IntegrationStatisticsToJson(work.total_statistics());
         result["total_right_hand_side_evaluation_count"] = CheckedAdd(
-            total_.right_hand_side_evaluation_count,
-            total_.linear_solver_right_hand_side_evaluation_count);
+            work.total_statistics().right_hand_side_evaluation_count,
+            work.total_statistics().linear_solver_right_hand_side_evaluation_count);
     }
     return result;
 }
 
-double QualificationRunTimings::total_wall_seconds() const noexcept {
+double IntegrationTimings::total_wall_seconds() const noexcept {
     return backend_construction_wall_seconds + advance_wall_seconds + synchronization_wall_seconds;
 }
 
-nlohmann::json QualificationRunTimings::ToJson() const {
-    for (const double value : {backend_construction_wall_seconds, advance_wall_seconds,
-                               synchronization_wall_seconds, total_wall_seconds()}) {
+nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings) {
+    for (const double value : {timings.backend_construction_wall_seconds, timings.advance_wall_seconds,
+                               timings.synchronization_wall_seconds, timings.total_wall_seconds()}) {
         if (!std::isfinite(value) || value < 0.0) {
             throw std::invalid_argument("qualification accounting: invalid elapsed time");
         }
     }
-    return {{"backend_construction_wall_seconds", backend_construction_wall_seconds},
-            {"advance_wall_seconds", advance_wall_seconds},
-            {"synchronization_wall_seconds", synchronization_wall_seconds},
-            {"total_wall_seconds", total_wall_seconds()}};
+    return {{"backend_construction_wall_seconds", timings.backend_construction_wall_seconds},
+            {"advance_wall_seconds", timings.advance_wall_seconds},
+            {"synchronization_wall_seconds", timings.synchronization_wall_seconds},
+            {"total_wall_seconds", timings.total_wall_seconds()}};
 }
 
-ScopedQualificationRunTimer::ScopedQualificationRunTimer(double& accumulated_seconds)
+ScopedIntegrationTimer::ScopedIntegrationTimer(double& accumulated_seconds)
     : accumulated_seconds_(accumulated_seconds), begin_(std::chrono::steady_clock::now()) {
     if (!std::isfinite(accumulated_seconds) || accumulated_seconds < 0.0) {
         throw std::invalid_argument("qualification accounting: invalid timer accumulator");
     }
 }
 
-ScopedQualificationRunTimer::~ScopedQualificationRunTimer() noexcept {
+ScopedIntegrationTimer::~ScopedIntegrationTimer() noexcept {
     accumulated_seconds_ += std::chrono::duration<double>(
         std::chrono::steady_clock::now() - begin_).count();
 }
 
-nlohmann::json QualificationFailureToJson(std::exception_ptr failure) {
+nlohmann::json IntegrationFailureToJson(std::exception_ptr failure) {
     if (!failure) throw std::invalid_argument("qualification accounting: failure is empty");
     try {
         std::rethrow_exception(failure);
@@ -317,4 +318,23 @@ std::optional<std::string> TryPublishFailureResult(
     }
 }
 
-}  // namespace orvd::dynamics_qualification
+void SimulationFailureArchive::operator()(const IntegrationFailure& failure) const {
+    nlohmann::json result{
+        {"completed", false}, {"failure_stage", failure.phase},
+        {"requested_terminal_time_seconds", failure.requested_terminal_time_seconds},
+        {"requested_stop_time_seconds", failure.requested_stop_time_seconds},
+        {"last_public_accepted_time_seconds", failure.last_accepted_time_seconds},
+        {"configuration", configuration_metadata},
+        {"work", IntegrationWorkToJson(failure.work)}, {"numerical_timings", IntegrationTimingsToJson(failure.timings)},
+        {"numerical_failure_reason", nullptr}, {"backend_code", nullptr}};
+    const auto failure_details = IntegrationFailureToJson(failure.cause);
+    result["failure"] = failure_details;
+    result["original_message"] = failure_details.at("message");
+    result["numerical_failure_reason"] = failure_details.at("reason");
+    result["backend_code"] = failure_details.at("backend_code");
+    if (const auto publication_error = TryPublishFailureResult(output_directory, result)) {
+        std::fprintf(stderr, "could not publish failure result: %s\n", publication_error->c_str());
+    }
+}
+
+}  // namespace orvd::vehicle_simulation

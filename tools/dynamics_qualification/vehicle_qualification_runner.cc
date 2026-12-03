@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -22,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "atomic_qualification_directory.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/configuration/consist_definition.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
@@ -36,14 +37,16 @@
 #include "orvd/scene_observation/body_state.h"
 #include "orvd/scene_observation/scene_frame.h"
 #include "orvd/scene_observation/scene_topology.h"
-#include "orvd/scene_observation/track_heading.h"
+#include "orvd/vehicle_simulation/passive_contact_observations.h"
+#include "simulation_result_stream.h"
 #include "orvd/scene_observation/track_sampling.h"
 #include "orvd/scene_observation/wheel_spin_sampling.h"
 #include "orvd/scene_record/scene_record_writer.h"
 #include "orvd/track_geometry/track_geometry.h"
-#include "qualification_continuous_state_writer.h"
+#include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "qualification_integration_configuration.h"
-#include "qualification_integration_run.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
+#include "simulation_result_metadata.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "strict_floating_point_qualification.h"
 #include "vehicle_qualification_runner_internal.h"
@@ -53,114 +56,13 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using configuration::AssembledVehicleContactScenario;
-using forces::WheelRailContactInterfaceObservation;
-using forces::WheelRailContactPatchObservation;
-using multibody_model::AppliedBodyWrench;
-using track_geometry::TrackStationRegion;
-
+using vehicle_simulation::CloseResultStream;
+using vehicle_simulation::RejectSimulationResult;
 constexpr double kVehicleReferenceTrackStationMeters = 0.0;
-
-struct CarrierObservation final {
-    double track_station_meters{};
-    double lateral_meters{};
-    double yaw_radians{};
-};
-
-struct CarrierHeadingBinding final {
-    multibody_model::RigidBodyHandle wheel_body;
-    Eigen::Vector3d spin_axis_in_body;
-};
-
-struct RepresentativeBodyObservation final {
-    double track_station_meters{};
-    double lateral_meters{};
-    double yaw_radians{};
-};
-
-struct QualificationInterfaceObservation final {
-    std::size_t contact_patch_count{};
-    double rail_profile_reference_marker_track_station_meters{};
-    double vertical_support_force_on_wheel_newtons{};
-    double normal_force_newtons{};
-    Eigen::Vector3d total_force_on_wheel_in_carrier_track_frame_newtons{
-        Eigen::Vector3d::Zero()};
-    int primary_patch_ordinal{-1};
-    double primary_patch_normal_force_newtons{};
-    double primary_patch_longitudinal_force_on_wheel_in_contact_frame_newtons{};
-    double primary_patch_lateral_force_on_wheel_in_contact_frame_newtons{};
-};
-
-struct QualificationPatchObservation final {
-    std::uint64_t sample_index{};
-    std::uint64_t time_nanoseconds{};
-    double time_seconds{};
-    std::size_t interface_ordinal{};
-    std::size_t patch_ordinal{};
-    WheelRailContactPatchObservation patch;
-};
-
-struct QualificationObservation final {
-    std::uint64_t sample_index{};
-    std::uint64_t time_nanoseconds{};
-    double time_seconds{};
-    std::vector<CarrierObservation> carriers;
-    std::vector<QualificationInterfaceObservation> interfaces;
-    std::vector<RepresentativeBodyObservation> representative_bodies;
-};
-
-QualificationInterfaceObservation SummarizeInterfaceObservation(
-    const WheelRailContactInterfaceObservation& source) {
-    QualificationInterfaceObservation summary;
-    summary.contact_patch_count = source.contact_patch_count;
-    summary.rail_profile_reference_marker_track_station_meters =
-        source.rail_profile_reference_marker_track_station_meters;
-    summary.vertical_support_force_on_wheel_newtons =
-        source.vertical_support_force_on_wheel_newtons;
-    summary.normal_force_newtons = source.normal_force_newtons;
-    summary.total_force_on_wheel_in_carrier_track_frame_newtons =
-        source.total_force_on_wheel_in_carrier_track_frame_newtons;
-    for (std::size_t patch = 0; patch < source.contact_patch_count; ++patch) {
-        if (patch == 0 ||
-            source.patches[patch].normal_force_newtons >
-            source.patches[static_cast<std::size_t>(
-                summary.primary_patch_ordinal)]
-                    .normal_force_newtons) {
-            summary.primary_patch_ordinal = static_cast<int>(patch);
-        }
-    }
-    if (source.contact_patch_count != 0) {
-        const auto& primary = source.patches[static_cast<std::size_t>(
-            summary.primary_patch_ordinal)];
-        summary.primary_patch_normal_force_newtons =
-            primary.normal_force_newtons;
-        summary
-            .primary_patch_longitudinal_force_on_wheel_in_contact_frame_newtons =
-            primary.longitudinal_force_on_wheel_in_contact_frame_newtons;
-        summary.primary_patch_lateral_force_on_wheel_in_contact_frame_newtons =
-            primary.lateral_force_on_wheel_in_contact_frame_newtons;
-    }
-    return summary;
-}
-
-struct BoundaryUse final {
-    bool observed{false};
-    std::string carrier_name;
-    std::uint64_t sample_index{};
-    double track_station_meters{};
-    double definition_boundary_meters{};
-};
-
-struct ProjectionHistory final {
-    double station_seed_meters{};
-};
 
 [[nodiscard]] double ElapsedSeconds(Clock::time_point begin,
                                     Clock::time_point end) {
     return std::chrono::duration<double>(end - begin).count();
-}
-
-[[noreturn]] void Reject(std::string detail) {
-    throw std::runtime_error("vehicle dynamics qualification: " + detail);
 }
 
 [[nodiscard]] std::filesystem::path CanonicalExistingInput(
@@ -169,7 +71,7 @@ struct ProjectionHistory final {
     const std::filesystem::path resolved =
         std::filesystem::canonical(input, error);
     if (error) {
-        Reject("could not resolve " + std::string(name) + " '" +
+        RejectSimulationResult("could not resolve " + std::string(name) + " '" +
                input.string() + "': " + error.message());
     }
     return resolved;
@@ -190,18 +92,6 @@ struct ProjectionHistory final {
         resolved.consist_path = CanonicalExistingInput(*input.consist_path, "consist definition");
     }
     return resolved;
-}
-
-void RequireFinite(double value, std::string_view name) {
-    if (!std::isfinite(value)) {
-        Reject(std::string(name) + " is not finite");
-    }
-}
-
-void RequireFinite(const Eigen::Vector3d& value, std::string_view name) {
-    if (!value.allFinite()) {
-        Reject(std::string(name) + " is not finite");
-    }
 }
 
 [[nodiscard]] std::string JsonString(std::string_view input) {
@@ -243,94 +133,6 @@ void RequireFinite(const Eigen::Vector3d& value, std::string_view name) {
     }
     output << '"';
     return output.str();
-}
-
-void CloseChecked(std::ofstream* stream, const std::filesystem::path& path) {
-    stream->flush();
-    if (!*stream) {
-        Reject("could not flush '" + path.string() + "'");
-    }
-    stream->close();
-    if (!*stream) {
-        Reject("could not close '" + path.string() + "'");
-    }
-}
-
-[[nodiscard]] double InitialBodyTrackStation(const configuration::ResolvedInitialContext& initial,
-                                             std::string_view body_name) {
-    for (const auto& placement : initial.body_placements()) {
-        if (placement.body_name == body_name)
-            return placement.track_station_meters;
-    }
-    Reject("representative body has no initial station: " + std::string(body_name));
-}
-
-[[nodiscard]] double ProjectBodyOriginForObservation(
-    const configuration::AssembledVehicleSystem& assembled,
-    const Eigen::Vector3d& body_origin_in_inertial_meters,
-    ProjectionHistory* history) {
-    const auto projection = assembled.contact_force_plan()
-                                ->track_geometry()
-                                .ProjectPointOntoSeededBranch(
-                                    body_origin_in_inertial_meters,
-                                    history->station_seed_meters);
-    history->station_seed_meters = projection.track_station_meters();
-    return history->station_seed_meters;
-}
-
-[[nodiscard]] CarrierObservation ObserveCarrier(
-    const configuration::AssembledVehicleSystem& assembled,
-    const multibody_model::MultibodyEvaluationContext& context,
-    multibody_model::RigidBodyHandle body, double track_station_meters,
-    const CarrierHeadingBinding& heading) {
-    const auto* contact_plan = assembled.contact_force_plan();
-    const auto track =
-        contact_plan->track_geometry().EvaluateTrackFrame(track_station_meters);
-    const auto body_pose = assembled.model().CalcPoseInWorld(context, body);
-    const Eigen::Matrix3d rotation_track_from_inertial =
-        track.pose().rotation_inertial_from_track().transpose();
-    const Eigen::Vector3d origin_in_track =
-        rotation_track_from_inertial *
-        (body_pose.translation() -
-         track.pose().origin_in_inertial_meters());
-    const Eigen::Vector3d axle_in_track = rotation_track_from_inertial *
-        assembled.model().CalcPoseInWorld(context, heading.wheel_body).rotation() *
-        heading.spin_axis_in_body;
-    CarrierObservation observation{
-        track_station_meters, origin_in_track.y(),
-        scene_observation::AxleHeadingRadians(axle_in_track)};
-    RequireFinite(observation.lateral_meters, "wheelset lateral position");
-    RequireFinite(observation.yaw_radians, "wheelset yaw");
-    return observation;
-}
-
-[[nodiscard]] RepresentativeBodyObservation ObserveRepresentativeBody(
-    const configuration::AssembledVehicleSystem& assembled,
-    const multibody_model::MultibodyEvaluationContext& context,
-    multibody_model::RigidBodyHandle body, ProjectionHistory* history) {
-    const auto* contact_plan = assembled.contact_force_plan();
-    const auto body_pose = assembled.model().CalcPoseInWorld(context, body);
-    const double track_station_meters = ProjectBodyOriginForObservation(
-        assembled, body_pose.translation(), history);
-    const auto track = contact_plan->track_geometry().EvaluateTrackFrame(
-        track_station_meters);
-    const Eigen::Matrix3d rotation_track_from_inertial =
-        track.pose().rotation_inertial_from_track().transpose();
-    const Eigen::Vector3d origin_in_track =
-        rotation_track_from_inertial *
-        (body_pose.translation() -
-         track.pose().origin_in_inertial_meters());
-    const Eigen::Vector3d forward_in_track =
-        rotation_track_from_inertial * body_pose.rotation().col(0);
-    RepresentativeBodyObservation observation{
-        track_station_meters, origin_in_track.y(),
-        scene_observation::ForwardHeadingRadians(forward_in_track)};
-    RequireFinite(observation.track_station_meters,
-                  "representative-body station");
-    RequireFinite(observation.lateral_meters,
-                  "representative-body lateral position");
-    RequireFinite(observation.yaw_radians, "representative-body yaw");
-    return observation;
 }
 
 // The optional scene record: the same dense samples and observation context
@@ -381,7 +183,7 @@ struct SceneRecordExport final {
     const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::in | std::ios::binary);
     if (!input) {
-        Reject("the scene record needs the parametric visual definition '" +
+        RejectSimulationResult("the scene record needs the parametric visual definition '" +
                path.string() + "', which could not be opened");
     }
     std::ostringstream text;
@@ -442,15 +244,15 @@ struct SceneRecordExport final {
     return definitions;
 }
 
-void FillSceneScalarValues(const QualificationObservation& observation,
+void FillSceneScalarValues(const vehicle_simulation::VehicleContactSample& observation,
                            scene_observation::ScalarValues* values) {
     values->values.clear();
-    for (const CarrierObservation& carrier : observation.carriers) {
+    for (const vehicle_simulation::BodyTrackSample& carrier : observation.carriers) {
         values->values.push_back(carrier.track_station_meters);
         values->values.push_back(carrier.lateral_meters);
         values->values.push_back(carrier.yaw_radians);
     }
-    for (const QualificationInterfaceObservation& interface :
+    for (const vehicle_simulation::ContactInterfaceSample& interface :
          observation.interfaces) {
         values->values.push_back(
             static_cast<double>(interface.contact_patch_count));
@@ -458,7 +260,7 @@ void FillSceneScalarValues(const QualificationObservation& observation,
             interface.vertical_support_force_on_wheel_newtons);
         values->values.push_back(interface.normal_force_newtons);
     }
-    for (const RepresentativeBodyObservation& body :
+    for (const vehicle_simulation::BodyTrackSample& body :
          observation.representative_bodies) {
         values->values.push_back(body.track_station_meters);
         values->values.push_back(body.lateral_meters);
@@ -493,7 +295,7 @@ void WriteSceneTrack(const configuration::AssembledVehicleSystem& assembled,
     const double end =
         scene_export->maximum_carrier_station_meters + kMarginMeters;
     if (!std::isfinite(begin) || !std::isfinite(end) || !(end > begin)) {
-        Reject("the scene record observed no finite carrier station range");
+        RejectSimulationResult("the scene record observed no finite carrier station range");
     }
     const std::size_t count =
         static_cast<std::size_t>(std::floor((end - begin) / kSpacingMeters)) +
@@ -518,157 +320,75 @@ void WriteSceneTrack(const configuration::AssembledVehicleSystem& assembled,
     scene_export->writer.WriteTrackSampleTable(table);
 }
 
-void RecordBoundaryUse(
-    const configuration::AssembledVehicleSystem& assembled,
-    const QualificationObservation& observation, BoundaryUse* before,
-    BoundaryUse* after) {
-    const auto* plan = assembled.contact_force_plan();
-    const auto& line = plan->track_geometry();
-    for (std::size_t carrier = 0; carrier < observation.carriers.size();
-         ++carrier) {
-        const double station = observation.carriers[carrier].track_station_meters;
-        const TrackStationRegion region = line.ClassifyTrackStation(station);
-        BoundaryUse* destination = nullptr;
-        double boundary{};
-        if (region == TrackStationRegion::kBeforeDefinedInterval) {
-            destination = before;
-            boundary = line.start_track_station_meters();
-        } else if (region == TrackStationRegion::kAfterDefinedInterval) {
-            destination = after;
-            boundary = line.end_track_station_meters();
+void RecordSceneSample(SceneRecordExport& scene_export,
+                       const vehicle_simulation::VehicleContactSample& observation,
+                       const multibody_model::MultibodyEvaluationContext& context,
+                       std::size_t sample_count,
+                       const configuration::AssembledVehicleSystem& assembled) {
+    const auto sample = observation.sample_index;
+    const Clock::time_point scene_begin = Clock::now();
+    scene_observation::SceneFrame frame;
+    frame.identity.time_seconds = observation.time_seconds;
+    frame.identity.time_nanoseconds =
+        static_cast<std::int64_t>(observation.time_nanoseconds);
+    frame.identity.sample_index = static_cast<std::int64_t>(sample);
+    frame.identity.phase =
+        SceneSamplePhase(sample, sample_count);
+    frame.bodies = scene_export.sampler.Sample(context);
+    if (scene_export.spin_sampler.available()) {
+        frame.wheel_spin_angles_radians.resize(
+            scene_export.spin_sampler.wheel_count());
+        scene_export.spin_sampler.Sample(
+            context, frame.wheel_spin_angles_radians);
+    }
+    FillSceneScalarValues(observation, &frame.scalars);
+    if (sample > 0) {
+        const double interval =
+            observation.time_seconds -
+            scene_export.previous_sample_time_seconds;
+        for (const std::size_t slot : scene_export.wheel_body_slots) {
+            const auto& omega =
+                frame.bodies[slot].angular_velocity_radians_per_second;
+            const double rate = std::sqrt(omega[0] * omega[0] +
+                                          omega[1] * omega[1] +
+                                          omega[2] * omega[2]);
+            scene_export.maximum_wheel_rotation_between_samples_radians =
+                std::max(scene_export.maximum_wheel_rotation_between_samples_radians,
+                         rate * interval);
         }
-        if (destination != nullptr && !destination->observed) {
-            destination->observed = true;
-            destination->carrier_name =
-                std::string(plan->carrier_name(static_cast<int>(carrier)));
-            destination->sample_index = observation.sample_index;
-            destination->track_station_meters = station;
-            destination->definition_boundary_meters = boundary;
+    }
+    scene_export.previous_sample_time_seconds = observation.time_seconds;
+    scene_export.writer.WriteFrame(frame);
+    for (const vehicle_simulation::BodyTrackSample& carrier : observation.carriers) {
+        scene_export.minimum_carrier_station_meters =
+            std::min(scene_export.minimum_carrier_station_meters,
+                     carrier.track_station_meters);
+        scene_export.maximum_carrier_station_meters =
+            std::max(scene_export.maximum_carrier_station_meters,
+                     carrier.track_station_meters);
+    }
+    scene_export.wall_seconds +=
+        ElapsedSeconds(scene_begin, Clock::now());
+    if (sample + 1 == sample_count) {
+        const Clock::time_point finish_begin = Clock::now();
+        WriteSceneTrack(assembled, &scene_export);
+        scene_export.writer.Close();
+        scene_export.wall_seconds += ElapsedSeconds(finish_begin, Clock::now());
+        if (!scene_export.spin_sampler.available() &&
+            scene_export.maximum_wheel_rotation_between_samples_radians >
+                0.5 * std::numbers::pi) {
+            std::fprintf(
+                stderr,
+                "warning: the scene record samples wheel orientations up to "
+                "%.3f rad apart and carries no unwrapped spin angles; a display "
+                "cannot choose the spin branch between such samples\n",
+                scene_export.maximum_wheel_rotation_between_samples_radians);
         }
     }
-}
-
-void WriteObservationHeader(std::ofstream* output,
-                            const configuration::AssembledVehicleSystem& assembled,
-                            std::span<const std::string> representative_body_names) {
-    *output << "sample_index\ttime_nanoseconds\ttime_seconds";
-    const auto* contact_plan = assembled.contact_force_plan();
-    for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier) {
-        const std::string name(contact_plan->carrier_name(carrier));
-        *output << '\t' << name << ".track_station_meters"
-                << '\t' << name << ".lateral_meters"
-                << '\t' << name << ".yaw_radians";
-    }
-    for (int interface = 0; interface < contact_plan->interface_count();
-         ++interface) {
-        const std::string name(contact_plan->interface_name(interface));
-        *output << '\t' << name
-                << ".rail_profile_reference_marker_track_station_meters"
-                << '\t' << name << ".contact_patch_count"
-                << '\t' << name
-                << ".vertical_support_force_on_wheel_newtons"
-                << '\t' << name << ".normal_force_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_x_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_y_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_z_newtons"
-                << '\t' << name << ".primary_patch_ordinal"
-                << '\t' << name << ".primary_patch_normal_force_newtons"
-                << '\t' << name
-                << ".longitudinal_force_on_wheel_newtons"
-                << '\t' << name << ".lateral_force_on_wheel_newtons";
-    }
-    for (const std::string_view name : representative_body_names) {
-        *output << '\t' << name << ".track_station_meters"
-                << '\t' << name << ".lateral_meters"
-                << '\t' << name << ".yaw_radians";
-    }
-    *output << '\n';
-}
-
-void WriteObservation(std::ofstream* output,
-                      const QualificationObservation& observation) {
-    *output << observation.sample_index << '\t'
-            << observation.time_nanoseconds << '\t'
-            << observation.time_seconds;
-    for (const CarrierObservation& carrier : observation.carriers) {
-        *output << '\t' << carrier.track_station_meters << '\t'
-                << carrier.lateral_meters << '\t' << carrier.yaw_radians;
-    }
-    for (const QualificationInterfaceObservation& interface :
-         observation.interfaces) {
-        *output << '\t'
-                << interface
-                       .rail_profile_reference_marker_track_station_meters
-                << '\t' << interface.contact_patch_count << '\t'
-                << interface.vertical_support_force_on_wheel_newtons << '\t'
-                << interface.normal_force_newtons << '\t'
-                << interface
-                       .total_force_on_wheel_in_carrier_track_frame_newtons.x()
-                << '\t'
-                << interface
-                       .total_force_on_wheel_in_carrier_track_frame_newtons.y()
-                << '\t'
-                << interface
-                       .total_force_on_wheel_in_carrier_track_frame_newtons.z()
-                << '\t' << interface.primary_patch_ordinal << '\t'
-                << interface.primary_patch_normal_force_newtons << '\t'
-                << interface
-                       .primary_patch_longitudinal_force_on_wheel_in_contact_frame_newtons
-                << '\t'
-                << interface
-                       .primary_patch_lateral_force_on_wheel_in_contact_frame_newtons;
-    }
-    for (const RepresentativeBodyObservation& body :
-         observation.representative_bodies) {
-        *output << '\t' << body.track_station_meters << '\t'
-                << body.lateral_meters << '\t' << body.yaw_radians;
-    }
-    *output << '\n';
-}
-
-void WritePatchObservationHeader(std::ofstream* output) {
-    *output
-        << "sample_index\ttime_nanoseconds\ttime_seconds\tinterface_name"
-        << "\tpatch_ordinal"
-        << "\tnormal_force_newtons"
-        << "\tlongitudinal_force_on_wheel_in_contact_frame_newtons"
-        << "\tlateral_force_on_wheel_in_contact_frame_newtons"
-        << "\tcontact_frame_angle_radians"
-        << "\tcontact_point_in_carrier_track_frame_x_meters"
-        << "\tcontact_point_in_carrier_track_frame_y_meters"
-        << "\tcontact_point_in_carrier_track_frame_z_meters"
-        << "\tforce_on_wheel_in_carrier_track_frame_x_newtons"
-        << "\tforce_on_wheel_in_carrier_track_frame_y_newtons"
-        << "\tforce_on_wheel_in_carrier_track_frame_z_newtons\n";
-}
-
-void WritePatchObservation(
-    std::ofstream* output, const QualificationPatchObservation& observation,
-    const configuration::AssembledVehicleSystem& assembled) {
-    const auto& patch = observation.patch;
-    *output << observation.sample_index << '\t'
-            << observation.time_nanoseconds << '\t'
-            << observation.time_seconds << '\t'
-            << assembled.contact_force_plan()->interface_name(
-                   static_cast<int>(observation.interface_ordinal))
-            << '\t' << observation.patch_ordinal << '\t'
-            << patch.normal_force_newtons << '\t'
-            << patch.longitudinal_force_on_wheel_in_contact_frame_newtons
-            << '\t' << patch.lateral_force_on_wheel_in_contact_frame_newtons
-            << '\t' << patch.contact_frame_angle_radians << '\t'
-            << patch.contact_point_in_carrier_track_frame_meters.x() << '\t'
-            << patch.contact_point_in_carrier_track_frame_meters.y() << '\t'
-            << patch.contact_point_in_carrier_track_frame_meters.z() << '\t'
-            << patch.force_on_wheel_in_carrier_track_frame_newtons.x() << '\t'
-            << patch.force_on_wheel_in_carrier_track_frame_newtons.y() << '\t'
-            << patch.force_on_wheel_in_carrier_track_frame_newtons.z() << '\n';
 }
 
 void WriteBoundaryUse(std::ofstream* output, std::string_view key,
-                      const BoundaryUse& use, bool trailing_comma) {
+                      const vehicle_simulation::TrackBoundaryUse& use, bool trailing_comma) {
     *output << "    " << JsonString(key) << ": ";
     if (!use.observed) {
         *output << "null";
@@ -722,8 +442,8 @@ void WriteMetadata(const std::filesystem::path& path,
                    const nlohmann::json& numerical_metadata,
                    const configuration::ResolvedStartupState& startup,
                    const configuration::AssembledVehicleSystem& assembled,
-                   const orvd::configuration::SimulationSampleClock& clock, const BoundaryUse& before,
-                   const BoundaryUse& after,
+                   const orvd::configuration::SimulationSampleClock& clock, const vehicle_simulation::TrackBoundaryUse& before,
+                   const vehicle_simulation::TrackBoundaryUse& after,
                    std::span<const std::size_t> longest_zero_contact_runs) {
     nlohmann::json longitudinal_velocities = nlohmann::json::object();
     for (const auto& instance : assembled.instance_bindings()) {
@@ -736,7 +456,7 @@ void WriteMetadata(const std::filesystem::path& path,
     }
     std::ofstream output(path, std::ios::out | std::ios::trunc);
     if (!output) {
-        Reject("could not open '" + path.string() + "'");
+        RejectSimulationResult("could not open '" + path.string() + "'");
     }
     output << std::setprecision(17)
            << "{\n"
@@ -800,7 +520,7 @@ void WriteMetadata(const std::filesystem::path& path,
            << assembled.contact_force_plan()->body_wrench_count() << "\n"
            << "  },\n"
            << "  \"continuous_state_observation_contract\": "
-           << ContinuousStateObservationContract(clock).dump() << ",\n"
+           << vehicle_simulation::ContinuousStateObservationContract(clock).dump() << ",\n"
            << "  \"physical_observation_contract\": "
            << PhysicalObservationContract(assembled).dump() << ",\n"
            << "  \"numerical_execution_contract\": {\n";
@@ -864,7 +584,7 @@ void WriteMetadata(const std::filesystem::path& path,
                << longest_zero_contact_runs[index];
     }
     output << "]\n}\n";
-    CloseChecked(&output, path);
+    CloseResultStream(&output, path);
 }
 
 void WritePerformance(const std::filesystem::path& path,
@@ -876,15 +596,15 @@ void WritePerformance(const std::filesystem::path& path,
         {"scene_record_frame_count", summary.scene_record_frame_count},
         {"scene_record_wall_seconds", summary.scene_record_wall_seconds},
         {"data_and_metadata_write_wall_seconds", summary.data_and_metadata_write_wall_seconds},
-        {"numerical_timings", summary.numerical_timings.ToJson()},
-        {"integration_work", summary.integration_work.ToJson()}};
+        {"numerical_timings", vehicle_simulation::IntegrationTimingsToJson(summary.numerical_timings)},
+        {"integration_work", vehicle_simulation::IntegrationWorkToJson(summary.integration_work)}};
     std::ofstream output(path, std::ios::out | std::ios::trunc);
-    if (!output) Reject("could not open '" + path.string() + "'");
+    if (!output) RejectSimulationResult("could not open '" + path.string() + "'");
     output << result.dump(2) << '\n';
-    CloseChecked(&output, path);
+    CloseResultStream(&output, path);
 }
 
-void ReportBoundaryWarning(std::string_view side, const BoundaryUse& use) {
+void ReportBoundaryWarning(std::string_view side, const vehicle_simulation::TrackBoundaryUse& use) {
     if (!use.observed) {
         return;
     }
@@ -936,8 +656,8 @@ QualificationRunSummary RunVehicleQualification(
         ResolveInputPaths(run_configuration);
     const auto integration_request =
         run_configuration.integration_config_path.transform(ReadIntegrationConfiguration);
-    RequireFailureResultDestinationAvailable(resolved_run_configuration.output_directory);
-    AtomicQualificationDirectory output_directory(
+    vehicle_simulation::RequireFailureResultDestinationAvailable(resolved_run_configuration.output_directory);
+    vehicle_simulation::SimulationResultDirectory output_directory(
         resolved_run_configuration.output_directory);
 
     const auto vehicle = configuration::LoadVehicleDefinitionFromJsonFile(
@@ -988,14 +708,10 @@ QualificationRunSummary RunVehicleQualification(
         assembled.force_plan().body_wrench_count() !=
             vehicle_count * recipe.expected_vehicle_wrench_count +
                 2 * static_cast<int>(linear_count + hysteretic_count)) {
-        Reject(std::string(recipe.vehicle_label) +
+        RejectSimulationResult(std::string(recipe.vehicle_label) +
                " assembled state or vehicle-wrench topology differs from "
                "its typed qualification recipe");
     }
-    const auto carrier_count =
-        static_cast<std::size_t>(assembled.contact_force_plan()->carrier_count());
-    const auto interface_count =
-        static_cast<std::size_t>(assembled.contact_force_plan()->interface_count());
     std::vector<std::string> representative_body_names;
     representative_body_names.reserve(assembled.instance_bindings().size() *
                                       recipe.representative_body_names.size());
@@ -1006,7 +722,7 @@ QualificationRunSummary RunVehicleQualification(
         }
     }
     if (accepted.time_seconds() != 0.0 || sample_times.front() != 0.0) {
-        Reject("the qualification clock and resolved context must start at "
+        RejectSimulationResult("the qualification clock and resolved context must start at "
                "exactly zero seconds");
     }
     Eigen::VectorXd initial_continuous_state(
@@ -1022,7 +738,7 @@ QualificationRunSummary RunVehicleQualification(
                                                 recipe.generalized_velocity_absolute_tolerance,
                                                 recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        CaptureQualificationExecutionConditions(
+        vehicle_simulation::CaptureExecutionConditions(
             *assembled.contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
@@ -1039,82 +755,16 @@ QualificationRunSummary RunVehicleQualification(
     failure_metadata["track_irregularity_identifier"] =
         run_configuration.track_irregularity_identifier
             ? nlohmann::json(*run_configuration.track_irregularity_identifier) : nlohmann::json(nullptr);
-    QualificationIntegrationRun integration(
-        resolved_run_configuration.output_directory, std::move(failure_metadata),
-        std::move(numerics.configuration), assembled, accepted,
-        sample_clock.terminal_time_seconds());
-    const auto method_identifier = integration.advancer().method_identifier();
-    const Eigen::MatrixXd dense_states = integration.Advance(
-        sample_clock.terminal_time_seconds(), sample_times);
-    if (dense_states.rows() != assembled.system().continuous_state_size() ||
-        dense_states.cols() !=
-            static_cast<Eigen::Index>(sample_clock.sample_count()) ||
-        !dense_states.allFinite() ||
-        accepted.time_seconds() != sample_clock.terminal_time_seconds()) {
-        Reject("the dense state batch is incomplete, non-finite or detached "
-               "from its accepted endpoint");
-    }
-    Eigen::VectorXd accepted_terminal_state(
-        assembled.system().continuous_state_size());
-    assembled.system().CopyContinuousState(accepted,
-                                           accepted_terminal_state);
-    if (dense_states.col(0) != initial_continuous_state ||
-        dense_states.col(dense_states.cols() - 1) !=
-            accepted_terminal_state) {
-        Reject("the dense state batch did not preserve its exact initial or "
-               "accepted terminal state");
-    }
+    vehicle_simulation::VehicleIntegration integration(
+        std::move(numerics.configuration), assembled, accepted, sample_clock.terminal_time_seconds(),
+        numerics.metadata.at("integrator_recipe_identifier").get_ref<const std::string&>(),
+        vehicle_simulation::SimulationFailureArchive{resolved_run_configuration.output_directory,
+                                                 std::move(failure_metadata)});
+    const auto method_identifier = integration.method_identifier();
+    auto trajectory = integration.AdvancePassiveWindow(sample_times, initial_continuous_state);
 
-    auto observation_context = assembled.system().CreateDefaultRuntimeContext(0.0);
-    assembled.system().CopyContextLocalData(
-        scenario->initial_context().context(), *observation_context);
-    auto contact_workspace = assembled.contact_force_plan()->CreateWorkspace();
-    std::vector<AppliedBodyWrench> contact_wrenches(
-        static_cast<std::size_t>(
-            assembled.contact_force_plan()->body_wrench_count()));
-    std::vector<WheelRailContactInterfaceObservation> interface_observations(interface_count);
-    std::vector<multibody_model::RigidBodyHandle> carrier_bodies;
-    carrier_bodies.reserve(carrier_count);
-    for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
-        carrier_bodies.push_back(
-            assembled.model().GetRigidBodyByName(assembled.contact_force_plan()
-                                                     ->carrier_definition(static_cast<int>(carrier))
-                                                     .body_name));
-    }
-    const auto scene_topology = scene_observation::DescribeSceneTopology(
-        assembled.model(), assembled.contact_force_plan());
-    std::vector<CarrierHeadingBinding> carrier_headings;
-    for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
-        const auto& name = assembled.contact_force_plan()->carrier_definition(
-            static_cast<int>(carrier)).body_name;
-        const scene_observation::SceneWheelPlacement* selected = nullptr;
-        for (const auto& wheel : scene_topology.wheel_placements) {
-            if (wheel.carrier_body_name != name) continue;
-            if (!selected || wheel.side == wheel_rail_contact::WheelSide::kLeft) selected = &wheel;
-            if (wheel.side == wheel_rail_contact::WheelSide::kLeft) break;
-        }
-        if (!selected) Reject("carrier has no wheel placement: " + name);
-        carrier_headings.push_back({assembled.model().GetRigidBodyByName(selected->wheel_body_name),
-                                   selected->spin_axis_in_wheel_body_frame});
-    }
-    std::vector<ProjectionHistory> carrier_projection_histories(carrier_count);
-    for (std::size_t index = 0; index < carrier_projection_histories.size();
-         ++index) {
-        carrier_projection_histories[index].station_seed_meters =
-            assembled.contact_force_plan()->initial_projection_station_meters(
-                static_cast<int>(index));
-    }
-
-    std::vector<multibody_model::RigidBodyHandle> representative_bodies;
-    std::vector<ProjectionHistory> representative_body_projection_histories;
-    representative_bodies.reserve(representative_body_names.size());
-    representative_body_projection_histories.reserve(representative_body_names.size());
-    for (const auto& name : representative_body_names) {
-        representative_bodies.push_back(assembled.model().GetRigidBodyByName(name));
-        representative_body_projection_histories.push_back(
-            {InitialBodyTrackStation(scenario->initial_context(), name)});
-    }
-
+    const vehicle_simulation::PassiveContactObservationPlan observation_plan(
+        *scenario, representative_body_names);
     std::optional<SceneRecordExport> scene_export;
     if (run_configuration.publish_scene_record) {
         const std::filesystem::path visual_definition_path =
@@ -1123,7 +773,7 @@ QualificationRunSummary RunVehicleQualification(
         scene_export.emplace(
             assembled, output_directory.working_path() / "scene_record",
             scene_observation::SceneDescription{
-                .topology = scene_topology,
+                .topology = observation_plan.scene_topology(),
                 .scalar_definitions =
                     MakeSceneScalarDefinitions(assembled, representative_body_names),
                 .nominal_sample_period_seconds =
@@ -1132,202 +782,16 @@ QualificationRunSummary RunVehicleQualification(
                                           ReadVisualDefinitionText(visual_definition_path)});
     }
 
-    std::vector<QualificationObservation> observations(sample_clock.sample_count());
-    for (auto& observation : observations) {
-        observation.carriers.resize(carrier_count);
-        observation.interfaces.resize(interface_count);
-        observation.representative_bodies.resize(representative_bodies.size());
+    std::function<void(const vehicle_simulation::VehicleContactSample&,
+                       const multibody_model::MultibodyEvaluationContext&)> consume_sample;
+    if (scene_export) {
+        consume_sample = [&](const auto& observation, const auto& context) {
+            RecordSceneSample(*scene_export, observation, context,
+                              sample_clock.sample_count(), assembled);
+        };
     }
-    std::vector<forces::PointToPointLinearSpringDamperObservation> linear_observations(
-        sample_clock.sample_count() * linear_count);
-    std::vector<forces::PointToPointHystereticSpringObservation> hysteretic_observations(
-        sample_clock.sample_count() * hysteretic_count);
-    std::vector<QualificationPatchObservation> patch_observations;
-    patch_observations.reserve(sample_clock.sample_count() * interface_count);
-    BoundaryUse before_definition_interval;
-    BoundaryUse after_definition_interval;
-    std::vector<std::size_t> current_zero_contact_runs(interface_count);
-    std::vector<std::size_t> longest_zero_contact_runs(interface_count);
-    auto pending_carrier_projection_histories = carrier_projection_histories;
-    auto pending_representative_body_projection_histories =
-        representative_body_projection_histories;
-    std::vector<double> station_hints(carrier_count);
-    const Clock::time_point observation_begin = Clock::now();
-    for (std::size_t sample = 0; sample < sample_clock.sample_count(); ++sample) {
-        assembled.system().SetTimeAndContinuousState(
-            *observation_context, sample_times[sample],
-            dense_states.col(static_cast<Eigen::Index>(sample)));
-        auto projection_component =
-            assembled.system().GetMultibodyComponentView(
-            *observation_context, assembled.system().multibody_component());
-
-        pending_carrier_projection_histories = carrier_projection_histories;
-        for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
-            const Eigen::Vector3d body_origin_in_inertial_meters =
-                assembled.model()
-                    .CalcPoseInWorld(projection_component.context(),
-                                     carrier_bodies[carrier])
-                    .translation();
-            station_hints[carrier] = ProjectBodyOriginForObservation(
-                assembled, body_origin_in_inertial_meters,
-                &pending_carrier_projection_histories[carrier]);
-        }
-        assembled.system().SetTimeContinuousStateAndWheelRailProjectionHints(
-            *observation_context, sample_times[sample],
-            dense_states.col(static_cast<Eigen::Index>(sample)),
-            station_hints);
-        carrier_projection_histories =
-            pending_carrier_projection_histories;
-        auto component = assembled.system().GetMultibodyComponentView(
-            *observation_context, assembled.system().multibody_component());
-
-        assembled.contact_force_plan()->CalcAppliedForcesAndObservations(
-            component.context(), *contact_workspace,
-            station_hints,
-            contact_wrenches, interface_observations);
-
-        auto& observation = observations[sample];
-        if (linear_count != 0) {
-            assembled.force_plan().CalcPointToPointLinearSpringDamperObservations(
-                component.context(),
-                std::span(linear_observations).subspan(sample * linear_count, linear_count));
-        }
-        if (hysteretic_count != 0) {
-            assembled.force_plan().CalcPointToPointHystereticSpringObservations(
-                component.context(), std::span(hysteretic_observations)
-                                         .subspan(sample * hysteretic_count, hysteretic_count));
-        }
-        observation.sample_index = static_cast<std::uint64_t>(sample);
-        observation.time_nanoseconds = sample_clock.TargetTimeNanoseconds(
-            static_cast<std::uint64_t>(sample));
-        observation.time_seconds = sample_times[sample];
-        for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
-            observation.carriers[carrier] = ObserveCarrier(
-                assembled, component.context(), carrier_bodies[carrier],
-                station_hints[carrier], carrier_headings[carrier]);
-        }
-        for (std::size_t interface = 0; interface < interface_count; ++interface) {
-            observation.interfaces[interface] =
-                SummarizeInterfaceObservation(
-                    interface_observations[interface]);
-            for (std::size_t patch = 0;
-                 patch < interface_observations[interface].contact_patch_count;
-                 ++patch) {
-                patch_observations.push_back(QualificationPatchObservation{
-                    static_cast<std::uint64_t>(sample),
-                    observation.time_nanoseconds, observation.time_seconds,
-                    interface, patch,
-                    interface_observations[interface].patches[patch]});
-            }
-        }
-        pending_representative_body_projection_histories = representative_body_projection_histories;
-        for (std::size_t body = 0; body < representative_bodies.size(); ++body) {
-            observation.representative_bodies[body] =
-                ObserveRepresentativeBody(
-                    assembled, component.context(),
-                    representative_bodies[body],
-                    &pending_representative_body_projection_histories[body]);
-        }
-        representative_body_projection_histories =
-            pending_representative_body_projection_histories;
-        for (std::size_t interface = 0; interface < interface_count; ++interface) {
-            const auto& value = observation.interfaces[interface];
-            RequireFinite(
-                value.rail_profile_reference_marker_track_station_meters,
-                "rail-profile reference track station");
-            RequireFinite(value.vertical_support_force_on_wheel_newtons,
-                          "wheel vertical support force");
-            RequireFinite(value.normal_force_newtons,
-                          "wheel normal force");
-            RequireFinite(
-                value.total_force_on_wheel_in_carrier_track_frame_newtons,
-                          "total wheel force in Track-T");
-            RequireFinite(value.primary_patch_normal_force_newtons,
-                          "primary-patch normal force");
-            RequireFinite(
-                value
-                    .primary_patch_longitudinal_force_on_wheel_in_contact_frame_newtons,
-                "primary-patch longitudinal force");
-            RequireFinite(
-                value
-                    .primary_patch_lateral_force_on_wheel_in_contact_frame_newtons,
-                "primary-patch lateral force");
-            if (value.contact_patch_count == 0) {
-                ++current_zero_contact_runs[interface];
-                longest_zero_contact_runs[interface] = std::max(
-                    longest_zero_contact_runs[interface],
-                    current_zero_contact_runs[interface]);
-            } else {
-                current_zero_contact_runs[interface] = 0;
-            }
-        }
-        RecordBoundaryUse(assembled, observation,
-                          &before_definition_interval,
-                          &after_definition_interval);
-        if (scene_export.has_value()) {
-            const Clock::time_point scene_begin = Clock::now();
-            scene_observation::SceneFrame frame;
-            frame.identity.time_seconds = sample_times[sample];
-            frame.identity.time_nanoseconds =
-                static_cast<std::int64_t>(observation.time_nanoseconds);
-            frame.identity.sample_index = static_cast<std::int64_t>(sample);
-            frame.identity.phase =
-                SceneSamplePhase(sample, sample_clock.sample_count());
-            frame.bodies = scene_export->sampler.Sample(component.context());
-            if (scene_export->spin_sampler.available()) {
-                frame.wheel_spin_angles_radians.resize(
-                    scene_export->spin_sampler.wheel_count());
-                scene_export->spin_sampler.Sample(
-                    component.context(), frame.wheel_spin_angles_radians);
-            }
-            FillSceneScalarValues(observation, &frame.scalars);
-            if (sample > 0) {
-                const double interval =
-                    sample_times[sample] -
-                    scene_export->previous_sample_time_seconds;
-                for (const std::size_t slot : scene_export->wheel_body_slots) {
-                    const auto& omega =
-                        frame.bodies[slot].angular_velocity_radians_per_second;
-                    const double rate = std::sqrt(omega[0] * omega[0] +
-                                                  omega[1] * omega[1] +
-                                                  omega[2] * omega[2]);
-                    scene_export->maximum_wheel_rotation_between_samples_radians =
-                        std::max(scene_export
-                                     ->maximum_wheel_rotation_between_samples_radians,
-                                 rate * interval);
-                }
-            }
-            scene_export->previous_sample_time_seconds = sample_times[sample];
-            scene_export->writer.WriteFrame(frame);
-            for (const CarrierObservation& carrier : observation.carriers) {
-                scene_export->minimum_carrier_station_meters =
-                    std::min(scene_export->minimum_carrier_station_meters,
-                             carrier.track_station_meters);
-                scene_export->maximum_carrier_station_meters =
-                    std::max(scene_export->maximum_carrier_station_meters,
-                             carrier.track_station_meters);
-            }
-            scene_export->wall_seconds +=
-                ElapsedSeconds(scene_begin, Clock::now());
-        }
-    }
-    if (scene_export.has_value()) {
-        const Clock::time_point scene_begin = Clock::now();
-        WriteSceneTrack(assembled, &*scene_export);
-        scene_export->writer.Close();
-        scene_export->wall_seconds += ElapsedSeconds(scene_begin, Clock::now());
-        if (!scene_export->spin_sampler.available() &&
-            scene_export->maximum_wheel_rotation_between_samples_radians >
-                0.5 * std::numbers::pi) {
-            std::fprintf(
-                stderr,
-                "warning: the scene record samples wheel orientations up to "
-                "%.3f rad apart and carries no unwrapped spin angles; a display "
-                "cannot choose the spin branch between such samples\n",
-                scene_export->maximum_wheel_rotation_between_samples_radians);
-        }
-    }
-    const Clock::time_point observation_end = Clock::now();
+    const auto contact_samples = observation_plan.Replay(
+        accepted, sample_clock, sample_times, trajectory.sampled_states, consume_sample);
 
     QualificationRunSummary summary(method_identifier);
     if (method_identifier == "cvode_bdf2") summary.maximum_bdf_order = 2;
@@ -1336,115 +800,35 @@ QualificationRunSummary RunVehicleQualification(
     summary.advance_wall_seconds =
         integration.timings().advance_wall_seconds;
     summary.observation_wall_seconds =
-        ElapsedSeconds(observation_begin, observation_end);
+        contact_samples.observation_wall_seconds;
     if (scene_export.has_value()) {
         summary.scene_record_frame_count = scene_export->writer.frame_count();
         summary.scene_record_wall_seconds = scene_export->wall_seconds;
     }
     summary.integration_work = integration.ledger();
     summary.numerical_timings = integration.timings();
-    summary.terminal_continuous_state.resize(
-        assembled.system().continuous_state_size());
-    assembled.system().CopyContinuousState(
-        accepted, summary.terminal_continuous_state);
+    summary.terminal_continuous_state = std::move(trajectory.accepted_terminal_state);
     summary.used_before_track_definition_interval =
-        before_definition_interval.observed;
+        contact_samples.before_definition_interval.observed;
     summary.used_after_track_definition_interval =
-        after_definition_interval.observed;
+        contact_samples.after_definition_interval.observed;
 
     const Clock::time_point write_begin = Clock::now();
-    WriteQualificationContinuousStates(
+    vehicle_simulation::WriteContinuousStates(
         output_directory.working_path() / "continuous_states.tsv",
-        sample_clock, sample_times, dense_states,
+        sample_clock, sample_times, trajectory.sampled_states,
         assembled.model().num_generalized_positions(),
         assembled.model().num_generalized_velocities(),
         assembled.force_plan().series_spring_damper_force_state_count());
 
-    const std::filesystem::path observation_path =
-        output_directory.working_path() / "observations.tsv";
-    std::ofstream observation_output(observation_path,
-                                     std::ios::out | std::ios::trunc);
-    if (!observation_output) {
-        Reject("could not open '" + observation_path.string() + "'");
-    }
-    observation_output << std::setprecision(17);
-    WriteObservationHeader(&observation_output, assembled, representative_body_names);
-    for (const QualificationObservation& observation : observations) {
-        WriteObservation(&observation_output, observation);
-    }
-    CloseChecked(&observation_output, observation_path);
-
-    const std::filesystem::path patch_observation_path =
-        output_directory.working_path() / "contact_patches.tsv";
-    std::ofstream patch_observation_output(
-        patch_observation_path, std::ios::out | std::ios::trunc);
-    if (!patch_observation_output) {
-        Reject("could not open '" + patch_observation_path.string() + "'");
-    }
-    patch_observation_output << std::setprecision(17);
-    WritePatchObservationHeader(&patch_observation_output);
-    for (const QualificationPatchObservation& observation :
-         patch_observations) {
-        WritePatchObservation(&patch_observation_output, observation,
-                              assembled);
-    }
-    CloseChecked(&patch_observation_output, patch_observation_path);
-
-    if (linear_count != 0) {
-        const auto path =
-            output_directory.working_path() / "point_to_point_linear_spring_dampers.tsv";
-        std::ofstream output(path, std::ios::out | std::ios::trunc);
-        if (!output)
-            Reject("could not open '" + path.string() + "'");
-        output << std::setprecision(17)
-               << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
-                  "\tlength_meters\tlength_rate_meters_per_second"
-                  "\tspring_force_newtons\tdamping_force_newtons\tforce_newtons\n";
-        for (std::size_t sample = 0; sample < sample_clock.sample_count(); ++sample) {
-            for (std::size_t element = 0; element < linear_count; ++element) {
-                const auto& value = linear_observations[sample * linear_count + element];
-                output << sample << '\t' << sample_clock.TargetTimeNanoseconds(sample) << '\t'
-                       << sample_times[sample] << '\t'
-                       << assembled.force_plan().point_to_point_linear_spring_damper_name(
-                              static_cast<int>(element))
-                       << '\t' << value.length_meters << '\t' << value.length_rate_meters_per_second
-                       << '\t' << value.spring_force_newtons << '\t' << value.damping_force_newtons
-                       << '\t' << value.force_newtons << '\n';
-            }
-        }
-        CloseChecked(&output, path);
-    }
-
-    if (hysteretic_count != 0) {
-        const auto path = output_directory.working_path() / "point_to_point_hysteretic_springs.tsv";
-        std::ofstream output(path, std::ios::out | std::ios::trunc);
-        if (!output)
-            Reject("could not open '" + path.string() + "'");
-        output << std::setprecision(17)
-               << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
-                  "\tlength_meters\tlength_rate_meters_per_second"
-                  "\tspring_force_newtons\thysteresis_force_newtons\tforce_newtons\n";
-        for (std::size_t sample = 0; sample < sample_clock.sample_count(); ++sample) {
-            for (std::size_t element = 0; element < hysteretic_count; ++element) {
-                const auto& value = hysteretic_observations[sample * hysteretic_count + element];
-                output << sample << '\t' << sample_clock.TargetTimeNanoseconds(sample) << '\t'
-                       << sample_times[sample] << '\t'
-                       << assembled.force_plan().point_to_point_hysteretic_spring_name(
-                              static_cast<int>(element))
-                       << '\t' << value.length_meters << '\t' << value.length_rate_meters_per_second
-                       << '\t' << value.spring_force_newtons << '\t'
-                       << value.hysteresis_force_newtons << '\t' << value.force_newtons << '\n';
-            }
-        }
-        CloseChecked(&output, path);
-    }
+    contact_samples.WriteTables(output_directory.working_path());
 
     WriteMetadata(output_directory.working_path() / "metadata.json",
                   resolved_run_configuration, recipe, numerics.metadata,
                   startup, assembled,
-                  sample_clock, before_definition_interval,
-                  after_definition_interval,
-                  longest_zero_contact_runs);
+                  sample_clock, contact_samples.before_definition_interval,
+                  contact_samples.after_definition_interval,
+                  contact_samples.longest_zero_contact_runs);
     const Clock::time_point write_end = Clock::now();
     summary.data_and_metadata_write_wall_seconds =
         ElapsedSeconds(write_begin, write_end);
@@ -1453,14 +837,14 @@ QualificationRunSummary RunVehicleQualification(
         output_directory.working_path() / "COMPLETE";
     std::ofstream complete(complete_path, std::ios::out | std::ios::trunc);
     if (!complete) {
-        Reject("could not open '" + complete_path.string() + "'");
+        RejectSimulationResult("could not open '" + complete_path.string() + "'");
     }
     complete << summary.sample_count << " samples\n";
-    CloseChecked(&complete, complete_path);
+    CloseResultStream(&complete, complete_path);
     output_directory.Publish();
 
-    ReportBoundaryWarning("left", before_definition_interval);
-    ReportBoundaryWarning("right", after_definition_interval);
+    ReportBoundaryWarning("left", contact_samples.before_definition_interval);
+    ReportBoundaryWarning("right", contact_samples.after_definition_interval);
     return summary;
 }
 

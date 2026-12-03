@@ -1214,20 +1214,24 @@ set_tests_properties(verify_gz18_passive_short_window
 
 # Source-private vehicle integration configuration and cost/attempt contracts.
 foreach(test_name IN ITEMS verify_qualification_integration_configuration
-                           verify_qualification_run_accounting
                            verify_vehicle_integrator_smoke)
     add_executable(${test_name} dynamics_qualification/${test_name}.cc)
     orvd_configure_first_party_target(${test_name})
     target_link_libraries(${test_name} PRIVATE orvd_dynamics_qualification_support
         OpenMP::OpenMP_CXX nlohmann_json::nlohmann_json)
+    target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal)
 endforeach()
-target_include_directories(verify_qualification_run_accounting PRIVATE
-    ${PROJECT_SOURCE_DIR}/libs/integrators/src)
+add_executable(verify_integration_work_accounting vehicle_simulation/verify_integration_work_accounting.cc)
+orvd_configure_first_party_target(verify_integration_work_accounting)
+target_include_directories(verify_integration_work_accounting PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal ${PROJECT_SOURCE_DIR}/libs/integrators/src)
+target_link_libraries(verify_integration_work_accounting PRIVATE orvd_vehicle_simulation
+    nlohmann_json::nlohmann_json)
 add_test(NAME verify_qualification_integration_configuration
     COMMAND verify_qualification_integration_configuration ${CMAKE_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/qualification-integration-configuration-fixtures)
-add_test(NAME verify_qualification_run_accounting
-    COMMAND verify_qualification_run_accounting
+add_test(NAME verify_integration_work_accounting
+    COMMAND verify_integration_work_accounting
         ${CMAKE_CURRENT_BINARY_DIR}/qualification-run-accounting-fixtures)
 add_test(NAME verify_vehicle_integrator_smoke
     COMMAND verify_vehicle_integrator_smoke ${CMAKE_SOURCE_DIR}

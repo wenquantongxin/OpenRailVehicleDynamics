@@ -158,6 +158,7 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     libs/vehicle_project
     libs/vehicle_project_editing
     libs/scene_observation
+    libs/vehicle_simulation
     libs/scene_record
     libs/scene_stream
     libs/equilibrium)
@@ -241,6 +242,7 @@ set(ORVD_INSTALL_TARGETS
     orvd_system_assembly
     orvd_integrators
     orvd_scene_observation
+    orvd_vehicle_simulation
     orvd_scene_record
     orvd_scene_stream
     orvd_rigid_multibody_tree)
@@ -254,7 +256,7 @@ foreach(orvd_public_module
         control actuation track_geometry track_irregularity wheel_rail_contact
         configuration vehicle_project vehicle_project_editing multibody_runtime
         multibody_model forces system_assembly
-        integrators scene_observation scene_record scene_stream)
+        integrators scene_observation vehicle_simulation scene_record scene_stream)
     install(DIRECTORY
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/${orvd_public_module}/include/"
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

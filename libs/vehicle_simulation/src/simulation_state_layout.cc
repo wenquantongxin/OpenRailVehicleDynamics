@@ -1,4 +1,4 @@
-#include "qualification_state_layout.h"
+#include "simulation_result_metadata.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace orvd::dynamics_qualification {
+namespace orvd::vehicle_simulation {
 namespace {
 using Json = nlohmann::json;
 
@@ -40,7 +40,7 @@ void RequireComplete(const std::vector<bool>& covered) {
 
 }  // namespace
 
-Json BuildQualificationStateLayout(const configuration::AssembledVehicleSystem& assembled,
+Json DescribeContinuousStateLayout(const configuration::AssembledVehicleSystem& assembled,
                       const Eigen::Ref<const Eigen::VectorXd>& initial) {
     const auto& system = assembled.system();
     const auto& model = assembled.model();
@@ -159,4 +159,4 @@ Json BuildQualificationStateLayout(const configuration::AssembledVehicleSystem& 
             {"initial_quaternion_norms", std::move(norms)}};
 }
 
-}  // namespace orvd::dynamics_qualification
+}  // namespace orvd::vehicle_simulation

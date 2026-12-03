@@ -20,7 +20,7 @@
 
 #include "irw_passive_scenario_runs.h"
 #include "irw_r300_aar5_v60_100hz_full_state_guidance_run.h"
-#include "qualification_continuous_state_writer.h"
+#include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "scene_record_checks.h"
 
 namespace {
@@ -244,7 +244,6 @@ void CheckStateArtifact(
 }
 
 void CheckContinuousStateWriter(const std::filesystem::path& root) {
-    using namespace orvd::dynamics_qualification;
     const orvd::configuration::SimulationSampleClock clock(2'000'000, 1'000'000);
     auto times = clock.MakeSampleTimesSeconds();
     // Preserve the caller's binary64 event-time value, not a recomputed clock.
@@ -253,7 +252,7 @@ void CheckContinuousStateWriter(const std::filesystem::path& root) {
     states << 1.0, std::nextafter(1.0, 2.0), 3.0,
               -2.0, -3.0, -4.0,
               5.0, 6.0, 7.0;
-    QualificationContinuousStateWriter writer(root / "writer-stream.tsv", clock, times, 1, 1, 1);
+    orvd::vehicle_simulation::ContinuousStateWriter writer(root / "writer-stream.tsv", clock, times, 1, 1, 1);
     Require(Throws([&] { writer.Append(1, states.col(1)); }), "writer accepted an omitted initial sample");
     writer.Append(0, states.col(0));
     Require(Throws([&] { writer.Append(0, states.col(0)); }), "writer duplicated a control boundary");
@@ -265,7 +264,7 @@ void CheckContinuousStateWriter(const std::filesystem::path& root) {
     writer.Append(2, states.col(2));
     writer.Close();
     Require(Throws([&] { writer.Append(2, states.col(2)); }), "closed writer accepted another sample");
-    WriteQualificationContinuousStates(root / "writer-matrix.tsv", clock, times, states, 1, 1, 1);
+    orvd::vehicle_simulation::WriteContinuousStates(root / "writer-matrix.tsv", clock, times, states, 1, 1, 1);
     Require(ReadWholeFile(root / "writer-stream.tsv") == ReadWholeFile(root / "writer-matrix.tsv"),
             "stream and matrix state writers produce different artifacts");
     std::ifstream input(root / "writer-stream.tsv");

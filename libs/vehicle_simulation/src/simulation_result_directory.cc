@@ -1,13 +1,13 @@
-#include "atomic_qualification_directory.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
 
 #include <system_error>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-namespace orvd::dynamics_qualification {
+namespace orvd::vehicle_simulation {
 
-AtomicQualificationDirectory::AtomicQualificationDirectory(
+SimulationResultDirectory::SimulationResultDirectory(
     std::filesystem::path final_path)
     : final_path_(std::move(final_path)) {
     if (final_path_.empty() || final_path_.filename().empty()) {
@@ -43,14 +43,14 @@ AtomicQualificationDirectory::AtomicQualificationDirectory(
     owns_working_directory_ = true;
 }
 
-AtomicQualificationDirectory::~AtomicQualificationDirectory() {
+SimulationResultDirectory::~SimulationResultDirectory() {
     if (owns_working_directory_ && !published_) {
         std::error_code ignored;
         std::filesystem::remove_all(working_path_, ignored);
     }
 }
 
-void AtomicQualificationDirectory::Publish() {
+void SimulationResultDirectory::Publish() {
     if (published_ || !owns_working_directory_) {
         throw std::logic_error(
             "qualification output directory has already been published");
@@ -65,4 +65,4 @@ void AtomicQualificationDirectory::Publish() {
     owns_working_directory_ = false;
 }
 
-}  // namespace orvd::dynamics_qualification
+}  // namespace orvd::vehicle_simulation
