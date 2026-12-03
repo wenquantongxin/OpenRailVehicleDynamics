@@ -30,16 +30,11 @@ class PassiveContactSamples;
 class SimulationResultDirectory;
 class VehicleIntegration;
 
-struct ProjectSpectrumLocation {
-    std::string property;
-};
-
 struct PassiveTrackInputs {
     double layout_station_meters;
     std::map<std::string, double> longitudinal_velocities_meters_per_second;
-    // Smooth track, library identifier, resolved manifest path, or a spectrum in the project.
-    std::variant<std::monostate, std::string, std::filesystem::path, ProjectSpectrumLocation>
-        irregularity;
+    // An external dataset is identified by a library name or a resolved manifest path.
+    std::variant<std::monostate, std::string, std::filesystem::path> external_irregularity;
 };
 
 struct PassiveSimulationInputs {

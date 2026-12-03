@@ -67,12 +67,9 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
                     .x());
         const auto& source = project.track->irregularity;
         if (const auto* library = std::get_if<vehicle_project::LibraryIrregularity>(&source))
-            track.irregularity = library->identifier;
+            track.external_irregularity = library->identifier;
         else if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source))
-            track.irregularity = paths.project.parent_path() / imported->manifest_path;
-        else if (std::holds_alternative<vehicle_project::ProjectSpectrum>(source))
-            track.irregularity =
-                vehicle_simulation::ProjectSpectrumLocation{"$.track.irregularity.spectrum"};
+            track.external_irregularity = paths.project.parent_path() / imported->manifest_path;
     }
     if (scenario)
         inputs.wheel_rail = scenario->initial_context().wheel_rail_binding();
@@ -167,55 +164,39 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     assembled.system().CopyContinuousState(*context, initial);
     const auto* scenario = snapshot->contact_scenario();
     const auto inputs = ProjectRunInputs(session.project(), scenario, paths);
-    // The backend reports its own failures before rethrowing. The outer phase also
-    // covers endpoint verification, observation and publication.
-    bool failure_attempted = false;
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
-        if (failure_attempted)
-            return;
-        failure_attempted = true;
         failure_record = vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);
     };
-    const char* phase = "advance";
-    WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()},
+    WriteProgress({{"phase", "advance"}, {"accepted_time_seconds", context->time_seconds()},
                    {"terminal_time_seconds", clock.terminal_time_seconds()}});
     vehicle_simulation::VehicleIntegration integration(
         vehicle_simulation::MakeVehicleIntegrationConfiguration(settings.integration,
                                                                 assembled.system()),
         assembled, *context, clock.terminal_time_seconds(), record_failure);
-    try {
-        // Always report the first and final internal endpoints. Limit intervening pipe writes
-        // by wall time so a small integration step does not flood the reader.
-        auto next_update = std::chrono::steady_clock::time_point::min();
-        const auto report_step = [&](double accepted_time_seconds) {
-            const auto now = std::chrono::steady_clock::now();
-            if (now >= next_update || accepted_time_seconds == clock.terminal_time_seconds()) {
-                WriteProgress({{"phase", phase}, {"accepted_time_seconds", accepted_time_seconds}});
-                next_update = now + std::chrono::milliseconds(250);
-            }
-        };
-        const auto trajectory = integration.AdvancePassiveWindow(times, initial, report_step);
-        phase = "observation";
-        WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()},
-                       {"sample_count", times.size()}});
-        std::optional<vehicle_simulation::PassiveContactSamples> contact;
-        if (scenario) {
-            const vehicle_simulation::PassiveContactObservationPlan plan(
-                *scenario, NonCarrierFreeBodyNames(assembled));
-            contact.emplace(plan.Replay(*context, clock, times, trajectory.sampled_states));
+    // Always report the first and final internal endpoints. Limit intervening pipe writes
+    // by wall time so a small integration step does not flood the reader.
+    auto next_update = std::chrono::steady_clock::time_point::min();
+    const auto report_step = [&](double accepted_time_seconds) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next_update || accepted_time_seconds == clock.terminal_time_seconds()) {
+            WriteProgress({{"phase", "advance"}, {"accepted_time_seconds", accepted_time_seconds}});
+            next_update = now + std::chrono::milliseconds(250);
         }
-        phase = "publication";
-        WriteProgress({{"phase", phase}, {"accepted_time_seconds", context->time_seconds()}});
-        vehicle_simulation::PublishPassiveSimulationResult(
-            result, assembled, clock, times, trajectory.sampled_states, integration,
-            contact ? &*contact : nullptr, inputs);
-    } catch (...) {
-        record_failure({phase, clock.terminal_time_seconds(), clock.terminal_time_seconds(),
-                        context->time_seconds(), std::current_exception(), integration.ledger(),
-                        integration.timings()});
-        throw;
+    };
+    const auto trajectory = integration.AdvancePassiveWindow(times, initial, report_step);
+    WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
+                   {"sample_count", times.size()}});
+    std::optional<vehicle_simulation::PassiveContactSamples> contact;
+    if (scenario) {
+        const vehicle_simulation::PassiveContactObservationPlan plan(
+            *scenario, NonCarrierFreeBodyNames(assembled));
+        contact.emplace(plan.Replay(*context, clock, times, trajectory.sampled_states));
     }
+    WriteProgress({{"phase", "publication"}, {"accepted_time_seconds", context->time_seconds()}});
+    vehicle_simulation::PublishPassiveSimulationResult(
+        result, assembled, clock, times, trajectory.sampled_states, integration,
+        contact ? &*contact : nullptr, inputs);
     WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", times.size()}, {"output_directory", paths.output.string()}});
     return 0;

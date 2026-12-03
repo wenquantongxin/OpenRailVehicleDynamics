@@ -728,8 +728,7 @@ QualificationRunSummary RunVehicleQualification(
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, sample_clock.terminal_time_seconds(),
         vehicle_simulation::SimulationFailureArchive{
-            resolved_run_configuration.output_directory,
-            [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
+            resolved_run_configuration.output_directory, failure_metadata.dump()});
     const auto method_identifier = integration.method_identifier();
     auto trajectory = integration.AdvancePassiveWindow(sample_times, initial_continuous_state);
 

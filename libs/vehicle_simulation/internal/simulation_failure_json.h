@@ -2,7 +2,6 @@
 
 #include <exception>
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
 
@@ -13,7 +12,7 @@ namespace orvd::vehicle_simulation {
 struct IntegrationFailure;
 std::optional<std::filesystem::path> RecordIntegrationFailure(
     const std::filesystem::path& output_directory, const IntegrationFailure& failure,
-    const std::function<nlohmann::json()>& configuration);
+    nlohmann::json configuration);
 
 // Records public numerical classifications and original non-numerical
 // exception categories. Private core failures are translated by the library.
@@ -30,6 +29,6 @@ void PublishFailureResult(const std::filesystem::path& output_directory,
 // pressure). The caller retains and rethrows its original exception.
 [[nodiscard]] std::optional<std::string> TryPublishFailureResult(
     const std::filesystem::path& output_directory,
-    const std::function<nlohmann::json()>& make_payload) noexcept;
+    const nlohmann::json& payload) noexcept;
 
 }  // namespace orvd::vehicle_simulation

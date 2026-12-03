@@ -216,10 +216,6 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const std::function<void(const VehicleContactSample&,
                              const multibody_model::MultibodyEvaluationContext&)>& consume_sample) const {
     const auto& assembled = assembled_;
-    if (sample_times.size() != sample_clock.sample_count() ||
-        dense_states.cols() != static_cast<Eigen::Index>(sample_clock.sample_count())) {
-        throw std::invalid_argument("contact observations require one time and state per sample-clock tick");
-    }
     PassiveContactSamples samples(assembled, representative_names_);
     const auto carrier_count = carriers_.size();
     const auto interface_count = static_cast<std::size_t>(assembled.contact_force_plan()->interface_count());

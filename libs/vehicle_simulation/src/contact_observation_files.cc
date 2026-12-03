@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iomanip>
 
+#include "contact_observation_columns.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "simulation_result_error.h"
 
@@ -12,40 +13,29 @@ namespace {
 void WriteObservationHeader(std::ofstream* output,
                             const configuration::AssembledVehicleSystem& assembled,
                             std::span<const std::string> representative_body_names) {
-    *output << "sample_index\ttime_nanoseconds\ttime_seconds";
+    for (const auto key : kObservationJoinKey)
+        *output << key << '\t';
+    *output << "time_seconds";
+    const auto write_columns = [&](std::string_view name, const auto& columns) {
+        for (const auto& column : columns)
+            *output << '\t' << name << column.suffix;
+    };
     const auto* contact_plan = assembled.contact_force_plan();
-    for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier) {
-        const std::string name(contact_plan->carrier_name(carrier));
-        *output << '\t' << name << ".track_station_meters"
-                << '\t' << name << ".lateral_meters"
-                << '\t' << name << ".yaw_radians";
-    }
+    for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier)
+        write_columns(contact_plan->carrier_name(carrier), kBodyTrackColumns);
     for (int interface = 0; interface < contact_plan->interface_count();
          ++interface) {
-        const std::string name(contact_plan->interface_name(interface));
-        *output << '\t' << name
-                << ".rail_profile_reference_marker_track_station_meters"
-                << '\t' << name << ".contact_patch_count"
-                << '\t' << name
-                << ".vertical_support_force_on_wheel_newtons"
-                << '\t' << name << ".normal_force_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_x_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_y_newtons"
-                << '\t' << name
-                << ".total_force_on_wheel_in_carrier_track_frame_z_newtons"
-                << '\t' << name << ".primary_patch_ordinal"
+        const auto name = contact_plan->interface_name(interface);
+        write_columns(name, kContactInterfaceColumns);
+        write_columns(name, kContactForceColumns);
+        *output << '\t' << name << ".primary_patch_ordinal"
                 << '\t' << name << ".primary_patch_normal_force_newtons"
                 << '\t' << name
                 << ".longitudinal_force_on_wheel_newtons"
                 << '\t' << name << ".lateral_force_on_wheel_newtons";
     }
-    for (const std::string_view name : representative_body_names) {
-        *output << '\t' << name << ".track_station_meters"
-                << '\t' << name << ".lateral_meters"
-                << '\t' << name << ".yaw_radians";
-    }
+    for (const auto& name : representative_body_names)
+        write_columns(name, kBodyTrackColumns);
     *output << '\n';
 }
 

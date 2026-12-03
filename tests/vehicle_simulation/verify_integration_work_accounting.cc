@@ -252,8 +252,7 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
     const nlohmann::json payload{{"phase", "advance"}, {"failure", failure},
                                  {"method_configuration", {{"method", "zhai"}, {"step_size_seconds", 0.01}}}};
     RequireFailureResultDestinationAvailable(output);
-    const auto make_payload = [&] { return payload; };
-    Require(!TryPublishFailureResult(output, make_payload).has_value(),
+    Require(!TryPublishFailureResult(output, payload).has_value(),
             "a failure sidecar can publish while the success .partial directory remains alive");
     const auto destination = FailureResultPath(output);
     const auto bytes = ReadText(destination);
@@ -267,7 +266,7 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
 
     bool original_preserved = false;
     try {
-        const auto publication_error = TryPublishFailureResult(output, make_payload);
+        const auto publication_error = TryPublishFailureResult(output, payload);
         Require(publication_error.has_value(), "publishing a second failure refuses overwrite");
         std::rethrow_exception(original);
     } catch (const NumericalFailure& error) {
@@ -275,15 +274,6 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
     }
     Require(original_preserved && ReadText(destination) == bytes,
             "secondary publication failure neither overwrites prior evidence nor replaces the original exception");
-
-    const auto unencodable = temporary.path / "unencodable-input";
-    const nlohmann::json provenance{{"input_path", std::string(1, '\xFF')}};
-    const SimulationFailureArchive archive{unencodable, [&] { return provenance.dump(); }};
-    const IntegrationWorkLedger work;
-    const IntegrationTimings timings{};
-    archive({"advance", 0.5, 0.5, 0.0, original, work, timings});
-    Require(!std::filesystem::exists(FailureResultPath(unencodable)),
-            "unencodable input provenance leaves no failure record and preserves the original failure");
 
     const auto successful = temporary.path / "successful";
     std::filesystem::create_directory(successful);

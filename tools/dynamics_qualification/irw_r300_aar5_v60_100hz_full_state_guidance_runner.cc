@@ -849,8 +849,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     vehicle_simulation::VehicleIntegration integration(
         std::move(numerics.configuration), assembled, accepted, observation_clock.terminal_time_seconds(),
         vehicle_simulation::SimulationFailureArchive{
-            resolved.output_directory,
-            [metadata = std::move(failure_metadata)] { return metadata.dump(); }});
+            resolved.output_directory, failure_metadata.dump()});
     const auto method_identifier = integration.method_identifier();
     IrwR300Aar5V60At100HzFullStateGuidanceRunSummary summary(method_identifier);
     summary.control_wall_seconds = startup_control_wall_seconds;

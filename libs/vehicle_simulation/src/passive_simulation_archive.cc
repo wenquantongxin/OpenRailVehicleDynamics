@@ -13,23 +13,22 @@
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "passive_simulation_metadata.h"
-#include "simulation_result_error.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
 using Json = nlohmann::json;
 
 std::ofstream OpenResult(const std::filesystem::path& path) {
-    std::ofstream output(path);
-    if (!output)
-        RejectSimulationResult("could not open '" + path.string() + "'");
+    std::ofstream output;
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    output.open(path);
     return output;
 }
 
 void WriteJsonResult(const std::filesystem::path& path, const Json& document) {
     auto output = OpenResult(path);
     output << document.dump(2) << '\n';
-    CloseResultStream(output, path);
+    output.close();
 }
 
 Json BoundaryCrossing(const TrackBoundaryUse& crossing) {
@@ -80,7 +79,7 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
         }
         output << '\n';
     }
-    CloseResultStream(output, path);
+    output.close();
     return {{"file", "observations.tsv"},
             {"row_join_key", {"sample_index", "time_nanoseconds"}},
             {"body_names", sampler.names()},
@@ -152,10 +151,9 @@ void PublishPassiveSimulationResult(
     performance["observation_wall_seconds"] = observation_seconds;
     performance["data_and_metadata_write_wall_seconds"] = write_seconds;
     WriteJsonResult(working / "performance.json", performance);
-    const auto marker = working / "COMPLETE";
-    auto complete = OpenResult(marker);
+    auto complete = OpenResult(working / "COMPLETE");
     complete << clock.sample_count() << " samples\n";
-    CloseResultStream(complete, marker);
+    complete.close();
     directory.Publish();
 }
 

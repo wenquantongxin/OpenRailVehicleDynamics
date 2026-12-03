@@ -1,9 +1,11 @@
 #include "passive_simulation_metadata.h"
 
 #include <ostream>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
+#include "contact_observation_columns.h"
 #include "orvd/configuration/integration_method_report.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
@@ -24,7 +26,6 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
          inputs.gravitational_acceleration_meters_per_second_squared},
         {"input_paths", {{"vehicle_project", inputs.project_file.string()},
                          {"orvd_data_root", inputs.data_root.string()}}},
-        {"simulation_settings_source", "$.simulation"},
         {"terminal_time_nanoseconds", inputs.settings.duration_nanoseconds},
         {"sample_period_nanoseconds", inputs.settings.sample_period_nanoseconds},
         {"numerical_execution_contract", std::move(numerical)}};
@@ -34,12 +35,11 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
         metadata["initial_longitudinal_velocities_meters_per_second"] =
             track.longitudinal_velocities_meters_per_second;
         metadata["track_irregularity_identifier"] = nullptr;
-        if (const auto* identifier = std::get_if<std::string>(&track.irregularity))
+        if (const auto* identifier = std::get_if<std::string>(&track.external_irregularity))
             metadata["track_irregularity_identifier"] = *identifier;
-        else if (const auto* manifest = std::get_if<std::filesystem::path>(&track.irregularity))
+        else if (const auto* manifest =
+                     std::get_if<std::filesystem::path>(&track.external_irregularity))
             metadata["input_paths"]["irregularity_manifest"] = manifest->string();
-        else if (const auto* spectrum = std::get_if<ProjectSpectrumLocation>(&track.irregularity))
-            metadata["irregularity_spectrum_source"] = spectrum->property;
     }
     if (inputs.wheel_rail) {
         metadata["wheel_profile_identifier"] = inputs.wheel_rail->wheel_profile_identifier;
@@ -54,38 +54,35 @@ std::optional<std::filesystem::path> RecordPassiveSimulationFailure(
     const std::filesystem::path& output_directory, const PassiveSimulationInputs& inputs,
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial_state, const IntegrationFailure& failure) {
-    return RecordIntegrationFailure(output_directory, failure, [&] {
-        return PassiveRunMetadata(inputs, assembled, initial_state);
-    });
+    return RecordIntegrationFailure(output_directory, failure,
+                                   PassiveRunMetadata(inputs, assembled, initial_state));
 }
 
 nlohmann::json ContactObservationColumns(const forces::WheelRailContactForcePlan& contact) {
+    const auto named_columns = [](const std::string& name, const auto& columns) {
+        nlohmann::json fields;
+        for (const auto& column : columns)
+            fields[column.metadata_key] = name + column.suffix;
+        return fields;
+    };
     nlohmann::json carriers = nlohmann::json::array();
     nlohmann::json interfaces = nlohmann::json::array();
     for (int i = 0; i < contact.carrier_count(); ++i) {
         const std::string name(contact.carrier_name(i));
-        carriers.push_back({{"name", name},
-                            {"station_column", name + ".track_station_meters"},
-                            {"lateral_column", name + ".lateral_meters"},
-                            {"yaw_column", name + ".yaw_radians"},
-                            {"yaw_basis", "wheel_axle_heading_in_track_T_positive_right"}});
+        auto fields = named_columns(name, kBodyTrackColumns);
+        fields["name"] = name;
+        fields["yaw_basis"] = "wheel_axle_heading_in_track_T_positive_right";
+        carriers.push_back(std::move(fields));
     }
     for (int i = 0; i < contact.interface_count(); ++i) {
         const std::string name(contact.interface_name(i));
-        const std::string prefix = name + ".";
-        interfaces.push_back(
-            {{"name", name},
-             {"station_column", prefix + "rail_profile_reference_marker_track_station_meters"},
-             {"patch_count_column", prefix + "contact_patch_count"},
-             {"normal_force_column", prefix + "normal_force_newtons"},
-             {"support_force_column", prefix + "vertical_support_force_on_wheel_newtons"},
-             {"force_columns",
-              {{"x", prefix + "total_force_on_wheel_in_carrier_track_frame_x_newtons"},
-               {"y", prefix + "total_force_on_wheel_in_carrier_track_frame_y_newtons"},
-               {"z", prefix + "total_force_on_wheel_in_carrier_track_frame_z_newtons"}}}});
+        auto fields = named_columns(name, kContactInterfaceColumns);
+        fields["name"] = name;
+        fields["force_columns"] = named_columns(name, kContactForceColumns);
+        interfaces.push_back(std::move(fields));
     }
     return nlohmann::json{
-        {"file", "observations.tsv"},        {"row_join_key", {"sample_index", "time_nanoseconds"}},
+        {"file", "observations.tsv"},        {"row_join_key", kObservationJoinKey},
         {"time_seconds_role", "audit_only"}, {"force_frame", "carrier_projection_track_T"},
         {"carriers", std::move(carriers)},   {"interfaces", std::move(interfaces)}};
 }

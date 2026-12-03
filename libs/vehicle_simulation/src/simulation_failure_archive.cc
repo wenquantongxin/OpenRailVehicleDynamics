@@ -63,7 +63,7 @@ nlohmann::json IntegrationFailureToJson(std::exception_ptr failure) {
 
 std::optional<std::filesystem::path> RecordIntegrationFailure(
     const std::filesystem::path& output_directory, const IntegrationFailure& failure,
-    const std::function<nlohmann::json()>& configuration) {
+    nlohmann::json configuration) {
     nlohmann::json result{
         {"completed", false}, {"failure_stage", failure.phase},
         {"requested_terminal_time_seconds", failure.requested_terminal_time_seconds},
@@ -77,10 +77,8 @@ std::optional<std::filesystem::path> RecordIntegrationFailure(
     result["original_message"] = failure_details.at("message");
     result["numerical_failure_reason"] = failure_details.at("reason");
     result["backend_code"] = failure_details.at("backend_code");
-    const auto publication_error = TryPublishFailureResult(output_directory, [&] {
-        result["configuration"] = configuration();
-        return std::move(result);
-    });
+    result["configuration"] = std::move(configuration);
+    const auto publication_error = TryPublishFailureResult(output_directory, result);
     if (publication_error) {
         std::fprintf(stderr, "could not publish failure result: %s\n", publication_error->c_str());
         return std::nullopt;
@@ -89,8 +87,7 @@ std::optional<std::filesystem::path> RecordIntegrationFailure(
 }
 
 void SimulationFailureArchive::operator()(const IntegrationFailure& failure) const {
-    RecordIntegrationFailure(output_directory, failure,
-                             [&] { return nlohmann::json::parse(serialize_configuration()); });
+    RecordIntegrationFailure(output_directory, failure, nlohmann::json::parse(configuration_json));
 }
 
 }  // namespace orvd::vehicle_simulation

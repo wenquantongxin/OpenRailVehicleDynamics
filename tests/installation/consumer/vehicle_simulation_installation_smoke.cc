@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
         const orvd::vehicle_simulation::IntegrationTimings timings{};
         const auto cause = std::make_exception_ptr(std::runtime_error("advance failed"));
         const orvd::vehicle_simulation::SimulationFailureArchive archive{
-            failed_output, [] { return "{}"; }};
+            failed_output, "{}"};
         archive({"advance", 0.5, 0.5, 0.0, cause, work, timings});
         if (!std::filesystem::is_regular_file(orvd::vehicle_simulation::FailureResultPath(failed_output)))
             throw std::runtime_error("missing installed simulation failure record");

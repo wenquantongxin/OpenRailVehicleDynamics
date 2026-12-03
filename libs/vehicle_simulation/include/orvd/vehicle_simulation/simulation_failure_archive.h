@@ -1,7 +1,6 @@
 #pragma once
 
 #include <filesystem>
-#include <functional>
 #include <string>
 
 namespace orvd::vehicle_simulation {
@@ -19,11 +18,10 @@ struct IntegrationFailure;
 void RequireFailureResultDestinationAvailable(
     const std::filesystem::path& output_directory);
 
-// Records a failed advance alongside its output directory. The input and method
-// description is serialized only when publishing the failure record.
+// Records a failed advance alongside its output directory with the supplied configuration.
 struct SimulationFailureArchive {
     std::filesystem::path output_directory;
-    std::function<std::string()> serialize_configuration;
+    std::string configuration_json;
     void operator()(const IntegrationFailure& failure) const;
 };
 

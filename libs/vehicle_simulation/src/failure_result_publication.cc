@@ -102,9 +102,9 @@ void PublishFailureResult(const std::filesystem::path& output_directory,
 
 std::optional<std::string> TryPublishFailureResult(
     const std::filesystem::path& output_directory,
-    const std::function<nlohmann::json()>& make_payload) noexcept {
+    const nlohmann::json& payload) noexcept {
     try {
-        PublishFailureResult(output_directory, make_payload());
+        PublishFailureResult(output_directory, payload);
         return std::nullopt;
     } catch (const std::exception& error) {
         try { return std::string(error.what()); }
