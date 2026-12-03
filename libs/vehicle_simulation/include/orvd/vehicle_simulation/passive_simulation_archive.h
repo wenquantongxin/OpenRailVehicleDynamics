@@ -71,7 +71,8 @@ void PublishPassiveSimulationResult(
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
     const PassiveContactSamples* contact_samples, const PassiveSimulationInputs& inputs);
 
-void RecordPassiveSimulationFailure(
+// The path is present only if this call published the failure archive.
+[[nodiscard]] std::optional<std::filesystem::path> RecordPassiveSimulationFailure(
     const std::filesystem::path& output_directory, const PassiveSimulationInputs& inputs,
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial_state, const IntegrationFailure& failure);

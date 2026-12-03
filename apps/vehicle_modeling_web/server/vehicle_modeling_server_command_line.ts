@@ -25,6 +25,9 @@
 //                                asks whether to create it, and one run
 //                                without a terminal refuses to start
 //   --data-root DIRECTORY         data root for library datasets.
+//   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
+//   --results-root DIRECTORY     otherwise simulation_results in the project's directory,
+//                                or in --vehicle-projects until the project is saved
 //   --cross-sections DIRECTORY   folder of laying cross sections offered by the service.
 //   --track-geometries DIRECTORY  folder of line geometries offered by the service.
 //   --starting-points FILE       the catalogue of the starting points a new
@@ -39,12 +42,15 @@
 //
 // HTTP
 //   POST /api/command
-//     The body is one request object of the service protocol (see
-//     tools/vehicle_modeling_service/vehicle_modeling_service.cc). It is written
-//     to the service as one line; the response body is the service's answer
-//     line, unchanged. Requests are relayed strictly one at a time, in the order
-//     they arrive. A request whose Origin names another host than its Host is
-//     refused with 403, so that no page of another origin drives the service.
+//     start_job freezes the current revision and starts the worker. get_job returns the
+//     latest job (null before the first). cancel_job takes its job_id and waits for exit
+//     and cleanup. Their result is {job} with job_id, project_name, project_revision,
+//     status (running/completed/cancelled/failed), phase, time_seconds, end_time_seconds,
+//     result_directory, failure_record and reason. Only a completed job has a result directory.
+//     Unavailable values are null, including the enclosing revision.
+//     Other commands use the service protocol (tools/vehicle_modeling_service/vehicle_modeling_service.cc).
+//     Requests to that service are exchanged one line at a time. A request whose Origin
+//     names another host than its Host is refused with 403.
 //   GET /api/project_starting_points
 //     [{"name", "title", "description", "category", "open": {"command",
 //     "arguments", "parameters"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
@@ -64,6 +70,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { ProjectJobOptions } from './project_simulation_jobs.ts';
 import { readProjectStartingPointCatalogue } from './read_project_starting_point_catalogue.ts';
 import { terminalConversation } from './terminal_conversation.ts';
 import { startVehicleModelingHttpServer } from './vehicle_modeling_http_server.ts';
@@ -73,19 +80,19 @@ export const bundledTrackGeometriesDirectory = fileURLToPath(new URL('../../../t
 
 export const bundledCrossSectionsDirectory = fileURLToPath(new URL('../../../track_library/cross_sections', import.meta.url));
 
-export interface VehicleModelingServerArguments {
+export interface VehicleModelingServerArguments extends ProjectJobOptions {
   servicePath: string;
-  vehicleProjectsDirectory: string;
   host: string;
   port: number;
   startingPointsPath: string | null;
   trackGeometriesDirectory: string;
   crossSectionsDirectory: string;
-  dataRoot: string;
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
   let servicePath: string | null = null;
+  let jobCommand: string | undefined;
+  let resultsRoot: string | undefined;
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
   let port = 6651;
@@ -101,6 +108,8 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     if (seen.has(key)) throw new Error(`${key} is given twice`);
     seen.add(key);
     if (key === '--service') servicePath = resolve(value);
+    else if (key === '--job-command') jobCommand = resolve(value);
+    else if (key === '--results-root') resultsRoot = resolve(value);
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
     else if (key === '--data-root') dataRoot = resolve(value);
     else if (key === '--cross-sections') crossSectionsDirectory = resolve(value);
@@ -114,20 +123,27 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   }
   if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory, dataRoot };
+  return { servicePath, jobCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory, dataRoot };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { servicePath, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory, dataRoot } = parseVehicleModelingServerArguments(process.argv.slice(2));
+    const { startingPointsPath, ...options } = parseVehicleModelingServerArguments(process.argv.slice(2));
     const startingPoints = startingPointsPath === null ? [] : await readProjectStartingPointCatalogue(startingPointsPath);
     const staticDirectory = fileURLToPath(new URL('../dist', import.meta.url));
     const terminal = terminalConversation();
-    const server = await startVehicleModelingHttpServer({ servicePath, host, port, staticDirectory, trackGeometriesDirectory, crossSectionsDirectory, dataRoot, startingPoints, vehicleProjectsDirectory, terminal }, (ending) => {
+    const server = await startVehicleModelingHttpServer({ ...options, staticDirectory, startingPoints, terminal }, (ending) => {
       process.stderr.write(`The modelling service ${ending}; the modelling server stops.\n`);
       process.exit(1);
     });
-    process.stdout.write(`Multibody modelling: http://${host}:${server.port}/\n`);
+    const close = () => {
+      process.off('SIGINT', close);
+      process.off('SIGTERM', close);
+      void server.close();
+    };
+    process.on('SIGINT', close);
+    process.on('SIGTERM', close);
+    process.stdout.write(`Multibody modelling: http://${options.host}:${server.port}/\n`);
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

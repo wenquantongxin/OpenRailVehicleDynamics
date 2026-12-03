@@ -3,7 +3,9 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <unordered_set>
@@ -33,7 +35,7 @@ std::optional<ProjectRunPaths> ParsePaths(int argc, char** argv) {
     if (argc != 6)
         return std::nullopt;
     ProjectRunPaths paths{fs::absolute(argv[1]), {}, {}};
-    for (int argument = 2; argument < argc; argument += 2) {
+    for (int argument = 2; argument < 6; argument += 2) {
         const std::string_view option(argv[argument]);
         if (option == "--data-root" && paths.data_root.empty())
             paths.data_root = fs::absolute(argv[argument + 1]);
@@ -77,32 +79,38 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
     return inputs;
 }
 
-void WriteCheckMessage(const vehicle_project_editing::MechanicalCheckMessage& message) {
+std::string CheckDiagnostic(const vehicle_project_editing::MechanicalCheckMessage& message) {
+    std::ostringstream output;
     if (message.subject) {
-        std::visit([](const auto& subject) {
+        std::visit([&output](const auto& subject) {
             using Subject = std::decay_t<decltype(subject)>;
             if constexpr (std::is_same_v<Subject, vehicle_project::ElementReference>) {
-                std::cerr << vehicle_project::ElementKindWord(subject.kind) << " '"
-                          << subject.name << "'";
+                output << vehicle_project::ElementKindWord(subject.kind) << " '" << subject.name << "'";
             } else if constexpr (std::is_same_v<Subject, vehicle_project_editing::ProjectSettings>) {
-                std::cerr << vehicle_project_editing::ProjectSettingsWord(subject);
+                output << vehicle_project_editing::ProjectSettingsWord(subject);
             } else {
-                std::cerr << subject.group << '.' << subject.table;
+                output << subject.group << '.' << subject.table;
                 if (subject.index)
-                    std::cerr << '[' << *subject.index << ']';
+                    output << '[' << *subject.index << ']';
             }
         }, *message.subject);
     }
     if (message.property_name)
-        std::cerr << (message.subject ? "." : "") << *message.property_name;
+        output << (message.subject ? "." : "") << *message.property_name;
     if (message.subject || message.property_name)
-        std::cerr << ": ";
-    std::cerr << message.reason << '\n';
+        output << ": ";
+    output << message.reason;
+    return output.str();
 }
 
 // Stdout carries one immediately readable JSON event per line. Diagnostics go to stderr.
 void WriteProgress(const nlohmann::json& event) {
     std::cout << event << std::endl;
+}
+
+void WriteFailure(const std::string& reason, const std::optional<fs::path>& record) {
+    const nlohmann::json location = record ? nlohmann::json(record->string()) : nlohmann::json(nullptr);
+    WriteProgress({{"phase", "failed"}, {"reason", reason}, {"failure_record", location}});
 }
 
 std::vector<std::string> NonCarrierFreeBodyNames(
@@ -121,24 +129,31 @@ std::vector<std::string> NonCarrierFreeBodyNames(
     return bodies;
 }
 
-int SimulateProject(const ProjectRunPaths& paths) {
+int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failure_record) {
     vehicle_simulation::RequireFailureResultDestinationAvailable(paths.output);
     vehicle_simulation::SimulationResultDirectory result(paths.output);
     const vehicle_project::VehicleProjectFileLocation location{
         paths.project.parent_path(), paths.project.stem().stem().string()};
     if (vehicle_project::VehicleProjectFilePath(location) != paths.project)
         throw std::invalid_argument("expected a <name>.vehicle_project.json file");
-    WriteProgress({{"phase", "check"}});
+    const auto failure_path = vehicle_simulation::FailureResultPath(paths.output);
+    WriteProgress({{"phase", "check"},
+                   {"working_directories", {result.working_path(),
+                       vehicle_simulation::FailureResultWorkingDirectory(failure_path)}}});
     vehicle_project_editing::VehicleProjectEditingSession session(
         vehicle_project::ReadVehicleProjectFile(location), location, paths.data_root);
     const auto check = session.CheckMechanics();
     for (const auto& warning : check.warnings) {
-        std::cerr << "Warning: ";
-        WriteCheckMessage(warning);
+        std::cerr << "Warning: " << CheckDiagnostic(warning) << '\n';
     }
     if (!check.refusals.empty()) {
-        for (const auto& refusal : check.refusals)
-            WriteCheckMessage(refusal);
+        std::string reason;
+        for (const auto& refusal : check.refusals) {
+            if (!reason.empty()) reason += '\n';
+            reason += CheckDiagnostic(refusal);
+        }
+        std::cerr << reason << '\n';
+        WriteFailure(reason, std::nullopt);
         return 1;
     }
     const auto snapshot = session.checked_assembly();
@@ -154,12 +169,12 @@ int SimulateProject(const ProjectRunPaths& paths) {
     const auto inputs = ProjectRunInputs(session.project(), scenario, paths);
     // The backend reports its own failures before rethrowing. The outer phase also
     // covers endpoint verification, observation and publication.
-    bool failure_recorded = false;
+    bool failure_attempted = false;
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
-        if (failure_recorded)
+        if (failure_attempted)
             return;
-        failure_recorded = true;
-        vehicle_simulation::RecordPassiveSimulationFailure(
+        failure_attempted = true;
+        failure_record = vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);
     };
     const char* phase = "advance";
@@ -209,15 +224,20 @@ int SimulateProject(const ProjectRunPaths& paths) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::optional<fs::path> failure_record;
     try {
         const auto paths = ParsePaths(argc, argv);
         if (!paths) {
-            std::cerr << "usage: orvd_simulate_project PROJECT --data-root ROOT --output DIR\n";
+            const std::string usage =
+                "usage: orvd_simulate_project PROJECT --data-root ROOT --output DIR";
+            std::cerr << usage << '\n';
+            WriteFailure(usage, std::nullopt);
             return 2;
         }
-        return SimulateProject(*paths);
+        return SimulateProject(*paths, failure_record);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
+        WriteFailure(error.what(), failure_record);
         return 1;
     }
 }

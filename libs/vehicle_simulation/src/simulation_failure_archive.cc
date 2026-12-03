@@ -61,9 +61,9 @@ nlohmann::json IntegrationFailureToJson(std::exception_ptr failure) {
     }
 }
 
-void RecordIntegrationFailure(const std::filesystem::path& output_directory,
-                              const IntegrationFailure& failure,
-                              const std::function<nlohmann::json()>& configuration) {
+std::optional<std::filesystem::path> RecordIntegrationFailure(
+    const std::filesystem::path& output_directory, const IntegrationFailure& failure,
+    const std::function<nlohmann::json()>& configuration) {
     nlohmann::json result{
         {"completed", false}, {"failure_stage", failure.phase},
         {"requested_terminal_time_seconds", failure.requested_terminal_time_seconds},
@@ -83,7 +83,9 @@ void RecordIntegrationFailure(const std::filesystem::path& output_directory,
     });
     if (publication_error) {
         std::fprintf(stderr, "could not publish failure result: %s\n", publication_error->c_str());
+        return std::nullopt;
     }
+    return FailureResultPath(output_directory);
 }
 
 void SimulationFailureArchive::operator()(const IntegrationFailure& failure) const {

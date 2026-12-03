@@ -5,23 +5,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
 import { readAnswer, readChoiceOptions } from '../src/service/vehicle_modeling_service_protocol.ts';
+import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
 import { resolveStartingPointChoices, type ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
 import type { TerminalConversation } from './terminal_conversation.ts';
 import { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_child_process.ts';
 
-export interface VehicleModelingHttpServerOptions {
+export interface VehicleModelingHttpServerOptions extends ProjectJobOptions {
   servicePath: string;
   trackGeometriesDirectory: string;
   crossSectionsDirectory: string;
-  dataRoot: string;
   host: string;
   port: number;
   staticDirectory: string;
   /** The starting points a new project can start from, in catalogue order. */
   startingPoints: ProjectStartingPointCatalogueEntry[];
-  /** The folder of projects, an absolute path; the interface passes it to the service's commands that take a folder. */
-  vehicleProjectsDirectory: string;
   /** The person who started the server, asked whether a missing folder of projects is to be created; null where nobody can answer. */
   terminal: TerminalConversation | null;
 }
@@ -76,19 +74,20 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   const serverAnswers = new Map([
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
-  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.trackGeometriesDirectory, options.crossSectionsDirectory, options.dataRoot, onServiceEnd);
+  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.trackGeometriesDirectory, options.crossSectionsDirectory, options.dataRoot,
+    (ending) => { void jobs.stop().then(() => onServiceEnd(ending)); });
+  const jobs = new ProjectSimulationJobs(options, service);
 
   async function relayCommand(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    let requestLine: string;
+    let command;
     try {
-      // Re-encoding makes the request exactly one line, whatever its layout.
-      requestLine = JSON.stringify(JSON.parse(await readBody(request)));
+      command = JSON.parse(await readBody(request));
     } catch {
       response.writeHead(400, jsonHeaders);
       response.end(JSON.stringify({ message: 'the request body is not JSON' }));
       return;
     }
-    const answerLine = await service.exchange(requestLine);
+    const answerLine = await (jobs.reply(command) ?? service.exchange(JSON.stringify(command)));
     response.writeHead(200, jsonHeaders);
     response.end(answerLine);
   }
@@ -161,6 +160,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     close: async () => {
       http.closeAllConnections();
       await new Promise<void>((done) => http.close(() => done()));
+      await jobs.stop();
       await service.stop();
     },
   };

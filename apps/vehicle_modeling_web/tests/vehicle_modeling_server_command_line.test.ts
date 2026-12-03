@@ -13,10 +13,13 @@ test('the service and the folder of projects are required; the catalogue, host a
   assert.ok(isAbsolute(defaults.servicePath));
   assert.ok(isAbsolute(defaults.vehicleProjectsDirectory) && defaults.vehicleProjectsDirectory.endsWith('/projects'));
   assert.deepEqual([defaults.host, defaults.port, defaults.startingPointsPath], ['127.0.0.1', 6651, null]);
-  const given = parseVehicleModelingServerArguments(['--port', '7000', '--host', '0.0.0.0', '--starting-points', 'catalogue.json', '--track-geometries', 'other/lines', '--vehicle-projects', '/p', '--service', 'x']);
+  const given = parseVehicleModelingServerArguments(['--port', '7000', '--host', '0.0.0.0', '--starting-points', 'catalogue.json', '--track-geometries', 'other/lines', '--vehicle-projects', '/p', '--service', 'x',
+    '--job-command', 'bin/worker', '--results-root', 'results']);
   assert.deepEqual([given.host, given.port, given.vehicleProjectsDirectory], ['0.0.0.0', 7000, '/p']);
   assert.ok(isAbsolute(given.trackGeometriesDirectory) && given.trackGeometriesDirectory.endsWith('/other/lines'));
   assert.ok(given.startingPointsPath !== null && isAbsolute(given.startingPointsPath) && given.startingPointsPath.endsWith('/catalogue.json'));
+  assert.ok(given.jobCommand && isAbsolute(given.jobCommand) && given.jobCommand.endsWith('/bin/worker'));
+  assert.ok(given.resultsRoot && isAbsolute(given.resultsRoot) && given.resultsRoot.endsWith('/results'));
 });
 
 test('anything but complete, unrepeated key/value pairs is refused', () => {

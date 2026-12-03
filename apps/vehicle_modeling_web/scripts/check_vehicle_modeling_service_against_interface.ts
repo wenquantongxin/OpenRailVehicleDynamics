@@ -39,16 +39,19 @@
 // no kind and no property is named here.
 // Exits non-zero at the first broken expectation.
 //
-// Usage: npm run check-service -- <service binary> <repository root>
+// Usage: npm run check-service -- <service binary> <repository root> <job command>
+// Runs a complete job over HTTP with the supplied executable.
 
 import { bundledDataRoot, bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setInterval } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { readProjectStartingPointCatalogue, type ProjectStartingPointCatalogueEntry } from '../server/read_project_starting_point_catalogue.ts';
+import type { ProjectJob } from '../server/project_simulation_jobs.ts';
 import { startVehicleModelingHttpServer } from '../server/vehicle_modeling_http_server.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
@@ -58,6 +61,7 @@ import { rowPathOfSubject } from '../src/service/find_model_tree_rows.ts';
 import { modelingServerCommandChannel, type SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import {
   elementKey,
+  readCheckReport,
   readServiceSessionDescription,
   rotationByAngles,
   sameElement,
@@ -76,9 +80,9 @@ import {
 import { checkStatus, VehicleEditingSession, previewIsStale, type OpenChoice, type SessionState } from '../src/session/vehicle_editing_session.ts';
 import type { ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
 
-const [servicePath, repositoryRoot] = process.argv.slice(2);
-if (servicePath === undefined || repositoryRoot === undefined) {
-  throw new Error('usage: npm run check-service -- <service binary> <repository root>');
+const [servicePath, repositoryRoot, jobCommand] = process.argv.slice(2);
+if (servicePath === undefined || repositoryRoot === undefined || jobCommand === undefined) {
+  throw new Error('usage: npm run check-service -- <service binary> <repository root> <job command>');
 }
 
 const library = (folder: string, ...path: string[]): string => resolve(join(repositoryRoot, 'vehicle_library', folder, ...path));
@@ -839,6 +843,43 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   ].join('\n');
 }
 
+async function checkBackgroundJob(origin: string, startingPoint: ProjectStartingPoint, directory: string): Promise<string> {
+  const send = modelingServerCommandChannel(origin);
+  const accepted = async (command: string, fields?: Record<string, unknown>) => {
+    const answer = await send(command, fields);
+    if (!answer.ok) fail(`${command}: ${answer.refusal.message}`);
+    return answer;
+  };
+  const duration = { subject: { settings: 'simulation_settings' }, property: 'duration_seconds' };
+  await accepted(startingPoint.openCommand, startingPoint.openArguments);
+  await accepted('generate_track_irregularity', { spectrum: 'aar5' });
+  await accepted('set_property', { ...duration, value: '-1' });
+  const invalid = readCheckReport((await accepted('check')).result);
+  const refusal = await send('start_job');
+  assert.deepEqual(refusal, { ok: false, refusal: invalid.refusals[0] });
+  const valid = await accepted('set_property', { ...duration, value: '0.002' });
+  const checked = readCheckReport((await accepted('check')).result);
+  assert.ok(checked.passed && checked.warnings.length > 0);
+  const { job } = (await accepted('start_job')).result as { job: ProjectJob };
+  assert.equal(job.project_revision, valid.session?.revision);
+  await accepted('set_property', { ...duration, value: '0.004' });
+  await accepted('undo');
+  await accepted('save_vehicle_project_as', { directory, name: 'after_start' });
+  // Only the terminal state is required; the short run may finish between any two requests.
+  for await (const _ of setInterval(250, undefined, { signal: AbortSignal.timeout(60000) })) {
+    const { job: current } = (await accepted('get_job')).result as { job: ProjectJob };
+    if (current.status === 'running') continue;
+    assert.equal(current.status, 'completed', current.reason ?? '');
+    assert.deepEqual([current.job_id, current.project_revision, current.time_seconds], [job.job_id, job.project_revision, 0.002]);
+    assert.ok(current.result_directory);
+    const metadata = JSON.parse(await readFile(join(current.result_directory, 'metadata.json'), 'utf8'));
+    assert.deepEqual([metadata.vehicle_name, metadata.terminal_time_nanoseconds], [job.project_name, 2000000]);
+    assert.equal(await readFile(join(current.result_directory, 'COMPLETE'), 'utf8'), `${metadata.sample_count} samples\n`);
+    return 'background job: located refusal returned, warning-only snapshot ran to completion with its original name, revision and duration';
+  }
+  throw new Error('the background job did not finish');
+}
+
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free
 // port; a temporary folder of projects, removed at the end.
 const startingPoints = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)));
@@ -849,6 +890,7 @@ try {
   const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),
+    jobCommand: resolve(jobCommand),
     dataRoot: bundledDataRoot, trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory: bundledCrossSectionsDirectory,
     host: '127.0.0.1',
     port: 0,
@@ -876,6 +918,7 @@ try {
     console.log(await checkSettings(origin, named('GZ18')));
     console.log(await checkSequences(origin, named('GZ18')));
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
+    console.log(await checkBackgroundJob(origin, named('GZ18'), vehicleProjectsDirectory));
     console.log('check-service: passed');
   } catch (error) {
     console.error(`check-service: ${error instanceof Error ? error.message : String(error)}`);

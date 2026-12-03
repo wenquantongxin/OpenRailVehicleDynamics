@@ -47,7 +47,8 @@ const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', '
 const domainCommands = ['generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 const domainMessageTerms = ['relative phases', 'harmonics'];
-const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepted_time_seconds', 'terminal_time_seconds'];
+const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepted_time_seconds', 'terminal_time_seconds',
+  'simulation_results', 'working_directories', 'output_directory', 'COMPLETE', 'failure_result.json', 'original_message'];
 
 /**
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has

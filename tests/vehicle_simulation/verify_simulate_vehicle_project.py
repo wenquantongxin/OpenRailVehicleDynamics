@@ -70,6 +70,11 @@ def check_free_fall_result(result, project):
     assert metadata["gravitational_acceleration_meters_per_second_squared"] == gravity
 
 
+def check_event(output):
+    return {"phase": "check", "working_directories": [
+        str(output) + ".partial", str(output) + ".failure_result.json.partial"]}
+
+
 def verify_integration_methods(command, template, root, scratch):
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
         project = read_json(template)
@@ -94,7 +99,7 @@ def verify_integration_methods(command, template, root, scratch):
         write_json(source, project)
         result = scratch / method
         events = progress(simulate(command, source, root, result))
-        assert events[0] == {"phase": "check"}
+        assert events[0] == check_event(result)
         assert [event["phase"] for event in events[-3:]] == ["observation", "publication", "complete"]
         advance = events[1:-3]
         assert all(event["phase"] == "advance" for event in advance)
@@ -125,12 +130,16 @@ def verify_integration_methods(command, template, root, scratch):
         record = refused.with_suffix(".failure_result.json")
         if fixed_step:
             assert "simulation_settings." + budget in failure.stderr, failure
-            assert progress(failure) == [{"phase": "check"}] and not record.exists()
+            assert progress(failure) == [
+                check_event(refused),
+                {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}]
+            assert not record.exists()
         else:
             assert "could not publish failure result" not in failure.stderr, failure
-            last = progress(failure)[-1]
+            last, terminal = progress(failure)[-2:]
             assert last["phase"] == "advance" and 0 < last["accepted_time_seconds"] < times[-1]
             archive = read_json(record)
+            assert terminal == {"phase": "failed", "failure_record": str(record), "reason": archive["original_message"]}
             assert archive["failure_stage"] == "advance" and not archive["completed"], archive
             assert archive["numerical_failure_reason"] == "advance_work_budget_exhausted", archive
             recorded = archive["configuration"]
@@ -155,7 +164,9 @@ def verify_refusals(command, template, root, scratch):
         output = scratch / "rejected"
         failure = simulate(command, broken, root, output, success=False)
         assert failure.returncode == 1 and reason in failure.stderr and location in failure.stderr, failure
-        assert progress(failure) == [{"phase": "check"}]
+        assert progress(failure) == [
+            check_event(output),
+            {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}]
         assert not output.with_suffix(".failure_result.json").exists() and not output.with_suffix(".partial").exists()
 
     # Even a project that cannot be opened must first be refused an occupied destination.
@@ -166,7 +177,8 @@ def verify_refusals(command, template, root, scratch):
         occupied.touch()
         failure = subprocess.run([command, absent_project, "--data-root", root, "--output", destination],
                                  capture_output=True, text=True)
-        assert failure.returncode == 1 and "already exists" in failure.stderr and not progress(failure)
+        assert failure.returncode == 1 and "already exists" in failure.stderr and progress(failure) == [
+            {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}]
         assert occupied.is_file()
         occupied.unlink()
 

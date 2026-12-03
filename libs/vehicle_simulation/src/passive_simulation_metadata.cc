@@ -50,12 +50,13 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
     return metadata;
 }
 
-void RecordPassiveSimulationFailure(
+std::optional<std::filesystem::path> RecordPassiveSimulationFailure(
     const std::filesystem::path& output_directory, const PassiveSimulationInputs& inputs,
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial_state, const IntegrationFailure& failure) {
-    RecordIntegrationFailure(output_directory, failure,
-                             [&] { return PassiveRunMetadata(inputs, assembled, initial_state); });
+    return RecordIntegrationFailure(output_directory, failure, [&] {
+        return PassiveRunMetadata(inputs, assembled, initial_state);
+    });
 }
 
 nlohmann::json ContactObservationColumns(const forces::WheelRailContactForcePlan& contact) {

@@ -23,10 +23,6 @@ void RequireFiniteJson(const nlohmann::json& value) {
     }
 }
 
-std::filesystem::path FailureTemporaryPath(const std::filesystem::path& final_path) {
-    return final_path.parent_path() / (final_path.filename().string() + ".partial");
-}
-
 bool EntryExists(const std::filesystem::path& path) {
     return std::filesystem::exists(std::filesystem::symlink_status(path));
 }
@@ -63,6 +59,10 @@ std::filesystem::path FailureResultPath(const std::filesystem::path& output_dire
            (output_directory.filename().string() + ".failure_result.json");
 }
 
+std::filesystem::path FailureResultWorkingDirectory(const std::filesystem::path& failure_result) {
+    return failure_result.parent_path() / (failure_result.filename().string() + ".partial");
+}
+
 void RequireFailureResultDestinationAvailable(const std::filesystem::path& output_directory) {
     const auto destination = FailureResultPath(output_directory);
     const auto parent = destination.has_parent_path() ? destination.parent_path() : std::filesystem::path(".");
@@ -70,7 +70,7 @@ void RequireFailureResultDestinationAvailable(const std::filesystem::path& outpu
         throw std::invalid_argument("simulation failure result: parent directory does not exist");
     }
     if (EntryExists(output_directory) || EntryExists(destination) ||
-        EntryExists(FailureTemporaryPath(destination))) {
+        EntryExists(FailureResultWorkingDirectory(destination))) {
         throw std::invalid_argument("simulation failure result: success or failure destination already exists");
     }
 }
@@ -88,7 +88,7 @@ void PublishFailureResult(const std::filesystem::path& output_directory,
     const std::string encoded = result.dump(2) + "\n";
     RequireFailureResultDestinationAvailable(output_directory);
     const auto destination = FailureResultPath(output_directory);
-    OwnedFailureTemporaryDirectory temporary(FailureTemporaryPath(destination));
+    OwnedFailureTemporaryDirectory temporary(FailureResultWorkingDirectory(destination));
     const auto temporary_file = temporary.path() / "failure_result.json";
     std::ofstream output;
     output.exceptions(std::ios::failbit | std::ios::badbit);
