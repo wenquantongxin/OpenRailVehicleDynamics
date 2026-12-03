@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { ProjectStartingPoint } from '../src/service/fetch_project_starting_points.ts';
+import type { SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import { rowPathOfSubject, rowWithKey } from '../src/service/find_model_tree_rows.ts';
+import type { ProjectJob } from '../src/service/project_job.ts';
 import { readProperties, rotationByAngles, type ElementReference, type PropertySubject, type RotationReading } from '../src/service/vehicle_modeling_service_protocol.ts';
 import { checkStatus, creationFromOffers, VehicleEditingSession, previewIsStale, type OpenChoice, type SessionState } from '../src/session/vehicle_editing_session.ts';
 import { FakeVehicleModelingService, fakeVehicle, type FakeSavedProject } from './fake_vehicle_modeling_service.ts';
@@ -114,14 +116,112 @@ function elementsAskedAbout(service: FakeVehicleModelingService, since: number):
 
 const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
 
+const runningJob: ProjectJob = {
+  job_id: 12, project_name: 'Example', project_revision: 3, status: 'running', phase: null,
+  time_seconds: null, end_time_seconds: null, result_directory: null, reason: null, failure_record: null,
+};
+const jobAnswer = (job: ProjectJob | null) => ({ ok: true as const, session: null, result: { job } });
+
+test('start, progress, reopening and completion follow the server job across project changes', async () => {
+  const service = serviceWithTwoVehicles();
+  let latest: ProjectJob | null = null;
+  let reads = 0;
+  const send: SendCommand = async (command, args) => {
+    if (command === 'start_job') {
+      latest = runningJob;
+      return jobAnswer(latest);
+    }
+    if (command === 'get_job') {
+      reads++;
+      return jobAnswer(latest);
+    }
+    return service.send(command, args);
+  };
+  const session = new VehicleEditingSession(send);
+  await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
+  await session.refreshRunningJob();
+  assert.equal(reads, 1, 'only the initial query while idle');
+  const start = session.requestJobAction({ command: 'start_job' });
+  assert.equal(session.state.jobActionPending, true);
+  await start;
+  assert.equal(session.state.jobActionPending, false);
+  assert.deepEqual(session.state.job, runningJob);
+  latest = { ...runningJob, phase: 'working', time_seconds: 0.125, end_time_seconds: 0.5 };
+  await session.refreshRunningJob();
+  assert.deepEqual(session.state.job, latest);
+  await session.open(startingAt(otherVehicle));
+  assert.deepEqual(session.state.job, latest);
+  const reloaded = new VehicleEditingSession(send);
+  await reloaded.start(projectsDirectory, null);
+  assert.deepEqual(reloaded.state.job, latest);
+  latest = { ...latest, status: 'completed', phase: 'complete', time_seconds: 0.5, result_directory: '/results/example' };
+  await reloaded.refreshRunningJob();
+  assert.deepEqual(reloaded.state.job, latest);
+  await reloaded.refreshRunningJob();
+  assert.equal(reads, 4, 'no query after completion');
+});
+
+test('cancel waits for the answer and keeps either cancellation or publication, including a queued poll', async () => {
+  for (const status of ['cancelled', 'completed'] as const) {
+    const service = serviceWithTwoVehicles();
+    let finish!: (job: ProjectJob) => void;
+    const result = new Promise<ProjectJob>((resolve) => { finish = resolve; });
+    let reads = 0;
+    const session = new VehicleEditingSession(async (command, args) => {
+      if (command === 'get_job') {
+        reads++;
+        return jobAnswer(runningJob);
+      }
+      if (command === 'cancel_job') {
+        assert.deepEqual(args, { job_id: runningJob.job_id });
+        return jobAnswer(await result);
+      }
+      return service.send(command, args);
+    });
+    await session.start(projectsDirectory, null);
+    const cancelling = session.requestJobAction({ command: 'cancel_job', job_id: runningJob.job_id });
+    const poll = session.refreshRunningJob();
+    assert.equal(session.state.jobActionPending, true);
+    assert.equal(session.state.job?.status, 'running');
+    const ended = { ...runningJob, status, result_directory: status === 'completed' ? '/results/example' : null };
+    finish(ended);
+    await Promise.all([cancelling, poll]);
+    assert.equal(session.state.jobActionPending, false);
+    assert.deepEqual(session.state.job, ended);
+    assert.equal(reads, 1);
+  }
+});
+
+test('a failed job retains its reason and optional record, and a refused start retains its location', async () => {
+  const service = serviceWithTwoVehicles();
+  const refusal = { subject: subject(body), property: 'size_quantity', message: 'a positive size is required' };
+  for (const failure_record of [null, '/results/example.failure.json']) {
+    const failed: ProjectJob = { ...runningJob, status: 'failed', reason: 'work stopped', failure_record };
+    let latest = runningJob;
+    const session = new VehicleEditingSession(async (command, args) => {
+      if (command === 'get_job') return jobAnswer(latest);
+      if (command === 'start_job') return { ok: false, refusal };
+      return service.send(command, args);
+    });
+    await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
+    latest = failed;
+    await session.refreshRunningJob();
+    assert.deepEqual(session.state.job, failed);
+    await session.requestJobAction({ command: 'start_job' });
+    assert.deepEqual(session.state.commandRefusal, refusal);
+    assert.deepEqual(session.state.job, failed);
+    assert.equal(session.state.jobActionPending, false);
+  }
+});
+
 test('with nothing open, the start lists the folder, follows the link and then selects what it names; it runs once', async () => {
   const service = serviceWithTwoVehicles();
   const session = new VehicleEditingSession(service.send);
   const link = { open: startingAt(vehicle), select: body };
   await Promise.all([session.start(projectsDirectory, link), session.start(projectsDirectory, link)]);
-  assert.deepEqual(commands(service), ['get_session', 'list_vehicle_projects', 'open_vehicle', ...openingCommands, 'get_properties']);
-  assert.deepEqual(service.log[1]?.commandArguments, { directory: projectsDirectory }, 'the folder is passed as the server named it');
-  assert.deepEqual(service.log[2]?.commandArguments, vehicle.openArguments, 'the open arguments are passed unread');
+  assert.deepEqual(commands(service), ['get_session', 'get_job', 'list_vehicle_projects', 'open_vehicle', ...openingCommands, 'get_properties']);
+  assert.deepEqual(service.log[2]?.commandArguments, { directory: projectsDirectory }, 'the folder is passed as the server named it');
+  assert.deepEqual(service.log[3]?.commandArguments, vehicle.openArguments, 'the open arguments are passed unread');
   const state = session.state;
   assert.equal(state.started, true);
   assert.deepEqual(state.vehicleProjects, []);
@@ -139,8 +239,8 @@ test('with nothing open, a link to a saved project opens it from the folder, tie
   service.savedProjects.set('mine', { vehicle: saved, visualGeometry: null });
   const session = new VehicleEditingSession(service.send);
   await session.start(projectsDirectory, { open: project('mine'), select: body });
-  assert.deepEqual(commands(service), ['get_session', 'list_vehicle_projects', 'open_vehicle_project', ...openingCommands, 'get_properties']);
-  assert.deepEqual(service.log[2]?.commandArguments, { directory: projectsDirectory, name: 'mine' });
+  assert.deepEqual(commands(service), ['get_session', 'get_job', 'list_vehicle_projects', 'open_vehicle_project', ...openingCommands, 'get_properties']);
+  assert.deepEqual(service.log[3]?.commandArguments, { directory: projectsDirectory, name: 'mine' });
   assert.deepEqual(session.state.vehicleProjectFile, { directory: projectsDirectory, name: 'mine' });
   assert.equal(session.state.outline?.vehicleName, 'mine');
   assert.deepEqual(session.state.selection, subject(body));
@@ -150,7 +250,7 @@ test('without a link the start lists the folder and opens nothing', async () => 
   const service = serviceWithTwoVehicles();
   const session = new VehicleEditingSession(service.send);
   await session.start(projectsDirectory, null);
-  assert.deepEqual(commands(service), ['get_session', 'list_vehicle_projects']);
+  assert.deepEqual(commands(service), ['get_session', 'get_job', 'list_vehicle_projects']);
   assert.equal(session.state.started, true);
   assert.equal(session.state.vehicle, null);
 });
@@ -234,7 +334,7 @@ test('a reload resumes the open session as it stands: file, unsaved changes, kep
   const reloaded = new VehicleEditingSession(service.send);
   const sent = service.log.length;
   await reloaded.start(projectsDirectory, { open: startingAt(otherVehicle), select: body });
-  assert.deepEqual(commandsSince(service, sent), ['get_session', ...openingCommands], 'the link is not followed and the folder not listed');
+  assert.deepEqual(commandsSince(service, sent), ['get_session', 'get_job', ...openingCommands], 'the link is not followed and the folder not listed');
   const state = reloaded.state;
   assert.deepEqual(state.outline, before.outline);
   assert.deepEqual([state.revision, state.canUndo, state.canRedo, state.hasUnsavedChanges], [before.revision, true, false, true]);

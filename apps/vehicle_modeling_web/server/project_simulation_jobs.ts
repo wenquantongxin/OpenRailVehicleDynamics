@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
+import type { ProjectJob } from '../src/service/project_job.ts';
 import type { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_child_process.ts';
 
 export interface ProjectJobOptions {
@@ -14,19 +15,6 @@ export interface ProjectJobOptions {
   /** Folder for unsaved projects and for the interface's file commands. */
   vehicleProjectsDirectory: string;
   dataRoot: string;
-}
-
-export interface ProjectJob {
-  job_id: number;
-  project_name: string;
-  project_revision: number;
-  status: 'running' | 'completed' | 'cancelled' | 'failed';
-  phase: string | null;
-  time_seconds: number | null;
-  end_time_seconds: number | null;
-  result_directory: string | null;
-  failure_record: string | null;
-  reason: string | null;
 }
 
 function jobAnswer(id: unknown, job: ProjectJob | null): string {

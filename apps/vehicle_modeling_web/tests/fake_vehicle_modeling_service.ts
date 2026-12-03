@@ -425,6 +425,8 @@ export class FakeVehicleModelingService {
     switch (command) {
       case 'get_session':
         return this.accepted(this.vehicle === null ? { open: false } : { open: true, vehicle_project_file: this.projectFile });
+      case 'get_job':
+        return this.accepted({ job: null });
       case 'list_vehicle_projects': {
         const unreadable = this.unreadableDirectory(commandArguments['directory']);
         return unreadable !== null ? this.refused(unreadable) : this.accepted({ vehicle_projects: [...this.savedProjects.keys()].sort() });

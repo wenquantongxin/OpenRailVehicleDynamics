@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
-import { elementKey, subjectElement, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
+import { elementKey, sameSubject, subjectElement, type LocatedMessage, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
+import { CheckMessageList } from './CheckMessageList.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
@@ -19,19 +20,27 @@ export function ServiceMessagesPanel(props: {
   state: SessionState;
   /** Visual definition parts whose body the drawing does not have. */
   partsWithoutBody: VisualPart[];
-  checkRefusals: ReactNode;
+  children: ReactNode;
   checkWarnings: ReactNode;
   onShowRefusal: (subject: PropertySubject, property: string | null) => void;
 }) {
   const { state } = props;
   const report = state.check?.report ?? null;
-  const { editRefusal } = state;
+  const { editRefusal, commandRefusal } = state;
+  // A refused command can return a refusal already in the latest check. Show it once, next to the action.
+  const repeatsCommandRefusal = (entry: LocatedMessage) => commandRefusal !== null
+    && entry.message === commandRefusal.message && entry.property === commandRefusal.property
+    && (entry.subject === commandRefusal.subject || sameSubject(entry.subject, commandRefusal.subject));
+  const checkRefusals = report?.refusals.filter((entry) => !repeatsCommandRefusal(entry)) ?? [];
+  const refusalList = (messages: readonly LocatedMessage[]) => <CheckMessageList level="refusals" messages={messages}
+    tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={props.onShowRefusal} />;
   const refusedElement = subjectElement(editRefusal?.subject ?? null);
   const refusedSettingsTitle = editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], editRefusal.subject)?.at(-1)?.title ?? null);
   return (
     <section className="panel messages-panel" aria-label="Messages">
       <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check && state.check.revision !== state.revision ? `Checked revision · 检查修订 ${state.check.revision}` : undefined} />
       <div className="messages">
+        {props.children}
         {state.failure !== null && (
           <div className="message failure" role="alert">
             <b>
@@ -43,12 +52,12 @@ export function ServiceMessagesPanel(props: {
             </span>
           </div>
         )}
-        {state.commandRefusal !== null && (
-          <div className="message refused" role="alert">
-            <b>
-              Refused <span className="zh">被拒绝</span>
-            </b>
-            <span>{state.commandRefusal.message}</span>
+        {commandRefusal !== null && (
+          <div className={commandRefusal.subject ? undefined : 'message refused'} role="alert">
+            {commandRefusal.subject ? refusalList([commandRefusal]) : <>
+              <b>Refused <span className="zh">被拒绝</span></b>
+              <span>{commandRefusal.message}</span>
+            </>}
           </div>
         )}
         {state.linkNotFollowed !== null && (
@@ -97,12 +106,12 @@ export function ServiceMessagesPanel(props: {
         )}
         {report !== null && (
           <>
-            {props.checkRefusals && (
+            {checkRefusals.length > 0 && (
               <section className="message-group">
                 <h3 className="group-title failed">
-                  Check refusals <span className="zh">检查未通过的原因</span> <span className="count">{report.refusals.length}</span>
+                  Check refusals <span className="zh">检查未通过的原因</span> <span className="count">{checkRefusals.length}</span>
                 </h3>
-                {props.checkRefusals}
+                {refusalList(checkRefusals)}
               </section>
             )}
             {props.checkWarnings}

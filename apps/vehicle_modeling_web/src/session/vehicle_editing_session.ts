@@ -1,6 +1,7 @@
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { treeHasSubject } from '../service/find_model_tree_rows.ts';
 import type { SendCommand } from '../service/modeling_server_command_channel.ts';
+import type { ProjectJob } from '../service/project_job.ts';
 import {
   readAttachment,
   readSequenceTable,
@@ -196,6 +197,9 @@ export interface SessionState {
   /** Every element kind with its title and properties, as the service describes them; empty while no vehicle is open. */
   elementKinds: ElementKindDescription[];
   check: CheckOutcome | null;
+  /** The server's latest job, including one started before this page was opened. */
+  job: ProjectJob | null;
+  jobActionPending: boolean;
   /** The most recent mechanical preview; older than the project when its revision is lower. */
   preview: Preview | null;
   selection: PropertySubject | null;
@@ -247,6 +251,8 @@ const closedSession: SessionState = {
   modelTree: null,
   elementKinds: [],
   check: null,
+  job: null,
+  jobActionPending: false,
   preview: null,
   selection: null,
   properties: [],
@@ -327,6 +333,7 @@ export class VehicleEditingSession {
     this.publish({ vehicleProjectsDirectory });
     return this.enqueue(async () => {
       const described = readServiceSessionDescription((await this.accepted('get_session')).result);
+      await this.readCurrentJob();
       if (described.open) {
         this.publish({ ...(await this.readOpenedProject(described.vehicleProjectFile)), linkNotFollowed: link?.open ?? null });
         return;
@@ -339,6 +346,25 @@ export class VehicleEditingSession {
       this.publish({ opening: null });
       if (opened && link.select !== null) await this.selectNow({ element: link.select });
     });
+  }
+
+  async requestJobAction({ command, ...args }: { command: 'start_job' } | { command: 'cancel_job'; job_id: number }): Promise<void> {
+    this.publish({ jobActionPending: true });
+    await this.enqueue(async () => {
+      const answer = await this.send(command, args);
+      this.publish(answer.ok ? { job: jobFrom(answer), commandRefusal: null } : { commandRefusal: answer.refusal });
+    });
+    this.publish({ jobActionPending: false });
+  }
+
+  refreshRunningJob(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.current.job?.status === 'running') await this.readCurrentJob();
+    });
+  }
+
+  private async readCurrentJob(): Promise<void> {
+    this.publish({ job: jobFrom(await this.accepted('get_job')) });
   }
 
   /**
@@ -686,7 +712,7 @@ export class VehicleEditingSession {
     const preview = readPreview((await this.accepted('get_preview')).result);
     const outlined = await this.accepted('get_outline');
     const treed = await this.accepted('get_model_tree');
-    const { vehicleProjectsDirectory, vehicleProjects, opening } = this.current;
+    const { vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending } = this.current;
     return {
       ...closedSession,
       ...envelope(treed),
@@ -694,6 +720,8 @@ export class VehicleEditingSession {
       vehicleProjectsDirectory,
       vehicleProjects,
       opening,
+      job,
+      jobActionPending,
       vehicle: Symbol(),
       visualGeometry,
       vehicleProjectFile,
@@ -832,6 +860,10 @@ export class VehicleEditingSession {
       listener();
     }
   }
+}
+
+function jobFrom(answer: Accepted): ProjectJob | null {
+  return (answer.result as { job: ProjectJob | null }).job;
 }
 
 /** The open session an accepted answer describes; an answer that says nothing is open means the service and the interface disagree. */

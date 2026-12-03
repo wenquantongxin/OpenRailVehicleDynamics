@@ -1684,6 +1684,20 @@ table.value.curve {
 
 /* ---------- message area ---------- */
 
+.job-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+}
+.job-progress { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.job-progress progress { width: 5em; height: .5em; accent-color: var(--accent); }
+.job-detail { flex-basis: 100%; overflow-wrap: anywhere; }
+.job-detail[role="alert"] { color: var(--alert); white-space: pre-line; }
+.job-detail code { font: 12px var(--mono); }
+
 .messages {
   flex: 1;
   min-height: 0;

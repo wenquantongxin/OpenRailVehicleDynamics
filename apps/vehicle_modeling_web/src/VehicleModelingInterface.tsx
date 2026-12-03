@@ -9,6 +9,7 @@ import { readStartLinkFromPageAddress } from './session/read_start_link_from_pag
 import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
+import { JobControls } from './ui/JobControls.tsx';
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
 import { ProjectSaveAsDialog } from './ui/ProjectSaveAsDialog.tsx';
@@ -60,6 +61,12 @@ export function VehicleModelingInterface() {
       superseded = true;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (state.job?.status !== 'running' || state.jobActionPending || state.failure !== null) return;
+    const timer = window.setTimeout(() => void session.refreshRunningJob(), 1000);
+    return () => window.clearTimeout(timer);
+  }, [session, state.job, state.jobActionPending, state.failure]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -189,7 +196,12 @@ export function VehicleModelingInterface() {
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
-        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkRefusals={checkRefusals} checkWarnings={checkMessages('warnings')} onShowRefusal={showLocation} />
+        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkWarnings={checkMessages('warnings')} onShowRefusal={showLocation}>
+          {(state.vehicle !== null || state.job !== null) && <JobControls job={state.job}
+            canRun={state.vehicle !== null && !state.choosingWhatToOpen} busy={state.jobActionPending || state.failure !== null}
+            onRun={() => void session.requestJobAction({ command: 'start_job' })}
+            onCancel={(id) => void session.requestJobAction({ command: 'cancel_job', job_id: id })} />}
+        </ServiceMessagesPanel>
       </div>
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

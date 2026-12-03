@@ -12,14 +12,14 @@ import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_ht
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 
 export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot) {
-  const servicePath = process.argv[2];
-  assert.ok(servicePath, 'usage: npm run test:browser -- <service executable>');
+  const [servicePath, jobCommand] = process.argv.slice(2);
+  assert.ok(servicePath, 'usage: npm run test:browser -- <service executable> [job executable]');
   const directory = await mkdtemp(join(tmpdir(), 'orvd-modeling-browser-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const staticDirectory = join(directory, 'web');
   await build({ logLevel: 'silent', build: { outDir: staticDirectory } });
   const server = await startVehicleModelingHttpServer({
-    servicePath: resolve(servicePath), staticDirectory, vehicleProjectsDirectory: directory,
+    servicePath: resolve(servicePath), jobCommand: jobCommand && resolve(jobCommand), staticDirectory, vehicleProjectsDirectory: directory,
     startingPoints: await readProjectStartingPointCatalogue(fileURLToPath(new URL('../../project_starting_point_catalogue.json', import.meta.url))),
     dataRoot, host: '127.0.0.1', port: 0, terminal: null,
   }, (reason) => assert.fail(reason));

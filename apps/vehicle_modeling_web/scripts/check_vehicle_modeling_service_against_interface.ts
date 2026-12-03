@@ -50,7 +50,6 @@ import { setInterval } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { readProjectStartingPointCatalogue, type ProjectStartingPointCatalogueEntry } from '../server/read_project_starting_point_catalogue.ts';
-import type { ProjectJob } from '../server/project_simulation_jobs.ts';
 import { startVehicleModelingHttpServer } from '../server/vehicle_modeling_http_server.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
@@ -58,6 +57,7 @@ import { fetchProjectStartingPoints, type ProjectStartingPoint } from '../src/se
 import { fetchVehicleProjectsDirectory } from '../src/service/fetch_vehicle_projects_directory.ts';
 import { rowPathOfSubject } from '../src/service/find_model_tree_rows.ts';
 import { modelingServerCommandChannel, type SendCommand } from '../src/service/modeling_server_command_channel.ts';
+import type { ProjectJob } from '../src/service/project_job.ts';
 import {
   elementKey,
   readCheckReport,
