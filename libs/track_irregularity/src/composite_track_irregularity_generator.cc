@@ -6,6 +6,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "track_irregularity_generation_internal.h"
+
 namespace orvd::track_irregularity {
 namespace {
 
@@ -30,26 +32,55 @@ TrackIrregularitySampleStatistics Statistics(
     return result;
 }
 
+auto ComponentSpec(const CompositeTrackIrregularityGenerationSpec& spec, std::size_t i,
+                   auto spectrum) {
+    using Spec = std::conditional_t<std::is_same_v<decltype(spectrum), AarTrackClass>,
+                                    AarTrackIrregularityGenerationSpec,
+                                    ErriB176TrackIrregularityGenerationSpec>;
+    return Spec{spectrum, spec.components[i].frequency_grid, spec.station_grid, spec.placement,
+                spec.realization_seed};
+}
+
 }  // namespace
 
 GeneratedCompositeTrackIrregularity GenerateCompositeTrackIrregularity(
     const CompositeTrackIrregularityGenerationSpec& specification) {
     if (specification.components.empty() ||
         specification.transitions.size() + 1 != specification.components.size()) {
-        throw std::invalid_argument(
-            "composite irregularity requires one transition between adjacent components");
+        throw GenerationParameterError(
+            "composite irregularity requires one transition between adjacent components",
+            specification.components.empty() ? GenerationParameterGroup::kComponent
+                                             : GenerationParameterGroup::kTransition,
+            "");
     }
     double previous_end = specification.station_grid.start_meters;
-    for (const auto& transition : specification.transitions) {
-        if (!std::isfinite(transition.start_meters) ||
-            !std::isfinite(transition.end_meters) ||
-            transition.start_meters < previous_end ||
+    for (std::size_t i = 0; i < specification.transitions.size(); ++i) {
+        const auto& transition = specification.transitions[i];
+        const bool invalid_start =
+            !std::isfinite(transition.start_meters) || transition.start_meters < previous_end;
+        if (invalid_start || !std::isfinite(transition.end_meters) ||
             transition.end_meters <= transition.start_meters ||
             transition.end_meters > specification.station_grid.end_meters) {
-            throw std::invalid_argument(
-                "composite irregularity transitions must be ordered, nonoverlapping and inside the station grid");
+            throw GenerationParameterError(
+                "composite irregularity transitions must be ordered, nonoverlapping and inside the "
+                "station grid",
+                GenerationParameterGroup::kTransition,
+                invalid_start ? "start_meters" : "end_meters", i);
         }
         previous_end = transition.end_meters;
+    }
+    for (std::size_t i = 0; i < specification.components.size(); ++i) {
+        try {
+            std::visit(
+                [&](auto spectrum) {
+                    internal::ValidateSpectrum(ComponentSpec(specification, i, spectrum));
+                },
+                specification.components[i].spectrum);
+        } catch (GenerationParameterError& error) {
+            if (error.group == GenerationParameterGroup::kComponent)
+                error.index = i;
+            throw;
+        }
     }
     GeneratedCompositeTrackIrregularity result;
     result.metadata.specification = specification;
@@ -57,17 +88,8 @@ GeneratedCompositeTrackIrregularity GenerateCompositeTrackIrregularity(
          component_index < specification.components.size(); ++component_index) {
         const auto& component = specification.components[component_index];
         std::visit([&](const auto spectrum) {
-            auto generated = [&]() {
-                if constexpr (std::is_same_v<decltype(spectrum), const AarTrackClass>) {
-                    return GenerateAarTrackIrregularity({
-                        spectrum, component.frequency_grid, specification.station_grid,
-                        specification.placement, specification.realization_seed});
-                } else {
-                    return GenerateErriB176TrackIrregularity({
-                        spectrum, component.frequency_grid, specification.station_grid,
-                        specification.placement, specification.realization_seed});
-                }
-            }();
+            auto generated = internal::GenerateValidatedSpectrum(
+                ComponentSpec(specification, component_index, spectrum));
             result.metadata.components.emplace_back(std::move(generated.metadata));
             if (component_index == 0) {
                 result.track_station_meters = std::move(generated.track_station_meters);

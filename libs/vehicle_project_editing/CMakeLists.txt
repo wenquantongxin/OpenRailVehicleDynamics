@@ -27,6 +27,8 @@ add_library(orvd_vehicle_project_editing STATIC
     src/vehicle_project_settings_property_assignment.cc
     src/vehicle_project_subject_properties.cc
     src/vehicle_project_track_drawing.cc
+    src/vehicle_project_sequences.cc
+    src/vehicle_project_spectrum_editing.cc
     src/vehicle_project_irregularity_files.cc
     src/vehicle_project_track_profiles.cc)
 

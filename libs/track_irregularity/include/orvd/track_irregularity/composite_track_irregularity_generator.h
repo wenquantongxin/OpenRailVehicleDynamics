@@ -8,8 +8,6 @@
 
 namespace orvd::track_irregularity {
 
-using TrackIrregularitySpectrum =
-    std::variant<AarTrackClass, ErriB176IrregularityLevel>;
 using SingleSpectrumTrackIrregularityMetadata =
     std::variant<AarTrackIrregularityGenerationMetadata,
                  ErriB176TrackIrregularityGenerationMetadata>;
@@ -17,12 +15,6 @@ using SingleSpectrumTrackIrregularityMetadata =
 struct CompositeTrackIrregularityComponent {
     TrackIrregularitySpectrum spectrum;
     SpatialFrequencyGridSpec frequency_grid;
-};
-
-/// Transition from component i to i+1. Endpoints need not be grid knots.
-struct TrackIrregularitySpatialTransition {
-    double start_meters{0.0};
-    double end_meters{0.0};
 };
 
 /// Components share a seed, phase origin, station grid and placement envelope.

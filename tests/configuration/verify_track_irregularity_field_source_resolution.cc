@@ -19,17 +19,17 @@ namespace {
 using orvd::configuration::FrozenTrackIrregularityFieldSource;
 using orvd::configuration::GeneratedAarTrackIrregularityFieldSource;
 using orvd::configuration::GeneratedErriB176TrackIrregularityFieldSource;
-using orvd::configuration::LoadTrackIrregularityFieldFromDataRoot;
+using orvd::configuration::ReadLibraryIrregularity;
 using orvd::configuration::ResolveTrackIrregularityField;
 using orvd::configuration::TrackIrregularityFieldSource;
 using orvd::track_irregularity::AarTrackClass;
-using orvd::track_irregularity::AarTrackIrregularityGenerationSpec;
 using orvd::track_irregularity::AarTrackIrregularityGenerationMetadata;
+using orvd::track_irregularity::AarTrackIrregularityGenerationSpec;
 using orvd::track_irregularity::DeriveAarTrackIrregularityChannelSeeds;
 using orvd::track_irregularity::DeriveErriB176TrackIrregularityChannelSeeds;
+using orvd::track_irregularity::ErriB176IrregularityLevel;
 using orvd::track_irregularity::ErriB176TrackIrregularityGenerationMetadata;
 using orvd::track_irregularity::ErriB176TrackIrregularityGenerationSpec;
-using orvd::track_irregularity::ErriB176IrregularityLevel;
 using orvd::track_irregularity::GenerateAarTrackIrregularity;
 using orvd::track_irregularity::GenerateErriB176TrackIrregularity;
 
@@ -77,8 +77,8 @@ void CheckFrozenSource(const std::filesystem::path& data_root) {
         if (!resolved.field) {
             continue;
         }
-        const auto directly_loaded = LoadTrackIrregularityFieldFromDataRoot(
-            data_root, fixture.identifier);
+        const auto directly_loaded =
+            ReadLibraryIrregularity(data_root, fixture.identifier).MakeField();
         for (const double station : fixture.comparison_stations_meters) {
             Require(
                 resolved.field->LateralDisplacementMeters(station) ==

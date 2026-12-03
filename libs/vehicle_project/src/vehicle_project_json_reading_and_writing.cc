@@ -32,6 +32,83 @@ constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_secon
 constexpr const char* kLayoutStationKey = "vehicle_layout_reference_track_station_meters";
 constexpr const char* kRailDatumKey = "rail_profile_vertical_datum";
 
+Json EncodeSpectrum(const ProjectSpectrum& record) {
+    Json components = Json::array(), transitions = Json::array();
+    for (const auto& c : record.components)
+        components.push_back({{"spectrum", ChoiceForSpectrum(c.spectrum).word},
+                              {"minimum_wavelength_meters", c.minimum_wavelength_meters},
+                              {"maximum_wavelength_meters", c.maximum_wavelength_meters},
+                              {"frequency_count", c.frequency_count}});
+    for (const auto& t : record.transitions)
+        transitions.push_back({{"start_meters", t.start_meters}, {"end_meters", t.end_meters}});
+    const auto& grid = record.station_grid;
+    const auto& p = record.placement;
+    Json result{{"station_grid",
+                 {{"start_meters", grid.start_meters},
+                  {"end_meters", grid.end_meters},
+                  {"spacing_meters", grid.spacing_meters}}},
+                {"placement",
+                 {{"start_meters", p.start_meters},
+                  {"end_meters", p.end_meters},
+                  {"fade_in_length_meters", p.fade_in_length_meters},
+                  {"fade_out_length_meters", p.fade_out_length_meters}}},
+                {"realization_seed", std::to_string(record.realization_seed)},
+                {"components", std::move(components)},
+                {"transitions", std::move(transitions)}};
+    configuration::strict_json::RequireFiniteJsonNumbers(result, "$.track.irregularity.spectrum");
+    return result;
+}
+
+ProjectSpectrum DecodeSpectrum(const Json& value, const std::string& path) {
+    RequireExactKeys(
+        value, path,
+        {"station_grid", "placement", "realization_seed", "components", "transitions"});
+    const auto number = [](const Json& row, const std::string& at, const char* key) {
+        return RequireFiniteNumber(row.at(key), at + "." + key);
+    };
+    const auto& grid = value.at("station_grid");
+    const auto grid_path = path + ".station_grid";
+    RequireExactKeys(grid, grid_path, {"start_meters", "end_meters", "spacing_meters"});
+    const auto& p = value.at("placement");
+    const auto placement_path = path + ".placement";
+    RequireExactKeys(
+        p, placement_path,
+        {"start_meters", "end_meters", "fade_in_length_meters", "fade_out_length_meters"});
+    ProjectSpectrum result{
+        {number(grid, grid_path, "start_meters"), number(grid, grid_path, "end_meters"),
+         number(grid, grid_path, "spacing_meters")},
+        {number(p, placement_path, "start_meters"), number(p, placement_path, "end_meters"),
+         number(p, placement_path, "fade_in_length_meters"),
+         number(p, placement_path, "fade_out_length_meters")},
+        ParseRealizationSeed(
+            RequireString(value.at("realization_seed"), path + ".realization_seed"),
+            path + ".realization_seed"),
+        {},
+        {}};
+    const auto rows = [&](const char* key, auto read) {
+        const auto& array = value.at(key);
+        const auto at = path + "." + key;
+        RequireArray(array, at);
+        for (std::size_t i = 0; i < array.size(); ++i)
+            read(array[i], ElementPath(at, i));
+    };
+    rows("components", [&](const auto& c, const auto& at) {
+        RequireExactKeys(c, at,
+                         {"spectrum", "minimum_wavelength_meters", "maximum_wavelength_meters",
+                          "frequency_count"});
+        result.components.push_back(
+            {SpectrumFromWord(RequireString(c.at("spectrum"), at + ".spectrum"), at + ".spectrum"),
+             number(c, at, "minimum_wavelength_meters"), number(c, at, "maximum_wavelength_meters"),
+             configuration::strict_json::RequireIndex(c.at("frequency_count"),
+                                                      at + ".frequency_count")});
+    });
+    rows("transitions", [&](const auto& t, const auto& at) {
+        RequireExactKeys(t, at, {"start_meters", "end_meters"});
+        result.transitions.push_back({number(t, at, "start_meters"), number(t, at, "end_meters")});
+    });
+    return result;
+}
+
 Json EncodeIrregularity(const ProjectIrregularity& source) {
     if (const auto* lib = std::get_if<LibraryIrregularity>(&source))
         return {{"library_identifier", lib->identifier}};
@@ -39,6 +116,8 @@ Json EncodeIrregularity(const ProjectIrregularity& source) {
         return {{"manifest_path", configuration::internal::ImportedManifestReference(
                                       imported->manifest_path.generic_string())
                                       .generic_string()}};
+    if (const auto* spectrum = std::get_if<ProjectSpectrum>(&source))
+        return {{"spectrum", EncodeSpectrum(*spectrum)}};
     return nullptr;
 }
 ProjectIrregularity DecodeIrregularity(const Json& value) {
@@ -50,6 +129,10 @@ ProjectIrregularity DecodeIrregularity(const Json& value) {
         return LibraryIrregularity{configuration::strict_json::RequireIdentifier(
             value.at("library_identifier"), "$.track.irregularity.library_identifier",
             "track irregularity identifier")};
+    }
+    if (value.contains("spectrum")) {
+        RequireExactKeys(value, path, {"spectrum"});
+        return DecodeSpectrum(value.at("spectrum"), std::string(path) + ".spectrum");
     }
     RequireExactKeys(value, path, {"manifest_path"});
     return ImportedIrregularity{configuration::internal::ImportedManifestReference(

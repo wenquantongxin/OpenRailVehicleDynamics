@@ -234,6 +234,12 @@ NaturalCubicSpline::NaturalCubicSpline(std::span<const double> knots,
     }
 }
 
+double NaturalCubicSpline::knot(std::size_t index) const {
+    if (!is_uniform_)
+        return knots_[index];
+    return index + 1 == size() ? last_knot_ : first_knot_ + index * uniform_spacing_;
+}
+
 NaturalCubicSpline::Location NaturalCubicSpline::Locate(double abscissa) const {
     const std::size_t last_segment = segments_.size() - 1;
     if (abscissa <= first_knot_) {

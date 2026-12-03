@@ -62,7 +62,7 @@ using SequenceEdit = std::variant<InsertSequenceRow, RemoveSequenceRow, MoveSequ
 
 [[nodiscard]] std::optional<PropertySubject> PlotSubjectFor(const PropertySubject& subject);
 
-[[nodiscard]] SequenceTable ReadTrackTable(const vehicle_project::VehicleProject& project,
-                                           const SequenceSubject& subject);
+[[nodiscard]] SequenceTable ReadSequenceTable(const vehicle_project::VehicleProject& project,
+                                              const SequenceSubject& subject);
 
 }  // namespace orvd::vehicle_project_editing

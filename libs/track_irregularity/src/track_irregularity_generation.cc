@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -19,63 +20,84 @@ constexpr std::size_t kOscillatorReanchorInterval = 256;
 constexpr std::uint64_t kLateralSeedDomain = 0x4c41544552414c00ULL;
 constexpr std::uint64_t kVerticalSeedDomain = 0x564552544943414cULL;
 
+using enum GenerationParameterGroup;
+
+[[noreturn]] void RejectParameter(std::string_view prefix, GenerationParameterGroup group,
+                                  std::string_view field, std::string_view reason) {
+    throw GenerationParameterError(std::string(prefix) + ": " + std::string(reason), group, field);
+}
+
+void RequireFiniteParameter(std::string_view prefix, GenerationParameterGroup group,
+                            std::string_view field, double value) {
+    if (!std::isfinite(value))
+        RejectParameter(prefix, group, field, std::string(field) + " must be finite");
+}
+
 void ValidateFrequencyGrid(std::string_view diagnostic_prefix,
                            const SpatialFrequencyGridSpec& frequency_grid) {
-    RequireFinite(diagnostic_prefix, "minimum_cycles_per_meter",
-                  frequency_grid.minimum_cycles_per_meter);
-    RequireFinite(diagnostic_prefix, "maximum_cycles_per_meter",
-                  frequency_grid.maximum_cycles_per_meter);
+    RequireFiniteParameter(diagnostic_prefix, kComponent, "minimum_cycles_per_meter",
+                           frequency_grid.minimum_cycles_per_meter);
+    RequireFiniteParameter(diagnostic_prefix, kComponent, "maximum_cycles_per_meter",
+                           frequency_grid.maximum_cycles_per_meter);
     if (!(frequency_grid.minimum_cycles_per_meter > 0.0)) {
-        Reject(diagnostic_prefix,
-               "minimum_cycles_per_meter must be positive");
+        RejectParameter(diagnostic_prefix, kComponent, "minimum_cycles_per_meter",
+                        "minimum_cycles_per_meter must be positive");
     }
     if (!(frequency_grid.maximum_cycles_per_meter >
           frequency_grid.minimum_cycles_per_meter)) {
-        Reject(diagnostic_prefix,
-               "maximum_cycles_per_meter must exceed the minimum");
+        RejectParameter(diagnostic_prefix, kComponent, "maximum_cycles_per_meter",
+                        "maximum_cycles_per_meter must exceed the minimum");
     }
     if (frequency_grid.frequency_count < 2) {
-        Reject(diagnostic_prefix, "frequency_count must be at least two");
+        RejectParameter(diagnostic_prefix, kComponent, "frequency_count",
+                        "frequency_count must be at least two");
     }
 }
 
 void ValidateStationGrid(std::string_view diagnostic_prefix,
                          const TrackStationGridSpec& station_grid) {
-    RequireFinite(diagnostic_prefix, "station_grid.start_meters",
-                  station_grid.start_meters);
-    RequireFinite(diagnostic_prefix, "station_grid.end_meters",
-                  station_grid.end_meters);
-    RequireFinite(diagnostic_prefix, "station_grid.spacing_meters",
-                  station_grid.spacing_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "station_grid.start_meters",
+                           station_grid.start_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "station_grid.end_meters",
+                           station_grid.end_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "station_grid.spacing_meters",
+                           station_grid.spacing_meters);
     if (!(station_grid.end_meters > station_grid.start_meters)) {
-        Reject(diagnostic_prefix, "station-grid end must exceed its start");
+        RejectParameter(diagnostic_prefix, kCommon, "station_grid.end_meters",
+                        "station-grid end must exceed its start");
     }
     if (!(station_grid.spacing_meters > 0.0)) {
-        Reject(diagnostic_prefix, "station-grid spacing must be positive");
+        RejectParameter(diagnostic_prefix, kCommon, "station_grid.spacing_meters",
+                        "station-grid spacing must be positive");
     }
 }
 
 void ValidatePlacementShape(std::string_view diagnostic_prefix,
                             const TrackIrregularityPlacementSpec& placement) {
-    RequireFinite(diagnostic_prefix, "placement.start_meters",
-                  placement.start_meters);
-    RequireFinite(diagnostic_prefix, "placement.end_meters",
-                  placement.end_meters);
-    RequireFinite(diagnostic_prefix, "placement.fade_in_length_meters",
-                  placement.fade_in_length_meters);
-    RequireFinite(diagnostic_prefix, "placement.fade_out_length_meters",
-                  placement.fade_out_length_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "placement.start_meters",
+                           placement.start_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "placement.end_meters",
+                           placement.end_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "placement.fade_in_length_meters",
+                           placement.fade_in_length_meters);
+    RequireFiniteParameter(diagnostic_prefix, kCommon, "placement.fade_out_length_meters",
+                           placement.fade_out_length_meters);
     if (!(placement.end_meters > placement.start_meters)) {
-        Reject(diagnostic_prefix, "placement end must exceed its start");
+        RejectParameter(diagnostic_prefix, kCommon, "placement.end_meters",
+                        "placement end must exceed its start");
     }
     if (!(placement.fade_in_length_meters > 0.0) ||
         !(placement.fade_out_length_meters > 0.0)) {
-        Reject(diagnostic_prefix, "both placement fade lengths must be positive");
+        RejectParameter(diagnostic_prefix, kCommon,
+                        placement.fade_in_length_meters > 0.0 ? "placement.fade_out_length_meters"
+                                                              : "placement.fade_in_length_meters",
+                        "both placement fade lengths must be positive");
     }
     const double active_length = placement.end_meters - placement.start_meters;
     if (placement.fade_in_length_meters + placement.fade_out_length_meters >
         active_length) {
-        Reject(diagnostic_prefix, "placement fade windows overlap");
+        RejectParameter(diagnostic_prefix, kCommon, "placement.fade_out_length_meters",
+                        "placement fade windows overlap");
     }
 }
 
@@ -86,36 +108,42 @@ long double GridCoordinate(const TrackStationGridSpec& station_grid,
            static_cast<long double>(station_grid.spacing_meters);
 }
 
-bool IsGridKnot(const TrackStationGridSpec& station_grid,
-                double track_station_meters) {
+long double StationUlp(double station) {
+    const double magnitude = std::max(std::abs(station), std::numeric_limits<double>::min());
+    return std::ldexp(1.0L, std::ilogb(magnitude) + 1 - std::numeric_limits<double>::digits);
+}
+
+std::optional<long double> GridKnotIndex(const TrackStationGridSpec& station_grid,
+                                         double track_station_meters) {
     const long double coordinate =
         GridCoordinate(station_grid, track_station_meters);
     const long double nearest = std::round(coordinate);
-    const long double tolerance =
+    const long double index_tolerance =
         128.0L * static_cast<long double>(std::numeric_limits<double>::epsilon()) *
         std::max(1.0L, std::abs(coordinate));
-    return std::abs(coordinate - nearest) <= tolerance;
+    // Each absolute station can have rounded by half its local double spacing before subtraction.
+    const long double station_tolerance =
+        (StationUlp(track_station_meters) + StationUlp(station_grid.start_meters)) /
+        station_grid.spacing_meters * 0.5L;
+    if (std::abs(coordinate - nearest) > index_tolerance + station_tolerance)
+        return std::nullopt;
+    return nearest;
 }
 
 std::size_t StationSampleCount(std::string_view diagnostic_prefix,
                                const TrackStationGridSpec& station_grid) {
-    const long double interval_count =
-        GridCoordinate(station_grid, station_grid.end_meters);
-    const long double nearest = std::round(interval_count);
-    const long double tolerance =
-        128.0L * static_cast<long double>(std::numeric_limits<double>::epsilon()) *
-        std::max(1.0L, std::abs(interval_count));
-    if (std::abs(interval_count - nearest) > tolerance) {
-        Reject(diagnostic_prefix,
-               "station-grid spacing must divide the stated interval");
+    const auto intervals = GridKnotIndex(station_grid, station_grid.end_meters);
+    if (!intervals) {
+        RejectParameter(diagnostic_prefix, kCommon, "station_grid.spacing_meters",
+                        "station-grid spacing must divide the stated interval");
     }
     const long double maximum_interval_count =
         static_cast<long double>(std::numeric_limits<std::size_t>::max() - 1);
-    if (!(nearest >= 1.0L) || nearest > maximum_interval_count) {
-        Reject(diagnostic_prefix,
-               "station-grid sample count is not representable");
+    if (!(*intervals >= 1.0L) || *intervals > maximum_interval_count) {
+        RejectParameter(diagnostic_prefix, kCommon, "station_grid.spacing_meters",
+                        "station-grid sample count is not representable");
     }
-    return static_cast<std::size_t>(nearest) + 1;
+    return static_cast<std::size_t>(*intervals) + 1;
 }
 
 double PlacementWeightUnchecked(
@@ -327,28 +355,37 @@ void ValidateTrackIrregularityGenerationSpecification(
     if (station_grid.spacing_meters *
             frequency_grid.maximum_cycles_per_meter >=
         0.5) {
-        Reject(diagnostic_prefix,
-               "station-grid spacing violates the highest-frequency Nyquist "
-               "limit");
+        RejectParameter(diagnostic_prefix, kComponent, "maximum_cycles_per_meter",
+                        "station-grid spacing violates the highest-frequency Nyquist "
+                        "limit");
     }
     if (placement.start_meters < station_grid.start_meters ||
         placement.end_meters > station_grid.end_meters) {
-        Reject(diagnostic_prefix, "placement must lie within the station grid");
+        RejectParameter(diagnostic_prefix, kCommon,
+                        placement.start_meters < station_grid.start_meters
+                            ? "placement.start_meters"
+                            : "placement.end_meters",
+                        "placement must lie within the station grid");
     }
 
     const double full_amplitude_start =
         placement.start_meters + placement.fade_in_length_meters;
     const double full_amplitude_end =
         placement.end_meters - placement.fade_out_length_meters;
-    for (const auto& connection : {
-             std::pair{"placement start", placement.start_meters},
-             std::pair{"fade-in end", full_amplitude_start},
-             std::pair{"fade-out start", full_amplitude_end},
-             std::pair{"placement end", placement.end_meters}}) {
-        if (!IsGridKnot(station_grid, connection.second)) {
-            Reject(diagnostic_prefix,
-                   std::string(connection.first) +
-                       " must coincide with a station-grid knot");
+    struct Connection {
+        const char* label;
+        double station;
+        const char* field;
+    };
+    for (const auto& connection :
+         {Connection{"placement start", placement.start_meters, "placement.start_meters"},
+          Connection{"fade-in end", full_amplitude_start, "placement.fade_in_length_meters"},
+          Connection{"fade-out start", full_amplitude_end, "placement.fade_out_length_meters"},
+          Connection{"placement end", placement.end_meters, "placement.end_meters"}}) {
+        if (!GridKnotIndex(station_grid, connection.station)) {
+            RejectParameter(
+                diagnostic_prefix, kCommon, connection.field,
+                std::string(connection.label) + " must coincide with a station-grid knot");
         }
     }
 }

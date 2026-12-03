@@ -6,9 +6,17 @@
 #include <string_view>
 #include <vector>
 
-#include "orvd/track_irregularity/track_irregularity_generation.h"
+#include "orvd/track_irregularity/aar_track_irregularity_generator.h"
+#include "orvd/track_irregularity/erri_b176_track_irregularity_generator.h"
 
 namespace orvd::track_irregularity::internal {
+
+void ValidateSpectrum(const AarTrackIrregularityGenerationSpec& specification);
+GeneratedAarTrackIrregularity GenerateValidatedSpectrum(
+    const AarTrackIrregularityGenerationSpec& specification);
+void ValidateSpectrum(const ErriB176TrackIrregularityGenerationSpec& specification);
+GeneratedErriB176TrackIrregularity GenerateValidatedSpectrum(
+    const ErriB176TrackIrregularityGenerationSpec& specification);
 
 struct TrackIrregularityChannelCoreResult {
     double discrete_harmonic_variance_meters_squared{0.0};

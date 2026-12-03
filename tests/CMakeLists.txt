@@ -1592,7 +1592,7 @@ add_executable(verify_vehicle_project_editing
     vehicle_project_editing/vehicle_project_property_subjects_header_self_containment.cc
     vehicle_project_editing/vehicle_project_subject_edit_refusal_header_self_containment.cc
     vehicle_project_editing/vehicle_project_subject_properties_header_self_containment.cc
-    vehicle_project_editing/vehicle_project_track_profiles_header_self_containment.cc
+    vehicle_project_editing/vehicle_project_sequences_header_self_containment.cc
     vehicle_project_editing/vehicle_project_model_tree_by_domains_header_self_containment.cc
     vehicle_project_editing/vehicle_project_rigid_body_attachments_header_self_containment.cc
     vehicle_project_editing/vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians_header_self_containment.cc
@@ -1613,6 +1613,12 @@ add_test(NAME verify_vehicle_project_editing
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
+
+add_executable(verify_project_spectrum vehicle_project_editing/verify_project_spectrum.cc)
+orvd_configure_first_party_target(verify_project_spectrum)
+target_link_libraries(verify_project_spectrum PRIVATE orvd_vehicle_project_editing nlohmann_json::nlohmann_json)
+add_test(NAME verify_project_spectrum COMMAND verify_project_spectrum
+    ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/project-spectrum-fixtures)
 
 # Structural edits on both bundled vehicles: elements created, removed with
 # everything that refers to them, the car bodies included, renamed with every

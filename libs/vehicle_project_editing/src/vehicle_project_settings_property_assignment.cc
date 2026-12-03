@@ -51,6 +51,19 @@ std::expected<void, std::string> AssignSettingsMember(
     return {};
 }
 
+template <typename Record>
+std::expected<void, std::string> AssignSettingsMember(Record& record, std::string_view,
+                                                      const SettingsSeedMember<Record>& member,
+                                                      const PropertyValue& value) {
+    try {
+        member.write(record,
+                     vehicle_project::ParseRealizationSeed(std::get<PropertyText>(value).text));
+        return {};
+    } catch (const std::invalid_argument& error) {
+        return std::unexpected(error.what());
+    }
+}
+
 // A token must be one of its choices.
 template <typename Record, typename Value>
 std::expected<void, std::string> AssignSettingsMember(

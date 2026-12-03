@@ -12,6 +12,7 @@
 #include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/vehicle_project/project_irregularity.h"
 #include "orvd/vehicle_project/visual_definition.h"
 
 // The document a graphical modelling tool edits for one rail vehicle, and
@@ -69,17 +70,6 @@ struct ProjectContactRecord {
     configuration::VehicleContactRecord definition;
     RailProfileVerticalDatum rail_profile_vertical_datum{};
 };
-
-struct LibraryIrregularity {
-    std::string identifier;
-    bool operator==(const LibraryIrregularity&) const = default;
-};
-
-struct ImportedIrregularity {
-    std::filesystem::path manifest_path;  // Relative to the project file.
-    bool operator==(const ImportedIrregularity&) const = default;
-};
-using ProjectIrregularity = std::variant<std::monostate, LibraryIrregularity, ImportedIrregularity>;
 
 // The layout station is an initial condition present exactly when the project has a track.
 struct ProjectTrack {

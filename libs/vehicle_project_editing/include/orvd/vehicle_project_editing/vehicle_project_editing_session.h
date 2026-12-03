@@ -17,10 +17,10 @@
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
+#include "orvd/vehicle_project_editing/vehicle_project_sequences.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
-#include "orvd/vehicle_project_editing/vehicle_project_track_profiles.h"
 
 // The command layer a graphical modelling tool drives over one vehicle
 // project: the project being edited, the project file it is associated with if
@@ -217,7 +217,10 @@ class VehicleProjectEditingSession {
         const vehicle_project::ElementReference& element) const;
 
     void SelectLibraryIrregularity(std::optional<std::string> identifier);
+    void SelectIrregularitySpectrum(vehicle_project::TrackIrregularitySpectrum spectrum);
     void ImportIrregularity(configuration::TrackIrregularityData data);
+    // Checks and plots share the same generated field while its parameters match.
+    [[nodiscard]] std::shared_ptr<const configuration::SpatialField> ResolveIrregularityField();
     [[nodiscard]] static VehicleProjectEditingSession OpenTemplate(
         const vehicle_project::VehicleProjectFileLocation& file,
         const std::filesystem::path& data_root);
@@ -267,7 +270,11 @@ class VehicleProjectEditingSession {
 
   private:
     const track_geometry::TrackGeometry& ProjectLine();
-    std::optional<configuration::TrackIrregularityData> ReadIrregularity() const;
+    struct GeneratedField {
+        vehicle_project::ProjectSpectrum parameters;
+        std::shared_ptr<const configuration::SpatialField> field;
+    };
+    std::optional<GeneratedField> generated_field_;
     // Returns whether publishing the package changed the stored manifest reference.
     bool WriteProjectWithImports(vehicle_project::VehicleProject& project,
                                  const vehicle_project::VehicleProjectFileLocation& file);

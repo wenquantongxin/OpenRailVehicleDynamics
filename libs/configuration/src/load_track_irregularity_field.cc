@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/resolve_track_irregularity_field.h"
 #include "strict_json.h"
 #include "track_irregularity_package.h"
 
@@ -284,7 +285,9 @@ TrackIrregularityData ReadLibraryIrregularity(const std::filesystem::path& root,
 
 SpatialField LoadTrackIrregularityFieldFromDataRoot(const std::filesystem::path& root,
                                                     std::string_view identifier) {
-    return ReadLibraryIrregularity(root, identifier).MakeField();
+    auto resolved = ResolveTrackIrregularityField(
+        root, FrozenTrackIrregularityFieldSource{std::string(identifier)});
+    return std::move(*resolved.field);
 }
 
 void internal::WriteTrackIrregularityPackage(const TrackIrregularityData& data,

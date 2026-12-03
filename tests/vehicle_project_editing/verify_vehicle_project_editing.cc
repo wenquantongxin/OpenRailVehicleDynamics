@@ -1822,10 +1822,7 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
                         "plotted spatial field differs from the solver");
             Require(points.front()[1] == 0 && points.back()[1] == 0,
                     "channel extends beyond its grid");
-            for (double knot : grid)
-                Require(std::ranges::binary_search(points, knot, {},
-                                                   [](const auto& p) { return p[0]; }),
-                        "a supplied station is missing from its plot");
+            Require(points.size() <= 133, "the spatial plot exceeded its requested sample count");
         }
         editing_verification::RequireCheckPasses(session, "irregular track");
         const auto& drawing = *session.preview();
@@ -1883,6 +1880,56 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
          DelimitedSeriesMapping{"tilt.csv", "s,a\n0,0.005\n5,-0.013", "s", "a"}});
     session.ImportIrregularity(imported);
     compare(survey, imported.MakeField());
+    // A narrow peak between plot pixels on a densely sampled survey must survive decimation.
+    configuration::TrackIrregularityData dense{"dense_survey"};
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto& channel = dense.channels[i];
+        channel.identifier = i == 0 ? "right" : "down";
+        for (int k = 0; k <= 8192; ++k) {
+            const double station = k * 0.01;
+            const double x = (station - 26.375) / 0.38;
+            channel.stations.push_back(station);
+            channel.values.push_back(i == 0 ? 0.008 * std::exp(-x * x) : 0);
+        }
+    }
+    const auto field = dense.MakeField();
+    session.ImportIrregularity(dense);
+    for (std::size_t budget : {2, 3, 10}) {
+        const auto plot = session.ReadPlot(pages.front(), std::array{0., 80.}, budget).value();
+        const auto& points = plot.curves.front().points;
+        Require(points.size() <= budget, "the dense survey exceeded the plot sample budget");
+        if (budget > 2)
+            Require(std::ranges::any_of(points, [](const auto& p) { return p[1] > 0.00799; }),
+                    "a narrow survey peak was lost");
+    }
+    editing_verification::RequireCheckPasses(session, "dense survey");
+    const auto& drawing = *session.preview();
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto& frames = drawing.section_frames[i];
+        Require(frames.size() < dense.channels.front().stations.size() / 10,
+                "the dense survey was tessellated at sample density");
+        const auto side =
+            i == 0 ? wheel_rail_contact::WheelSide::kLeft : wheel_rail_contact::WheelSide::kRight;
+        const auto& constants = contact.personality->pose_constants(side);
+        for (double station = 23.; station < 30.; station += 0.005) {
+            const auto high = std::ranges::lower_bound(frames, station, {},
+                                                       [](const auto& f) { return f.origin.x(); });
+            const auto& low = *std::prev(high);
+            const double t = (station - low.origin.x()) / (high->origin.x() - low.origin.x());
+            const auto rail =
+                wheel_rail_contact::PlaceRailSectionAtStation(constants, side, &field, station);
+            for (const auto [y, z] : drawing.swept_sections[i]) {
+                const Eigen::Vector3d p{0, y, z};
+                const Eigen::Vector3d left = low.origin + low.rotation * p;
+                const Eigen::Vector3d right = high->origin + high->rotation * p;
+                const Eigen::Vector3d actual = Eigen::Vector3d(station, 0, 0) +
+                                               rail.OffsetInTrack() +
+                                               rail.RotationIn(Eigen::Matrix3d::Identity()) * p;
+                Require((actual - (left + t * (right - left))).norm() <= 0.001,
+                        "a drawn rail chord missed the survey by more than one millimetre");
+            }
+        }
+    }
 }
 
 // Measure the displayed chords and mesh diagonals against points placed by the actual line.

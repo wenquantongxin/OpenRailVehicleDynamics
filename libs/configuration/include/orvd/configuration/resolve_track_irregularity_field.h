@@ -6,6 +6,7 @@
 #include <string>
 #include <variant>
 
+#include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/track_irregularity/aar_track_irregularity_generator.h"
 #include "orvd/track_irregularity/composite_track_irregularity_generator.h"
 #include "orvd/track_irregularity/erri_b176_track_irregularity_generator.h"
@@ -17,6 +18,10 @@ namespace orvd::configuration {
 /// placement.
 struct FrozenTrackIrregularityFieldSource {
     std::string track_irregularity_identifier;
+};
+
+struct ImportedTrackIrregularityFieldSource {
+    std::filesystem::path project_directory, manifest_path;
 };
 
 /// Selects one newly generated, finite AAR PSD realization.
@@ -33,9 +38,10 @@ struct GeneratedCompositeTrackIrregularityFieldSource {
     track_irregularity::CompositeTrackIrregularityGenerationSpec specification;
 };
 
-/// A library dataset or one explicit spectrum realization.
+/// A selected library dataset, imported package or explicit spectrum realization.
 using TrackIrregularityFieldSource =
-    std::variant<FrozenTrackIrregularityFieldSource, GeneratedAarTrackIrregularityFieldSource,
+    std::variant<FrozenTrackIrregularityFieldSource, ImportedTrackIrregularityFieldSource,
+                 GeneratedAarTrackIrregularityFieldSource,
                  GeneratedErriB176TrackIrregularityFieldSource,
                  GeneratedCompositeTrackIrregularityFieldSource>;
 
@@ -52,10 +58,14 @@ struct ResolvedTrackIrregularityField {
     std::optional<GeneratedTrackIrregularityMetadata> generated_metadata;
 };
 
+// An imported package can also be used before its first save.
+[[nodiscard]] ResolvedTrackIrregularityField ResolveTrackIrregularityField(
+    const TrackIrregularityData& data);
+
 /// Resolves exactly one source before vehicle assembly.
 ///
-/// Frozen sources use `data_root` and retain the existing strict manifest
-/// loader. Generated sources do no file I/O and use only their explicit
+/// Library sources use `data_root`, imported manifests use the project directory. Both use the
+/// strict manifest loader. Generated sources do no file I/O and use only their explicit
 /// specification and seeds. A generated station series is cropped to its two
 /// placement boundary knots before spline construction, so the field wrapper
 /// provides exact zero displacement and slope outside the active domain.

@@ -70,8 +70,9 @@
 //                  contact_interface
 //   settings word  one of gravity, vehicle_identity, initial_conditions, vehicle_layout_zero,
 //                  wheel, contact_computation, track_geometry, track_cross_section,
-//                  track_irregularity, alignment, longitudinal_level, gauge_narrowing, track_roll:
-//                  the project's settings, never created, removed, renamed or named by a reference
+//                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
+//                  gauge_narrowing, track_roll: the project's settings, never created, removed,
+//                  renamed or named by a reference
 //   subject        {"element": <element>}, {"settings": "<settings word>"} or
 //                  {"sequence": {"group": "<word>", "table": "<word>", "index": <row> or null}}.
 //                  A null index selects the table; row indices are zero based.
@@ -352,15 +353,19 @@
 //     sequence_table with typed columns, units, row labels and cells, and insert choices.
 //   get_plot {subject, range: null or [start,end], samples}
 //     Samples the line in the requested station range (null uses the full line), with 2 to 4096
-//     samples plus the boundaries and knots in view. Data plots also identify the supplied
-//     channels. Returns axes, range, named curves and a bilingual note or null. The gauge plot
-//     retains its nominal curve when the source cannot be read. Invalid geometry yields a null plot.
+//     samples. Line profiles also include their boundaries. Data plots keep visible extrema within
+//     the requested sample count and identify the supplied channels. Returns axes, range, named
+//     curves and a bilingual note or null. The gauge plot
+//     retains its nominal curve when the source cannot be resolved. Invalid geometry or spectrum
+//     parameters yield a null plot where that input is needed.
 //
 //   select_track_irregularity  {library_identifier} selects a library manifest or the tree's empty
-//   choice. import_irregularity_manifest  {manifest, series} uploads a manifest and its named
-//   series. import_irregularity_columns  {identifier, ...} maps a file and named station/value
-//   columns per channel. File arguments carry {name, text}. The model tree describes each command's
-//   fields and choices.
+//   choice. generate_track_irregularity {spectrum} selects the first spectrum component, keeping
+//   existing sampling, placement, seed, frequency bands and transitions.
+//   import_irregularity_manifest {manifest, series} uploads a manifest and its named series.
+//   import_irregularity_columns {identifier, ...} maps a file and named station/value columns per
+//   channel. File arguments carry {name, text}. The model tree describes each command's fields and
+//   choices.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
@@ -588,10 +593,10 @@
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
+#include "orvd/vehicle_project_editing/vehicle_project_sequences.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
-#include "orvd/vehicle_project_editing/vehicle_project_track_profiles.h"
 
 namespace {
 
@@ -1410,7 +1415,7 @@ Json EncodeVisualGeometry(const VehicleProject& project) {
 
 Json EncodeSequenceTable(const VehicleProject& project, SequenceSubject table) {
     table.index.reset();
-    const auto data = orvd::vehicle_project_editing::ReadTrackTable(project, table);
+    const auto data = orvd::vehicle_project_editing::ReadSequenceTable(project, table);
     Json columns = Json::array(), rows = Json::array(), choices = Json::array();
     for (const auto& column : data.columns) {
         auto encoded = EncodeDescription(column.property);
@@ -1747,6 +1752,11 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 source == orvd::vehicle_project_editing::kNoIrregularityChoice
                     ? std::nullopt
                     : std::optional(source));
+            return Accepted(id, open_session, Json::object());
+        }
+        if (command == "generate_track_irregularity") {
+            open_session.SelectIrregularitySpectrum(
+                orvd::vehicle_project::SpectrumFromWord(request.at("spectrum").get<std::string>()));
             return Accepted(id, open_session, Json::object());
         }
         if (command == "import_irregularity_manifest" || command == "import_irregularity_columns") {

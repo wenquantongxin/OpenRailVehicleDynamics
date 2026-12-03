@@ -14,6 +14,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_irregularity_channels.h"
+#include "vehicle_project_spectrum_editing.h"
 #include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
@@ -321,6 +322,14 @@ std::vector<ModelTreeNode> DescribeModelTree(
                                           "library_identifier",
                                           {"Select dataset", "选用数据"},
                                           std::move(options)}));
+        source.children.push_back(action(internal::SelectSpectrumAction()));
+        if (const auto* spectrum =
+                std::get_if<vehicle_project::ProjectSpectrum>(&project.track->irregularity)) {
+            auto parameters = SettingsRow(ProjectSettings::kSpectrumParameters,
+                                          {"Spectrum parameters", "谱参数"});
+            internal::AppendSpectrumTables(*spectrum, parameters.children);
+            source.children.push_back(std::move(parameters));
+        }
         auto form = [&](std::string command, Title title, std::vector<CommandFormField> fields) {
             source.children.push_back(
                 {.key = command,

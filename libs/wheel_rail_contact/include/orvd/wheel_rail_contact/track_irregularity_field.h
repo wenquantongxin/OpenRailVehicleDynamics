@@ -45,6 +45,14 @@ class TrackIrregularityField {
         std::span<const double> roll_track_station_meters,
         std::span<const double> roll_radians);
 
+    // Read-only channel splines. Absent optional channels have a null pointer.
+    struct Splines {
+        const NaturalCubicSpline *lateral, *vertical, *gauge, *roll;
+    };
+    [[nodiscard]] Splines splines() const {
+        return {&lateral_displacement_, &vertical_displacement_,
+                gauge_narrowing_ ? &*gauge_narrowing_ : nullptr, roll_ ? &*roll_ : nullptr};
+    }
     [[nodiscard]] double LateralDisplacementMeters(
         double track_station_meters) const;
     [[nodiscard]] double VerticalDisplacementMeters(

@@ -77,6 +77,14 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kTrackCrossSection, "track_gauge_meters"},
     {ProjectSettings::kTrackCrossSection, "gauge_measuring_depth_meters"},
     {ProjectSettings::kTrackCrossSection, "rail_cant_radians"},
+    {ProjectSettings::kSpectrumParameters, "station_grid.start_meters"},
+    {ProjectSettings::kSpectrumParameters, "station_grid.end_meters"},
+    {ProjectSettings::kSpectrumParameters, "station_grid.spacing_meters"},
+    {ProjectSettings::kSpectrumParameters, "placement.start_meters"},
+    {ProjectSettings::kSpectrumParameters, "placement.end_meters"},
+    {ProjectSettings::kSpectrumParameters, "placement.fade_in_length_meters"},
+    {ProjectSettings::kSpectrumParameters, "placement.fade_out_length_meters"},
+    {ProjectSettings::kSpectrumParameters, "realization_seed"},
     {ProjectSettings::kContactComputation, "profile_origin_mode"},
 };
 
@@ -440,6 +448,7 @@ void VerifySettingsWords() {
         {ProjectSettings::kTrackGeometry, "track_geometry"},
         {ProjectSettings::kTrackCrossSection, "track_cross_section"},
         {ProjectSettings::kIrregularity, "track_irregularity"},
+        {ProjectSettings::kSpectrumParameters, "spectrum_parameters"},
         {ProjectSettings::kAlignment, "alignment"},
         {ProjectSettings::kLevel, "longitudinal_level"},
         {ProjectSettings::kGaugeNarrowing, "gauge_narrowing"},
@@ -464,6 +473,7 @@ void VerifySettingsWords() {
 // name; a count reads as a number and an enumeration as a token.
 void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    session.SelectIrregularitySpectrum(orvd::track_irregularity::AarTrackClass::kAar5);
     std::set<std::pair<ProjectSettings, std::string>> editable;
     for (const ProjectSettings settings : vehicle_project_editing::kProjectSettings) {
         for (const PropertyReading& reading :

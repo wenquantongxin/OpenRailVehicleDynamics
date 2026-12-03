@@ -18,8 +18,7 @@ struct PreviewTrack {
     const vehicle_project::ProjectTrack& record;
     const std::array<wheel_rail_contact::LaidRailProfile, 2>& rails;
     const vehicle_project::ProjectContactRecord* contact;
-    const configuration::TrackIrregularityData* irregularity{};
-    const configuration::SpatialField* field{};
+    const configuration::SpatialField* irregularity{};
 };
 
 void DrawProjectTrack(const PreviewTrack& track, double first, double last,

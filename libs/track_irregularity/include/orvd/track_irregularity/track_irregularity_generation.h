@@ -6,7 +6,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <variant>
 
 namespace orvd::track_irregularity {
 
@@ -28,6 +32,38 @@ inline constexpr std::string_view kTrackIrregularityFrequencyVariable =
 inline constexpr std::string_view kTrackIrregularityPsdSidedness =
     "one_sided";
 
+enum class AarTrackClass {
+    kAar5,
+    kAar6,
+};
+
+/// QCH Low/High irregularity-amplitude level. `kHigh` denotes the larger PSD,
+/// not a smoother, higher-quality track.
+enum class ErriB176IrregularityLevel {
+    kLow,
+    kHigh,
+};
+
+using TrackIrregularitySpectrum = std::variant<AarTrackClass, ErriB176IrregularityLevel>;
+/// Transition from component i to i+1. Endpoints need not be grid knots.
+struct TrackIrregularitySpatialTransition {
+    double start_meters{0.0};
+    double end_meters{0.0};
+    bool operator==(const TrackIrregularitySpatialTransition&) const = default;
+};
+
+enum class GenerationParameterGroup { kCommon, kComponent, kTransition };
+
+// A rule on shared sampling parameters or on one row of a composite spectrum.
+struct GenerationParameterError : std::invalid_argument {
+    GenerationParameterError(std::string reason, GenerationParameterGroup group,
+                             std::string_view field, std::optional<std::size_t> index = {})
+        : std::invalid_argument(reason), group(group), field(field), index(index) {}
+    GenerationParameterGroup group;
+    std::string field;
+    std::optional<std::size_t> index;
+};
+
 enum class TrackIrregularityDirection {
     kLateral,
     kVertical,
@@ -45,6 +81,7 @@ struct TrackStationGridSpec {
     double start_meters{0.0};
     double end_meters{0.0};
     double spacing_meters{0.0};
+    bool operator==(const TrackStationGridSpec&) const = default;
 };
 
 /// Finite activation interval and its independently configurable end windows.
@@ -57,6 +94,7 @@ struct TrackIrregularityPlacementSpec {
     double end_meters{0.0};
     double fade_in_length_meters{0.0};
     double fade_out_length_meters{0.0};
+    bool operator==(const TrackIrregularityPlacementSpec&) const = default;
 };
 
 /// Domain-separated channel seeds deterministically derived from one

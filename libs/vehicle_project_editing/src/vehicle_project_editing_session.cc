@@ -25,7 +25,9 @@
 #include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_preview_computation.h"
 #include "vehicle_project_rigid_body_attachment_changes.h"
+#include "vehicle_project_sequence_operations.h"
 #include "vehicle_project_settings_property_assignment.h"
+#include "vehicle_project_spectrum_editing.h"
 #include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
@@ -157,7 +159,7 @@ std::expected<PropertySubject, SubjectEditRefusal> AssignSubjectProperty(
             });
     }
     if (const auto* row = std::get_if<SequenceSubject>(&subject)) {
-        return internal::AssignTrackRowProperty(project, *row, property_name, value);
+        return internal::AssignSequenceRowProperty(project, *row, property_name, value);
     }
     return internal::AssignSettingsProperty(project, std::get<ProjectSettings>(subject),
                                             property_name, value)
@@ -309,7 +311,7 @@ void VehicleProjectEditingSession::Redo() {
 std::expected<SequenceSubject, SubjectEditRefusal> VehicleProjectEditingSession::EditSequence(
     const SequenceSubject& table, std::size_t index, const SequenceEdit& edit) {
     auto edited = project_;
-    auto selection = internal::EditTrackSequence(edited, table, index, edit);
+    auto selection = internal::EditSequenceRows(edited, table, index, edit);
     if (selection) {
         AdoptEdit(std::move(edited));
     }
@@ -432,13 +434,12 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     const track_geometry::TrackGeometry* line = nullptr;
     std::array<wheel_rail_contact::LaidRailProfile, 2> rails;
     std::optional<internal::PreviewTrack> track;
-    std::optional<configuration::TrackIrregularityData> irregularity;
-    std::optional<configuration::SpatialField> field;
+    std::shared_ptr<const configuration::SpatialField> irregularity;
     if (project_.track) {
         try {
-            irregularity = ReadIrregularity();
-            if (irregularity)
-                field.emplace(irregularity->MakeField());
+            irregularity = ResolveIrregularityField();
+        } catch (const track_irregularity::GenerationParameterError& failure) {
+            report.refusals.push_back(internal::LocateSpectrumRefusal(failure));
         } catch (const std::exception& failure) {
             ProjectSettings location = ProjectSettings::kIrregularity;
             if (const auto* series =
@@ -467,7 +468,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         if (line) {
             track.emplace(*line, *project_.track, rails,
                           project_.contact_record ? &*project_.contact_record : nullptr,
-                          irregularity ? &*irregularity : nullptr, field ? &*field : nullptr);
+                          irregularity.get());
         }
         try {
             preview_ = internal::ComputeVehicleProjectPreview(

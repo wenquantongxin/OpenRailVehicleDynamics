@@ -86,6 +86,10 @@ struct DerivedSettingsMember {
     Value (*in_const)(const Record&);
 };
 
+// Full-width decimal text on the editing protocol.
+template <typename Record>
+struct SettingsSeedMember : SettingsRecordMember<Record, std::uint64_t> {};
+
 // A member holding the value one of `tokens` stands for.
 template <typename Record, typename Value, typename Access = SettingsRecordMember<Record, Value>>
 struct SettingsTokenMember {
@@ -110,7 +114,7 @@ template <typename Record>
 using EditableSettingsMember =
     std::variant<SettingsRecordMember<Record, double>,
                  SettingsRecordMember<Record, std::optional<double>>,
-                 SettingsIdentifierMember<Record>,
+                 SettingsIdentifierMember<Record>, SettingsSeedMember<Record>,
                  SettingsTokenMember<Record, wheel_rail_contact::RailProfileOriginMode>>;
 
 // One property: a member of the settings record and its name.
@@ -191,8 +195,43 @@ constexpr auto PropertiesOfSettingsRecord(
                   if (const auto* file =
                           std::get_if<vehicle_project::ImportedIrregularity>(&source))
                       return file->manifest_path.generic_string();
+                  if (std::holds_alternative<vehicle_project::ProjectSpectrum>(source))
+                      return "Spectrum · 按谱生成";
                   return {};
               }})}});
+}
+
+constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::ProjectSpectrum>) {
+    using Record = vehicle_project::ProjectSpectrum;
+    using Grid = track_irregularity::TrackStationGridSpec;
+    using Placement = track_irregularity::TrackIrregularityPlacementSpec;
+    using Member = EditableSettingsMember<Record>;
+    return std::to_array<SettingsRecordProperty<Record>>({
+        {"station_grid.start_meters",
+         {"Sampling start", "采样起点"},
+         Member(SettingsMember<&Record::station_grid, &Grid::start_meters>())},
+        {"station_grid.end_meters",
+         {"Sampling end", "采样终点"},
+         Member(SettingsMember<&Record::station_grid, &Grid::end_meters>())},
+        {"station_grid.spacing_meters",
+         {"Sample spacing", "采样间距"},
+         Member(SettingsMember<&Record::station_grid, &Grid::spacing_meters>())},
+        {"placement.start_meters",
+         {"Excitation start", "激励起点"},
+         Member(SettingsMember<&Record::placement, &Placement::start_meters>())},
+        {"placement.end_meters",
+         {"Excitation end", "激励终点"},
+         Member(SettingsMember<&Record::placement, &Placement::end_meters>())},
+        {"placement.fade_in_length_meters",
+         {"Fade-in length", "渐入长度"},
+         Member(SettingsMember<&Record::placement, &Placement::fade_in_length_meters>())},
+        {"placement.fade_out_length_meters",
+         {"Fade-out length", "渐出长度"},
+         Member(SettingsMember<&Record::placement, &Placement::fade_out_length_meters>())},
+        {"realization_seed",
+         {"Random seed", "随机种子"},
+         Member(SettingsSeedMember<Record>{SettingsMember<&Record::realization_seed>()})},
+    });
 }
 
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::ProjectTrack>) {
@@ -463,6 +502,16 @@ struct SettingsRecords<ProjectSettings::kIrregularity> : IrregularitySettings {
     static constexpr std::string_view kSettingsWord = "track_irregularity";
 };
 template <>
+struct SettingsRecords<ProjectSettings::kSpectrumParameters> {
+    using Record = vehicle_project::ProjectSpectrum;
+    static constexpr std::string_view kSettingsWord = "spectrum_parameters";
+    static constexpr std::string_view kSettingsDescription = "spectrum parameters";
+    static constexpr std::string_view kRequiredRecord = "a spectrum source";
+    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
+        return project.track ? std::get_if<Record>(&project.track->irregularity) : nullptr;
+    }
+};
+template <>
 struct SettingsRecords<ProjectSettings::kAlignment> : IrregularitySettings {
     static constexpr std::string_view kSettingsWord = "alignment";
 };
@@ -569,6 +618,8 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
         case ProjectSettings::kIrregularity:
             return visitor(SettingsRecords<ProjectSettings::kIrregularity>{});
+        case ProjectSettings::kSpectrumParameters:
+            return visitor(SettingsRecords<ProjectSettings::kSpectrumParameters>{});
         case ProjectSettings::kAlignment:
             return visitor(SettingsRecords<ProjectSettings::kAlignment>{});
         case ProjectSettings::kLevel:

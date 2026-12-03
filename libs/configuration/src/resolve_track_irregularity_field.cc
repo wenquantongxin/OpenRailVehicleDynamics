@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "orvd/configuration/load_track_irregularity_field.h"
+#include "track_irregularity_package.h"
 
 namespace orvd::configuration {
 namespace {
@@ -56,11 +56,14 @@ ResolvedTrackIrregularityField MakeResolvedGeneratedField(
             active_station_meters, active_vertical_meters);
     GeneratedTrackIrregularityMetadata metadata{
         std::move(generated.metadata)};
-    return ResolvedTrackIrregularityField{
-        std::move(field), std::move(metadata)};
+    return ResolvedTrackIrregularityField{std::move(field), std::move(metadata)};
 }
 
 }  // namespace
+
+ResolvedTrackIrregularityField ResolveTrackIrregularityField(const TrackIrregularityData& data) {
+    return {std::make_unique<SpatialField>(data.MakeField()), std::nullopt};
+}
 
 ResolvedTrackIrregularityField ResolveTrackIrregularityField(
     const std::filesystem::path& data_root,
@@ -70,13 +73,11 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
             using Source = std::decay_t<decltype(selected)>;
             if constexpr (std::is_same_v<
                               Source, FrozenTrackIrregularityFieldSource>) {
-                return ResolvedTrackIrregularityField{
-                    std::make_unique<
-                        wheel_rail_contact::TrackIrregularityField>(
-                        LoadTrackIrregularityFieldFromDataRoot(
-                            data_root,
-                            selected.track_irregularity_identifier)),
-                    std::nullopt};
+                return ResolveTrackIrregularityField(
+                    ReadLibraryIrregularity(data_root, selected.track_irregularity_identifier));
+            } else if constexpr (std::is_same_v<Source, ImportedTrackIrregularityFieldSource>) {
+                return ResolveTrackIrregularityField(internal::ReadImportedIrregularity(
+                    selected.project_directory, selected.manifest_path));
             } else if constexpr (std::is_same_v<Source, GeneratedAarTrackIrregularityFieldSource>) {
                 auto generated =
                     track_irregularity::GenerateAarTrackIrregularity(

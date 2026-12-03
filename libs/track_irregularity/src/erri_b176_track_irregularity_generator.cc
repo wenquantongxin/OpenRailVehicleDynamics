@@ -146,11 +146,19 @@ TrackIrregularityChannelSeeds DeriveErriB176TrackIrregularityChannelSeeds(
 
 GeneratedErriB176TrackIrregularity GenerateErriB176TrackIrregularity(
     const ErriB176TrackIrregularityGenerationSpec& specification) {
+    internal::ValidateSpectrum(specification);
+    return internal::GenerateValidatedSpectrum(specification);
+}
+
+void internal::ValidateSpectrum(const ErriB176TrackIrregularityGenerationSpec& specification) {
     ValidateIrregularityLevel(specification.irregularity_level);
     internal::ValidateTrackIrregularityGenerationSpecification(
         kDiagnosticPrefix, specification.frequency_grid,
         specification.station_grid, specification.placement);
+}
 
+GeneratedErriB176TrackIrregularity internal::GenerateValidatedSpectrum(
+    const ErriB176TrackIrregularityGenerationSpec& specification) {
     const std::vector<double> lateral_psd = SampleOneSidedSpatialPsd(
         specification.irregularity_level,
         TrackIrregularityDirection::kLateral,

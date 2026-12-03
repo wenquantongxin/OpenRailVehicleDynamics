@@ -15,13 +15,6 @@ namespace orvd::track_irregularity {
 inline constexpr std::string_view kErriB176RandomPhaseRealizationAlgorithm =
     "orvd-erri-b176-random-phase";
 
-/// QCH Low/High irregularity-amplitude level. `kHigh` denotes the larger PSD,
-/// not a smoother, higher-quality track.
-enum class ErriB176IrregularityLevel {
-    kLow,
-    kHigh,
-};
-
 /// Coefficients of one ERRI B176 horizontal or vertical displacement PSD.
 ///
 /// `S_omega(omega) = b0 / (a0 + a2*omega^2 + a4*omega^4)`, with

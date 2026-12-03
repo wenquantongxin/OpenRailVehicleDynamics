@@ -19,16 +19,17 @@ struct IrregularityChannel {
     IrregularityComponent component;
     std::string_view name, unit, manifest_key, value_key;
     bool required;
+    const wheel_rail_contact::NaturalCubicSpline* SpatialField::Splines::* spline;
 };
 inline constexpr std::array<IrregularityChannel, 4> kIrregularityChannels{
     {{IrregularityComponent::kLateral, "lateral", "m", "lateral_series_identifier",
-      "displacement_meters", true},
+      "displacement_meters", true, &SpatialField::Splines::lateral},
      {IrregularityComponent::kVertical, "vertical", "m", "vertical_series_identifier",
-      "displacement_meters", true},
+      "displacement_meters", true, &SpatialField::Splines::vertical},
      {IrregularityComponent::kGauge, "gauge", "m", "gauge_series_identifier", "displacement_meters",
-      false},
-     {IrregularityComponent::kRoll, "roll", "rad", "roll_series_identifier", "angle_radians",
-      false}}};
+      false, &SpatialField::Splines::gauge},
+     {IrregularityComponent::kRoll, "roll", "rad", "roll_series_identifier", "angle_radians", false,
+      &SpatialField::Splines::roll}}};
 
 struct IrregularitySeries {
     std::string identifier;

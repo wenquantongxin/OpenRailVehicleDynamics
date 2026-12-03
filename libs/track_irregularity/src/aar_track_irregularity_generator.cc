@@ -123,11 +123,19 @@ double EvaluateAarOneSidedSpatialPsd(
 
 GeneratedAarTrackIrregularity GenerateAarTrackIrregularity(
     const AarTrackIrregularityGenerationSpec& specification) {
+    internal::ValidateSpectrum(specification);
+    return internal::GenerateValidatedSpectrum(specification);
+}
+
+void internal::ValidateSpectrum(const AarTrackIrregularityGenerationSpec& specification) {
     ValidateTrackClass(specification.track_class);
     internal::ValidateTrackIrregularityGenerationSpecification(
         kDiagnosticPrefix, specification.frequency_grid,
         specification.station_grid, specification.placement);
+}
 
+GeneratedAarTrackIrregularity internal::GenerateValidatedSpectrum(
+    const AarTrackIrregularityGenerationSpec& specification) {
     const std::vector<double> lateral_psd = SampleOneSidedSpatialPsd(
         specification.track_class, TrackIrregularityDirection::kLateral,
         specification.frequency_grid);

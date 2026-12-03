@@ -1,9 +1,14 @@
+#include <algorithm>
+#include <cmath>
 #include <system_error>
 
 #include "configuration_identifier_validation.h"
+#include "orvd/configuration/resolve_track_irregularity_field.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "track_irregularity_package.h"
+#include "vehicle_project_spectrum_editing.h"
+#include "vehicle_project_track_profile_stations.h"
 
 namespace orvd::vehicle_project_editing {
 namespace fs = std::filesystem;
@@ -11,6 +16,24 @@ using vehicle_project::ImportedIrregularity;
 using vehicle_project::LibraryIrregularity;
 
 namespace {
+vehicle_project::ProjectSpectrum DefaultSpectrumFor(
+    const configuration::TrackGeometryRecord& line) {
+    const double start = line.start_track_station_meters;
+    double end = start;
+    for (const auto& segment : line.curvature_profile.segments)
+        end += internal::TrackSegmentLength(segment);
+    // Ten equal groups place both 10% fade windows on sampling knots.
+    const double groups = std::max(1.0, std::ceil((end - start) / (10 * 0.1)));
+    const double spacing = (end - start) / (10 * groups);
+    const double fade = groups * spacing;
+    return {{start, end, spacing}, {start, end, fade, fade}, 0, {}, {}};
+}
+
+auto& IrregularityOf(auto& project) {
+    if (!project.track)
+        throw std::invalid_argument("track irregularity requires a project with a line");
+    return project.track->irregularity;
+}
 auto* ImportOf(auto& project) {
     return project.track ? std::get_if<ImportedIrregularity>(&project.track->irregularity)
                          : nullptr;
@@ -36,10 +59,8 @@ void VehicleProjectEditingSession::LocateImportedManifest(const fs::path& direct
 }
 
 void VehicleProjectEditingSession::SetIrregularity(vehicle_project::ProjectIrregularity source) {
-    if (!project_.track)
-        throw std::invalid_argument("track irregularity requires a project with a line");
     auto edited = project_;
-    edited.track->irregularity = std::move(source);
+    IrregularityOf(edited) = std::move(source);
     AdoptEdit(std::move(edited));
 }
 
@@ -65,19 +86,39 @@ void VehicleProjectEditingSession::ImportIrregularity(configuration::TrackIrregu
         ref, std::make_shared<const configuration::TrackIrregularityData>(std::move(data)));
 }
 
-std::optional<configuration::TrackIrregularityData> VehicleProjectEditingSession::ReadIrregularity()
-    const {
+void VehicleProjectEditingSession::SelectIrregularitySpectrum(
+    vehicle_project::TrackIrregularitySpectrum spectrum) {
+    const auto* current = std::get_if<vehicle_project::ProjectSpectrum>(&IrregularityOf(project_));
+    if (current && !current->components.empty() && current->components.front().spectrum == spectrum)
+        return;
+    auto selected = current ? *current : DefaultSpectrumFor(project_.track->geometry);
+    if (selected.components.empty())
+        selected.components.push_back(internal::NewSpectrumComponent(spectrum));
+    else
+        selected.components.front().spectrum = spectrum;
+    SetIrregularity(std::move(selected));
+}
+
+std::shared_ptr<const configuration::SpatialField>
+VehicleProjectEditingSession::ResolveIrregularityField() {
+    if (!project_.track)
+        return {};
     const auto& source = project_.track->irregularity;
-    if (const auto* lib = std::get_if<LibraryIrregularity>(&source))
-        return configuration::ReadLibraryIrregularity(data_root_, lib->identifier);
+    const auto* spectrum = std::get_if<vehicle_project::ProjectSpectrum>(&source);
+    if (spectrum && generated_field_ && generated_field_->parameters == *spectrum)
+        return generated_field_->field;
+    fs::path directory;
     if (const auto* ref = std::get_if<ImportedIrregularity>(&source)) {
         const auto& origin = import_origins_.at(ref->manifest_path);
-        if (const auto* directory = std::get_if<fs::path>(&origin))
-            return configuration::internal::ReadImportedIrregularity(*directory,
-                                                                     ref->manifest_path);
-        return *std::get<std::shared_ptr<const configuration::TrackIrregularityData>>(origin);
+        if (const auto* data =
+                std::get_if<std::shared_ptr<const configuration::TrackIrregularityData>>(&origin))
+            return configuration::ResolveTrackIrregularityField(**data).field;
+        directory = std::get<fs::path>(origin);
     }
-    return std::nullopt;
+    auto resolved = vehicle_project::ResolveProjectIrregularity(source, data_root_, directory);
+    if (spectrum)
+        generated_field_ = GeneratedField{*spectrum, resolved};
+    return resolved;
 }
 
 bool VehicleProjectEditingSession::WriteProjectWithImports(

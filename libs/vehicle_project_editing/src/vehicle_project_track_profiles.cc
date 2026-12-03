@@ -7,6 +7,7 @@
 #include "orvd/forces/track_irregularity_on_line.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "vehicle_project_irregularity_channels.h"
+#include "vehicle_project_sequence_edit.h"
 #include "vehicle_project_track_profile_operations.h"
 #include "vehicle_project_track_profile_stations.h"
 
@@ -396,90 +397,60 @@ std::vector<PropertyReading> ReadRow(const auto& profile, Kind kind,
 }
 
 void WriteNumber(auto& raw, double value, Representation as) {
-    if (!std::isfinite(value)) {
-        throw std::invalid_argument("a sequence property must be finite");
-    }
-    if constexpr (std::is_integral_v<std::remove_cvref_t<decltype(raw)>>) {
-        if (value < 0 || std::trunc(value) != value ||
-            value >= static_cast<double>(std::numeric_limits<std::size_t>::max())) {
-            throw std::invalid_argument(
-                "the preceding segment number must be a nonnegative integer");
-        }
-        raw = static_cast<std::size_t>(value);
-    } else if (as == Representation::kRadius) {
+    using Number = std::remove_cvref_t<decltype(raw)>;
+    const auto number = internal::SequenceNumber<Number>(value, "the preceding segment number");
+    if (as == Representation::kRadius) {
         const double curvature = ReciprocalMagnitude(value);
         if (value <= 0 || !std::isfinite(curvature)) {
             throw std::invalid_argument("radius must have a finite positive reciprocal");
         }
         raw = std::copysign(curvature, raw);
     } else {
-        raw = value;
-    }
-}
-
-void MoveRow(auto& rows, std::size_t from, std::size_t to) {
-    if (from < to) {
-        std::rotate(rows.begin() + from, rows.begin() + from + 1, rows.begin() + to + 1);
-    } else {
-        std::rotate(rows.begin() + to, rows.begin() + from, rows.begin() + from + 1);
+        raw = number;
     }
 }
 
 SequenceSubject ChangeTable(auto& profile, Kind kind, SequenceSubject table, std::size_t index,
                             const SequenceEdit& edit) {
     const bool seam = table.table == seams;
-    const std::size_t size = RowCount(profile, seam);
     const auto* insert = std::get_if<InsertSequenceRow>(&edit);
     const auto* move = std::get_if<MoveSequenceRow>(&edit);
-    if (table.index || index > size || (!insert && index == size) || (move && move->to >= size)) {
-        throw std::invalid_argument("invalid table or row index for sequence edit");
-    }
-    if (move && index == move->to) {
-        table.index = index;
-        return table;
-    }
-    auto change = [&](auto& rows, auto make) {
-        if (insert) {
-            rows.insert(rows.begin() + index, make());
-        } else if (move) {
-            MoveRow(rows, index, move->to);
-        } else {
-            rows.erase(rows.begin() + index);
-        }
-    };
     if (seam) {
-        if (insert && insert->choice != quintic.word) {
-            throw std::invalid_argument("unknown seam shape");
-        }
-        change(profile.seam_transitions, [&] {
-            const auto count = profile.segments.size();
-            std::vector<bool> occupied(count ? count - 1 : 0);
-            for (const auto& existing : profile.seam_transitions) {
-                if (existing.preceding_segment_index < occupied.size()) {
-                    occupied[existing.preceding_segment_index] = true;
+        return internal::ChangeSequenceRows(
+            profile.seam_transitions, table, index, edit, [&](std::string_view choice) {
+                if (choice != quintic.word)
+                    throw std::invalid_argument("unknown seam shape");
+                const auto count = profile.segments.size();
+                std::vector<bool> occupied(count ? count - 1 : 0);
+                for (const auto& existing : profile.seam_transitions) {
+                    if (existing.preceding_segment_index < occupied.size()) {
+                        occupied[existing.preceding_segment_index] = true;
+                    }
                 }
-            }
-            const auto free = std::ranges::find(occupied, false);
-            if (free == occupied.end()) {
-                throw std::invalid_argument("no segment boundary is available for a new seam");
-            }
-            return track_geometry::TrackSeamTransition{
-                static_cast<std::size_t>(free - occupied.begin()), 1.0};
-        });
+                const auto free = std::ranges::find(occupied, false);
+                if (free == occupied.end()) {
+                    throw std::invalid_argument("no segment boundary is available for a new seam");
+                }
+                return track_geometry::TrackSeamTransition{
+                    static_cast<std::size_t>(free - occupied.begin()), 1.0};
+            });
     } else {
-        change(profile.segments, [&] {
-            RequireShape(Columns(kind, false).front().property, insert->choice);
-            using Segment =
-                typename std::remove_reference_t<decltype(profile.segments)>::value_type;
-            if constexpr (std::is_same_v<Segment, TrackVerticalSegment>) {
-                return VerticalSegment(insert->choice, 1.0,
-                                       AdjacentGrades(profile.segments, index, index, 0));
-            } else {
-                Segment segment = ConstantScalarSegment{1.0, 0.0};
-                SetShape(segment, kind, insert->choice);
-                return segment;
-            }
-        });
+        auto selected = internal::ChangeSequenceRows(
+            profile.segments, table, index, edit, [&](std::string_view choice) {
+                RequireShape(Columns(kind, false).front().property, choice);
+                using Segment =
+                    typename std::remove_reference_t<decltype(profile.segments)>::value_type;
+                if constexpr (std::is_same_v<Segment, TrackVerticalSegment>) {
+                    return VerticalSegment(choice, 1.0,
+                                           AdjacentGrades(profile.segments, index, index, 0));
+                } else {
+                    Segment segment = ConstantScalarSegment{1.0, 0.0};
+                    SetShape(segment, kind, choice);
+                    return segment;
+                }
+            });
+        if (move && move->to == index)
+            return selected;
         // A seam survives while its original neighbours stay adjacent in order, counting the end
         // as the last segment's neighbour. A move removes a segment and then inserts it.
         std::vector<track_geometry::TrackSeamTransition> surviving;
@@ -506,17 +477,11 @@ SequenceSubject ChangeTable(auto& profile, Kind kind, SequenceSubject table, std
             surviving.push_back(window);
         }
         profile.seam_transitions = std::move(surviving);
+        return selected;
     }
-    if (insert) {
-        table.index = index;
-    } else if (move) {
-        table.index = move->to;
-    }
-    return table;
 }
-}  // namespace
 
-std::expected<const PropertyDescription*, std::string> internal::DescribeTrackRowProperty(
+std::expected<const PropertyDescription*, std::string> DescribeProfileRowProperty(
     const SequenceSubject& row, std::string_view name) {
     const auto columns = Columns(ProfileOf(row).kind, row.table == seams);
     for (const auto& column : columns) {
@@ -527,19 +492,18 @@ std::expected<const PropertyDescription*, std::string> internal::DescribeTrackRo
     return std::unexpected("no sequence row property named '" + std::string(name) + "'");
 }
 
-std::vector<PropertyReading> internal::ReadTrackRowProperties(
+std::vector<PropertyReading> ReadProfileRowProperties(
     const vehicle_project::VehicleProject& project, const SequenceSubject& subject) {
     const auto kind = ProfileOf(subject).kind;
     return WithProfile(GeometryOf(project), kind,
                        [&](const auto& profile) { return ReadRow(profile, kind, subject); });
 }
 
-std::expected<PropertySubject, SubjectEditRefusal> internal::AssignTrackRowProperty(
-    vehicle_project::VehicleProject& project, const SequenceSubject& row, std::string_view name,
-    const PropertyValue& value) {
-    try {
-        const auto kind = ProfileOf(row).kind;
-        WithProfile(GeometryOf(project), kind, [&](auto& profile) {
+void AssignProfileRowProperty(vehicle_project::VehicleProject& project, const SequenceSubject& row,
+                              std::string_view name, const PropertyValue& value) {
+    const auto kind = ProfileOf(row).kind;
+    WithProfile(
+        GeometryOf(project), kind, [&](auto& profile) {
             RequireRow(profile, row);
             if (row.table == segments && name == "shape") {
                 const auto* token = std::get_if<PropertyToken>(&value);
@@ -577,24 +541,17 @@ std::expected<PropertySubject, SubjectEditRefusal> internal::AssignTrackRowPrope
                 throw std::invalid_argument("the selected row has no such property");
             }
         });
-        return row;
-    } catch (const std::invalid_argument& e) {
-        return std::unexpected(SubjectEditRefusal{row, std::string(name), e.what()});
-    }
 }
 
-std::expected<SequenceSubject, SubjectEditRefusal> internal::EditTrackSequence(
-    vehicle_project::VehicleProject& project, const SequenceSubject& table, std::size_t index,
-    const SequenceEdit& edit) {
-    try {
-        const auto kind = ProfileOf(table).kind;
-        return WithProfile(GeometryOf(project), kind, [&](auto& profile) {
-            return ChangeTable(profile, kind, table, index, edit);
-        });
-    } catch (const std::invalid_argument& e) {
-        return std::unexpected(SubjectEditRefusal{table, std::nullopt, e.what()});
-    }
+SequenceSubject EditProfileSequence(vehicle_project::VehicleProject& project,
+                                    const SequenceSubject& table, std::size_t index,
+                                    const SequenceEdit& edit) {
+    const auto kind = ProfileOf(table).kind;
+    return WithProfile(GeometryOf(project), kind, [&](auto& profile) {
+        return ChangeTable(profile, kind, table, index, edit);
+    });
 }
+}  // namespace
 
 void internal::AppendTrackProfiles(const TrackGeometryRecord& geometry,
                                    std::vector<ModelTreeNode>& nodes) {
@@ -632,8 +589,9 @@ void internal::AppendTrackProfiles(const TrackGeometryRecord& geometry,
     }
 }
 
-SequenceTable ReadTrackTable(const vehicle_project::VehicleProject& project,
-                             const SequenceSubject& subject) {
+namespace {
+SequenceTable ReadProfileTable(const vehicle_project::VehicleProject& project,
+                               const SequenceSubject& subject) {
     const auto& group = ProfileOf(subject);
     const bool seam = subject.table == seams;
     const auto columns = Columns(group.kind, seam);
@@ -668,6 +626,16 @@ SequenceTable ReadTrackTable(const vehicle_project::VehicleProject& project,
         }
     });
     return table;
+}
+
+}  // namespace
+
+void internal::RegisterTrackProfileSequences(SequenceRegistry& registry) {
+    static constexpr SequenceOperations operations{
+        ReadProfileTable,         ReadProfileRowProperties, DescribeProfileRowProperty,
+        AssignProfileRowProperty, EditProfileSequence,      true};
+    for (const auto& profile : profiles)
+        registry.emplace(profile.key, &operations);
 }
 
 MechanicalCheckRefusal internal::LocateTrackGeometryRefusal(
@@ -762,10 +730,97 @@ ProfilePlot SamplePlot(const TrackGeometryRecord& geometry, const Profile& group
     return plot;
 }
 
+std::pair<double, double> ExtremumStations(const wheel_rail_contact::NaturalCubicSpline& spline,
+                                           double first, double last) {
+    double low_station = first, high_station = first;
+    double low = spline.Evaluate(first), high = low;
+    const auto observe = [&](double station, double value) {
+        if (value < low) {
+            low = value;
+            low_station = station;
+        }
+        if (value > high) {
+            high = value;
+            high_station = station;
+        }
+    };
+    const auto last_segment = spline.segment_at(last);
+    for (std::size_t i = spline.segment_at(first); i <= last_segment; ++i) {
+        const double start = spline.knot(i);
+        const auto& c = spline.polynomial(i);
+        if (start > first && start < last)
+            observe(start, c.constant);
+        const auto extremum = [&](double t) {
+            if (t > 0 && t < 1) {
+                const double station = start + t / c.inverse_spacing;
+                if (station > first && station < last)
+                    observe(station, ((c.cubic * t + c.quadratic) * t + c.linear) * t + c.constant);
+            }
+        };
+        const double a = 3 * c.cubic, b = 2 * c.quadratic;
+        if (a == 0) {
+            if (b != 0)
+                extremum(-c.linear / b);
+        } else {
+            const double discriminant = b * b - 4 * a * c.linear;
+            if (discriminant > 0) {
+                const double q = -0.5 * (b + std::copysign(std::sqrt(discriminant), b));
+                extremum(q / a);
+                extremum(c.linear / q);
+            }
+        }
+    }
+    observe(last, spline.Evaluate(last));
+    return {low_station, high_station};
+}
+
+// Keep both sides of the active-domain edges when they fit, then sample interval extrema.
+void SampleChannel(PlotCurve& curve, const wheel_rail_contact::NaturalCubicSpline& spline,
+                   double from, double to, double active_from, double active_to, std::size_t count,
+                   const auto& value) {
+    std::vector<double> stations{from, to};
+    const double first = std::max(from, active_from), last = std::min(to, active_to);
+    if (first <= last) {
+        if (from < first) {
+            stations.push_back(std::nextafter(first, from));
+            stations.push_back(first);
+        }
+        if (last < to) {
+            stations.push_back(last);
+            stations.push_back(std::nextafter(last, to));
+        }
+        if (stations.size() > count)
+            stations.resize(2);
+        const std::size_t remaining = count - stations.size();
+        if (remaining == 1) {
+            const auto [low, high] = ExtremumStations(spline, first, last);
+            const auto chord_error = [&](double s) {
+                return std::abs(value(s) -
+                                std::lerp(value(from), value(to), (s - from) / (to - from)));
+            };
+            stations.push_back(chord_error(low) > chord_error(high) ? low : high);
+        } else {
+            const auto bins = remaining / 2;
+            for (std::size_t i = 0; i < bins; ++i) {
+                const double a = std::lerp(first, last, static_cast<double>(i) / bins);
+                const double b = std::lerp(first, last, static_cast<double>(i + 1) / bins);
+                const auto [low, high] = ExtremumStations(spline, a, b);
+                stations.push_back(low);
+                stations.push_back(high);
+            }
+        }
+    }
+    std::ranges::sort(stations);
+    stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
+    for (double station : stations)
+        curve.points.push_back({station, value(station)});
+}
+
 }  // namespace
 
 std::optional<PropertySubject> PlotSubjectFor(const PropertySubject& subject) {
-    if (const auto* row = std::get_if<SequenceSubject>(&subject))
+    if (const auto* row = std::get_if<SequenceSubject>(&subject);
+        row && internal::OperationsFor(*row).has_plot)
         return SequenceSubject{row->group, row->table};
     if (subject == PropertySubject{ProjectSettings::kTrackCrossSection})
         return subject;
@@ -820,39 +875,34 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
             plot.curves.push_back(
                 {{"Nominal gauge", "名义轨距"}, {{(*range)[0], nominal}, {(*range)[1], nominal}}});
         }
-        std::optional<configuration::TrackIrregularityData> data;
-        std::optional<configuration::SpatialField> field;
+        std::shared_ptr<const configuration::SpatialField> field;
         try {
-            data = ReadIrregularity();
-            if (data)
-                field.emplace(data->MakeField());
+            field = ResolveIrregularityField();
         } catch (const std::exception&) {
             if (gauge_plot)
                 return plot;
             throw;
         }
-        const auto index = static_cast<std::size_t>(channel - channels.begin());
-        const auto* grid = data ? &data->channels[index].stations : nullptr;
-        if (!range) {
-            range = grid && !grid->empty() ? std::array{grid->front(), grid->back()}
-                                           : line_range(ProjectLine());
-        }
+        const auto splines = field ? field->splines() : configuration::SpatialField::Splines{};
+        const auto* spline = splines.*channel->spline;
+        if (!range)
+            range = spline ? std::array{spline->knot(0), spline->knot(spline->size() - 1)}
+                           : line_range(ProjectLine());
         const auto [from, to] = plot.range = *range;
         Title supplied{"Supplied channels: ", "已提供通道："};
         bool any = false;
-        if (data)
-            for (std::size_t i = 0; i < channels.size(); ++i) {
-                if (data->channels[i].stations.empty())
-                    continue;
-                if (any) {
-                    supplied.en += ", ";
-                    supplied.zh += "、";
-                }
-                const auto title = internal::ChannelPage(channels[i].component).title;
-                supplied.en += title.en;
-                supplied.zh += title.zh;
-                any = true;
+        for (const auto& supplied_channel : channels) {
+            if (!(splines.*supplied_channel.spline))
+                continue;
+            if (any) {
+                supplied.en += ", ";
+                supplied.zh += "、";
             }
+            const auto title = internal::ChannelPage(supplied_channel.component).title;
+            supplied.en += title.en;
+            supplied.zh += title.zh;
+            any = true;
+        }
         if (!any) {
             supplied.en += "none";
             supplied.zh += "无";
@@ -860,38 +910,26 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
         plot.note = std::move(supplied);
         auto& curve = plot.curves.emplace_back(
             gauge_plot ? PropertyTitle{"Gauge after narrowing", "扣除缩窄后的轨距"} : page.title);
-        if (!grid || grid->empty()) {
+        if (!spline) {
             const double value = gauge_plot ? nominal : 0.0;
             curve.points = {{from, value}, {to, value}};
             return plot;
         }
-        std::vector<double> stations;
-        const auto include = [&](double s) {
-            if (s >= from && s <= to)
-                stations.push_back(s);
-        };
-        for (std::size_t i = 0; i < count; ++i)
-            include(std::lerp(from, to, static_cast<double>(i) / (count - 1)));
-        for (double s : *grid)
-            include(s);
-        const auto boundaries = [&](double start, double end) {
-            include(start);
-            include(end);
-            include(std::nextafter(start, -std::numeric_limits<double>::infinity()));
-            include(std::nextafter(end, std::numeric_limits<double>::infinity()));
-        };
-        boundaries(grid->front(), grid->back());
-        if (gauge_plot)
-            boundaries(line->start_track_station_meters(), line->end_track_station_meters());
-        std::ranges::sort(stations);
-        stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
-        for (double s : stations) {
-            const double value = (!gauge_plot || forces::IrregularityOnLineAt(*line, &*field, s))
-                                     ? ((*field).*page.value)(s)
-                                     : 0.0;
-            curve.points.push_back({s, gauge_plot ? nominal - value : value});
+        double active_from = spline->knot(0), active_to = spline->knot(spline->size() - 1);
+        if (gauge_plot) {
+            active_from = std::max(active_from, line->start_track_station_meters());
+            active_to = std::min(active_to, line->end_track_station_meters());
         }
+        SampleChannel(curve, *spline, from, to, active_from, active_to, count, [&](double s) {
+            const double value =
+                (!gauge_plot || forces::IrregularityOnLineAt(*line, field.get(), s))
+                    ? ((*field).*page.value)(s)
+                    : 0.0;
+            return gauge_plot ? nominal - value : value;
+        });
         return plot;
+    } catch (const track_irregularity::GenerationParameterError&) {
+        return std::nullopt;
     } catch (const track_geometry::TrackGeometryValidationError&) {
         return std::nullopt;
     }

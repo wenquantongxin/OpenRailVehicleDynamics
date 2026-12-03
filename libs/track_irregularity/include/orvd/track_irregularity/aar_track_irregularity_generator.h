@@ -20,11 +20,6 @@ inline constexpr std::string_view kAarChannelSeedDerivationAlgorithm =
 inline constexpr std::string_view kAarFrequencyGridAlgorithm =
     kTrackIrregularityFrequencyGridAlgorithm;
 
-enum class AarTrackClass {
-    kAar5,
-    kAar6,
-};
-
 /// Complete caller-owned identity of one generated two-channel realization.
 struct AarTrackIrregularityGenerationSpec {
     AarTrackClass track_class{AarTrackClass::kAar5};

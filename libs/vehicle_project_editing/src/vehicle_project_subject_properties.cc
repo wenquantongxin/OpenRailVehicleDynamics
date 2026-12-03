@@ -11,8 +11,8 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
+#include "vehicle_project_sequence_operations.h"
 #include "vehicle_project_settings_property_tables.h"
-#include "vehicle_project_track_profile_operations.h"
 
 namespace orvd::vehicle_project_editing {
 namespace {
@@ -281,6 +281,12 @@ PropertyDescription DescribeSettingsMember(
     return {.name = name, .value_kind = PropertyValueKind::kText};
 }
 
+template <typename Record>
+PropertyDescription DescribeSettingsMember(std::string_view name,
+                                           const internal::SettingsSeedMember<Record>&) {
+    return {.name = name, .value_kind = PropertyValueKind::kText};
+}
+
 template <typename Record, typename Value, typename Access>
 PropertyDescription DescribeSettingsMember(
     std::string_view name, const SettingsTokenMember<Record, Value, Access>& token) {
@@ -336,6 +342,12 @@ template <typename Record>
 std::optional<PropertyValue> ReadSettingsMember(
     const Record& record, const SettingsRecordMember<Record, std::size_t>& member) {
     return static_cast<double>(member.in_const(record));
+}
+
+template <typename Record>
+std::optional<PropertyValue> ReadSettingsMember(
+    const Record& record, const internal::SettingsSeedMember<Record>& member) {
+    return PropertyText{std::to_string(member.in_const(record))};
 }
 
 template <typename Record, template <typename, typename> class Access>
@@ -424,7 +436,7 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
         return DescribeElementProperty(element->kind, property_name);
     }
     if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
-        return internal::DescribeTrackRowProperty(*sequence, property_name);
+        return internal::OperationsFor(*sequence).describe(*sequence, property_name);
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     const std::span<const PropertyDescription> descriptions = DescribeSettingsProperties(settings);
@@ -458,7 +470,7 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
                                 });
     }
     if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
-        return internal::ReadTrackRowProperties(project, *sequence);
+        return internal::OperationsFor(*sequence).read(project, *sequence);
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     return internal::VisitProjectSettings(settings, [&project]<typename Records>(Records) {

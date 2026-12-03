@@ -160,7 +160,8 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
     const auto at = [&](double station) {
         const auto base = track.line.EvaluateTrackFrame(station).pose();
         const auto placed = wheel_rail_contact::PlaceRailSectionAtStation(
-            nominal, side, forces::IrregularityOnLineAt(track.line, track.field, station), station);
+            nominal, side, forces::IrregularityOnLineAt(track.line, track.irregularity, station),
+            station);
         const auto& rotation = base.rotation_inertial_from_track();
         SectionSample sample{station,
                              {base.origin_in_inertial_meters() + rotation * placed.OffsetInTrack(),
@@ -173,7 +174,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
                     sample.frame.origin + sample.frame.rotation * Eigen::Vector3d(0, y, z);
         return sample;
     };
-    // Respect each independent spline grid before reducing drawing samples.
+    // Refine the actual swept corners between the tolerance-selected stations.
     constexpr double allowance = (kTrackToleranceMeters - kSectionToleranceMeters) / 3;
     std::vector<SectionSample> samples{at(stations.front())};
     const auto refine = [&](auto& self, const SectionSample& a, const SectionSample& b) -> void {
@@ -215,6 +216,67 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
     reduce(reduce, 0, samples.size() - 1);
     return displayed;
 }
+struct DerivativeBounds {
+    double first, second, third;
+};
+DerivativeBounds BoundsOf(const wheel_rail_contact::NaturalCubicSpline::SegmentPolynomial& c) {
+    const double inverse_spacing_squared = c.inverse_spacing * c.inverse_spacing;
+    const double second = 2.0 * c.quadratic;
+    const double third = 6.0 * c.cubic;
+    // The quadratic first derivative lies inside the hull of its three Bernstein coefficients.
+    const double first = std::max({std::abs(c.linear), std::abs(c.linear + c.quadratic),
+                                   std::abs(c.linear + second + 3 * c.cubic)});
+    return {first * c.inverse_spacing,
+            std::max(std::abs(second), std::abs(second + third)) * inverse_spacing_squared,
+            std::abs(third) * inverse_spacing_squared * c.inverse_spacing};
+}
+
+// A chord of length h on a scalar curve has error at most h² max|f''|/8.
+// Accumulate adjacent spline segments until that bound requires a rail section. Displacement
+// moves the rail origin; roll and the two slope angles also move its profile corners.
+void AddFieldStations(const wheel_rail_contact::NaturalCubicSpline& spline,
+                      configuration::IrregularityComponent channel, double first, double last,
+                      double arm, double roll_arm, const auto& insert) {
+    if (first >= last)
+        return;
+    using enum configuration::IrregularityComponent;
+    const double amplitude = channel == kRoll ? roll_arm : (channel == kGauge ? 0.5 : 1.0);
+    const double slope_arm = channel == kRoll ? 0.0 : (channel == kGauge ? 0.5 * arm : arm);
+    constexpr double tolerance = (kTrackToleranceMeters - kSectionToleranceMeters) /
+                                 (3 * configuration::kIrregularityChannels.size());
+    const auto exceeds = [](double curvature, double length) {
+        return curvature * length * length > 8 * tolerance;
+    };
+    double anchor = first, largest = 0;
+    const auto last_segment = spline.segment_at(last);
+    for (std::size_t i = spline.segment_at(first); i <= last_segment; ++i) {
+        const double a = std::max(first, spline.knot(i)), b = std::min(last, spline.knot(i + 1));
+        if (a >= b)
+            continue;
+        const auto d = BoundsOf(spline.polynomial(i));
+        const double curvature =
+            amplitude * (d.second + (channel == kRoll ? d.first * d.first : 0.0)) +
+            slope_arm * (d.third + d.second * d.second);
+        largest = std::max(largest, curvature);
+        if (!exceeds(largest, b - anchor))
+            continue;
+        if (anchor < a)
+            insert(a);
+        anchor = a;
+        largest = curvature;
+        const auto split = [&](auto& self, double left, double right) -> void {
+            const double mid = std::midpoint(left, right);
+            if (left < mid && mid < right && exceeds(curvature, right - left)) {
+                self(self, left, mid);
+                insert(mid);
+                anchor = mid;
+                self(self, mid, right);
+            }
+        };
+        split(split, a, b);
+    }
+}
+
 }  // namespace
 
 void DrawProjectTrack(const PreviewTrack& track, double first, double last,
@@ -224,7 +286,7 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
         for (std::size_t index = 0; index < track.rails.size(); ++index) {
             const auto& rail = track.rails[index];
             std::optional<wheel_rail_contact::SideResolvedProfile> raw;
-            if (track.field)
+            if (track.irregularity)
                 raw = track.record.cross_section.rail_profile.ResolveForSide(
                     index == 0 ? wheel_rail_contact::WheelSide::kLeft
                                : wheel_rail_contact::WheelSide::kRight);
@@ -270,14 +332,14 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
             self(self, mid, to);
         } else {
             preview.path_frames.push_back(line.EvaluateTrackFrame(to).pose());
-            if (track.field)
+            if (track.irregularity)
                 section_stations.push_back(to);
         }
     };
     preview.path_frames.push_back(line.EvaluateTrackFrame(start).pose());
     for (std::size_t i = 1; i < boundaries.size(); ++i)
         sample(sample, boundaries[i - 1], boundaries[i]);
-    if (!track.field || preview.swept_sections.empty())
+    if (!track.irregularity || preview.swept_sections.empty())
         return;
     section_stations.push_back(last);
     const auto insert = [&](double s) {
@@ -286,13 +348,26 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
     };
     insert(std::nextafter(start, -std::numeric_limits<double>::infinity()));
     insert(std::nextafter(end, std::numeric_limits<double>::infinity()));
-    for (const auto& channel : track.irregularity->channels) {
-        if (channel.stations.empty())
+    double roll_arm = 0;
+    for (const auto& rail : track.rails)
+        roll_arm = std::max(roll_arm,
+                            std::hypot(rail.datum.lateral_datum_meters,
+                                       track.contact->rail_profile_vertical_datum.offset_meters) +
+                                section.radius);
+    const auto splines = track.irregularity->splines();
+    for (const auto& channel : configuration::kIrregularityChannels) {
+        const auto* spline = splines.*channel.spline;
+        if (!spline)
             continue;
-        for (auto station : channel.stations)
-            insert(station);
-        insert(std::nextafter(channel.stations.front(), -std::numeric_limits<double>::infinity()));
-        insert(std::nextafter(channel.stations.back(), std::numeric_limits<double>::infinity()));
+        const double a = std::max(start, spline->knot(0));
+        const double b = std::min(end, spline->knot(spline->size() - 1));
+        if (a > b)
+            continue;
+        insert(a);
+        insert(b);
+        insert(std::nextafter(a, -std::numeric_limits<double>::infinity()));
+        insert(std::nextafter(b, std::numeric_limits<double>::infinity()));
+        AddFieldStations(*spline, channel.component, a, b, section.radius, roll_arm, insert);
     }
     std::ranges::sort(section_stations);
     section_stations.erase(std::unique(section_stations.begin(), section_stations.end()),

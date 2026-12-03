@@ -48,6 +48,16 @@ class NaturalCubicSpline {
     NaturalCubicSpline(std::span<const double> knots,
                        std::span<const double> values);
 
+    // The effective knot on the general or uniform grid; endpoints retain their declared stations.
+    [[nodiscard]] double knot(std::size_t index) const;
+    // The segment polynomial uses t = (x - knot(i)) * inverse_spacing.
+    struct SegmentPolynomial {
+        double constant{}, linear{}, quadratic{}, cubic{}, inverse_spacing{};
+    };
+    [[nodiscard]] const SegmentPolynomial& polynomial(std::size_t index) const {
+        return segments_[index];
+    }
+    [[nodiscard]] std::size_t segment_at(double station) const { return Locate(station).segment; }
     [[nodiscard]] double Evaluate(double abscissa) const;
     [[nodiscard]] double EvaluateFirstDerivative(double abscissa) const;
     [[nodiscard]] double EvaluateSecondDerivative(double abscissa) const;
@@ -80,14 +90,7 @@ class NaturalCubicSpline {
         double first_derivative{0.0};
     };
 
-    // One segment's cubic in the local parameter t = (s - x_i) / h_i, stored in
-    // the scaled Hermite form so that evaluation never divides.
-    struct SegmentCoefficients {
-        double constant{0.0};
-        double linear{0.0};
-        double quadratic{0.0};
-        double cubic{0.0};
-        double inverse_spacing{0.0};
+    struct SegmentCoefficients : SegmentPolynomial {
         double inverse_spacing_squared{0.0};
     };
 

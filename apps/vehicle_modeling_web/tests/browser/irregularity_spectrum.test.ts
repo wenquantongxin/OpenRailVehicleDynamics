@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { modelingBrowser } from './modeling_browser.ts';
+
+test('generate a spectrum, edit its full-width seed and navigate to an invalid wavelength', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
+  await page.locator('[data-row="track"] .row-label').click();
+  await page.locator('[data-subject="settings/track_irregularity"] .row-toggle').click();
+  const choose = page.locator('[data-row="generate_track_irregularity"]');
+  await choose.getByRole('combobox').selectOption('erri_b176_low');
+  await choose.getByRole('button', { name: /Apply/ }).click();
+
+  const parameters = page.locator('[data-subject="settings/spectrum_parameters"]');
+  const alignment = page.locator('[data-subject="settings/alignment"] .row-label');
+  const curve = page.locator('figure polyline');
+  await alignment.click();
+  await curve.waitFor();
+  const before = await curve.getAttribute('points');
+  assert.ok(before);
+  const channels = await page.locator('figure p').innerText();
+  assert.match(channels, /Alignment/);
+  assert.match(channels, /Longitudinal level/);
+  assert.doesNotMatch(channels, /Gauge narrowing|Cross level/);
+
+  await parameters.locator('.row-label').click();
+  const seed = page.locator('[data-property="realization_seed"] input');
+  const decimal = '18446744073709551615';
+  await seed.fill(decimal);
+  const revision = page.locator('header .meta').getByText(/^\d+$/);
+  const next = Number(await revision.innerText()) + 1;
+  await seed.press('Enter');
+  await page.locator('header .meta').getByText(String(next), { exact: true }).waitFor();
+  await alignment.click();
+  await curve.waitFor();
+  assert.notEqual(await curve.getAttribute('points'), before);
+  await page.locator('header button[title="Ctrl+S"]').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('spectrum_example');
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.waitFor({ state: 'hidden' });
+  const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.vehicle_project.json'), 'utf8'));
+  assert.equal(saved.track.irregularity.spectrum.realization_seed, decimal);
+
+  await parameters.locator('.row-toggle').click();
+  await page.locator('[data-subject="sequence/spectrum/components/"] .row-label').click();
+  await page.locator('.sequence-editor').getByRole('button', { name: '0', exact: true }).click();
+  const wavelength = page.locator('[data-property="minimum_wavelength_meters"] input');
+  await wavelength.fill('0');
+  await wavelength.press('Enter');
+  const error = page.locator('.check-refusals button:visible').filter({ hasText: /maximum_cycles_per_meter/ }).first();
+  await error.waitFor();
+  await parameters.locator('.row-label').click();
+  await error.click();
+  await page.waitForFunction(() => document.activeElement?.closest('[data-property]')?.getAttribute('data-property') === 'minimum_wavelength_meters');
+  assert.equal(await wavelength.inputValue(), '0');
+});
