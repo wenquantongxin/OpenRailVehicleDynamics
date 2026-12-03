@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "orvd/configuration/resolved_startup_state.h"
+#include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
@@ -17,7 +18,6 @@
 // files are named or where an installation puts them.
 
 namespace orvd::configuration {
-struct VehicleContactRecord;
 struct TrackCrossSection;
 }  // namespace orvd::configuration
 
@@ -49,7 +49,7 @@ struct BoundWheelRailContact {
 };
 
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
+    const WheelProfileSource& wheel_profile_source, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section);
 

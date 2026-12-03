@@ -38,7 +38,7 @@ class VehicleInstanceAssembler {
         const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
         const ConsistDefinition& consist, PreparedVehicleContact contact,
         track_geometry::TrackGeometry line, double layout_station,
-        std::unique_ptr<wheel_rail_contact::TrackIrregularityField> irregularity);
+        std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity);
 };
 
 }  // namespace orvd::configuration::internal

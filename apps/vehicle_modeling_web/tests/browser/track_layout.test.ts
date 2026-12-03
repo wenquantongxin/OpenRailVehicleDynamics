@@ -26,12 +26,15 @@ test('a starting section with another rail reports the datum and accepts the val
   await gz18.getByRole('button').click();
   const refusal = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /rail vertical datum/ });
   await refusal.click();
-  const offset = page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input:focus');
+  const datumProfile = page.locator('[data-property="rail_profile_identifier"]');
+  await datumProfile.getByText(profile.profile_identifier, { exact: true }).waitFor();
+  const offset = page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input');
   const value = await offset.inputValue();
   await offset.fill('');
   await offset.fill(value);
   await offset.press('Enter');
   await page.getByText('Check passed', { exact: true }).waitFor();
+  await datumProfile.getByText('other_rail', { exact: true }).waitFor();
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await refusal.waitFor();
 });

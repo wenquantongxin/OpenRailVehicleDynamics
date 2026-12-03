@@ -11,11 +11,10 @@
 // A check runs, in order, the project's own invariants
 // (vehicle_project::RequireVehicleProjectInvariants), generation of the
 // vehicle definition (vehicle_project::GenerateVehicleDefinition), the
-// declaration rules a vehicle file's definition obeys on that generated
-// definition, and, unless those refused or the project states no gravity, the
-// start-up-free assembly (configuration::AssembleVehicleSystem) under the
-// project's gravity, including the contact declaration when one is provided.
-// An embedded line is checked by constructing its geometry.
+// declaration rules for that definition, and mechanical assembly under the project's
+// gravity. An embedded line is checked by constructing its geometry. A complete
+// project is assembled with its initial context. A draft can still be checked
+// and drawn when only start-up is refused.
 // Refusals and warnings carry the rule's own reason and the location it identifies.
 // Nothing here restates or anticipates their rules, and a faulty project never
 // makes a check throw. The check passes when nothing was refused.
@@ -28,6 +27,8 @@ struct MechanicalCheckMessage {
     std::optional<PropertySubject> subject{};
     std::optional<std::string> property_name{};
     std::string reason;
+
+    bool operator==(const MechanicalCheckMessage&) const = default;
 };
 
 struct MechanicalCheckReport {

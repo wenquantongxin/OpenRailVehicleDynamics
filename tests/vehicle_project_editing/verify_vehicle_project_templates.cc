@@ -43,7 +43,7 @@ void VerifyTemplate(const VehicleProjectFileLocation& template_location,
     Require(ReadBytes(vehicle_project::VehicleProjectFilePath(written)) ==
                 ReadBytes(vehicle_project::VehicleProjectFilePath(template_location)),
             what + " is not in the writer's own form: written again, it gives other bytes");
-    vehicle_project_editing::VehicleProjectEditingSession session(project);
+    vehicle_project_editing::VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
     RequireCheckPasses(session, what);
 }
 

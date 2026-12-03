@@ -12,8 +12,9 @@
 #include <utility>
 #include <vector>
 
-#include "orvd/configuration/initial_positions.h"
+#include "orvd/configuration/mechanical_initial_state.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "record_validation_error.h"
 #include "resolved_startup_state_invariants.h"
 #include "track_initial_pose.h"
 #include "vehicle_instance_assembly.h"
@@ -22,7 +23,6 @@ namespace orvd::configuration {
 namespace {
 
 using multibody_model::MultibodyModel;
-using system_assembly::SystemInstance;
 using system_assembly::SystemRuntimeContext;
 
 // The three track coordinates in the same order as a project's position vector.
@@ -122,8 +122,13 @@ void RequireExactCover(std::vector<ClaimedRange> claims, int total,
 
 void RequireFiniteStation(double station, const std::string& body_name) {
     if (!std::isfinite(station)) {
-        Reject("the station of '" + body_name + "' is " + Describe(station) +
-               ", which is not finite");
+        internal::WithRecordLocation(
+            typeid(FreeBodyStartupState), body_name,
+            [&] {
+                Reject("the station of '" + body_name + "' is " + Describe(station) +
+                       ", which is not finite");
+            },
+            "track_station_from_layout_zero_meters");
     }
 }
 
@@ -183,8 +188,9 @@ internal::TrackBodyAtStation internal::TrackLayoutZero::Locate(
     return {std::move(body), station};
 }
 
-internal::PlacedTrackBody internal::TrackBodyAtStation::PlaceOn(
-    const track_geometry::TrackGeometry& line) const {
+WorldBodyInitialState internal::TrackBodyAtStation::PlaceOn(
+    const track_geometry::TrackGeometry& line, const Eigen::Vector3d& origin_velocity_in_track,
+    const Eigen::Vector3d& angular_velocity_in_body) const {
     const auto& position = local_pose.position_meters;
     const auto frame = line.EvaluateTrackFrame(station_meters).pose();
     const auto& rotation = frame.rotation_inertial_from_track();
@@ -193,7 +199,9 @@ internal::PlacedTrackBody internal::TrackBodyAtStation::PlaceOn(
         frame.origin_in_inertial_meters() +
             rotation * Eigen::Vector3d(0, position.y(), position.z()),
         Eigen::Quaterniond(rotation) * local_pose.rotation_reference_from_body};
-    return {rotation, std::move(world_pose)};
+    // Both velocities are inertial. Express the linear velocity in world axes at this
+    // station; no transport term of the track frame enters.
+    return {std::move(world_pose), rotation * origin_velocity_in_track, angular_velocity_in_body};
 }
 
 internal::InitialBodyStations internal::ResolveInitialBodyStations(
@@ -354,228 +362,37 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         }
     }
 
-    // 6. Names to handles, indices and ranges. Nothing below indexes by
-    // declaration order: the model's arrangement is its own business.
-    const SystemInstance& instance = system.system();
-    const int position_count = model.num_generalized_positions();
-    const int velocity_count = model.num_generalized_velocities();
-
-    // A coordinate range can only come from the model, so these are built by
-    // aggregate initialisation rather than declared and then filled in.
-    struct PlacedBody {
-        const FreeBodyStartupState* state;
-        multibody_model::GeneralizedPositionRange positions;
-        multibody_model::GeneralizedVelocityRange velocities;
-        const TrackBodyAtStation& location;
-    };
-    std::vector<PlacedBody> placed_bodies;
-    std::vector<ClaimedRange> position_claims;
-    std::vector<ClaimedRange> velocity_claims;
-    placed_bodies.reserve(startup_state.free_body_startup_states.size());
-    for (const FreeBodyStartupState& body :
-         startup_state.free_body_startup_states) {
-        const multibody_model::RigidBodyHandle handle =
-            model.GetRigidBodyByName(body.body_name);
-        if (!model.IsFreeBody(handle)) {
-            Reject("'" + body.body_name +
-                   "' has a free-body start-up state, but this model does not "
-                   "declare it free; its coordinates belong to the joints that "
-                   "relate it");
-        }
+    MechanicalInitialState mechanical{
+        {},
+        std::move(expanded.revolute_joint_startup_states),
+        std::move(expanded.ball_rpy_joint_startup_states),
+        std::move(expanded.series_spring_viscous_damper_force_states),
+        std::move(expanded.point_to_point_series_spring_bilinear_damper_force_states),
+        std::move(expanded.translational_spring_damper_nominal_forces)};
+    for (const auto& body : startup_state.free_body_startup_states) {
         // Near-zero and through-zero wheel-rail physics has not been qualified
         // against the reference tool. This is a physics debt, not a missing accessor.
-        if (contact_carrier_bodies.contains(body.body_name) &&
-            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
-                    .x() <= 0.0) {
-            Reject("contact carrier body '" + body.body_name +
-                   "' requires positive initial longitudinal velocity");
+        const auto& velocity =
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+        if (contact_carrier_bodies.contains(body.body_name) && velocity.x() <= 0.0) {
+            internal::WithRecordLocation(
+                typeid(FreeBodyStartupState), body.body_name,
+                [&] {
+                    Reject("contact carrier body '" + body.body_name +
+                           "' requires positive initial longitudinal velocity");
+                },
+                "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_"
+                "second");
         }
-        const PlacedBody placed{&body, model.GetFreeBodyPositionRange(handle),
-                                model.GetFreeBodyVelocityRange(handle),
-                                stations_by_body.at(body.body_name)};
-        position_claims.push_back(ClaimedRange{
-            placed.positions.start(), placed.positions.size(), body.body_name});
-        velocity_claims.push_back(
-            ClaimedRange{placed.velocities.start(), placed.velocities.size(),
-                         body.body_name});
-        placed_bodies.push_back(placed);
+        mechanical.free_bodies.push_back(
+            stations_by_body.at(body.body_name)
+                .PlaceOn(
+                    line, velocity,
+                    body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second));
     }
+    auto context = mechanical.MakeInitialRuntimeContext(system);
 
-    struct PlacedJoint {
-        const RevoluteJointStartupState* state;
-        multibody_model::GeneralizedPositionRange positions;
-        multibody_model::GeneralizedVelocityRange velocities;
-    };
-    std::vector<PlacedJoint> placed_joints;
-    placed_joints.reserve(startup_state.revolute_joint_startup_states.size());
-    for (const RevoluteJointStartupState& joint :
-         startup_state.revolute_joint_startup_states) {
-        const multibody_model::JointHandle handle =
-            model.GetJointByName(joint.joint_name);
-        const PlacedJoint placed{&joint, model.GetJointPositionRange(handle),
-                                 model.GetJointVelocityRange(handle)};
-        if (placed.positions.size() != 1 || placed.velocities.size() != 1) {
-            Reject("'" + joint.joint_name + "' has " +
-                   std::to_string(placed.positions.size()) +
-                   " generalized positions and " +
-                   std::to_string(placed.velocities.size()) +
-                   " generalized velocities, but a revolute start-up state "
-                   "states one of each");
-        }
-        position_claims.push_back(ClaimedRange{placed.positions.start(),
-                                               placed.positions.size(),
-                                               joint.joint_name});
-        velocity_claims.push_back(ClaimedRange{placed.velocities.start(),
-                                               placed.velocities.size(),
-                                               joint.joint_name});
-        placed_joints.push_back(placed);
-    }
-
-    struct PlacedBallRpyJoint {
-        const BallRpyJointStartupState* state;
-        multibody_model::GeneralizedPositionRange positions;
-        multibody_model::GeneralizedVelocityRange velocities;
-    };
-    std::vector<PlacedBallRpyJoint> placed_ball_joints;
-    placed_ball_joints.reserve(
-        startup_state.ball_rpy_joint_startup_states.size());
-    for (const BallRpyJointStartupState& joint :
-         startup_state.ball_rpy_joint_startup_states) {
-        const multibody_model::JointHandle handle =
-            model.GetJointByName(joint.joint_name);
-        const PlacedBallRpyJoint placed{
-            &joint, model.GetJointPositionRange(handle),
-            model.GetJointVelocityRange(handle)};
-        if (placed.positions.size() != 3 || placed.velocities.size() != 3) {
-            Reject("'" + joint.joint_name + "' has " +
-                   std::to_string(placed.positions.size()) +
-                   " generalized positions and " +
-                   std::to_string(placed.velocities.size()) +
-                   " generalized velocities, but a Ball-RPY start-up state "
-                   "states three of each");
-        }
-        position_claims.push_back(ClaimedRange{
-            placed.positions.start(), placed.positions.size(),
-            joint.joint_name});
-        velocity_claims.push_back(ClaimedRange{
-            placed.velocities.start(), placed.velocities.size(),
-            joint.joint_name});
-        placed_ball_joints.push_back(placed);
-    }
-
-    struct PlacedSeriesForce {
-        double force_newtons;
-        system_assembly::SystemContinuousStateRange range;
-    };
-    std::vector<PlacedSeriesForce> placed_series;
-    std::vector<ClaimedRange> force_state_claims;
-    const int position_and_velocity_count = position_count + velocity_count;
-    const int force_state_count =
-        instance.continuous_state_size() - position_and_velocity_count;
-    placed_series.reserve(
-        startup_state.series_spring_viscous_damper_force_states.size() +
-        startup_state.point_to_point_series_spring_bilinear_damper_force_states
-            .size());
-    const auto place_series_force = [&](const auto& element, const auto index) {
-        const system_assembly::SystemContinuousStateRange range =
-            instance.series_spring_damper_force_state_range(index);
-        force_state_claims.push_back(
-            ClaimedRange{range.start() - position_and_velocity_count,
-                         range.size(), element.element_name});
-        placed_series.push_back(PlacedSeriesForce{
-            element.reference_end_axial_force_newtons, range});
-    };
-    for (const SeriesSpringViscousDamperForceState& element :
-         startup_state.series_spring_viscous_damper_force_states) {
-        const system_assembly::SeriesSpringViscousDamperIndex index =
-            instance.GetSeriesSpringViscousDamperIndexByName(
-                element.element_name);
-        place_series_force(element, index);
-    }
-    for (const PointToPointSeriesSpringBilinearDamperForceState& element :
-         startup_state.point_to_point_series_spring_bilinear_damper_force_states) {
-        const auto index =
-            instance.GetPointToPointSeriesSpringBilinearDamperIndexByName(
-                element.element_name);
-        place_series_force(element, index);
-    }
-
-    std::vector<
-        std::pair<system_assembly::TranslationalSpringDamperIndex,
-                  Eigen::Vector3d>>
-        resolved_nominal_forces;
-    resolved_nominal_forces.reserve(
-        startup_state.translational_spring_damper_nominal_forces.size());
-    for (const TranslationalSpringDamperNominalForce& element :
-         startup_state.translational_spring_damper_nominal_forces) {
-        resolved_nominal_forces.emplace_back(
-            instance.GetTranslationalSpringDamperIndexByName(
-                element.element_name),
-            element.force_on_reference_end_in_reference_frame_newtons);
-    }
-
-    // 7. The three blocks must be covered exactly, with nothing claimed twice
-    // and nothing left at a default.
-    RequireExactCover(position_claims, position_count, "generalized position");
-    RequireExactCover(velocity_claims, velocity_count, "generalized velocity");
-    RequireExactCover(force_state_claims, force_state_count,
-                      "series force state");
-
-    // 8. The whole continuous state, built before any of it is committed.
-    Eigen::VectorXd continuous_state =
-        Eigen::VectorXd::Zero(instance.continuous_state_size());
-    InitialPositions world_positions;
-    for (const auto& placed : placed_bodies) {
-        auto placement = placed.location.PlaceOn(line);
-        const auto& body_pose =
-            world_positions.free_bodies.emplace_back(std::move(placement.world_pose));
-
-        // Both stated velocities are inertial velocities; only the basis they
-        // are written in differs, so this is a change of basis and nothing
-        // else. No transport term of the track frame enters.
-        const int velocity_start = position_count + placed.velocities.start();
-        continuous_state.segment<3>(velocity_start) =
-            body_pose.rotation_reference_from_body *
-            placed.state
-                ->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
-        continuous_state.segment<3>(velocity_start + 3) =
-            placement.rotation_inertial_from_track *
-            placed.state
-                ->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
-    }
-    for (const PlacedJoint& placed : placed_joints) {
-        world_positions.revolute_joints.push_back(
-            {placed.state->joint_name, placed.state->position_radians});
-        continuous_state[position_count + placed.velocities.start()] =
-            placed.state->angular_rate_radians_per_second;
-    }
-    for (const PlacedBallRpyJoint& placed : placed_ball_joints) {
-        world_positions.ball_rpy_joints.push_back(
-            {placed.state->joint_name, placed.state->roll_pitch_yaw_angles_radians});
-        continuous_state.segment<3>(position_count +
-                                    placed.velocities.start()) =
-            placed.state
-                ->angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second;
-    }
-    CalcInitialGeneralizedPositions(model, world_positions, continuous_state.head(position_count));
-    for (const PlacedSeriesForce& placed : placed_series) {
-        continuous_state[placed.range.start()] = placed.force_newtons;
-    }
-
-    // 9-11. A context the caller has never seen, one state transaction, and
-    // the already-resolved nominal forces. Every way this could fail was
-    // exhausted above, so the writes below cannot leave a partial state; if one
-    // did, the context would be destroyed with the exception and never
-    // published.
-    std::unique_ptr<SystemRuntimeContext> context =
-        instance.CreateDefaultRuntimeContext(0.0);
-    instance.SetTimeAndContinuousState(*context, 0.0, continuous_state);
-    for (const auto& [index, force] : resolved_nominal_forces) {
-        instance.SetNominalForce(*context, index, force);
-    }
-
-    // 12. The metadata this assembly derived, beside the context it belongs
-    // with.
+    // The placements and target loads belong to this initialized context.
     std::vector<ResolvedWheelPairPlacement> placements;
     placements.reserve(startup_state.wheel_pair_target_support_forces.size());
     for (const WheelPairTargetSupportForces& forces :
@@ -596,6 +413,119 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         std::move(context), std::move(placements), std::move(body_placements),
         startup_state.rail_profile_reference_vertical_offset_meters,
         startup_state.wheel_rail_binding, startup_state.load_condition_identifier);
+}
+
+InitialPositions MechanicalInitialState::PositionsInWorld() const {
+    InitialPositions positions;
+    for (const auto& body : free_bodies) {
+        positions.free_bodies.push_back(body.world_pose);
+    }
+    for (const auto& joint : revolute_joints) {
+        positions.revolute_joints.push_back({joint.joint_name, joint.position_radians});
+    }
+    for (const auto& joint : ball_rpy_joints) {
+        positions.ball_rpy_joints.push_back(
+            {joint.joint_name, joint.roll_pitch_yaw_angles_radians});
+    }
+    return positions;
+}
+
+std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntimeContext(
+    const AssembledVehicleSystem& system) const {
+    const auto& model = system.model();
+    const auto& instance = system.system();
+    const int position_count = model.num_generalized_positions();
+    const int velocity_count = model.num_generalized_velocities();
+    Eigen::VectorXd continuous_state = Eigen::VectorXd::Zero(instance.continuous_state_size());
+    std::vector<ClaimedRange> position_claims, velocity_claims;
+    const auto claim_coordinates = [&](const std::string& name, const auto& positions,
+                                       const auto& velocities) {
+        position_claims.push_back({positions.start(), positions.size(), name});
+        velocity_claims.push_back({velocities.start(), velocities.size(), name});
+    };
+
+    for (const auto& body : free_bodies) {
+        const auto& pose = body.world_pose;
+        const auto handle = model.GetRigidBodyByName(pose.body_name);
+        if (!model.IsFreeBody(handle)) {
+            Reject("'" + pose.body_name +
+                   "' has a free-body start-up state, but this model does not "
+                   "declare it free; its coordinates belong to the joints that relate it");
+        }
+        const auto velocities = model.GetFreeBodyVelocityRange(handle);
+        claim_coordinates(pose.body_name, model.GetFreeBodyPositionRange(handle), velocities);
+        const int start = position_count + velocities.start();
+        continuous_state.segment<3>(start) =
+            pose.rotation_reference_from_body * body.angular_velocity_in_body_radians_per_second;
+        continuous_state.segment<3>(start + 3) = body.origin_velocity_in_world_meters_per_second;
+    }
+
+    const auto claim_joint = [&](const std::string& name, int count, const char* description) {
+        const auto handle = model.GetJointByName(name);
+        const auto positions = model.GetJointPositionRange(handle);
+        const auto velocities = model.GetJointVelocityRange(handle);
+        if (positions.size() != count || velocities.size() != count) {
+            Reject("'" + name + "' has " + std::to_string(positions.size()) +
+                   " generalized positions and " + std::to_string(velocities.size()) +
+                   " generalized velocities, but a " + description);
+        }
+        claim_coordinates(name, positions, velocities);
+        return position_count + velocities.start();
+    };
+    for (const auto& joint : revolute_joints) {
+        const int start =
+            claim_joint(joint.joint_name, 1, "revolute start-up state states one of each");
+        continuous_state[start] = joint.angular_rate_radians_per_second;
+    }
+    for (const auto& joint : ball_rpy_joints) {
+        const int start =
+            claim_joint(joint.joint_name, 3, "Ball-RPY start-up state states three of each");
+        continuous_state.segment<3>(start) =
+            joint.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second;
+    }
+
+    const int force_state_start = position_count + velocity_count;
+    std::vector<ClaimedRange> force_state_claims;
+    const auto place_series_force = [&](const auto& element, auto index) {
+        const auto range = instance.series_spring_damper_force_state_range(index);
+        force_state_claims.push_back(
+            {range.start() - force_state_start, range.size(), element.element_name});
+        continuous_state[range.start()] = element.reference_end_axial_force_newtons;
+    };
+    for (const auto& element : series_spring_viscous_dampers) {
+        place_series_force(element,
+                           instance.GetSeriesSpringViscousDamperIndexByName(element.element_name));
+    }
+    for (const auto& element : point_to_point_series_spring_bilinear_dampers) {
+        place_series_force(element, instance.GetPointToPointSeriesSpringBilinearDamperIndexByName(
+                                        element.element_name));
+    }
+    std::vector<std::pair<system_assembly::TranslationalSpringDamperIndex, Eigen::Vector3d>>
+        resolved_nominal_forces;
+    resolved_nominal_forces.reserve(translational_spring_dampers.size());
+    for (const TranslationalSpringDamperNominalForce& element : translational_spring_dampers) {
+        resolved_nominal_forces.emplace_back(
+            instance.GetTranslationalSpringDamperIndexByName(element.element_name),
+            element.force_on_reference_end_in_reference_frame_newtons);
+    }
+
+    // The three blocks must be covered exactly, with nothing claimed twice
+    // and nothing left at a default.
+    RequireExactCover(position_claims, position_count, "generalized position");
+    RequireExactCover(velocity_claims, velocity_count, "generalized velocity");
+    RequireExactCover(force_state_claims, instance.continuous_state_size() - force_state_start,
+                      "series force state");
+
+    CalcInitialGeneralizedPositions(model, PositionsInWorld(),
+                                    continuous_state.head(position_count));
+    // Publish the fresh context only after its complete state and all preloads are set.
+    std::unique_ptr<SystemRuntimeContext> context = instance.CreateDefaultRuntimeContext(0.0);
+    instance.SetTimeAndContinuousState(*context, 0.0, continuous_state);
+    for (const auto& [index, force] : resolved_nominal_forces) {
+        instance.SetNominalForce(*context, index, force);
+    }
+
+    return context;
 }
 
 ResolvedInitialContext AssembleResolvedInitialContext(

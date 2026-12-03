@@ -394,7 +394,7 @@ set(installed_consumer_vehicle_projects "${WORK_ROOT}/vehicle-projects")
 file(MAKE_DIRECTORY "${installed_consumer_vehicle_projects}")
 run_installed_consumer(vehicle_project_installation_smoke
     "${installed_consumer_vehicle_projects}")
-run_installed_consumer(vehicle_project_editing_installation_smoke)
+run_installed_consumer(vehicle_project_editing_installation_smoke "${installed_data_root}")
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")

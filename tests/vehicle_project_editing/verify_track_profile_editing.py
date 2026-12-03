@@ -239,7 +239,7 @@ def main():
                   contact_record_path=str(vehicle / "contact_record.json"),
                   visual_definition_path=str(vehicle / "visualization/visual_definition.json"),
                   startup_state_path=str(vehicle / "startup_states/moving_startup_60kmh.json"))
-    service = Service([executable, "--track-geometries", str(library)])
+    service = Service([executable, "--track-geometries", str(library), "--data-root", str(root)])
     try:
         with TemporaryDirectory() as directory:
             directory = Path(directory)

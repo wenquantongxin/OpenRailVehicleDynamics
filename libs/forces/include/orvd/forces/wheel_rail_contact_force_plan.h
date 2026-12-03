@@ -212,7 +212,7 @@ class WheelRailContactForcePlan {
         std::unique_ptr<
             wheel_rail_contact::WheelRailContactRuntimePersonality>
             personality,
-        std::unique_ptr<wheel_rail_contact::TrackIrregularityField>
+        std::shared_ptr<const wheel_rail_contact::TrackIrregularityField>
             track_irregularity,
         std::vector<WheelRailContactCarrierDefinition> carriers,
         std::vector<WheelRailContactInterfaceDefinition> interfaces);
@@ -220,7 +220,7 @@ class WheelRailContactForcePlan {
         multibody_model::MultibodyModel&&, track_geometry::TrackGeometry,
         std::unique_ptr<
             wheel_rail_contact::WheelRailContactRuntimePersonality>,
-        std::unique_ptr<wheel_rail_contact::TrackIrregularityField>,
+        std::shared_ptr<const wheel_rail_contact::TrackIrregularityField>,
         std::vector<WheelRailContactCarrierDefinition>,
         std::vector<WheelRailContactInterfaceDefinition>) = delete;
     WheelRailContactForcePlan(const WheelRailContactForcePlan&) = delete;
@@ -235,9 +235,8 @@ class WheelRailContactForcePlan {
     [[nodiscard]] const track_geometry::TrackGeometry& track_geometry() const {
         return line_;
     }
-    // The immutable field owned by this plan, or null for a zero-irregularity
-    // scenario. The borrowed pointer remains valid only for this plan's
-    // lifetime.
+    // The immutable field retained by this plan, or null for a zero-irregularity
+    // scenario. The pointer stays valid throughout the plan's lifetime.
     [[nodiscard]] const wheel_rail_contact::TrackIrregularityField*
     track_irregularity_field() const noexcept {
         return track_irregularity_.get();
@@ -356,7 +355,7 @@ class WheelRailContactForcePlan {
     track_geometry::TrackGeometry line_;
     std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality>
         personality_;
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField>
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField>
         track_irregularity_;
     std::vector<CarrierBinding> carriers_;
     std::vector<InterfaceBinding> interfaces_;

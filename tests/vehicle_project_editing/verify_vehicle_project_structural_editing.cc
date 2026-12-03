@@ -93,7 +93,7 @@ std::vector<ElementReference> Outline(const VehicleProject& project) {
 // its ends and values: the generated definition is the original with exactly
 // that record appended, undo restores the opened project and redo the edit.
 void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const configuration::VehicleTranslationalSpringDamperDefinition& beside = Named(
         gz18.definition.translational_spring_dampers, "front_leading_left_primary_suspension");
@@ -139,7 +139,7 @@ void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
             const PropertyValuesByName& references,
             typename vehicle_project::ElementKindRecords<kind>::InitialRecord zero_state) {
             using Kind = vehicle_project::ElementKindRecords<kind>;
-            VehicleProjectEditingSession session(opened);
+            VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
             auto expected = opened.initial_state;
             auto& entries = expected.*Kind::kInitialRecords;
             const auto added = RequireAccepted(session.AddElement(kind, "new_element", references),
@@ -276,7 +276,7 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
     VehicleProject opened = PlacedProjectWithContact(reference);
     opened.visual_definition.emplace().boxes.push_back(
         {.name = "body_box", .body_name = body_name});
-    VehicleProjectEditingSession session(opened);
+    VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
     const ElementReference body{ElementKind::kRigidBody, body_name};
     const std::vector<ElementReference> expected = ExpectedRemovalOfBody(opened, body_name);
     Require(std::ranges::all_of(required,
@@ -368,7 +368,7 @@ void VerifyGroupsFollowElements(const ReferenceVehicle& gz18) {
     project.element_groups = {{.name = "running gear",
                                .members = {carrier_element, frame},
                                .subgroups = {{.name = "wheelset", .members = {body}}}}};
-    VehicleProjectEditingSession session(project);
+    VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
 
     const auto renamed = std::get<ElementReference>(RequireAccepted(
         session.SetSubjectProperty(body, "name", ElementOwnName{body.name + "_renamed"}),
@@ -443,7 +443,7 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
     VehicleProject opened = PlacedProjectWithContact(gz18);
     opened.visual_definition.emplace().boxes.push_back(
         {.name = "wheel_mark", .body_name = old_name});
-    VehicleProjectEditingSession session(opened);
+    VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
 
     const auto renamed = std::get<ElementReference>(RequireAccepted(
         session.SetSubjectProperty(ElementReference{ElementKind::kRigidBody, old_name}, "name",
@@ -501,7 +501,7 @@ void VerifyRenamingARigidBody(const ReferenceVehicle& gz18) {
 // GZ18's car body renamed: it is renamed wherever it is referred to, its
 // initial pose included, and the check still passes.
 void VerifyRenamingTheCarBody(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const std::string new_name = "carbody_renamed";
     RequireAccepted(session.SetSubjectProperty(ElementReference{ElementKind::kRigidBody, "carbody"},
@@ -520,7 +520,7 @@ void VerifyRenamingTheCarBody(const ReferenceVehicle& gz18) {
 // Each edit the contract refuses is refused by element and property and
 // changes neither the project, its history nor its revision.
 void VerifyStructuralRefusals(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleDefinition& vehicle = gz18.definition;
     const ElementReference suspension{ElementKind::kTranslationalSpringDamper,
                                       vehicle.translational_spring_dampers.front().name};
@@ -579,7 +579,7 @@ void VerifyStructuralRefusals(const ReferenceVehicle& gz18) {
 
 // A contact element needs the contact record its kind belongs to.
 void VerifyContactElementNeedsContactRecord(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject before = session.project();
     const ElementReference carrier{ElementKind::kContactCarrier, "carrier_without_record"};
     RequireRefused(session.AddElement(carrier.kind, carrier.name,
@@ -596,7 +596,7 @@ void VerifyContactElementNeedsContactRecord(const ReferenceVehicle& gz18) {
 // primary suspensions between them, a contact carrier and its two interfaces.
 // The check passes and the preview draws two more wheels.
 void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject& project = session.project();
     const configuration::VehicleDefinition& vehicle = gz18.definition;
     RequireCheckPasses(session, "GZ18 as opened");
@@ -620,6 +620,10 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
               leading.inertia_moments_about_center_of_mass_kilogram_square_meters},
              {"inertia_products_about_center_of_mass_kilogram_square_meters",
               leading.inertia_products_about_center_of_mass_kilogram_square_meters},
+             {"initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_"
+              "per_second",
+              leading_pose
+                  .body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second},
              {"initial_state.position_meters",
               Eigen::Vector3d(leading_station + axle_spacing, leading_pose.position_meters.y(),
                               leading_pose.position_meters.z())}},
@@ -661,8 +665,16 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
             "adding a primary suspension of the third axle");
     }
 
+    const auto& supports = gz18.startup_state.wheel_pair_target_support_forces;
+    const auto& leading_support = *std::ranges::find(
+        supports, leading_name,
+        &configuration::WheelPairTargetSupportForces::station_reference_body_name);
     RequireAccepted(session.AddElement(ElementKind::kContactCarrier, wheelset,
-                                       {{"body_name", ReferencedElementName{wheelset}}}),
+                                       {{"body_name", ReferencedElementName{wheelset}},
+                                        {"initial_state.left_support_force_newtons",
+                                         leading_support.left_support_force_newtons},
+                                        {"initial_state.right_support_force_newtons",
+                                         leading_support.right_support_force_newtons}}),
                     "adding the third axle's contact carrier");
     // Each interface is named after its carrier and its side, as GZ18's are.
     for (const std::string side : {"left", "right"}) {
@@ -690,7 +702,7 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
 // An interface's optional independent-wheel joint is set, which the check
 // then judges, and cleared again, which restores the opened project.
 void VerifyOptionalReference(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const ElementReference interface{
         ElementKind::kContactInterface,
@@ -716,7 +728,7 @@ void VerifyOptionalReference(const ReferenceVehicle& gz18) {
 // A new saturated piecewise-linear damper has an empty curve, which the check
 // refuses; with the curve of an existing yaw damper set, the check passes.
 void VerifyCurve(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleSaturatedPiecewiseLinearDamperDefinition& beside =
         gz18.definition.saturated_piecewise_linear_dampers.front();
     const ElementReference damper{ElementKind::kSaturatedPiecewiseLinearDamper,
@@ -750,7 +762,7 @@ void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
     project.contact_record.emplace(irw.contact_record);
     project.initial_state.contact_carriers =
         PlacedProjectWithContact(irw).initial_state.contact_carriers;
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     Require(!session.CheckMechanics().refusals.empty(),
             "GZ18 with IRW's contact record passed the check");
 
@@ -790,7 +802,7 @@ void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
     const ElementReference sphere{ElementKind::kVisualSphere, "cargo_cube"};
     visual.spheres.push_back({.name = sphere.name, .body_name = "carbody", .radius_meters = 0.2});
     visual.axes.push_back({.name = "body_axes", .body_name = "carbody", .part_order = 1});
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     RequireAccepted(session.AddRigidBody("cargo", {}, FreeInWorldAttachment{}), "creating cargo");
     RequireAccepted(
         session.AddRigidBody("payload", {{"mass_kilograms", 3.0}}, FreeInWorldAttachment{}),
@@ -834,7 +846,7 @@ void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
 
 // Every axis token is one the check accepts.
 void VerifyAxisTokensPassTheCheck(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const ElementReference damper{ElementKind::kSeriesSpringViscousDamper,
                                   gz18.definition.series_spring_viscous_dampers.front().name};
     const auto axis = vehicle_project_editing::DescribeElementProperty(damper.kind, "axis");

@@ -128,7 +128,7 @@ void RequireSaveRefused(VehicleProjectEditingSession& session, Save save, const 
 
 void VerifyUnsavedChangesFollowTheHistory(const ReferenceVehicle& gz18,
                                           const std::filesystem::path& directory) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     RequireUnsavedChanges(session, false, "opening");
     Require(!session.associated_file().has_value(),
             "a session over a vehicle opened from its files has a project file");
@@ -172,7 +172,7 @@ void VerifyUnsavedChangesFollowTheHistory(const ReferenceVehicle& gz18,
 }
 
 void VerifySaveNeedsAFile(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     EditVerticalStiffness(session, 2.0e6);
     RequireSaveRefused<std::logic_error>(
         session, [&session] { session.SaveVehicleProject(); }, "Save without a project file");
@@ -192,7 +192,7 @@ VehicleProject UnderProjectName(VehicleProject project, const std::string& name)
 void VerifySaveAsGivesTheWholeHistoryItsNames(const ReferenceVehicle& gz18,
                                               const std::filesystem::path& directory) {
     const VehicleProject opened = PlacedProject(gz18);
-    VehicleProjectEditingSession session(opened);
+    VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
     EditVerticalStiffness(session, 2.0e6);
     EditVerticalStiffness(session, 3.0e6);
     session.Undo();
@@ -242,7 +242,7 @@ void VerifySaveAsGivesTheWholeHistoryItsNames(const ReferenceVehicle& gz18,
 void VerifySaveAsUnderTheVehicleNames(const ReferenceVehicle& gz18,
                                       const std::filesystem::path& directory) {
     const VehicleProject named = UnderProjectName(PlacedProject(gz18), "named_gz18");
-    VehicleProjectEditingSession session(named);
+    VehicleProjectEditingSession session(named, ORVD_TEST_DATA_ROOT);
     session.SaveVehicleProjectAs({directory, "named_gz18"});
     Require(
         session.revision() == 0 && !session.can_undo() && !session.has_unsaved_changes() &&
@@ -252,7 +252,7 @@ void VerifySaveAsUnderTheVehicleNames(const ReferenceVehicle& gz18,
 
     VehicleProject half_named = PlacedProject(gz18);
     half_named.vehicle_definition.vehicle_name = "half_named_gz18";
-    VehicleProjectEditingSession half_named_session(half_named);
+    VehicleProjectEditingSession half_named_session(half_named, ORVD_TEST_DATA_ROOT);
     half_named_session.SaveVehicleProjectAs({directory, "half_named_gz18"});
     Require(half_named_session.revision() == 1 && !half_named_session.can_undo() &&
                 SameProject(UnderProjectName(half_named, "half_named_gz18"),
@@ -265,7 +265,7 @@ void VerifySaveAsUnderTheVehicleNames(const ReferenceVehicle& gz18,
 // exist, a project the file cannot hold, a file whose directory has gone.
 void VerifyFailedSavesChangeNothing(const ReferenceVehicle& gz18,
                                     const std::filesystem::path& directory) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProjectFileLocation saved{directory, "saved_before_failures"};
     session.SaveVehicleProjectAs(saved);
     EditVerticalStiffness(session, 2.0e6);
@@ -285,7 +285,7 @@ void VerifyFailedSavesChangeNothing(const ReferenceVehicle& gz18,
 
     VehicleProject without_gravity = PlacedProject(gz18);
     without_gravity.gravitational_acceleration_meters_per_second_squared.reset();
-    VehicleProjectEditingSession without_gravity_session(without_gravity);
+    VehicleProjectEditingSession without_gravity_session(without_gravity, ORVD_TEST_DATA_ROOT);
     RequireSaveRefused<std::invalid_argument>(
         without_gravity_session,
         [&] { without_gravity_session.SaveVehicleProjectAs({directory, "without_gravity"}); },

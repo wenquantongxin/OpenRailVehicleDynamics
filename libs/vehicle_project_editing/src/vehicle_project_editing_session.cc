@@ -1,5 +1,6 @@
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 
+#include <algorithm>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -11,13 +12,13 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/forces/vehicle_force_plan.h"
-#include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
+#include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
-#include "record_validation_error.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
+#include "project_startup_record_location.h"
 #include "simulation_settings_editing.h"
-#include "vehicle_definition_validation.h"
 #include "vehicle_project_body_geometry.h"
 #include "vehicle_project_element_creation.h"
 #include "vehicle_project_element_name_spaces.h"
@@ -28,6 +29,7 @@
 #include "vehicle_project_rigid_body_attachment_changes.h"
 #include "vehicle_project_sequence_operations.h"
 #include "vehicle_project_settings_property_assignment.h"
+#include "vehicle_project_settings_property_tables.h"
 #include "vehicle_project_spectrum_editing.h"
 #include "vehicle_project_track_profile_operations.h"
 
@@ -37,26 +39,32 @@ using vehicle_project::ElementReference;
 
 namespace {
 
-MechanicalCheckMessage LocateRecord(const configuration::internal::RecordValidationError& error) {
-    if (error.record_type == typeid(vehicle_project::RailProfileVerticalDatum)) {
-        return {ProjectSettings::kInitialConditions,
-                "rail_profile_reference_vertical_offset_meters", error.what()};
+MechanicalCheckMessage LocateRecord(const configuration::internal::RecordLocation& record,
+                                    const char* reason) {
+    for (const auto settings : kProjectSettings) {
+        const bool owns_record =
+            internal::VisitProjectSettings(settings, [&]<typename Records>(Records) {
+                return record.record_type == typeid(typename Records::Record);
+            });
+        if (owns_record && std::ranges::contains(DescribeSettingsProperties(settings),
+                                                 record.field_name, &PropertyDescription::name))
+            return {settings, record.field_name, reason};
     }
     for (const auto kind : vehicle_project::kElementKinds) {
         const auto location = vehicle_project::VisitElementKind(
             kind, [&]<typename Kind>(Kind) -> std::optional<MechanicalCheckMessage> {
                 bool initial = false;
                 if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
-                    initial = error.record_type == typeid(typename Kind::InitialRecord);
+                    initial = record.record_type == typeid(typename Kind::InitialRecord);
                 }
-                if (!initial && error.record_type != typeid(typename Kind::Record)) {
+                if (!initial && record.record_type != typeid(typename Kind::Record)) {
                     return std::nullopt;
                 }
-                MechanicalCheckMessage refusal{.subject = ElementReference{kind, error.record_name},
-                                               .reason = error.what()};
-                if (!error.field_name.empty()) {
+                MechanicalCheckMessage refusal{
+                    .subject = ElementReference{kind, record.record_name}, .reason = reason};
+                if (!record.field_name.empty()) {
                     refusal.property_name =
-                        initial ? "initial_state." + error.field_name : error.field_name;
+                        initial ? "initial_state." + record.field_name : record.field_name;
                 }
                 return refusal;
             });
@@ -64,7 +72,7 @@ MechanicalCheckMessage LocateRecord(const configuration::internal::RecordValidat
             return *location;
         }
     }
-    return {.reason = error.what()};
+    return {.reason = reason};
 }
 
 MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& project,
@@ -92,9 +100,9 @@ MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& proj
             dynamic_cast<const track_geometry::TrackGeometryValidationError*>(&error)) {
         return internal::LocateTrackGeometryRefusal(project.track->geometry, *geometry);
     }
-    if (const auto* record =
-            dynamic_cast<const configuration::internal::RecordValidationError*>(&error)) {
-        return LocateRecord(*record);
+    if (const auto* record = dynamic_cast<const configuration::internal::RecordLocation*>(&error)) {
+        return LocateRecord(
+            vehicle_project::internal::ProjectSourceOfStartupField(project, *record), error.what());
     }
     if (const auto* station =
             dynamic_cast<const configuration::internal::StationReferenceError*>(&error);
@@ -258,12 +266,31 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference&
     return consequences;
 }
 
+bool VehicleProjectEditingSession::HasExternalMechanicalInputs() const {
+    if (!project_.track)
+        return false;
+    const auto& source = project_.track->irregularity;
+    if (project_.contact_record ||
+        std::holds_alternative<vehicle_project::LibraryIrregularity>(source))
+        return true;  // Both the wheel profile and library irregularities come from files.
+    if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source)) {
+        const auto origin = import_origins_.find(imported->manifest_path);
+        return origin == import_origins_.end() ||
+               std::holds_alternative<std::filesystem::path>(origin->second);
+    }
+    return false;
+}
+
 void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
     ++revision_;
     if (!preserves_mechanics) {
         mechanical_check_.reset();
         compiled_line_.reset();
-    } else if (mechanical_check_ && preview_ && preview_->project_revision == revision_ - 1) {
+        checked_assembly_.reset();
+        checked_irregularity_.reset();
+        checked_wheel_profile_.reset();
+    } else if (mechanical_check_ && !HasExternalMechanicalInputs() && preview_ &&
+               preview_->project_revision == revision_ - 1) {
         preview_->project_revision = revision_;
     }
 }
@@ -395,47 +422,35 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     const bool project_invariants_hold = report.refusals.empty();
-    if (project_invariants_hold && mechanical_check_) {
+    if (project_invariants_hold && mechanical_check_ && !HasExternalMechanicalInputs()) {
         return *mechanical_check_;
     }
+    auto previous_assembly = std::move(checked_assembly_);
     report.coverage_statements.emplace_back(
         "Model identifiers, references, groups, initial body and joint positions.");
     // Mechanical assembly can still be checked when an initial pose or group is invalid.
     // The declaration rules of a vehicle file come first, on the
     // definition assembly would receive, at the place it holds in a project
     // file; when they refuse, the assembly is not attempted.
-    const configuration::VehicleDefinition vehicle =
-        vehicle_project::GenerateVehicleDefinition(project_);
-    bool assembly_attempted = true;
+    std::optional<vehicle_project::ProjectMechanicalDeclaration> declaration;
     try {
-        configuration::internal::RequireVehicleDefinitionDeclarationInvariants(
-            vehicle, "$.vehicle_definition");
+        declaration.emplace(project_);
     } catch (const std::exception& refusal) {
         report.refusals.push_back(LocateRefusal(project_, refusal));
-        assembly_attempted = false;
     }
-    const std::optional<double>& gravity =
-        project_.gravitational_acceleration_meters_per_second_squared;
-    if (!gravity.has_value()) {
-        report.refusals.push_back(
-            {ProjectSettings::kGravity, "gravitational_acceleration_meters_per_second_squared",
-             "the project states no gravitational acceleration to check the vehicle under"});
-        assembly_attempted = false;
+    std::optional<double> gravity;
+    try {
+        gravity = vehicle_project::RequireProjectGravity(project_);
+    } catch (const std::invalid_argument& refusal) {
+        report.refusals.push_back(LocateRefusal(project_, refusal));
     }
-    const auto* contact = project_.contact_record ? &project_.contact_record->definition : nullptr;
-    std::unique_ptr<configuration::AssembledVehicleSystem> system;
-    if (assembly_attempted) {
+    const auto mechanical_step = report.refusals.size();
+    if (declaration && gravity) {
         report.coverage_statements.emplace_back(
             "Multibody assembly: bodies, joints, force elements and gravity.");
-        if (contact) {
+        if (declaration->contact()) {
             report.coverage_statements.emplace_back(
                 "Wheel-rail contact declarations: carriers and interfaces.");
-        }
-        try {
-            system = configuration::AssembleVehicleSystem(
-                vehicle, *gravity, contact ? &contact->declaration : nullptr);
-        } catch (const std::exception& refusal) {
-            report.refusals.push_back(LocateRefusal(project_, refusal));
         }
     }
 
@@ -478,24 +493,89 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
             report.refusals.push_back(LocateRefusal(project_, refusal));
         }
     }
+    std::optional<MechanicalCheckMessage> missing_track;
+    if (project_.contact_record) {
+        try {
+            vehicle_project::RequireTrackForContactStartup(project_);
+        } catch (const std::invalid_argument& refusal) {
+            missing_track = LocateRefusal(project_, refusal);
+        }
+    }
+    std::optional<MechanicalCheckMessage> startup_refusal;
+    std::unique_ptr<configuration::AssembledVehicleSystem> mechanical_draft;
+    if (report.refusals.empty() && !missing_track) {
+        report.coverage_statements.emplace_back(
+            "Run assembly and initialization from the project's stated initial conditions.");
+        try {
+            configuration::WheelProfileSource wheel_profile = data_root_;
+            bool same_wheel = true;
+            if (const auto* contact = declaration->contact()) {
+                auto points = contact->wheel.profile.ReadFrom(data_root_);
+                same_wheel = checked_wheel_profile_ && *checked_wheel_profile_ == points;
+                if (!same_wheel)
+                    checked_wheel_profile_ = std::move(points);
+                wheel_profile = std::cref(*checked_wheel_profile_);
+            }
+            if (previous_assembly && same_wheel && checked_irregularity_ == irregularity) {
+                checked_assembly_ = std::move(previous_assembly);
+                if (mechanical_check_ && mechanical_check_->refusals.empty()) {
+                    preview_->project_revision = revision_;
+                    return *mechanical_check_;
+                }
+            } else {
+                checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
+                    declaration->AssembleInitialState(line, wheel_profile, irregularity));
+                checked_irregularity_ = irregularity;
+            }
+        } catch (const std::exception& refusal) {
+            startup_refusal = LocateRefusal(project_, refusal);
+        }
+    }
+    if (!checked_assembly_ && declaration && gravity) {
+        // An unfinished or unstartable project still gets its independent mechanical check.
+        try {
+            mechanical_draft = declaration->AssembleMechanics(*gravity);
+        } catch (const std::exception& refusal) {
+            report.refusals.insert(report.refusals.begin() + mechanical_step,
+                                   LocateRefusal(project_, refusal));
+        }
+    }
     if (report.refusals.empty()) {
+        const auto& system =
+            checked_assembly_ ? checked_assembly_->vehicle_system() : *mechanical_draft;
         if (line) {
             track.emplace(*line, *project_.track, rails,
                           project_.contact_record ? &*project_.contact_record : nullptr,
                           irregularity.get());
         }
         try {
-            preview_ = internal::ComputeVehicleProjectPreview(
-                project_.initial_state, vehicle, contact, system->model(), track, revision_);
+            const auto& model = system.model();
+            if (checked_assembly_) {
+                preview_ = internal::ComputeVehicleProjectPreview(
+                    checked_assembly_->initial_context().generalized_positions(),
+                    checked_assembly_->initial_track_station_range_meters(), declaration->vehicle,
+                    declaration->contact(), model, track, revision_);
+            } else {
+                const auto placed = vehicle_project::PlaceProjectInitialState(project_, line);
+                Eigen::VectorXd positions =
+                    Eigen::VectorXd::Zero(model.num_generalized_positions());
+                configuration::CalcInitialGeneralizedPositions(
+                    model, placed.mechanical.PositionsInWorld(), positions);
+                preview_ = internal::ComputeVehicleProjectPreview(
+                    positions, placed.track_station_range_meters, declaration->vehicle,
+                    declaration->contact(), model, track, revision_);
+            }
         } catch (const std::invalid_argument& refusal) {
             report.refusals.push_back(LocateRefusal(project_, refusal));
         }
     }
+    if (startup_refusal && !std::ranges::contains(report.refusals, *startup_refusal))
+        report.refusals.push_back(std::move(*startup_refusal));
+    if (missing_track)
+        report.refusals.push_back(std::move(*missing_track));
     // Group membership can depend on a visual part; recheck those invariants independently.
-    // A referenced irregularity must be read from its source again on the next check.
-    if (project_invariants_hold &&
-        (!project_.track || std::holds_alternative<std::monostate>(project_.track->irregularity) ||
-         std::holds_alternative<vehicle_project::ProjectSpectrum>(project_.track->irregularity))) {
+    // External inputs are read again before reusing a successful assembly and its preview.
+    if (project_invariants_hold) {
         mechanical_check_ = report;
     } else {
         mechanical_check_.reset();

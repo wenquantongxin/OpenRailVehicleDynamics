@@ -172,7 +172,7 @@ std::optional<Eigen::Matrix3d> RecordedMatrix(const VehicleProject& project,
 // angles that give it; reading every property changes nothing.
 void VerifyBundledVehicleOrientationsRead(const ReferenceVehicle& reference) {
     const VehicleProject opened = PlacedProjectWithContact(reference);
-    VehicleProjectEditingSession session(opened);
+    VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
     const std::string& vehicle_name = reference.definition.vehicle_name;
     std::size_t turned = 0;
     for (const ElementKind kind : vehicle_project::kElementKinds) {
@@ -221,7 +221,7 @@ void RequireOneUnsavedEdit(
 // A marker on GZ18's car body turned: it reads the angles back, the preview
 // draws its frame turned so in the body's, and one undo restores the project.
 void VerifyMarkerOrientationEdited(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const Eigen::Vector3d angles(0.2, -0.4, 1.1);
     RequireOneUnsavedEdit(session,
@@ -248,7 +248,7 @@ void VerifyMarkerOrientationEdited(const ReferenceVehicle& gz18) {
 // Angles that are not finite are refused, naming the property, and change
 // nothing.
 void VerifyAnglesThatAreNotFiniteRefused(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject before = session.project();
     const double not_a_number = std::numeric_limits<double>::quiet_NaN();
     const double infinity = std::numeric_limits<double>::infinity();
@@ -263,7 +263,7 @@ void VerifyAnglesThatAreNotFiniteRefused(const ReferenceVehicle& gz18) {
 
 // A contact carrier's wheel-profile basis turned reads the angles back.
 void VerifyCarrierOrientationEdited(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const ElementReference carrier{ElementKind::kContactCarrier,
                                    gz18.contact_record.declaration.carriers.front().carrier_name};
     const std::string property_name = "rotation_body_from_nonspinning_wheel_profile";
@@ -278,7 +278,7 @@ void VerifyCarrierOrientationEdited(const ReferenceVehicle& gz18) {
 // reads the angles back, and the preview draws the body turned so. A body
 // hanging on a joint has no initial orientation and is refused one.
 void VerifyFreeBodyInitialOrientationEdited(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const ElementReference bogie{ElementKind::kRigidBody, "front_bogie_frame"};
     const Eigen::Vector3d angles(0.05, -0.02, 0.3);
@@ -299,7 +299,7 @@ void VerifyFreeBodyInitialOrientationEdited(const ReferenceVehicle& gz18) {
     session.Undo();
     Require(SameProject(opened, session.project()), "undoing the turn did not restore GZ18");
 
-    VehicleProjectEditingSession untouched(opened);
+    VehicleProjectEditingSession untouched(opened, ORVD_TEST_DATA_ROOT);
     const ElementReference carrier_body{ElementKind::kRigidBody,
                                         "front_leading_right_axlebox_carrier"};
     RequireRefused(
@@ -310,7 +310,7 @@ void VerifyFreeBodyInitialOrientationEdited(const ReferenceVehicle& gz18) {
 
 // A marker is created turned, as its angles give, or aligned with its body.
 void VerifyMarkerCreatedWithAndWithoutOrientation(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const Eigen::Vector3d quarter_turn_of_yaw(0.0, 0.0, kPi / 2.0);
     RequireAccepted(session.AddElement(
                         ElementKind::kFixedFrame, "turned_marker",
@@ -354,7 +354,7 @@ void ReadEveryProperty(const VehicleProject& project) {
 // orientations were only read saves to the same bytes as before.
 void VerifyOrientationsSavedAndReopened(const ReferenceVehicle& gz18,
                                         const std::filesystem::path& directory) {
-    VehicleProjectEditingSession edited(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession edited(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     RequireAccepted(edited.SetSubjectProperty(kMarker, kMarkerRotation, Angles({0.1, 0.2, 0.3})),
                     "turning a marker");
     RequireAccepted(
@@ -369,8 +369,8 @@ void VerifyOrientationsSavedAndReopened(const ReferenceVehicle& gz18,
     const VehicleProjectFileLocation read_file{directory, "read_orientations"};
     vehicle_project::WriteVehicleProjectFile(PlacedProjectWithContact(gz18), read_file);
     const std::string written = ReadBytes(vehicle_project::VehicleProjectFilePath(read_file));
-    VehicleProjectEditingSession read(vehicle_project::ReadVehicleProjectFile(read_file),
-                                      read_file);
+    VehicleProjectEditingSession read(vehicle_project::ReadVehicleProjectFile(read_file), read_file,
+                                      ORVD_TEST_DATA_ROOT);
     ReadEveryProperty(read.project());
     read.SaveVehicleProject();
     Require(ReadBytes(vehicle_project::VehicleProjectFilePath(read_file)) == written,
@@ -406,7 +406,7 @@ void VerifyRecordsHoldingNoRotationRepaired(const ReferenceVehicle& gz18) {
     const Eigen::Matrix3d stretched = Eigen::Vector3d(2.0, 1.0, 1.0).asDiagonal();
     const VehicleProject opened =
         Gz18Holding(gz18, stretched, Eigen::Quaterniond(2.0, 0.0, 0.0, 0.0));
-    VehicleProjectEditingSession session(opened);
+    VehicleProjectEditingSession session(opened, ORVD_TEST_DATA_ROOT);
     const ElementReference car_body{ElementKind::kRigidBody, "carbody"};
 
     const PropertyReading marker = ReadingOf(session.project(), kMarker, kMarkerRotation);
@@ -450,7 +450,7 @@ void VerifyRotationJudgedAsTheCheckJudgesIt(const ReferenceVehicle& gz18) {
     const Eigen::Quaterniond unit = Eigen::Quaterniond::Identity();
     for (const double stretch : {1.0e-14, 1.0e-13}) {
         const Eigen::Matrix3d matrix = Eigen::Vector3d(1.0 + stretch, 1.0, 1.0).asDiagonal();
-        VehicleProjectEditingSession session(Gz18Holding(gz18, matrix, unit));
+        VehicleProjectEditingSession session(Gz18Holding(gz18, matrix, unit), ORVD_TEST_DATA_ROOT);
         Require(reads_angles(session.project(), kMarker, kMarkerRotation) ==
                     session.CheckMechanics().refusals.empty(),
                 "a marker's matrix stretched by " + Scientific(stretch) +
@@ -459,7 +459,8 @@ void VerifyRotationJudgedAsTheCheckJudgesIt(const ReferenceVehicle& gz18) {
     const Eigen::Matrix3d identity = Eigen::Matrix3d::Identity();
     for (const double excess : {0.5e-12, 2.0e-12}) {
         VehicleProjectEditingSession session(
-            Gz18Holding(gz18, identity, Eigen::Quaterniond(1.0 + excess, 0.0, 0.0, 0.0)));
+            Gz18Holding(gz18, identity, Eigen::Quaterniond(1.0 + excess, 0.0, 0.0, 0.0)),
+            ORVD_TEST_DATA_ROOT);
         Require(reads_angles(session.project(), car_body, kInitialOrientation) ==
                     session.CheckMechanics().refusals.empty(),
                 "a pose's quaternion whose norm exceeds one by " + Scientific(excess) +

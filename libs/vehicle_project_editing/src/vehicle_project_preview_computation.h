@@ -9,7 +9,6 @@
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
-#include "track_initial_pose.h"
 
 namespace orvd::vehicle_project_editing::internal {
 
@@ -32,7 +31,7 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
 // contact declaration check, so every interface names a carrier and a wheel
 // body that turns with it.
 [[nodiscard]] VehicleProjectPreview ComputeVehicleProjectPreview(
-    const vehicle_project::ProjectInitialState& initial_state,
+    const Eigen::VectorXd& positions, std::optional<std::array<double, 2>> track_station_range,
     const configuration::VehicleDefinition& vehicle,
     const configuration::VehicleContactRecord* contact,
     const multibody_model::MultibodyModel& model, const std::optional<PreviewTrack>& track,

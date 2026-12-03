@@ -153,7 +153,7 @@ void RequireRefused(VehicleProjectEditingSession& session, ProjectSettings setti
 
 void VerifySimulationEditPreservesPreview(const ReferenceVehicle& reference,
                                          std::optional<track_irregularity::AarTrackClass> spectrum) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), ORVD_TEST_DATA_ROOT);
     if (spectrum)
         session.SelectIrregularitySpectrum(*spectrum);
     Require(session.CheckMechanics().refusals.empty() && !session.preview()->path_frames.empty(),
@@ -178,7 +178,7 @@ void VerifySimulationEditPreservesPreview(const ReferenceVehicle& reference,
 }
 
 void VerifyGravity(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const double stated = gz18.startup_state.gravitational_acceleration_meters_per_second_squared;
     const PropertyReading opened =
         ReadingOf(session.project(), ProjectSettings::kGravity, kGravity);
@@ -217,7 +217,7 @@ void VerifyGravity(const ReferenceVehicle& gz18) {
     // A project that states no gravity reads none, and takes one.
     VehicleProject without_gravity = PlacedProjectWithContact(gz18);
     without_gravity.gravitational_acceleration_meters_per_second_squared.reset();
-    VehicleProjectEditingSession stating(without_gravity);
+    VehicleProjectEditingSession stating(without_gravity, ORVD_TEST_DATA_ROOT);
     const PropertyReading absent =
         ReadingOf(stating.project(), ProjectSettings::kGravity, kGravity);
     Require(!absent.value.has_value() && absent.description.editable,
@@ -229,7 +229,7 @@ void VerifyGravity(const ReferenceVehicle& gz18) {
 }
 
 void VerifyWheelRadiusReachesPreview(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     constexpr std::string_view kRadius = "nominal_rolling_radius_meters";
     const double radius = NumberOf(session.project(), ProjectSettings::kWheel, kRadius);
     Require(session.CheckMechanics().refusals.empty() && !session.preview()->wheels.empty() &&
@@ -261,7 +261,7 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
     namespace contact = wheel_rail_contact;
     constexpr auto settings = ProjectSettings::kTrackCrossSection;
     constexpr double gauge = 1.5, depth = 0.018;
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), data_root);
     auto section = reference.track.cross_section;
     section.track_gauge_meters = 1.6;
     session.ReplaceTrackCrossSection(section);
@@ -337,7 +337,7 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
 void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
     constexpr auto settings = ProjectSettings::kTrackCrossSection;
     const auto& original = reference.track.cross_section;
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), ORVD_TEST_DATA_ROOT);
     constexpr double cant = 0.05;
     Require(session.SetSubjectProperty(settings, "rail_cant_radians", cant).has_value() &&
                 session.project().track->cross_section.pose_rail_cant_radians == cant &&
@@ -354,7 +354,7 @@ void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
     constexpr auto initial = ProjectSettings::kInitialConditions;
     constexpr auto offset = "rail_profile_reference_vertical_offset_meters";
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
-                                              PropertySubject{initial}, offset);
+                                              PropertySubject{initial}, "rail_profile_identifier");
     Require(session.SetSubjectProperty(initial, offset, 0.002).has_value(), "datum edit refused");
     const auto state = vehicle_project::GenerateResolvedStartupState(session.project());
     Require(state.wheel_rail_binding.rail_profile_identifier == other.rail_profile.identifier() &&
@@ -362,10 +362,11 @@ void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
             "the edited datum was not resolved for the selected rail");
     session.Undo();
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
-                                              PropertySubject{initial}, offset);
+                                              PropertySubject{initial}, "rail_profile_identifier");
     session.Undo();
     editing_verification::RequireCheckPasses(session, "restored cross section and datum");
-    VehicleProjectEditingSession no_datum(editing_verification::PlacedProject(reference));
+    VehicleProjectEditingSession no_datum(editing_verification::PlacedProject(reference),
+                                          ORVD_TEST_DATA_ROOT);
     no_datum.ReplaceTrackCrossSection(other);
     editing_verification::RequireCheckPasses(no_datum, "track without vertical datum");
     Require(!no_datum.preview()->path_frames.empty() && no_datum.preview()->swept_sections.empty(),
@@ -381,7 +382,8 @@ void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
     auto draft = session.project();
     draft.gravitational_acceleration_meters_per_second_squared.reset();
     draft.track->cross_section.track_gauge_meters = 0;
-    const auto report = VehicleProjectEditingSession(std::move(draft)).CheckMechanics();
+    const auto report =
+        VehicleProjectEditingSession(std::move(draft), ORVD_TEST_DATA_ROOT).CheckMechanics();
     Require(report.refusals.size() == 2 &&
                 std::ranges::any_of(report.refusals,
                                     [settings](const auto& refusal) {
@@ -397,7 +399,7 @@ void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
 }
 
 void VerifyRailOriginMode(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     constexpr std::string_view kOriginMode = "profile_origin_mode";
     const PropertyReading reading =
         ReadingOf(session.project(), ProjectSettings::kContactComputation, kOriginMode);
@@ -436,7 +438,8 @@ void VerifyLineRefusalLocations(const ReferenceVehicle& reference) {
                            std::optional<std::string_view> property, std::string_view reason) {
         auto edited = project;
         change(edited.track->geometry);
-        const auto report = VehicleProjectEditingSession(std::move(edited)).CheckMechanics();
+        const auto report =
+            VehicleProjectEditingSession(std::move(edited), ORVD_TEST_DATA_ROOT).CheckMechanics();
         Require(report.refusals.size() == 1, "expected one line refusal");
         const auto& refusal = report.refusals.front();
         Require(refusal.reason.find(reason) != std::string::npos && refusal.subject == subject &&
@@ -507,7 +510,7 @@ void VerifySettingsWords() {
 // Exactly the properties the contract leaves read-only are refused, each by
 // name; a count reads as a number and an enumeration as a token.
 void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), ORVD_TEST_DATA_ROOT);
     session.SelectIrregularitySpectrum(orvd::track_irregularity::AarTrackClass::kAar5);
     std::set<std::pair<ProjectSettings, std::string>> editable;
     for (const ProjectSettings settings : vehicle_project_editing::kProjectSettings) {
@@ -554,7 +557,7 @@ void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
 void VerifyContactSettingsNeedAContactRecord(const ReferenceVehicle& gz18) {
     VehicleProject without_contact = PlacedProjectWithContact(gz18);
     without_contact.contact_record.reset();
-    VehicleProjectEditingSession session(without_contact);
+    VehicleProjectEditingSession session(without_contact, ORVD_TEST_DATA_ROOT);
     for (const ProjectSettings settings :
          {ProjectSettings::kWheel, ProjectSettings::kContactComputation}) {
         bool refused = false;
@@ -582,7 +585,7 @@ void VerifyContactSettingsNeedAContactRecord(const ReferenceVehicle& gz18) {
 
 void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
                                              const std::filesystem::path& directory) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     Require(
         session.SetSubjectProperty(ProjectSettings::kGravity, kGravity, 9.8).has_value() &&
             session
@@ -606,7 +609,8 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
         "a settings edit was refused");
     const VehicleProjectFileLocation file{directory, "settings_probe"};
     session.SaveVehicleProjectAs(file);
-    VehicleProjectEditingSession reopened(vehicle_project::ReadVehicleProjectFile(file), file);
+    VehicleProjectEditingSession reopened(vehicle_project::ReadVehicleProjectFile(file), file,
+                                          ORVD_TEST_DATA_ROOT);
     auto expected = gz18.startup_state;
     expected.vehicle_binding = {file.name, file.name};
     expected.gravitational_acceleration_meters_per_second_squared = 9.8;

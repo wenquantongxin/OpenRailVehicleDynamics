@@ -9,14 +9,17 @@
 namespace orvd::configuration::internal {
 
 // The source record of a refusal, with its field when the rule singles one out.
-struct RecordValidationError : std::invalid_argument {
-    RecordValidationError(std::type_index type, std::string_view name, const std::string& message,
-                          std::string_view field = {})
-        : std::invalid_argument(message), record_type(type), record_name(name), field_name(field) {}
-
+struct RecordLocation {
     std::type_index record_type;
     std::string record_name;
     std::string field_name;
+};
+
+template <typename Exception = std::invalid_argument>
+struct RecordValidationError : Exception, RecordLocation {
+    RecordValidationError(std::type_index type, std::string_view name, const std::string& message,
+                          std::string_view field = {})
+        : Exception(message), RecordLocation{type, std::string(name), std::string(field)} {}
 };
 
 template <typename Operation>

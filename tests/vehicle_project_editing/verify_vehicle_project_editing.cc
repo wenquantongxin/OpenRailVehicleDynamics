@@ -742,7 +742,7 @@ PropertyValue ValueWrittenBack(const PropertyReading& reading) {
 // reading, with a value of its kind, is refused.
 void VerifyReadingsStateWhatEditsAccept(const VehicleProject& probe,
                                         std::span<const ExpectedElementKind> kinds) {
-    VehicleProjectEditingSession session(probe);
+    VehicleProjectEditingSession session(probe, ORVD_TEST_DATA_ROOT);
     for (const ExpectedElementKind& kind : kinds) {
         for (const std::string& element_name :
              vehicle_project_editing::CollectElementNames(probe, kind.kind)) {
@@ -858,7 +858,7 @@ PropertyValue ChangedValue(const VehicleProject& probe, const PropertyName& prop
 // structural editing verification covers those.
 void VerifyPropertiesWriteTheirMembers(const VehicleProject& probe,
                                        std::span<const ExpectedElementKind> kinds) {
-    VehicleProjectEditingSession session(probe);
+    VehicleProjectEditingSession session(probe, ORVD_TEST_DATA_ROOT);
     const std::map<PropertyKey, std::optional<PropertyValue>> original =
         ReadEveryProperty(probe, kinds);
     for (const ExpectedElementKind& kind : kinds) {
@@ -965,7 +965,7 @@ std::size_t PrimarySuspensionIndex(const configuration::VehicleDefinition& vehic
 }
 
 void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     const configuration::VehicleDefinition original =
         vehicle_project::GenerateVehicleDefinition(session.project());
     const std::size_t suspension = PrimarySuspensionIndex(original);
@@ -1027,7 +1027,7 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
 
 void VerifyEditRefusals(const ReferenceVehicle& gz18) {
     const VehicleProject project = PlacedProject(gz18);
-    VehicleProjectEditingSession session(project);
+    VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
     // One accepted edit first, so that the history holds a step a refusal
     // could disturb.
     Require(session
@@ -1109,7 +1109,7 @@ void VerifyEditRefusals(const ReferenceVehicle& gz18) {
 
 void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
-    VehicleProjectEditingSession session(PlacedProject(reference));
+    VehicleProjectEditingSession session(PlacedProject(reference), ORVD_TEST_DATA_ROOT);
     const MechanicalCheckReport report = session.CheckMechanics();
     Require(report.refusals.empty(),
             vehicle_name + " did not pass the mechanical check: " +
@@ -1124,14 +1124,14 @@ void VerifyReferenceVehicleChecks(const ReferenceVehicle& reference) {
         vehicle_name + ": the passing check left no preview of the current revision");
 
     VehicleProject with_contact_record = PlacedProjectWithContact(reference);
-    VehicleProjectEditingSession contact_session(with_contact_record);
+    VehicleProjectEditingSession contact_session(with_contact_record, ORVD_TEST_DATA_ROOT);
     const MechanicalCheckReport contact_report = contact_session.CheckMechanics();
     Require(contact_report.refusals.empty(),
             vehicle_name + ": the contact declaration was refused");
 }
 
 void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     Require(session.CheckMechanics().refusals.empty(), "GZ18 did not pass the mechanical check");
     const std::uint64_t checked_revision = session.revision();
 
@@ -1165,7 +1165,7 @@ void VerifyRefusedAssemblyKeepsOlderPreview(const ReferenceVehicle& gz18) {
 }
 
 void VerifyContactDeclarationRefusalKeepsOlderPreview(const ReferenceVehicle& reference) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(reference));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), ORVD_TEST_DATA_ROOT);
     Require(session.CheckMechanics().refusals.empty(),
             "the reference vehicle did not pass the check with its contact declaration");
     const std::uint64_t checked_revision = session.revision();
@@ -1214,7 +1214,7 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
                            const std::optional<std::string>& property = std::nullopt) {
         VehicleProject project = reference;
         change(project);
-        VehicleProjectEditingSession session(std::move(project));
+        VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
         RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
     };
     const auto& vehicle = reference.vehicle_definition;
@@ -1371,7 +1371,7 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
                                                         std::nullopt) {
         project.vehicle_definition.translational_spring_dampers.at(1).stiffness_newtons_per_meter =
             Eigen::Vector3d(0.0, 0.0, -1.4e6);
-        VehicleProjectEditingSession session(std::move(project));
+        VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
         RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
         Require(!session.preview().has_value(),
                 "the check computed a preview after '" + reason_fragment + "'");
@@ -1682,7 +1682,7 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
     const configuration::VehicleDefinition& vehicle = reference.definition;
     const std::string& vehicle_name = vehicle.vehicle_name;
     VehicleProject project = AsymmetricallyPlacedProject(reference);
-    VehicleProjectEditingSession session(project);
+    VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
     Require(session.CheckMechanics().refusals.empty(),
             vehicle_name + " with asymmetric poses did not pass the check");
     const VehicleProjectPreview& preview = *session.preview();
@@ -1701,7 +1701,7 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
 void VerifyWheelsPointToTheirSides(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = reference.definition.vehicle_name;
     VehicleProject project = PlacedProjectWithContact(reference);
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     Require(session.CheckMechanics().refusals.empty(),
             vehicle_name + " did not pass the check with its contact record");
     const std::vector<WheelDrawing>& wheels = session.preview()->wheels;
@@ -1729,7 +1729,7 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
     auto project = editing_verification::PlacedProjectWithContact(reference);
     project.track->geometry = geometry;
     project.track->vehicle_layout_reference_track_station_meters = station;
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     const auto line = configuration::BuildTrackGeometry(geometry);
     editing_verification::RequireCheckPasses(session, reference.definition.vehicle_name);
     const auto system = configuration::AssembleVehicleSystem(
@@ -1939,7 +1939,7 @@ void VerifyDrawnTrack(const ReferenceVehicle& vehicle,
                       std::initializer_list<double> extra_stations = {}) {
     auto project = editing_verification::PlacedProjectWithContact(vehicle);
     project.track->geometry = record;
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     editing_verification::RequireCheckPasses(session, "track drawing");
     const auto line = configuration::BuildTrackGeometry(record);
     const auto& preview = *session.preview();
@@ -1991,7 +1991,7 @@ void VerifyDrawnTrack(const ReferenceVehicle& vehicle,
 void VerifyEditingInitialPositionMovesBody(const ReferenceVehicle& gz18) {
     const Eigen::Vector3d shift_meters(0.25, -0.125, 0.5);
     const ElementReference bogie_frame{ElementKind::kRigidBody, "front_bogie_frame"};
-    VehicleProjectEditingSession session(PlacedProject(gz18));
+    VehicleProjectEditingSession session(PlacedProject(gz18), ORVD_TEST_DATA_ROOT);
     Require(session.CheckMechanics().refusals.empty(), "GZ18 did not pass the mechanical check");
     const Eigen::Vector3d origin_before =
         DrawnBody(*session.preview(), bogie_frame.name).origin_in_drawing_frame_meters;

@@ -14,6 +14,7 @@
 #include "irw_closed_topology.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
+#include "record_validation_error.h"
 #include "resolved_startup_state_invariants.h"
 #include "vehicle_definition_invariants.h"
 #include "vehicle_instance_assembly.h"
@@ -54,10 +55,11 @@ void RequireAnchorsMatchResolvedPlacements(
         if (placement == resolved_station.end() ||
             placement->second !=
                 contact_plan.initial_projection_station_meters(ordinal)) {
-            throw std::logic_error(
-                std::string(scenario) +
-                " contact scenario: initial projection anchor for '" + name +
-                "' differs from its resolved wheel-pair station");
+            throw internal::RecordValidationError<std::logic_error>(
+                typeid(FreeBodyStartupState), name,
+                std::string(scenario) + " contact scenario: initial projection anchor for '" +
+                    name + "' differs from its resolved wheel-pair station",
+                "track_station_from_layout_zero_meters");
         }
     }
 }
@@ -75,13 +77,13 @@ AssembledVehicleContactScenario::~AssembledVehicleContactScenario() = default;
 PreparedVehicleContact PrepareVehicleContact(const VehicleDefinition& vehicle,
                                              const ResolvedStartupState& startup_state,
                                              const VehicleContactRecord& record,
-                                             const std::filesystem::path& orvd_data_root,
+                                             const WheelProfileSource& wheel_profile_source,
                                              const TrackCrossSection& cross_section) {
     internal::RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, "vehicle definition");
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
     auto topology = BuildVehicleContactTopology(vehicle, record.declaration);
     auto contact = internal::AssembleBoundWheelRailContact(
-        orvd_data_root, startup_state.wheel_rail_binding,
+        wheel_profile_source, startup_state.wheel_rail_binding,
         startup_state.rail_profile_reference_vertical_offset_meters, record, cross_section);
     return {std::move(topology), std::move(contact->runtime_personality)};
 }
@@ -101,7 +103,7 @@ internal::VehicleInstanceAssembler::AssembleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const ConsistDefinition& consist, PreparedVehicleContact contact,
     track_geometry::TrackGeometry line, double layout_station,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> irregularity) {
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
     auto bindings = CaptureVehicleInstanceBindings(vehicle, consist);
     const auto stations = ResolveInitialBodyStations(bindings, startup_state, layout_station);
@@ -167,14 +169,14 @@ std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
 std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& record, track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section,
+    const WheelProfileSource& wheel_profile_source, const TrackCrossSection& cross_section,
     double layout_station,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> irregularity) {
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
-        PrepareVehicleContact(vehicle, startup_state, record, orvd_data_root, cross_section),
+        PrepareVehicleContact(vehicle, startup_state, record, wheel_profile_source, cross_section),
         std::move(line), layout_station, std::move(irregularity));
 }
 

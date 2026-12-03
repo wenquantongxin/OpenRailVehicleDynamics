@@ -73,17 +73,19 @@ void VehicleProjectEditingSession::SelectLibraryIrregularity(std::optional<std::
         SetIrregularity(std::monostate{});
 }
 
+VehicleProjectEditingSession::ResolvedSamples::ResolvedSamples(
+    configuration::TrackIrregularityData samples)
+    : data(std::move(samples)), field(configuration::ResolveTrackIrregularityField(data).field) {}
+
 void VehicleProjectEditingSession::ImportIrregularity(configuration::TrackIrregularityData data) {
-    // Finish the same spline construction as a file load before adopting the import.
-    (void)data.MakeField();
-    const fs::path filename = data.identifier + ".json";
+    ResolvedSamples imported(std::move(data));
+    const fs::path filename = imported.data.identifier + ".json";
     unsigned ordinal = 1;
     auto ref = PackagePath(filename, ordinal);
     while (import_origins_.contains(ref))
         ref = PackagePath(filename, ++ordinal);
     SetIrregularity(ImportedIrregularity{ref});
-    import_origins_.emplace(
-        ref, std::make_shared<const configuration::TrackIrregularityData>(std::move(data)));
+    import_origins_.emplace(ref, std::move(imported));
 }
 
 void VehicleProjectEditingSession::SelectIrregularitySpectrum(
@@ -104,21 +106,28 @@ VehicleProjectEditingSession::ResolveIrregularityField() {
     if (!project_.track)
         return {};
     const auto& source = project_.track->irregularity;
-    const auto* spectrum = std::get_if<vehicle_project::ProjectSpectrum>(&source);
-    if (spectrum && generated_field_ && generated_field_->parameters == *spectrum)
+    if (const auto* spectrum = std::get_if<vehicle_project::ProjectSpectrum>(&source)) {
+        if (!generated_field_ || generated_field_->parameters != *spectrum)
+            generated_field_ = GeneratedField{
+                *spectrum, vehicle_project::ResolveProjectIrregularity(source, data_root_, {})};
         return generated_field_->field;
-    fs::path directory;
+    }
+    configuration::TrackIrregularityData samples;
     if (const auto* ref = std::get_if<ImportedIrregularity>(&source)) {
         const auto& origin = import_origins_.at(ref->manifest_path);
-        if (const auto* data =
-                std::get_if<std::shared_ptr<const configuration::TrackIrregularityData>>(&origin))
-            return configuration::ResolveTrackIrregularityField(**data).field;
-        directory = std::get<fs::path>(origin);
+        if (const auto* pending = std::get_if<ResolvedSamples>(&origin))
+            return pending->field;
+        samples = configuration::internal::ReadImportedIrregularity(std::get<fs::path>(origin),
+                                                                    ref->manifest_path);
+    } else if (const auto* library = std::get_if<LibraryIrregularity>(&source)) {
+        samples = configuration::ReadLibraryIrregularity(data_root_, library->identifier);
+    } else {
+        return {};
     }
-    auto resolved = vehicle_project::ResolveProjectIrregularity(source, data_root_, directory);
-    if (spectrum)
-        generated_field_ = GeneratedField{*spectrum, resolved};
-    return resolved;
+    // Re-read external samples on every check, retaining the resolved field for identical data.
+    if (!referenced_samples_ || samples != referenced_samples_->data)
+        referenced_samples_.emplace(std::move(samples));
+    return referenced_samples_->field;
 }
 
 bool VehicleProjectEditingSession::WriteProjectWithImports(
@@ -163,8 +172,7 @@ bool VehicleProjectEditingSession::WriteProjectWithImports(
                                                                   manifest);
         else
             configuration::internal::WriteTrackIrregularityPackage(
-                *std::get<std::shared_ptr<const configuration::TrackIrregularityData>>(origin),
-                manifest);
+                std::get<ResolvedSamples>(origin).data, manifest);
         fs::rename(pending, destination);
         published = true;
         auto saved = project;

@@ -7,6 +7,7 @@
 # internal directory, which is not installed.
 
 add_library(orvd_vehicle_project STATIC
+    src/assemble_vehicle_project.cc
     src/generate_assembly_inputs_from_vehicle_project.cc
     src/make_vehicle_project_from_vehicle_definition.cc
     src/project_irregularity.cc
@@ -24,7 +25,8 @@ target_include_directories(orvd_vehicle_project
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/configuration/internal>)
+    PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>
+            $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/configuration/internal>)
 
 target_link_libraries(orvd_vehicle_project
     PUBLIC orvd_configuration

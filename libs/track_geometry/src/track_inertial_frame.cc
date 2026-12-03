@@ -6,8 +6,7 @@
 
 namespace orvd::track_geometry {
 
-Eigen::Vector3d GravitationalAccelerationInInertial(
-    double magnitude_meters_per_second_squared) {
+void RequireValidGravityMagnitude(double magnitude_meters_per_second_squared) {
     if (!std::isfinite(magnitude_meters_per_second_squared) ||
         magnitude_meters_per_second_squared <= 0.0) {
         throw std::invalid_argument(
@@ -17,6 +16,11 @@ Eigen::Vector3d GravitationalAccelerationInInertial(
             " m/s^2; the direction is fixed by the inertial frame and is not "
             "the caller's to reverse through a negative magnitude");
     }
+}
+
+Eigen::Vector3d GravitationalAccelerationInInertial(
+    double magnitude_meters_per_second_squared) {
+    RequireValidGravityMagnitude(magnitude_meters_per_second_squared);
     return magnitude_meters_per_second_squared * DownwardUnitVectorInInertial();
 }
 

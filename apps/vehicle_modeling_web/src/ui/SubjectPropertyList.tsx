@@ -35,6 +35,9 @@ export function SubjectPropertyList(props: {
 }) {
   const { selection, editRefusal, focusRequest } = props;
   const beingRenamed = sameElement(props.renaming, subjectElement(selection));
+  const refusedFields = new Set(props.checkRefusals.filter((refusal) => sameSubject(refusal.subject, selection)).map((refusal) => refusal.property));
+  // A read-only value can depend on an editable value on the same subject.
+  const readOnlyFieldRefused = props.properties.some((field) => !field.editable && refusedFields.has(field.name));
   const body = useRef<HTMLDivElement>(null);
   const focusedSerial = useRef(0);
 
@@ -55,7 +58,7 @@ export function SubjectPropertyList(props: {
             key={`${subjectKey(selection)}/${property.name}`}
             subject={selection}
             property={property}
-            checkRefused={props.checkRefusals.some((r) => sameSubject(r.subject, selection) && r.property === property.name)}
+            allowReentry={readOnlyFieldRefused || refusedFields.has(property.name)}
             elements={props.elements}
             kinds={props.kinds}
             refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}

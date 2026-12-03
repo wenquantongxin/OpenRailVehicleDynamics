@@ -13,7 +13,7 @@ import { TokenPropertyEditor } from './TokenPropertyEditor.tsx';
 export interface SubjectPropertyRowProps {
   subject: PropertySubject;
   property: PropertyReading;
-  checkRefused: boolean;
+  allowReentry: boolean;
   /** The outline's elements, which a reference may name. */
   elements: readonly ElementReference[];
   /** The kinds' descriptions, whose titles name the kinds a reference may name. */
@@ -38,9 +38,9 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
   if (!property.editable) return <ReadOnlyPropertyValue property={property} />;
   switch (property.valueKind) {
     case 'number':
-      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]} checkRefused={props.checkRefused} />;
+      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]} allowReentry={props.allowReentry} />;
     case 'vector3':
-      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} componentTitles={property.componentTitles} current={property.value ?? [null, null, null]} checkRefused={props.checkRefused} />;
+      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} componentTitles={property.componentTitles} current={property.value ?? [null, null, null]} allowReentry={props.allowReentry} />;
     case 'element_name':
     case 'text':
       return <TextPropertyEditor {...typing} frozen={frozen} current={property.value ?? ''} />;

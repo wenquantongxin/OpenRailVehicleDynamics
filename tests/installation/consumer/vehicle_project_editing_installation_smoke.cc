@@ -15,7 +15,9 @@
 // the drawing, and undo the edit. Read the body from the model tree and set
 // the project's gravity.
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 2)
+        return 2;
     using namespace orvd;
     try {
         configuration::VehicleDefinition vehicle;
@@ -34,7 +36,7 @@ int main() {
             .simulation = {
                 1'000'000, 100'000, {orvd::configuration::ZhaiIntegrationParameters{10'000}, 100}}};
 
-        vehicle_project_editing::VehicleProjectEditingSession session(std::move(project));
+        vehicle_project_editing::VehicleProjectEditingSession session(std::move(project), argv[1]);
         const vehicle_project::ElementReference carbody{vehicle_project::ElementKind::kRigidBody,
                                                         "carbody"};
         const bool edited = session

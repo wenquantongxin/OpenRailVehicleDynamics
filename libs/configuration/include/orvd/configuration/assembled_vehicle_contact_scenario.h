@@ -22,11 +22,11 @@ struct PreparedVehicleContact {
 };
 
 // Checks the declared connections against the mechanical definition, resolves
-// the wheel profile against the supplied data root and binds it and the selected
+// the wheel profile from the supplied source and binds it and the selected
 // track cross section to the resolved start-up state. No control channels are added.
 [[nodiscard]] PreparedVehicleContact PrepareVehicleContact(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const VehicleContactRecord& contact_record, const std::filesystem::path& orvd_data_root,
+    const VehicleContactRecord& contact_record, const WheelProfileSource& wheel_profile_source,
     const TrackCrossSection& cross_section);
 
 [[nodiscard]] PreparedVehicleContact PrepareGz18VehicleContact(
@@ -78,9 +78,9 @@ class AssembledVehicleContactScenario {
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& contact_record, track_geometry::TrackGeometry line,
-    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section,
+    const WheelProfileSource& wheel_profile_source, const TrackCrossSection& cross_section,
     double vehicle_layout_reference_track_station_meters,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 // Builds the GZ18 vehicle, its installed contact record, one owned line,
 // four immutable initial projection anchors and a resolved start-up context as
@@ -108,7 +108,7 @@ class AssembledVehicleContactScenario {
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 // The layout reference station is a scene property, not a start-up JSON field.
-// A non-null irregularity field is moved into the immutable force plan, while
+// A non-null irregularity field is retained by the immutable force plan, while
 // null selects the explicit zero-irregularity scenario. Neither factory reads
 // files during right-hand-side evaluation.
 

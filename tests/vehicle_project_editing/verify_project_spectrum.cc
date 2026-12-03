@@ -121,7 +121,7 @@ void VerifySpectrumWarnings(const vehicle_project::VehicleProject& project,
         blends.size() == 1 && blends.front().index == 1 && blends.front().reason.contains("201 m"),
         "wrong active interval for a component");
 
-    VehicleProjectEditingSession session(project);
+    VehicleProjectEditingSession session(project, root);
     session.SelectIrregularitySpectrum(ti::AarTrackClass::kAar5);
     const auto check = [](VehicleProjectEditingSession& opened) {
         const auto report = opened.CheckMechanics();
@@ -164,13 +164,13 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
         .length_meters = 123.4;
     auto invalid_line = project;
     invalid_line.track->geometry.station_node_spacing_meters = 0;
-    VehicleProjectEditingSession draft_line(std::move(invalid_line));
+    VehicleProjectEditingSession draft_line(std::move(invalid_line), root);
     draft_line.SelectIrregularitySpectrum(ti::AarTrackClass::kAar5);
     RequireLocation(draft_line, ProjectSettings::kTrackGeometry, "station_node_spacing_meters");
     const vehicle_project::ElementReference body{
         vehicle_project::ElementKind::kRigidBody,
         project.vehicle_definition.rigid_bodies.front().name};
-    VehicleProjectEditingSession session(std::move(project));
+    VehicleProjectEditingSession session(std::move(project), root);
     const auto settings = ProjectSettings::kSpectrumParameters;
     const SequenceSubject first{component.group, component.table, 0};
     session.SelectIrregularitySpectrum(ti::AarTrackClass::kAar5);
@@ -334,7 +334,7 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
     auto invalid = reopened.project();
     std::get<vehicle_project::ProjectSpectrum>(invalid.track->irregularity)
         .station_grid.start_meters = std::numeric_limits<double>::quiet_NaN();
-    VehicleProjectEditingSession nonfinite(std::move(invalid));
+    VehicleProjectEditingSession nonfinite(std::move(invalid), root);
     RequireLocation(nonfinite, settings, "station_grid.start_meters");
 
     // This valid count cannot be allocated. A failure from the second component proves that

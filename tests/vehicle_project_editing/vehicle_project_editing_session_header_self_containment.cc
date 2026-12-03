@@ -1,4 +1,5 @@
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,11 +9,13 @@
 
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 
-static_assert(std::is_constructible_v<orvd::vehicle_project_editing::VehicleProjectEditingSession,
-                                      orvd::vehicle_project::VehicleProject>);
+static_assert(
+    std::is_constructible_v<orvd::vehicle_project_editing::VehicleProjectEditingSession,
+                            orvd::vehicle_project::VehicleProject, std::filesystem::path>);
 static_assert(std::is_constructible_v<orvd::vehicle_project_editing::VehicleProjectEditingSession,
                                       orvd::vehicle_project::VehicleProject,
-                                      orvd::vehicle_project::VehicleProjectFileLocation>);
+                                      orvd::vehicle_project::VehicleProjectFileLocation,
+                                      std::filesystem::path>);
 static_assert(
     std::is_same_v<
         decltype(std::declval<const orvd::vehicle_project_editing::VehicleProjectEditingSession&>()

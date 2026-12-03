@@ -19,7 +19,8 @@
 // before the next line is read. Nothing else is written to standard output;
 // text for people goes to standard error. --track-geometries DIRECTORY supplies the
 // available line geometries, --cross-sections DIRECTORY the cross sections, and --data-root
-// DIRECTORY the root for library datasets. The end of input ends the service with exit code 0.
+// DIRECTORY the root for library irregularity datasets and wheel profiles.
+// The end of input ends the service with exit code 0.
 //
 // Both ends are our own processes, so a request is read leniently: fields may
 // come in any order, fields a command does not use are ignored, and a field
@@ -104,7 +105,8 @@
 //     vehicle_identity     the vehicle name and the mechanical definition
 //                          identifier
 //     initial_conditions   the reference frame (read-only), load condition and,
-//                          with a contact record, the rail profile vertical datum offset
+//                          with a contact record, the rail vertical datum offset and
+//                          the profile identifier recorded with it (read-only)
 //     simulation_settings  duration, output interval, internal step budget and active method parameters;
 //                          integer counts and seconds use decimal text on the editing protocol
 //     vehicle_layout_zero  the layout origin's track station, when the project has a line

@@ -601,6 +601,9 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
     [] {
         using Record = vehicle_project::VehicleProject;
         using State = vehicle_project::ProjectInitialState;
+        constexpr auto has_rail_datum = [](const Record& project) {
+            return project.contact_record.has_value();
+        };
         return std::to_array<SettingsRecordProperty<Record>>({
             {"reference_frame",
              {"Reference frame", "参考系"},
@@ -612,6 +615,14 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
              {"Load condition", "载荷工况名"},
              EditableSettingsMember<Record>(SettingsIdentifierMember<Record>{
                  SettingsMember<&Record::initial_state, &State::load_condition_identifier>()})},
+            {"rail_profile_identifier",
+             {"Rail profile identifier for vertical datum", "竖向基准所属钢轨廓形标识"},
+             ReadOnlySettingsMember<Record>(
+                 DerivedSettingsMember<Record, std::string>{[](const Record& project) {
+                     return project.contact_record->rail_profile_vertical_datum
+                         .rail_profile_identifier;
+                 }}),
+             has_rail_datum},
             {"rail_profile_reference_vertical_offset_meters",
              {"Rail profile vertical datum offset", "钢轨型面竖向基准偏移"},
              EditableSettingsMember<Record>(SettingsRecordMember<Record, double>{
@@ -625,7 +636,7 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
                          datum.rail_profile_identifier =
                              project.track->cross_section.rail_profile.identifier();
                  }}),
-             [](const Record& project) { return project.contact_record.has_value(); }},
+             has_rail_datum},
         });
     }();
 

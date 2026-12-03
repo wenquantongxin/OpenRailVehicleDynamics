@@ -1,7 +1,6 @@
 #include "vehicle_project_preview_computation.h"
 
 #include <Eigen/Geometry>
-#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -10,46 +9,35 @@
 #include <utility>
 #include <vector>
 
-#include "orvd/configuration/initial_positions.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
-#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 
 namespace orvd::vehicle_project_editing::internal {
 using vehicle_project::ElementKind;
 
 VehicleProjectPreview ComputeVehicleProjectPreview(
-    const vehicle_project::ProjectInitialState& initial_state,
+    const Eigen::VectorXd& positions, std::optional<std::array<double, 2>> track_station_range,
     const configuration::VehicleDefinition& vehicle,
     const configuration::VehicleContactRecord* contact,
     const multibody_model::MultibodyModel& model, const std::optional<PreviewTrack>& track,
     std::uint64_t project_revision) {
     VehicleProjectPreview preview{.project_revision = project_revision};
-    auto initial = vehicle_project::ExtractInitialPositions(initial_state);
     if (track) {
         const auto& line = track->line;
-        const configuration::internal::TrackLayoutZero zero{
-            track->record.vehicle_layout_reference_track_station_meters};
-        preview.layout_frame = line.EvaluateTrackFrame(zero.station_meters).pose();
+        preview.layout_frame =
+            line.EvaluateTrackFrame(track->record.vehicle_layout_reference_track_station_meters)
+                .pose();
         const double start = line.start_track_station_meters();
         const double end = line.end_track_station_meters();
-        double first = start, last = end;
-        for (auto& body : initial.free_bodies) {
-            auto located = zero.Locate(std::move(body));
-            first = std::min(first, located.station_meters);
-            last = std::max(last, located.station_meters);
-            body = located.PlaceOn(line).world_pose;
-        }
+        const auto [first, last] = *track_station_range;
         DrawProjectTrack(*track, first, last, preview);
         preview.path_extension_lengths_meters = {
             (start - first) * line.CenterlineDerivativeInInertialMetersPerMeter(start).norm(),
             (last - end) * line.CenterlineDerivativeInInertialMetersPerMeter(end).norm()};
     }
     const auto context = model.CreateDefaultContext();
-    Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());
-    configuration::CalcInitialGeneralizedPositions(model, initial, positions);
     model.SetGeneralizedPositions(context.get(), positions);
 
     const auto pose_of_frame = [&](const std::string& frame_name) {

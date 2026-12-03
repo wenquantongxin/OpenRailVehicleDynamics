@@ -747,7 +747,7 @@ def verify_project_track(service_command, vehicle, work_directory):
     service.accepted("open_vehicle_project", **location)
     refusal, = service.accepted("check")["result"]["refusals"]
     assert refusal["subject"] == {"settings": "initial_conditions"}
-    assert refusal["property"] == "rail_profile_reference_vertical_offset_meters"
+    assert refusal["property"] == "rail_profile_identifier"
     assert datum["rail_profile_identifier"] in refusal["message"] and "another_rail" in refusal["message"]
     service.accepted("save_vehicle_project")
     reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
@@ -1355,7 +1355,8 @@ def main():
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
     service_command = [str(Path(sys.argv[1]).resolve()), "--track-geometries",
                        str(vehicle_library.parent / "track_library/geometries"), "--cross-sections",
-                       str(vehicle_library.parent / "track_library/cross_sections")]
+                       str(vehicle_library.parent / "track_library/cross_sections"), "--data-root",
+                       str(vehicle_library.parent)]
     templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
                  "project_templates")
     work_directory = Path(sys.argv[3]).resolve()

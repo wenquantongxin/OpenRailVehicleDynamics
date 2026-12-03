@@ -1,6 +1,7 @@
 #include "wheel_rail_contact_personality_assembly.h"
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -9,9 +10,28 @@
 #include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
+#include "record_validation_error.h"
 #include "wheel_rail_pose_constants.h"
 
-namespace orvd::configuration::internal {
+namespace orvd::configuration {
+
+wheel_rail_contact::ProfilePoints ContactProfileReference::ReadFrom(
+    const std::filesystem::path& data_root) const {
+    if (data_root.empty())
+        throw std::invalid_argument(
+            "vehicle wheel-rail contact: the explicitly supplied ORVD data root is empty");
+    try {
+        return internal::WithRecordLocation(
+            typeid(*this), {},
+            [&] { return LoadProfilePointsFromJsonFile(data_root / profile_path); },
+            "profile_path");
+    } catch (const std::runtime_error& error) {
+        throw internal::RecordValidationError<std::runtime_error>(typeid(*this), {}, error.what(),
+                                                                  "profile_path");
+    }
+}
+
+namespace internal {
 namespace {
 
 using wheel_rail_contact::ProfilePoints;
@@ -24,23 +44,6 @@ using wheel_rail_contact::WheelSide;
 [[noreturn]] void Reject(std::string_view vehicle, const std::string& detail) {
     throw std::invalid_argument(std::string(vehicle) +
                                 " wheel-rail contact: " + detail);
-}
-
-void RequireLoadedIdentityAndRole(const ProfilePoints& profile,
-                                  std::string_view expected_identifier,
-                                  ProfileRole expected_role,
-                                  std::string_view what,
-                                  std::string_view vehicle) {
-    if (profile.identifier() != expected_identifier) {
-        Reject(vehicle,
-               std::string(what) + " asset declares profile_identifier '" +
-                   profile.identifier() + "', but its binding names '" +
-                   std::string(expected_identifier) + "'");
-    }
-    if (profile.role() != expected_role) {
-        Reject(vehicle,
-               std::string(what) + " asset declares the other profile role");
-    }
 }
 
 }  // namespace
@@ -61,7 +64,7 @@ WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum,
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
+    const WheelProfileSource& wheel_profile_source, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
     constexpr std::string_view vehicle = "vehicle";
@@ -100,26 +103,52 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
         .material = settings.material,
         .creep_coefficients_outside_table = settings.creep_coefficients_outside_table,
     };
-    if (orvd_data_root.empty()) {
-        Reject(vehicle, "the explicitly supplied ORVD data root is empty");
-    }
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
-        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
+    WithRecordLocation(
+        typeid(startup_binding), {},
+        [&] {
+            RequireMatchingLogicalIdentifier(
+                startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
+                "vehicle wheel-rail contact: wheel profile identifier", "contact record");
+        },
+        "wheel_profile_identifier");
     cross_section.RequireDatumProfile(startup_binding.rail_profile_identifier);
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_rail_contact_strategy_identifier,
-        record.computation.contact_strategy_identifier,
-        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
+    WithRecordLocation(
+        typeid(startup_binding), {},
+        [&] {
+            RequireMatchingLogicalIdentifier(
+                startup_binding.wheel_rail_contact_strategy_identifier,
+                record.computation.contact_strategy_identifier,
+                "vehicle wheel-rail contact: wheel-rail contact strategy identifier",
+                "contact record");
+        },
+        "wheel_rail_contact_strategy_identifier");
     if (!std::isfinite(rail_profile_reference_vertical_offset_meters)) {
         Reject(vehicle, "the rail profile reference vertical offset is not finite");
     }
 
-    ProfilePoints wheel_profile =
-        LoadProfilePointsFromJsonFile(orvd_data_root / record.wheel.profile.profile_path);
     const auto& rail_profile = cross_section.rail_profile;
-    RequireLoadedIdentityAndRole(wheel_profile, record.wheel.profile.profile_identifier,
-                                 ProfileRole::kWheel, "wheel profile", vehicle);
+    const auto& profile = record.wheel.profile;
+    const auto* root = std::get_if<std::filesystem::path>(&wheel_profile_source);
+    std::optional<ProfilePoints> file_points;
+    const auto& wheel_profile =
+        root ? file_points.emplace(profile.ReadFrom(*root))
+             : std::get<std::reference_wrapper<const ProfilePoints>>(wheel_profile_source).get();
+    if (wheel_profile.identifier() != profile.profile_identifier) {
+        WithRecordLocation(
+            typeid(profile), {},
+            [&] {
+                Reject(vehicle, "wheel profile asset declares profile_identifier '" +
+                                    wheel_profile.identifier() + "', but its binding names '" +
+                                    profile.profile_identifier + "'");
+            },
+            "profile_identifier");
+    }
+    if (wheel_profile.role() != ProfileRole::kWheel) {
+        WithRecordLocation(
+            typeid(profile), {},
+            [&] { Reject(vehicle, "wheel profile asset declares the other profile role"); },
+            "profile_path");
+    }
 
     const RailGaugeDatum right_rail_gauge_datum = cross_section.LayRail(WheelSide::kRight).datum;
     const RailGaugeDatum left_rail_gauge_datum = cross_section.LayRail(WheelSide::kLeft).datum;
@@ -154,4 +183,5 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     });
 }
 
-}  // namespace orvd::configuration::internal
+}  // namespace internal
+}  // namespace orvd::configuration

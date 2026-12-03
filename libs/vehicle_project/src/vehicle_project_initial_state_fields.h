@@ -13,15 +13,19 @@ struct InitialField {
     Value Record::* member;
 };
 
+inline constexpr InitialField kInitialBodyPosition{"position_meters",
+                                                   &FreeBodyInitialState::position_meters};
+inline constexpr InitialField kInitialBodyVelocity{
+    "body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second",
+    &FreeBodyInitialState::
+        body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second};
+
 constexpr auto InitialFields(std::type_identity<FreeBodyInitialState>) {
     using Row = FreeBodyInitialState;
     return std::tuple{
-        InitialField{"body_name", &Row::body_name},
-        InitialField{"position_meters", &Row::position_meters},
+        InitialField{"body_name", &Row::body_name}, kInitialBodyPosition,
         InitialField{"rotation_reference_from_body", &Row::rotation_reference_from_body},
-        InitialField{
-            "body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second",
-            &Row::body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second},
+        kInitialBodyVelocity,
         InitialField{
             "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second",
             &Row::body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second}};

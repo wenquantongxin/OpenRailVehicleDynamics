@@ -104,7 +104,7 @@ PropertyValuesByName Box() {
 // states that it moves freely, its independent initial pose is gone and the weld's child end is on
 // it, in one edit that one undo takes back whole, pose included; the project passes its check.
 void VerifyFreeBodyTakingAJoint(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     RequireCheckPasses(session, "GZ18 as opened");
     const std::string bogie = "front_bogie_frame";
@@ -138,7 +138,7 @@ void VerifyFreeBodyTakingAJoint(const ReferenceVehicle& gz18) {
 // loses its independent initial pose, in one edit that one undo
 // takes back.
 void VerifyCarBodyTakingAJoint(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const RigidBodyAttachment free = ReadRigidBodyAttachment(opened, "carbody");
     Require(free.state == RigidBodyAttachmentState::kFree && free.can_take_joint &&
@@ -166,7 +166,7 @@ void VerifyCarBodyTakingAJoint(const ReferenceVehicle& gz18) {
 // branch, or whose end on the body is not the body's, naming the joint and
 // that end; a kind that is no joint kind, naming the body.
 void VerifyTakingAJointRefusals(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject before = session.project();
     const ElementReference weld{ElementKind::kWeldJoint, "refused_weld"};
     const auto take_weld = [&](const std::string& body, const std::string& other_end,
@@ -200,7 +200,7 @@ void VerifyTakingAJointRefusals(const ReferenceVehicle& gz18) {
 // revolute joint under the weld's name, with the same ends: the weld is gone
 // and the body hangs on the revolute joint.
 void VerifyHangingBodyTakingAnotherKind(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const std::string body = "front_carbody_interface_body";
     const configuration::VehicleWeldJointDefinition& weld =
@@ -235,7 +235,7 @@ void VerifyHangingBodyTakingAnotherKind(const ReferenceVehicle& gz18) {
 // A GZ18 axlebox carrier made free: its pivot is gone, and it states that it
 // moves freely, at the origin with the identity rotation; the project passes its check.
 void VerifyHangingBodyBecomingFree(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const std::string carrier = "front_leading_right_axlebox_carrier";
     const ElementReference pivot{ElementKind::kRevoluteJoint, carrier + "_pivot"};
@@ -271,7 +271,7 @@ const configuration::VehicleContactInterfaceDeclaration& InterfaceNaming(
 // becoming free, and taking a weld, each refusal naming the interface; it
 // takes a revolute joint under a new name, and the interface then names that.
 void VerifyIrwWheelPivot(const ReferenceVehicle& irw) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(irw));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(irw), ORVD_TEST_DATA_ROOT);
     const VehicleProject before = session.project();
     const configuration::VehicleRevoluteJointDefinition& pivot =
         irw.definition.revolute_joints.front();
@@ -323,7 +323,7 @@ void VerifyIrwWheelPivot(const ReferenceVehicle& irw) {
 // A GZ18 axlebox carrier whose pivot was removed is unattached: it becomes
 // free, and, that undone, takes its pivot again.
 void VerifyUnattachedBody(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const std::string carrier = "front_leading_right_axlebox_carrier";
     const configuration::VehicleRevoluteJointDefinition& pivot =
         Named(gz18.definition.revolute_joints, carrier + "_pivot");
@@ -361,7 +361,7 @@ void VerifyConflictingBodyChangesNothing(const ReferenceVehicle& gz18) {
     joined.vehicle_definition.weld_joints.push_back({.name = "carbody_to_front_bogie_frame",
                                                      .parent_frame_name = "carbody",
                                                      .child_frame_name = "front_bogie_frame"});
-    VehicleProjectEditingSession session(joined);
+    VehicleProjectEditingSession session(joined, ORVD_TEST_DATA_ROOT);
     const std::string bogie = "front_bogie_frame";
     Require(ReadRigidBodyAttachment(joined, bogie).state == RigidBodyAttachmentState::kConflicting,
             "a free body welded to another free body is not conflicting");
@@ -378,7 +378,7 @@ void VerifyConflictingBodyChangesNothing(const ReferenceVehicle& gz18) {
 
 // A new free rigid body takes the supplied initial position.
 void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const std::string body = "created_free_box";
     PropertyValuesByName properties = Box();
     properties.emplace("initial_state.position_meters", Eigen::Vector3d(2.5, 0.25, 1.5));
@@ -398,7 +398,7 @@ void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
 // creating both, the joint's child end the new body, without a free body's
 // records; the project passes its check, and one undo takes both away.
 void VerifyCreatingABodyWithAJoint(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
     const std::string body = "hung_box";
     const ElementReference ball_joint{ElementKind::kBallRpyJoint, "hung_box_joint"};
@@ -438,7 +438,7 @@ void VerifyCreatingABodyWithAJoint(const ReferenceVehicle& gz18) {
 // with a joint, naming the body and that property; and a rigid body or a
 // joint through AddElement.
 void VerifyCreationRefusals(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject before = session.project();
     const auto require_refused = [&](const auto& outcome, const ElementReference& subject,
                                      const std::optional<std::string>& property_name,

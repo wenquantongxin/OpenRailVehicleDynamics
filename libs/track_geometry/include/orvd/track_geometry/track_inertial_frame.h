@@ -34,6 +34,9 @@ namespace orvd::track_geometry {
     return Eigen::Vector3d(0.0, 0.0, 1.0);
 }
 
+// The scalar prerequisite of both the model gravity and its initial conditions.
+void RequireValidGravityMagnitude(double magnitude_meters_per_second_squared);
+
 // The gravitational acceleration a vehicle assembler must install when it
 // builds a model against this line. The magnitude is the caller's to choose;
 // the direction is not.

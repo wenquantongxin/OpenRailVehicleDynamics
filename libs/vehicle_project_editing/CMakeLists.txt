@@ -4,8 +4,8 @@
 # and changed, elements created, edited, renamed and removed and settings
 # edited at this boundary with undo and redo, saving to a project file, a
 # mechanical check and the preview a 3D view draws. It holds no JSON.
-# The check reaches the configuration library's declaration rules through its
-# internal directory, which is not installed.
+# The check uses the project assembly stages. It identifies the subject of a refusal from
+# configuration/internal record locations and the project sources of generated start-up fields.
 
 add_library(orvd_vehicle_project_editing STATIC
     src/simulation_method_selection.cc
@@ -40,7 +40,8 @@ target_include_directories(orvd_vehicle_project_editing
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/configuration/internal>)
+    PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/configuration/internal>
+            $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/vehicle_project/internal>)
 
 target_link_libraries(orvd_vehicle_project_editing
     PUBLIC orvd_vehicle_project)

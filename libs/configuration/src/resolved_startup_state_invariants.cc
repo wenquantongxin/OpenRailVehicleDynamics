@@ -7,6 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "record_validation_error.h"
+
 namespace orvd::configuration::internal {
 namespace {
 
@@ -76,18 +78,23 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
     if (state.vehicle_binding.vehicle_name.empty()) {
         Reject(field("vehicle_binding.vehicle_name") + " is empty");
     }
-    RequireIdentifier(
-        state.vehicle_binding.mechanical_definition_identifier,
-        field("vehicle_binding.mechanical_definition_identifier"));
-    RequireIdentifier(state.wheel_rail_binding.wheel_profile_identifier,
-                      field("wheel_rail_binding.wheel_profile_identifier"));
-    RequireIdentifier(state.wheel_rail_binding.rail_profile_identifier,
-                      field("wheel_rail_binding.rail_profile_identifier"));
-    RequireIdentifier(
-        state.wheel_rail_binding.wheel_rail_contact_strategy_identifier,
-        field("wheel_rail_binding.wheel_rail_contact_strategy_identifier"));
-    RequireIdentifier(state.load_condition_identifier,
-                      field("load_condition_identifier"));
+    const auto identifier = [&](const auto& record, std::string_view value, std::string_view member,
+                                std::string_view prefix = {}) {
+        WithRecordLocation(
+            typeid(record), {},
+            [&] { RequireIdentifier(value, field(std::string(prefix) + std::string(member))); },
+            member);
+    };
+    identifier(state.vehicle_binding, state.vehicle_binding.mechanical_definition_identifier,
+               "mechanical_definition_identifier", "vehicle_binding.");
+    const auto& binding = state.wheel_rail_binding;
+    identifier(binding, binding.wheel_profile_identifier, "wheel_profile_identifier",
+               "wheel_rail_binding.");
+    identifier(binding, binding.rail_profile_identifier, "rail_profile_identifier",
+               "wheel_rail_binding.");
+    identifier(binding, binding.wheel_rail_contact_strategy_identifier,
+               "wheel_rail_contact_strategy_identifier", "wheel_rail_binding.");
+    identifier(state, state.load_condition_identifier, "load_condition_identifier");
 
     const std::string gravity_field =
         field("gravitational_acceleration_meters_per_second_squared");
@@ -113,14 +120,22 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
                   forces.station_reference_body_name + "']");
         RequireFinite(forces.left_support_force_newtons, what + ".left");
         RequireFinite(forces.right_support_force_newtons, what + ".right");
-        if (!(forces.left_support_force_newtons > 0.0) ||
-            !(forces.right_support_force_newtons > 0.0)) {
-            Reject(what +
-                   " states a support force that is not strictly positive; "
-                   "these are magnitudes of compressive support along -z_T, "
-                   "and a wheel that carries nothing is not a resolved "
-                   "start-up state");
-        }
+        const auto require_support = [&](double force, std::string_view member) {
+            if (force <= 0.0) {
+                WithRecordLocation(
+                    typeid(forces), forces.station_reference_body_name,
+                    [&] {
+                        Reject(what +
+                               " states a support force that is not strictly positive; "
+                               "these are magnitudes of compressive support along -z_T, "
+                               "and a wheel that carries nothing is not a resolved "
+                               "start-up state");
+                    },
+                    member);
+            }
+        };
+        require_support(forces.left_support_force_newtons, "left_support_force_newtons");
+        require_support(forces.right_support_force_newtons, "right_support_force_newtons");
         names.push_back(forces.station_reference_body_name);
     }
     RequireDistinctNames(names,

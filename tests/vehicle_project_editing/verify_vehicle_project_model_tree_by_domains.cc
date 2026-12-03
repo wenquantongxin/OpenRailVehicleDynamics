@@ -442,7 +442,7 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
 }
 
 void VerifyTreeFollowsEdits(const ReferenceVehicle& gz18) {
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const auto tree = [&session] {
         return vehicle_project_editing::DescribeModelTree(session.project());
     };
@@ -528,7 +528,7 @@ void VerifyTreeFollowsEdits(const ReferenceVehicle& gz18) {
 void VerifyBodyRowsCarryAttachmentNotes(const ReferenceVehicle& gz18) {
     // Removing the pivot an axlebox carrier hangs on leaves the carrier
     // unattached: its row says so, and the joints row attaches it.
-    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18));
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const std::string carrier = "front_leading_right_axlebox_carrier";
     Require(session.RemoveElement({ElementKind::kRevoluteJoint, carrier + "_pivot"}).has_value(),
             "removing the pivot of an axlebox carrier was refused");
@@ -637,7 +637,7 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
     // A project failing its check has the same tree.
     VehicleProject failing = opened;
     failing.vehicle_definition.rigid_bodies.front().mass_kilograms = 0.0;
-    VehicleProjectEditingSession failing_session(failing);
+    VehicleProjectEditingSession failing_session(failing, ORVD_TEST_DATA_ROOT);
     Require(!failing_session.CheckMechanics().refusals.empty(),
             "a body of zero mass did not fail the check");
     Require(SameTree(vehicle_project_editing::DescribeModelTree(opened),

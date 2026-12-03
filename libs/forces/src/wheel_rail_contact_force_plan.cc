@@ -182,7 +182,7 @@ WheelRailContactForcePlan::WheelRailContactForcePlan(
     const MultibodyModel& model, track_geometry::TrackGeometry line,
     std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality>
         personality,
-    std::unique_ptr<TrackIrregularityField> track_irregularity,
+    std::shared_ptr<const TrackIrregularityField> track_irregularity,
     std::vector<WheelRailContactCarrierDefinition> carriers,
     std::vector<WheelRailContactInterfaceDefinition> interfaces)
     : model_(&model),

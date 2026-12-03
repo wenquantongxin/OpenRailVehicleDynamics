@@ -129,7 +129,7 @@ class AssembledVehicleSystem {
          double gravitational_acceleration_magnitude_meters_per_second_squared,
          track_geometry::TrackGeometry line,
          std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality> personality,
-         std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity,
+         std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity,
          std::vector<forces::WheelRailContactCarrierDefinition> carriers,
          std::vector<forces::WheelRailContactInterfaceDefinition> interfaces,
          std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples);

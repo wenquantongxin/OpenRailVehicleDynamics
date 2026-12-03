@@ -25,7 +25,7 @@
 // The command layer a graphical modelling tool drives over one vehicle
 // project: the project being edited, the project file it is associated with if
 // any, its undo and redo history, a revision number, whether it has unsaved
-// changes, and the preview of the last check that passed.
+// changes, and the preview of the last mechanically drawable revision.
 //
 // An interface sends commands and shows what comes back; nothing here draws,
 // and nothing here knows a window. Whatever an interface can do through a
@@ -58,6 +58,10 @@
 // to that state leaves no unsaved changes, and an edit made after undoing past
 // it makes it unreachable, so the changes stay unsaved until the next save.
 
+namespace orvd::vehicle_project {
+class AssembledVehicleProject;
+}
+
 namespace orvd::vehicle_project_editing {
 
 struct RemovalConsequences {
@@ -71,13 +75,13 @@ class VehicleProjectEditingSession {
     // project file yet. Starts at revision 0, with an empty history, no
     // preview and no unsaved changes.
     explicit VehicleProjectEditingSession(vehicle_project::VehicleProject project,
-                                          std::filesystem::path data_root = {});
+                                          std::filesystem::path data_root);
 
     // A session over a project read from the project file at `associated_file`,
     // with which it stays associated. Starts as the other constructor does.
     VehicleProjectEditingSession(vehicle_project::VehicleProject project,
                                  vehicle_project::VehicleProjectFileLocation associated_file,
-                                 std::filesystem::path data_root = {});
+                                 std::filesystem::path data_root);
 
     [[nodiscard]] const vehicle_project::VehicleProject& project() const { return project_; }
 
@@ -263,6 +267,13 @@ class VehicleProjectEditingSession {
     // of simulation timing and integration settings.
     [[nodiscard]] MechanicalCheckReport CheckMechanics();
 
+    // The initialized system of the last successful mechanical check. A running caller
+    // can retain this snapshot while the session moves to another mechanical revision.
+    [[nodiscard]] std::shared_ptr<const vehicle_project::AssembledVehicleProject> checked_assembly()
+        const {
+        return preview_ && preview_->project_revision == revision_ ? checked_assembly_ : nullptr;
+    }
+
     // The last mechanically valid preview, if available.
     [[nodiscard]] const std::optional<VehicleProjectPreview>& preview() const { return preview_; }
 
@@ -280,9 +291,14 @@ class VehicleProjectEditingSession {
     void SetIrregularity(vehicle_project::ProjectIrregularity source);
     void LocateImportedManifest(const std::filesystem::path& directory);
     std::filesystem::path data_root_;
-    using ImportOrigin = std::variant<std::filesystem::path,
-                                      std::shared_ptr<const configuration::TrackIrregularityData>>;
+    struct ResolvedSamples {
+        explicit ResolvedSamples(configuration::TrackIrregularityData samples);
+        configuration::TrackIrregularityData data;
+        std::shared_ptr<const configuration::SpatialField> field;
+    };
+    using ImportOrigin = std::variant<std::filesystem::path, ResolvedSamples>;
     std::map<std::filesystem::path, ImportOrigin> import_origins_;
+    std::optional<ResolvedSamples> referenced_samples_;
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
@@ -308,7 +324,11 @@ class VehicleProjectEditingSession {
     std::uint64_t revision_{0};
     std::optional<VehicleProjectPreview> preview_;
     // Edits confined to appearance or simulation settings preserve the mechanical model.
+    [[nodiscard]] bool HasExternalMechanicalInputs() const;
     std::optional<MechanicalCheckReport> mechanical_check_;
+    std::shared_ptr<const vehicle_project::AssembledVehicleProject> checked_assembly_;
+    std::optional<wheel_rail_contact::ProfilePoints> checked_wheel_profile_;
+    std::shared_ptr<const configuration::SpatialField> checked_irregularity_;
     std::optional<track_geometry::TrackGeometry> compiled_line_;
 };
 

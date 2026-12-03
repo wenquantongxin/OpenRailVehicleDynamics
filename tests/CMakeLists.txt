@@ -1556,6 +1556,15 @@ add_test(NAME verify_vehicle_project
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
+add_executable(verify_vehicle_project_assembly
+    vehicle_project/verify_vehicle_project_assembly.cc
+    vehicle_project/assemble_vehicle_project_header_self_containment.cc
+    configuration/mechanical_initial_state_header_self_containment.cc)
+orvd_configure_first_party_target(verify_vehicle_project_assembly)
+target_link_libraries(verify_vehicle_project_assembly PRIVATE orvd_vehicle_project_editing orvd_integrators)
+add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_assembly
+    ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/vehicle_project_assembly_data)
+
 # Projects saved as files of a directory of projects: both bundled vehicles,
 # opened as the modelling service opens them, and unfinished projects read
 # back as written and write the same bytes again; faulty documents, project
@@ -1820,6 +1829,14 @@ add_test(NAME verify_vehicle_project_templates
          COMMAND verify_vehicle_project_templates
              ${CMAKE_SOURCE_DIR}/tools/vehicle_modeling_service/project_templates
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-templates)
+
+# Editing sessions resolve external assets under the supplied data root.
+foreach(editing_check IN ITEMS verify_vehicle_project_editing verify_vehicle_project_settings_editing
+        verify_vehicle_project_orientation_editing verify_vehicle_project_structural_editing
+        verify_vehicle_project_rigid_body_attachment_changes verify_vehicle_project_editing_session_saving
+        verify_vehicle_project_model_tree_by_domains verify_vehicle_project_templates)
+    target_compile_definitions(${editing_check} PRIVATE ORVD_TEST_DATA_ROOT="${PROJECT_SOURCE_DIR}")
+endforeach()
 
 # The modelling service driven through standard input and output on GZ18: the
 # protocol's structure, property descriptions, creation, renaming and removal,
