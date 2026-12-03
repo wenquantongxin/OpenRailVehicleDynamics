@@ -53,9 +53,6 @@ bool HasNonzeroSignificand(std::string_view token) {
 
 class StrictJsonValidator final : public nlohmann::json_sax<Json> {
   public:
-    StrictJsonValidator(SourceText source_text, std::span<const std::string_view> diagnostic_keys)
-        : source_text_(source_text), diagnostic_keys_(diagnostic_keys) {}
-
     bool null() override { return CompleteScalar(); }
     bool boolean(bool) override { return CompleteScalar(); }
     bool number_integer(number_integer_t) override { return CompleteScalar(); }
@@ -79,14 +76,11 @@ class StrictJsonValidator final : public nlohmann::json_sax<Json> {
             throw std::invalid_argument("invalid JSON parser event while reading object key");
         }
         ParseFrame& frame = frames_.back();
-        const bool named = source_text_ == SourceText::kInclude ||
-                           std::ranges::find(diagnostic_keys_, key) != diagnostic_keys_.end();
-        const std::string_view shown = named ? std::string_view{key} : "<unknown>";
         if (!frame.object_keys.insert(key).second) {
             throw std::invalid_argument("duplicate JSON object key at " + ContainerPath() + "." +
-                                        std::string(shown));
+                                        key);
         }
-        frame.pending_object_key = shown;
+        frame.pending_object_key = key;
         return true;
     }
     bool end_object() override { return PopFrame(); }
@@ -98,16 +92,14 @@ class StrictJsonValidator final : public nlohmann::json_sax<Json> {
 
     bool parse_error(std::size_t position, const std::string&,
                      const nlohmann::detail::exception& error) override {
-        const std::string detail =
-            source_text_ == SourceText::kInclude ? std::string(": ") + error.what() : "";
         if (error.id == 406) {
             throw std::invalid_argument(CurrentValuePath() +
                                         " contains a JSON number that is not representable as a "
-                                        "finite binary64 value" +
-                                        detail);
+                                        "finite binary64 value");
         }
         throw std::invalid_argument("invalid JSON syntax at byte " + std::to_string(position) +
-                                    detail);
+                                    " in " + ContainerPath() + " (parse_error." +
+                                    std::to_string(error.id) + ")");
     }
 
   private:
@@ -153,8 +145,6 @@ class StrictJsonValidator final : public nlohmann::json_sax<Json> {
         return true;
     }
 
-    SourceText source_text_;
-    std::span<const std::string_view> diagnostic_keys_;
     std::vector<ParseFrame> frames_;
 };
 
@@ -179,12 +169,20 @@ std::string ReadWholeFile(const std::filesystem::path& configuration_path, std::
     return document;
 }
 
+void WriteJsonFile(const std::filesystem::path& path, const Json& value, int indent) {
+    const auto bytes = value.dump(indent);
+    std::ofstream output;
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    output.open(path, std::ios::binary);
+    output << bytes << '\n';
+    output.close();
+}
+
 [[noreturn]] void ThrowExpected(const std::string& path, std::string_view expected) {
     throw std::invalid_argument(path + " must be " + std::string(expected));
 }
 
-static Json ParseDocument(const std::string& document, SourceText source_text,
-                          std::span<const std::string_view> diagnostic_keys) {
+Json ParseStrictJson(const std::string& document) {
     const std::size_t nul_position = document.find('\0');
     if (nul_position != std::string::npos) {
         throw std::invalid_argument("invalid JSON syntax: NUL byte at byte " +
@@ -195,15 +193,11 @@ static Json ParseDocument(const std::string& document, SourceText source_text,
     // The SAX pass sees duplicate keys and raw number tokens, both of which a
     // completed DOM has already normalised away. It stores only one local path
     // component per nesting level; the full path is assembled only on error.
-    StrictJsonValidator validator(source_text, diagnostic_keys);
+    StrictJsonValidator validator;
     if (!Json::sax_parse(document, &validator, Json::input_format_t::json, true)) {
         throw std::invalid_argument("invalid JSON syntax");
     }
     return Json::parse(document);
-}
-
-Json ParseStrictJson(const std::string& document) {
-    return ParseDocument(document, SourceText::kInclude, {});
 }
 
 namespace {
@@ -232,17 +226,14 @@ void RequireArray(const Json& value, const std::string& path) {
     }
 }
 
-static void RequireObjectKeys(const Json& object, const std::string& path,
-                              std::span<const std::string_view> allowed_keys,
-                              std::span<const std::string_view> required_keys,
-                              SourceText source_text) {
+void RequireObjectKeys(const Json& object, const std::string& path,
+                       std::span<const std::string_view> allowed_keys,
+                       std::span<const std::string_view> required_keys) {
     RequireObject(object, path);
     for (const auto& [key, unused] : object.items()) {
         (void)unused;
         if (std::ranges::find(allowed_keys, key) == allowed_keys.end()) {
-            throw std::invalid_argument(source_text == SourceText::kInclude
-                                            ? path + "." + key + " is an unknown key"
-                                            : path + " contains an unknown key");
+            throw std::invalid_argument(path + "." + key + " is an unknown key");
         }
     }
     for (const std::string_view key : required_keys) {
@@ -254,16 +245,7 @@ static void RequireObjectKeys(const Json& object, const std::string& path,
 
 void RequireExactKeys(const Json& object, const std::string& path,
                       std::span<const std::string_view> expected_keys) {
-    RequireObjectKeys(object, path, expected_keys, expected_keys, SourceText::kInclude);
-}
-
-Json ParseStrictJsonObject(const std::string& document,
-                           std::span<const std::string_view> allowed_keys,
-                           std::span<const std::string_view> required_keys,
-                           SourceText source_text) {
-    Json record = ParseDocument(document, source_text, allowed_keys);
-    RequireObjectKeys(record, "$", allowed_keys, required_keys, source_text);
-    return record;
+    RequireObjectKeys(object, path, expected_keys, expected_keys);
 }
 
 double RequireFiniteNumber(const Json& value, const std::string& path) {
@@ -338,11 +320,9 @@ bool RequireBool(const Json& value, const std::string& path) {
     return value.get<bool>();
 }
 
-std::string RequireIdentifier(const Json& value, const std::string& path, std::string_view what,
-                              SourceText source_text) {
+std::string RequireIdentifier(const Json& value, const std::string& path, std::string_view what) {
     const std::string identifier = RequireString(value, path);
-    internal::RequireConfigurationIdentifier(identifier, path, what,
-                                             source_text == SourceText::kInclude);
+    internal::RequireConfigurationIdentifier(identifier, path, what);
     return identifier;
 }
 

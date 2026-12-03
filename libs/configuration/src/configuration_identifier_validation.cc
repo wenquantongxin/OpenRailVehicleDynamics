@@ -6,7 +6,7 @@
 namespace orvd::configuration::internal {
 
 void RequireConfigurationIdentifier(const std::string& identifier, const std::string& path,
-                                    std::string_view what, bool quote_identifier) {
+                                    std::string_view what) {
     if (identifier.empty()) {
         throw std::invalid_argument(path + " must be a non-empty " + std::string(what));
     }
@@ -16,9 +16,8 @@ void RequireConfigurationIdentifier(const std::string& identifier, const std::st
                               (character >= '0' && character <= '9') || character == '.' ||
                               character == '_' || character == '-';
         if (!admitted) {
-            const std::string quoted = quote_identifier ? " '" + identifier + "'" : "";
-            throw std::invalid_argument(path + " is a " + std::string(what) + quoted +
-                                        " containing a character outside [A-Za-z0-9._-]; an "
+            throw std::invalid_argument(path + " is a " + std::string(what) + " '" + identifier +
+                                        "' containing a character outside [A-Za-z0-9._-]; an "
                                         "identifier is a name, not a path or a sentence");
         }
     }

@@ -1,25 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../../server/vehicle_modeling_server_command_line.ts';
+import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser } from './modeling_browser.ts';
 
 test('a starting section with another rail reports the datum and accepts the value for that rail', async (t) => {
   const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
   t.after(() => rm(files, { recursive: true, force: true }));
-  const sections = join(files, 'sections');
-  await mkdir(sections);
-  const section = JSON.parse(await readFile(join(bundledCrossSectionsDirectory, 'standard_gauge.json'), 'utf8'));
-  section.rail_profile_path = resolve(bundledCrossSectionsDirectory, section.rail_profile_path);
-  await writeFile(join(sections, 'standard_gauge.json'), JSON.stringify(section));
-  const profile = JSON.parse(await readFile(section.rail_profile_path, 'utf8'));
-  await writeFile(join(files, 'rail.json'), JSON.stringify({ ...profile, profile_identifier: 'other_rail' }));
-  await writeFile(join(sections, 'other.json'), JSON.stringify({ ...section, rail_profile_path: '../rail.json' }));
+  const trackLibrary = 'track_library';
+  const wheels = 'vehicle_library/gz18/wheel_profiles';
+  await cp(join(bundledDataRoot, trackLibrary), join(files, trackLibrary), { recursive: true });
+  await cp(join(bundledDataRoot, wheels), join(files, wheels), { recursive: true });
+  const sections = join(files, trackLibrary, 'cross_sections');
+  const section = JSON.parse(await readFile(join(sections, 'standard_gauge.json'), 'utf8'));
+  const profile = JSON.parse(await readFile(resolve(sections, section.rail_profile_path), 'utf8'));
+  await writeFile(join(files, trackLibrary, 'rail_profiles', 'other.json'), JSON.stringify({ ...profile, profile_identifier: 'other_rail' }));
+  await writeFile(join(sections, 'other.json'), JSON.stringify({ ...section, rail_profile_path: '../rail_profiles/other.json' }));
 
-  const { page, origin } = await modelingBrowser(t, sections);
+  const { page, origin } = await modelingBrowser(t, files);
   await page.goto(origin);
   const gz18 = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
   await gz18.getByRole('combobox', { name: /cross section/i }).selectOption({ label: 'other' });
@@ -45,7 +46,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const template = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
   const library = template.getByRole('combobox', { name: /Line geometry/ });
   await library.waitFor();
-  const files = await readdir(bundledTrackGeometriesDirectory, { withFileTypes: true });
+  const files = await readdir(join(bundledDataRoot, 'track_library/geometries'), { withFileTypes: true });
   assert.equal(await library.locator('option').count(), files.filter((file) => file.isFile() && file.name.endsWith('.json')).length);
   assert.equal(basename(await library.inputValue()), 'straight_level_2000m.json');
   await library.selectOption({ label: 'r300_centerline_superelevation_1100m' });

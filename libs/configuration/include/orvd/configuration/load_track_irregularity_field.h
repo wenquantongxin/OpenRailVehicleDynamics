@@ -34,14 +34,12 @@ inline constexpr std::array<IrregularityChannel, 4> kIrregularityChannels{
 struct IrregularitySeries {
     std::string identifier;
     std::vector<double> stations{}, values{};
-    bool operator==(const IrregularitySeries&) const = default;
 };
 
 struct TrackIrregularityData {
     std::string identifier;
     std::array<IrregularitySeries, 4> channels{};
     [[nodiscard]] SpatialField MakeField() const;
-    bool operator==(const TrackIrregularityData&) const = default;
 };
 
 // A failed channel read identifies the physical channel and keeps its exception category.

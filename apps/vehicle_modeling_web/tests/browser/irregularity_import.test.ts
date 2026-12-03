@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, unlink } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { modelingBrowser } from './modeling_browser.ts';
 
-test('import station and value columns, plot both gauge curves and mark the preview stale if the package disappears', async (t) => {
+test('import station and value columns, plot both gauge curves and retain the import through save and undo', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
@@ -41,6 +41,13 @@ test('import station and value columns, plot both gauge curves and mark the prev
   await page.locator('[data-subject="settings/track_irregularity"] .row-label').first().click();
   const source = page.locator('[data-property="source"]');
   await source.getByText('imports/survey_data/survey.json', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Save as/ }).click();
+  await saveAs.getByRole('textbox').fill('invalid name');
+  await saveAs.locator('button[type="submit"]').click();
+  await saveAs.locator('input[aria-invalid="true"]').waitFor();
+  assert.match(await saveAs.innerText(), /vehicle project name/);
+  assert.ok(!(await readdir(directory)).includes('imports'));
+  await saveAs.getByRole('button', { name: /Cancel/ }).click();
   await mkdir(join(directory, 'imports', 'survey_data'), { recursive: true });
   await save.click();
   const manifest = 'imports/survey_data_2/survey.json';
@@ -69,10 +76,4 @@ test('import station and value columns, plot both gauge curves and mark the prev
   await page.getByRole('button', { name: /Redo 重做/ }).click();
   await unsaved.waitFor();
   await requireCurrent('2');
-
-  await unlink(join(directory, manifest));
-  await duration.fill('3');
-  await duration.press('Enter');
-  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /survey\.json/ }).waitFor();
-  assert.ok(await stale.isVisible());
 });

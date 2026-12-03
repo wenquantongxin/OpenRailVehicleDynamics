@@ -1587,7 +1587,7 @@ add_executable(verify_vehicle_project_assembly
 orvd_configure_first_party_target(verify_vehicle_project_assembly)
 target_link_libraries(verify_vehicle_project_assembly PRIVATE orvd_vehicle_project_editing orvd_integrators)
 add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_assembly
-    ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/vehicle_project_assembly_data)
+    ${PROJECT_SOURCE_DIR})
 
 # Projects saved as files of a directory of projects: both bundled vehicles,
 # opened as the modelling service opens them, and unfinished projects read

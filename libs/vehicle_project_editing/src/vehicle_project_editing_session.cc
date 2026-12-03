@@ -266,31 +266,14 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference&
     return consequences;
 }
 
-bool VehicleProjectEditingSession::HasExternalMechanicalInputs() const {
-    if (!project_.track)
-        return false;
-    const auto& source = project_.track->irregularity;
-    if (project_.contact_record ||
-        std::holds_alternative<vehicle_project::LibraryIrregularity>(source))
-        return true;  // Both the wheel profile and library irregularities come from files.
-    if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source)) {
-        const auto origin = import_origins_.find(imported->manifest_path);
-        return origin == import_origins_.end() ||
-               std::holds_alternative<std::filesystem::path>(origin->second);
-    }
-    return false;
-}
-
 void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
     ++revision_;
     if (!preserves_mechanics) {
         mechanical_check_.reset();
         compiled_line_.reset();
         checked_assembly_.reset();
-        checked_irregularity_.reset();
-        checked_wheel_profile_.reset();
-    } else if (mechanical_check_ && !HasExternalMechanicalInputs() && preview_ &&
-               preview_->project_revision == revision_ - 1) {
+        file_field_.reset();
+    } else if (mechanical_check_ && preview_ && preview_->project_revision == revision_ - 1) {
         preview_->project_revision = revision_;
     }
 }
@@ -422,10 +405,10 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         report.refusals.push_back(LocateRefusal(project_, refusal));
     }
     const bool project_invariants_hold = report.refusals.empty();
-    if (project_invariants_hold && mechanical_check_ && !HasExternalMechanicalInputs()) {
+    if (project_invariants_hold && mechanical_check_) {
         return *mechanical_check_;
     }
-    auto previous_assembly = std::move(checked_assembly_);
+    checked_assembly_.reset();
     report.coverage_statements.emplace_back(
         "Model identifiers, references, groups, initial body and joint positions.");
     // Mechanical assembly can still be checked when an initial pose or group is invalid.
@@ -507,26 +490,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         report.coverage_statements.emplace_back(
             "Run assembly and initialization from the project's stated initial conditions.");
         try {
-            configuration::WheelProfileSource wheel_profile = data_root_;
-            bool same_wheel = true;
-            if (const auto* contact = declaration->contact()) {
-                auto points = contact->wheel.profile.ReadFrom(data_root_);
-                same_wheel = checked_wheel_profile_ && *checked_wheel_profile_ == points;
-                if (!same_wheel)
-                    checked_wheel_profile_ = std::move(points);
-                wheel_profile = std::cref(*checked_wheel_profile_);
-            }
-            if (previous_assembly && same_wheel && checked_irregularity_ == irregularity) {
-                checked_assembly_ = std::move(previous_assembly);
-                if (mechanical_check_ && mechanical_check_->refusals.empty()) {
-                    preview_->project_revision = revision_;
-                    return *mechanical_check_;
-                }
-            } else {
-                checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
-                    declaration->AssembleInitialState(line, wheel_profile, irregularity));
-                checked_irregularity_ = irregularity;
-            }
+            checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
+                declaration->AssembleInitialState(line, data_root_, irregularity));
         } catch (const std::exception& refusal) {
             startup_refusal = LocateRefusal(project_, refusal);
         }
@@ -574,7 +539,6 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
     if (missing_track)
         report.refusals.push_back(std::move(*missing_track));
     // Group membership can depend on a visual part; recheck those invariants independently.
-    // External inputs are read again before reusing a successful assembly and its preview.
     if (project_invariants_hold) {
         mechanical_check_ = report;
     } else {

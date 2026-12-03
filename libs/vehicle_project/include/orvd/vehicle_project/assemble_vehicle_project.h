@@ -28,7 +28,7 @@ struct ProjectMechanicalDeclaration {
 
     [[nodiscard]] AssembledVehicleProject AssembleInitialState(
         const track_geometry::TrackGeometry* line,
-        const configuration::WheelProfileSource& wheel_profile_source,
+        const std::filesystem::path& data_root,
         std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const;
 
   private:

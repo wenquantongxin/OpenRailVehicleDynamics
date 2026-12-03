@@ -77,13 +77,13 @@ AssembledVehicleContactScenario::~AssembledVehicleContactScenario() = default;
 PreparedVehicleContact PrepareVehicleContact(const VehicleDefinition& vehicle,
                                              const ResolvedStartupState& startup_state,
                                              const VehicleContactRecord& record,
-                                             const WheelProfileSource& wheel_profile_source,
+                                             const std::filesystem::path& data_root,
                                              const TrackCrossSection& cross_section) {
     internal::RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, "vehicle definition");
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
     auto topology = BuildVehicleContactTopology(vehicle, record.declaration);
     auto contact = internal::AssembleBoundWheelRailContact(
-        wheel_profile_source, startup_state.wheel_rail_binding,
+        data_root, startup_state.wheel_rail_binding,
         startup_state.rail_profile_reference_vertical_offset_meters, record, cross_section);
     return {std::move(topology), std::move(contact->runtime_personality)};
 }
@@ -169,14 +169,14 @@ std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
 std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& record, track_geometry::TrackGeometry line,
-    const WheelProfileSource& wheel_profile_source, const TrackCrossSection& cross_section,
+    const std::filesystem::path& data_root, const TrackCrossSection& cross_section,
     double layout_station,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
-        PrepareVehicleContact(vehicle, startup_state, record, wheel_profile_source, cross_section),
+        PrepareVehicleContact(vehicle, startup_state, record, data_root, cross_section),
         std::move(line), layout_station, std::move(irregularity));
 }
 

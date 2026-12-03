@@ -22,11 +22,11 @@ struct PreparedVehicleContact {
 };
 
 // Checks the declared connections against the mechanical definition, resolves
-// the wheel profile from the supplied source and binds it and the selected
+// the wheel profile from the supplied data root and binds it and the selected
 // track cross section to the resolved start-up state. No control channels are added.
 [[nodiscard]] PreparedVehicleContact PrepareVehicleContact(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const VehicleContactRecord& contact_record, const WheelProfileSource& wheel_profile_source,
+    const VehicleContactRecord& contact_record, const std::filesystem::path& data_root,
     const TrackCrossSection& cross_section);
 
 [[nodiscard]] PreparedVehicleContact PrepareGz18VehicleContact(
@@ -78,7 +78,7 @@ class AssembledVehicleContactScenario {
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& contact_record, track_geometry::TrackGeometry line,
-    const WheelProfileSource& wheel_profile_source, const TrackCrossSection& cross_section,
+    const std::filesystem::path& data_root, const TrackCrossSection& cross_section,
     double vehicle_layout_reference_track_station_meters,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 

@@ -28,8 +28,6 @@
 //   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
 //   --results-root DIRECTORY     otherwise simulation_results in the project's directory,
 //                                or in --vehicle-projects until the project is saved
-//   --cross-sections DIRECTORY   folder of laying cross sections offered by the service.
-//   --track-geometries DIRECTORY  folder of line geometries offered by the service.
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
 //                                read_project_starting_point_catalogue.ts);
@@ -76,17 +74,12 @@ import { terminalConversation } from './terminal_conversation.ts';
 import { startVehicleModelingHttpServer } from './vehicle_modeling_http_server.ts';
 
 export const bundledDataRoot = fileURLToPath(new URL('../../../', import.meta.url));
-export const bundledTrackGeometriesDirectory = fileURLToPath(new URL('../../../track_library/geometries', import.meta.url));
-
-export const bundledCrossSectionsDirectory = fileURLToPath(new URL('../../../track_library/cross_sections', import.meta.url));
 
 export interface VehicleModelingServerArguments extends ProjectJobOptions {
   servicePath: string;
   host: string;
   port: number;
   startingPointsPath: string | null;
-  trackGeometriesDirectory: string;
-  crossSectionsDirectory: string;
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
@@ -97,8 +90,6 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let host = '127.0.0.1';
   let port = 6651;
   let dataRoot = bundledDataRoot;
-  let crossSectionsDirectory = bundledCrossSectionsDirectory;
-  let trackGeometriesDirectory = bundledTrackGeometriesDirectory;
   let startingPointsPath: string | null = null;
   const seen = new Set<string>();
   for (let index = 0; index < args.length; index += 2) {
@@ -112,8 +103,6 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     else if (key === '--results-root') resultsRoot = resolve(value);
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
     else if (key === '--data-root') dataRoot = resolve(value);
-    else if (key === '--cross-sections') crossSectionsDirectory = resolve(value);
-    else if (key === '--track-geometries') trackGeometriesDirectory = resolve(value);
     else if (key === '--starting-points') startingPointsPath = resolve(value);
     else if (key === '--host') host = value;
     else if (key === '--port') {
@@ -123,7 +112,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   }
   if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, jobCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, trackGeometriesDirectory, crossSectionsDirectory, dataRoot };
+  return { servicePath, jobCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

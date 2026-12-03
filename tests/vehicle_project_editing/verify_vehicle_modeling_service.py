@@ -1353,10 +1353,7 @@ def verify_visual_references(service, gz18, projects):
 
 def main():
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
-    service_command = [str(Path(sys.argv[1]).resolve()), "--track-geometries",
-                       str(vehicle_library.parent / "track_library/geometries"), "--cross-sections",
-                       str(vehicle_library.parent / "track_library/cross_sections"), "--data-root",
-                       str(vehicle_library.parent)]
+    service_command = [str(Path(sys.argv[1]).resolve()), "--data-root", str(vehicle_library.parent)]
     templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
                  "project_templates")
     work_directory = Path(sys.argv[3]).resolve()

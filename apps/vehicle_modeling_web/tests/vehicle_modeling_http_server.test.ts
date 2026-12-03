@@ -74,7 +74,7 @@ async function serverFiles() {
   await writeFile(join(directory, 'secret.txt'), 'outside dist');
   const vehicleProjectsDirectory = join(directory, 'projects');
   await mkdir(vehicleProjectsDirectory);
-  return { directory, options: { servicePath, trackGeometriesDirectory: directory, crossSectionsDirectory: directory, dataRoot: directory, host: '127.0.0.1', port: 0, staticDirectory, startingPoints, vehicleProjectsDirectory, terminal: null } };
+  return { directory, options: { servicePath, dataRoot: directory, host: '127.0.0.1', port: 0, staticDirectory, startingPoints, vehicleProjectsDirectory, terminal: null } };
 }
 
 /** The person at the terminal, answering the questions with the answers given, in turn; what was asked and told is kept. */

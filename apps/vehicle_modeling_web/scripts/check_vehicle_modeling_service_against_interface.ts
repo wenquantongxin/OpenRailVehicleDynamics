@@ -42,7 +42,6 @@
 // Usage: npm run check-service -- <service binary> <repository root> <job command>
 // Runs a complete job over HTTP with the supplied executable.
 
-import { bundledDataRoot, bundledCrossSectionsDirectory, bundledTrackGeometriesDirectory } from '../server/vehicle_modeling_server_command_line.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -891,7 +890,7 @@ try {
   const options = {
     servicePath: resolve(servicePath),
     jobCommand: resolve(jobCommand),
-    dataRoot: bundledDataRoot, trackGeometriesDirectory: bundledTrackGeometriesDirectory, crossSectionsDirectory: bundledCrossSectionsDirectory,
+    dataRoot: resolve(repositoryRoot),
     host: '127.0.0.1',
     port: 0,
     staticDirectory: fileURLToPath(new URL('../dist', import.meta.url)),

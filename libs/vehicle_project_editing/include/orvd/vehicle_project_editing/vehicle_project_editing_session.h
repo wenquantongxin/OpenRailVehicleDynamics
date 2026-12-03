@@ -293,6 +293,8 @@ class VehicleProjectEditingSession {
     // Returns whether publishing the package changed the stored manifest reference.
     bool WriteProjectWithImports(vehicle_project::VehicleProject& project,
                                  const vehicle_project::VehicleProjectFileLocation& file);
+    void WriteImportedPackage(const std::filesystem::path& reference,
+                              const std::filesystem::path& manifest) const;
     void SetIrregularity(vehicle_project::ProjectIrregularity source);
     void LocateImportedManifest(const std::filesystem::path& directory);
     std::filesystem::path data_root_;
@@ -303,7 +305,7 @@ class VehicleProjectEditingSession {
     };
     using ImportOrigin = std::variant<std::filesystem::path, std::shared_ptr<const ResolvedSamples>>;
     std::map<std::filesystem::path, ImportOrigin> import_origins_;
-    std::shared_ptr<const ResolvedSamples> resolved_samples_;
+    std::shared_ptr<const configuration::SpatialField> file_field_;
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
@@ -329,11 +331,8 @@ class VehicleProjectEditingSession {
     std::uint64_t revision_{0};
     std::optional<VehicleProjectPreview> preview_;
     // Edits confined to appearance or simulation settings preserve the mechanical model.
-    [[nodiscard]] bool HasExternalMechanicalInputs() const;
     std::optional<MechanicalCheckReport> mechanical_check_;
     std::shared_ptr<const vehicle_project::AssembledVehicleProject> checked_assembly_;
-    std::optional<wheel_rail_contact::ProfilePoints> checked_wheel_profile_;
-    std::shared_ptr<const configuration::SpatialField> checked_irregularity_;
     std::optional<track_geometry::TrackGeometry> compiled_line_;
 };
 

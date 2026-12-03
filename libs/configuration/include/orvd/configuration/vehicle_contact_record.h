@@ -3,10 +3,8 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "orvd/wheel_rail_contact/contact_creepage.h"
@@ -47,11 +45,6 @@ struct ContactProfileReference {
     [[nodiscard]] wheel_rail_contact::ProfilePoints ReadFrom(
         const std::filesystem::path& data_root) const;
 };
-
-// Assembly may resolve the referenced asset or use the exact points its caller already read.
-using WheelProfileSource =
-    std::variant<std::filesystem::path,
-                 std::reference_wrapper<const wheel_rail_contact::ProfilePoints>>;
 
 // These quantities accompany the reusable wheel definition.
 struct VehicleWheelContactConfiguration {

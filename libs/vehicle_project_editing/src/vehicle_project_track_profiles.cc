@@ -875,14 +875,7 @@ std::optional<ProfilePlot> VehicleProjectEditingSession::ReadPlot(
             plot.curves.push_back(
                 {{"Nominal gauge", "名义轨距"}, {{(*range)[0], nominal}, {(*range)[1], nominal}}});
         }
-        std::shared_ptr<const configuration::SpatialField> field;
-        try {
-            field = ResolveIrregularityField();
-        } catch (const std::exception&) {
-            if (gauge_plot)
-                return plot;
-            throw;
-        }
+        const auto field = ResolveIrregularityField();
         const auto splines = field ? field->splines() : configuration::SpatialField::Splines{};
         const auto* spline = splines.*channel->spline;
         if (!range)

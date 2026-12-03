@@ -1,7 +1,6 @@
 #include "orvd/configuration/load_profile_points.h"
 
 #include <cstddef>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -107,17 +106,7 @@ wheel_rail_contact::ProfilePoints LoadProfilePointsFromJsonFile(
 
 void WriteProfilePointsToJsonFile(const std::filesystem::path& path,
                                   const wheel_rail_contact::ProfilePoints& profile) {
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        throw std::runtime_error("profile record '" + path.string() +
-                                 "' cannot be opened for writing");
-    }
-    output << internal::EncodeProfilePoints(profile).dump(2) << '\n';
-    output.close();
-    if (!output) {
-        throw std::runtime_error("profile record '" + path.string() +
-                                 "' could not be written to its end");
-    }
+    strict_json::WriteJsonFile(path, internal::EncodeProfilePoints(profile), 2);
 }
 
 }  // namespace orvd::configuration

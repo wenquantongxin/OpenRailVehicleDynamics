@@ -5,7 +5,7 @@ const path = require('node:path');
 const { createInterface } = require('node:readline');
 
 const args = process.argv.slice(2);
-if (args[0] === '--track-geometries') {
+if (args[0] === '--data-root') {
   let value = 1;
   let previous = 1;
   let revision = 0;

@@ -17,9 +17,8 @@
 // is one line holding one JSON object. Every request line, well formed or not,
 // receives exactly one response line, in request order, written and flushed
 // before the next line is read. Nothing else is written to standard output;
-// text for people goes to standard error. --track-geometries DIRECTORY supplies the
-// available line geometries, --cross-sections DIRECTORY the cross sections, and --data-root
-// DIRECTORY the root for library irregularity datasets and wheel profiles.
+// text for people goes to standard error. --data-root DIRECTORY supplies the track library
+// and the wheel profiles.
 // The end of input ends the service with exit code 0.
 //
 // Both ends are our own processes, so a request is read leniently: fields may
@@ -358,9 +357,8 @@
 //     Samples the line in the requested station range (null uses the full line), with 2 to 4096
 //     samples. Line profiles also include their boundaries. Data plots keep visible extrema within
 //     the requested sample count and identify the supplied channels. Returns axes, range, named
-//     curves and a bilingual note or null. The gauge plot
-//     retains its nominal curve when the source cannot be resolved. Invalid geometry or spectrum
-//     parameters yield a null plot where that input is needed.
+//     curves and a bilingual note or null. Invalid geometry or spectrum parameters yield a null
+//     plot where that input is needed.
 //
 //   select_track_irregularity  {library_identifier} selects a library manifest or the tree's empty
 //   choice. generate_track_irregularity {spectrum} selects the first spectrum component, keeping
@@ -1873,27 +1871,19 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
 int main(int argc, char** argv) {
     try {
         AssetCatalogue assets;
-        for (int i = 1; i < argc; i += 2) {
-            const std::string_view option = argv[i];
-            if (i + 1 == argc || (option != "--track-geometries" && option != "--cross-sections" &&
-                                  option != "--data-root")) {
-                std::fprintf(stderr,
-                             "usage: %s [--track-geometries DIRECTORY] [--cross-sections "
-                             "DIRECTORY] [--data-root DIRECTORY]\n",
-                             argv[0]);
+        if (argc != 1) {
+            if (argc != 3 || std::string_view(argv[1]) != "--data-root") {
+                std::fprintf(stderr, "usage: %s [--data-root DIRECTORY]\n", argv[0]);
                 return 2;
             }
-            if (option == "--data-root") {
-                assets.data_root = std::filesystem::absolute(argv[i + 1]);
-                const auto catalogue =
-                    orvd::configuration::TrackIrregularityLibrary(assets.data_root);
-                assets.irregularities = ListJsonAssets(catalogue);
-                for (auto& option : assets.irregularities)
-                    option.value = option.label;
-            } else {
-                (option == "--track-geometries" ? assets.geometries : assets.cross_sections) =
-                    ListJsonAssets(argv[i + 1]);
-            }
+            assets.data_root = std::filesystem::absolute(argv[2]);
+            const auto irregularities = orvd::configuration::TrackIrregularityLibrary(assets.data_root);
+            const auto library = irregularities.parent_path();
+            assets.geometries = ListJsonAssets(library / "geometries");
+            assets.cross_sections = ListJsonAssets(library / "cross_sections");
+            assets.irregularities = ListJsonAssets(irregularities);
+            for (auto& option : assets.irregularities)
+                option.value = option.label;
         }
         std::optional<VehicleProjectEditingSession> session;
         std::string line;

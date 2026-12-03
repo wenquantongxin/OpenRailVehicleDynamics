@@ -13,8 +13,6 @@ import { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_c
 
 export interface VehicleModelingHttpServerOptions extends ProjectJobOptions {
   servicePath: string;
-  trackGeometriesDirectory: string;
-  crossSectionsDirectory: string;
   host: string;
   port: number;
   staticDirectory: string;
@@ -74,7 +72,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   const serverAnswers = new Map([
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
-  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.trackGeometriesDirectory, options.crossSectionsDirectory, options.dataRoot,
+  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.dataRoot,
     (ending) => { void jobs.stop().then(() => onServiceEnd(ending)); });
   const jobs = new ProjectSimulationJobs(options, service);
 

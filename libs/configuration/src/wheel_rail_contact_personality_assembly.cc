@@ -1,7 +1,6 @@
 #include "wheel_rail_contact_personality_assembly.h"
 
 #include <cmath>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -34,7 +33,6 @@ wheel_rail_contact::ProfilePoints ContactProfileReference::ReadFrom(
 namespace internal {
 namespace {
 
-using wheel_rail_contact::ProfilePoints;
 using wheel_rail_contact::ProfileRole;
 using wheel_rail_contact::RailGaugeDatum;
 using wheel_rail_contact::WheelRailContactModel;
@@ -64,7 +62,7 @@ WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum,
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const WheelProfileSource& wheel_profile_source, const StartupWheelRailBinding& startup_binding,
+    const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
     constexpr std::string_view vehicle = "vehicle";
@@ -128,11 +126,7 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
 
     const auto& rail_profile = cross_section.rail_profile;
     const auto& profile = record.wheel.profile;
-    const auto* root = std::get_if<std::filesystem::path>(&wheel_profile_source);
-    std::optional<ProfilePoints> file_points;
-    const auto& wheel_profile =
-        root ? file_points.emplace(profile.ReadFrom(*root))
-             : std::get<std::reference_wrapper<const ProfilePoints>>(wheel_profile_source).get();
+    const auto wheel_profile = profile.ReadFrom(data_root);
     if (wheel_profile.identifier() != profile.profile_identifier) {
         WithRecordLocation(
             typeid(profile), {},

@@ -12,7 +12,6 @@
 #include "simulation_settings_json.h"
 #include "track_cross_section_json.h"
 #include "track_geometry_record_json_reading_and_writing.h"
-#include "track_irregularity_package.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_definition_json_reading_and_writing.h"
 #include "vehicle_project_initial_state_fields.h"
@@ -114,9 +113,7 @@ Json EncodeIrregularity(const ProjectIrregularity& source) {
     if (const auto* lib = std::get_if<LibraryIrregularity>(&source))
         return {{"library_identifier", lib->identifier}};
     if (const auto* imported = std::get_if<ImportedIrregularity>(&source))
-        return {{"manifest_path", configuration::internal::ImportedManifestReference(
-                                      imported->manifest_path.generic_string())
-                                      .generic_string()}};
+        return {{"manifest_path", imported->manifest_path.generic_string()}};
     if (const auto* spectrum = std::get_if<ProjectSpectrum>(&source))
         return {{"spectrum", EncodeSpectrum(*spectrum)}};
     return nullptr;
@@ -136,8 +133,8 @@ ProjectIrregularity DecodeIrregularity(const Json& value) {
         return DecodeSpectrum(value.at("spectrum"), std::string(path) + ".spectrum");
     }
     RequireExactKeys(value, path, {"manifest_path"});
-    return ImportedIrregularity{configuration::internal::ImportedManifestReference(
-        RequireString(value.at("manifest_path"), "$.track.irregularity.manifest_path"))};
+    return ImportedIrregularity{RequireString(value.at("manifest_path"),
+                                            "$.track.irregularity.manifest_path")};
 }
 
 Json EncodeValue(double value) {

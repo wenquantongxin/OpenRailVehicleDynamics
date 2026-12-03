@@ -6,7 +6,6 @@
 #include <limits>
 #include <stdexcept>
 
-#include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -143,8 +142,7 @@ Eigen::VectorXd Derivatives(const AssembledVehicleSystem& system, SystemRuntimeC
     return result;
 }
 
-void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::path& data_root,
-                          const std::filesystem::path& scratch_root) {
+void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::path& data_root) {
     using vehicle_project_editing::VehicleProjectEditingSession;
     auto no_line = project;
     no_line.track.reset();
@@ -216,40 +214,8 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     require_refusal(draft, ProjectSettings::kInitialConditions, "load_condition_identifier",
                     "is empty");
     draft = project;
-    draft.track->irregularity = std::monostate{};
-    const auto profile_path = draft.contact_record->definition.wheel.profile.profile_path;
-    const auto restored_profile = scratch_root / profile_path;
-    std::filesystem::create_directories(restored_profile.parent_path());
-    std::filesystem::remove(restored_profile);
-    VehicleProjectEditingSession repaired(std::move(draft), scratch_root);
-    const auto missing_file = repaired.CheckMechanics();
-    Require(missing_file.refusals.size() == 1 &&
-                missing_file.refusals.front().subject ==
-                    vehicle_project_editing::PropertySubject{ProjectSettings::kWheel} &&
-                missing_file.refusals.front().property_name == "profile.profile_path" &&
-                missing_file.refusals.front().reason.contains(profile_path.string()) &&
-                !repaired.checked_assembly(),
-            "a missing wheel profile did not locate the file");
-    std::filesystem::copy_file(data_root / profile_path, restored_profile);
-    Require(repaired.CheckMechanics().refusals.empty() && repaired.checked_assembly(),
-            "repairing the wheel profile did not clear the start-up refusal");
-    const auto original_snapshot = repaired.checked_assembly();
-    auto profile = configuration::LoadProfilePointsFromJsonFile(restored_profile);
-    auto lateral = std::move(profile).authored_lateral_meters();
-    auto vertical = std::move(profile).authored_vertical_meters();
-    for (double& height : vertical)
-        height += 0.0001;
-    configuration::WriteProfilePointsToJsonFile(
-        restored_profile,
-        wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
-            profile.role(), profile.identifier(), std::move(lateral), std::move(vertical)));
-    Require(repaired.CheckMechanics().refusals.empty() && repaired.checked_assembly() &&
-                repaired.checked_assembly() != original_snapshot,
-            "a changed wheel profile did not replace the checked assembly");
-    std::filesystem::remove(restored_profile);
-    Require(
-        repaired.CheckMechanics().refusals == missing_file.refusals && !repaired.checked_assembly(),
-        "a removed wheel profile left a successful check cached");
+    draft.contact_record->definition.wheel.profile.profile_path = "missing_wheel.json";
+    require_refusal(draft, ProjectSettings::kWheel, "profile.profile_path", "missing_wheel.json");
     draft = project;
     draft.contact_record->definition.wheel.profile.profile_identifier = "different_profile";
     require_refusal(draft, ProjectSettings::kWheel, "profile.profile_identifier",
@@ -294,13 +260,6 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
                 both[1].reason.contains("is empty") && two_errors.CheckMechanics().refusals == both,
             "the preview and start-up refusals must both survive the check");
 
-    VehicleProjectEditingSession library(project, data_root);
-    Require(library.CheckMechanics().refusals.empty(), "library source did not assemble");
-    const auto library_snapshot = library.checked_assembly();
-    Require(
-        library.CheckMechanics().refusals.empty() && library.checked_assembly() == library_snapshot,
-        "unchanged library samples caused a second contact assembly");
-
     VehicleProjectEditingSession imported(project, data_root);
     configuration::TrackIrregularityData upload{.identifier = "unsaved"};
     upload.channels[0] = {"lat", {298, 300, 302}, {0, 0.001, 0}};
@@ -332,8 +291,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
             "editing the session changed the retained assembly");
 }
 
-void VerifyContact(const std::filesystem::path& root, const std::filesystem::path& scratch,
-                   const char* vehicle_name, vehicle_project::ProjectTrack track,
+void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, vehicle_project::ProjectTrack track,
                    int runner_torque_channels, const auto assemble_runner) {
     const auto files = root / "vehicle_library" / vehicle_name;
     const auto vehicle =
@@ -364,7 +322,7 @@ void VerifyContact(const std::filesystem::path& root, const std::filesystem::pat
     without_source.track->irregularity = std::monostate{};
     require_field_mismatch(without_source, field);
     auto actual = vehicle_project::AssembleVehicleProject(project, root, field);
-    VerifyCheckedStartup(project, root, scratch / vehicle_name);
+    VerifyCheckedStartup(project, root);
     const auto runner =
         assemble_runner(vehicle, startup, configuration::BuildTrackGeometry(track.geometry), root,
                         track.cross_section, track.vehicle_layout_reference_track_station_meters,
@@ -436,7 +394,7 @@ void VerifyContact(const std::filesystem::path& root, const std::filesystem::pat
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3)
+    if (argc != 2)
         return 2;
     try {
         const std::filesystem::path root(argv[1]);
@@ -452,8 +410,8 @@ int main(int argc, char** argv) {
             vehicle_project::ReadVehicleProjectFile(
                 {root / "tools/vehicle_modeling_service/project_templates", "single_body"}),
             track, root);
-        VerifyContact(root, argv[2], "gz18", track, 0, configuration::AssembleGz18ContactScenario);
-        VerifyContact(root, argv[2], "irw", track, 8, configuration::AssembleIrwContactScenario);
+        VerifyContact(root, "gz18", track, 0, configuration::AssembleGz18ContactScenario);
+        VerifyContact(root, "irw", track, 8, configuration::AssembleIrwContactScenario);
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());
         return 1;

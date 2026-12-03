@@ -24,7 +24,7 @@ async function jobServer(t: TestContext, customRoot = false) {
   const resultsRoot = customRoot ? join(directory, 'other results') : undefined;
   const options = {
     servicePath: program, jobCommand: program, resultsRoot, vehicleProjectsDirectory: projects,
-    dataRoot: directory, crossSectionsDirectory: directory, trackGeometriesDirectory: directory,
+    dataRoot: directory,
     startingPoints: [], staticDirectory: directory, host: '127.0.0.1', port: 0, terminal: null,
   };
   const server = await startVehicleModelingHttpServer(options, (reason) => assert.fail(reason));

@@ -142,7 +142,7 @@ std::optional<std::array<double, 2>> AssembledVehicleProject::initial_track_stat
 
 AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
     const track_geometry::TrackGeometry* line,
-    const configuration::WheelProfileSource& wheel_profile_source,
+    const std::filesystem::path& data_root,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const {
     const bool declares_irregularity =
         project_.track && !std::holds_alternative<std::monostate>(project_.track->irregularity);
@@ -155,7 +155,7 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
         RequireMatchingProjectLine(project_, line);
         const auto& track = project_.track.value();
         return AssembledVehicleProject(configuration::AssembleVehicleContactScenario(
-            vehicle, startup, *record, *line, wheel_profile_source, track.cross_section,
+            vehicle, startup, *record, *line, data_root, track.cross_section,
             track.vehicle_layout_reference_track_station_meters, std::move(irregularity)));
     }
     const auto placed = PlaceProjectInitialState(project_, line);

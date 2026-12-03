@@ -45,6 +45,9 @@ using Json = nlohmann::json;
 [[nodiscard]] std::string ReadWholeFile(const std::filesystem::path& configuration_path,
                                         std::string_view what);
 
+// Writes one JSON value and a final newline. A negative indent selects compact JSON.
+void WriteJsonFile(const std::filesystem::path& path, const Json& value, int indent = -1);
+
 // Parses one document under the strict rules and returns the resulting DOM.
 //
 // A SAX pre-pass sees what a completed DOM has already normalised away: repeated
@@ -58,20 +61,16 @@ using Json = nlohmann::json;
 // NUL, or number the document states but binary64 cannot represent.
 [[nodiscard]] Json ParseStrictJson(const std::string& document);
 
-enum class SourceText { kInclude, kOmit };
-
-// Reads a flat record. When source text is omitted, diagnostics can name declared fields,
-// array indices and byte offsets without quoting arbitrary input.
-[[nodiscard]] Json ParseStrictJsonObject(const std::string& document,
-                                         std::span<const std::string_view> allowed_keys,
-                                         std::span<const std::string_view> required_keys,
-                                         SourceText source_text);
-
 // Throws std::invalid_argument reading "<path> must be <expected>".
 [[noreturn]] void ThrowExpected(const std::string& path, std::string_view expected);
 
 void RequireObject(const Json& value, const std::string& path);
 void RequireArray(const Json& value, const std::string& path);
+
+// An object with optional fields can require a subset of its allowed keys.
+void RequireObjectKeys(const Json& object, const std::string& path,
+                       std::span<const std::string_view> allowed_keys,
+                       std::span<const std::string_view> required_keys);
 
 // The all-and-only rule for one object: every key present must be expected, and
 // every expected key must be present. This is what keeps a mistyped key from
@@ -109,8 +108,7 @@ void RequireFiniteJsonNumbers(const Json& value, const std::string& path);
 // against a path separator reaching a file lookup. `what` names the kind of
 // identifier for the diagnostic.
 [[nodiscard]] std::string RequireIdentifier(const Json& value, const std::string& path,
-                                            std::string_view what,
-                                            SourceText source_text = SourceText::kInclude);
+                                            std::string_view what);
 
 // The `{x, y, z}` object every three-component quantity in this module is
 // written as. Spelling the components out is what lets a diagnostic name the

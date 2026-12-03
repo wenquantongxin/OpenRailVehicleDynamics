@@ -49,7 +49,7 @@ struct BoundWheelRailContact {
 };
 
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const WheelProfileSource& wheel_profile_source, const StartupWheelRailBinding& startup_binding,
+    const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section);
 

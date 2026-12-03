@@ -310,16 +310,6 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
                                  for path in directory.rglob("*") if path.is_file()}
         saved_result = scratch / "saved-result"
         simulate(command, saved / filename, root, saved_result)
-        manifest = Path(read_json(saved / filename)["track"]["irregularity"]["manifest_path"])
-        series = manifest.parent / "series" / (read_json(saved / manifest)["lateral_series_identifier"] + ".json")
-        data = read_json(saved / series)
-        data["displacement_meters"][1] *= 2
-        write_json(saved / series, data)
-        changed = scratch / "changed-source"
-        request("freeze_project", directory=str(changed))
-        assert read_json(changed / series) == data and (disk_snapshot / series).read_bytes() == originals[series]
-        (saved / manifest).unlink()
-        request("freeze_project", directory=str(scratch / "missing-source"), accepted=False)
 
     # Run the frozen directory at the same absolute input location so provenance also compares byte for byte.
     saved.rename(scratch / "edited-source")

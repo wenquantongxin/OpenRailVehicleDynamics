@@ -76,8 +76,8 @@ ResolvedTrackIrregularityField ResolveTrackIrregularityField(
                 return ResolveTrackIrregularityField(
                     ReadLibraryIrregularity(data_root, selected.track_irregularity_identifier));
             } else if constexpr (std::is_same_v<Source, ImportedTrackIrregularityFieldSource>) {
-                return ResolveTrackIrregularityField(internal::ReadImportedIrregularity(
-                    selected.project_directory, selected.manifest_path));
+                return ResolveTrackIrregularityField(internal::ReadTrackIrregularityPackage(
+                    selected.project_directory / selected.manifest_path));
             } else if constexpr (std::is_same_v<Source, GeneratedAarTrackIrregularityFieldSource>) {
                 auto generated =
                     track_irregularity::GenerateAarTrackIrregularity(

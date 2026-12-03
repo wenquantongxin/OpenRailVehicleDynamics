@@ -16,6 +16,8 @@ using vehicle_project::ImportedIrregularity;
 using vehicle_project::LibraryIrregularity;
 
 namespace {
+constexpr std::string_view kImportsDirectory = "imports";
+
 vehicle_project::ProjectSpectrum DefaultSpectrumFor(
     const configuration::TrackGeometryRecord& line) {
     const double start = line.start_track_station_meters;
@@ -42,7 +44,7 @@ fs::path PackagePath(const fs::path& filename, unsigned ordinal) {
     auto folder = filename.stem().string() + "_data";
     if (ordinal > 1)
         folder += "_" + std::to_string(ordinal);
-    return fs::path(configuration::internal::kProjectImportsDirectory) / folder / filename;
+    return fs::path(kImportsDirectory) / folder / filename;
 }
 }  // namespace
 
@@ -112,24 +114,30 @@ VehicleProjectEditingSession::ResolveIrregularityField() {
                 *spectrum, vehicle_project::ResolveProjectIrregularity(source, data_root_, {})};
         return generated_field_->field;
     }
-    configuration::TrackIrregularityData samples;
-    if (const auto* ref = std::get_if<ImportedIrregularity>(&source)) {
-        const auto& origin = import_origins_.at(ref->manifest_path);
+    if (file_field_)
+        return file_field_;
+    fs::path directory;
+    if (const auto* imported = std::get_if<ImportedIrregularity>(&source)) {
+        const auto& origin = import_origins_.at(imported->manifest_path);
         if (const auto* pending = std::get_if<std::shared_ptr<const ResolvedSamples>>(&origin)) {
-            resolved_samples_ = *pending;
-            return resolved_samples_->field;
+            file_field_ = (*pending)->field;
+            return file_field_;
         }
-        samples = configuration::internal::ReadImportedIrregularity(std::get<fs::path>(origin),
-                                                                    ref->manifest_path);
-    } else if (const auto* library = std::get_if<LibraryIrregularity>(&source)) {
-        samples = configuration::ReadLibraryIrregularity(data_root_, library->identifier);
-    } else {
-        return {};
+        directory = std::get<fs::path>(origin);
     }
-    // Re-read external samples on every check, retaining the resolved field for identical data.
-    if (!resolved_samples_ || samples != resolved_samples_->data)
-        resolved_samples_ = std::make_shared<const ResolvedSamples>(std::move(samples));
-    return resolved_samples_->field;
+    file_field_ = vehicle_project::ResolveProjectIrregularity(source, data_root_, directory);
+    return file_field_;
+}
+
+void VehicleProjectEditingSession::WriteImportedPackage(const fs::path& reference,
+                                                        const fs::path& manifest) const {
+    const auto& origin = import_origins_.at(reference);
+    if (const auto* directory = std::get_if<fs::path>(&origin))
+        configuration::internal::WriteTrackIrregularityPackage(
+            configuration::internal::ReadTrackIrregularityPackage(*directory / reference), manifest);
+    else
+        configuration::internal::WriteTrackIrregularityPackage(
+            std::get<std::shared_ptr<const ResolvedSamples>>(origin)->data, manifest);
 }
 
 std::expected<vehicle_project::VehicleProjectFileLocation, MechanicalCheckMessage>
@@ -144,12 +152,17 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
     if (!fs::create_directory(file.directory))
         throw std::invalid_argument("snapshot directory already exists: " + file.directory.string());
     try {
-        if (const auto* imported = ImportOf(project_)) {
-            const auto manifest = file.directory / imported->manifest_path;
-            fs::create_directories(manifest.parent_path());
-            configuration::internal::WriteTrackIrregularityPackage(resolved_samples_->data, manifest);
+        auto frozen = project_;
+        if (auto* imported = ImportOf(frozen)) {
+            const auto source = imported->manifest_path;
+            auto local = source.lexically_normal();
+            // Keep a project-local package name. External sources get a name in the snapshot.
+            if (local.parent_path().parent_path() != kImportsDirectory)
+                local = PackagePath(source.filename(), 1);
+            WriteImportedPackage(source, file.directory / local);
+            imported->manifest_path = std::move(local);
         }
-        vehicle_project::WriteVehicleProjectFile(project_, file);
+        vehicle_project::WriteVehicleProjectFile(frozen, file);
     } catch (...) {
         std::error_code ignored;
         fs::remove_all(file.directory, ignored);
@@ -166,51 +179,23 @@ bool VehicleProjectEditingSession::WriteProjectWithImports(
         vehicle_project::WriteVehicleProjectFile(project, file);
         return false;
     }
+    (void)vehicle_project::VehicleProjectFilePath(file);
+    const auto directory = fs::canonical(file.directory);
     const auto previous = ref->manifest_path;
-    const auto& origin = import_origins_.at(previous);
-    const auto* old_directory = std::get_if<fs::path>(&origin);
-    const auto directory = fs::weakly_canonical(fs::absolute(file.directory));
+    const auto* old_directory = std::get_if<fs::path>(&import_origins_.at(previous));
     if (old_directory && *old_directory == directory) {
         vehicle_project::WriteVehicleProjectFile(project, file);
         return false;
     }
-    // A new immutable package cannot change a project already saved beside it.
-    // Publish the complete directory, then the project document that names it.
-    if (!fs::is_directory(directory))
-        throw std::runtime_error("project directory does not exist: " + directory.string());
-    fs::create_directories(configuration::internal::ProjectImportsDirectory(directory));
-    fs::path relative, destination, pending;
-    for (unsigned ordinal = 1;; ++ordinal) {
-        relative = PackagePath(previous.filename(), ordinal);
-        destination = (directory / relative).parent_path();
-        pending = destination;
-        pending += ".pending";
-        if ((relative == previous || !import_origins_.contains(relative)) &&
-            !fs::exists(destination) && fs::create_directory(pending)) {
-            if (!fs::exists(destination))
-                break;
-            fs::remove(pending);
-        }
-    }
-    bool published = false;
-    try {
-        const auto manifest = pending / relative.filename();
-        if (old_directory)
-            configuration::internal::CopyTrackIrregularityPackage(*old_directory, previous,
-                                                                  manifest);
-        else
-            configuration::internal::WriteTrackIrregularityPackage(
-                std::get<std::shared_ptr<const ResolvedSamples>>(origin)->data, manifest);
-        fs::rename(pending, destination);
-        published = true;
-        auto saved = project;
-        ImportOf(saved)->manifest_path = relative;
-        vehicle_project::WriteVehicleProjectFile(saved, file);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove_all(published ? destination : pending, ignored);
-        throw;
-    }
+    unsigned ordinal = 1;
+    auto relative = PackagePath(previous.filename(), ordinal);
+    while ((relative != previous && import_origins_.contains(relative)) ||
+           fs::exists((directory / relative).parent_path()))
+        relative = PackagePath(previous.filename(), ++ordinal);
+    WriteImportedPackage(previous, directory / relative);
+    auto saved = project;
+    ImportOf(saved)->manifest_path = relative;
+    vehicle_project::WriteVehicleProjectFile(saved, file);
     ImportOf(project)->manifest_path = relative;
     const auto relocate = [&](auto& history) {
         for (auto& step : history)
