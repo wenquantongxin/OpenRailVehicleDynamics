@@ -25,12 +25,6 @@ let held = 0;
 let received = 0;
 lines.on('line', (line) => {
   const request = JSON.parse(line);
-  if (request.command === 'list_fixtures') {
-    const [, folder] = process.argv.slice(2);
-    const options = ['one', 'two'].map((label) => ({ label, value: require('node:path').join(folder, label) }));
-    process.stdout.write(JSON.stringify({ ok: true, revision: null, result: { options } }) + '\\n');
-    return;
-  }
   if (request.command === 'end') process.exit(request.code);
   const heldOnArrival = held++;
   const receivedSoFar = ++received;
@@ -47,7 +41,7 @@ const startingPoints: ProjectStartingPointCatalogueEntry[] = [
     title: { en: 'Template T', zh: '模板 T' },
     description: { en: 'A made-up template.', zh: '虚构模板。' },
     category: { en: 'Made-up', zh: '虚构' },
-    open: { parameters: [], command: 'new_project_from_template', arguments: { directory: '/templates', name: 't' } },
+    open: { command: 'new_project_from_template', arguments: { directory: '/templates', name: 't' } },
   },
   {
     name: 'A',
@@ -56,7 +50,6 @@ const startingPoints: ProjectStartingPointCatalogueEntry[] = [
     category: { en: 'Other made-up', zh: '其他虚构' },
     open: {
       command: 'open_vehicle',
-      parameters: [{ name: 'fixture', title: { en: 'Fixture', zh: '示例' }, options_command: 'list_fixtures', default_label: 'two' }],
       arguments: { vehicle_definition_path: '/a.json', startup_state_path: '/a_start.json', contact_record_path: '/a_contact.json', visual_definition_path: null },
     },
   },
@@ -141,13 +134,7 @@ test('the starting points with the commands that open them, the folder of projec
   try {
     const offered = await fetchProjectStartingPoints(origin);
     assert.deepEqual(offered.map((entry) => entry.name), startingPoints.map((entry) => entry.name));
-    assert.deepEqual(offered[0]?.openArguments, startingPoints[0]?.open.arguments);
-    assert.deepEqual(offered[0]?.parameters, []);
-    assert.deepEqual(offered[1]?.parameters, [{
-      name: 'fixture', title: { en: 'Fixture', zh: '示例' }, defaultValue: join(directory, 'two'),
-      options: ['one', 'two'].map((label) => ({ label, value: join(directory, label) })),
-    }]);
-    assert.deepEqual(offered[1]?.openArguments, { ...startingPoints[1]?.open.arguments, fixture: join(directory, 'two') });
+    assert.deepEqual(offered.map((entry) => entry.openArguments), startingPoints.map((entry) => entry.open.arguments));
     assert.deepEqual(await (await fetch(`${origin}/api/vehicle_projects_directory`)).json(), { directory: vehicleProjectsDirectory });
     assert.match(await (await fetch(`${origin}/?starting_point=A`)).text(), /modelling/);
     for (const path of ['/api/reference_vehicles', '/api/project_starting_points/A', '/api/other', '/%2e%2e/secret.txt', '/missing.js']) {

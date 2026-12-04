@@ -94,10 +94,12 @@ test('a line built from segments can be plotted, edited by radius and repaired f
 test('deleting a seam from a library curve and undoing restores its table', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
-  const template = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
-  await template.getByRole('combobox', { name: /Line geometry/ }).selectOption({ label: 'r300_centerline_superelevation_1100m' });
-  await template.getByRole('button', { name: /GZ18/ }).click();
+  await page.getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
+  const replacement = page.locator('[data-row="replace_track_geometry"]');
+  await replacement.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
+  await replacement.getByRole('button', { name: /Apply/ }).click();
+  await page.locator('header .meta').getByText('1', { exact: true }).waitFor();
   await page.locator('[data-row="curvature_profile"] .row-label').click();
   await page.locator('[data-subject="sequence/curvature_profile/seam_transitions/"] .row-label').click();
 

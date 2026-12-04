@@ -7,7 +7,29 @@ import { test } from 'node:test';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
-test('a starting section with another rail reports the datum and accepts the value for that rail', async (t) => {
+test('the last template can be reached at both window sizes and opens with the default line and section', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  const card = page.getByRole('region', { name: 'New or open' });
+  const last = card.locator('.open-choice').last();
+  for (const size of [{ width: 1727, height: 880 }, { width: 1024, height: 400 }]) {
+    await page.setViewportSize(size);
+    if (size.width === 1024) await page.getByRole('button', { name: /New \/ Open/ }).click();
+    await last.scrollIntoViewIfNeeded();
+    const bounds = await card.boundingBox();
+    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height);
+    if (size.width === 1024) assert.ok(await card.locator('.open-columns').evaluate((area) => area.scrollTop > 0));
+    const open = page.waitForRequest((request) => request.url().endsWith('/api/command') && request.postDataJSON().command === 'open_vehicle');
+    await last.click();
+    const { track_geometry_path, track_cross_section_path } = (await open).postDataJSON();
+    assert.equal(basename(track_geometry_path), 'straight_level_2000m.json');
+    assert.equal(basename(track_cross_section_path), 'standard_gauge.json');
+    await card.waitFor({ state: 'hidden' });
+    await page.getByRole('banner').getByText('IRW', { exact: true }).waitFor();
+  }
+});
+
+test('replacing the section with another rail reports the datum and accepts the value for that rail', async (t) => {
   const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
   t.after(() => rm(files, { recursive: true, force: true }));
   const trackLibrary = 'track_library';
@@ -22,9 +44,12 @@ test('a starting section with another rail reports the datum and accepts the val
 
   const { page, origin } = await modelingBrowser(t, files);
   await page.goto(origin);
-  const gz18 = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
-  await gz18.getByRole('combobox', { name: /cross section/i }).selectOption({ label: 'other' });
-  await gz18.getByRole('button').click();
+  await page.getByRole('button', { name: /GZ18/ }).click();
+  await page.locator('[data-row="track"] .row-label').click();
+  await page.locator('[data-subject="settings/track_cross_section"] .row-toggle').click();
+  const replace = page.locator('[data-row="replace_track_cross_section"]');
+  await replace.getByRole('combobox').selectOption({ label: 'other' });
+  await replace.getByRole('button', { name: /Apply/ }).click();
   const refusal = (await openMessages(page)).getByRole('button', { name: /rail vertical datum/ });
   await refusal.click();
   const datumProfile = page.locator('[data-property="rail_profile_identifier"]');
@@ -44,19 +69,26 @@ test('a starting section with another rail reports the datum and accepts the val
 test('choosing a curve places the vehicle on it and a confirmed replacement takes one undo', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
-  const template = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
-  const library = template.getByRole('combobox', { name: /Line geometry/ });
-  await library.waitFor();
-  const files = await readdir(join(bundledDataRoot, 'track_library/geometries'), { withFileTypes: true });
-  assert.equal(await library.locator('option').count(), files.filter((file) => file.isFile() && file.name.endsWith('.json')).length);
-  assert.equal(basename(await library.inputValue()), 'straight_level_2000m.json');
-  await library.selectOption({ label: 'r300_centerline_superelevation_1100m' });
   const nextPreview = () => page.waitForResponse((response) =>
     response.url().endsWith('/api/command') && response.request().postDataJSON()?.command === 'get_preview')
     .then(async (response) => (await response.json()).result.preview);
   const first = nextPreview();
-  await template.getByRole('button').click();
-  const initial = await first;
+  await page.getByRole('button', { name: /GZ18/ }).click();
+  const defaultPreview = await first;
+  const [x, y, z] = defaultPreview.path_frames.at(-1).origin;
+  assert.ok(x === 2000 && y === 0 && z === 0);
+  await page.locator('[data-row="track"] .row-label').click();
+  const replace = page.locator('[data-row="replace_track_geometry"]');
+  const replacement = replace.getByRole('combobox');
+  const apply = replace.getByRole('button', { name: /Apply/ });
+  const files = await readdir(join(bundledDataRoot, 'track_library/geometries'), { withFileTypes: true });
+  await replacement.waitFor();
+  assert.deepEqual(await replacement.locator('option:not(:disabled)').allTextContents(),
+    files.filter((file) => file.isFile() && file.name.endsWith('.json')).map((file) => basename(file.name, '.json')).sort());
+  await replacement.selectOption({ label: 'r300_centerline_superelevation_1100m' });
+  const placed = nextPreview();
+  await apply.click();
+  const initial = await placed;
   assert.ok(initial.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
   const canvas = page.locator('canvas');
   const pointAtVehicle = async (revision: number) => {
@@ -84,13 +116,23 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   assert.ok(Math.abs(curved.origin_in_drawing_frame_meters[1]!) > 1);
   assert.ok(Math.abs(curved.rotation_drawing_from_body[2]![1]!) > 0.05);
   await pointAtVehicle(onCurve.project_revision);
-  await page.locator('[data-row="track"] .row-label').click();
+  await page.locator('.legend').getByText('网格：线路坐标系', { exact: true }).waitFor();
+  await page.getByRole('img', { name: 'World axes 世界坐标轴' }).waitFor();
+  for (const preset of ['Plan 俯视', 'Side 侧视']) {
+    await page.getByRole('button', { name: preset }).click();
+    await page.waitForFunction((plan) => {
+      const labels = [...document.querySelectorAll('.world-axes text')];
+      const position = (axis: string) => labels.find((label) => label.textContent === axis)!.getBoundingClientRect();
+      const x = position('+X'), y = position('+Y'), z = position('+Z');
+      // In plan +X points right and +Y down. From the left side +X points left and +Z down.
+      return plan ? x.left > z.right && y.top > z.bottom && Math.abs(x.top - z.top) < 1
+        : x.right < y.left && z.top > y.bottom && Math.abs(y.right + y.left - z.right - z.left) < 1;
+    }, preset === 'Plan 俯视');
+  }
   const sent: string[] = [];
   page.on('request', (request) => {
     if (request.url().endsWith('/api/command')) sent.push(request.postDataJSON().command);
   });
-  const replacement = page.getByRole('combobox', { name: /Replace line geometry/ });
-  const apply = page.getByRole('button', { name: /Apply 应用/ });
   assert.equal(await replacement.inputValue(), '');
   assert.equal(await apply.isDisabled(), true);
   await replacement.focus();
@@ -123,6 +165,7 @@ test('the gauge plot follows a cross-section edit, library replacement and undo'
   const figure = page.getByRole('img', { name: /Nominal gauge/ });
   const plotted = (value: string) => figure.getByText(value, { exact: true }).waitFor();
   const original = await gauge.inputValue();
+  assert.equal(original, '1.435');
   await plotted(original);
   await gauge.fill('1.5');
   await gauge.press('Enter');

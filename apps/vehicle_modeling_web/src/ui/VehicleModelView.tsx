@@ -5,6 +5,7 @@ import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
 import type { PartsDisplay, SceneDisplay } from '../scene/vehicle_preview_scene.ts';
 import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
+import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 
 // The 3D view with its controls: view presets, how body parts are shown, the
@@ -152,7 +153,7 @@ export function VehicleModelView(props: {
               </span>
             </div>
           )}
-          <div className="legend" aria-hidden="true">
+          <div className="legend">
             <span>
               <i className="swatch force" />
               Force element <span className="zh">力元连线</span>
@@ -171,6 +172,7 @@ export function VehicleModelView(props: {
               <b className="axis-letter axis-z">z</b>
               Axes <span className="zh">坐标轴</span>
             </span>
+            {preview.layoutFrame && <span><BilingualTitleText title={preview.layoutFrame.gridTitle} /></span>}
           </div>
         </>
       )}

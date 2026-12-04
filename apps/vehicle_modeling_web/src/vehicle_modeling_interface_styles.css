@@ -1923,6 +1923,7 @@ button.check-warning:hover {
 
 .view-area {
   position: relative;
+  --world-axes-width: 140px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -1940,6 +1941,22 @@ button.check-warning:hover {
   height: 100%;
   outline: none;
 }
+
+.world-axes {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  width: var(--world-axes-width);
+  pointer-events: none;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-size: 14px;
+  font-weight: 600;
+  fill: var(--ink1);
+}
+
+.world-axes line { stroke-width: 2; }
+.world-axes text { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 
 .view-toolbar {
   position: absolute;
@@ -2022,6 +2039,7 @@ button.check-warning:hover {
   position: absolute;
   left: 10px;
   bottom: 8px;
+  max-width: calc(100% - var(--world-axes-width) - 30px);
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -2125,6 +2143,7 @@ button.check-warning:hover {
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 12px 0;
 }

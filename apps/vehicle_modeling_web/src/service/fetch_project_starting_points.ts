@@ -1,9 +1,9 @@
-import { readCommandParameters, type CommandParameter, type BilingualTitle } from './vehicle_modeling_service_protocol.ts';
+import type { BilingualTitle } from './vehicle_modeling_service_protocol.ts';
 
 // The starting points the modelling server offers a new project, each with its
 // title, its line of description and its category, in the server's order.
 // Each comes with the service command that starts a new project from it and
-// its fixed arguments and any choices offered before opening.
+// its arguments.
 
 export interface ProjectStartingPoint {
   /** The key of ?starting_point= links. */
@@ -12,7 +12,6 @@ export interface ProjectStartingPoint {
   description: BilingualTitle;
   /** Only helps to find a starting point. */
   category: BilingualTitle;
-  parameters: readonly CommandParameter[];
   openCommand: string;
   openArguments: Readonly<Record<string, unknown>>;
 }
@@ -31,14 +30,12 @@ export async function fetchProjectStartingPoints(serverOrigin: string): Promise<
   if (!Array.isArray(listed)) {
     throw new Error('the list of starting points is not a list');
   }
-  return listed.map((entry: { name?: unknown; title?: unknown; description?: unknown; category?: unknown; open?: { command?: unknown; arguments?: unknown; parameters?: unknown } }) => {
+  return listed.map((entry: { name?: unknown; title?: unknown; description?: unknown; category?: unknown; open?: { command?: unknown; arguments?: Readonly<Record<string, unknown>> } }) => {
     const [title, description, category] = [bilingual(entry.title), bilingual(entry.description), bilingual(entry.category)];
     const openArguments = entry.open?.arguments;
     if (typeof entry.name !== 'string' || title === null || description === null || category === null || typeof entry.open?.command !== 'string' || typeof openArguments !== 'object' || openArguments === null) {
       throw new Error('a starting point lacks its name, title, description, category or the command that opens it');
     }
-    const parameters = readCommandParameters(entry.open.parameters);
-    const defaults = Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter.defaultValue]));
-    return { name: entry.name, title, description, category, parameters, openCommand: entry.open.command, openArguments: { ...openArguments, ...defaults } };
+    return { name: entry.name, title, description, category, openCommand: entry.open.command, openArguments };
   });
 }

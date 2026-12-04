@@ -9,6 +9,7 @@ import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forw
 import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
 import { drawingPoseMatrix, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { WorldAxesIndicator } from './world_axes_indicator.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
 // preview, with picking. It renders only when something changed: a camera
@@ -43,6 +44,7 @@ export class VehicleModelViewport {
   private readonly callbacks: ViewportCallbacks;
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   private readonly scene = new THREE.Scene();
+  private readonly worldAxes = new WorldAxesIndicator();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.05, 2000);
   private readonly controls: OrbitControls;
   private readonly palette = createModelPalette();
@@ -139,6 +141,7 @@ export class VehicleModelViewport {
       this.grid = null;
     }
     if (bounds !== null && preview !== null) {
+      this.container.append(this.worldAxes.element);
       this.grid = buildGroundGrid(bounds, preview.layoutFrame);
       this.scene.add(this.grid);
       if (frameOnOpen) {
@@ -146,6 +149,8 @@ export class VehicleModelViewport {
       } else if (previous && vehicleLayoutMoved(previous, preview)) {
         this.frameView(this.camera, bounds);
       }
+    } else {
+      this.worldAxes.element.remove();
     }
     this.needsRender = true;
     return bounds !== null;
@@ -186,6 +191,7 @@ export class VehicleModelViewport {
     this.environment.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.worldAxes.element.remove();
     this.hoverLabel.remove();
   }
 
@@ -205,6 +211,7 @@ export class VehicleModelViewport {
     if (this.needsRender) {
       this.preview?.fitMarksToScreen(this.camera, this.renderer.domElement.clientHeight);
       this.renderer.render(this.scene, this.camera);
+      if (this.preview) this.worldAxes.orient(this.camera.matrixWorldInverse, this.preview.root.matrixWorld);
     }
     if (this.hoverAt !== null && (this.needsRender || this.hoverMoved)) this.showHover(this.hoverAt);
     this.needsRender = false;

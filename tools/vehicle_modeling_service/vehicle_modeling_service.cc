@@ -181,11 +181,6 @@
 //     the session was opened from or last saved as; null for a vehicle opened
 //     from its own files or a project started from a template, not saved yet.
 //
-//   list_track_geometries / list_track_cross_sections
-//     result: {"options": [{"label": "<file stem>", "value": "<absolute path>"}, ...]}
-//     The respective library assets available at startup, sorted by name. No open project is
-//     needed.
-//
 //   list_vehicle_projects  {"directory": "<path>"}
 //     result: {"vehicle_projects": ["<name>", ...]}
 //     The names of the projects saved in the directory, sorted: one for each
@@ -507,7 +502,7 @@
 //     result: {"preview": null} before any mechanical preview is available, otherwise
 //     {"preview": {
 //       "project_revision": <integer>,
-//       "layout_frame": {"rotation": <rotation>, "origin": <vector>} or null,
+//       "layout_frame": {"rotation": <rotation>, "origin": <vector>, "grid_title": <title>} or null,
 //       "path_frames": [{"origin": <vector>, "rotation": <rotation>}, ...],
 //       "path_extension_lengths_meters": [before_first_frame, after_last_frame],
 //       "swept_sections": [[[lateral, vertical], ...], ...],
@@ -1226,7 +1221,8 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
          preview->layout_frame
              ? Json{{"rotation",
                      EncodeRotation(preview->layout_frame->rotation_inertial_from_track())},
-                    {"origin", EncodeVector(preview->layout_frame->origin_in_inertial_meters())}}
+                    {"origin", EncodeVector(preview->layout_frame->origin_in_inertial_meters())},
+                    {"grid_title", {{"en", "Grid: track frame"}, {"zh", "网格：线路坐标系"}}}}
              : Json(nullptr)},
         {"path_frames", std::move(frames)},
         {"path_extension_lengths_meters", preview->path_extension_lengths_meters},
@@ -1715,13 +1711,6 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         const std::string command = request.at("command").get<std::string>();
         if (command == "get_session") {
             return GetSession(id, session);
-        }
-        if (command == "list_track_geometries" || command == "list_track_cross_sections") {
-            return AcceptedWhetherOrNotOpen(
-                id, session,
-                {{"options", EncodeChoiceOptions(command == "list_track_geometries"
-                                                     ? assets.geometries
-                                                     : assets.cross_sections)}});
         }
         if (command == "list_vehicle_projects") {
             return ListVehicleProjects(id, request, session);

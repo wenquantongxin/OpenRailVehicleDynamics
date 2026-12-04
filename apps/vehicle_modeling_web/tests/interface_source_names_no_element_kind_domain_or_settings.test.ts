@@ -93,6 +93,7 @@ const propertyNames = ['duration_seconds', 'sample_period_seconds', 'maximum_int
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  'Grid: track frame', '网格：线路坐标系',
   ['CVODE BDF2', '后向差分（最高二阶）'],
   ['CVODE BDF5', '后向差分（最高五阶）'],
   ['Radau5', '五阶 Radau 法'],

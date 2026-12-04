@@ -54,7 +54,7 @@ export function forwardArrowPlacement(bounds: THREE.Box3): { tip: number; side: 
 }
 
 /** Takes a y-up grid at the origin into the layout frame, in three's y-up world. */
-export function gridFrameTransform(layout: Preview['layoutFrame']): THREE.Matrix4 {
+export function gridFrameTransform(layout: Preview['pathFrames'][number] | null): THREE.Matrix4 {
   if (layout === null) return new THREE.Matrix4();
   const yUp = new THREE.Matrix4().makeRotationX(Math.PI / 2);
   return yUp.clone().multiply(drawingPoseMatrix(layout.rotation, layout.origin)).multiply(yUp.invert());

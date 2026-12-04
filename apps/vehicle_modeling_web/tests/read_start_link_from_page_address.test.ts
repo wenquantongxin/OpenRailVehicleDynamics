@@ -10,7 +10,7 @@ const startingPoints: ProjectStartingPoint[] = [
     title: { en: 'Starting point A', zh: '起点 A' },
     description: { en: 'A made-up one.', zh: '虚构的。' },
     category: { en: 'Made-up', zh: '虚构' },
-    parameters: [], openCommand: 'made_up_command',
+    openCommand: 'made_up_command',
     openArguments: { any: 'argument' },
   },
 ];

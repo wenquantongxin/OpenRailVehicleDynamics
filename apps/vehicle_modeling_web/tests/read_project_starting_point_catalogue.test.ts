@@ -14,14 +14,13 @@ const texts = {
   category: { en: 'Made-up', zh: '虚构' },
 };
 
-const parameter = { name: 'fixture_path', title: texts.title, options_command: 'available_fixtures', default_label: 'one' };
-
 const fromFiles = {
-  parameters: [parameter.name],
   name: 'A',
   ...texts,
   source: {
     vehicle_files: {
+      track_geometry_path: '../tracks/line.json',
+      track_cross_section_path: '../tracks/section.json',
       simulation_settings_path: '../settings.json',
       vehicle_definition_path: '../library/a/vehicle_definition.json',
       startup_state_path: '../library/a/startup.json',
@@ -31,10 +30,10 @@ const fromFiles = {
   },
 };
 
-const fromTemplate = { parameters: [], name: 'T', ...texts, source: { vehicle_project_template: { directory: '../templates', name: 'made_up' } } };
+const fromTemplate = { name: 'T', ...texts, source: { vehicle_project_template: { directory: '../templates', name: 'made_up' } } };
 
 function parse(entries: unknown): ReturnType<typeof parseProjectStartingPointCatalogue> {
-  return parseProjectStartingPointCatalogue(JSON.stringify({ parameters: [parameter], starting_points: entries }), '/catalogues/apps');
+  return parseProjectStartingPointCatalogue(JSON.stringify({ starting_points: entries }), '/catalogues/apps');
 }
 
 test('entries are read in order with their texts; each opens by its kind of source’s command, its paths relative to the catalogue’s folder', () => {
@@ -45,8 +44,9 @@ test('entries are read in order with their texts; each opens by its kind of sour
     ...texts,
     open: {
       command: 'open_vehicle',
-      parameters: [parameter],
       arguments: {
+        track_geometry_path: '/catalogues/tracks/line.json',
+        track_cross_section_path: '/catalogues/tracks/section.json',
         simulation_settings_path: '/catalogues/settings.json',
         vehicle_definition_path: '/catalogues/library/a/vehicle_definition.json',
         startup_state_path: '/catalogues/library/a/startup.json',
@@ -55,7 +55,7 @@ test('entries are read in order with their texts; each opens by its kind of sour
       },
     },
   });
-  assert.deepEqual(t?.open, { command: 'new_project_from_template', arguments: { directory: '/catalogues/templates', name: 'made_up' }, parameters: [] }, 'a template’s name is no path');
+  assert.deepEqual(t?.open, { command: 'new_project_from_template', arguments: { directory: '/catalogues/templates', name: 'made_up' } }, 'a template’s name is no path');
   assert.equal(b?.open.arguments['visual_definition_path'], null, 'files that name no visual definition open with none');
 });
 
@@ -65,7 +65,6 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
   for (const [entries, message] of [
     [{ ...fromFiles }, /starting_points is not a list/],
     [[{ ...fromFiles, colour: 'red' }], /entry 0 has the unknown key 'colour'/],
-    [[{ ...fromTemplate, parameters: ['absent'] }], /T.parameters names unknown parameter 'absent'/],
     [[withoutDescription], /entry 0 lacks 'description'/],
     [[{ ...fromFiles, name: ' ' }], /entry 0\.name is not a non-empty string/],
     [[{ ...fromFiles, category: { en: 'Made-up' } }], /A\.category lacks 'zh'/],
@@ -84,7 +83,7 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
   assert.throws(() => parseProjectStartingPointCatalogue('[{"name": "A",', '/catalogues/apps'), /project starting point catalogue: the file is not JSON/);
 });
 
-test('this app’s catalogue offers a template and the two reference vehicles, in that order and under two categories', async () => {
+test('the catalogue offers the general template followed by both vehicles on the same straight line and standard gauge', async () => {
   const path = fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url));
   const catalogue = await readProjectStartingPointCatalogue(path);
   assert.deepEqual(
@@ -95,5 +94,10 @@ test('this app’s catalogue offers a template and the two reference vehicles, i
       ['IRW', 'Rail vehicle', 'open_vehicle'],
     ],
   );
-  assert.ok(String(catalogue[0]!.open.arguments['directory']).endsWith('/tools/vehicle_modeling_service/project_templates'));
+  const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
+  assert.equal(catalogue[0]!.open.arguments.directory, rootPath('tools/vehicle_modeling_service/project_templates'));
+  for (const vehicle of catalogue.slice(1)) {
+    assert.equal(vehicle.open.arguments.track_geometry_path, rootPath('track_library/geometries/straight_level_2000m.json'));
+    assert.equal(vehicle.open.arguments.track_cross_section_path, rootPath('track_library/cross_sections/standard_gauge.json'));
+  }
 });

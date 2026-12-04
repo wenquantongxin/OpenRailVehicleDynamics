@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { CommandParameterInput } from './CommandParameterInput.tsx';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
@@ -53,9 +51,19 @@ export function VehicleModelingStartPage(props: {
                   <BilingualTitleText title={category} />
                 </h3>
                 <div className="open-choices">
-                  {startingPoints.map((startingPoint) => (
-                    <TemplateChoice key={startingPoint.name} startingPoint={startingPoint} refusal={props.refusal} onOpen={props.onOpen} />
-                  ))}
+                  {startingPoints.map((startingPoint) => {
+                    const choice: OpenChoice = { source: 'starting_point', startingPoint };
+                    return (
+                      <div key={startingPoint.name} className="template-choice">
+                        <button type="button" className="open-choice" onClick={() => props.onOpen(choice)}>
+                          <span className="choice-title"><BilingualTitleText title={startingPoint.title} /></span>
+                          <span className="choice-description"><BilingualTitleText title={startingPoint.description} /></span>
+                          <span className="choice-tag">{startingPoint.name}</span>
+                        </button>
+                        <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             ))}
@@ -87,32 +95,6 @@ export function VehicleModelingStartPage(props: {
           </section>
         </div>
       </section>
-    </div>
-  );
-}
-
-function TemplateChoice({ startingPoint, refusal, onOpen }: {
-  startingPoint: ProjectStartingPoint;
-  refusal: SessionState['commandRefusal'];
-  onOpen: (choice: OpenChoice) => void;
-}) {
-  const [selected, setSelected] = useState<Record<string, string>>({});
-  const open = (): void => {
-    const openArguments = { ...startingPoint.openArguments, ...selected };
-    onOpen({ source: 'starting_point', startingPoint: { ...startingPoint, openArguments } });
-  };
-  return (
-    <div className="template-choice">
-      <button type="button" className="open-choice" onClick={open}>
-        <span className="choice-title"><BilingualTitleText title={startingPoint.title} /></span>
-        <span className="choice-description"><BilingualTitleText title={startingPoint.description} /></span>
-        <span className="choice-tag">{startingPoint.name}</span>
-      </button>
-      <ActionRefusal refusal={refusal} source={openChoiceSource({ source: 'starting_point', startingPoint })} />
-      {startingPoint.parameters.map((parameter) => (
-        <CommandParameterInput key={parameter.name} choice={parameter} value={selected[parameter.name] ?? parameter.defaultValue}
-          onChoose={(value) => setSelected((previous) => ({ ...previous, [parameter.name]: value }))} />
-      ))}
     </div>
   );
 }

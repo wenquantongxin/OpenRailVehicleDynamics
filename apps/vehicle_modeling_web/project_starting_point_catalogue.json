@@ -1,25 +1,10 @@
 {
-  "parameters": [
-    {
-      "name": "track_geometry_path",
-      "title": { "en": "Line geometry", "zh": "线形" },
-      "options_command": "list_track_geometries",
-      "default_label": "straight_level_2000m"
-    },
-    {
-      "name": "track_cross_section_path",
-      "title": { "en": "Track cross section", "zh": "铺轨横断面" },
-      "options_command": "list_track_cross_sections",
-      "default_label": "standard_gauge"
-    }
-  ],
   "starting_points": [
     {
       "name": "single_body",
       "title": { "en": "Single rigid body", "zh": "单个刚体" },
       "description": { "en": "Free cube, 1 m per side, 1 kg.", "zh": "自由立方体，边长 1 m，质量 1 kg。" },
       "category": { "en": "General", "zh": "通用" },
-      "parameters": [],
       "source": { "vehicle_project_template": { "directory": "../../tools/vehicle_modeling_service/project_templates", "name": "single_body" } }
     },
     {
@@ -27,9 +12,10 @@
       "title": { "en": "Bogie vehicle with rigid wheelsets", "zh": "刚性轮对转向架车辆" },
       "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-      "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
+          "track_geometry_path": "../../track_library/geometries/straight_level_2000m.json",
+          "track_cross_section_path": "../../track_library/cross_sections/standard_gauge.json",
           "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json",
           "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
           "startup_state_path": "../../vehicle_library/gz18/startup_states/moving_startup_60kmh.json",
@@ -43,9 +29,10 @@
       "title": { "en": "Bogie vehicle with independently rotating wheels", "zh": "独立旋转车轮转向架车辆" },
       "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-      "parameters": ["track_geometry_path", "track_cross_section_path"],
       "source": {
         "vehicle_files": {
+          "track_geometry_path": "../../track_library/geometries/straight_level_2000m.json",
+          "track_cross_section_path": "../../track_library/cross_sections/standard_gauge.json",
           "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/irw.simulation.json",
           "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",
           "startup_state_path": "../../vehicle_library/irw/startup_states/moving_startup_60kmh.json",

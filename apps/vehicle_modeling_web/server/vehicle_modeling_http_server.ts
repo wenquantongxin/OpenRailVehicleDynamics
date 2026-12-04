@@ -4,9 +4,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
-import { readAnswer, readChoiceOptions } from '../src/service/vehicle_modeling_service_protocol.ts';
 import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
-import { resolveStartingPointChoices, type ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
+import type { ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
 import type { TerminalConversation } from './terminal_conversation.ts';
 import { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_child_process.ts';
@@ -70,6 +69,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
   await requireOrCreateVehicleProjectsDirectory(options.vehicleProjectsDirectory, options.terminal);
   // What the interface asks the server itself, answered the same for the server's whole life.
   const serverAnswers = new Map([
+    ['/api/project_starting_points', JSON.stringify(options.startingPoints)],
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
   const service = new VehicleModelingServiceChildProcess(options.servicePath, options.dataRoot,
@@ -132,12 +132,6 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     });
   });
   try {
-    const startingPoints = await resolveStartingPointChoices(options.startingPoints, async (command) => {
-      const answer = readAnswer(JSON.parse(await service.exchange(JSON.stringify({ command }))));
-      if (!answer.ok) throw new Error(`${command}: ${answer.refusal.message}`);
-      return readChoiceOptions(answer.result, command);
-    });
-    serverAnswers.set('/api/project_starting_points', JSON.stringify(startingPoints));
     await new Promise<void>((accept, reject) => {
       http.once('error', reject);
       http.listen(options.port, options.host, () => {

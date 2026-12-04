@@ -52,12 +52,10 @@
 //     names another host than its Host is refused with 403.
 //   GET /api/project_starting_points
 //     [{"name", "title", "description", "category", "open": {"command",
-//     "arguments", "parameters"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
+//     "arguments"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
 //     the service command that starts a new project from the starting point,
 //     new_project_from_template for a template and open_vehicle for a
-//     vehicle's own files, with its arguments, their paths absolute; the
-//     parameters describe each choice offered before opening: name, bilingual
-//     title, options with label and value, and default_value.
+//     vehicle's own files, with its arguments, their paths absolute.
 //   GET /api/vehicle_projects_directory
 //     {"directory": "<absolute path>"}: the folder of projects, which the
 //     interface passes to the service's commands that take a folder.

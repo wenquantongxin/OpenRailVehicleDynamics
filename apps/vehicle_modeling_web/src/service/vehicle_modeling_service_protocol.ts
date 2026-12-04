@@ -294,7 +294,7 @@ export interface WheelDrawing {
  */
 export interface Preview {
   projectRevision: number;
-  layoutFrame: { rotation: MatrixRows; origin: Vector3 } | null;
+  layoutFrame: { rotation: MatrixRows; origin: Vector3; gridTitle: BilingualTitle } | null;
   pathFrames: { rotation: MatrixRows; origin: Vector3 }[];
   pathExtensionLengths: [number, number];
   sweptSections: [number, number][][];
@@ -611,18 +611,13 @@ export interface ChoiceDescription {
   options: { label: string; value: string }[];
 }
 
-export interface CommandParameter extends ChoiceDescription {
-  name: string;
-  defaultValue: string;
-}
-
 function choiceText(value: unknown, what: string): string {
   const result = text(value, what);
   if (!result.trim()) throw new Error(`modelling service answer: ${what} is empty`);
   return result;
 }
 
-export function readChoiceOptions(result: unknown, what: string): ChoiceDescription['options'] {
+function readChoiceOptions(result: unknown, what: string): ChoiceDescription['options'] {
   return list(field(result, 'options', what), `${what}.options`).map((option) => ({
     label: choiceText(field(option, 'label', what), `${what}.option.label`),
     value: choiceText(field(option, 'value', what), `${what}.option.value`),
@@ -632,16 +627,6 @@ export function readChoiceOptions(result: unknown, what: string): ChoiceDescript
 function readChoiceDescription(value: unknown, what: string): ChoiceDescription {
   const title = readTitle(field(value, 'title', what), `${what}.title`);
   return { title, options: readChoiceOptions(value, what) };
-}
-
-export function readCommandParameters(result: unknown): CommandParameter[] {
-  return list(result, 'command parameters').map((item) => {
-    const name = choiceText(field(item, 'name', 'command parameter'), 'command parameter.name');
-    const description = readChoiceDescription(item, name);
-    const defaultValue = choiceText(field(item, 'default_value', name), `${name}.default_value`);
-    if (!description.options.some(({ value }) => value === defaultValue)) throw new Error(`command parameter '${name}' lacks its default option`);
-    return { name, ...description, defaultValue };
-  });
 }
 
 function readCommandForm(action: unknown, key: string): CommandForm {
@@ -736,6 +721,7 @@ export function readPreview(result: unknown): Preview | null {
     layoutFrame: nullable(field(preview, 'layout_frame', 'preview'), (frame) => ({
       rotation: matrixRows(field(frame, 'rotation', 'layout frame'), 'layout frame.rotation'),
       origin: vector(field(frame, 'origin', 'layout frame'), 'layout frame.origin'),
+      gridTitle: readTitle(field(frame, 'grid_title', 'layout frame'), 'layout frame.grid_title'),
     })),
     pathFrames: drawings('path_frames').map(pose),
     pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),
