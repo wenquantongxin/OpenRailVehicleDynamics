@@ -113,6 +113,7 @@ void VisitVisualPartsInOrder(const VisualDefinition& visual, Visitor&& visitor) 
 }
 
 [[nodiscard]] std::size_t NextVisualPartOrder(const VisualDefinition& visual);
+[[nodiscard]] std::string SerializeVisualDefinition(const VisualDefinition& visual);
 [[nodiscard]] VisualDefinition ReadVisualDefinitionFromFile(const std::filesystem::path& file);
 
 void RequireValidVisualPart(const VisualBox& box);

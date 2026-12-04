@@ -2,20 +2,39 @@
 
 /// Static scene assets shared by live observations and recorded playback.
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "orvd/scene_observation/scene_description.h"
 #include "orvd/scene_observation/track_sampling.h"
 
 namespace orvd::scene_record {
 
+/// Position in the scene world frame and rotation from the section frame to world.
+struct SceneTrackFrame {
+    std::array<double, 3> origin_meters;
+    std::array<double, 4> rotation_wxyz;
+};
+
+/// The design centerline and its straight end extensions. The cross sections
+/// contain lateral/vertical points in meters. Each follows the centerline
+/// unless it has a separate, displaced sweep including the recorded extensions.
+struct SceneTrackDrawing {
+    std::vector<SceneTrackFrame> path_frames;
+    std::array<double, 2> path_extension_lengths_meters;
+    std::vector<std::vector<std::array<double, 2>>> swept_sections;
+    std::vector<std::vector<SceneTrackFrame>> section_frames;
+};
+
 struct SceneAssets {
     std::optional<scene_observation::TrackSampleTable> track{};
     /// One JSON object, preserved verbatim; empty means absent.
     std::string visual_definition_json;
     std::string world_frame{scene_observation::kSceneWorldFrame};
+    std::optional<SceneTrackDrawing> track_drawing{};
 };
 
 /// Creates a new directory. scene.json is published after all other assets.

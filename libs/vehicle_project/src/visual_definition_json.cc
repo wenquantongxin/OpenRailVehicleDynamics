@@ -231,6 +231,10 @@ Json EncodeVisualDefinition(const VisualDefinition& visual, const std::string& p
 
 }  // namespace internal
 
+std::string SerializeVisualDefinition(const VisualDefinition& visual) {
+    return internal::EncodeVisualDefinition(visual, "$").dump();
+}
+
 VisualDefinition ReadVisualDefinitionFromFile(const std::filesystem::path& file) {
     return internal::DecodeVisualDefinition(
         ParseStrictJson(ReadWholeFile(file, "visual definition file")), "$");

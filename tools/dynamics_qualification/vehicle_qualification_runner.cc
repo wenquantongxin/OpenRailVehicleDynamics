@@ -34,13 +34,11 @@
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_model/multibody_applied_forces.h"
 #include "orvd/multibody_model/multibody_model.h"
-#include "orvd/scene_observation/body_state.h"
-#include "orvd/scene_observation/scene_frame.h"
 #include "orvd/scene_observation/scene_topology.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
+#include "orvd/vehicle_simulation/playback_scene_sampling.h"
 #include "orvd/scene_observation/track_sampling.h"
-#include "orvd/scene_observation/wheel_spin_sampling.h"
 #include "orvd/scene_record/scene_record_writer.h"
 #include "orvd/track_geometry/track_geometry.h"
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
@@ -147,11 +145,10 @@ struct SceneRecordExport final {
                       const std::filesystem::path& directory,
                       scene_observation::SceneDescription description,
                       scene_record::SceneAssets assets)
-        : sampler(assembled.model()),
-          spin_sampler(assembled.model(), description.topology),
+        : sampler(assembled.model(), description.topology),
           wheel_body_slots(ResolveWheelBodySlots(description.topology)),
           writer(directory, std::move(description), std::move(assets),
-                 spin_sampler.available()) {}
+                 sampler.has_wheel_spin_angles()) {}
 
     [[nodiscard]] static std::vector<std::size_t> ResolveWheelBodySlots(
         const scene_observation::SceneTopology& topology) {
@@ -167,8 +164,7 @@ struct SceneRecordExport final {
         return slots;
     }
 
-    scene_observation::BodyStateSampler sampler;
-    scene_observation::WheelSpinAngleSampler spin_sampler;
+    vehicle_simulation::PlaybackSceneSampler sampler;
     std::vector<std::size_t> wheel_body_slots;
     scene_record::SceneRecordWriter writer;
     // The largest wheel rotation, in radians, that the recorded angular
@@ -275,17 +271,6 @@ void FillSceneScalarValues(const vehicle_simulation::VehicleContactSample& obser
         static_cast<std::uint8_t>(scene_observation::ScalarStatus::kValid));
 }
 
-[[nodiscard]] scene_observation::SamplePhase SceneSamplePhase(
-    std::size_t sample, std::size_t sample_count) {
-    if (sample == 0) {
-        return scene_observation::SamplePhase::kInitialAcceptedState;
-    }
-    if (sample + 1 == sample_count) {
-        return scene_observation::SamplePhase::kAcceptedEndpoint;
-    }
-    return scene_observation::SamplePhase::kDenseIntermediateSample;
-}
-
 // Samples the line over the stations the carriers actually visited plus a
 // margin that covers the vehicle's own length, so the short record carries
 // its own track without describing the whole line.
@@ -331,20 +316,9 @@ void RecordSceneSample(SceneRecordExport& scene_export,
                        const configuration::AssembledVehicleSystem& assembled) {
     const auto sample = observation.sample_index;
     const Clock::time_point scene_begin = Clock::now();
-    scene_observation::SceneFrame frame;
-    frame.identity.time_seconds = observation.time_seconds;
-    frame.identity.time_nanoseconds =
-        static_cast<std::int64_t>(observation.time_nanoseconds);
-    frame.identity.sample_index = static_cast<std::int64_t>(sample);
-    frame.identity.phase =
-        SceneSamplePhase(sample, sample_count);
-    frame.bodies = scene_export.sampler.Sample(context);
-    if (scene_export.spin_sampler.available()) {
-        frame.wheel_spin_angles_radians.resize(
-            scene_export.spin_sampler.wheel_count());
-        scene_export.spin_sampler.Sample(
-            context, frame.wheel_spin_angles_radians);
-    }
+    auto frame = scene_export.sampler.Sample(context, sample, sample_count,
+                                            observation.time_seconds,
+                                            observation.time_nanoseconds);
     FillSceneScalarValues(observation, &frame.scalars);
     if (sample > 0) {
         const double interval =
@@ -378,7 +352,7 @@ void RecordSceneSample(SceneRecordExport& scene_export,
         WriteSceneTrack(assembled, &scene_export);
         scene_export.writer.Close();
         scene_export.wall_seconds += ElapsedSeconds(finish_begin, Clock::now());
-        if (!scene_export.spin_sampler.available() &&
+        if (!scene_export.sampler.has_wheel_spin_angles() &&
             scene_export.maximum_wheel_rotation_between_samples_radians >
                 0.5 * std::numbers::pi) {
             std::fprintf(

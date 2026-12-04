@@ -24,8 +24,7 @@ nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
         {"availability", work.epoch_count() == 0 ? "unavailable" : "complete"},
         {"epoch_count", work.epoch_count()},
         {"integration_statistics", nullptr},
-        {"total_right_hand_side_evaluation_count", nullptr},
-        {"statistics_errors", nlohmann::json::array()}};
+        {"total_right_hand_side_evaluation_count", nullptr}};
     if (work.epoch_count() != 0) {
         result["integration_statistics"] = IntegrationStatisticsToJson(work.total_statistics());
         result["total_right_hand_side_evaluation_count"] = work.total_right_hand_side_evaluation_count();

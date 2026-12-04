@@ -165,6 +165,10 @@ void SceneRecordWriter::WriteTrackSampleTable(
     assets_.track = table;
 }
 
+void SceneRecordWriter::WriteTrackDrawing(SceneTrackDrawing drawing) {
+    assets_.track_drawing = std::move(drawing);
+}
+
 void SceneRecordWriter::Close() {
     if (closed_) {
         Reject("the record is already closed");

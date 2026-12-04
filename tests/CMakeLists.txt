@@ -1230,8 +1230,8 @@ add_library(verify_vehicle_simulation_headers OBJECT)
 orvd_configure_first_party_target(verify_vehicle_simulation_headers)
 target_link_libraries(verify_vehicle_simulation_headers PRIVATE orvd_vehicle_simulation)
 foreach(header IN ITEMS continuous_state_writer passive_contact_observations passive_simulation_archive
-                        simulation_failure_archive simulation_result_curves simulation_result_directory
-                        simulation_result_metadata vehicle_integration)
+                        playback_scene_sampling simulation_failure_archive simulation_result_curves
+                        simulation_result_directory simulation_result_metadata vehicle_integration)
     set(header_test "${CMAKE_CURRENT_BINARY_DIR}/vehicle_simulation/${header}_header_self_containment.cc")
     file(GENERATE OUTPUT "${header_test}" CONTENT "#include \"orvd/vehicle_simulation/${header}.h\"\n")
     target_sources(verify_vehicle_simulation_headers PRIVATE "${header_test}")

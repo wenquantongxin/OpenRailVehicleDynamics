@@ -9,19 +9,23 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/scene_record/scene_record_writer.h"
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
+#include "orvd/vehicle_simulation/playback_scene_sampling.h"
 #include "orvd/vehicle_simulation/simulation_failure_archive.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
+#include "project_scene_assets.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -126,6 +130,40 @@ std::vector<std::string> NonCarrierFreeBodyNames(
     return bodies;
 }
 
+void WriteProjectScene(
+    const fs::path& directory, const vehicle_project_editing::VehicleProjectEditingSession& session,
+    const configuration::AssembledVehicleSystem& assembled, scene_observation::SceneTopology topology,
+    const vehicle_simulation::PlaybackSamplingTimes& samples, const Eigen::MatrixXd& states) {
+    const auto& project = session.project();
+    const vehicle_simulation::PlaybackSceneSampler sampler(assembled.model(), topology);
+    scene_record::SceneRecordWriter writer(
+        directory, {.topology = std::move(topology), .scalar_definitions = {},
+                    .nominal_sample_period_seconds =
+                        static_cast<double>(project.simulation.frame_period_nanoseconds) * 1e-9},
+        simulate_project::MakeProjectSceneAssets(project), sampler.has_wheel_spin_angles());
+    simulate_project::ProjectSceneTrack track(*session.preview());
+    const auto& system = assembled.system();
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    std::size_t frame_index = 0;
+    for (std::size_t column = 0; column < samples.times_seconds.size(); ++column) {
+        const auto& frame = samples.frames[frame_index];
+        const bool record_frame = column == frame.column;
+        if (!record_frame && !project.track)
+            continue;
+        const double time = samples.times_seconds[column];
+        system.SetTimeAndContinuousState(*context, time, states.col(column));
+        const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
+        track.IncludeBodyOrigins(assembled.model(), component.context());
+        if (record_frame) {
+            writer.WriteFrame(sampler.Sample(component.context(), frame_index, samples.frames.size(),
+                                             time, frame.time_nanoseconds));
+            ++frame_index;
+        }
+    }
+    track.WriteTo(writer);
+    writer.Close();
+}
+
 int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failure_record) {
     vehicle_simulation::RequireFailureResultDestinationAvailable(paths.output);
     vehicle_simulation::SimulationResultDirectory result(paths.output);
@@ -159,7 +197,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     const auto& settings = session.project().simulation;
     const configuration::SimulationSampleClock clock(settings.duration_nanoseconds,
                                                      settings.sample_period_nanoseconds);
-    const auto times = clock.MakeSampleTimesSeconds();
+    const auto samples = vehicle_simulation::MakePlaybackSamplingTimes(
+        clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
     const auto* scenario = snapshot->contact_scenario();
@@ -184,15 +223,26 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
             next_update = now + std::chrono::milliseconds(250);
         }
     };
-    const auto sampled_states = integration.Advance(clock.terminal_time_seconds(), times, report_step);
+    auto sampled_states = integration.Advance(clock.terminal_time_seconds(), samples.times_seconds, report_step);
     WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
-                   {"sample_count", times.size()}});
-    std::optional<vehicle_simulation::PassiveContactSamples> contact;
-    if (scenario) {
-        const vehicle_simulation::PassiveContactObservationPlan plan(
-            *scenario, NonCarrierFreeBodyNames(assembled));
-        contact.emplace(plan.Replay(*context, clock, times, sampled_states));
+                   {"sample_count", clock.sample_count()}});
+    std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
+    if (scenario)
+        observation_plan.emplace(*scenario, NonCarrierFreeBodyNames(assembled));
+    WriteProjectScene(result.working_path() / "scene_record", session, assembled,
+                      observation_plan ? observation_plan->scene_topology()
+                                       : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),
+                      samples, sampled_states);
+    // Both clocks are ordered, so table columns can be compacted in place after recording.
+    if (samples.output_columns.size() != samples.times_seconds.size()) {
+        for (std::size_t index = 0; index < samples.output_columns.size(); ++index)
+            sampled_states.col(index) = sampled_states.col(samples.output_columns[index]);
+        sampled_states.conservativeResize(Eigen::NoChange, samples.output_columns.size());
     }
+    const auto times = clock.MakeSampleTimesSeconds();
+    std::optional<vehicle_simulation::PassiveContactSamples> contact;
+    if (observation_plan)
+        contact.emplace(observation_plan->Replay(*context, clock, times, sampled_states));
     WriteProgress({{"phase", "publication"}, {"accepted_time_seconds", context->time_seconds()}});
     vehicle_simulation::PublishPassiveSimulationResult(
         result, assembled, clock, times, sampled_states, integration,

@@ -71,9 +71,6 @@ std::optional<std::filesystem::path> RecordIntegrationFailure(
         {"work", IntegrationWorkToJson(failure.work)},
         {"numerical_timings", IntegrationTimingsToJson(failure.timings)},
         {"numerical_failure_reason", nullptr}, {"backend_code", nullptr}};
-    if (failure.work.epoch_count() == 0) {
-        result["work"]["statistics_errors"] = {"backend construction did not return an object"};
-    }
     const auto failure_details = IntegrationFailureToJson(failure.cause);
     result["failure"] = failure_details;
     result["original_message"] = failure_details.at("message");

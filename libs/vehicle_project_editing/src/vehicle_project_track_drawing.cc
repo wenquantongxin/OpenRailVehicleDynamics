@@ -151,22 +151,27 @@ double SweepError(const SectionSample& first, const SectionSample& middle,
 std::vector<SectionFrameDrawing> DrawDisplacedSection(
     const PreviewTrack& track, wheel_rail_contact::WheelSide side,
     const wheel_rail_contact::RailGaugeDatum& datum,
-    const std::vector<std::array<double, 2>>& profile, const std::vector<double>& stations) {
+    const std::vector<std::array<double, 2>>& profile, const std::vector<double>& stations,
+    std::array<SectionFrameDrawing, 2>& nominal_ends) {
     const auto nominal = configuration::internal::MakePoseConstants(
         datum, side, track.contact->rail_profile_vertical_datum.offset_meters,
         track.contact->definition.wheel);
     const auto ys = std::ranges::minmax(profile, {}, [](const auto& p) { return p[0]; });
     const auto zs = std::ranges::minmax(profile, {}, [](const auto& p) { return p[1]; });
-    const auto at = [&](double station) {
+    const auto section_frame = [&](double station,
+                                   const wheel_rail_contact::TrackIrregularityField* field) {
         const auto base = track.line.EvaluateTrackFrame(station).pose();
-        const auto placed = wheel_rail_contact::PlaceRailSectionAtStation(
-            nominal, side, forces::IrregularityOnLineAt(track.line, track.irregularity, station),
-            station);
+        const auto placed = wheel_rail_contact::PlaceRailSectionAtStation(nominal, side, field, station);
         const auto& rotation = base.rotation_inertial_from_track();
-        SectionSample sample{station,
-                             {base.origin_in_inertial_meters() + rotation * placed.OffsetInTrack(),
-                              placed.RotationIn(rotation)},
-                             {}};
+        return SectionFrameDrawing{
+            base.origin_in_inertial_meters() + rotation * placed.OffsetInTrack(),
+            placed.RotationIn(rotation)};
+    };
+    nominal_ends = {section_frame(track.line.start_track_station_meters(), nullptr),
+                    section_frame(track.line.end_track_station_meters(), nullptr)};
+    const auto at = [&](double station) {
+        const auto* field = forces::IrregularityOnLineAt(track.line, track.irregularity, station);
+        SectionSample sample{station, section_frame(station, field), {}};
         std::size_t i = 0;
         for (double y : {ys.min[0], ys.max[0]})
             for (double z : {zs.min[1], zs.max[1]})
@@ -374,7 +379,8 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
         const auto side =
             i == 0 ? wheel_rail_contact::WheelSide::kLeft : wheel_rail_contact::WheelSide::kRight;
         preview.section_frames.push_back(DrawDisplacedSection(
-            track, side, track.rails[i].datum, preview.swept_sections[i], section_stations));
+            track, side, track.rails[i].datum, preview.swept_sections[i], section_stations,
+            preview.nominal_section_ends.emplace_back()));
     }
 }
 

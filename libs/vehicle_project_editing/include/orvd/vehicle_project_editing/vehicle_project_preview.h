@@ -98,6 +98,9 @@ struct VehicleProjectPreview {
     std::vector<std::vector<std::array<double, 2>>> swept_sections{};
     // An independently placed section has its own sweep, including the visible tangent extensions.
     std::vector<std::vector<SectionFrameDrawing>> section_frames{};
+    // Outside the design interval the extensions carry no irregularity. These are
+    // the nominal section poses at each boundary from which to draw longer tangents.
+    std::vector<std::array<SectionFrameDrawing, 2>> nominal_section_ends{};
     std::vector<RigidBodyDrawing> rigid_bodies{};
     std::vector<FixedFrameDrawing> fixed_frames{};
     std::vector<RevoluteJointDrawing> revolute_joints{};

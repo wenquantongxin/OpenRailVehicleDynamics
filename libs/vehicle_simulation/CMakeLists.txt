@@ -8,6 +8,7 @@ add_library(orvd_vehicle_simulation STATIC
     src/passive_contact_observations.cc
     src/passive_simulation_archive.cc
     src/passive_simulation_metadata.cc
+    src/playback_scene_sampling.cc
     src/result_table_index.cc
     src/simulation_failure_archive.cc
     src/simulation_result_curves.cc

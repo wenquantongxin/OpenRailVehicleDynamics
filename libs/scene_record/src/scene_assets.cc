@@ -10,6 +10,10 @@
 #include "scene_record_layout.h"
 
 namespace orvd::scene_record {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SceneTrackFrame, origin_meters, rotation_wxyz)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SceneTrackDrawing, path_frames, path_extension_lengths_meters,
+                                   swept_sections, section_frames)
+
 namespace {
 
 [[noreturn]] void Reject(const std::string& detail) {
@@ -163,7 +167,8 @@ nlohmann::json EncodeSceneAssets(const SceneAssets& assets) {
                   {{"left", RailDatumJson(table.left_rail_datum_in_track)},
                    {"right", RailDatumJson(table.right_rail_datum_in_track)}}}};
     }
-    return {{"world_frame", assets.world_frame},
+    nlohmann::json document{
+            {"world_frame", assets.world_frame},
             {"length_unit", scene_observation::kSceneLengthUnit},
             {"angle_unit", scene_observation::kSceneAngleUnit},
             {"track", std::move(track)},
@@ -171,6 +176,9 @@ nlohmann::json EncodeSceneAssets(const SceneAssets& assets) {
              assets.visual_definition_json.empty()
                  ? nlohmann::json(nullptr)
                  : nlohmann::json(std::string(kVisualDefinitionFileName))}};
+    if (assets.track_drawing)
+        document["track_drawing"] = *assets.track_drawing;
+    return document;
 }
 
 SceneAssets DecodeSceneAssets(const nlohmann::json& value,
@@ -181,6 +189,8 @@ SceneAssets DecodeSceneAssets(const nlohmann::json& value,
         value.at("angle_unit") != scene_observation::kSceneAngleUnit) {
         Reject("unsupported scene asset units");
     }
+    if (const auto drawing = value.find("track_drawing"); drawing != value.end())
+        assets.track_drawing = drawing->get<SceneTrackDrawing>();
     const auto& track = value.at("track");
     if (!track.is_null()) {
         scene_observation::TrackSampleTable table;
@@ -303,8 +313,9 @@ SceneAssets ComposeSceneAssets(const SceneAssets& base,
         Reject("cannot compose assets from different world frames");
     }
     SceneAssets result = base;
-    if (selected.track) {
+    if (selected.track || selected.track_drawing) {
         result.track = selected.track;
+        result.track_drawing = selected.track_drawing;
     }
     if (!selected.visual_definition_json.empty()) {
         result.visual_definition_json = selected.visual_definition_json;

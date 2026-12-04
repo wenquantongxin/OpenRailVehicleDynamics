@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "orvd/configuration/simulation_sample_clock.h"
+#include "orvd/scene_observation/body_state.h"
+#include "orvd/scene_observation/scene_frame.h"
+#include "orvd/scene_observation/wheel_spin_sampling.h"
+
+namespace orvd::vehicle_simulation {
+
+struct PlaybackFrameSample {
+    std::uint64_t time_nanoseconds;
+    std::size_t column;
+};
+
+// Each column of the dense state trajectory belongs to one or both clocks.
+struct PlaybackSamplingTimes {
+    std::vector<double> times_seconds;
+    std::vector<std::size_t> output_columns;
+    std::vector<PlaybackFrameSample> frames;
+};
+
+// The validated frame period is positive. A final frame lands at the terminal
+// time even when the frame period does not divide the run duration.
+[[nodiscard]] PlaybackSamplingTimes MakePlaybackSamplingTimes(
+    const configuration::SimulationSampleClock& output_clock,
+    std::int64_t frame_period_nanoseconds);
+
+class PlaybackSceneSampler {
+   public:
+    PlaybackSceneSampler(const multibody_model::MultibodyModel& model,
+                         const scene_observation::SceneTopology& topology);
+
+    [[nodiscard]] bool has_wheel_spin_angles() const noexcept {
+        return wheel_spin_sampler_.available();
+    }
+    [[nodiscard]] scene_observation::SceneFrame Sample(
+        const multibody_model::MultibodyEvaluationContext& context,
+        std::size_t index, std::size_t frame_count, double time_seconds,
+        std::uint64_t time_nanoseconds) const;
+
+   private:
+    scene_observation::BodyStateSampler body_sampler_;
+    scene_observation::WheelSpinAngleSampler wheel_spin_sampler_;
+};
+
+}  // namespace orvd::vehicle_simulation

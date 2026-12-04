@@ -62,6 +62,9 @@ class SceneRecordWriter {
     void WriteTrackSampleTable(
         const scene_observation::TrackSampleTable& table);
 
+    /// Adds the checked track shape with the extent reached by recorded bodies.
+    void WriteTrackDrawing(SceneTrackDrawing drawing);
+
     /// Flushes the tables and writes scene.json. No write is admitted after.
     void Close();
 

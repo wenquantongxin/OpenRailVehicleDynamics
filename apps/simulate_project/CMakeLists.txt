@@ -1,4 +1,4 @@
-add_executable(orvd_simulate_project simulate_vehicle_project.cc)
+add_executable(orvd_simulate_project simulate_vehicle_project.cc project_scene_assets.cc)
 orvd_configure_first_party_target(orvd_simulate_project)
 target_link_libraries(orvd_simulate_project PRIVATE
-    orvd_vehicle_project_editing orvd_vehicle_simulation nlohmann_json::nlohmann_json)
+    orvd_scene_record orvd_vehicle_project_editing orvd_vehicle_simulation nlohmann_json::nlohmann_json)

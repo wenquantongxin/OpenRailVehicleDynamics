@@ -202,6 +202,20 @@ void VerifyAssets(const std::filesystem::path& fixtures,
     if (empty.track || !empty.visual_definition_json.empty()) {
         Fail("absent bundle assets did not round-trip");
     }
+    const scene_record::SceneTrackFrame path_frame{{1, 2, 3}, {1, 0, 0, 0}};
+    const scene_record::SceneTrackFrame rail_frame{{1, 2.75, 3}, {0.8, 0.6, 0, 0}};
+    scene_record::SceneAssets swept;
+    swept.track_drawing.emplace(scene_record::SceneTrackDrawing{
+        {path_frame}, {0, 25}, {{{-0.03, 0}, {0.03, 0}}}, {{rail_frame}}});
+    scene_record::WriteSceneBundle(fixtures / "swept_track", swept);
+    const auto drawing = scene_record::ReadSceneBundle(fixtures / "swept_track").track_drawing.value();
+    if (drawing.path_frames.at(0).origin_meters != path_frame.origin_meters ||
+        drawing.path_extension_lengths_meters != swept.track_drawing->path_extension_lengths_meters ||
+        drawing.swept_sections != swept.track_drawing->swept_sections ||
+        drawing.section_frames.at(0).at(0).rotation_wxyz != rail_frame.rotation_wxyz) {
+        Fail("the checked track drawing did not round-trip");
+    }
+
     auto invalid = recorded_assets;
     invalid.track->left_rail_datum_in_track.vertical_meters =
         std::numeric_limits<double>::quiet_NaN();

@@ -3,7 +3,9 @@ import csv
 from contextlib import contextmanager
 import filecmp
 import json
+import math
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +77,34 @@ def check_event(output):
         str(output) + ".partial", str(output) + ".failure_result.json.partial"]}
 
 
+def scene_frames(directory, table, indices):
+    layout = struct.Struct(f"<{table['row_value_count']}d")
+    with (directory / "scene_record" / table["file"]).open("rb") as data:
+        for index in indices:
+            data.seek(index * layout.size)
+            yield layout.unpack(data.read(layout.size))
+
+
+def check_project_scene(directory, project):
+    scene = read_json(directory / "scene_record/scene.json")
+    assets = scene["assets"]
+    assert read_json(directory / "scene_record" / assets["visual_definition_file"]) == project["visual_definition"]
+    settings = project["simulation"]
+    period = settings["frame_period_nanoseconds"]
+    terminal = settings["duration_nanoseconds"]
+    ticks = [*range(0, terminal, period), terminal]
+    assert math.isclose(scene["description"]["nominal_sample_period_seconds"], period * 1e-9)
+    table = scene["frame_table"]
+    assert table["frame_count"] == len(ticks)
+    columns = table["columns"]
+    rows = list(scene_frames(directory, table, range(len(ticks))))
+    for index, (tick, row) in enumerate(zip(ticks, rows, strict=True)):
+        assert row[columns["time_nanoseconds"]] == tick and row[columns["sample_index"]] == index
+        assert math.isclose(row[columns["time_seconds"]], tick * 1e-9, rel_tol=1e-15)
+        assert row[columns["phase"]] == (0 if index == 0 else 2 if tick == terminal else 1)
+    return scene, rows
+
+
 def verify_integration_methods(command, template, root, scratch):
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
         project = read_json(template)
@@ -93,6 +123,8 @@ def verify_integration_methods(command, template, root, scratch):
             integration["series_force_absolute_tolerance_newtons"] = -1
         settings["duration_nanoseconds"] = 10_000_000
         settings["sample_period_nanoseconds"] = 500_000
+        settings["frame_period_nanoseconds"] = 187_500
+        project["visual_definition"]["parts"][0]["size_meters"][0] = 1.25
         budget = "maximum_internal_steps_per_advance"
         if fixed_step:
             steps, remainder = divmod(settings["duration_nanoseconds"], integration["step_size_nanoseconds"])
@@ -111,6 +143,16 @@ def verify_integration_methods(command, template, root, scratch):
         assert times[-1] == advance[0]["terminal_time_seconds"] == settings["duration_nanoseconds"] * 1e-9
         assert all(event["accepted_time_seconds"] == times[-1] for event in events[-3:])
         check_free_fall_result(result, project)
+        scene, rows = check_project_scene(result, project)
+        assert "track_drawing" not in scene["assets"]
+        columns = scene["frame_table"]["columns"]
+        bodies = columns["body_states"]
+        height = bodies["offset"] + bodies["value_layout"].index("position_z_meters")
+        start_z = project["initial_state"]["free_bodies"][0]["position_meters"]["z"]
+        gravity = project["gravitational_acceleration_meters_per_second_squared"]
+        for row in rows:
+            time = row[columns["time_seconds"]]
+            assert abs(row[height] - (start_z + 0.5 * gravity * time**2)) < 2e-6
         assert (result / "COMPLETE").read_text() == "21 samples\n"
         numerical = read_json(result / "metadata.json")["numerical_execution_contract"]
         performance = read_json(result / "performance.json")
@@ -124,6 +166,16 @@ def verify_integration_methods(command, template, root, scratch):
             assert times[1] == numerical["step_size_seconds"]
         elif method.startswith("cvode_bdf"):
             assert numerical["maximum_bdf_order"] == int(method[-1])
+
+        # Only the endpoints are recorded, so the solver samples precisely the original table clock.
+        settings["frame_period_nanoseconds"] = settings["duration_nanoseconds"] + 1
+        write_json(source, project)
+        endpoints = scratch / (method + "-endpoints")
+        simulate(command, source, root, endpoints)
+        check_project_scene(endpoints, project)
+        for filename in ("continuous_states.tsv", "observations.tsv", "COMPLETE"):
+            assert filecmp.cmp(result / filename, endpoints / filename, shallow=False), (method, filename)
+        assert read_json(endpoints / "performance.json")["integration_work"]["integration_statistics"] == work
 
         integration[budget] = steps - 1 if fixed_step else 1
         write_json(source, project)
@@ -216,7 +268,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     startup = assets / "startup_states/moving_startup_60kmh.json"
     reference = scratch / "qualification"
     subprocess.run([reference_cli, *recipe, definition, startup, line, root, dataset or "none",
-                    reference, "1000000000", "500000"], check=True)
+                    reference, "1000000000", "500000", "--scene-record"], check=True)
     expected = read_json(reference / "metadata.json")
     # Give the project the method actually used by the independent reference run.
     settings = read_json(root / "tools/vehicle_modeling_service/project_templates" / (vehicle + ".simulation.json"))
@@ -225,19 +277,22 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
         settings["integration"][key] = numerical["integrator_recipe_identifier" if key == "method" else key]
     settings["duration_nanoseconds"] = expected["terminal_time_nanoseconds"]
     settings["sample_period_nanoseconds"] = expected["sample_period_nanoseconds"]
+    settings["frame_period_nanoseconds"] = 37_750_000
     settings_file = scratch / "settings.json"
     write_json(settings_file, settings)
     requests = [dict(command="open_vehicle", vehicle_definition_path=str(definition),
                      startup_state_path=str(startup), contact_record_path=str(assets / "contact_record.json"),
                      track_geometry_path=str(line), simulation_settings_path=str(settings_file),
                      track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
-                     visual_definition_path=None)]
+                     visual_definition_path=str(assets / "visualization/visual_definition.json"))]
     if dataset:
         requests.append(dict(command="select_track_irregularity", library_identifier=dataset))
     requests.append(dict(command="save_vehicle_project_as", directory=str(scratch), name=vehicle))
     with editing_session(service, root) as request:
         for arguments in requests:
             request(**arguments)
+        assert request("check")["result"]["passed"]
+        preview = request("get_preview")["result"]["preview"]
 
     project_file = scratch / (vehicle + ".vehicle_project.json")
     project = read_json(project_file)
@@ -248,6 +303,26 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     write_json(project_file, project)
     actual = scratch / "project-result"
     simulate(command, project_file, root, actual)
+    scene, rows = check_project_scene(actual, project)
+    drawing = scene["assets"]["track_drawing"]
+    assert drawing["swept_sections"] == preview["swept_sections"] and len(drawing["swept_sections"]) == 2
+    assert [frame["origin_meters"] for frame in drawing["path_frames"]] == [
+        frame["origin"] for frame in preview["path_frames"]]
+    assert [[pose["origin_meters"] for pose in rail] for rail in drawing["section_frames"]] == [
+        [pose["origin"] for pose in rail] for rail in preview["section_frames"]]
+    recorded = read_json(reference / "scene_record/scene.json")
+    for key in ("bodies", "wheel_placements"):
+        assert scene["description"][key] == recorded["description"][key]
+    columns = scene["frame_table"]["columns"]
+    assert columns["wheel_spin_angles"]["count"] == (8 if vehicle == "irw" else 0)
+    # At common instants every body state and every independent-wheel angle matches the reference.
+    period = settings["sample_period_nanoseconds"]
+    shared = [row for row in rows if int(row[columns["time_nanoseconds"]]) % period == 0]
+    indices = [int(row[columns["time_nanoseconds"]]) // period for row in shared]
+    body_and_wheel = slice(columns["body_states"]["offset"], columns["scalar_values"]["offset"])
+    for row, reference_row in zip(shared, scene_frames(reference, recorded["frame_table"], indices), strict=True):
+        assert row[columns["time_seconds"]] == reference_row[columns["time_seconds"]]
+        assert row[body_and_wheel] == reference_row[body_and_wheel]
     for filename in ("continuous_states.tsv", "observations.tsv", "contact_patches.tsv", "COMPLETE"):
         assert filecmp.cmp(reference / filename, actual / filename, shallow=False), (scratch.name, filename)
     compare_metadata(expected, read_json(actual / "metadata.json"), project_file)
@@ -257,6 +332,39 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     assert performance["integrator_recipe_identifier"] == reference_performance["integrator_recipe_identifier"]
     assert performance["numerical_timings"].keys() == reference_performance["numerical_timings"].keys()
     assert all(value >= 0 for value in performance["numerical_timings"].values())
+
+
+def verify_track_without_contact(command, template, root, scratch):
+    project = read_json(template)
+    track = read_json(scratch / "straight/gz18.vehicle_project.json")["track"]
+    track["irregularity"] = None
+    for key in ("curvature_profile", "vertical_profile", "superelevation_profile"):
+        track["geometry"][key]["segments"][0]["length_meters"] = 1
+    grade = 0.5
+    track["geometry"]["vertical_profile"]["segments"][0]["centerline_upward_grade"] = grade
+    project["track"] = track
+    project["initial_state"]["vehicle_layout_reference_track_station_meters"] = -0.1
+    body = project["initial_state"]["free_bodies"][0]
+    body["body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"]["x"] = 4.4
+    project["simulation"].update(duration_nanoseconds=2_000_000_000, sample_period_nanoseconds=50_000_000,
+                                 frame_period_nanoseconds=3_000_000_000)
+    source = scratch / "short-line.vehicle_project.json"
+    write_json(source, project)
+    result = scratch / "short-line"
+    simulate(command, source, root, result)
+    scene, rows = check_project_scene(result, project)
+    assert not scene["description"]["wheel_placements"]
+    drawing = scene["assets"]["track_drawing"]
+    assert drawing["path_frames"][-1]["origin_meters"] == [1, 0, -grade]
+    # The two recorded poses lie before the uphill segment. Gravity reverses the along-track
+    # velocity, so only the intervening table samples show how far to extend its other end.
+    length = math.hypot(1, grade)
+    with (result / "observations.tsv").open() as observations:
+        positions = [(float(row["body.position_x_meters"]) - grade * float(row["body.position_z_meters"])) / length
+                     for row in csv.DictReader(observations, delimiter="\t")]
+    assert len(rows) == 2 and max(positions[0], positions[-1]) < 0 and max(positions) > length
+    before, after = drawing["path_extension_lengths_meters"]
+    assert before >= -min(positions) - 1e-8 and after >= max(positions) - length - 1e-8
 
 
 def verify_project_snapshots(command, service, root, project_file, scratch):
@@ -350,6 +458,7 @@ def main():
             ("smooth", irw, "irw", curve, None, ["irw_r300_no_irregularity_v60_passive"]),
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
+        verify_track_without_contact(command, template, root, scratch)
         verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
 
 
