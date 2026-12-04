@@ -7,6 +7,7 @@ namespace orvd::testing {
 inline constexpr configuration::SimulationSettings kSimulationSettingsExample{
     1'000'000'000,
     500'000,
+    50'000'000,
     {configuration::OdeIntegrationParameters{configuration::OdeIntegrationMethod::kCvodeBdf2, 2e-6,
                                              3e-7, 4e-6, 0.2},
      1'000'000}};

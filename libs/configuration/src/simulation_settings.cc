@@ -107,6 +107,9 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
                                           : "sample_period_nanoseconds",
                                       error.what());
     }
+    if (settings.frame_period_nanoseconds <= 0)
+        throw SimulationSettingsError("frame_period_nanoseconds",
+                                      "playback frame interval must be positive");
     RequireValidIntegrationParameters(settings.integration, has_series_force_states);
     std::visit(
         [&](const auto& method) {

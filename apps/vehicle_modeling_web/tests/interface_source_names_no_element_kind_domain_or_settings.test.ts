@@ -54,7 +54,7 @@ const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepte
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
-const propertyNames = ['duration_seconds', 'sample_period_seconds', 'maximum_internal_steps_per_advance',
+const propertyNames = ['duration_seconds', 'sample_period_seconds', 'frame_period_seconds', 'maximum_internal_steps_per_advance',
   'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
   'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons', 'newton.maximum_iterations',
   ...['translation', 'angle', 'quaternion'].flatMap((family) =>
@@ -102,6 +102,7 @@ const titles = [
   ['Zhai', '翟方法'],
   ['Duration (s)', '时长 (s)'],
   ['Output interval (s)', '输出间隔 (s)'],
+  ['Playback frame interval (s)', '回放帧间隔 (s)'],
   ['Integration method', '积分方法'],
   ['Internal step budget per run', '每次运行的内部步数预算'],
   ['Relative tolerance', '相对容差'],

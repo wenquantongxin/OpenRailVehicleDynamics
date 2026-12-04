@@ -298,6 +298,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     step = "step_size_seconds"
     duration = "duration_seconds"
     period = "sample_period_seconds"
+    frame_period = "frame_period_seconds"
     tolerances = ["relative_tolerance", "generalized_position_absolute_tolerance",
                   "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"]
 
@@ -318,11 +319,13 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         service.accepted("open_vehicle", **starting_point)
         start = values()
         assert [start[name] for name in tolerances] == expected
-        assert (start[duration], start[period], start[budget], start["method"]) == (
-            "1", "0.0005", "1000000", "cvode_bdf2")
+        assert (start[duration], start[period], start[frame_period], start[budget], start["method"]) == (
+            "1", "0.0005", "0.05", "1000000", "cvode_bdf2")
 
     service.accepted("new_project_from_template", directory=str(templates), name="single_body")
-    assert tolerances[-1] not in values()
+    cube = values()
+    assert tolerances[-1] not in cube
+    assert cube[frame_period] == "0.05"
     service.accepted("open_vehicle", **gz18)
     original = values()
     changed = [2e-7, 3e-8, 4e-6, 0.25]
@@ -334,6 +337,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         assert set(current) == set(original) and [current[name] for name in tolerances] == changed
         assert edit("method", method)["revision"] == revision
     edit(period, "0.00025")
+    edit(frame_period, "1.000000001")
+    check()  # May exceed the duration and need not be a multiple of the output interval.
     before_switch = values()
     edit("method", "newmark")
     initial = values()
@@ -359,7 +364,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     check(budget)
     edit("method", "zhai")
     zhai = values()
-    assert set(zhai) == {duration, period, budget, "method", step} and zhai[step] == initial[step]
+    assert set(zhai) == {duration, period, frame_period, budget, "method", step} and zhai[step] == initial[step]
+    assert zhai[frame_period] == "1.000000001"
     assert zhai[period] == before_switch[period]
     assert zhai[duration] == "20" and zhai[budget] == "1600000"
     check()
@@ -405,6 +411,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     path = work / "simulation_draft.vehicle_project.json"
     stored = json.loads(path.read_text())
     assert stored["simulation"]["duration_nanoseconds"] == 9007199254740993
+    assert stored["simulation"]["frame_period_nanoseconds"] == 1_000_000_001
     assert stored["simulation"]["integration"]["step_size_nanoseconds"] == 12500
     service.accepted("open_vehicle_project", **location)
     assert values() == draft
@@ -426,6 +433,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         assert values() == expected
         check()
     for method, field, invalid in (
+        ("cvode_bdf2", frame_period, "-0.001"),
+        ("cvode_bdf2", frame_period, "0"),
         ("cvode_bdf2", "relative_tolerance", -0.1),
         ("radau5", "relative_tolerance", 1e-16),
         ("newmark", "newton.scales.force.reference", 0),

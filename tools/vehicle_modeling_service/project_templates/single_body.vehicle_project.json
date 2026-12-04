@@ -39,6 +39,7 @@
   },
   "simulation": {
     "duration_nanoseconds": 1000000000,
+    "frame_period_nanoseconds": 50000000,
     "integration": {
       "generalized_position_absolute_tolerance": 1e-07,
       "generalized_velocity_absolute_tolerance": 1e-06,

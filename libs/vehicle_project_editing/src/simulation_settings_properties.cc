@@ -171,6 +171,7 @@ std::string_view SimulationPropertyForField(std::string_view field) {
     constexpr std::pair<std::string_view, std::string_view> times[] = {
         {"duration_nanoseconds", "duration_seconds"},
         {"sample_period_nanoseconds", "sample_period_seconds"},
+        {"frame_period_nanoseconds", "frame_period_seconds"},
         {"step_size_nanoseconds", "step_size_seconds"}};
     for (const auto& [record_field, property] : times)
         if (record_field == field)
@@ -200,6 +201,10 @@ SimulationSettingsProperties() {
              return settings.sample_period_nanoseconds;
          },
                                 true>())},
+        {SimulationPropertyForField("frame_period_nanoseconds"),
+         {"Playback frame interval (s)", "回放帧间隔 (s)"},
+         Member(IntegerProperty<
+                [](auto& settings) -> auto& { return settings.frame_period_nanoseconds; }, true>())},
         {"method",
          {"Integration method", "积分方法"},
          Member(SettingsTokenMember<Record, std::string_view, Selection>{

@@ -31,7 +31,8 @@ int main(int argc, char** argv) {
             {.name = "carbody", .moves_freely_in_world = true, .mass_kilograms = 1.0});
         auto project = vehicle_project::MakeVehicleProject(
             vehicle,
-            {1'000'000, 100'000, {orvd::configuration::ZhaiIntegrationParameters{10'000}, 100}});
+            {1'000'000, 100'000, 50'000'000,
+             {orvd::configuration::ZhaiIntegrationParameters{10'000}, 100}});
         project.initial_state.free_bodies.front().position_meters.z() = -1.0;
         project.element_groups.push_back(
             {.name = "car", .members = {{vehicle_project::ElementKind::kRigidBody, "carbody"}}});

@@ -1,17 +1,26 @@
 import assert from 'node:assert/strict';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
-test('a method change exposes its parameters and a budget refusal focuses the run budget', async (t) => {
+test('the settings panel saves the frame interval in nanoseconds and locates a method budget refusal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   const file = 'single_body.vehicle_project.json';
   await copyFile(new URL(`../../../../tools/vehicle_modeling_service/project_templates/${file}`, import.meta.url), join(directory, file));
   await page.goto(`${origin}/?project=single_body`);
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
+  const frameInterval = page.locator('[data-property="frame_period_seconds"] input');
+  assert.equal(await frameInterval.inputValue(), '0.05');
+  await frameInterval.fill('1.000000001');
+  await frameInterval.press('Enter');
+  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  await unsaved.waitFor();
+  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+  await unsaved.waitFor({ state: 'hidden' });
+  assert.equal(JSON.parse(await readFile(join(directory, file), 'utf8')).simulation.frame_period_nanoseconds, 1_000_000_001);
   const method = page.locator('[data-property="method"] select');
   await method.waitFor();
   assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);

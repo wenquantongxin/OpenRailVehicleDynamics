@@ -369,10 +369,16 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     RequireReadingRefused(faulty_settings.dump(), directory, {"$.simulation", "required"},
                           "missing simulation settings");
     faulty_settings = document;
-    faulty_settings["simulation"]["duration_nanoseconds"] = 1.5;
+    faulty_settings["simulation"].erase("frame_period_nanoseconds");
     RequireReadingRefused(faulty_settings.dump(), directory,
-                          {"$.simulation.duration_nanoseconds", "integer"},
-                          "a fractional nanosecond count");
+                          {"$.simulation.frame_period_nanoseconds", "required"},
+                          "a missing playback frame interval");
+    for (const std::string field : {"duration_nanoseconds", "frame_period_nanoseconds"}) {
+        faulty_settings = document;
+        faulty_settings["simulation"][field] = 1.5;
+        RequireReadingRefused(faulty_settings.dump(), directory, {"$.simulation." + field, "integer"},
+                              "a fractional nanosecond count");
+    }
     faulty_settings = document;
     faulty_settings["simulation"]["integration"].erase("maximum_internal_steps_per_advance");
     RequireReadingRefused(
