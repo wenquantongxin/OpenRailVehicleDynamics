@@ -10,9 +10,9 @@ test('both check lists navigate located refusals and show unlocated reasons as t
   const file = 'single_body.vehicle_project.json';
   const template = new URL(`../../../../tools/vehicle_modeling_service/project_templates/${file}`, import.meta.url);
   const project = JSON.parse(await readFile(template, 'utf8'));
-  const [body] = project.initial_state.free_bodies;
+  const [body] = project.model.initial_state.free_bodies;
   body.rotation_reference_from_body.w = 2;
-  project.gravitational_acceleration_meters_per_second_squared = 0;
+  project.run.gravitational_acceleration_meters_per_second_squared = 0;
   await writeFile(join(directory, file), JSON.stringify(project));
 
   await page.goto(`${origin}/?project=single_body`);

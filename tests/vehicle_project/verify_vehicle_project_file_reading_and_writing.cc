@@ -171,15 +171,7 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
         keys.push_back(key);
     }
     std::ranges::sort(keys);
-    const std::vector<std::string> expected_keys = {
-        "contact_record",
-        "element_groups",
-        "gravitational_acceleration_meters_per_second_squared",
-        "initial_state",
-        "simulation",
-        "track",
-        "vehicle_definition",
-        "visual_definition"};
+    const std::vector<std::string> expected_keys = {"model", "run"};
     Require(keys == expected_keys, what + ": the document does not hold exactly the project keys");
     for (const std::string& key : expected_keys) {
         Require(text.find("\n  \"" + key + "\": ") != std::string::npos,
@@ -187,9 +179,10 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
     }
 
     const auto source = Json::parse(ReadBytes(startup_state_path));
-    const auto& initial = document.at("initial_state");
+    const auto& initial = document.at("model").at("initial_state");
     const auto& bodies = source.at("free_body_startup_states");
-    Require(document.at("track").contains("geometry") &&
+    Require(document.at("run").at("track").contains("geometry") &&
+                initial.at("reference_frame") == "track" &&
                 initial.at("free_bodies").size() == bodies.size(),
             what + ": wrong saved body count or reference frame");
     for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -260,7 +253,7 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
                     reopened.rail_profile_reference_vertical_offset_meters()),
         vehicle_name + ": assembled state, preload or rail datum changed after reopening");
     const auto path = vehicle_project::VehicleProjectFilePath(location);
-    Require(Json::parse(ReadBytes(path)).at("visual_definition") == public_visual,
+    Require(Json::parse(ReadBytes(path)).at("model").at("visual_definition") == public_visual,
             vehicle_name + ": storing the visual parts changed the public asset's values");
 
     VehicleProject edited = read;
@@ -269,7 +262,7 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
     vehicle_project::WriteVehicleProjectFile(edited, location);
     Json expected = public_visual;
     expected["parts"][box.part_order]["size_meters"][0] = box.size_meters.x();
-    Require(Json::parse(ReadBytes(path)).at("visual_definition") == expected,
+    Require(Json::parse(ReadBytes(path)).at("model").at("visual_definition") == expected,
             vehicle_name + ": changing one box affected another visual field");
 
     RequireProjectFileLayout(vehicle_project::VehicleProjectFilePath(location), files.startup_state,
@@ -327,6 +320,15 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     RequireReadBackAsWritten(unfinished_gz18, {directory, "unfinished_gz18"},
                              "the unfinished GZ18 project");
 
+    const auto& contact = *gz18.contact_record;
+    unfinished_gz18.unpaired_contact = contact.definition.declaration;
+    RequireReadBackAsWritten(unfinished_gz18, {directory, "declaration_only"},
+                             "contact declaration without root contact settings");
+    unfinished_gz18.unpaired_contact = vehicle_project::ProjectContactSettings{
+        contact.definition.wheel, contact.definition.computation, contact.rail_profile_vertical_datum};
+    RequireReadBackAsWritten(unfinished_gz18, {directory, "settings_only"},
+                             "root contact settings without a local declaration");
+
     VehicleProject unfinished_irw = irw;
     auto& interfaces = unfinished_irw.contact_record->definition.declaration.interfaces;
     Require(interfaces.size() >= 2, "IRW has fewer than two contact interfaces");
@@ -364,60 +366,55 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     const Json document = WrittenDocument(project, directory);
 
     Json faulty_settings = document;
-    faulty_settings.erase("simulation");
-    RequireReadingRefused(faulty_settings.dump(), directory, {"$.simulation", "required"},
+    faulty_settings["run"].erase("simulation");
+    RequireReadingRefused(faulty_settings.dump(), directory, {"$.run.simulation", "required"},
                           "missing simulation settings");
     faulty_settings = document;
-    faulty_settings["simulation"].erase("frame_period_nanoseconds");
+    faulty_settings["run"]["simulation"].erase("frame_period_nanoseconds");
     RequireReadingRefused(faulty_settings.dump(), directory,
-                          {"$.simulation.frame_period_nanoseconds", "required"},
+                          {"$.run.simulation.frame_period_nanoseconds", "required"},
                           "a missing playback frame interval");
     for (const std::string field : {"duration_nanoseconds", "frame_period_nanoseconds"}) {
         faulty_settings = document;
-        faulty_settings["simulation"][field] = 1.5;
-        RequireReadingRefused(faulty_settings.dump(), directory, {"$.simulation." + field, "integer"},
+        faulty_settings["run"]["simulation"][field] = 1.5;
+        RequireReadingRefused(faulty_settings.dump(), directory, {"$.run.simulation." + field, "integer"},
                               "a fractional nanosecond count");
     }
     faulty_settings = document;
-    faulty_settings["simulation"]["integration"].erase("maximum_internal_steps_per_advance");
+    faulty_settings["run"]["simulation"]["integration"].erase("maximum_internal_steps_per_advance");
     RequireReadingRefused(
         faulty_settings.dump(), directory,
-        {"$.simulation.integration.maximum_internal_steps_per_advance", "required"},
+        {"$.run.simulation.integration.maximum_internal_steps_per_advance", "required"},
         "a missing integration budget");
     faulty_settings = document;
-    faulty_settings["simulation"]["integration"]["schema_version"] = 1;
+    faulty_settings["run"]["simulation"]["integration"]["schema_version"] = 1;
     RequireReadingRefused(faulty_settings.dump(), directory,
-                          {"$.simulation.integration.schema_version", "unknown key"},
+                          {"$.run.simulation.integration.schema_version", "unknown key"},
                           "a tool-specific integration key");
     auto newmark_project = project;
     newmark_project.simulation.integration.method = configuration::NewmarkIntegrationParameters{};
     faulty_settings = WrittenDocument(newmark_project, directory);
-    faulty_settings["simulation"]["integration"]["newton"]["scales"]["force"]["residual"] = "bad";
+    faulty_settings["run"]["simulation"]["integration"]["newton"]["scales"]["force"]["residual"] = "bad";
     RequireReadingRefused(faulty_settings.dump(), directory,
-                          {"$.simulation.integration.newton.scales.force.residual", "number"},
+                          {"$.run.simulation.integration.newton.scales.force.residual", "number"},
                           "a non-numeric Newton scale");
 
     Json old_shape = document;
-    old_shape["initial_state"] = {{"reference_frame", "track"}, {"positions", Json::object()}};
-    RequireReadingRefused(old_shape.dump(), directory, {"$.initial_state.positions", "unknown key"},
+    old_shape["model"]["initial_state"] = {{"reference_frame", "track"}, {"positions", Json::object()}};
+    RequireReadingRefused(old_shape.dump(), directory, {"$.model.initial_state.positions", "unknown key"},
                           "the old positions object");
 
-    Json old_frame = document;
-    old_frame["initial_state"]["reference_frame"] = "track";
-    RequireReadingRefused(old_frame.dump(), directory,
-                          {"$.initial_state.reference_frame", "unknown key"},
-                          "a separately declared reference frame");
+    Json missing_frame = document;
+    missing_frame["model"]["initial_state"].erase("reference_frame");
+    RequireReadingRefused(missing_frame.dump(), directory,
+                          {"$.model.initial_state.reference_frame", "required"},
+                          "a missing initial reference frame");
 
     Json missing_datum = document;
-    missing_datum["initial_state"].erase("rail_profile_vertical_datum");
+    missing_datum["run"]["contact"].erase("rail_profile_vertical_datum");
     RequireReadingRefused(missing_datum.dump(), directory,
-                          {"rail_profile_vertical_datum", "required"},
-                          "a contact record without its datum");
-    Json extra_datum = document;
-    extra_datum["contact_record"] = nullptr;
-    RequireReadingRefused(extra_datum.dump(), directory,
-                          {"rail_profile_vertical_datum", "unknown key"},
-                          "a datum without a contact record");
+                          {"$.run.contact.rail_profile_vertical_datum", "required"},
+                          "contact settings without a rail datum");
 
     Json unknown_key = document;
     unknown_key["vehicle_colour"] = "red";
@@ -426,22 +423,22 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     // A station layout naming a reference body, as a project file written
     // before the layout lost that name holds it.
     Json layout_reference_body = document;
-    layout_reference_body["vehicle_definition"]["mechanical_track_station_layout"]
+    layout_reference_body["model"]["vehicle_definition"]["mechanical_track_station_layout"]
                          ["reference_body_name"] = "carbody";
     RequireReadingRefused(
         layout_reference_body.dump(2), directory,
-        {"$.vehicle_definition.mechanical_track_station_layout.reference_body_name"},
+        {"$.model.vehicle_definition.mechanical_track_station_layout.reference_body_name"},
         "a station layout naming a reference body");
 
     Json missing_key = document;
-    missing_key.erase("element_groups");
-    RequireReadingRefused(missing_key.dump(2), directory, {"$.element_groups"}, "a missing key");
+    missing_key["model"].erase("element_groups");
+    RequireReadingRefused(missing_key.dump(2), directory, {"$.model.element_groups"}, "a missing key");
 
     // A repeated key is gone from any parsed document, so it goes into the
     // text: the first pose's body name, stated twice.
     const std::string text = document.dump(2);
     const std::string body_name_line = "\"body_name\": " +
-                                       document.at("initial_state")
+                                       document.at("model").at("initial_state")
                                            .at("free_bodies")
                                            .at(0)
                                            .at("body_name")
@@ -453,30 +450,30 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
             "the first pose's body name is not in the written text");
     std::string repeated_key = text;
     repeated_key.insert(first_pose_body_name, body_name_line + " ");
-    RequireReadingRefused(repeated_key, directory, {"$.initial_state.free_bodies[0]", "body_name"},
+    RequireReadingRefused(repeated_key, directory, {"$.model.initial_state.free_bodies[0]", "body_name"},
                           "a key repeated inside a pose");
 
     Json wrong_member_type = document;
-    wrong_member_type["element_groups"] =
+    wrong_member_type["model"]["element_groups"] =
         Json::parse(R"([{"name": "bogie", "members": [{"kind": "rigid_body", "name": 7}],
                          "subgroups": []}])");
     RequireReadingRefused(wrong_member_type.dump(2), directory,
-                          {"$.element_groups[0].members[0].name"},
+                          {"$.model.element_groups[0].members[0].name"},
                           "a group member whose name is a number");
 
     Json unknown_kind_word = document;
-    unknown_kind_word["element_groups"] =
+    unknown_kind_word["model"]["element_groups"] =
         Json::parse(R"([{"name": "bogie", "members": [], "subgroups": [{"name": "dampers",
                          "members": [{"kind": "damper", "name": "yaw_damper"}],
                          "subgroups": []}]}])");
     RequireReadingRefused(unknown_kind_word.dump(2), directory,
-                          {"$.element_groups[0].subgroups[0].members[0].kind"},
+                          {"$.model.element_groups[0].subgroups[0].members[0].kind"},
                           "a group member whose kind word names no kind");
 
     for (const Json& not_an_object : {Json("drawn elsewhere"), Json::array(), Json(1.0)}) {
         Json visual_definition = document;
-        visual_definition["visual_definition"] = not_an_object;
-        RequireReadingRefused(visual_definition.dump(2), directory, {"$.visual_definition"},
+        visual_definition["model"]["visual_definition"] = not_an_object;
+        RequireReadingRefused(visual_definition.dump(2), directory, {"$.model.visual_definition"},
                               "a visual definition that is " + not_an_object.dump());
     }
 
@@ -486,7 +483,7 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     huge_gravity.replace(gravity_value, huge_gravity.find(',', gravity_value) - gravity_value,
                          "1e999");
     RequireReadingRefused(huge_gravity, directory,
-                          {"$.gravitational_acceleration_meters_per_second_squared"},
+                          {"$.run.gravitational_acceleration_meters_per_second_squared"},
                           "a gravity binary64 cannot hold");
 
     RequireReadingRefused(text.substr(0, text.size() / 2), directory, {"syntax"},
@@ -543,39 +540,39 @@ void VerifyFailedWritesLeaveTheDirectoryAsItWas(const VehicleProject& project,
             std::get<configuration::OdeIntegrationParameters>(spoiled.simulation.integration.method)
                 .relative_tolerance = kNotANumber;
         },
-        "$.simulation.integration.relative_tolerance", "a tolerance that is not a number");
+        "$.run.simulation.integration.relative_tolerance", "a tolerance that is not a number");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
             spoiled.gravitational_acceleration_meters_per_second_squared =
                 std::numeric_limits<double>::infinity();
         },
-        "$.gravitational_acceleration_meters_per_second_squared", "an infinite gravity");
+        "$.run.gravitational_acceleration_meters_per_second_squared", "an infinite gravity");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
             spoiled.initial_state.free_bodies.at(1).position_meters.y() = kNotANumber;
         },
-        "$.initial_state.free_bodies[1]", "a position component that is not a number");
+        "$.model.initial_state.free_bodies[1]", "a position component that is not a number");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
             spoiled.vehicle_definition.rigid_bodies.at(2).mass_kilograms = kNotANumber;
         },
-        "$.vehicle_definition.rigid_bodies[2]", "a mass that is not a number");
+        "$.model.vehicle_definition.rigid_bodies[2]", "a mass that is not a number");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
             spoiled.gravitational_acceleration_meters_per_second_squared.reset();
         },
-        "$.gravitational_acceleration_meters_per_second_squared", "no gravity");
+        "$.run.gravitational_acceleration_meters_per_second_squared", "no gravity");
     RequireSpoiledWriteRefused(
         project, location,
         [](VehicleProject& spoiled) {
             spoiled.visual_definition->boxes.front().size_meters.x() =
                 std::numeric_limits<double>::infinity();
         },
-        "$.visual_definition.parts", "a box side that is not finite");
+        "$.model.visual_definition.parts", "a box side that is not finite");
 
     const std::filesystem::path missing_directory = directory / "missing_directory";
     const std::vector<std::string> entries = EntriesOf(directory);
@@ -622,6 +619,164 @@ void VerifyVisualDefinitionFilesAreReadStrictly(const std::filesystem::path& dir
         {missing_file.string()}, "a visual definition file that does not exist");
 }
 
+void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleProject& vehicle,
+                              const std::filesystem::path& directory) {
+    namespace fs = std::filesystem;
+    using vehicle_project::InitialStateReferenceFrame;
+    using vehicle_project::ReadProjectDocument;
+    using vehicle_project::ResolveSubsystemInitialStates;
+    using vehicle_project::WriteProjectDocument;
+    const fs::path data_root = files.vehicle_definition.parent_path().parent_path().parent_path();
+    const auto local = [](const fs::path& name) { return Json{{"file", name.generic_string()}}; };
+    const auto library = [&](const fs::path& name) {
+        return Json{{"data_file", name.lexically_relative(data_root).generic_string()}};
+    };
+    const auto put = [](const fs::path& file, const Json& value) {
+        WriteBytes(file, value.dump());
+    };
+    const auto instance = [](std::string name, Json file, Json values) {
+        return Json{{"name", name}, {"definition", file}, {"initial_values", values}};
+    };
+    const auto position = [](const char* target, double station) {
+        return Json{{"free_bodies",
+                     Json::array({{{"target", target}, {"position_meters", {{"x", station}}}}})}};
+    };
+    const auto cube_file =
+        data_root /
+        "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json";
+    auto cube = Json::parse(ReadBytes(cube_file));
+    auto& cube_model = cube.at("model");
+    auto& original_body = cube_model.at("initial_state").at("free_bodies").at(0);
+    original_body["position_meters"]["y"] = 2.25;
+    original_body["body_name"] = "frame.local";
+    cube_model.at("vehicle_definition").at("rigid_bodies").at(0)["name"] = "frame.local";
+    cube_model.at("visual_definition").at("parts").at(0)["body_name"] = "frame.local";
+    const auto child_dir = FreshDirectory(directory, "parts");
+    put(child_dir / "cube.json", cube);
+    WriteProjectDocument(ReadProjectDocument(child_dir / "cube.json", data_root),
+                         child_dir / "cube-saved.json");
+    Require(Json::parse(ReadBytes(child_dir / "cube-saved.json")) == cube,
+            "dotted local name did not round-trip");
+
+    // The saved component can run on its own. Its private run is deliberately unavailable
+    // at use time; resolving the shared component must only read the model.
+    cube["run"] = local("standalone-run.json");
+    put(child_dir / "cube-saved.json", cube);
+    auto bogie = cube;
+    bogie["model"]["initial_state"]["reference_frame"] = "track";
+    put(child_dir / "bogie.json", bogie);
+    auto car = cube;
+    auto& car_model = car.at("model");
+    car_model["vehicle_definition"] = library(files.vehicle_definition);
+    car_model["initial_state"] = {{"from_resolved_startup", library(files.startup_state)}};
+    car_model["contact_declaration"] = {{"from_contact_record", library(files.contact_record)}};
+    car_model["visual_definition"] = library(files.visual_definition);
+    car_model["subsystems"] = Json::array(
+        {instance("front_bogie", local("parts/bogie.json"), position("frame.local", 7.85))});
+    car["run"] = nullptr;
+    put(directory / "car.json", car);
+
+    const VehicleProjectFileLocation root_location{directory, "parent"};
+    vehicle_project::WriteVehicleProjectFile(vehicle, root_location);
+    const auto file = vehicle_project::VehicleProjectFilePath(root_location);
+    auto root = Json::parse(ReadBytes(file));
+    auto& children = root.at("model").at("subsystems");
+    auto values = position("front_bogie/frame.local", 307.85);
+    const Json orientation{{"w", 0.5}, {"x", -0.5}, {"y", 0.5}, {"z", -0.5}};
+    values["free_bodies"][0]["rotation_reference_from_body"] = orientation;
+    const char* velocity_key =
+        "body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second";
+    values["free_bodies"][0][velocity_key] = {{"z", 12.0}};
+    children = Json::array({instance("a", local("car.json"), values),
+                            instance("b", local("car.json"), Json::object()),
+                            instance("cube", local("parts/cube-saved.json"), Json::object())});
+    root["run"]["track"]["cross_section"] =
+        library(data_root / "track_library/cross_sections/standard_gauge.json");
+    auto& links = root["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"];
+    links.push_back({{"name", "coupler"},
+                     {"reference_frame_name", "a/rear_coupler_mount"},
+                     {"opposite_frame_name", "b/front_coupler_mount"},
+                     {"nominal_length_meters", 0.8},
+                     {"stiffness_newtons_per_meter", 8e6},
+                     {"hysteresis_ratio", 0.25},
+                     {"hysteresis_transition_speed_meters_per_second", 0.001}});
+    const auto startup = library(files.startup_state);
+    root["run"]["contact"] = {
+        {"parameters", {{"from_contact_record", library(files.contact_record)}}},
+        {"rail_profile_vertical_datum", {{"from_resolved_startup", startup}}}};
+    root["run"]["gravitational_acceleration_meters_per_second_squared"] = 3.71;
+    root["run"]["load_condition_identifier"] = "parent_condition";
+    put(file, root);
+    const auto document = ReadProjectDocument(file, data_root);
+    Require(
+        document.run->gravitational_acceleration_meters_per_second_squared == 3.71 &&
+            document.run->load_condition_identifier == "parent_condition" &&
+            document.run->contact->rail_profile_vertical_datum ==
+                vehicle.contact_record->rail_profile_vertical_datum,
+        "child startup changed the parent's run, or its explicitly imported rail datum was lost");
+    Require(document.model.subsystems.at(0).model == document.model.subsystems.at(1).model,
+            "the two instances did not reference their common definition");
+    const auto states = ResolveSubsystemInitialStates(document.model);
+    const auto& first = states.at(2).initial_state;
+    const auto& second = states.at(4).initial_state;
+    const auto& body = first.free_bodies.at(0);
+    auto expected_carriers = vehicle.initial_state.contact_carriers;
+    for (auto& carrier : expected_carriers)
+        carrier.carrier_name = "a/" + carrier.carrier_name;
+    Require(states.at(1).initial_state.reference_frame == InitialStateReferenceFrame::kTrack &&
+                states.at(1).initial_state.contact_carriers == expected_carriers &&
+                first.reference_frame == InitialStateReferenceFrame::kTrack &&
+                states.at(5).initial_state.reference_frame == InitialStateReferenceFrame::kWorld &&
+                states.at(5).initial_state.free_bodies.at(0).body_name == "cube/frame.local" &&
+                states.at(2).instance_path == "a/front_bogie" &&
+                body.body_name == "a/front_bogie/frame.local",
+            "mixed coordinates, source addresses or imported wheel loads were lost");
+    Require(
+        body.position_meters == Eigen::Vector3d(307.85, 2.25, -0.5) &&
+            body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second ==
+                Eigen::Vector3d(0.0, 0.0, 12.0) &&
+            body.rotation_reference_from_body == Eigen::Quaterniond(0.5, -0.5, 0.5, -0.5) &&
+            second.free_bodies.at(0).position_meters == Eigen::Vector3d(7.85, 2.25, -0.5),
+        "outer overrides changed the inherited components or the other instance");
+    const auto destination = FreshDirectory(directory, "elsewhere") / "assembled.json";
+    WriteProjectDocument(document, destination);
+    const auto saved = Json::parse(ReadBytes(destination));
+    Require(saved["model"]["subsystems"][0]["definition"] == local("../car.json") &&
+                saved["run"]["contact"] == root["run"]["contact"] &&
+                saved["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"] == links,
+            "Save As lost source references or changed parent-owned force endpoints");
+    Require(ResolveSubsystemInitialStates(ReadProjectDocument(destination, data_root).model)
+                    .at(2)
+                    .initial_state == first,
+            "relocated document no longer resolves its references");
+
+    children[0]["initial_values"] = Json::object();
+    put(file, root);
+    Require(ResolveSubsystemInitialStates(ReadProjectDocument(file, data_root).model)
+                    .at(2)
+                    .initial_state.free_bodies.at(0)
+                    .position_meters.x() == 7.85,
+            "removing the outer assignment must expose the inner station");
+    const auto refused = [&](std::initializer_list<std::string_view> places) {
+        put(file, root);
+        RequireRefusal<std::invalid_argument>([&] { (void)ReadProjectDocument(file, data_root); },
+                                              places, "invalid subsystem document");
+    };
+    children[0]["initial_values"] = values;
+    children[0]["initial_values"]["free_bodies"].push_back(values["free_bodies"][0]);
+    refused({"free_bodies[1]", "frame.local"});
+    children[0]["initial_values"] = position("front_bogie/absent", 0);
+    refused({"a/front_bogie/absent"});
+    children[0]["initial_values"] = Json::object();
+    car_model["subsystems"][0]["definition"] = local(file.filename());
+    put(directory / "car.json", car);
+    refused({"cyclic", "a/front_bogie"});
+    cube_model["vehicle_definition"]["rigid_bodies"][0]["name"] = "body/bad";
+    put(child_dir / "cube.json", cube);
+    children[0]["definition"] = local("parts/cube.json");
+    refused({"cube.json", "rigid_bodies[0].name", "body/bad"});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -655,6 +810,7 @@ int main(int argc, char** argv) {
         VerifyProjectNamesAreIdentifiers(gz18, FreshDirectory(work_directory, "project_names"));
         VerifyFailedWritesLeaveTheDirectoryAsItWas(gz18,
                                                    FreshDirectory(work_directory, "failed_writes"));
+        VerifySubsystemDocuments(gz18_files, gz18, FreshDirectory(work_directory, "subsystems"));
         VerifyOnlyProjectFilesAreListed(gz18, FreshDirectory(work_directory, "listing"));
         VerifyVisualDefinitionFilesAreReadStrictly(
             FreshDirectory(work_directory, "visual_definitions"));

@@ -11,6 +11,7 @@ add_library(orvd_vehicle_project STATIC
     src/generate_assembly_inputs_from_vehicle_project.cc
     src/make_vehicle_project_from_vehicle_definition.cc
     src/project_irregularity.cc
+    src/subsystem_initial_values.cc
     src/visual_definition.cc
     src/visual_definition_json.cc
     src/vehicle_project_file_reading_and_writing.cc

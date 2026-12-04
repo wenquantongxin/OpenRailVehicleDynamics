@@ -67,7 +67,7 @@ def saved_geometry(service, directory, name):
     location = {"directory": str(directory), "name": name}
     service.accepted("save_vehicle_project_as", **location)
     service.accepted("open_vehicle_project", **location)
-    return json.loads((directory / (name + ".vehicle_project.json")).read_text())["track"]["geometry"]
+    return json.loads((directory / (name + ".vehicle_project.json")).read_text())["run"]["track"]["geometry"]
 
 
 def refusal(service, row, field, fragment):

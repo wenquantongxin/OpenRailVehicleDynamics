@@ -26,7 +26,7 @@ def exercise(service, root, folder):
         service.accepted("save_vehicle_project_as", **location)
         service.accepted("open_vehicle_project", **location)
         document = json.loads((directory / (name + ".vehicle_project.json")).read_text())
-        return document["track"]["irregularity"]
+        return document["run"]["track"]["irregularity"]
 
     def check_failure(settings, fragment):
         error, = service.accepted("check")["result"]["refusals"]
@@ -91,14 +91,14 @@ def exercise(service, root, folder):
     shared = folder / "shared"
     shared.mkdir()
     document = json.loads((target / "moved.vehicle_project.json").read_text())
-    document["track"]["irregularity"]["manifest_path"] = "../" + second.relative_to(folder).as_posix()
+    document["run"]["track"]["irregularity"]["manifest_path"] = "../" + second.relative_to(folder).as_posix()
     (shared / "moved.vehicle_project.json").write_text(json.dumps(document))
     service.accepted("open_vehicle_project", directory=str(shared), name="moved")
     assert plot("track_cross_section", [0, 4]) == drawn
     snapshot = folder / "snapshot"
     service.accepted("freeze_project", directory=str(snapshot))
     frozen = json.loads((snapshot / "moved.vehicle_project.json").read_text())
-    assert (snapshot / frozen["track"]["irregularity"]["manifest_path"]).resolve().is_relative_to(snapshot)
+    assert (snapshot / frozen["run"]["track"]["irregularity"]["manifest_path"]).resolve().is_relative_to(snapshot)
     service.accepted("open_vehicle_project", directory=str(snapshot), name="moved")
     assert plot("track_cross_section", [0, 4]) == drawn
 

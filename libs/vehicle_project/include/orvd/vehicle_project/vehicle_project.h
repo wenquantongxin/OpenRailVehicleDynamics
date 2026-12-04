@@ -1,9 +1,13 @@
 #pragma once
 
 #include <Eigen/Geometry>
+#include <array>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -16,25 +20,9 @@
 #include "orvd/vehicle_project/project_irregularity.h"
 #include "orvd/vehicle_project/visual_definition.h"
 
-// The document a graphical modelling tool edits for one rail vehicle, and
-// saves as one project file (vehicle_project_file_reading_and_writing.h).
-//
-// A project holds:
-// - the vehicle's mechanical definition and, once provided, its wheel-rail
-//   contact record, which are what the solver side receives, through
-//   generate_assembly_inputs_from_vehicle_project.h;
-// - the magnitude of the gravitational acceleration the vehicle is checked
-//   under, once someone has stated it;
-// - the line geometry and track cross section for a track-referenced project;
-// - named initial body, joint, force and carrier states, visual parts and element groups.
-//
-// Like the vehicle definition it carries, this is deliberately a mutable value
-// record: a caller may build any part of it directly and edit it in place.
-// Nothing here keeps a reference to a project, and nothing generated from one
-// refers back to it. The parts this library owns are checked when the caller
-// asks for it (vehicle_project_invariants.h), not on every assignment, and
-// neither writing nor reading a project file checks them: an unfinished
-// project is saved and reopened as it is.
+// A project document contains a reusable model and optional root run settings.
+// VehicleProject is the editable single-layer view. Physical completeness is
+// checked separately so that work in progress can be saved and reopened.
 
 namespace orvd::vehicle_project {
 
@@ -65,6 +53,9 @@ struct RailProfileVerticalDatum {
     std::string rail_profile_identifier;
     double offset_meters{};
 
+    [[nodiscard]] static RailProfileVerticalDatum FromResolvedStartup(
+        const configuration::ResolvedStartupState& state);
+
     bool operator==(const RailProfileVerticalDatum&) const = default;
 };
 
@@ -82,6 +73,7 @@ struct ProjectTrack {
 };
 
 struct ProjectInitialState {
+    InitialStateReferenceFrame reference_frame{InitialStateReferenceFrame::kWorld};
     std::string load_condition_identifier{};
     std::vector<FreeBodyInitialState> free_bodies{};
     std::vector<configuration::RevoluteJointStartupState> revolute_joints{};
@@ -92,6 +84,11 @@ struct ProjectInitialState {
     std::vector<configuration::TranslationalSpringDamperNominalForce>
         translational_spring_dampers{};
     std::vector<CarrierTargetSupportForces> contact_carriers{};
+
+    [[nodiscard]] static ProjectInitialState FromResolvedStartup(
+        const configuration::VehicleDefinition& vehicle,
+        std::span<const configuration::VehicleContactCarrierDeclaration> carriers,
+        const configuration::ResolvedStartupState& state);
 
     bool operator==(const ProjectInitialState&) const = default;
 };
@@ -162,6 +159,72 @@ struct ElementGroup {
     std::vector<ElementGroup> subgroups{};
 };
 
+// A file reference keeps its base when the containing project is saved elsewhere.
+struct ProjectFileReference {
+    bool data_file;
+    std::filesystem::path path;
+};
+
+struct InitialPropertyOverride {
+    std::string property;
+    std::variant<double, std::array<std::optional<double>, 3>, Eigen::Quaterniond> value;
+};
+
+struct SubsystemInitialOverride {
+    ElementKind kind;
+    std::string target;
+    std::vector<InitialPropertyOverride> properties;
+};
+
+struct SubsystemDefinition;
+
+struct SubsystemInstance {
+    std::string name;
+    ProjectFileReference definition;
+    std::vector<SubsystemInitialOverride> initial_values;
+    std::shared_ptr<const SubsystemDefinition> model;
+};
+
+struct SubsystemDefinition {
+    configuration::VehicleDefinition vehicle_definition;
+    std::optional<configuration::VehicleContactDeclaration> contact_declaration;
+    std::optional<VisualDefinition> visual_definition;
+    std::optional<ProjectInitialState> initial_state;
+    std::vector<ElementGroup> element_groups;
+    std::vector<SubsystemInstance> subsystems;
+};
+
+struct ProjectContactSettings {
+    configuration::VehicleWheelContactConfiguration wheel;
+    configuration::VehicleContactComputationSettings computation;
+    RailProfileVerticalDatum rail_profile_vertical_datum;
+};
+
+struct ProjectRunSettings {
+    double gravitational_acceleration_meters_per_second_squared;
+    std::string load_condition_identifier;
+    std::optional<ProjectTrack> track;
+    std::optional<ProjectContactSettings> contact;
+    configuration::SimulationSettings simulation;
+};
+
+struct ProjectFileSources;
+struct ProjectDocument {
+    SubsystemDefinition model;
+    std::optional<ProjectRunSettings> run;
+    std::shared_ptr<const ProjectFileSources> file_sources;
+};
+
+// Row names in these independent initial states are full, slash-separated object addresses.
+struct ResolvedSubsystemInitialState {
+    std::string instance_path;
+    ProjectInitialState initial_state;
+};
+
+[[nodiscard]] std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
+    const SubsystemDefinition& model);
+[[nodiscard]] std::optional<std::string_view> ProjectLocalNameError(std::string_view name);
+
 struct VehicleProject {
     // The complete mechanical content, in the form the vehicle definition
     // loader produces. While `contact_record` is present, the wheel-pair
@@ -189,8 +252,14 @@ struct VehicleProject {
 
     std::optional<VisualDefinition> visual_definition{};
 
+    std::shared_ptr<const ProjectFileSources> file_sources{};
+    // A draft can declare contact before run settings are supplied, or retain
+    // a root's shared settings before any local contact has been declared.
+    std::variant<std::monostate, configuration::VehicleContactDeclaration, ProjectContactSettings>
+        unpaired_contact{};
+
     [[nodiscard]] InitialStateReferenceFrame reference_frame() const {
-        return track ? InitialStateReferenceFrame::kTrack : InitialStateReferenceFrame::kWorld;
+        return initial_state.reference_frame;
     }
 };
 

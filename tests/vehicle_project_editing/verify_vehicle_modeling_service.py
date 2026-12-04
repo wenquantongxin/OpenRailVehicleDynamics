@@ -408,9 +408,9 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     service.accepted("save_vehicle_project_as", **location)
     path = work / "simulation_draft.vehicle_project.json"
     stored = json.loads(path.read_text())
-    assert stored["simulation"]["duration_nanoseconds"] == 9007199254740993
-    assert stored["simulation"]["frame_period_nanoseconds"] == 1_000_000_001
-    assert stored["simulation"]["integration"]["step_size_nanoseconds"] == 12500
+    assert stored["run"]["simulation"]["duration_nanoseconds"] == 9007199254740993
+    assert stored["run"]["simulation"]["frame_period_nanoseconds"] == 1_000_000_001
+    assert stored["run"]["simulation"]["integration"]["step_size_nanoseconds"] == 12500
     service.accepted("open_vehicle_project", **location)
     assert values() == draft
     check(duration)
@@ -757,25 +757,25 @@ def verify_project_track(service_command, vehicle, work_directory):
     location = {"directory": str(work_directory), "name": "unfinished_line"}
     service.accepted("save_vehicle_project_as", **location)
     saved = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
-    assert saved["track"]["geometry"] == invalid
+    assert saved["run"]["track"]["geometry"] == invalid
     library_section = Path(vehicle["track_cross_section_path"])
     section = json.loads(library_section.read_text())
     profile_file = library_section.parent / section.pop("rail_profile_path")
     section["rail_profile"] = json.loads(profile_file.read_text())
-    assert saved["track"]["cross_section"] == section
+    assert saved["run"]["track"]["cross_section"] == section
     saved_stations = {body["body_name"]: body["position_meters"]["x"]
-                      for body in saved["initial_state"]["free_bodies"]}
+                      for body in saved["model"]["initial_state"]["free_bodies"]}
     assert (saved_stations["carbody"], saved_stations["front_bogie_frame"]) == (300, 307.85)
-    assert "reference_frame" not in saved["initial_state"]
+    assert saved["model"]["initial_state"]["reference_frame"] == "track"
     service.accepted("open_vehicle_project", **location)
     assert (position_of("carbody")[0], position_of("front_bogie_frame")[0]) == (300, 307.85)
     assert service.accepted("check")["result"]["refusals"] == report["result"]["refusals"]
     assert preview() is None
 
-    datum = saved["initial_state"]["rail_profile_vertical_datum"]
+    datum = saved["run"]["contact"]["rail_profile_vertical_datum"]
     assert datum["rail_profile_identifier"] == section["rail_profile"]["profile_identifier"]
-    saved["track"]["geometry"] = json.loads(curve.read_text())
-    saved["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
+    saved["run"]["track"]["geometry"] = json.loads(curve.read_text())
+    saved["run"]["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
     (work_directory / "unfinished_line.vehicle_project.json").write_text(json.dumps(saved))
     service.accepted("open_vehicle_project", **location)
     refusal, = service.accepted("check")["result"]["refusals"]
@@ -784,7 +784,7 @@ def verify_project_track(service_command, vehicle, work_directory):
     assert datum["rail_profile_identifier"] in refusal["message"] and "another_rail" in refusal["message"]
     service.accepted("save_vehicle_project")
     reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
-    assert reopened["initial_state"]["rail_profile_vertical_datum"] == datum
+    assert reopened["run"]["contact"]["rail_profile_vertical_datum"] == datum
     service.finish()
 
 
@@ -841,13 +841,13 @@ def verify_free_body_properties(service_command, gz18, work_directory):
     service.accepted("save_vehicle_project_as", directory=str(projects), name="layout_reference_body")
     project_path = projects / "layout_reference_body.vehicle_project.json"
     document = json.loads(project_path.read_text())
-    document["vehicle_definition"]["mechanical_track_station_layout"]["reference_body_name"] = (
+    document["model"]["vehicle_definition"]["mechanical_track_station_layout"]["reference_body_name"] = (
         "carbody")
     project_path.write_text(json.dumps(document, indent=2) + "\n")
     before = service.accepted("get_outline")
     refusal = service.refused("open_vehicle_project", directory=str(projects),
                               name="layout_reference_body")
-    assert ("$.vehicle_definition.mechanical_track_station_layout.reference_body_name"
+    assert ("$.model.vehicle_definition.mechanical_track_station_layout.reference_body_name"
             in refusal["message"]), refusal
     after = service.accepted("get_outline")
     assert (after["revision"], after["result"]) == (before["revision"], before["result"])
@@ -1166,8 +1166,8 @@ def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     assert service.accepted("get_outline")["result"]["vehicle_name"] == "edited_gz18"
     assert session_of(service.accepted("save_vehicle_project")) == (5, False, True, False)
     written = json.loads((projects / "edited_gz18.vehicle_project.json").read_text())
-    assert (written["vehicle_definition"]["vehicle_name"],
-            written["vehicle_definition"]["mechanical_definition_identifier"]) == (
+    assert (written["model"]["vehicle_definition"]["vehicle_name"],
+            written["model"]["vehicle_definition"]["mechanical_definition_identifier"]) == (
         "edited_gz18", "edited_gz18")
     assert session_of(service.accepted("redo")) == (6, True, False, True)
     assert service.accepted("get_outline")["result"]["vehicle_name"] == "edited_gz18"
@@ -1246,7 +1246,7 @@ def verify_visual_assets(service, arguments, projects, expected_count):
     project_file = projects / (name + ".vehicle_project.json")
     service.accepted("save_vehicle_project_as", **location)
     original = json.loads(project_file.read_text())
-    assert original["visual_definition"] == source
+    assert original["model"]["visual_definition"] == source
     service.accepted("open_vehicle_project", **location)
     assert service.accepted("get_visual_geometry")["result"] == geometry
 
@@ -1256,7 +1256,7 @@ def verify_visual_assets(service, arguments, projects, expected_count):
                      property="size_meters", value=size)
     service.accepted("save_vehicle_project")
     edited = json.loads(project_file.read_text())
-    original_part = next(part for part in original["visual_definition"]["parts"]
+    original_part = next(part for part in original["model"]["visual_definition"]["parts"]
                          if part["name"] == first["element"]["name"])
     original_part["size_meters"] = size
     assert edited == original, "a visual edit changed another part or engineering input"
@@ -1314,7 +1314,7 @@ def verify_visual_references(service, gz18, projects):
 
     def saved_visual():
         service.accepted("save_vehicle_project")
-        return json.loads(project_file.read_text())["visual_definition"]
+        return json.loads(project_file.read_text())["model"]["visual_definition"]
 
     original = saved_visual()
     car = original["display_bindings"]["carbody"]["body_name"]
@@ -1541,6 +1541,10 @@ def main():
     refusal = service.refused("set_property", subject={"element": suspension}, property="name",
                               value="")
     assert refusal["subject"] == {"element": suspension} and refusal["property"] == "name"
+    refusal = service.refused("set_property", subject={"element": suspension}, property="name",
+                              value="bogie/part")
+    assert refusal["subject"] == {"element": suspension} and refusal["property"] == "name"
+    assert "/" in refusal["message"]
     refusal = service.refused("set_property", subject={"element": suspension}, property="name",
                               value=1.0)
     assert refusal["subject"] == {"element": suspension} and refusal["property"] == "name"

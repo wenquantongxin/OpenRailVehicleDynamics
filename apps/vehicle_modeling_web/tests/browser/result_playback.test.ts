@@ -144,8 +144,8 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
   await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
   const edited = await project();
-  assert.notDeepEqual(edited.track.geometry, original.track.geometry);
-  assert.notDeepEqual(edited.visual_definition, original.visual_definition);
+  assert.notDeepEqual(edited.run.track.geometry, original.run.track.geometry);
+  assert.notDeepEqual(edited.model.visual_definition, original.model.visual_definition);
   await view.click();
   await firstFrame.waitFor();
   assert.ok(archived.equals(await sceneImage(page)), 'the archived geometry and straight line still render identically');

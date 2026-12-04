@@ -1391,7 +1391,7 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
         "world";
     require_refused_before_assembly(
         ending_at_world,
-        "$.vehicle_definition.translational_spring_dampers[0].opposite_frame_name names 'world'",
+        "$.model.vehicle_definition.translational_spring_dampers[0].opposite_frame_name names 'world'",
         ElementReference{
             ElementKind::kTranslationalSpringDamper,
             ending_at_world.vehicle_definition.translational_spring_dampers.front().name},

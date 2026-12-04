@@ -20,7 +20,7 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await unsaved.waitFor();
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
   await unsaved.waitFor({ state: 'hidden' });
-  assert.equal(JSON.parse(await readFile(join(directory, file), 'utf8')).simulation.frame_period_nanoseconds, 1_000_000_001);
+  assert.equal(JSON.parse(await readFile(join(directory, file), 'utf8')).run.simulation.frame_period_nanoseconds, 1_000_000_001);
   const method = page.locator('[data-property="method"] select');
   await method.waitFor();
   assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);

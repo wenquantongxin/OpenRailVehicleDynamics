@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 
 #include "strict_json.h"
 
@@ -68,46 +69,12 @@ VehicleContactInterfaceDeclaration ParseInterface(const Json& value, const std::
     return interface;
 }
 
-VehicleContactDeclaration ParseDeclaration(const Json& value, const std::string& path) {
-    RequireExactKeys(value, path, {"carriers", "interfaces"});
-    const Json& carriers = value.at("carriers");
-    const Json& interfaces = value.at("interfaces");
-    RequireArray(carriers, path + ".carriers");
-    RequireArray(interfaces, path + ".interfaces");
-    VehicleContactDeclaration declaration;
-    declaration.carriers.reserve(carriers.size());
-    for (std::size_t index = 0; index < carriers.size(); ++index) {
-        declaration.carriers.push_back(
-            ParseCarrier(carriers[index], ElementPath(path + ".carriers", index)));
-    }
-    declaration.interfaces.reserve(interfaces.size());
-    for (std::size_t index = 0; index < interfaces.size(); ++index) {
-        declaration.interfaces.push_back(
-            ParseInterface(interfaces[index], ElementPath(path + ".interfaces", index)));
-    }
-    return declaration;
-}
-
 ContactProfileReference ParseProfile(const Json& value, const std::string& path) {
     RequireExactKeys(value, path, {"profile_identifier", "profile_path"});
     return {
         .profile_identifier =
             RequireString(value.at("profile_identifier"), path + ".profile_identifier"),
         .profile_path = RequireString(value.at("profile_path"), path + ".profile_path"),
-    };
-}
-
-VehicleWheelContactConfiguration ParseWheel(const Json& value, const std::string& path) {
-    RequireExactKeys(
-        value, path,
-        {"profile", "nominal_rolling_radius_meters", "wheel_lateral_datum_magnitude_meters"});
-    return {
-        .profile = ParseProfile(value.at("profile"), path + ".profile"),
-        .nominal_rolling_radius_meters = RequireFiniteNumber(
-            value.at("nominal_rolling_radius_meters"), path + ".nominal_rolling_radius_meters"),
-        .wheel_lateral_datum_magnitude_meters =
-            RequireFiniteNumber(value.at("wheel_lateral_datum_magnitude_meters"),
-                                path + ".wheel_lateral_datum_magnitude_meters"),
     };
 }
 
@@ -218,39 +185,6 @@ wheel_rail_contact::WheelProfilePreprocessingConfiguration ParsePreprocessing(
     };
 }
 
-VehicleContactComputationSettings ParseComputation(const Json& value, const std::string& path) {
-    RequireExactKeys(value, path,
-                     {"contact_strategy_identifier", "profile_origin_mode", "material", "geometry",
-                      "normal", "creepage", "friction", "tangential",
-                      "creep_coefficients_outside_table", "wheel_profile_preprocessing"});
-    VehicleContactComputationSettings computation{
-        .contact_strategy_identifier = RequireString(value.at("contact_strategy_identifier"),
-                                                     path + ".contact_strategy_identifier"),
-        .profile_origin_mode =
-            ParseOriginMode(value.at("profile_origin_mode"), path + ".profile_origin_mode"),
-        .material = ParseMaterial(value.at("material"), path + ".material"),
-        .geometry = ParseGeometry(value.at("geometry"), path + ".geometry"),
-        .normal = ParseNormal(value.at("normal"), path + ".normal"),
-        .creepage = ParseCreepage(value.at("creepage"), path + ".creepage"),
-        .friction = ParseFriction(value.at("friction"), path + ".friction"),
-        .tangential = ParseTangential(value.at("tangential"), path + ".tangential"),
-        .wheel_profile_preprocessing = ParsePreprocessing(value.at("wheel_profile_preprocessing"),
-                                                          path + ".wheel_profile_preprocessing"),
-    };
-    const std::string outside = RequireString(value.at("creep_coefficients_outside_table"),
-                                              path + ".creep_coefficients_outside_table");
-    if (outside == "refuse") {
-        computation.creep_coefficients_outside_table =
-            wheel_rail_contact::OutsideTableRule::kRefuse;
-    } else if (outside == "asymptotic") {
-        computation.creep_coefficients_outside_table =
-            wheel_rail_contact::OutsideTableRule::kAsymptotic;
-    } else {
-        ThrowExpected(path + ".creep_coefficients_outside_table", "'refuse' or 'asymptotic'");
-    }
-    return computation;
-}
-
 Json EncodeVector3(const Eigen::Vector3d& vector) {
     return {{"x", vector.x()}, {"y", vector.y()}, {"z", vector.z()}};
 }
@@ -302,19 +236,88 @@ Json EncodeProfile(const ContactProfileReference& profile) {
 
 }  // namespace
 
+VehicleContactDeclaration DecodeContactDeclaration(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path, {"carriers", "interfaces"});
+    const Json& carriers = value.at("carriers");
+    const Json& interfaces = value.at("interfaces");
+    RequireArray(carriers, path + ".carriers");
+    RequireArray(interfaces, path + ".interfaces");
+    VehicleContactDeclaration declaration;
+    declaration.carriers.reserve(carriers.size());
+    for (std::size_t index = 0; index < carriers.size(); ++index) {
+        declaration.carriers.push_back(
+            ParseCarrier(carriers[index], ElementPath(path + ".carriers", index)));
+    }
+    declaration.interfaces.reserve(interfaces.size());
+    for (std::size_t index = 0; index < interfaces.size(); ++index) {
+        declaration.interfaces.push_back(
+            ParseInterface(interfaces[index], ElementPath(path + ".interfaces", index)));
+    }
+    return declaration;
+}
+
+VehicleWheelContactConfiguration DecodeContactWheel(const Json& value, const std::string& path) {
+    RequireExactKeys(
+        value, path,
+        {"profile", "nominal_rolling_radius_meters", "wheel_lateral_datum_magnitude_meters"});
+    return {
+        .profile = ParseProfile(value.at("profile"), path + ".profile"),
+        .nominal_rolling_radius_meters = RequireFiniteNumber(
+            value.at("nominal_rolling_radius_meters"), path + ".nominal_rolling_radius_meters"),
+        .wheel_lateral_datum_magnitude_meters =
+            RequireFiniteNumber(value.at("wheel_lateral_datum_magnitude_meters"),
+                                path + ".wheel_lateral_datum_magnitude_meters"),
+    };
+}
+
+VehicleContactComputationSettings DecodeContactComputation(const Json& value,
+                                                           const std::string& path) {
+    RequireExactKeys(value, path,
+                     {"contact_strategy_identifier", "profile_origin_mode", "material", "geometry",
+                      "normal", "creepage", "friction", "tangential",
+                      "creep_coefficients_outside_table", "wheel_profile_preprocessing"});
+    VehicleContactComputationSettings computation{
+        .contact_strategy_identifier = RequireString(value.at("contact_strategy_identifier"),
+                                                     path + ".contact_strategy_identifier"),
+        .profile_origin_mode =
+            ParseOriginMode(value.at("profile_origin_mode"), path + ".profile_origin_mode"),
+        .material = ParseMaterial(value.at("material"), path + ".material"),
+        .geometry = ParseGeometry(value.at("geometry"), path + ".geometry"),
+        .normal = ParseNormal(value.at("normal"), path + ".normal"),
+        .creepage = ParseCreepage(value.at("creepage"), path + ".creepage"),
+        .friction = ParseFriction(value.at("friction"), path + ".friction"),
+        .tangential = ParseTangential(value.at("tangential"), path + ".tangential"),
+        .wheel_profile_preprocessing = ParsePreprocessing(value.at("wheel_profile_preprocessing"),
+                                                          path + ".wheel_profile_preprocessing"),
+    };
+    const std::string outside = RequireString(value.at("creep_coefficients_outside_table"),
+                                              path + ".creep_coefficients_outside_table");
+    if (outside == "refuse") {
+        computation.creep_coefficients_outside_table =
+            wheel_rail_contact::OutsideTableRule::kRefuse;
+    } else if (outside == "asymptotic") {
+        computation.creep_coefficients_outside_table =
+            wheel_rail_contact::OutsideTableRule::kAsymptotic;
+    } else {
+        ThrowExpected(path + ".creep_coefficients_outside_table", "'refuse' or 'asymptotic'");
+    }
+    return computation;
+}
+
 VehicleContactRecord DecodeVehicleContactRecordFromJson(const Json& value,
                                                         const std::string& path) {
     RequireExactKeys(value, path, {"declaration", "wheel", "computation"});
     return {
-        .declaration = ParseDeclaration(value.at("declaration"), path + ".declaration"),
-        .wheel = ParseWheel(value.at("wheel"), path + ".wheel"),
-        .computation = ParseComputation(value.at("computation"), path + ".computation"),
+        .declaration = DecodeContactDeclaration(value.at("declaration"), path + ".declaration"),
+        .wheel = DecodeContactWheel(value.at("wheel"), path + ".wheel"),
+        .computation = DecodeContactComputation(value.at("computation"), path + ".computation"),
     };
 }
 
-Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const std::string& path) {
+Json EncodeContactDeclaration(const VehicleContactDeclaration& declaration,
+                              const std::string& path) {
     Json carriers = Json::array();
-    for (const auto& carrier : record.declaration.carriers) {
+    for (const auto& carrier : declaration.carriers) {
         carriers.push_back(
             {{"carrier_name", carrier.carrier_name},
              {"body_name", carrier.body_name},
@@ -322,9 +325,9 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
               EncodeRotationRows(carrier.rotation_body_from_nonspinning_wheel_profile)}});
     }
     Json interfaces = Json::array();
-    for (std::size_t index = 0; index < record.declaration.interfaces.size(); ++index) {
-        const auto& interface = record.declaration.interfaces[index];
-        const std::string interface_path = ElementPath(path + ".declaration.interfaces", index);
+    for (std::size_t index = 0; index < declaration.interfaces.size(); ++index) {
+        const auto& interface = declaration.interfaces[index];
+        const std::string interface_path = ElementPath(path + ".interfaces", index);
         interfaces.push_back({{"interface_name", interface.interface_name},
                               {"carrier_name", interface.carrier_name},
                               {"wheel_body_name", interface.wheel_body_name},
@@ -334,8 +337,14 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
                                    ? Json(*interface.independent_wheel_revolute_joint_name)
                                    : Json(nullptr)}});
     }
-    const auto& wheel = record.wheel;
-    const auto& computation = record.computation;
+    Json value{{"carriers", std::move(carriers)}, {"interfaces", std::move(interfaces)}};
+    strict_json::RequireFiniteJsonNumbers(value, path);
+    return value;
+}
+
+Json EncodeContactParameters(const VehicleWheelContactConfiguration& wheel,
+                             const VehicleContactComputationSettings& computation,
+                             const std::string& path) {
     const auto& material = computation.material;
     const auto& geometry = computation.geometry;
     const auto& normal = computation.normal;
@@ -344,7 +353,6 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
     const auto& tangential = computation.tangential;
     const auto& preprocessing = computation.wheel_profile_preprocessing;
     Json value{
-        {"declaration", {{"carriers", carriers}, {"interfaces", interfaces}}},
         {"wheel",
          {{"profile", EncodeProfile(wheel.profile)},
           {"nominal_rolling_radius_meters", wheel.nominal_rolling_radius_meters},
@@ -390,6 +398,12 @@ Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const 
            {{"equal_arc_length_rescan_step_meters",
              preprocessing.equal_arc_length_rescan_step_meters}}}}}};
     strict_json::RequireFiniteJsonNumbers(value, path);
+    return value;
+}
+
+Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const std::string& path) {
+    Json value = EncodeContactParameters(record.wheel, record.computation, path);
+    value["declaration"] = EncodeContactDeclaration(record.declaration, path + ".declaration");
     return value;
 }
 

@@ -121,12 +121,12 @@ Json EncodeIntegrationParameters(const IntegrationParameters& parameters) {
     return object;
 }
 
-Json EncodeSimulationSettings(const SimulationSettings& settings) {
+Json EncodeSimulationSettings(const SimulationSettings& settings, const std::string& path) {
     Json result{{"duration_nanoseconds", settings.duration_nanoseconds},
                 {"sample_period_nanoseconds", settings.sample_period_nanoseconds},
                 {"frame_period_nanoseconds", settings.frame_period_nanoseconds},
                 {"integration", EncodeIntegrationParameters(settings.integration)}};
-    RequireFiniteJsonNumbers(result, "$.simulation");
+    RequireFiniteJsonNumbers(result, path);
     return result;
 }
 

@@ -26,8 +26,10 @@ void IncludeStation(std::array<double, 2>& range, double station) {
 
 ProjectMechanicalDeclaration::ProjectMechanicalDeclaration(const VehicleProject& project)
     : vehicle(GenerateVehicleDefinition(project)), project_(project) {
+    if (std::holds_alternative<configuration::VehicleContactDeclaration>(project.unpaired_contact))
+        throw std::invalid_argument("$.run.contact: contact settings are required for the declared contact");
     configuration::internal::RequireVehicleDefinitionDeclarationInvariants(vehicle,
-                                                                           "$.vehicle_definition");
+                                                                           "$.model.vehicle_definition");
 }
 
 const configuration::VehicleContactRecord* ProjectMechanicalDeclaration::contact() const {
@@ -71,7 +73,9 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
             body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second;
         const auto& angular =
             body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
-        if (project.track) {
+        if (state.reference_frame == InitialStateReferenceFrame::kTrack) {
+            if (!line)
+                throw std::invalid_argument("track initial coordinates require a line at $.run.track");
             IncludeStation(*placed.track_station_range_meters, pose.position_meters.x());
             placed.mechanical.free_bodies.push_back(
                 configuration::internal::PlaceBodyOnTrack(pose, *line, velocity, angular));

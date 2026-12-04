@@ -149,6 +149,7 @@ void VerifySpectrumWarnings(const vehicle_project::VehicleProject& project,
 void Exercise(const std::filesystem::path& root, const std::filesystem::path& work) {
     const auto dir = root / "tools/vehicle_modeling_service/project_templates";
     auto project = vehicle_project::ReadVehicleProjectFile({dir, "single_body"});
+    project.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kTrack;
     project.track.emplace(configuration::LoadTrackGeometryRecordFromJsonFile(
                               root / "track_library/geometries/straight_level_2000m.json"),
                           configuration::LoadTrackCrossSectionFromJsonFile(
@@ -223,7 +224,7 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
                 const auto saved = nlohmann::json::parse(std::ifstream(path));
                 for (bool unknown_grade : {true, false}) {
                     auto malformed = saved;
-                    auto& record = malformed.at("track").at("irregularity").at("spectrum");
+                    auto& record = malformed.at("run").at("track").at("irregularity").at("spectrum");
                     if (unknown_grade)
                         record.at("components")[0].at("spectrum") = "aar4";
                     else
@@ -236,7 +237,7 @@ void Exercise(const std::filesystem::path& root, const std::filesystem::path& wo
                         const std::string key =
                             unknown_grade ? "components[0].spectrum" : "realization_seed";
                         Require(std::string(error.what())
-                                    .contains("$.track.irregularity.spectrum." + key),
+                                    .contains("$.run.track.irregularity.spectrum." + key),
                                 "spectrum decoding missed the field path");
                     }
                 }

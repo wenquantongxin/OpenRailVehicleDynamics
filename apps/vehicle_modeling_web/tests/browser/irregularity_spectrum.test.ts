@@ -44,7 +44,7 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   await dialog.locator('button[type="submit"]').click();
   await dialog.waitFor({ state: 'hidden' });
   const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.vehicle_project.json'), 'utf8'));
-  assert.equal(saved.track.irregularity.spectrum.realization_seed, decimal);
+  assert.equal(saved.run.track.irregularity.spectrum.realization_seed, decimal);
 
   await page.getByRole('button', { name: /Check passed/, expanded: false }).getByLabel('Warnings 提醒 1', { exact: true }).waitFor();
   const warning = (await openMessages(page)).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m/ });

@@ -43,7 +43,7 @@ fs::path PackagePath(const fs::path& filename, unsigned ordinal) {
 
 VehicleProjectEditingSession VehicleProjectEditingSession::OpenTemplate(
     const vehicle_project::VehicleProjectFileLocation& file, const fs::path& data_root) {
-    VehicleProjectEditingSession session(vehicle_project::ReadVehicleProjectFile(file), data_root);
+    VehicleProjectEditingSession session(vehicle_project::ReadVehicleProjectFile(file, data_root), data_root);
     session.LocateImportedManifest(file.directory);
     return session;
 }
@@ -145,6 +145,7 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
     if (!fs::create_directory(file.directory))
         throw std::invalid_argument("snapshot directory already exists: " + file.directory.string());
     auto frozen = project_;
+    frozen.file_sources.reset();  // The single-layer snapshot owns the checked resource values.
     if (auto* imported = ImportOf(frozen)) {
         const auto source = imported->manifest_path;
         auto local = source.lexically_normal();

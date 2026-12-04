@@ -75,6 +75,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
         "free fall differs from the analytic position or velocity");
 
     project.track = track;
+    project.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kTrack;
     const auto tracked = vehicle_project::AssembleVehicleProject(
         project, data_root,
         vehicle_project::ResolveProjectIrregularity(track.irregularity, data_root, {}));
@@ -144,19 +145,28 @@ Eigen::VectorXd Derivatives(const AssembledVehicleSystem& system, SystemRuntimeC
 
 void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::path& data_root) {
     using vehicle_project_editing::VehicleProjectEditingSession;
+    auto carrier_in_world = project;
+    carrier_in_world.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kWorld;
+    VehicleProjectEditingSession wrong_frame(std::move(carrier_in_world), data_root);
+    const auto report = wrong_frame.CheckMechanics();
+    Require(report.refusals.size() == 1 &&
+                report.refusals.front().reason.contains("$.model.initial_state.reference_frame"),
+            "world coordinates for a contact carrier must not be interpreted as track coordinates");
+
     auto no_line = project;
     no_line.track.reset();
+    no_line.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kWorld;
     try {
         (void)vehicle_project::AssembleVehicleProject(no_line, data_root, nullptr);
         throw std::runtime_error("run assembly accepted wheel-rail contact without a line");
     } catch (const std::invalid_argument& refusal) {
-        Require(std::string_view(refusal.what()).contains("$.track"), refusal.what());
+        Require(std::string_view(refusal.what()).contains("$.run.track"), refusal.what());
     }
     VehicleProjectEditingSession world(std::move(no_line), data_root);
     const auto world_report = world.CheckMechanics();
     Require(
         world_report.refusals.size() == 1 &&
-            world_report.refusals.front().reason.contains("cannot run without a line at $.track") &&
+            world_report.refusals.front().reason.contains("cannot run without a line at $.run.track") &&
             !world_report.refusals.front().subject &&
             !world_report.refusals.front().property_name && world.preview() &&
             world.preview()->project_revision == world.revision() &&
@@ -174,7 +184,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     Require(incomplete.refusals.size() == 2 &&
                 incomplete.refusals[0].subject ==
                     vehicle_project_editing::PropertySubject{body_without_line} &&
-                incomplete.refusals[1].reason.contains("$.track"),
+                incomplete.refusals[1].reason.contains("$.run.track"),
             "a missing line suppressed the mechanical check");
 
     auto stopped = project;

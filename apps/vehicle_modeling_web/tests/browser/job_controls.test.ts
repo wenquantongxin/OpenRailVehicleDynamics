@@ -10,7 +10,7 @@ async function openJobTemplate(t: TestContext, settings: Record<string, unknown>
   const file = 'single_body.vehicle_project.json';
   const template = new URL(`../../../../tools/vehicle_modeling_service/project_templates/${file}`, import.meta.url);
   const project = JSON.parse(await readFile(template, 'utf8'));
-  Object.assign(project.simulation, settings);
+  Object.assign(project.run.simulation, settings);
   await writeFile(join(directory, file), JSON.stringify(project));
   await page.goto(`${origin}/?project=single_body`);
   return { page, controls: page.getByRole('banner').getByRole('region', { name: 'Job 任务' }) };

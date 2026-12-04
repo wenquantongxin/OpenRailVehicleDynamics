@@ -1319,7 +1319,7 @@ VehicleProjectFileLocation DecodeVehicleProjectFileLocation(const Json& request)
 VehicleProjectEditingSession OpenVehicleProject(const Json& request,
                                                 const std::filesystem::path& data_root) {
     const VehicleProjectFileLocation location = DecodeVehicleProjectFileLocation(request);
-    return VehicleProjectEditingSession(orvd::vehicle_project::ReadVehicleProjectFile(location),
+    return VehicleProjectEditingSession(orvd::vehicle_project::ReadVehicleProjectFile(location, data_root),
                                         location, data_root);
 }
 

@@ -1,26 +1,449 @@
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 
-#include <filesystem>
+#include <algorithm>
+#include <map>
+#include <ranges>
+#include <set>
+#include <stdexcept>
+#include <utility>
 
+#include "orvd/configuration/load_resolved_startup_state.h"
 #include "strict_json.h"
+#include "track_cross_section_json.h"
+#include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_project_json_reading_and_writing.h"
 
 namespace orvd::vehicle_project {
+namespace fs = std::filesystem;
+using configuration::strict_json::Json;
+
+struct ProjectFileSources {
+    struct Source {
+        Json::json_pointer field;
+        ProjectFileReference reference;
+        std::string import;
+        Json value_at_open;
+    };
+    std::vector<Source> resources;
+    // A resolved startup also binds its vehicle identifiers and target carriers.
+    std::optional<configuration::StartupVehicleBinding> startup_vehicle;
+    std::vector<std::pair<std::string, std::string>> startup_carriers;
+    bool absent_initial;
+    struct Manifest {
+        fs::path project_directory;
+        fs::path path_at_open;
+    };
+    std::optional<Manifest> manifest;
+};
+
+namespace {
+using configuration::strict_json::RequireExactKeys;
+using configuration::strict_json::RequireString;
+
+template <class Read>
+auto FromFile(const fs::path& file, Read read) {
+    try {
+        return read();
+    } catch (const std::invalid_argument& error) {
+        throw std::invalid_argument(file.string() + ": " + error.what());
+    }
+}
+
+Json ReadJson(const fs::path& file) {
+    return configuration::strict_json::ParseStrictJson(
+        configuration::strict_json::ReadWholeFile(file, "model document or resource"));
+}
+
+ProjectFileReference ReadReference(const Json& value, const std::string& at, const fs::path& file) {
+    const bool data_file = value.contains("data_file");
+    const char* key = data_file ? "data_file" : "file";
+    RequireExactKeys(value, at, {key});
+    const fs::path path = RequireString(value.at(key), at + "." + key);
+    return {data_file, data_file ? path : (file.parent_path() / path).lexically_normal()};
+}
+
+Json WriteReference(const ProjectFileReference& ref, const fs::path& file) {
+    if (ref.data_file)
+        return {{"data_file", ref.path.generic_string()}};
+    return {
+        {"file", ref.path.lexically_proximate(fs::absolute(file).parent_path()).generic_string()}};
+}
+
+void RequireInstanceName(const std::string& name, const std::string& at,
+                         std::set<std::string>& names) {
+    if (auto reason = ProjectLocalNameError(name))
+        throw std::invalid_argument(at + ".name: " + std::string(*reason));
+    if (!names.insert(name).second)
+        throw std::invalid_argument(at + ".name: duplicate subsystem instance '" + name + "'");
+}
+
+Json EncodeDocument(const ProjectDocument& document, const fs::path& file) {
+    auto model = internal::EncodeSubsystemDefinition(document.model);
+    internal::ValidateSubsystemNames(model, "$.model");
+    auto& instances = model.at("subsystems");
+    std::set<std::string> names;
+    for (const auto& instance : document.model.subsystems) {
+        RequireInstanceName(
+            instance.name,
+            configuration::strict_json::ElementPath("$.model.subsystems", instances.size()), names);
+        instances.push_back(
+            {{"name", instance.name},
+             {"definition", WriteReference(instance.definition, file)},
+             {"initial_values", internal::EncodeSubsystemInitialValues(instance.initial_values)}});
+    }
+    return {
+        {"model", std::move(model)},
+        {"run", document.run ? internal::EncodeProjectRunSettings(*document.run) : Json(nullptr)}};
+}
+
+class DocumentReader {
+  public:
+    explicit DocumentReader(const fs::path& data_root)
+        : data_root_(data_root.empty() ? data_root : fs::absolute(data_root)) {}
+
+    ProjectDocument Read(const fs::path& file) {
+        auto json = ReadJson(file);
+        RequireExactKeys(json, "$", {"model", "run"});
+        active_.insert(fs::weakly_canonical(file));
+        ProjectDocument document{ReadModel(json.at("model"), file, "", sources_), {}, {}};
+        if (!json.at("run").is_null())
+            document.run = ReadRun(json, file);
+        (void)ResolveSubsystemInitialStates(document.model);
+        sources_.absent_initial = !document.model.initial_state;
+        if (!sources_.resources.empty() || sources_.absent_initial || sources_.manifest) {
+            const auto values = EncodeDocument(document, file);
+            for (auto& source : sources_.resources)
+                source.value_at_open = values.at(source.field);
+            document.file_sources = std::make_shared<ProjectFileSources>(std::move(sources_));
+        }
+        return document;
+    }
+
+  private:
+    fs::path Locate(const ProjectFileReference& ref, const std::string& at) const {
+        if (!ref.data_file)
+            return ref.path;
+        if (data_root_.empty())
+            throw std::invalid_argument(at + ".data_file requires a data root");
+        return data_root_ / ref.path;
+    }
+
+    // Expand one reference at its declaring file. Only the top document needs
+    // the original links for a later save: instances write their definition link.
+    template <class Load>
+    std::optional<fs::path> Expand(Json& object, const char* key, const fs::path& file,
+                                   const char* field, const char* import,
+                                   ProjectFileSources& sources, Load load) {
+        auto item = object.find(key);
+        if (item == object.end())
+            return {};
+        std::string at = "$" + std::string(field);
+        std::ranges::replace(at, '/', '.');
+        const Json* value = &*item;
+        if (*import) {
+            if (!value->contains(import))
+                return {};
+            RequireExactKeys(*value, at, {import});
+            value = &value->at(import);
+            at += "." + std::string(import);
+        } else if (!value->contains("file") && !value->contains("data_file")) {
+            return {};
+        }
+        auto ref = ReadReference(*value, at, file);
+        auto resolved = Locate(ref, at);
+        *item = FromFile(resolved, [&] { return load(resolved); });
+        sources.resources.push_back({Json::json_pointer(field), std::move(ref), import, {}});
+        return resolved;
+    }
+
+    template <class Decode>
+    auto WithResourceLocations(const ProjectFileSources& sources, Decode decode) const {
+        try {
+            return decode();
+        } catch (const std::invalid_argument& error) {
+            // A typed field can have come from another file. Keep that file
+            // and the precise property when its decoder reports a JSON path.
+            const std::string_view message(error.what());
+            for (const auto& source : sources.resources | std::views::reverse) {
+                std::string prefix = "$" + source.field.to_string();
+                std::ranges::replace(prefix, '/', '.');
+                if (message.starts_with(prefix))
+                    throw std::invalid_argument(Locate(source.reference, prefix).string() + ": " +
+                                                error.what());
+            }
+            throw;
+        }
+    }
+
+    const configuration::ResolvedStartupState& Startup(const fs::path& path) {
+        auto found = startups_.find(path);
+        if (found == startups_.end())
+            found =
+                startups_.emplace(path, configuration::LoadResolvedStartupStateFromJsonFile(path))
+                    .first;
+        return found->second;
+    }
+
+    const Json& Contact(const fs::path& path) {
+        auto found = contacts_.find(path);
+        if (found == contacts_.end()) {
+            auto value = ReadJson(path);
+            (void)configuration::internal::DecodeVehicleContactRecordFromJson(value, "$");
+            found = contacts_.emplace(path, std::move(value)).first;
+        }
+        return found->second;
+    }
+
+    SubsystemDefinition ReadModel(Json& model, const fs::path& file, const std::string& parent,
+                                  ProjectFileSources& sources) {
+        Expand(model, "vehicle_definition", file, "/model/vehicle_definition", "", sources,
+               ReadJson);
+        Expand(model, "visual_definition", file, "/model/visual_definition", "", sources, ReadJson);
+        Expand(model, "contact_declaration", file, "/model/contact_declaration",
+               "from_contact_record", sources,
+               [&](const auto& path) { return Contact(path).at("declaration"); });
+        const configuration::ResolvedStartupState* startup = nullptr;
+        Expand(model, "initial_state", file, "/model/initial_state", "from_resolved_startup",
+               sources, [&](const auto& path) {
+                   startup = &Startup(path);
+                   sources.startup_vehicle = startup->vehicle_binding;
+                   return nullptr;
+               });
+        auto definition = WithResourceLocations(sources, [&] {
+            auto result = internal::DecodeSubsystemDefinition(model, startup);
+            internal::ValidateSubsystemNames(model, "$.model");
+            return result;
+        });
+        if (startup) {
+            for (std::size_t i = 0; i < startup->wheel_pair_target_support_forces.size(); ++i)
+                sources.startup_carriers.emplace_back(
+                    startup->wheel_pair_target_support_forces[i].station_reference_body_name,
+                    definition.initial_state->contact_carriers[i].carrier_name);
+        }
+        const auto& instances = model.at("subsystems");
+        std::set<std::string> names;
+        for (std::size_t i = 0; i < instances.size(); ++i) {
+            const std::string at = configuration::strict_json::ElementPath("$.model.subsystems", i);
+            const auto& item = instances.at(i);
+            RequireExactKeys(item, at, {"name", "definition", "initial_values"});
+            const auto name = RequireString(item.at("name"), at + ".name");
+            RequireInstanceName(name, at, names);
+            auto ref = ReadReference(item.at("definition"), at + ".definition", file);
+            const auto path = fs::weakly_canonical(Locate(ref, at + ".definition"));
+            const auto address = parent.empty() ? name : parent + "/" + name;
+            auto found = definitions_.find(path);
+            if (found == definitions_.end()) {
+                if (!active_.insert(path).second)
+                    throw std::invalid_argument(at +
+                                                ".definition: cyclic subsystem reference at '" +
+                                                address + "' to " + path.string());
+                auto child = FromFile(path, [&] {
+                    auto json = ReadJson(path);
+                    RequireExactKeys(json, "$", {"model", "run"});
+                    ProjectFileSources child_sources{};
+                    return ReadModel(json.at("model"), path, address, child_sources);
+                });
+                active_.erase(path);
+                found = definitions_
+                            .emplace(path,
+                                     std::make_shared<const SubsystemDefinition>(std::move(child)))
+                            .first;
+            }
+            definition.subsystems.push_back({name, std::move(ref),
+                                             internal::DecodeSubsystemInitialValues(
+                                                 item.at("initial_values"), at + ".initial_values"),
+                                             found->second});
+        }
+        return definition;
+    }
+
+    ProjectRunSettings ReadRun(Json& document, const fs::path& file) {
+        const auto run_file =
+            Expand(document, "run", file, "/run", "", sources_, ReadJson).value_or(file);
+        auto& run = document.at("run");
+        Expand(run, "simulation", run_file, "/run/simulation", "", sources_, ReadJson);
+        if (auto track = run.find("track"); track != run.end()) {
+            Expand(*track, "geometry", run_file, "/run/track/geometry", "", sources_, ReadJson);
+            Expand(*track, "cross_section", run_file, "/run/track/cross_section", "", sources_,
+                   [](const fs::path& path) {
+                       return configuration::internal::EncodeTrackCrossSection(
+                           configuration::LoadTrackCrossSectionFromJsonFile(path), "$");
+                   });
+        }
+        if (auto contact = run.find("contact"); contact != run.end()) {
+            Expand(*contact, "parameters", run_file, "/run/contact/parameters",
+                   "from_contact_record", sources_, [&](const auto& path) {
+                       const auto& record = Contact(path);
+                       return Json{{"wheel", record.at("wheel")},
+                                   {"computation", record.at("computation")}};
+                   });
+            Expand(*contact, "rail_profile_vertical_datum", run_file,
+                   "/run/contact/rail_profile_vertical_datum", "from_resolved_startup", sources_,
+                   [&](const auto& path) {
+                       const auto datum =
+                           RailProfileVerticalDatum::FromResolvedStartup(Startup(path));
+                       return Json{{"rail_profile_identifier", datum.rail_profile_identifier},
+                                   {"offset_meters", datum.offset_meters}};
+                   });
+        }
+        auto settings = WithResourceLocations(
+            sources_, [&] { return internal::DecodeProjectRunSettings(run); });
+        if (settings.track) {
+            if (auto* source = std::get_if<ImportedIrregularity>(&settings.track->irregularity)) {
+                if (run_file != file)
+                    source->manifest_path = (run_file.parent_path() / source->manifest_path)
+                                                .lexically_normal()
+                                                .lexically_proximate(file.parent_path());
+                sources_.manifest =
+                    ProjectFileSources::Manifest{file.parent_path(), source->manifest_path};
+            }
+        }
+        return settings;
+    }
+
+    fs::path data_root_;
+    std::set<fs::path> active_;
+    std::map<fs::path, std::shared_ptr<const SubsystemDefinition>> definitions_;
+    std::map<fs::path, configuration::ResolvedStartupState> startups_;
+    std::map<fs::path, Json> contacts_;
+    ProjectFileSources sources_{};
+};
+}  // namespace
+
+ProjectDocument ReadProjectDocument(const fs::path& path, const fs::path& data_root) {
+    return FromFile(path, [&] { return DocumentReader(data_root).Read(fs::absolute(path)); });
+}
+
+namespace {
+void WriteDocument(const ProjectDocument& document, const fs::path& path,
+                   bool keep_manifest_location) {
+    auto value = EncodeDocument(document, path);
+    if (const auto& sources = document.file_sources) {
+        const auto& mechanical = document.model.vehicle_definition;
+        const auto same_carrier_binding = [&](const auto& binding) {
+            if (!document.model.contact_declaration)
+                return false;
+            const auto& carriers = document.model.contact_declaration->carriers;
+            const auto row =
+                std::ranges::find(carriers, binding.first,
+                                  &configuration::VehicleContactCarrierDeclaration::body_name);
+            return row != carriers.end() && row->carrier_name == binding.second;
+        };
+        const bool startup_usable =
+            !sources->startup_vehicle ||
+            (*sources->startup_vehicle ==
+                 configuration::StartupVehicleBinding{
+                     mechanical.vehicle_name, mechanical.mechanical_definition_identifier} &&
+             std::ranges::all_of(sources->startup_carriers, same_carrier_binding));
+        const auto target_directory = fs::absolute(path).parent_path();
+        const bool relocate_manifest =
+            sources->manifest && target_directory != sources->manifest->project_directory;
+        for (const auto& source : sources->resources) {
+            // Save As installs the imported package itself at the new project.
+            if (relocate_manifest && !keep_manifest_location &&
+                source.field == Json::json_pointer("/run"))
+                continue;
+            if (value.contains(source.field) && value.at(source.field) == source.value_at_open &&
+                (source.field != Json::json_pointer("/model/initial_state") || startup_usable)) {
+                auto ref = WriteReference(source.reference, path);
+                value.at(source.field) =
+                    source.import.empty() ? std::move(ref) : Json{{source.import, std::move(ref)}};
+            }
+        }
+        const Json::json_pointer manifest("/run/track/irregularity/manifest_path");
+        if (relocate_manifest && keep_manifest_location && value.contains(manifest) &&
+            value.at(manifest) == sources->manifest->path_at_open.generic_string()) {
+            const auto original =
+                sources->manifest->project_directory / sources->manifest->path_at_open;
+            value.at(manifest) =
+                original.lexically_normal().lexically_proximate(target_directory).generic_string();
+        }
+    }
+    auto pending = path;
+    pending += ".pending";
+    configuration::strict_json::WriteJsonFile(pending, value, 2);
+    fs::rename(pending, path);
+}
+}  // namespace
+
+void WriteProjectDocument(const ProjectDocument& document, const fs::path& path) {
+    WriteDocument(document, path, true);
+}
+
+VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location,
+                                      const fs::path& data_root) {
+    const auto path = VehicleProjectFilePath(location);
+    auto document = ReadProjectDocument(path, data_root);
+    if (!document.run)
+        throw std::invalid_argument(path.string() +
+                                    ": $.run: open a runnable project with run settings");
+    auto& model = document.model;
+    if (!model.subsystems.empty())
+        throw std::invalid_argument(
+            path.string() + ": $.model.subsystems: this editor opens single-layer projects");
+    auto& run = *document.run;
+    auto initial = model.initial_state.value_or(ProjectInitialState{});
+    initial.load_condition_identifier = std::move(run.load_condition_identifier);
+    VehicleProject project{.vehicle_definition = std::move(model.vehicle_definition),
+                           .gravitational_acceleration_meters_per_second_squared =
+                               run.gravitational_acceleration_meters_per_second_squared,
+                           .track = std::move(run.track),
+                           .initial_state = std::move(initial),
+                           .simulation = std::move(run.simulation),
+                           .element_groups = std::move(model.element_groups),
+                           .visual_definition = std::move(model.visual_definition),
+                           .file_sources = std::move(document.file_sources)};
+    if (model.contact_declaration && run.contact) {
+        project.contact_record = ProjectContactRecord{
+            {std::move(*model.contact_declaration), std::move(run.contact->wheel),
+             std::move(run.contact->computation)},
+            std::move(run.contact->rail_profile_vertical_datum)};
+    } else if (model.contact_declaration) {
+        project.unpaired_contact = std::move(*model.contact_declaration);
+    } else if (run.contact) {
+        project.unpaired_contact = std::move(*run.contact);
+    }
+    return project;
+}
 
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location) {
-    const std::filesystem::path target = VehicleProjectFilePath(location);
-    std::filesystem::path pending = target;
-    pending += ".pending";
-    configuration::strict_json::WriteJsonFile(
-        pending, internal::EncodeVehicleProjectToJson(project), 2);
-    std::filesystem::rename(pending, target);
-}
-
-VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location) {
-    return internal::DecodeVehicleProjectFromJson(
-        configuration::strict_json::ParseStrictJson(configuration::strict_json::ReadWholeFile(
-            VehicleProjectFilePath(location), "vehicle project file")));
+    const auto path = VehicleProjectFilePath(location);
+    if (!project.gravitational_acceleration_meters_per_second_squared)
+        throw std::invalid_argument(
+            "$.run.gravitational_acceleration_meters_per_second_squared cannot be written: the "
+            "project states no gravitational acceleration");
+    ProjectDocument document{
+        {project.vehicle_definition,
+         {},
+         project.visual_definition,
+         project.initial_state,
+         project.element_groups,
+         {}},
+        ProjectRunSettings{*project.gravitational_acceleration_meters_per_second_squared,
+                           project.initial_state.load_condition_identifier,
+                           project.track,
+                           {},
+                           project.simulation},
+        project.file_sources};
+    if (project.file_sources && project.file_sources->absent_initial) {
+        auto& state = *document.model.initial_state;
+        state.load_condition_identifier.clear();
+        if (state == ProjectInitialState{})
+            document.model.initial_state.reset();
+    }
+    if (const auto* decl =
+            std::get_if<configuration::VehicleContactDeclaration>(&project.unpaired_contact))
+        document.model.contact_declaration = *decl;
+    else if (const auto* settings = std::get_if<ProjectContactSettings>(&project.unpaired_contact))
+        document.run->contact = *settings;
+    if (const auto& contact = project.contact_record) {
+        document.model.contact_declaration = contact->definition.declaration;
+        document.run->contact =
+            ProjectContactSettings{contact->definition.wheel, contact->definition.computation,
+                                   contact->rail_profile_vertical_datum};
+    }
+    WriteDocument(document, path, false);
 }
 
 }  // namespace orvd::vehicle_project

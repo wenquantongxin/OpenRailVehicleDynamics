@@ -49,9 +49,8 @@ bool ContainsElementOfKinds(const vehicle_project::VehicleProject& project,
 
 std::expected<void, std::string> RequireNameAvailable(
     const vehicle_project::VehicleProject& project, ElementKind kind, const std::string& name) {
-    if (name.empty()) {
-        return std::unexpected("an element's name cannot be empty");
-    }
+    if (const auto error = vehicle_project::ProjectLocalNameError(name))
+        return std::unexpected(std::string(*error));
     const std::span<const ElementKind> name_space = NameSpaceOf(kind);
     if (name == kWorldName && name_space.data() == kBodyAndFrameNameSpace.data()) {
         return std::unexpected(

@@ -1,41 +1,46 @@
 #pragma once
 
+// A project document has two keys, model and run. Only the root supplies run settings.
+// A pure definition has a null run. Referencing a saved project reads only its model.
+//
+// In model, vehicle_definition gives the local mechanics and visual_definition the shapes.
+// Either may be inline or a file reference. visual_definition may also be null.
+// contact_declaration lists carriers and interfaces. initial_state gives local defaults
+// with reference_frame set to "world" or "track". Each may be inline, a typed import or null.
+// element_groups is an array of display groups. subsystems is an ordered array of instances.
+// Each instance has a local name, a definition file reference and an initial_values object.
+//
+// {"file": "..."} is relative to the declaring file, {"data_file": "..."} to the data root.
+// from_contact_record takes a file reference and imports local declarations or root wheel
+// and computation parameters. from_resolved_startup imports local track-frame initial values
+// or the root rail-profile vertical datum, according to where the reference appears.
+//
+// Object addresses use '/' between segments. Element and instance names exclude '/'.
+// Force endpoints start at the definition owning the force. Each target in initial_values
+// starts at the referenced definition. Inner instances override definition defaults, then
+// outer instances override those values. Position and velocity overrides replace individual
+// components. A quaternion replaces the whole rotation. Physically incomplete drafts round-trip.
+
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "strict_json.h"
 
-// A vehicle project as the JSON document of its project file:
-//
-//   {"vehicle_definition": <a vehicle definition file's object>,
-//    "contact_record": <a contact record file's object> or null,
-//    "gravitational_acceleration_meters_per_second_squared": <number>,
-//    "track": {"geometry": <a line geometry file's object>} or null,
-//    "simulation": <run duration, output interval and active integration parameters>,
-//    "initial_state": <load condition, named element states,
-//                      and the rail profile datum with contact>,
-//    "element_groups": [{"name": <name>, "members": [{"kind", "name"}, ...],
-//                        "subgroups": [<group>, ...]}, ...],
-//    "visual_definition": <object> or null}
-//
-// The vehicle definition and the contact record are configuration's records,
-// which configuration encodes and decodes at the paths $.vehicle_definition
-// and $.contact_record; this document adds no knowledge of their fields. A group
-// member's kind is the element kind's word, and arrays keep their order.
-
 namespace orvd::vehicle_project::internal {
 
-// The document of `project`.
-//
-// Throws std::invalid_argument, naming the place in the document, when a
-// number is not finite or the project states no gravitational acceleration.
-[[nodiscard]] configuration::strict_json::Json EncodeVehicleProjectToJson(
-    const VehicleProject& project);
+[[nodiscard]] SubsystemDefinition DecodeSubsystemDefinition(
+    const configuration::strict_json::Json& model,
+    const configuration::ResolvedStartupState* startup);
+[[nodiscard]] configuration::strict_json::Json EncodeSubsystemDefinition(
+    const SubsystemDefinition& model);
 
-// The project a document states. Checks the document's own keys and types,
-// all and only, and nothing about the vehicle: an unfinished project reads
-// back as it was written.
-//
-// Throws std::invalid_argument naming the place in the document.
-[[nodiscard]] VehicleProject DecodeVehicleProjectFromJson(
-    const configuration::strict_json::Json& document);
+[[nodiscard]] ProjectRunSettings DecodeProjectRunSettings(
+    const configuration::strict_json::Json& run);
+[[nodiscard]] configuration::strict_json::Json EncodeProjectRunSettings(
+    const ProjectRunSettings& run);
+
+std::vector<SubsystemInitialOverride> DecodeSubsystemInitialValues(
+    const configuration::strict_json::Json& value, const std::string& path);
+configuration::strict_json::Json EncodeSubsystemInitialValues(
+    const std::vector<SubsystemInitialOverride>& overrides);
+void ValidateSubsystemNames(const configuration::strict_json::Json& model, const std::string& path);
 
 }  // namespace orvd::vehicle_project::internal

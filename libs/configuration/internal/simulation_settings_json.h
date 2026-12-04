@@ -9,7 +9,8 @@ namespace orvd::configuration::internal {
                                                                 const std::string& path);
 [[nodiscard]] strict_json::Json EncodeIntegrationParameters(
     const IntegrationParameters& parameters);
-[[nodiscard]] strict_json::Json EncodeSimulationSettings(const SimulationSettings& settings);
+[[nodiscard]] strict_json::Json EncodeSimulationSettings(const SimulationSettings& settings,
+                                                         const std::string& path);
 [[nodiscard]] SimulationSettings DecodeSimulationSettings(const strict_json::Json& document,
                                                           const std::string& path);
 

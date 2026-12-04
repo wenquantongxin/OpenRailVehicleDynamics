@@ -175,7 +175,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
                    {"working_directories", {result.working_path(),
                        vehicle_simulation::FailureResultWorkingDirectory(failure_path)}}});
     vehicle_project_editing::VehicleProjectEditingSession session(
-        vehicle_project::ReadVehicleProjectFile(location), location, paths.data_root);
+        vehicle_project::ReadVehicleProjectFile(location, paths.data_root), location, paths.data_root);
     const auto check = session.CheckMechanics();
     for (const auto& warning : check.warnings) {
         std::cerr << "Warning: " << CheckDiagnostic(warning) << '\n';

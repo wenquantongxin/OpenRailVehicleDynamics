@@ -54,7 +54,8 @@ Json EncodeSpectrum(const ProjectSpectrum& record) {
                 {"realization_seed", std::to_string(record.realization_seed)},
                 {"components", std::move(components)},
                 {"transitions", std::move(transitions)}};
-    configuration::strict_json::RequireFiniteJsonNumbers(result, "$.track.irregularity.spectrum");
+    configuration::strict_json::RequireFiniteJsonNumbers(result,
+                                                         "$.run.track.irregularity.spectrum");
     return result;
 }
 
@@ -118,13 +119,13 @@ Json EncodeIrregularity(const ProjectIrregularity& source) {
     return nullptr;
 }
 ProjectIrregularity DecodeIrregularity(const Json& value) {
-    constexpr auto path = "$.track.irregularity";
+    constexpr auto path = "$.run.track.irregularity";
     if (value.is_null())
         return {};
     if (value.contains("library_identifier")) {
         RequireExactKeys(value, path, {"library_identifier"});
         return LibraryIrregularity{configuration::strict_json::RequireIdentifier(
-            value.at("library_identifier"), "$.track.irregularity.library_identifier",
+            value.at("library_identifier"), "$.run.track.irregularity.library_identifier",
             "track irregularity identifier")};
     }
     if (value.contains("spectrum")) {
@@ -132,8 +133,8 @@ ProjectIrregularity DecodeIrregularity(const Json& value) {
         return DecodeSpectrum(value.at("spectrum"), std::string(path) + ".spectrum");
     }
     RequireExactKeys(value, path, {"manifest_path"});
-    return ImportedIrregularity{RequireString(value.at("manifest_path"),
-                                            "$.track.irregularity.manifest_path")};
+    return ImportedIrregularity{
+        RequireString(value.at("manifest_path"), "$.run.track.irregularity.manifest_path")};
 }
 
 Json EncodeValue(double value) {
@@ -216,14 +217,9 @@ std::vector<ElementGroup> DecodeGroups(const Json& value, const std::string& pat
     return groups;
 }
 
-Json EncodeInitialState(const VehicleProject& project) {
-    const auto& state = project.initial_state;
-    Json encoded = {{"load_condition_identifier", state.load_condition_identifier}};
-    if (project.contact_record) {
-        const auto& datum = project.contact_record->rail_profile_vertical_datum;
-        encoded[kRailDatumKey] = {{"rail_profile_identifier", datum.rail_profile_identifier},
-                                  {"offset_meters", datum.offset_meters}};
-    }
+Json EncodeInitialState(const ProjectInitialState& state) {
+    Json encoded{{"reference_frame",
+                  state.reference_frame == InitialStateReferenceFrame::kTrack ? "track" : "world"}};
     VisitInitialRecordKinds([&]<typename Kind>(Kind) {
         Json rows = Json::array();
         for (const auto& row : state.*Kind::kInitialRecords) {
@@ -233,29 +229,22 @@ Json EncodeInitialState(const VehicleProject& project) {
         }
         encoded[Kind::kInitialRecordsKey] = std::move(rows);
     });
+    configuration::strict_json::RequireFiniteJsonNumbers(encoded, "$.model.initial_state");
     return encoded;
 }
 
-void DecodeInitialState(const Json& state, VehicleProject& project) {
-    const std::string path = "$.initial_state";
-    std::vector<std::string_view> keys{"load_condition_identifier"};
+ProjectInitialState DecodeInitialState(const Json& state, const std::string& path) {
+    std::vector<std::string_view> keys{"reference_frame"};
     VisitInitialRecordKinds([&]<typename Kind>(Kind) { keys.push_back(Kind::kInitialRecordsKey); });
-    if (project.contact_record) {
-        keys.push_back(kRailDatumKey);
-    }
     RequireExactKeys(state, path, keys);
-    auto& initial = project.initial_state;
-    initial.load_condition_identifier =
-        RequireString(state.at("load_condition_identifier"), path + ".load_condition_identifier");
-    if (project.contact_record) {
-        const auto& datum = state.at(kRailDatumKey);
-        const auto datum_path = path + "." + kRailDatumKey;
-        RequireExactKeys(datum, datum_path, {"rail_profile_identifier", "offset_meters"});
-        project.contact_record->rail_profile_vertical_datum = {
-            RequireString(datum.at("rail_profile_identifier"),
-                          datum_path + ".rail_profile_identifier"),
-            RequireFiniteNumber(datum.at("offset_meters"), datum_path + ".offset_meters")};
-    }
+    ProjectInitialState initial;
+    const auto frame = RequireString(state.at("reference_frame"), path + ".reference_frame");
+    if (frame == "track")
+        initial.reference_frame = InitialStateReferenceFrame::kTrack;
+    else if (frame == "world")
+        initial.reference_frame = InitialStateReferenceFrame::kWorld;
+    else
+        configuration::strict_json::ThrowExpected(path + ".reference_frame", "'track' or 'world'");
     VisitInitialRecordKinds([&]<typename Kind>(Kind) {
         const auto& rows = state.at(Kind::kInitialRecordsKey);
         const std::string family_path = path + "." + Kind::kInitialRecordsKey;
@@ -274,81 +263,128 @@ void DecodeInitialState(const Json& state, VehicleProject& project) {
                 InitialFields(std::type_identity<typename Kind::InitialRecord>{}));
         }
     });
+    return initial;
 }
 
 }  // namespace
 
-Json EncodeVehicleProjectToJson(const VehicleProject& project) {
-    const std::string gravity_path = std::string("$.") + kGravityKey;
-    if (!project.gravitational_acceleration_meters_per_second_squared.has_value()) {
-        throw std::invalid_argument(gravity_path +
-                                    " cannot be written: the project states no gravitational "
-                                    "acceleration");
-    }
-    Json document = {
+Json EncodeSubsystemDefinition(const SubsystemDefinition& model) {
+    return {
         {"vehicle_definition", configuration::internal::EncodeVehicleDefinitionToJson(
-                                   project.vehicle_definition, "$.vehicle_definition")},
-        {"contact_record", project.contact_record.has_value()
-                               ? configuration::internal::EncodeVehicleContactRecordToJson(
-                                     project.contact_record->definition, "$.contact_record")
-                               : Json(nullptr)},
-        {kGravityKey, *project.gravitational_acceleration_meters_per_second_squared},
-        {"track",
-         project.track
-             ? Json{{"geometry", configuration::internal::EncodeTrackGeometryRecordToJson(
-                                     project.track->geometry, "$.track.geometry")},
-                    {"cross_section", configuration::internal::EncodeTrackCrossSection(
-                                          project.track->cross_section, "$.track.cross_section")},
-                    {"irregularity", EncodeIrregularity(project.track->irregularity)}}
-             : Json(nullptr)},
-        {"initial_state", EncodeInitialState(project)},
-        {"simulation", configuration::internal::EncodeSimulationSettings(project.simulation)},
-        {"element_groups", EncodeGroups(project.element_groups)},
+                                   model.vehicle_definition, "$.model.vehicle_definition")},
+        {"contact_declaration", model.contact_declaration
+                                    ? configuration::internal::EncodeContactDeclaration(
+                                          *model.contact_declaration, "$.model.contact_declaration")
+                                    : Json(nullptr)},
         {"visual_definition",
-         project.visual_definition
-             ? EncodeVisualDefinition(*project.visual_definition, "$.visual_definition")
-             : Json(nullptr)}};
-    // The configuration encoders check their own records; these are the
-    // numbers this document adds.
-    configuration::strict_json::RequireFiniteJsonNumbers(document.at(kGravityKey), gravity_path);
-    configuration::strict_json::RequireFiniteJsonNumbers(document.at("initial_state"),
-                                                         "$.initial_state");
-    return document;
+         model.visual_definition
+             ? EncodeVisualDefinition(*model.visual_definition, "$.model.visual_definition")
+             : Json(nullptr)},
+        {"initial_state",
+         model.initial_state ? EncodeInitialState(*model.initial_state) : Json(nullptr)},
+        {"element_groups", EncodeGroups(model.element_groups)},
+        {"subsystems", Json::array()}};
 }
 
-VehicleProject DecodeVehicleProjectFromJson(const Json& document) {
-    RequireExactKeys(document, "$",
-                     {"vehicle_definition", "contact_record", kGravityKey, "initial_state", "track",
-                      "simulation", "element_groups", "visual_definition"});
-    VehicleProject project{
+SubsystemDefinition DecodeSubsystemDefinition(const Json& model,
+                                              const configuration::ResolvedStartupState* startup) {
+    RequireExactKeys(model, "$.model",
+                     {"vehicle_definition", "contact_declaration", "visual_definition",
+                      "initial_state", "element_groups", "subsystems"});
+    RequireArray(model.at("subsystems"), "$.model.subsystems");
+    SubsystemDefinition definition{
         .vehicle_definition = configuration::internal::DecodeVehicleDefinitionFromJson(
-            document.at("vehicle_definition"), "$.vehicle_definition"),
-        .simulation = configuration::internal::DecodeSimulationSettings(document.at("simulation"),
-                                                                        "$.simulation")};
-    if (const Json& contact_record = document.at("contact_record"); !contact_record.is_null()) {
-        project.contact_record.emplace(configuration::internal::DecodeVehicleContactRecordFromJson(
-            contact_record, "$.contact_record"));
+            model.at("vehicle_definition"), "$.model.vehicle_definition"),
+        .contact_declaration = std::nullopt,
+        .visual_definition = std::nullopt,
+        .initial_state = std::nullopt,
+        .element_groups = DecodeGroups(model.at("element_groups"), "$.model.element_groups"),
+        .subsystems = {}};
+    if (const auto& value = model.at("contact_declaration"); !value.is_null())
+        definition.contact_declaration =
+            configuration::internal::DecodeContactDeclaration(value, "$.model.contact_declaration");
+    if (const auto& value = model.at("visual_definition"); !value.is_null())
+        definition.visual_definition = DecodeVisualDefinition(value, "$.model.visual_definition");
+    if (startup) {
+        std::span<const configuration::VehicleContactCarrierDeclaration> carriers;
+        if (definition.contact_declaration)
+            carriers = definition.contact_declaration->carriers;
+        definition.initial_state =
+            ProjectInitialState::FromResolvedStartup(definition.vehicle_definition, carriers, *startup);
+    } else if (const auto& value = model.at("initial_state"); !value.is_null()) {
+        definition.initial_state = DecodeInitialState(value, "$.model.initial_state");
     }
-    project.gravitational_acceleration_meters_per_second_squared =
-        RequireFiniteNumber(document.at(kGravityKey), std::string("$.") + kGravityKey);
-    if (const auto& track = document.at("track"); !track.is_null()) {
-        RequireExactKeys(track, "$.track", {"geometry", "cross_section", "irregularity"});
-        project.track.emplace(configuration::internal::DecodeTrackGeometryRecordFromJson(
-                                  track.at("geometry"), "$.track.geometry"),
-                              configuration::internal::DecodeTrackCrossSection(
-                                  track.at("cross_section"), "$.track.cross_section"));
-        project.track->irregularity = DecodeIrregularity(track.at("irregularity"));
+    return definition;
+}
+
+Json EncodeProjectRunSettings(const ProjectRunSettings& run) {
+    Json contact = nullptr;
+    if (run.contact) {
+        const auto& datum = run.contact->rail_profile_vertical_datum;
+        contact = {{"parameters",
+                    configuration::internal::EncodeContactParameters(
+                        run.contact->wheel, run.contact->computation, "$.run.contact.parameters")},
+                   {kRailDatumKey,
+                    {{"rail_profile_identifier", datum.rail_profile_identifier},
+                     {"offset_meters", datum.offset_meters}}}};
+        configuration::strict_json::RequireFiniteJsonNumbers(
+            contact.at(kRailDatumKey), "$.run.contact.rail_profile_vertical_datum");
     }
-    DecodeInitialState(document.at("initial_state"), project);
-    project.element_groups = DecodeGroups(document.at("element_groups"), "$.element_groups");
-    const Json& visual_definition = document.at("visual_definition");
-    if (visual_definition.is_object()) {
-        project.visual_definition =
-            DecodeVisualDefinition(visual_definition, "$.visual_definition");
-    } else if (!visual_definition.is_null()) {
-        configuration::strict_json::ThrowExpected("$.visual_definition", "a JSON object or null");
+    Json gravity = run.gravitational_acceleration_meters_per_second_squared;
+    configuration::strict_json::RequireFiniteJsonNumbers(gravity,
+                                                         std::string("$.run.") + kGravityKey);
+    return {
+        {kGravityKey, std::move(gravity)},
+        {"load_condition_identifier", run.load_condition_identifier},
+        {"track",
+         run.track
+             ? Json{{"geometry", configuration::internal::EncodeTrackGeometryRecordToJson(
+                                     run.track->geometry, "$.run.track.geometry")},
+                    {"cross_section", configuration::internal::EncodeTrackCrossSection(
+                                          run.track->cross_section, "$.run.track.cross_section")},
+                    {"irregularity", EncodeIrregularity(run.track->irregularity)}}
+             : Json(nullptr)},
+        {"contact", std::move(contact)},
+        {"simulation",
+         configuration::internal::EncodeSimulationSettings(run.simulation, "$.run.simulation")}};
+}
+
+ProjectRunSettings DecodeProjectRunSettings(const Json& run) {
+    RequireExactKeys(run, "$.run",
+                     {kGravityKey, "load_condition_identifier", "track", "contact", "simulation"});
+    ProjectRunSettings settings{
+        .gravitational_acceleration_meters_per_second_squared =
+            RequireFiniteNumber(run.at(kGravityKey), std::string("$.run.") + kGravityKey),
+        .load_condition_identifier =
+            RequireString(run.at("load_condition_identifier"), "$.run.load_condition_identifier"),
+        .track = std::nullopt,
+        .contact = std::nullopt,
+        .simulation = configuration::internal::DecodeSimulationSettings(run.at("simulation"),
+                                                                        "$.run.simulation")};
+    if (const auto& value = run.at("track"); !value.is_null()) {
+        RequireExactKeys(value, "$.run.track", {"geometry", "cross_section", "irregularity"});
+        settings.track = ProjectTrack{configuration::internal::DecodeTrackGeometryRecordFromJson(
+                                          value.at("geometry"), "$.run.track.geometry"),
+                                      configuration::internal::DecodeTrackCrossSection(
+                                          value.at("cross_section"), "$.run.track.cross_section"),
+                                      DecodeIrregularity(value.at("irregularity"))};
     }
-    return project;
+    if (const auto& value = run.at("contact"); !value.is_null()) {
+        RequireExactKeys(value, "$.run.contact", {"parameters", kRailDatumKey});
+        const auto& parameters = value.at("parameters");
+        RequireExactKeys(parameters, "$.run.contact.parameters", {"wheel", "computation"});
+        const auto& datum = value.at(kRailDatumKey);
+        const std::string at = "$.run.contact.rail_profile_vertical_datum";
+        RequireExactKeys(datum, at, {"rail_profile_identifier", "offset_meters"});
+        settings.contact = ProjectContactSettings{
+            configuration::internal::DecodeContactWheel(parameters.at("wheel"),
+                                                        "$.run.contact.parameters.wheel"),
+            configuration::internal::DecodeContactComputation(
+                parameters.at("computation"), "$.run.contact.parameters.computation"),
+            {RequireString(datum.at("rail_profile_identifier"), at + ".rail_profile_identifier"),
+             RequireFiniteNumber(datum.at("offset_meters"), at + ".offset_meters")}};
+    }
+    return settings;
 }
 
 }  // namespace orvd::vehicle_project::internal

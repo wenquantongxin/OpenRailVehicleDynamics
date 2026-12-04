@@ -51,8 +51,8 @@ def simulate(command, project, root, output, *, success=True):
 
 
 def check_free_fall_result(result, project):
-    gravity = project["gravitational_acceleration_meters_per_second_squared"]
-    start_z = project["initial_state"]["free_bodies"][0]["position_meters"]["z"]
+    gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
+    start_z = project["model"]["initial_state"]["free_bodies"][0]["position_meters"]["z"]
     assert not (result / "contact_patches.tsv").exists()
     metadata = read_json(result / "metadata.json")
     assert metadata["physical_observation_contract"]["body_names"] == ["body"]
@@ -88,8 +88,8 @@ def scene_frames(directory, table, indices):
 def check_project_scene(directory, project):
     scene = read_json(directory / "scene_record/scene.json")
     assets = scene["assets"]
-    assert read_json(directory / "scene_record" / assets["visual_definition_file"]) == project["visual_definition"]
-    settings = project["simulation"]
+    assert read_json(directory / "scene_record" / assets["visual_definition_file"]) == project["model"]["visual_definition"]
+    settings = project["run"]["simulation"]
     period = settings["frame_period_nanoseconds"]
     terminal = settings["duration_nanoseconds"]
     ticks = [*range(0, terminal, period), terminal]
@@ -108,7 +108,7 @@ def check_project_scene(directory, project):
 def verify_integration_methods(command, template, root, scratch):
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
         project = read_json(template)
-        settings = project["simulation"]
+        settings = project["run"]["simulation"]
         fixed_step = method in ("newmark", "zhai")
         if fixed_step:
             configuration = root / "tools/dynamics_qualification/integration_configurations"
@@ -124,7 +124,7 @@ def verify_integration_methods(command, template, root, scratch):
         settings["duration_nanoseconds"] = 10_000_000
         settings["sample_period_nanoseconds"] = 500_000
         settings["frame_period_nanoseconds"] = 187_500
-        project["visual_definition"]["parts"][0]["size_meters"][0] = 1.25
+        project["model"]["visual_definition"]["parts"][0]["size_meters"][0] = 1.25
         budget = "maximum_internal_steps_per_advance"
         if fixed_step:
             steps, remainder = divmod(settings["duration_nanoseconds"], integration["step_size_nanoseconds"])
@@ -148,8 +148,8 @@ def verify_integration_methods(command, template, root, scratch):
         columns = scene["frame_table"]["columns"]
         bodies = columns["body_states"]
         height = bodies["offset"] + bodies["value_layout"].index("position_z_meters")
-        start_z = project["initial_state"]["free_bodies"][0]["position_meters"]["z"]
-        gravity = project["gravitational_acceleration_meters_per_second_squared"]
+        start_z = project["model"]["initial_state"]["free_bodies"][0]["position_meters"]["z"]
+        gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
         for row in rows:
             time = row[columns["time_seconds"]]
             assert abs(row[height] - (start_z + 0.5 * gravity * time**2)) < 2e-6
@@ -210,11 +210,11 @@ def verify_refusals(command, template, root, scratch):
                              ("unit quaternion", "rigid_body 'body'.initial_state.rotation_reference_from_body")):
         draft = read_json(template)
         if reason == "mass":
-            draft["vehicle_definition"]["rigid_bodies"][0]["mass_kilograms"] = 0
+            draft["model"]["vehicle_definition"]["rigid_bodies"][0]["mass_kilograms"] = 0
         elif reason == "unit quaternion":
-            draft["initial_state"]["free_bodies"][0]["rotation_reference_from_body"]["w"] = 2
+            draft["model"]["initial_state"]["free_bodies"][0]["rotation_reference_from_body"]["w"] = 2
         else:
-            draft["simulation"]["duration_nanoseconds"] = -1
+            draft["run"]["simulation"]["duration_nanoseconds"] = -1
         write_json(broken, draft)
         output = scratch / "rejected"
         failure = simulate(command, broken, root, output, success=False)
@@ -299,7 +299,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     # Save As names the vehicle and definition after its file. Compare the original asset identities too.
     identity = read_json(definition)
     for key in ("vehicle_name", "mechanical_definition_identifier"):
-        project["vehicle_definition"][key] = identity[key]
+        project["model"]["vehicle_definition"][key] = identity[key]
     write_json(project_file, project)
     actual = scratch / "project-result"
     simulate(command, project_file, root, actual)
@@ -336,17 +336,18 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
 
 def verify_track_without_contact(command, template, root, scratch):
     project = read_json(template)
-    track = read_json(scratch / "straight/gz18.vehicle_project.json")["track"]
+    track = read_json(scratch / "straight/gz18.vehicle_project.json")["run"]["track"]
     track["irregularity"] = None
     for key in ("curvature_profile", "vertical_profile", "superelevation_profile"):
         track["geometry"][key]["segments"][0]["length_meters"] = 1
     grade = 0.5
     track["geometry"]["vertical_profile"]["segments"][0]["centerline_upward_grade"] = grade
-    project["track"] = track
-    body = project["initial_state"]["free_bodies"][0]
+    project["run"]["track"] = track
+    project["model"]["initial_state"]["reference_frame"] = "track"
+    body = project["model"]["initial_state"]["free_bodies"][0]
     body["position_meters"]["x"] = -0.1
     body["body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"]["x"] = 4.4
-    project["simulation"].update(duration_nanoseconds=2_000_000_000, sample_period_nanoseconds=50_000_000,
+    project["run"]["simulation"].update(duration_nanoseconds=2_000_000_000, sample_period_nanoseconds=50_000_000,
                                  frame_period_nanoseconds=3_000_000_000)
     source = scratch / "short-line.vehicle_project.json"
     write_json(source, project)
@@ -370,13 +371,13 @@ def verify_track_without_contact(command, template, root, scratch):
 def verify_project_snapshots(command, service, root, project_file, scratch):
     saved = scratch / "saved"
     saved.mkdir()
-    name = read_json(project_file)["vehicle_definition"]["vehicle_name"]
+    name = read_json(project_file)["model"]["vehicle_definition"]["vehicle_name"]
     duration = {"subject": {"settings": "simulation_settings"}, "property": "duration_seconds"}
     memory_snapshot = scratch / "memory-snapshot"
     disk_snapshot = scratch / "disk-snapshot"
     with editing_session(service, root) as request:
         draft = read_json(project_file)
-        draft["vehicle_definition"]["vehicle_name"] = "unnamed model"
+        draft["model"]["vehicle_definition"]["vehicle_name"] = "unnamed model"
         write_json(scratch / "draft.vehicle_project.json", draft)
         request("new_project_from_template", directory=str(scratch), name="draft")
         refused = request("freeze_project", directory=str(memory_snapshot), accepted=False)

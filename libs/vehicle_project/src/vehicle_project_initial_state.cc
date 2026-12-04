@@ -17,7 +17,7 @@ void RequireTrackForContactStartup(const VehicleProject& project) {
     if (!project.track) {
         throw std::invalid_argument(
             "vehicle project: a resolved start-up state requires the track reference frame. "
-            "Wheel-rail contact cannot run without a line at $.track");
+            "Wheel-rail contact cannot run without a line at $.run.track");
     }
 }
 
@@ -38,16 +38,13 @@ struct CarrierNameBinding {
     std::string Carrier::* from;
     std::string Carrier::* to;
 
-    const std::string* Find(const configuration::VehicleContactRecord& contact,
-                            const std::string& name) const {
-        const auto& carriers = contact.declaration.carriers;
+    const std::string* Find(std::span<const Carrier> carriers, const std::string& name) const {
         const auto carrier = std::ranges::find(carriers, name, from);
         return carrier == carriers.end() ? nullptr : &((*carrier).*to);
     }
 
-    const std::string& Require(const configuration::VehicleContactRecord& contact,
-                               const std::string& name) const {
-        if (const auto* match = Find(contact, name))
+    const std::string& Require(std::span<const Carrier> carriers, const std::string& name) const {
+        if (const auto* match = Find(carriers, name))
             return *match;
         throw std::invalid_argument(
             "vehicle project: no contact carrier matches target support forces for '" + name + "'");
@@ -105,7 +102,8 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
         return {typeid(FreeBodyInitialState), name, {}};
     }
     if (type == typeid(configuration::WheelPairTargetSupportForces)) {
-        if (const auto* carrier = kCarrierOfBody.Find(project.contact_record->definition, name))
+        if (const auto* carrier =
+                kCarrierOfBody.Find(project.contact_record->definition.declaration.carriers, name))
             return {typeid(CarrierTargetSupportForces), *carrier, field};
     }
     if (type == typeid(Binding)) {
@@ -124,9 +122,9 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
     return location;
 }
 
-void ImportInitialState(VehicleProject& project,
-                        const configuration::ResolvedStartupState& startup_state) {
-    const configuration::VehicleDefinition& vehicle = project.vehicle_definition;
+ProjectInitialState ProjectInitialState::FromResolvedStartup(
+    const configuration::VehicleDefinition& vehicle, std::span<const Carrier> carriers,
+    const configuration::ResolvedStartupState& startup_state) {
     const configuration::StartupVehicleBinding& binding = startup_state.vehicle_binding;
     // Identifier equality is what binds a resolved state to a mechanical
     // definition; keeping the identifier current after an edit is the
@@ -141,19 +139,8 @@ void ImportInitialState(VehicleProject& project,
             vehicle.mechanical_definition_identifier + "'");
     }
 
-    const auto& contact = ContactDefinition(project);
-    const auto& profiles = startup_state.wheel_rail_binding;
-    const auto expected = StartupBindingFrom(*project.contact_record);
-    if (profiles.wheel_profile_identifier != expected.wheel_profile_identifier ||
-        profiles.wheel_rail_contact_strategy_identifier !=
-            expected.wheel_rail_contact_strategy_identifier) {
-        throw std::invalid_argument(
-            "vehicle project: the start-up wheel profile or contact strategy differs from the "
-            "contact record");
-    }
-
     ProjectInitialState initial{
-        .load_condition_identifier = startup_state.load_condition_identifier,
+        .reference_frame = InitialStateReferenceFrame::kTrack,
         .revolute_joints = startup_state.revolute_joint_startup_states,
         .ball_rpy_joints = startup_state.ball_rpy_joint_startup_states,
         .series_spring_viscous_dampers = startup_state.series_spring_viscous_damper_force_states,
@@ -168,21 +155,49 @@ void ImportInitialState(VehicleProject& project,
              body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
     }
     for (const auto& target : startup_state.wheel_pair_target_support_forces) {
-        const auto& carrier = kCarrierOfBody.Require(contact, target.station_reference_body_name);
+        const auto& carrier = kCarrierOfBody.Require(carriers, target.station_reference_body_name);
         initial.contact_carriers.push_back(
             {carrier, target.left_support_force_newtons, target.right_support_force_newtons});
     }
+    return initial;
+}
+
+RailProfileVerticalDatum RailProfileVerticalDatum::FromResolvedStartup(
+    const configuration::ResolvedStartupState& state) {
+    return {state.wheel_rail_binding.rail_profile_identifier,
+            state.rail_profile_reference_vertical_offset_meters};
+}
+
+void ImportInitialState(VehicleProject& project,
+                        const configuration::ResolvedStartupState& startup_state) {
+    const auto& contact = ContactDefinition(project);
+    auto initial = ProjectInitialState::FromResolvedStartup(
+        project.vehicle_definition, contact.declaration.carriers, startup_state);
+    const auto& profiles = startup_state.wheel_rail_binding;
+    const auto expected = StartupBindingFrom(*project.contact_record);
+    if (profiles.wheel_profile_identifier != expected.wheel_profile_identifier ||
+        profiles.wheel_rail_contact_strategy_identifier !=
+            expected.wheel_rail_contact_strategy_identifier) {
+        throw std::invalid_argument(
+            "vehicle project: the start-up wheel profile or contact strategy differs from the "
+            "contact record");
+    }
+
+    initial.load_condition_identifier = startup_state.load_condition_identifier;
     project.initial_state = std::move(initial);
     project.gravitational_acceleration_meters_per_second_squared =
         startup_state.gravitational_acceleration_meters_per_second_squared;
-    project.contact_record->rail_profile_vertical_datum = {
-        profiles.rail_profile_identifier,
-        startup_state.rail_profile_reference_vertical_offset_meters};
+    project.contact_record->rail_profile_vertical_datum =
+        RailProfileVerticalDatum::FromResolvedStartup(startup_state);
 }
 
 configuration::ResolvedStartupState GenerateResolvedStartupState(const VehicleProject& project) {
     const auto& initial = project.initial_state;
     const auto& contact = ContactDefinition(project);
+    if (initial.reference_frame != InitialStateReferenceFrame::kTrack) {
+        throw std::invalid_argument(
+            "$.model.initial_state.reference_frame: contact carriers require track coordinates");
+    }
     if (!project.gravitational_acceleration_meters_per_second_squared) {
         throw std::invalid_argument(
             "vehicle project: a resolved start-up state requires gravitational acceleration");
@@ -218,7 +233,8 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
                                                   body.*internal::kInitialBodyPosition.member);
     }
     for (const auto& target : initial.contact_carriers) {
-        const auto& body = kBodyOfCarrier.Require(contact, target.carrier_name);
+        const auto& body =
+            kBodyOfCarrier.Require(contact.declaration.carriers, target.carrier_name);
         state.wheel_pair_target_support_forces.push_back(
             {body, target.left_support_force_newtons, target.right_support_force_newtons});
     }
