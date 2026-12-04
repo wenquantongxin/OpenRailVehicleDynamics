@@ -188,7 +188,7 @@ export function VehicleModelingInterface() {
           focusRequest={focusRequest}
           onCommit={commit}
           onDismissRefusal={() => session.dismissEditRefusal()}
-          onSelectElement={selectElement}
+          onSelect={select}
           onChooseCreationOffer={(offer) => void session.chooseCreationOffer(offer)}
           onCreate={create}
           onCancelCreation={() => void session.cancelCreation()}

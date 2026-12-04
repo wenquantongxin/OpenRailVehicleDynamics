@@ -29,7 +29,7 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
         object["maximum_internal_steps_per_advance"] =
             integrators::kDefaultMaximumInternalStepsPerAdvance;
     auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
-    RequireValidIntegrationParameters(parameters);
+    RequireValidIntegrationParameters(parameters, /*include_series_force_parameters=*/true);
     return parameters;
 }
 

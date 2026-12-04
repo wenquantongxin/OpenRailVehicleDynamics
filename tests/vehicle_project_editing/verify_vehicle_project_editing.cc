@@ -1226,14 +1226,23 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
     };
     check(
         "must have finite positive mass",
-        [&](VehicleProject& project) { free_body_record(project).mass_kilograms = 0; }, free_body);
+        [&](VehicleProject& project) { free_body_record(project).mass_kilograms = 0; }, free_body,
+        "mass_kilograms");
     check(
-        "positive-definite centre-of-mass inertia tensor",
+        "finite positive moments of inertia",
         [&](VehicleProject& project) {
             free_body_record(project)
                 .inertia_moments_about_center_of_mass_kilogram_square_meters.setZero();
         },
-        free_body);
+        free_body, "inertia_moments_about_center_of_mass_kilogram_square_meters");
+    check(
+        "centre-of-mass inertia tensor that is not positive definite",
+        [&](VehicleProject& project) {
+            auto& body = free_body_record(project);
+            body.inertia_moments_about_center_of_mass_kilogram_square_meters.setOnes();
+            body.inertia_products_about_center_of_mass_kilogram_square_meters = {2.0, 0.0, 0.0};
+        },
+        free_body, "inertia_products_about_center_of_mass_kilogram_square_meters");
     check(
         "names 'missing_body', which this description never declares",
         [](VehicleProject& project) {

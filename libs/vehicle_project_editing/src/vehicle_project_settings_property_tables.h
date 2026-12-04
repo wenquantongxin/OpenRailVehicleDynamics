@@ -138,6 +138,8 @@ struct SettingsRecordProperty {
     PropertyTitle title;
     std::variant<ReadOnlySettingsMember<Record>, EditableSettingsMember<Record>> member;
     bool (*available)(const Record&) = [](const Record&) { return true; };
+    // A conditional section supplies its title only when the field applies to the project.
+    std::optional<Title> (*section_if_applicable)(const vehicle_project::VehicleProject&){};
 
     [[nodiscard]] constexpr bool editable() const {
         return std::holds_alternative<EditableSettingsMember<Record>>(member);

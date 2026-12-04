@@ -46,7 +46,7 @@ const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', '
   'advance', 'observation', 'publication'];
 const domainCommands = ['generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
-const domainMessageTerms = ['relative phases', 'harmonics'];
+const domainMessageTerms = ['relative phases', 'harmonics', 'internal force states of all', 'internal force state of 1', '串联力元的内力状态'];
 const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepted_time_seconds', 'terminal_time_seconds',
   'simulation_results', 'working_directories', 'output_directory', 'COMPLETE', 'failure_result.json', 'original_message'];
 
@@ -93,6 +93,7 @@ const propertyNames = ['duration_seconds', 'sample_period_seconds', 'maximum_int
 
 /** The titles the service gives, in both languages, as the contracts state them: rows of the model tree, kinds, the attachment's, and property sections. */
 const titles = [
+  ['Internal force settings', '内力数值设置'],
   'Grid: track frame', '网格：线路坐标系',
   ['CVODE BDF2', '后向差分（最高二阶）'],
   ['CVODE BDF5', '后向差分（最高五阶）'],

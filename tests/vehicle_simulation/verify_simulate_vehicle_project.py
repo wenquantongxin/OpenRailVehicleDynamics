@@ -84,10 +84,13 @@ def verify_integration_methods(command, template, root, scratch):
             configuration = root / "tools/dynamics_qualification/integration_configurations"
             integration = read_json(configuration / (method + "_explicit_trial.json"))
             del integration["schema_version"]
+            if method == "newmark":
+                integration["newton"]["scales"]["force"] = {"correction": 0, "residual": -1, "reference": 0}
             settings["integration"] = integration
         else:
             integration = settings["integration"]
             integration["method"] = method
+            integration["series_force_absolute_tolerance_newtons"] = -1
         settings["duration_nanoseconds"] = 10_000_000
         settings["sample_period_nanoseconds"] = 500_000
         budget = "maximum_internal_steps_per_advance"

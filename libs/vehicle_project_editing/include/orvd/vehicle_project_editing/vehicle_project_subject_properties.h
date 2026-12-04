@@ -180,6 +180,14 @@ struct PropertyReading {
     std::optional<PropertyValue> value;
 };
 
+// A read-only link from an element's properties to the settings that apply to it.
+struct SubjectLink {
+    Title title;
+    PropertySubject subject;
+};
+
+[[nodiscard]] std::optional<SubjectLink> ElementPropertyLink(vehicle_project::ElementKind kind);
+
 // Properties declared by the kind, including its initial state where applicable.
 [[nodiscard]] std::span<const PropertyDescription> DescribeElementProperties(
     vehicle_project::ElementKind kind);

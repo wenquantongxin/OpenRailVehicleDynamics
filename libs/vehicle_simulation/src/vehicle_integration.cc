@@ -8,19 +8,6 @@
 namespace orvd::vehicle_simulation {
 namespace {
 
-integrators::ContinuousStateErrorTolerances PhysicalTolerances(
-    const system_assembly::SystemInstance& system, double relative, double position,
-    double velocity, double force) {
-    Eigen::VectorXd absolute(system.continuous_state_size());
-    const auto q = system.generalized_positions_state_range();
-    const auto v = system.generalized_velocities_state_range();
-    const auto z = system.series_spring_damper_force_state_range();
-    absolute.segment(q.start(), q.size()).setConstant(position);
-    absolute.segment(v.start(), v.size()).setConstant(velocity);
-    absolute.segment(z.start(), z.size()).setConstant(force);
-    return {relative, std::move(absolute)};
-}
-
 auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
                                 integrators::ContinuousStateErrorTolerances tolerances)
     -> integrators::SystemIntegrationMethodConfiguration {
@@ -55,10 +42,9 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const auto& ode = std::get<configuration::OdeIntegrationParameters>(parameters.method);
     return integrators::SystemIntegrationConfiguration{
         MakeOdeMethodConfiguration(
-            ode.method, PhysicalTolerances(system, ode.relative_tolerance,
-                                           ode.generalized_position_absolute_tolerance,
-                                           ode.generalized_velocity_absolute_tolerance,
-                                           ode.series_force_absolute_tolerance_newtons)),
+            ode.method, ode.MakeErrorTolerances(system.generalized_positions_state_range().size(),
+                                                system.generalized_velocities_state_range().size(),
+                                                system.series_spring_damper_force_state_range().size())),
         budget};
 }
 

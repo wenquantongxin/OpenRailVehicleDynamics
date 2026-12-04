@@ -16,14 +16,11 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
     {OdeIntegrationMethod::kRadau5, integrators::method_words::kRadau5},
 };
 
-void RequireValidOdeTolerances(const OdeIntegrationParameters& method) {
+void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states) {
     const auto absolute_fields = std::span(internal::kOdeTolerances).subspan(1);
-    Eigen::VectorXd absolute(absolute_fields.size());
-    for (std::size_t index = 0; index < absolute_fields.size(); ++index)
-        absolute[index] = method.*absolute_fields[index].member;
     try {
-        const integrators::ContinuousStateErrorTolerances tolerances(method.relative_tolerance,
-                                                                     std::move(absolute));
+        // One entry per active family suffices to check its scalar and locate a refusal.
+        const auto tolerances = method.MakeErrorTolerances(1, 1, has_series_force_states ? 1 : 0);
         if (method.method == OdeIntegrationMethod::kRadau5)
             integrators::RequireValidRadau5Tolerances(tolerances);
     } catch (const integrators::ToleranceParameterError& error) {
@@ -34,6 +31,15 @@ void RequireValidOdeTolerances(const OdeIntegrationParameters& method) {
 }
 
 }  // namespace
+
+integrators::ContinuousStateErrorTolerances OdeIntegrationParameters::MakeErrorTolerances(
+    int position_count, int velocity_count, int series_force_state_count) const {
+    Eigen::VectorXd absolute(position_count + velocity_count + series_force_state_count);
+    absolute.head(position_count).setConstant(generalized_position_absolute_tolerance);
+    absolute.segment(position_count, velocity_count).setConstant(generalized_velocity_absolute_tolerance);
+    absolute.tail(series_force_state_count).setConstant(series_force_absolute_tolerance_newtons);
+    return {relative_tolerance, std::move(absolute)};
+}
 
 SimulationSettingsError::SimulationSettingsError(std::string name, std::string reason)
     : std::invalid_argument(std::move(reason)), field(std::move(name)) {}
@@ -61,23 +67,24 @@ std::string internal::NewtonParameterPath(std::string_view family, std::string_v
                           : "newton.scales." + std::string(family) + "." + std::string(field);
 }
 
-void RequireValidIntegrationParameters(const IntegrationParameters& parameters) {
+void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
+                                       bool include_series_force_parameters) {
     if (parameters.maximum_internal_steps_per_advance == 0)
         throw SimulationSettingsError("maximum_internal_steps_per_advance",
                                       "advance budget must be positive");
     std::visit(
-        [](const auto& method) {
+        [include_series_force_parameters](const auto& method) {
             if constexpr (requires { method.step_size_nanoseconds; }) {
                 if (method.step_size_nanoseconds == 0)
                     throw SimulationSettingsError("step_size_nanoseconds",
                                                   "step size must be positive");
             } else {
-                RequireValidOdeTolerances(method);
+                RequireValidOdeTolerances(method, include_series_force_parameters);
             }
             if constexpr (std::is_same_v<std::decay_t<decltype(method)>,
                                          NewmarkIntegrationParameters>) {
                 try {
-                    integrators::RequireValidNewtonParameters(method.newton);
+                    integrators::RequireValidNewtonParameters(method.newton, include_series_force_parameters);
                 } catch (const integrators::NewtonParameterError& error) {
                     throw SimulationSettingsError(
                         internal::NewtonParameterPath(error.family, error.field), error.what());
@@ -87,7 +94,8 @@ void RequireValidIntegrationParameters(const IntegrationParameters& parameters) 
         parameters.method);
 }
 
-void RequireValidSimulationSettings(const SimulationSettings& settings) {
+void RequireValidSimulationSettings(const SimulationSettings& settings,
+                                    bool has_series_force_states) {
     std::uint64_t duration;
     try {
         duration =
@@ -99,7 +107,7 @@ void RequireValidSimulationSettings(const SimulationSettings& settings) {
                                           : "sample_period_nanoseconds",
                                       error.what());
     }
-    RequireValidIntegrationParameters(settings.integration);
+    RequireValidIntegrationParameters(settings.integration, has_series_force_states);
     std::visit(
         [&](const auto& method) {
             if constexpr (requires { method.step_size_nanoseconds; }) {

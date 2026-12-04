@@ -173,18 +173,14 @@ void VerifyLayoutAndTypes() {
 
     Fixture empty(false);
     const auto empty_state = empty.State();
-    const auto empty_expanded = NewmarkCoordinateLayout(empty.model, 0).Expand(input, empty_state.head(nq));
+    auto unused_invalid = input;
+    unused_invalid.nonlinear_solver.force = {0.0, -1.0, std::numeric_limits<double>::infinity()};
+    const auto empty_expanded = NewmarkCoordinateLayout(empty.model, 0).Expand(unused_invalid, empty_state.head(nq));
     Expect(empty_expanded.nonlinear_solver.internal_state_residual_scales.size() == 0 &&
            empty_expanded.nonlinear_solver.unknown_reference_scales.size() == nq,
            "empty internal-state layout rejected");
-    auto unused_invalid = input;
-    unused_invalid.nonlinear_solver.force.correction = 0.0;
-    Reject([&] { (void)NewmarkCoordinateLayout(empty.model, 0).Expand(unused_invalid, empty_state.head(nq)); },
-           "unused force family allowed zero");
-    unused_invalid = input;
-    unused_invalid.nonlinear_solver.force.reference = std::numeric_limits<double>::infinity();
-    Reject([&] { (void)NewmarkCoordinateLayout(empty.model, 0).Expand(unused_invalid, empty_state.head(nq)); },
-           "unused force family allowed non-finite scale");
+    Reject([&] { (void)layout.Expand(unused_invalid, physical.head(nq)); },
+           "invalid scales accepted for a nonempty force state");
 
     // All geometry families are validated even when a scalar oscillator uses
     // only a revolute coordinate.
@@ -326,10 +322,9 @@ void VerifyPublicBoundary() {
     auto empty_context = empty.system->CreateDefaultRuntimeContext(0.0);
     invalid = Configuration();
     invalid.nonlinear_solver.force.reference = 0.0;
-    Reject([&] {
-        SystemContinuousStateAdvancer rejected(*empty.system, *empty.plan, *empty_context,
-            SystemIntegrationConfiguration(invalid), NoCallTimeAppliedForces{});
-    }, "public unused force family was not validated");
+    SystemContinuousStateAdvancer empty_advancer(*empty.system, *empty.plan, *empty_context,
+        SystemIntegrationConfiguration(invalid), NoCallTimeAppliedForces{});
+    empty_advancer.AdvanceTo(invalid.nominal_step_size_seconds);
 
     // Compare a real ABA exception with the one crossing the system boundary:
     // neither its dynamic type nor original message may be recategorized.

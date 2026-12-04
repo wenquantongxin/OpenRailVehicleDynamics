@@ -13,8 +13,11 @@ test('a method change exposes its parameters and a budget refusal focuses the ru
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
   const method = page.locator('[data-property="method"] select');
+  await method.waitFor();
+  assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
+  assert.equal(await page.locator('[data-property^="newton.scales.force."]').count(), 0);
   const duration = page.locator('[data-property="duration_seconds"] input');
   await duration.fill('20');
   await duration.press('Enter');
@@ -27,4 +30,22 @@ test('a method change exposes its parameters and a budget refusal focuses the ru
   await budget.press('Enter');
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   assert.equal(await method.inputValue(), 'newmark');
+});
+
+test('both kinds of series force element link to the settings for all their internal states', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /IRW/ }).click();
+  const panel = page.locator('.properties-panel');
+  for (const name of ['sslatdmp_0_mk_front_BF_SLD', 'front_ss_antihunting_A']) {
+    await page.getByRole('searchbox').fill(name);
+    await page.locator(`[data-element$=":${name}"] .row-label`).click();
+    await panel.getByRole('button', { name: 'Internal force settings 内力数值设置' }).click();
+    await panel.getByRole('heading', { name: /作用于全部 14 个串联力元的内力状态/ }).waitFor();
+    await panel.locator('[data-property="series_force_absolute_tolerance_newtons"] input').waitFor();
+  }
+  await panel.locator('[data-property="method"] select').selectOption('newmark');
+  const section = panel.locator('.property-section').filter({ has: page.getByRole('heading', { name: /作用于全部 14 个串联力元的内力状态/ }) });
+  await section.getByText('Series force correction (N)', { exact: true }).waitFor();
+  assert.equal(await section.getByRole('textbox').count(), 3);
 });

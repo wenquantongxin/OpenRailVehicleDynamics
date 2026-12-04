@@ -1,7 +1,8 @@
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
-import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference } from '../service/vehicle_modeling_service_protocol.ts';
+import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
 import { AttachmentChangeForm } from './AttachmentChangeForm.tsx';
+import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { BodyAttachingHead } from './BodyAttachingHead.tsx';
 import { BodyAttachmentSummary } from './BodyAttachmentSummary.tsx';
 import { BodyToAttachChooser } from './BodyToAttachChooser.tsx';
@@ -29,7 +30,7 @@ export function SelectionPropertyPanel(props: {
   focusRequest: PropertyFocusRequest | null;
   onCommit: SetProperty;
   onDismissRefusal: () => void;
-  onSelectElement: (element: ElementReference) => void;
+  onSelect: (subject: PropertySubject) => void;
   onChooseCreationOffer: (offer: CreationOffer) => void;
   onCreate: CreateElement;
   onCancelCreation: () => void;
@@ -46,6 +47,7 @@ export function SelectionPropertyPanel(props: {
   const elements = state.outline?.elements ?? [];
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
+  const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
   const attachmentOf = (kind: string) => state.elementKinds.find((each) => each.kind === kind)?.attachment ?? null;
   const properties =
@@ -73,7 +75,7 @@ export function SelectionPropertyPanel(props: {
         offersFree={offersFree}
         elements={elements}
         refusal={attachmentChange.refusal}
-        onSelectElement={props.onSelectElement}
+        onSelectElement={selectElement}
         onApply={props.onSetAttachment}
         onCancel={props.onCancelAttachmentChange}
       />
@@ -121,7 +123,9 @@ export function SelectionPropertyPanel(props: {
       </p>
     );
   } else if (selectedElement !== null) {
-    const description = attachmentOf(selectedElement.kind);
+    const kind = state.elementKinds.find((each) => each.kind === selectedElement.kind);
+    const description = kind?.attachment ?? null;
+    const link = kind?.link;
     let below;
     if (state.pendingRemoval !== null) {
       below = <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
@@ -135,9 +139,14 @@ export function SelectionPropertyPanel(props: {
               description={description}
               attachment={state.attachment}
               kinds={state.elementKinds}
-              onSelectElement={props.onSelectElement}
+              onSelectElement={selectElement}
               onChange={props.onStartChangingAttachment}
             />
+          )}
+          {link && (
+            <button type="button" className="property-link" onClick={() => props.onSelect(link.subject)}>
+              <BilingualTitleText title={link.title} />
+            </button>
           )}
           {properties}
         </>

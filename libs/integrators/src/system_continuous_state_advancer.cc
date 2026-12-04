@@ -41,10 +41,11 @@ void ValidateConfiguration(
     const system_assembly::CompiledSystemPlan& plan,
     system_assembly::SystemRuntimeContext& accepted) {
     // Scalar checks precede model binding and every backend/worker allocation.
-    std::visit([](const auto& method) {
+    const auto z = system.series_spring_damper_force_state_range();
+    std::visit([&](const auto& method) {
         using Method = std::decay_t<decltype(method)>;
         if constexpr (std::is_same_v<Method, NewmarkConfiguration>) {
-            internal::ValidateNewmarkConfiguration(method);
+            internal::ValidateNewmarkConfiguration(method, z.size());
         } else if constexpr (std::is_same_v<Method, ZhaiConfiguration>) {
             if (!std::isfinite(method.step_size_seconds) || method.step_size_seconds <= 0.0) {
                 throw std::invalid_argument("zhai.step_size_seconds must be positive and finite");
@@ -57,7 +58,6 @@ void ValidateConfiguration(
     const auto& model = component.model();
     const auto q = system.generalized_positions_state_range();
     const auto v = system.generalized_velocities_state_range();
-    const auto z = system.series_spring_damper_force_state_range();
     if (q.start() != 0 || q.size() != model.num_generalized_positions() ||
         v.start() != q.size() || v.size() != model.num_generalized_velocities() ||
         z.start() != q.size() + v.size() || z.size() < 0 ||

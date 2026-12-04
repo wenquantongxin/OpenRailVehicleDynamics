@@ -135,11 +135,11 @@ void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const 
     for (std::size_t index = 0; index < vehicle.rigid_bodies.size(); ++index) {
         const auto& body = vehicle.rigid_bodies[index];
         const std::string body_path = ElementPath(path + ".rigid_bodies", index);
-        if (!(body.mass_kilograms > 0.0)) {
-            throw std::invalid_argument(body_path +
-                                        ".mass_kilograms must be a positive number of kilograms");
+        try {
+            RequireValidRigidBodyInertia(body);
+        } catch (const RecordValidationError<>& error) {
+            throw std::invalid_argument(body_path + "." + error.field_name + ": " + error.what());
         }
-        ThrowIfSingularFreeBodyCenterOfMassInertia(body, body_path);
     }
     for (std::size_t index = 0; index < vehicle.fixed_frames.size(); ++index) {
         const auto& rotation = vehicle.fixed_frames[index].rotation_in_body_frame;

@@ -38,7 +38,7 @@ struct NewmarkNewtonConfiguration final {
     /// supplied state, so rounding may change the reference and expanded scales.
     /// The reference and scales are committed together only on success.
     CoordinateNewtonScales quaternion;
-    /// Series spring-damper internal forces. Empty force state is supported.
+    /// Series spring-damper internal forces. Unused when there are no force states.
     SeriesForceNewtonScales force;
     bool operator==(const NewmarkNewtonConfiguration&) const = default;
 };
@@ -88,7 +88,8 @@ struct NewtonParameterError : std::invalid_argument {
     std::string field;
 };
 
-void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver);
+void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver,
+                                  bool include_series_force_parameters);
 
 struct NewmarkConfiguration final {
     /// Positive finite nominal and maximum step size, in seconds.

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <set>
@@ -175,6 +176,51 @@ void VerifySimulationEditPreservesPreview(const ReferenceVehicle& reference,
     require_preview(true);
     session.Redo();
     require_preview(false);
+}
+
+void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(reference), ORVD_TEST_DATA_ROOT);
+    const auto settings = ProjectSettings::kSimulationSettings;
+    std::vector<vehicle_project::ElementReference> elements;
+    for (const auto kind : {vehicle_project::ElementKind::kSeriesSpringViscousDamper,
+                            vehicle_project::ElementKind::kPointToPointSeriesSpringBilinearDamper}) {
+        const auto names = vehicle_project_editing::CollectElementNames(session.project(), kind);
+        Require(!names.empty(), "the model must contain both kinds of series force element");
+        for (const auto& name : names)
+            elements.push_back({kind, name});
+    }
+    const auto check_fields = [&](std::size_t count, std::initializer_list<std::string_view> fields) {
+        const auto readings = vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
+        std::vector<std::string_view> shown;
+        for (const auto& reading : readings) {
+            const auto name = reading.description.name;
+            if (name != "series_force_absolute_tolerance_newtons" && !name.starts_with("newton.scales.force."))
+                continue;
+            Require(reading.description.section && reading.description.section->zh ==
+                        "作用于全部 " + std::to_string(count) + " 个串联力元的内力状态",
+                    "incorrect number of elements in the shared force settings");
+            shown.push_back(name);
+        }
+        Require(std::ranges::equal(shown, fields), "unexpected series force settings");
+    };
+    check_fields(elements.size(), {"series_force_absolute_tolerance_newtons"});
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"newmark"}),
+                                          "select Newmark");
+    const std::initializer_list<std::string_view> scales{
+        "newton.scales.force.correction", "newton.scales.force.residual", "newton.scales.force.reference"};
+    check_fields(elements.size(), scales);
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.reference", 0.0),
+                                          "set a draft force scale");
+    for (const auto& element : elements)
+        editing_verification::RequireAccepted(session.RemoveElement(element), "remove " + element.name);
+    check_fields(0, {});
+    editing_verification::RequireCheckPasses(session, "no remaining series force element");
+    session.Undo();
+    check_fields(1, scales);
+    const auto refusals = session.CheckMechanics().refusals;
+    Require(refusals.size() == 1 && refusals.front().subject == PropertySubject{settings} &&
+                refusals.front().property_name == "newton.scales.force.reference",
+            "restoring the force element did not locate the preserved invalid scale");
 }
 
 void VerifyGravity(const ReferenceVehicle& gz18) {
@@ -648,6 +694,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(work_directory);
 
         VerifySettingsWords();
+        VerifySeriesForceSettings(irw);
         VerifyLineRefusalLocations(gz18);
         VerifySimulationEditPreservesPreview(gz18, std::nullopt);
         VerifySimulationEditPreservesPreview(gz18, track_irregularity::AarTrackClass::kAar5);

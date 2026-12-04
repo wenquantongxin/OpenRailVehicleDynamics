@@ -126,6 +126,19 @@ Property NewtonScale(PropertyTitle title) {
     return MethodNumber<&Newmark::newton, family.member, scale.member>(name, title);
 }
 
+Property ForSeriesForceStates(Property property) {
+    property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
+        const auto count = SeriesForceElementCount(project.vehicle_definition);
+        if (count == 0)
+            return std::nullopt;
+        const auto number = std::to_string(count);
+        return Title{count == 1 ? "Applies to the internal force state of 1 series force element"
+                                : "Applies to the internal force states of all " + number + " series force elements",
+                     "作用于全部 " + number + " 个串联力元的内力状态"};
+    };
+    return property;
+}
+
 template <auto access, bool seconds = false>
 constexpr ConvertedText IntegerProperty() {
     return {[](const Record& settings) {
@@ -207,7 +220,8 @@ SimulationSettingsProperties() {
         OdeTolerance<kRelativeTolerance>({"Relative tolerance", "相对容差"}),
         OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
         OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
-        OdeTolerance<kForceTolerance>({"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"}),
+        ForSeriesForceStates(OdeTolerance<kForceTolerance>(
+            {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"})),
         {SimulationPropertyForField("step_size_nanoseconds"),
          {"Nominal step size (s)", "名义步长 (s)"},
          Member(IntegerProperty<step, true>()),
@@ -242,9 +256,12 @@ SimulationSettingsProperties() {
             {"Quaternion acceleration residual (1/s²)", "四元数加速度残差尺度 (1/s²)"}),
         NewtonScale<kQuaternion, kAccelerationReference>(
             {"Quaternion acceleration reference (1/s²)", "四元数加速度参考尺度 (1/s²)"}),
-        NewtonScale<kForce, kCorrection>({"Series force correction (N)", "串联内力修正尺度 (N)"}),
-        NewtonScale<kForce, kResidual>({"Series force residual (N)", "串联内力残差尺度 (N)"}),
-        NewtonScale<kForce, kReference>({"Series force reference (N)", "串联内力参考尺度 (N)"}),
+        ForSeriesForceStates(NewtonScale<kForce, kCorrection>(
+            {"Series force correction (N)", "串联内力修正尺度 (N)"})),
+        ForSeriesForceStates(NewtonScale<kForce, kResidual>(
+            {"Series force residual (N)", "串联内力残差尺度 (N)"})),
+        ForSeriesForceStates(NewtonScale<kForce, kReference>(
+            {"Series force reference (N)", "串联内力参考尺度 (N)"})),
     });
     return properties;
 }

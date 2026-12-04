@@ -17,9 +17,9 @@ void RequirePositive(double value, const std::string& field) {
 
 }  // namespace
 
-void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration) {
+void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int series_force_state_count) {
     RequirePositive(configuration.nominal_step_size_seconds, "nominal_step_size_seconds");
-    RequireValidNewtonParameters(configuration.nonlinear_solver);
+    RequireValidNewtonParameters(configuration.nonlinear_solver, series_force_state_count != 0);
 }
 
 NewmarkCoordinateLayout::NewmarkCoordinateLayout(
@@ -78,7 +78,7 @@ NewmarkCoordinateLayout::NewmarkCoordinateLayout(
 NewmarkCoreConfiguration NewmarkCoordinateLayout::Expand(
     const NewmarkConfiguration& configuration,
     const Eigen::Ref<const Eigen::VectorXd>& reference_q) const {
-    ValidateNewmarkConfiguration(configuration);
+    ValidateNewmarkConfiguration(configuration, nz_);
     if (reference_q.size() != nq_ || !reference_q.allFinite()) {
         throw std::invalid_argument("Newmark configuration: reference_q has invalid size or non-finite entries");
     }

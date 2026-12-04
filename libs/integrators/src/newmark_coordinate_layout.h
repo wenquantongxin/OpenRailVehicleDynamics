@@ -7,9 +7,8 @@
 
 namespace orvd::integrators::internal {
 
-// Scalar validation is independent of the model and is performed before any
-// dynamics evaluation. Even a family unused by the model must be valid.
-void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration);
+// Validate before evaluating dynamics. Force scales apply only to force states.
+void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int series_force_state_count);
 
 // Immutable coordinate semantics derived from finalized model handles. The
 // owner has already verified that nz is the system's declared series-force

@@ -199,6 +199,8 @@ export interface ElementKindDescription {
   kind: string;
   title: BilingualTitle;
   properties: PropertyDescription[];
+  /** A related subject offered in the property panel for this kind. */
+  link?: { title: BilingualTitle; subject: PropertySubject };
   /** Null for every kind but the one whose elements are attached. */
   attachment: AttachmentDescription | null;
 }
@@ -597,10 +599,15 @@ function attachmentDescription(value: unknown, kind: string): AttachmentDescript
 export function readElementKinds(result: unknown): ElementKindDescription[] {
   return list(field(result, 'element_kinds', 'describe_element_kinds'), 'element_kinds').map((entry) => {
     const kind = text(field(entry, 'kind', 'element kind'), 'element kind.kind');
+    const link = (entry as { link?: unknown }).link;
     return {
       kind,
       title: readTitle(field(entry, 'title', kind), `${kind}.title`),
       properties: list(field(entry, 'properties', kind), `${kind}.properties`).map(propertyDescription),
+      link: link === undefined ? undefined : {
+        title: readTitle(field(link, 'title', kind), 'link.title'),
+        subject: readSubject(field(link, 'subject', kind), 'link.subject'),
+      },
       attachment: nullable(field(entry, 'attachment', kind), (attachment) => attachmentDescription(attachment, kind)),
     };
   });

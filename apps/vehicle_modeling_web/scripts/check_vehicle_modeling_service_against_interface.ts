@@ -255,6 +255,7 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
     assert.equal(await session.setProperty({ element: entry.element }, entry.property.name, -entry.property.value!), true);
     if (checkStatus(session.state) === 'failed') {
       refused = session.state;
+      assert.equal(refused.check!.report.refusals[0]?.property, entry.property.name);
       break;
     }
     await settled(session, session.undo());
@@ -262,7 +263,6 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   refused ??= fail('no negated number made the check refuse');
   const [refusal] = refused.check!.report.refusals;
   assert.deepEqual(refusal?.subject, refused.selection);
-  assert.equal(refusal.property, null);
   assert.ok(refusal.message.length > 0);
   assert.ok(previewIsStale(refused), 'a refused check keeps the older drawing');
 

@@ -322,6 +322,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
             "1", "0.0005", "1000000", "cvode_bdf2")
 
     service.accepted("new_project_from_template", directory=str(templates), name="single_body")
+    assert tolerances[-1] not in values()
+    service.accepted("open_vehicle", **gz18)
     original = values()
     changed = [2e-7, 3e-8, 4e-6, 0.25]
     for key, value in zip(tolerances, changed):
@@ -1380,8 +1382,13 @@ def main():
 
     kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
     assert [kind["kind"] for kind in kinds] == ELEMENT_KINDS
-    assert all(set(kind) == {"kind", "title", "attachment", "properties"}
-               and is_title(kind["title"]) for kind in kinds)
+    for kind in kinds:
+        assert set(kind) - {"link"} == {"kind", "title", "attachment", "properties"} and is_title(kind["title"])
+        if kind["kind"] in ("series_spring_viscous_damper", "point_to_point_series_spring_bilinear_damper"):
+            assert is_title(kind["link"]["title"])
+            assert kind["link"]["subject"] == {"settings": "simulation_settings"}
+        else:
+            assert "link" not in kind
     assert len({kind["title"]["en"] for kind in kinds}) == len(kinds), "two kinds share a title"
     described = {kind["kind"]: kind["properties"] for kind in kinds}
     # A rigid body's properties are shown in sections, each one run of

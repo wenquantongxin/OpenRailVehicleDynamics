@@ -914,6 +914,19 @@ button.row-label {
   scrollbar-width: thin;
 }
 
+.property-link {
+  align-self: flex-start;
+  margin: 6px 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-deep);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .property {
   padding: 8px 12px 9px;
   border-bottom: 1px solid var(--line);

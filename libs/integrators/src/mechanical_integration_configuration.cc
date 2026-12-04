@@ -13,7 +13,8 @@ NewtonParameterError::NewtonParameterError(std::string scale_family, std::string
       family(std::move(scale_family)),
       field(std::move(member)) {}
 
-void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver) {
+void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver,
+                                  bool include_series_force_parameters) {
     using namespace newton_fields;
     if (solver.maximum_iterations < 1)
         throw NewtonParameterError("", kMaximumIterations.name, " must be positive");
@@ -27,7 +28,8 @@ void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver) {
     };
     for (const auto& family : kCoordinateFamilies)
         validate_scales(family, kCoordinateScales);
-    validate_scales(kForce, kForceScales);
+    if (include_series_force_parameters)
+        validate_scales(kForce, kForceScales);
 }
 
 }  // namespace orvd::integrators

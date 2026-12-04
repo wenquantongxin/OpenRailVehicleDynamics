@@ -37,3 +37,26 @@ test('both check lists navigate located refusals and show unlocated reasons as t
     await page.locator('[data-property="initial_state.rotation_reference_from_body"] input:focus').waitFor();
   }
 });
+
+test('mass and inertia refusals focus the field that can correct the body', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /Single rigid body/ }).click();
+  await page.locator('[data-element="rigid_body:body"] .row-label').click();
+  for (const [name, invalid, reason] of [
+    ['mass_kilograms', '0', /finite positive mass/],
+    ['inertia_moments_about_center_of_mass_kilogram_square_meters', '0', /finite positive moments/],
+    ['inertia_products_about_center_of_mass_kilogram_square_meters', '1', /inertia tensor.*not positive definite/],
+  ] as const) {
+    const field = page.locator(`[data-property="${name}"] input`).first();
+    const original = await field.inputValue();
+    await field.fill(invalid);
+    await field.press('Enter');
+    await page.getByRole('button', { name: /Check failed/ }).waitFor();
+    await (await openMessages(page)).getByRole('button', { name: reason }).click();
+    await page.locator(`[data-property="${name}"] input:focus`).waitFor();
+    await field.fill(original);
+    await field.press('Enter');
+    await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  }
+});

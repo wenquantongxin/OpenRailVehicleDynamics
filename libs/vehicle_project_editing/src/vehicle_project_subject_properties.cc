@@ -390,7 +390,13 @@ std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& projec
         if (!property.available(*record)) {
             continue;
         }
-        readings.push_back({descriptions[index],
+        auto description = descriptions[index];
+        if (property.section_if_applicable) {
+            description.section = property.section_if_applicable(project);
+            if (!description.section)
+                continue;
+        }
+        readings.push_back({std::move(description),
                             std::visit(
                                 [record](const auto& held) {
                                     return std::visit(
@@ -411,6 +417,15 @@ std::span<const PropertyDescription> DescribeElementProperties(ElementKind kind)
         static const auto descriptions = Descriptions<Kind>(std::nullopt);
         return descriptions;
     });
+}
+
+std::optional<SubjectLink> ElementPropertyLink(ElementKind kind) {
+    if (kind == ElementKind::kSeriesSpringViscousDamper ||
+        kind == ElementKind::kPointToPointSeriesSpringBilinearDamper) {
+        return SubjectLink{{"Internal force settings", "内力数值设置"},
+                           ProjectSettings::kSimulationSettings};
+    }
+    return std::nullopt;
 }
 
 std::vector<PropertyDescription> DescribeElementProperties(ElementKind kind,

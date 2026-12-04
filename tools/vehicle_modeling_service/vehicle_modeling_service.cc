@@ -284,6 +284,8 @@
 //        "free_only_properties": ["<name>", ...]}
 //     Every element kind, in the order above, with the name people know it by
 //     and its properties described in the order get_properties returns them.
+//     An optional link {"title": <title>, "subject": <subject>} leads from
+//     this element's properties to related settings.
 //     editable says whether the kind's property can be edited at all.
 //     attachment is null but for the rigid body, which states how it is
 //     attached: free in the world, titled free_title, or by a joint of one of
@@ -996,14 +998,17 @@ Json DescribeElementKinds(orvd::vehicle_project::InitialStateReferenceFrame fram
              orvd::vehicle_project_editing::DescribeElementProperties(kind, frame)) {
             properties.push_back(EncodeDescription(description));
         }
-        kinds.push_back(Json{
+        Json description{
             {"kind", NameOfElementKind(kind)},
             {"title", EncodeTitle(orvd::vehicle_project_editing::ElementKindTitle(kind))},
             {"attachment", kind == ElementKind::kRigidBody
                                ? EncodeAttachmentDescription(
                                      orvd::vehicle_project_editing::DescribeRigidBodyAttachment())
                                : Json(nullptr)},
-            {"properties", std::move(properties)}});
+            {"properties", std::move(properties)}};
+        if (const auto link = orvd::vehicle_project_editing::ElementPropertyLink(kind))
+            description["link"] = {{"title", EncodeTitle(link->title)}, {"subject", EncodeSubject(link->subject)}};
+        kinds.push_back(std::move(description));
     }
     return Json{{"element_kinds", std::move(kinds)}};
 }

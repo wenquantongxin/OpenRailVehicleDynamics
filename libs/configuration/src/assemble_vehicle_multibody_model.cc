@@ -1,6 +1,5 @@
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
 
-#include <cmath>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -34,13 +33,6 @@ using multibody_model::RigidBodyHandle;
 // source, not against anything the record and the model can check between them.
 multibody_runtime::RigidBodyInertiaParameters UnitInertiaAboutBodyOrigin(
     const VehicleRigidBodyDefinition& body) {
-    if (!std::isfinite(body.mass_kilograms) ||
-        !(body.mass_kilograms > 0.0)) {
-        throw std::invalid_argument("rigid body '" + body.name +
-                                    "' must have finite positive mass");
-    }
-    internal::ThrowIfSingularFreeBodyCenterOfMassInertia(
-        body, "rigid body '" + body.name + "'");
     const Eigen::Vector3d& c = body.center_of_mass_in_body_frame_meters;
     const Eigen::Vector3d& moments =
         body.inertia_moments_about_center_of_mass_kilogram_square_meters;
@@ -290,6 +282,7 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
     std::unordered_map<std::string, RigidBodyHandle> bodies;
     std::unordered_map<std::string, FrameHandle> frames;
     for (const VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
+        RequireValidRigidBodyInertia(body);
         const RigidBodyHandle handle = WithRecordLocation(typeid(body), body.name, [&] {
             return model.AddRigidBody(qualified(body.name), UnitInertiaAboutBodyOrigin(body));
         });
