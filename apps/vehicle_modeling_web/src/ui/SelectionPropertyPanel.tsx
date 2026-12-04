@@ -183,7 +183,9 @@ export function SelectionPropertyPanel(props: {
       </>
     );
   } else if ('instance' in selection) {
-    shown = <>{head(selection, selection.instance, selectedPath!.at(-2)!.title!)}{definitionActions}{removal ?? properties}</>;
+    shown = <>{head(selection, selection.instance, selectedPath!.at(-2)!.title!)}
+      {state.selectionNote && <p className="form-note" role="status"><BilingualTitleText title={state.selectionNote} /></p>}
+      {definitionActions}{removal ?? properties}</>;
   } else {
     const row = selectedPath?.at(-1);
     shown = (

@@ -304,6 +304,84 @@ void VerifyFailedSavesChangeNothing(const ReferenceVehicle& gz18,
             "a refused Save created the removed directory again");
 }
 
+void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::filesystem::path& folder) {
+    using editing_verification::RequireAccepted;
+    using vehicle_project::RootRailDatum;
+    using vehicle_project::RootWheelSettings;
+    using vehicle_project_editing::InstanceSubject;
+    using vehicle_project_editing::PropertySubject;
+    using vehicle_project_editing::ProjectSettings;
+    const std::filesystem::path data_root = ORVD_TEST_DATA_ROOT;
+    const VehicleProjectFileLocation empty_file{
+        data_root / "tools/vehicle_modeling_service/project_templates", "empty_rail"};
+    auto empty = vehicle_project::ReadVehicleProjectFile(empty_file, data_root);
+    VehicleProjectEditingSession session(empty, data_root);
+    const vehicle_project::ProjectFileReference car{true, "vehicle_library/gz18/subsystem.json"};
+    const vehicle_project::ProjectFileReference edited_car{false, folder / "edited-car.json"};
+    const vehicle_project::ProjectFileReference inline_car{false, folder / "inline-car.json"};
+    auto definition = vehicle_project::ReadProjectDocument(data_root / car.path, data_root);
+    definition.model.initial_state->free_bodies.front().position_meters.x() += 1.0;
+    vehicle_project::WriteProjectDocument(definition, edited_car.path);
+    definition.file_sources.reset();
+    vehicle_project::WriteProjectDocument(definition, inline_car.path);
+    for (const auto& [reference, field] :
+         {std::pair{edited_car, "rail_profile_vertical_datum"}, std::pair{inline_car, "wheel"}}) {
+        const auto missing = session.AddSubsystem("incomplete", reference);
+        Require(!missing && missing.error().subject ==
+                                PropertySubject{InstanceSubject{"incomplete"}} &&
+                    missing.error().property_name == field && !session.can_undo(),
+                "a definition without available root settings must identify the missing field");
+    }
+    const auto first = RequireAccepted(session.AddSubsystem("first", car), "add the first car");
+    Require(first.adopted_contact_settings &&
+                RootWheelSettings(session.project())->profile.profile_identifier ==
+                    gz18.contact_record.wheel.profile.profile_identifier &&
+                vehicle_project::RootContactComputation(session.project())->contact_strategy_identifier ==
+                    gz18.contact_record.computation.contact_strategy_identifier &&
+                *RootRailDatum(session.project()) ==
+                    vehicle_project::RailProfileVerticalDatum::FromResolvedStartup(gz18.startup_state) &&
+                session.project().initial_state.load_condition_identifier ==
+                    gz18.startup_state.load_condition_identifier,
+            "the root did not adopt the wheel, computation, rail datum and load case");
+    (void)session.Undo();
+    Require(session.project().subsystems.empty() && !RootWheelSettings(session.project()) &&
+                session.project().initial_state.load_condition_identifier.empty(),
+            "undo did not remove the instance and its settings together");
+    (void)session.Redo();
+    Require(!RequireAccepted(session.AddSubsystem("second", car), "add a second car").adopted_contact_settings,
+            "the second instance replaced the root settings");
+
+    auto via_alias = session.project();
+    auto& profile = RootWheelSettings(via_alias)->profile;
+    const auto alias = folder / "same-wheel-profile.json";
+    std::filesystem::create_symlink(data_root / profile.profile_path, alias);
+    profile.profile_path = std::filesystem::absolute(alias);
+    VehicleProjectEditingSession configured(std::move(via_alias), data_root);
+    RequireAccepted(configured.AddSubsystem("wheel_alias", car), "same wheel through an absolute alias");
+    RequireAccepted(configured.AddSubsystem("local_initial", edited_car), "reuse the root rail datum");
+    RequireAccepted(configured.AddSubsystem("local_records", inline_car), "reuse the root wheel and datum");
+
+    const std::string radius = "nominal_rolling_radius_meters";
+    RequireAccepted(session.SetSubjectProperty(ProjectSettings::kWheel, radius, 0.425), "change root wheel radius");
+    const auto revision = session.revision();
+    const auto refused = session.AddSubsystem("third", car);
+    Require(!refused && refused.error().subject == PropertySubject{InstanceSubject{"third"}} &&
+                refused.error().property_name == radius && session.revision() == revision &&
+                session.project().subsystems.size() == 2,
+            "a conflicting radius did not locate the refused addition atomically");
+    session.SaveVehicleProjectAs({folder, "two_cars"});
+    const vehicle_project::ProjectFileReference train{
+        false, vehicle_project::VehicleProjectFilePath({folder, "two_cars"})};
+
+    empty.initial_state.load_condition_identifier = "parent_load";
+    VehicleProjectEditingSession parent(std::move(empty), data_root);
+    const auto group = RequireAccepted(parent.AddSubsystem("train", train), "add the composed project");
+    Require(group.adopted_contact_settings &&
+                RootWheelSettings(parent.project())->nominal_rolling_radius_meters == 0.425 &&
+                parent.project().initial_state.load_condition_identifier == "parent_load",
+            "adding a runnable document did not use its explicit root settings or changed the parent's load case");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -326,6 +404,7 @@ int main(int argc, char** argv) {
         VerifySaveAsGivesTheWholeHistoryItsNames(gz18, work_directory);
         VerifySaveAsUnderTheVehicleNames(gz18, work_directory);
         VerifyFailedSavesChangeNothing(gz18, work_directory);
+        VerifyComposedContactSettings(gz18, work_directory);
         std::puts(
             "vehicle project editing session saving: unsaved changes, Save and Save As passed "
             "for GZ18");

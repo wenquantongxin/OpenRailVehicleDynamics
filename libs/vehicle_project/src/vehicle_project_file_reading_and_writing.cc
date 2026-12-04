@@ -25,7 +25,11 @@ struct ProjectFileSources {
         Json value_at_open;
     };
     std::vector<Source> resources;
-    std::map<fs::path, std::vector<Source>> definition_resources;
+    struct DefinitionSource {
+        std::vector<Source> resources;
+        bool has_run;
+    };
+    std::map<fs::path, DefinitionSource> definitions;
     // A resolved startup also binds its vehicle identifiers and target carriers.
     std::optional<configuration::StartupVehicleBinding> startup_vehicle;
     std::vector<std::pair<std::string, std::string>> startup_carriers;
@@ -116,7 +120,7 @@ class DocumentReader {
         if (!json.at("run").is_null())
             document.run = ReadRun(json, file);
         sources_.absent_initial = !document.model.initial_state;
-        if (!sources_.resources.empty() || !sources_.definition_resources.empty() ||
+        if (!sources_.resources.empty() || !sources_.definitions.empty() ||
             sources_.absent_initial || sources_.manifest) {
             const auto values = EncodeDocument(document, file);
             for (auto& source : sources_.resources)
@@ -126,8 +130,9 @@ class DocumentReader {
         return document;
     }
 
-    void Append(VehicleProject& project, std::string name, ProjectFileReference ref,
-                const fs::path& root_document) {
+    std::vector<SubsystemContactDefaults> Append(VehicleProject& project, std::string name,
+                                                 ProjectFileReference ref, const fs::path& root_document,
+                                                 bool read_defaults) {
         std::set<std::string> names;
         for (const auto& instance : project.subsystems)
             names.insert(instance.name);
@@ -140,10 +145,14 @@ class DocumentReader {
             definitions_.emplace(SubsystemDefinitionPath(instance.definition, data_root_),
                                  instance.model);
         });
-        auto model = ReadDefinition(ref, name, "definition");
+        SubsystemInstance added{name, ref, {}, ReadDefinition(ref, name, "definition")};
+        std::vector<SubsystemContactDefaults> defaults;
+        if (read_defaults)
+            CollectContactDefaults(added, name, defaults);
         auto sources = std::make_shared<ProjectFileSources>(std::move(sources_));
-        project.subsystems.push_back({std::move(name), std::move(ref), {}, std::move(model)});
+        project.subsystems.push_back(std::move(added));
         project.file_sources = std::move(sources);
+        return defaults;
     }
 
     void Reload(VehicleProject& project, const fs::path& document_file,
@@ -155,7 +164,7 @@ class DocumentReader {
         for (auto& instance : instances)
             instance.model = ReadDefinition(instance.definition, instance.name, "definition");
         auto sources = project.file_sources ? *project.file_sources : ProjectFileSources{};
-        sources.definition_resources = std::move(sources_.definition_resources);
+        sources.definitions = std::move(sources_.definitions);
         project.file_sources = std::make_shared<ProjectFileSources>(std::move(sources));
         project.subsystems = std::move(instances);
     }
@@ -249,7 +258,9 @@ class DocumentReader {
             RequireExactKeys(json, "$", {"model", "run"});
             ProjectFileSources child_sources{};
             auto definition = ReadModel(json.at("model"), path, address, child_sources);
-            sources_.definition_resources.insert_or_assign(path, std::move(child_sources.resources));
+            sources_.definitions.insert_or_assign(
+                path, ProjectFileSources::DefinitionSource{std::move(child_sources.resources),
+                                                          !json.at("run").is_null()});
             return std::make_shared<const SubsystemDefinition>(std::move(definition));
         });
         active_.erase(path);
@@ -301,6 +312,75 @@ class DocumentReader {
         return definition;
     }
 
+    void ExpandRunContact(Json& contact, const fs::path& file, ProjectFileSources& sources) {
+        Expand(contact, "parameters", file, "/run/contact/parameters",
+               "from_contact_record", sources, [&](const auto& path) {
+                   const auto& record = Contact(path);
+                   return Json{{"wheel", record.at("wheel")},
+                               {"computation", record.at("computation")}};
+               });
+        Expand(contact, "rail_profile_vertical_datum", file,
+               "/run/contact/rail_profile_vertical_datum", "from_resolved_startup", sources,
+               [&](const auto& path) {
+                   const auto datum =
+                       RailProfileVerticalDatum::FromResolvedStartup(Startup(path));
+                   return Json{{"rail_profile_identifier", datum.rail_profile_identifier},
+                               {"offset_meters", datum.offset_meters}};
+               });
+    }
+
+    // A composed, runnable definition supplies the wheel its whole assembly uses. A pure
+    // definition borrows its defaults from the same typed records as its local declarations.
+    void CollectContactDefaults(const SubsystemInstance& instance, const std::string& address,
+                                std::vector<SubsystemContactDefaults>& defaults) {
+        const auto& model = *instance.model;
+        bool has_contact = model.contact_declaration.has_value();
+        VisitSubsystemInstances(model, [&](const auto& child, const auto&) {
+            has_contact = has_contact || child.model->contact_declaration.has_value();
+        });
+        if (!has_contact)
+            return;
+        const auto file = SubsystemDefinitionPath(instance.definition, data_root_);
+        const auto& definition = sources_.definitions.at(file);
+        if (definition.has_run) {
+            auto document = ReadJson(file);
+            ProjectFileSources sources{};
+            const auto run_file =
+                Expand(document, "run", file, "/run", "", sources, ReadJson).value_or(file);
+            auto& run = document.at("run");
+            if (!run.at("contact").is_null()) {
+                auto& contact = run.at("contact");
+                ExpandRunContact(contact, run_file, sources);
+                auto settings = internal::DecodeProjectContactSettings(contact);
+                SubsystemContactDefaults::Parameters parameters{std::move(settings.wheel),
+                                                                std::move(settings.computation)};
+                defaults.push_back({address, std::move(parameters),
+                                    std::move(settings.rail_profile_vertical_datum),
+                                    run.at("load_condition_identifier").get<std::string>()});
+                return;
+            }
+        }
+        if (model.contact_declaration) {
+            SubsystemContactDefaults local{address, {}, {}, {}};
+            for (const auto& source : definition.resources) {
+                if (source.import == "from_contact_record") {
+                    const auto& record = Contact(Locate(source.reference, source.import));
+                    local.parameters = SubsystemContactDefaults::Parameters{
+                        configuration::internal::DecodeContactWheel(record.at("wheel"), "$.wheel"),
+                        configuration::internal::DecodeContactComputation(record.at("computation"),
+                                                                          "$.computation")};
+                } else if (source.import == "from_resolved_startup") {
+                    const auto& startup = Startup(Locate(source.reference, source.import));
+                    local.rail_datum = RailProfileVerticalDatum::FromResolvedStartup(startup);
+                    local.load_condition_identifier = startup.load_condition_identifier;
+                }
+            }
+            defaults.push_back(std::move(local));
+        }
+        for (const auto& child : model.subsystems)
+            CollectContactDefaults(child, SubsystemObjectAddress(address, child.name), defaults);
+    }
+
     ProjectRunSettings ReadRun(Json& document, const fs::path& file) {
         const auto run_file =
             Expand(document, "run", file, "/run", "", sources_, ReadJson).value_or(file);
@@ -314,22 +394,8 @@ class DocumentReader {
                            configuration::LoadTrackCrossSectionFromJsonFile(path), "$");
                    });
         }
-        if (auto contact = run.find("contact"); contact != run.end()) {
-            Expand(*contact, "parameters", run_file, "/run/contact/parameters",
-                   "from_contact_record", sources_, [&](const auto& path) {
-                       const auto& record = Contact(path);
-                       return Json{{"wheel", record.at("wheel")},
-                                   {"computation", record.at("computation")}};
-                   });
-            Expand(*contact, "rail_profile_vertical_datum", run_file,
-                   "/run/contact/rail_profile_vertical_datum", "from_resolved_startup", sources_,
-                   [&](const auto& path) {
-                       const auto datum =
-                           RailProfileVerticalDatum::FromResolvedStartup(Startup(path));
-                       return Json{{"rail_profile_identifier", datum.rail_profile_identifier},
-                                   {"offset_meters", datum.offset_meters}};
-                   });
-        }
+        if (auto contact = run.find("contact"); contact != run.end())
+            ExpandRunContact(*contact, run_file, sources_);
         auto settings = WithResourceLocations(
             sources_, [&] { return internal::DecodeProjectRunSettings(run); });
         if (settings.track) {
@@ -382,10 +448,11 @@ bool RedirectSubsystemDefinition(VehicleProject& project, const fs::path& origin
     return changed;
 }
 
-void AppendSubsystemFromFile(VehicleProject& project, std::string name,
-                             ProjectFileReference definition, const fs::path& root_document,
-                             const fs::path& data_root) {
-    DocumentReader(data_root).Append(project, std::move(name), std::move(definition), root_document);
+std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
+    VehicleProject& project, std::string name, ProjectFileReference definition,
+    const fs::path& root_document, const fs::path& data_root, bool read_contact_defaults) {
+    return DocumentReader(data_root).Append(project, std::move(name), std::move(definition),
+                                            root_document, read_contact_defaults);
 }
 
 namespace {
@@ -513,7 +580,7 @@ class SnapshotWriter {
             const auto target = Bundle(source, "definitions", definitions_, [&](const auto& child) {
                 Json document{{"model", Model(*instance.model, child)}, {"run", nullptr}};
                 if (sources_) {
-                    for (const auto& resource : sources_->definition_resources.at(source))
+                    for (const auto& resource : sources_->definitions.at(source).resources)
                         WriteResource(document, resource, child);
                 }
                 configuration::strict_json::WriteJsonFile(child, document, 2);

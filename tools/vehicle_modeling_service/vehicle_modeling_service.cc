@@ -316,7 +316,8 @@
 //
 //   list_definitions {"directory": "<project directory>"} lists projects as {name,file}
 //     and library definitions as {name,data_file}. add_instance takes name and definition,
-//     using the same {file} or {data_file} reference as a saved project, and returns its subject.
+//     using the same {file} or {data_file} reference as a saved project. It returns the new
+//     subject, with a bilingual note when the instance supplied the root's shared settings.
 //   get_properties  {"subject": <subject>}
 //     result: {"properties": [<description> with "value": <value>, ...],
 //              "attachment": <attachment> or null, "can_remove": <bool>}
@@ -1916,9 +1917,15 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
         if (command == "add_instance") {
             const auto& ref = request.at("definition");
             const bool library = ref.contains("data_file");
-            const auto instance = open_session.AddSubsystem(request.at("name").get<std::string>(),
+            const auto added = open_session.AddSubsystem(request.at("name").get<std::string>(),
                 {library, ref.at(library ? "data_file" : "file").get<std::string>()});
-            return Accepted(id, open_session, {{"subject", EncodeSubject(instance)}});
+            if (!added)
+                return RefusedEdit(id, added.error());
+            Json result{{"subject", EncodeSubject(added->subject)}};
+            if (added->adopted_contact_settings)
+                result["note"] = {{"en", "Shared wheel–rail settings were copied from this instance. You can edit them in the root project."},
+                                  {"zh", "工程已采用此实例的共用轮轨设置，可在根工程中修改。"}};
+            return Accepted(id, open_session, std::move(result));
         }
         if (command == "clear_override" || command == "clear_invalid_override") {
             const auto subject = DecodeSubject(request.at("subject"));

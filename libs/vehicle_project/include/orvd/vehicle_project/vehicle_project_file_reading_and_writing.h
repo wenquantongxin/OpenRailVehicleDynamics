@@ -15,13 +15,25 @@ namespace orvd::vehicle_project {
                                                   const std::filesystem::path& data_root);
 void WriteProjectDocument(const ProjectDocument& document, const std::filesystem::path& path);
 
+struct SubsystemContactDefaults {
+    struct Parameters {
+        configuration::VehicleWheelContactConfiguration wheel;
+        configuration::VehicleContactComputationSettings computation;
+    };
+    std::string instance_path;
+    std::optional<Parameters> parameters;
+    std::optional<RailProfileVerticalDatum> rail_datum;
+    std::string load_condition_identifier;
+};
+
 // Append a model to the editable root, retaining shared definitions and their
 // imported resources for freezing. Pass an absolute file reference or a data-root
 // reference. root_document is the current project file, or empty for a new draft.
-void AppendSubsystemFromFile(VehicleProject& project, std::string name,
-                             ProjectFileReference definition,
-                             const std::filesystem::path& root_document,
-                             const std::filesystem::path& data_root);
+// When composing a runnable root, also read the incoming definition's wheel-rail defaults.
+std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
+    VehicleProject& project, std::string name, ProjectFileReference definition,
+    const std::filesystem::path& root_document, const std::filesystem::path& data_root,
+    bool read_contact_defaults = false);
 
 [[nodiscard]] std::filesystem::path SubsystemDefinitionPath(
     const ProjectFileReference& reference, const std::filesystem::path& data_root);

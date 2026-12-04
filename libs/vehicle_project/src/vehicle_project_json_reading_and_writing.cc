@@ -349,6 +349,22 @@ Json EncodeProjectRunSettings(const ProjectRunSettings& run) {
          configuration::internal::EncodeSimulationSettings(run.simulation, "$.run.simulation")}};
 }
 
+ProjectContactSettings DecodeProjectContactSettings(const Json& value) {
+    RequireExactKeys(value, "$.run.contact", {"parameters", kRailDatumKey});
+    const auto& parameters = value.at("parameters");
+    RequireExactKeys(parameters, "$.run.contact.parameters", {"wheel", "computation"});
+    const auto& datum = value.at(kRailDatumKey);
+    const std::string at = "$.run.contact.rail_profile_vertical_datum";
+    RequireExactKeys(datum, at, {"rail_profile_identifier", "offset_meters"});
+    return {
+        configuration::internal::DecodeContactWheel(parameters.at("wheel"),
+                                                    "$.run.contact.parameters.wheel"),
+        configuration::internal::DecodeContactComputation(
+            parameters.at("computation"), "$.run.contact.parameters.computation"),
+        {RequireString(datum.at("rail_profile_identifier"), at + ".rail_profile_identifier"),
+         RequireFiniteNumber(datum.at("offset_meters"), at + ".offset_meters")}};
+}
+
 ProjectRunSettings DecodeProjectRunSettings(const Json& run) {
     RequireExactKeys(run, "$.run",
                      {kGravityKey, "load_condition_identifier", "track", "contact", "simulation"});
@@ -369,21 +385,8 @@ ProjectRunSettings DecodeProjectRunSettings(const Json& run) {
                                           value.at("cross_section"), "$.run.track.cross_section"),
                                       DecodeIrregularity(value.at("irregularity"))};
     }
-    if (const auto& value = run.at("contact"); !value.is_null()) {
-        RequireExactKeys(value, "$.run.contact", {"parameters", kRailDatumKey});
-        const auto& parameters = value.at("parameters");
-        RequireExactKeys(parameters, "$.run.contact.parameters", {"wheel", "computation"});
-        const auto& datum = value.at(kRailDatumKey);
-        const std::string at = "$.run.contact.rail_profile_vertical_datum";
-        RequireExactKeys(datum, at, {"rail_profile_identifier", "offset_meters"});
-        settings.contact = ProjectContactSettings{
-            configuration::internal::DecodeContactWheel(parameters.at("wheel"),
-                                                        "$.run.contact.parameters.wheel"),
-            configuration::internal::DecodeContactComputation(
-                parameters.at("computation"), "$.run.contact.parameters.computation"),
-            {RequireString(datum.at("rail_profile_identifier"), at + ".rail_profile_identifier"),
-             RequireFiniteNumber(datum.at("offset_meters"), at + ".offset_meters")}};
-    }
+    if (!run.at("contact").is_null())
+        settings.contact = DecodeProjectContactSettings(run.at("contact"));
     return settings;
 }
 

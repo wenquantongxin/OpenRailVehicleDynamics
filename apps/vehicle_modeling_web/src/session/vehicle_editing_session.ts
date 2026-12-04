@@ -217,6 +217,7 @@ export interface SessionState {
   /** The most recent mechanical preview; older than the project when its revision is lower. */
   preview: Preview | null;
   selection: PropertySubject | null;
+  selectionNote: BilingualTitle | null;
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
   canRemove: boolean;
@@ -275,6 +276,7 @@ const closedSession: SessionState = {
   jobActionPending: false,
   preview: null,
   selection: null,
+  selectionNote: null,
   properties: [],
   canRemove: false,
   invalidOverrides: [],
@@ -297,7 +299,8 @@ const closedSession: SessionState = {
 };
 
 /** What the panel shows once an action has changed what it is about. */
-const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pendingRemoval' | 'removedElements' | 'commandRefusal' | 'definitions'> = {
+const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pendingRemoval' | 'removedElements' | 'commandRefusal' | 'definitions' | 'selectionNote'> = {
+  selectionNote: null,
   definitions: null,
   creation: null,
   attachmentChange: null,
@@ -652,7 +655,8 @@ export class VehicleEditingSession {
         refusal = answer.refusal;
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))) });
+      const { note } = answer.result as { note?: BilingualTitle };
+      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))), selectionNote: note ?? null });
     }).then(() => refusal);
   }
 

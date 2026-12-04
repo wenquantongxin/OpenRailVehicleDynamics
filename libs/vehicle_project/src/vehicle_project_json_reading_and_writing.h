@@ -32,6 +32,7 @@ namespace orvd::vehicle_project::internal {
 [[nodiscard]] configuration::strict_json::Json EncodeSubsystemDefinition(
     const SubsystemDefinition& model);
 
+[[nodiscard]] ProjectContactSettings DecodeProjectContactSettings(const configuration::strict_json::Json& value);
 [[nodiscard]] ProjectRunSettings DecodeProjectRunSettings(
     const configuration::strict_json::Json& run);
 [[nodiscard]] configuration::strict_json::Json EncodeProjectRunSettings(

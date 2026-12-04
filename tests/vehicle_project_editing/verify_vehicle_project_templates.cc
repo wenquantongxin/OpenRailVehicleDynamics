@@ -17,8 +17,7 @@
 // The project templates the modelling service starts new projects from. Each
 // is a project file in the writer's own form: the project read from it,
 // written again, gives the same bytes, so a change of the project file's
-// shape cannot leave a template behind. Each passes its check. The single
-// rigid body's template is among them.
+// shape cannot leave a template behind. Each passes its check.
 
 namespace {
 
@@ -37,7 +36,7 @@ void VerifyTemplate(const VehicleProjectFileLocation& template_location,
                     const std::filesystem::path& work_directory) {
     const std::string what = "the template '" + template_location.name + "'";
     const vehicle_project::VehicleProject project =
-        vehicle_project::ReadVehicleProjectFile(template_location);
+        vehicle_project::ReadVehicleProjectFile(template_location, ORVD_TEST_DATA_ROOT);
     const VehicleProjectFileLocation written{work_directory, template_location.name};
     vehicle_project::WriteVehicleProjectFile(project, written);
     Require(ReadBytes(vehicle_project::VehicleProjectFilePath(written)) ==
@@ -62,8 +61,9 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(work_directory);
         const std::vector<std::string> names =
             vehicle_project::ListVehicleProjectNames(template_directory);
-        Require(std::ranges::find(names, "single_body") != names.end(),
-                "the single rigid body's template is not among the project templates");
+        for (const auto* name : {"single_body", "empty_rail"})
+            Require(std::ranges::find(names, name) != names.end(),
+                    std::string("missing project template: ") + name);
         for (const std::string& name : names) {
             VerifyTemplate({template_directory, name}, work_directory);
         }

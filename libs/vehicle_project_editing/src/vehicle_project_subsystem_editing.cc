@@ -64,6 +64,35 @@ std::string_view InitialField(std::string_view property) {
     return property.substr(std::string_view("initial_state.").size());
 }
 
+std::string_view ConflictingWheelProperty(
+    const configuration::VehicleWheelContactConfiguration& root,
+    const configuration::VehicleWheelContactConfiguration& incoming,
+    const std::filesystem::path& data_root) {
+    if (root.profile.profile_identifier != incoming.profile.profile_identifier)
+        return "profile.profile_identifier";
+    if (std::filesystem::weakly_canonical(data_root / root.profile.profile_path) !=
+        std::filesystem::weakly_canonical(data_root / incoming.profile.profile_path))
+        return "profile.profile_path";
+    if (root.nominal_rolling_radius_meters != incoming.nominal_rolling_radius_meters)
+        return "nominal_rolling_radius_meters";
+    if (root.wheel_lateral_datum_magnitude_meters != incoming.wheel_lateral_datum_magnitude_meters)
+        return "wheel_lateral_datum_magnitude_meters";
+    return {};
+}
+
+void AdoptContactSettings(VehicleProject& project, const SubsystemContactDefaults& source) {
+    const auto& [wheel, computation] = *source.parameters;
+    if (auto* declaration = RootContactDeclaration(project)) {
+        project.contact_record = ProjectContactRecord{
+            {std::move(*declaration), wheel, computation}, *source.rail_datum};
+        project.unpaired_contact = std::monostate{};
+    } else {
+        project.unpaired_contact = ProjectContactSettings{wheel, computation, *source.rail_datum};
+    }
+    if (project.initial_state.load_condition_identifier.empty())
+        project.initial_state.load_condition_identifier = source.load_condition_identifier;
+}
+
 }  // namespace
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetInitialOverride(
@@ -177,15 +206,45 @@ void VehicleProjectEditingSession::RefreshDefinition(const std::filesystem::path
     }
 }
 
-InstanceSubject VehicleProjectEditingSession::AddSubsystem(std::string name,
-                                                           ProjectFileReference definition) {
+std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::AddSubsystem(
+    std::string name, ProjectFileReference definition) {
     auto edited = project_;
     const auto root = DocumentPath();
     if (!definition.data_file && definition.path.is_relative())
         definition.path = std::filesystem::absolute(root.parent_path() / definition.path);
-    AppendSubsystemFromFile(edited, name, std::move(definition), root, data_root_);
+    const auto defaults = AppendSubsystemFromFile(edited, name, std::move(definition), root, data_root_,
+                                                  !definition_file_);
+    bool adopted = false;
+    if (!RootWheelSettings(edited) && !defaults.empty()) {
+        const auto first = std::ranges::find_if(defaults, [](const auto& source) {
+            return source.parameters && source.rail_datum;
+        });
+        if (first == defaults.end()) {
+            const auto& source = defaults.front();
+            const std::string field = source.parameters ? "rail_profile_vertical_datum" : "wheel";
+            return std::unexpected(SubjectEditRefusal{
+                InstanceSubject{source.instance_path}, field, "Instance '" + source.instance_path +
+                "' does not supply " + field + ". Add a definition with complete wheel-rail settings first. 实例 " +
+                source.instance_path + " 未提供 " + field + "，请先添加带完整轮轨设置的定义。"});
+        }
+        AdoptContactSettings(edited, *first);
+        adopted = true;
+    }
+    if (const auto* wheel = RootWheelSettings(edited)) {
+        for (const auto& source : defaults) {
+            if (!source.parameters)
+                continue;
+            const std::string field(ConflictingWheelProperty(*wheel, source.parameters->wheel, data_root_));
+            if (!field.empty())
+                return std::unexpected(SubjectEditRefusal{
+                    InstanceSubject{source.instance_path}, field,
+                    "Instance '" + source.instance_path + "': wheel property '" + field +
+                    "' differs from the root setting. 实例 " + source.instance_path +
+                    " 的车轮属性 " + field + " 与根设置不同。"});
+        }
+    }
     AdoptEdit(std::move(edited));
-    return {std::move(name)};
+    return AddedSubsystem{{std::move(name)}, adopted};
 }
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::RenameSubsystem(

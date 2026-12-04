@@ -83,20 +83,24 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
   assert.throws(() => parseProjectStartingPointCatalogue('[{"name": "A",', '/catalogues/apps'), /project starting point catalogue: the file is not JSON/);
 });
 
-test('the catalogue offers the general template followed by both vehicles on the same straight line and standard gauge', async () => {
+test('the catalogue offers separate cube and empty rail templates, then both vehicles on the default line and gauge', async () => {
   const path = fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url));
   const catalogue = await readProjectStartingPointCatalogue(path);
   assert.deepEqual(
     catalogue.map((entry) => [entry.name, entry.category.en, entry.open.command]),
     [
       ['single_body', 'General', 'new_project_from_template'],
+      ['empty_rail', 'Rail vehicle', 'new_project_from_template'],
       ['GZ18', 'Rail vehicle', 'open_vehicle'],
       ['IRW', 'Rail vehicle', 'open_vehicle'],
     ],
   );
   const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
-  assert.equal(catalogue[0]!.open.arguments.directory, rootPath('tools/vehicle_modeling_service/project_templates'));
-  for (const vehicle of catalogue.slice(1)) {
+  for (const template of catalogue.slice(0, 2)) {
+    assert.equal(template.open.arguments.directory, rootPath('tools/vehicle_modeling_service/project_templates'));
+    assert.equal(template.open.arguments.name, template.name);
+  }
+  for (const vehicle of catalogue.slice(2)) {
     assert.equal(vehicle.open.arguments.track_geometry_path, rootPath('track_library/geometries/straight_level_2000m.json'));
     assert.equal(vehicle.open.arguments.track_cross_section_path, rootPath('track_library/cross_sections/standard_gauge.json'));
   }

@@ -831,6 +831,7 @@ test('undo or redo drops a selection the project no longer has, and asks nothing
 test('instance actions retain the addressed selection and send only the edited vector component', async () => {
   const service = serviceWithTwoVehicles();
   const instance = { instance: 'pair.left' };
+  const note = { en: 'Settings copied from this instance.', zh: '已采用此实例的设置。' };
   const child = { element: { kind: body.kind, name: 'pair.left/member' } };
   const renamed = { element: { ...child.element, name: 'middle/member' } };
   const calls: [string, Readonly<Record<string, unknown>>][] = [];
@@ -844,7 +845,7 @@ test('instance actions retain the addressed selection and send only the edited v
     calls.push([command, args]);
     switch (command) {
       case 'list_definitions': return accepted(choices);
-      case 'add_instance': return accepted({ subject: instance });
+      case 'add_instance': return accepted({ subject: instance, note });
       case 'get_model_tree': return accepted({ nodes: [instance, child, renamed].map(row) });
       case 'get_properties': return accepted({ properties: [], attachment: null, can_remove: 'instance' in (args.subject as PropertySubject) });
       case 'set_property': return accepted({ subject: args.subject });
@@ -858,6 +859,7 @@ test('instance actions retain the addressed selection and send only the edited v
   assert.deepEqual(session.state.definitions, choices);
   await session.addInstance(instance.instance, { data_file: choices.library[0]!.data_file });
   assert.deepEqual(session.state.selection, instance);
+  assert.deepEqual(session.state.selectionNote, note);
   assert.equal(session.state.definitions, null);
   assert.equal(session.state.canRemove, true);
   await session.requestRemoval(instance);
@@ -865,6 +867,7 @@ test('instance actions retain the addressed selection and send only the edited v
   assert.deepEqual(session.state.pendingRemoval, { ...instance, removedElements: [spring] });
   await session.cancelRemoval();
   await session.select(child);
+  assert.equal(session.state.selectionNote, null);
   assert.equal(session.state.canRemove, false);
   await session.setProperty(child, 'initial_vector', -15, 0);
   assert.deepEqual(calls.find(([command]) => command === 'set_property')?.[1], { subject: child, property: 'initial_vector', value: -15, component: 0 });

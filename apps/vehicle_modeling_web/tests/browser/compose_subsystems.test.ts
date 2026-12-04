@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Page } from 'playwright-core';
+
+import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+import { modelingBrowser } from './modeling_browser.ts';
+import { readJson } from './three_car_fixture.ts';
+
+async function addFromLibrary(page: Page, name: string, library: string) {
+  await page.getByRole('button', { name: 'Add instance 添加实例' }).click();
+  const form = page.getByRole('dialog', { name: 'Add instance' });
+  await form.getByLabel('Name 名称').fill(name);
+  await form.getByLabel('Source 来源').selectOption('library');
+  await form.getByLabel('Definition 定义').selectOption(`vehicle_library/${library}/subsystem.json`);
+  await form.getByRole('button', { name: 'Add 添加' }).click();
+  return form;
+}
+
+async function setStation(page: Page, instance: string, target: string, meters: number) {
+  const address = instance + '/' + target;
+  await page.getByRole('searchbox').fill(target);
+  await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
+  await page.locator('.selection-name').filter({ hasText: address }).waitFor();
+  const station = page.locator('[data-property="initial_state.position_meters"] [data-component="0"]');
+  const input = station.getByRole('textbox');
+  await input.fill(String(meters));
+  await input.press('Enter');
+  await station.getByText('Overridden 本实例覆盖').waitFor();
+  assert.equal(Number(await input.inputValue()), meters);
+}
+
+async function addCoupler(page: Page, coupler: Record<string, number | string>) {
+  await page.locator('[data-row="force_elements"]').getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Point-to-point hysteretic spring/ }).click();
+  const form = page.locator('form.creation-form');
+  for (const [name, value] of Object.entries(coupler)) {
+    const property = form.locator(`[data-property="${name}"]`);
+    await property.locator('input').fill(String(value));
+    if (name === 'reference_frame_name' || name === 'opposite_frame_name')
+      await property.getByRole('option').filter({ hasText: String(value) }).click();
+  }
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await page.locator('.selection-name').filter({ hasText: String(coupler.name) }).waitFor();
+}
+
+test('compose three cars and their couplers in an empty rail project, run and play their results', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(origin);
+  const empty = page.getByRole('button', { name: /Empty rail project/ });
+  await empty.waitFor();
+  await page.getByRole('button', { name: /Single rigid body/ }).click();
+  await page.locator('[data-element="rigid_body:body"]').waitFor();
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  await empty.click();
+  await page.locator('header .edited-name').filter({ hasText: 'empty_rail' }).waitFor();
+  assert.equal(await page.locator('[data-element^="rigid_body:"]').count(), 0);
+
+  const recipe = (await readJson(join(bundledDataRoot, 'vehicle_library/gz18/consists/three_car.json'))).model;
+  const cars: { name: string; initial_values: { free_bodies: { target: string; position_meters: { x: number } }[] } }[] = recipe.subsystems;
+  for (const car of cars) {
+    const form = await addFromLibrary(page, car.name, 'gz18');
+    await form.waitFor({ state: 'detached' });
+    if (car === cars[0]) {
+      await page.getByRole('status').filter({ hasText: /共用轮轨设置/ }).waitFor();
+      const canvas = page.locator('canvas');
+      const bounds = await canvas.boundingBox();
+      assert.ok(bounds);
+      await canvas.hover({ position: { x: bounds.width / 2, y: bounds.height * 0.45 } });
+      await page.locator('.hover-label:visible').filter({ hasText: 'Rigid body · car_1/carbody' }).waitFor();
+      const refused = await addFromLibrary(page, 'different_wheels', 'irw');
+      const reason = refused.getByRole('alert');
+      await reason.waitFor();
+      assert.match(await reason.innerText(), /different_wheels/);
+      assert.match(await reason.innerText(), /profile_identifier/);
+      await refused.getByRole('button', { name: 'Cancel 取消' }).click();
+    }
+    for (const { target, position_meters } of car.initial_values.free_bodies)
+      await setStation(page, car.name, target, position_meters.x);
+    await page.getByRole('searchbox').fill('');
+  }
+  for (const coupler of recipe.vehicle_definition.point_to_point_hysteretic_springs)
+    await addCoupler(page, coupler);
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+
+  await page.getByRole('button', { name: /Save as/ }).click();
+  const save = page.getByRole('dialog', { name: 'Save as' });
+  await save.getByRole('textbox').fill('composed_train');
+  await save.getByRole('button', { name: 'Save 保存' }).click();
+  await save.waitFor({ state: 'detached' });
+  const saved = await readJson(join(directory, 'composed_train.vehicle_project.json'));
+  assert.deepEqual(saved.model.subsystems.map((car: { initial_values: unknown }) => car.initial_values),
+    cars.map((car) => car.initial_values));
+  assert.deepEqual(saved.model.vehicle_definition.point_to_point_hysteretic_springs,
+    recipe.vehicle_definition.point_to_point_hysteretic_springs);
+  assert.ok(saved.run.contact);
+
+  const job = page.getByRole('region', { name: 'Job 任务' });
+  await job.getByRole('button', { name: 'Run 运行', disabled: false }).click();
+  const readingScene = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
+    response.request().postDataJSON().command === 'read_scene');
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  const scene = (await (await readingScene).json()).result;
+  for (const car of cars) {
+    assert.ok(scene.description.bodies.some((body: { name: string }) => body.name === car.name + '.carbody'));
+    await page.getByRole('combobox', { name: 'Object 对象' }).selectOption(car.name + '.front_leading_wheelset');
+    await page.getByRole('checkbox', { name: /Lateral displacement.*横移/ }).check();
+    await page.getByRole('img', { name: /Lateral displacement/ }).locator('polyline').waitFor({ state: 'attached' });
+  }
+  const playback = page.getByRole('region', { name: 'Playback 回放' });
+  await playback.locator('canvas').waitFor();
+  await playback.getByRole('button', { name: 'Play 播放' }).click();
+  await playback.getByLabel('Frame time (s) 帧时刻 (s)').filter({ hasText: /^1 s$/ }).waitFor();
+});

@@ -65,6 +65,11 @@ class AssembledVehicleProject;
 
 namespace orvd::vehicle_project_editing {
 
+struct AddedSubsystem {
+    InstanceSubject subject;
+    bool adopted_contact_settings;
+};
+
 struct RemovalConsequences {
     std::vector<vehicle_project::ElementReference> removed_elements;
     std::optional<Title> note{};
@@ -147,7 +152,8 @@ class VehicleProjectEditingSession {
                               std::string_view property, std::optional<std::size_t> component = {});
     void ClearOverrideTarget(const InstanceSubject& instance, vehicle_project::ElementKind kind,
                              const std::string& target);
-    InstanceSubject AddSubsystem(std::string name, vehicle_project::ProjectFileReference definition);
+    [[nodiscard]] std::expected<AddedSubsystem, SubjectEditRefusal> AddSubsystem(
+        std::string name, vehicle_project::ProjectFileReference definition);
     [[nodiscard]] RemovalConsequences CollectSubsystemRemovalConsequences(const InstanceSubject&) const;
     std::vector<vehicle_project::ElementReference> RemoveSubsystem(const InstanceSubject&);
 

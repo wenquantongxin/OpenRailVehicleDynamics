@@ -28,7 +28,7 @@ export function AddInstanceDialog(props: {
       <form onSubmit={submit}>
         <label>Name 名称<input name="name" required autoFocus /></label>
         <label>Source 来源
-          <select value={source} onChange={(e) => { setSource(e.target.value); setReason(null); }}>
+          <select className="token-select" value={source} onChange={(e) => { setSource(e.target.value); setReason(null); }}>
             <option value="project" disabled={!projects.length}>My projects 我的工程</option>
             <option value="library" disabled={!library.length}>Library definitions 库定义</option>
             <option value="file">Server file path 服务端文件路径</option>
@@ -36,7 +36,7 @@ export function AddInstanceDialog(props: {
         </label>
         <label>Definition 定义
           {source === 'file' ? <input name="definition" required /> :
-            <select key={source} name="definition" required>
+            <select className="token-select" key={source} name="definition" required>
               {source === 'library' ? library.map(({ name, data_file }) => <option key={data_file} value={data_file}>{name}</option>)
                 : projects.map(({ name, file }) => <option key={file} value={file}>{name}</option>)}
             </select>}

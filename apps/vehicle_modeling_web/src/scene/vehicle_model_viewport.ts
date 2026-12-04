@@ -115,7 +115,7 @@ export class VehicleModelViewport {
   }
 
   /**
-   * Frames a new project, or refits the current direction when the whole vehicle has moved.
+   * Frames a new project and refits the current direction when its first bodies appear or all bodies move.
    */
   showPreview(preview: Preview | null, visualGeometry: VisualGeometry | null, newProject: boolean): boolean {
     const frameOnOpen = newProject || this.grid === null;
@@ -147,7 +147,8 @@ export class VehicleModelViewport {
       this.scene.add(this.grid);
       if (frameOnOpen) {
         this.frameView('overview', bounds);
-      } else if (previous && allBodiesMovedOnTrack(previous, preview)) {
+      } else if (previous && ((previous.rigidBodies.length === 0 && preview.rigidBodies.length > 0) ||
+                              allBodiesMovedOnTrack(previous, preview))) {
         this.frameView(this.camera, bounds);
       }
     } else {

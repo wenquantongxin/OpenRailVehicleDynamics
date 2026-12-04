@@ -844,6 +844,51 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   ].join('\n');
 }
 
+async function checkEmptyRailProject(origin: string, startingPoint: ProjectStartingPoint, directory: string) {
+  const send = modelingServerCommandChannel(origin);
+  const accepted = async (command: string, fields: Record<string, unknown> = {}) => {
+    const answer = await send(command, fields);
+    if (!answer.ok) fail(command + ': ' + answer.refusal.message);
+    return answer.result;
+  };
+  await accepted(startingPoint.openCommand, startingPoint.openArguments);
+  const name = 'composed';
+  await accepted('save_vehicle_project_as', { directory, name });
+  const project = async () => JSON.parse(await readFile(join(directory, name + '.vehicle_project.json'), 'utf8'));
+  const empty = await project();
+  assert.deepEqual(empty.model.vehicle_definition.rigid_bodies, []);
+  assert.equal(empty.run.contact, null);
+  assert.equal(empty.run.track.irregularity, null);
+
+  const choices = await accepted('list_definitions', { directory }) as DefinitionChoices;
+  const libraryInstance = (instanceName: string, folder: string) => {
+    const data_file = 'vehicle_library/' + folder + '/subsystem.json';
+    assert.ok(choices.library.some((item) => item.data_file === data_file));
+    return { name: instanceName, definition: { data_file } };
+  };
+  const first = await accepted('add_instance', libraryInstance('first', 'gz18')) as { note: { en: string; zh: string } };
+  assert.ok(first.note.en && first.note.zh);
+  const conflict = await send('add_instance', libraryInstance('different', 'irw'));
+  assert.ok(!conflict.ok);
+  assert.deepEqual(conflict.refusal.subject, { instance: 'different' });
+  assert.equal(conflict.refusal.property, 'profile.profile_identifier');
+  await accepted('save_vehicle_project');
+  const saved = await project();
+  assert.deepEqual(saved.model.subsystems.map((instance: { name: string }) => instance.name), ['first']);
+  const { wheel, computation } = JSON.parse(await readFile(library('gz18', 'contact_record.json'), 'utf8'));
+  assert.deepEqual(saved.run.contact.parameters, { wheel, computation });
+  const startup = JSON.parse(await readFile(library('gz18', 'startup_states/moving_startup_60kmh.json'), 'utf8'));
+  assert.deepEqual(saved.run.contact.rail_profile_vertical_datum, {
+    rail_profile_identifier: startup.wheel_rail_binding.rail_profile_identifier,
+    offset_meters: startup.rail_profile_reference_vertical_offset_meters,
+  });
+  assert.equal(saved.run.load_condition_identifier, startup.load_condition_identifier);
+  await accepted('undo');
+  await accepted('save_vehicle_project');
+  assert.deepEqual(await project(), empty);
+  return 'empty rail project: adopted and saved shared contact settings with the first instance, located the incompatible wheel and undid the addition';
+}
+
 async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartingPoint, directory: string, simulate: string) {
   const send = modelingServerCommandChannel(origin);
   const accepted = async (command: string, fields: Record<string, unknown>) => {
@@ -1088,6 +1133,7 @@ try {
     console.log(await checkSettings(origin, named('GZ18')));
     console.log(await checkSequences(origin, named('GZ18')));
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
+    console.log(await checkEmptyRailProject(origin, named('empty_rail'), vehicleProjectsDirectory));
     if (jobCommand && resultCommand)
       console.log(await checkAddedSubsystem(origin, named('single_body'), vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkSharedDefinition(origin, vehicleProjectsDirectory, resolve(jobCommand)));
