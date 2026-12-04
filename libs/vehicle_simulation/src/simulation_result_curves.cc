@@ -49,7 +49,8 @@ NamedChannels ObservationChannels(const Json& observations, const std::vector<st
     if (observations.contains("body_names")) {
         for (const std::string& body : observations.at("body_names").get<std::vector<std::string>>())
             describe(body, kWorldBodyColumns);
-    } else {
+    }
+    if (observations.contains("carriers")) {
         for (const auto& carrier : observations.at("carriers"))
             describe(carrier.at("name"), kBodyTrackColumns, &carrier);
         for (const auto& interface : observations.at("interfaces")) {

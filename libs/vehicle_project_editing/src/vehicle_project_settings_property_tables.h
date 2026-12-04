@@ -490,7 +490,7 @@ struct SettingsRecords<ProjectSettings::kWheel> {
     static constexpr std::string_view kSettingsDescription = "wheel settings";
     static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->definition.wheel : nullptr;
+        return vehicle_project::RootWheelSettings(project);
     }
 };
 
@@ -562,7 +562,7 @@ struct SettingsRecords<ProjectSettings::kContactComputation> {
     static constexpr std::string_view kSettingsDescription = "contact computation settings";
     static constexpr std::string_view kRequiredRecord = "wheel-rail contact record";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->definition.computation : nullptr;
+        return vehicle_project::RootContactComputation(project);
     }
 };
 
@@ -583,7 +583,7 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
         using Record = vehicle_project::VehicleProject;
         using State = vehicle_project::ProjectInitialState;
         constexpr auto has_rail_datum = [](const Record& project) {
-            return project.contact_record.has_value();
+            return vehicle_project::RootRailDatum(project) != nullptr;
         };
         return std::to_array<SettingsRecordProperty<Record>>({
             {"reference_frame",
@@ -600,18 +600,17 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
              {"Rail profile identifier for vertical datum", "竖向基准所属钢轨廓形标识"},
              ReadOnlySettingsMember<Record>(
                  DerivedSettingsMember<Record, std::string>{[](const Record& project) {
-                     return project.contact_record->rail_profile_vertical_datum
-                         .rail_profile_identifier;
+                     return vehicle_project::RootRailDatum(project)->rail_profile_identifier;
                  }}),
              has_rail_datum},
             {"rail_profile_reference_vertical_offset_meters",
              {"Rail profile vertical datum offset", "钢轨型面竖向基准偏移"},
              EditableSettingsMember<Record>(SettingsRecordMember<Record, double>{
                  [](const Record& project) -> const double& {
-                     return project.contact_record->rail_profile_vertical_datum.offset_meters;
+                     return vehicle_project::RootRailDatum(project)->offset_meters;
                  },
                  [](Record& project, const double& offset) {
-                     auto& datum = project.contact_record->rail_profile_vertical_datum;
+                     auto& datum = *vehicle_project::RootRailDatum(project);
                      datum.offset_meters = offset;
                      if (project.track)
                          datum.rail_profile_identifier =

@@ -11,7 +11,8 @@ namespace {
 
 void WriteObservationHeader(std::ofstream* output,
                             const configuration::AssembledVehicleSystem& assembled,
-                            std::span<const std::string> representative_body_names) {
+                            std::span<const std::string> representative_body_names,
+                            std::span<const std::string> world_body_names) {
     WriteSampleColumns(*output);
     const auto* contact_plan = assembled.contact_force_plan();
     for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier)
@@ -25,6 +26,8 @@ void WriteObservationHeader(std::ofstream* output,
     }
     for (const auto& name : representative_body_names)
         WriteQuantityColumns(*output, kBodyTrackColumns, name);
+    for (const auto& name : world_body_names)
+        WriteQuantityColumns(*output, kWorldBodyColumns, name);
     *output << '\n';
 }
 
@@ -66,6 +69,8 @@ void WriteObservation(std::ofstream* output,
         *output << '\t' << body.track_station_meters << '\t'
                 << body.lateral_meters << '\t' << body.yaw_radians;
     }
+    for (const auto& body : observation.world_bodies)
+        WriteWorldBodyState(*output, body);
     *output << '\n';
 }
 
@@ -111,7 +116,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
         static_cast<std::size_t>(assembled.force_plan().point_to_point_hysteretic_spring_count());
     auto observation_output = OpenSimulationResultFile(directory / kObservationsFile);
     observation_output << std::setprecision(17);
-    WriteObservationHeader(&observation_output, assembled, representative_body_names_);
+    WriteObservationHeader(&observation_output, assembled, representative_body_names_, world_body_names_);
     for (const VehicleContactSample& observation : observations_) {
         WriteObservation(&observation_output, observation);
     }

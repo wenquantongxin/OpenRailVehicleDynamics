@@ -155,7 +155,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
     std::array<SectionFrameDrawing, 2>& nominal_ends) {
     const auto nominal = configuration::internal::MakePoseConstants(
         datum, side, track.contact->rail_profile_vertical_datum.offset_meters,
-        track.contact->definition.wheel);
+        track.contact->wheel);
     const auto ys = std::ranges::minmax(profile, {}, [](const auto& p) { return p[0]; });
     const auto zs = std::ranges::minmax(profile, {}, [](const auto& p) { return p[1]; });
     const auto section_frame = [&](double station,

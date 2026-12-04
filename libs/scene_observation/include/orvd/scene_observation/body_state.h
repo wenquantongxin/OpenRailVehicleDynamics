@@ -4,6 +4,7 @@
 /// The world-frame state of every rigid body, sampled from a finalized model.
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ struct BodyState {
     std::array<double, 3> angular_velocity_radians_per_second{};
 };
 
-/// Resolves every rigid body's name and handle once, in model order.
+/// Resolves rigid body handles once, in model order or in the supplied name order.
 ///
 /// The model must outlive the sampler. Sampling reads kinematics through the
 /// public model queries only. The caller owns the accepted-state boundary: the
@@ -34,6 +35,8 @@ struct BodyState {
 class BodyStateSampler {
    public:
     explicit BodyStateSampler(const multibody_model::MultibodyModel& model);
+
+    BodyStateSampler(const multibody_model::MultibodyModel& model, std::span<const std::string> names);
 
     /// Body names in slot order; `Sample()` returns states in the same order.
     [[nodiscard]] const std::vector<std::string>& names() const {

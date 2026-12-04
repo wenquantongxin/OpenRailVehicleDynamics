@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { treeHasSubject } from '../service/find_model_tree_rows.ts';
 import { elementKey, sameSubject, type LocatedMessage, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 import { checkStatus, type SessionState } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -66,9 +65,7 @@ export function ServiceMessagesPanel(props: {
         )}
         {extraRefusal && <section className="message-group">
           <h3 className="group-title failed">Action refused <span className="zh">操作被拒绝</span></h3>
-          {extraRefusal.subject && !treeHasSubject(state.modelTree, extraRefusal.subject)
-            ? <p className="message">{extraRefusal.message}</p>
-            : messageList('refusals', [extraRefusal])}
+          {messageList('refusals', [extraRefusal])}
         </section>}
         {state.linkNotFollowed !== null && (
           <div className="message notice" role="status">

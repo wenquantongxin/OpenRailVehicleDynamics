@@ -487,11 +487,11 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         const auto draw = [&](const Eigen::VectorXd& positions,
                               std::optional<std::array<double, 2>> range,
                               std::span<const configuration::ResolvedBodyPlacement> placements) {
+            const auto contact = vehicle_project::RootContactSettings(project_);
             std::optional<internal::PreviewTrack> track;
             if (line) {
                 track.emplace(*line, *project_.track, placements, rails,
-                              project_.contact_record ? &*project_.contact_record : nullptr,
-                              irregularity.get());
+                              contact ? &*contact : nullptr, irregularity.get());
             }
             return internal::ComputeVehicleProjectPreview(positions, range, declaration->vehicle,
                                                          declaration->contact(), model, track, revision_);

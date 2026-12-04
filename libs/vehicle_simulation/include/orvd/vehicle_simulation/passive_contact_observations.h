@@ -11,6 +11,7 @@
 #include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/scene_observation/body_state.h"
 #include "orvd/scene_observation/scene_topology.h"
 
 namespace orvd::vehicle_simulation {
@@ -41,6 +42,7 @@ struct VehicleContactSample final {
     std::vector<BodyTrackSample> carriers;
     std::vector<ContactInterfaceSample> interfaces;
     std::vector<BodyTrackSample> representative_bodies;
+    std::vector<scene_observation::BodyState> world_bodies;
 };
 
 struct TrackBoundaryUse final {
@@ -60,12 +62,14 @@ class PassiveContactSamples {
     std::vector<std::size_t> longest_zero_contact_runs;
     double observation_wall_seconds;
 
+    [[nodiscard]] const auto& world_body_names() const { return world_body_names_; }
     void WriteTables(const std::filesystem::path& directory) const;
 
   private:
     friend class PassiveContactObservationPlan;
     PassiveContactSamples(const configuration::AssembledVehicleSystem& system,
-                         std::span<const std::string> body_names);
+                          std::span<const std::string> representative_body_names,
+                          std::span<const std::string> world_body_names);
     struct ContactPatchSample final {
         std::uint64_t sample_index{};
         std::uint64_t time_nanoseconds{};
@@ -78,6 +82,7 @@ class PassiveContactSamples {
     void WritePatchObservation(std::ostream& output, const ContactPatchSample& observation) const;
     const configuration::AssembledVehicleSystem& assembled_;
     std::vector<std::string> representative_body_names_;
+    std::vector<std::string> world_body_names_;
     std::vector<VehicleContactSample> observations_;
     std::vector<ContactPatchSample> patch_observations_;
     std::vector<forces::PointToPointLinearSpringDamperObservation> linear_observations_;
@@ -90,7 +95,8 @@ class PassiveContactObservationPlan {
   public:
     PassiveContactObservationPlan(const configuration::AssembledVehicleSystem& assembled,
                                   std::span<const configuration::ResolvedBodyPlacement> body_placements,
-                                  std::span<const std::string> representative_body_names);
+                                  std::span<const std::string> representative_body_names,
+                                  std::span<const std::string> world_body_names = {});
 
     [[nodiscard]] const scene_observation::SceneTopology& scene_topology() const { return topology_; }
 
@@ -106,6 +112,7 @@ class PassiveContactObservationPlan {
   private:
     const configuration::AssembledVehicleSystem& assembled_;
     scene_observation::SceneTopology topology_;
+    scene_observation::BodyStateSampler world_bodies_;
     struct CarrierBinding {
         multibody_model::RigidBodyHandle body;
         multibody_model::RigidBodyHandle wheel_body;

@@ -23,6 +23,7 @@ if (args[0] === '--data-root') {
           return;
         }
         fs.mkdirSync(request.directory);
+        fs.copyFileSync(path.join(args[1], 'control-port'), path.join(request.directory, 'worker-port'));
         const file = path.join(request.directory, name + '.vehicle_project.json');
         fs.writeFileSync(file, JSON.stringify({ name, source: 'samples.json' }));
         fs.writeFileSync(path.join(request.directory, 'samples.json'), JSON.stringify(value));
@@ -45,7 +46,7 @@ if (args[0] === '--data-root') {
   const failurePartial = output + '.record-in-progress';
   fs.mkdirSync(partial);
   progress({ phase: 'check', working_directories: [partial, failurePartial] });
-  const port = Number(fs.readFileSync(path.join(dataRoot, 'control-port'), 'utf8'));
+  const port = Number(fs.readFileSync(path.join(dataRoot, 'worker-port'), 'utf8'));
   const socket = net.connect(port, '127.0.0.1', () => socket.write(JSON.stringify({ file, output, partial }) + '\n'));
   createInterface({ input: socket }).on('line', (instruction) => {
     switch (instruction) {

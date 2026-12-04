@@ -15,12 +15,17 @@ namespace orvd::vehicle_project {
                                                   const std::filesystem::path& data_root);
 void WriteProjectDocument(const ProjectDocument& document, const std::filesystem::path& path);
 
-// The single-layer editing and running entry points. A self-contained project
-// can be opened without supplying a data root. A save writes a pending file
-// next to the destination, closes it, then renames it into place.
+// The editable root retains its read-only subsystem definitions. A self-contained project
+// can be opened without supplying a data root. A save writes a pending file next to the
+// destination, closes it, then renames it into place.
 [[nodiscard]] VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location,
                                                     const std::filesystem::path& data_root = {});
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location);
+
+// Write the checked root and its referenced models and resources into the snapshot data root.
+void WriteFrozenVehicleProjectFile(const VehicleProject& project,
+                                   const VehicleProjectFileLocation& location,
+                                   const std::filesystem::path& data_root);
 
 }  // namespace orvd::vehicle_project

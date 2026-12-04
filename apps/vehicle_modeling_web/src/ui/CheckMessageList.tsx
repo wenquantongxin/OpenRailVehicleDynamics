@@ -18,18 +18,21 @@ export function CheckMessageList(props: {
         const reason = warning ? <>Warning <span lang="zh">提醒</span> · {message}</> : message;
         if (subject === null) return <li key={index} className={warning ? 'check-warning' : 'message'}>{reason}</li>;
         const element = subjectElement(subject);
-        const title = !warning && (element !== null
-          ? elementKindTitle(props.kinds, element.kind)
-          : rowPathOfSubject(props.tree, subject)?.at(-1)?.title);
+        const row = rowPathOfSubject(props.tree, subject)?.at(-1);
+        const title = element ? elementKindTitle(props.kinds, element.kind) : row?.title;
+        const location = (
+          <b>
+            {title && <BilingualTitleText title={title} />}
+            {element && <> <WrappableElementName name={element.name} /></>}
+            {!row && property && <> · <code>{property}</code></>}
+          </b>
+        );
+        const className = warning ? 'check-warning' : 'message refused';
+        if (!row) return <li key={index} className={className}>{location} <span>{reason}</span></li>;
         return (
           <li key={index}>
-            <button type="button" className={warning ? 'check-warning' : 'message refused'} onClick={() => props.onShow(subject, property)}>
-              {!warning && (
-                <b>
-                  {title && <BilingualTitleText title={title} />}
-                  {element && <> <WrappableElementName name={element.name} /></>}
-                </b>
-              )}
+            <button type="button" className={className} onClick={() => props.onShow(subject, property)}>
+              {!warning && location}
               <span>{reason}</span>
             </button>
           </li>

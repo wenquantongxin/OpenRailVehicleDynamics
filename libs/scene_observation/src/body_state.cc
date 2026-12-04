@@ -22,6 +22,14 @@ BodyStateSampler::BodyStateSampler(const multibody_model::MultibodyModel& model)
     }
 }
 
+BodyStateSampler::BodyStateSampler(const multibody_model::MultibodyModel& model,
+                                   std::span<const std::string> names)
+    : model_(&model), names_(names.begin(), names.end()) {
+    bodies_.reserve(names.size());
+    for (const auto& name : names)
+        bodies_.push_back(model.GetRigidBodyByName(name));
+}
+
 std::vector<BodyState> BodyStateSampler::Sample(
     const multibody_model::MultibodyEvaluationContext& context) const {
     std::vector<BodyState> states;

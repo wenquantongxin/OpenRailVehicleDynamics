@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/scene_record/scene_record_writer.h"
@@ -17,7 +18,8 @@ class ProjectSceneTrack {
    public:
     explicit ProjectSceneTrack(const vehicle_project_editing::VehicleProjectPreview& preview);
     void IncludeBodyOrigins(const multibody_model::MultibodyModel& model,
-                            const multibody_model::MultibodyEvaluationContext& context);
+                            const multibody_model::MultibodyEvaluationContext& context,
+                            std::span<const multibody_model::RigidBodyHandle> track_bodies);
     void WriteTo(scene_record::SceneRecordWriter& writer) const;
 
    private:

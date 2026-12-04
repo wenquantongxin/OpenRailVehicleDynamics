@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import type { RecordedPart, RecordedPathFrame, RecordedScene, RecordedSceneFrame } from '../service/recorded_scene.ts';
+import type { RecordedPart, RecordedPathFrame, RecordedScene, RecordedSceneFrame, RecordedWheelSection } from '../service/recorded_scene.ts';
 import type { MatrixRows } from '../service/vehicle_modeling_service_protocol.ts';
 import { buildWheelSection, standardWheelSectionSizes } from './schematic_wheel_section_geometry.ts';
 import { SweptPathDrawing } from './swept_profile_meshes.ts';
@@ -54,14 +54,19 @@ export class RecordedSceneDrawing {
         body.add(outline);
       }
     }
-    const wheel = assets.visual_definition?.wheel_visual;
-    const sizes = wheel ? {
-      widthMeters: wheel.width_meters, backFaceOffsetMeters: wheel.back_face_offset_meters,
-      flangeHeightMeters: wheel.flange_height_meters, flangeThicknessMeters: wheel.flange_thickness_meters,
-      rimDepthMeters: wheel.rim_depth_meters, webThicknessMeters: wheel.web_thickness_meters,
-      hubRadiusMeters: wheel.hub_radius_meters, hubLengthMeters: wheel.hub_length_meters,
-    } : standardWheelSectionSizes;
+    const visual = assets.visual_definition;
+    const sections = new Map<string, RecordedWheelSection>();
+    for (const { section, interfaces } of visual?.wheel_sections ?? []) {
+      for (const name of interfaces) sections.set(name, section);
+    }
     for (const placement of description.wheel_placements) {
+      const wheel = sections.get(placement.interface_name) ?? visual?.wheel_visual;
+      const sizes = wheel ? {
+        widthMeters: wheel.width_meters, backFaceOffsetMeters: wheel.back_face_offset_meters,
+        flangeHeightMeters: wheel.flange_height_meters, flangeThicknessMeters: wheel.flange_thickness_meters,
+        rimDepthMeters: wheel.rim_depth_meters, webThicknessMeters: wheel.web_thickness_meters,
+        hubRadiusMeters: wheel.hub_radius_meters, hubLengthMeters: wheel.hub_length_meters,
+      } : standardWheelSectionSizes;
       const radius = placement.nominal_rolling_radius_meters;
       const section = buildWheelSection(radius, sizes);
       const group = new THREE.Group();

@@ -11,6 +11,7 @@ import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_veh
 import type { TerminalConversation } from './terminal_conversation.ts';
 
 export interface VehicleModelingHttpServerOptions extends ProjectJobOptions {
+  dataRoot: string;
   servicePath: string;
   resultCommand?: string;
   host: string;

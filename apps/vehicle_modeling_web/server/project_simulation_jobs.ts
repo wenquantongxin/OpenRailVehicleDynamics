@@ -14,7 +14,6 @@ import {
 
 export interface ProjectJobOptions extends ProjectResultLocation {
   jobCommand?: string;
-  dataRoot: string;
 }
 
 function serverAnswer(id: unknown, result: unknown): string {
@@ -92,8 +91,9 @@ export class ProjectSimulationJobs {
 
   private async start(id: unknown): Promise<string> {
     const snapshot = mkdtempSync(join(tmpdir(), 'orvd-project-job-'));
+    const dataRoot = join(snapshot, 'project');
     try {
-      const line = await this.service.exchange(JSON.stringify({ command: 'freeze_project', id, directory: join(snapshot, 'project') }));
+      const line = await this.service.exchange(JSON.stringify({ command: 'freeze_project', id, directory: dataRoot }));
       const frozen = JSON.parse(line);
       if (!frozen.ok) {
         await removeTree(snapshot);
@@ -111,7 +111,7 @@ export class ProjectSimulationJobs {
         status: 'running', phase: null, time_seconds: null, end_time_seconds: null,
         result_directory: null, failure_record: null, reason: null,
       };
-      this.latest = runFrozenProject(report, this.options.jobCommand ?? 'orvd_simulate_project', file, this.options.dataRoot, snapshot, output);
+      this.latest = runFrozenProject(report, this.options.jobCommand ?? 'orvd_simulate_project', file, dataRoot, snapshot, output);
       return serverAnswer(id, { job: report });
     } catch (error) {
       await removeTree(snapshot);

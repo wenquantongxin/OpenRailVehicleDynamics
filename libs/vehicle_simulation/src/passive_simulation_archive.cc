@@ -33,6 +33,14 @@ Json BoundaryCrossing(const TrackBoundaryUse& crossing) {
             {"definition_boundary_meters", crossing.definition_boundary_meters}};
 }
 
+Json WorldBodyObservationContract(const std::vector<std::string>& names) {
+    return {{"file", kObservationsFile},
+            {"row_join_key", kObservationJoinKey},
+            {"body_names", names},
+            {"reference_frame", "world"},
+            {"orientation", "world_from_body_wxyz"}};
+}
+
 Json WriteWorldBodyObservations(const std::filesystem::path& path,
                                 const configuration::AssembledVehicleSystem& assembled,
                                 const configuration::SimulationSampleClock& clock,
@@ -53,24 +61,12 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
             *context, assembled.system().multibody_component());
         output << sample << '\t' << clock.TargetTimeNanoseconds(sample) << '\t'
                << sample_times[sample];
-        for (const auto& body : sampler.Sample(component.context())) {
-            for (double value : body.position_meters)
-                output << '\t' << value;
-            for (double value : body.orientation_wxyz)
-                output << '\t' << value;
-            for (double value : body.linear_velocity_meters_per_second)
-                output << '\t' << value;
-            for (double value : body.angular_velocity_radians_per_second)
-                output << '\t' << value;
-        }
+        for (const auto& body : sampler.Sample(component.context()))
+            WriteWorldBodyState(output, body);
         output << '\n';
     }
     output.close();
-    return {{"file", kObservationsFile},
-            {"row_join_key", kObservationJoinKey},
-            {"body_names", sampler.names()},
-            {"reference_frame", "world"},
-            {"orientation", "world_from_body_wxyz"}};
+    return WorldBodyObservationContract(sampler.names());
 }
 
 }  // namespace
@@ -99,8 +95,10 @@ void PublishPassiveSimulationResult(
     double observation_seconds = 0.0;
     double write_seconds = 0.0;
     if (contact_samples) {
-        metadata["physical_observation_contract"] =
-            ContactObservationColumns(*contact);
+        auto observations = ContactObservationColumns(*contact);
+        if (!contact_samples->world_body_names().empty())
+            observations.update(WorldBodyObservationContract(contact_samples->world_body_names()));
+        metadata["physical_observation_contract"] = std::move(observations);
         const auto convention = DescribeContactPatchConvention();
         metadata["contact_observation_contract"] = {
             {"interface_totals_frame", convention.interface_totals_frame},

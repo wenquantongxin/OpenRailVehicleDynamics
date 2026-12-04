@@ -10,7 +10,7 @@ test('recorded bodies keep their archived geometry and a wheel takes its recorde
   const scene: RecordedScene = {
     frame_count: 2,
     description: { nominal_sample_period_seconds: 0.05, bodies: [{ name: 'fixed' }, { name: 'rotor' }], wheel_placements: [{
-      wheel_body_name: 'rotor', side: 'right', datum_in_wheel_body_frame_meters: [0, 2, 0],
+      interface_name: 'rotor.right', wheel_body_name: 'rotor', side: 'right', datum_in_wheel_body_frame_meters: [0, 2, 0],
       spin_axis_in_wheel_body_frame: [0, 1, 0], nominal_rolling_radius_meters: 0.5,
     }] },
     assets: { visual_definition: { parts: [{
@@ -43,6 +43,35 @@ test('recorded bodies keep their archived geometry and a wheel takes its recorde
   assert.ok(weight!.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(10, 1, 0)) < 1e-12);
   assert.equal(drawing.setFrame(turned).length(), 0);
   assert.equal(drawing.setFrame(initial).add(travel).length(), 0);
+  drawing.dispose();
+  palette.dispose();
+});
+
+test('each archived interface uses the wheel section of its own definition', () => {
+  const section = {
+    width_meters: 0.16, back_face_offset_meters: 0.07, flange_height_meters: 0.028, flange_thickness_meters: 0.032,
+    rim_depth_meters: 0.045, web_thickness_meters: 0.03, hub_radius_meters: 0.11, hub_length_meters: 0.13, rim_marker: true,
+  };
+  const scene: RecordedScene = {
+    frame_count: 1,
+    description: {
+      nominal_sample_period_seconds: 0.05, bodies: [{ name: 'axle' }],
+      wheel_placements: ['a.right', 'b.left', 'c.right'].map((name) => ({
+        interface_name: name, wheel_body_name: 'axle', side: 'right',
+        datum_in_wheel_body_frame_meters: [0, 0, 0], spin_axis_in_wheel_body_frame: [0, 1, 0],
+        nominal_rolling_radius_meters: 0.5,
+      })),
+    },
+    assets: { visual_definition: { parts: [], wheel_sections: [
+      { interfaces: ['a.right', 'c.right'], section },
+      { interfaces: ['b.left'], section: { ...section, width_meters: 0.20 } },
+    ] } },
+  };
+  const palette = createModelPalette();
+  const drawing = new RecordedSceneDrawing(scene, palette);
+  const wheels = drawing.bodies.children[0]!.children;
+  assert.deepEqual(wheels.map((wheel) => wheel.children[2]!.position.y),
+    [0.16, 0.20, 0.16].map((width) => width - section.back_face_offset_meters));
   drawing.dispose();
   palette.dispose();
 });

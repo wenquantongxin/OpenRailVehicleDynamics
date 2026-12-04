@@ -257,7 +257,7 @@ const Title kNotConfigured{"Not configured", "未配置"};
 
 ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& keys) {
     ModelTreeNode wheel_rail{.key = "wheel_rail", .title = Title{.en = "Wheel-rail", .zh = "轮轨"}};
-    if (!project.contact_record.has_value()) {
+    if (!vehicle_project::RootWheelSettings(project)) {
         wheel_rail.note = kNotConfigured;
         return wheel_rail;
     }
@@ -265,8 +265,9 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
         SettingsRow(ProjectSettings::kWheel, {.en = "Wheel", .zh = "车轮"}));
     wheel_rail.children.push_back(SettingsRow(ProjectSettings::kContactComputation,
                                               {.en = "Contact computation", .zh = "接触计算"}));
-    wheel_rail.children.push_back(
-        DescribeContactCarriers(project.contact_record->definition.declaration, keys));
+    if (project.contact_record)
+        wheel_rail.children.push_back(
+            DescribeContactCarriers(project.contact_record->definition.declaration, keys));
     return wheel_rail;
 }
 

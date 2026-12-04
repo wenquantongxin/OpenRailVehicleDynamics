@@ -53,7 +53,7 @@ std::optional<ProjectRunPaths> ParsePaths(int argc, char** argv) {
 
 vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
     const vehicle_project::VehicleProject& project,
-    const ProjectRunPaths& paths) {
+    const configuration::MechanicalAssemblyInput& assembly, const ProjectRunPaths& paths) {
     const auto& vehicle = project.vehicle_definition;
     vehicle_simulation::PassiveSimulationInputs inputs{
         paths.project, paths.data_root, vehicle.vehicle_name,
@@ -63,19 +63,23 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
         std::nullopt, std::nullopt};
     if (project.track) {
         auto& track = inputs.track.emplace();
-        for (const auto& body : project.initial_state.free_bodies)
-            track.longitudinal_velocities_meters_per_second.emplace(
-                body.body_name,
-                body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second
-                    .x());
+        for (const auto& block : assembly.blocks) {
+            for (const auto& state : block.free_bodies) {
+                if (const auto* body = std::get_if<configuration::FreeBodyStartupState>(&state))
+                    track.longitudinal_velocities_meters_per_second.emplace(
+                        configuration::SolverObjectName(body->body_name),
+                        body->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x());
+            }
+        }
         const auto& source = project.track->irregularity;
         if (const auto* library = std::get_if<vehicle_project::LibraryIrregularity>(&source))
             track.external_irregularity = library->identifier;
         else if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source))
             track.external_irregularity = paths.project.parent_path() / imported->manifest_path;
     }
-    if (project.contact_record)
-        inputs.wheel_rail = vehicle_project::StartupBindingFrom(*project.contact_record);
+    if (const auto& contact = assembly.contact)
+        inputs.wheel_rail.emplace(contact->wheel.profile.profile_identifier, contact->rail_profile_identifier,
+                                  contact->computation.contact_strategy_identifier);
     return inputs;
 }
 
@@ -113,20 +117,25 @@ void WriteFailure(const std::string& reason, const std::optional<fs::path>& reco
     WriteProgress({{"phase", "failed"}, {"reason", reason}, {"failure_record", location}});
 }
 
-std::vector<std::string> NonCarrierFreeBodyNames(
-    const configuration::AssembledVehicleSystem& assembled) {
+vehicle_simulation::PassiveContactObservationPlan ProjectContactObservations(
+    const vehicle_project::AssembledVehicleProject& project) {
+    const auto& assembled = project.vehicle_system();
     const auto& contact = *assembled.contact_force_plan();
     std::unordered_set<std::string_view> carrier_bodies;
     for (int carrier = 0; carrier < contact.carrier_count(); ++carrier)
         carrier_bodies.insert(contact.carrier_definition(carrier).body_name);
-    std::vector<std::string> bodies;
-    for (const auto& instance : assembled.instance_bindings()) {
-        for (const auto& body : instance.binding.free_body_names) {
-            if (!carrier_bodies.contains(body))
-                bodies.push_back(body);
-        }
+    std::vector<std::string> track_bodies, world_bodies;
+    for (const auto& placement : project.body_placements()) {
+        if (!carrier_bodies.contains(placement.body_name))
+            track_bodies.push_back(placement.body_name);
     }
-    return bodies;
+    for (const auto& block : project.assembly_input().blocks) {
+        if (block.uses_track_coordinates)
+            continue;
+        for (const auto& body : block.mechanics.rigid_bodies)
+            world_bodies.push_back(configuration::SolverObjectName(body.name));
+    }
+    return {assembled, project.body_placements(), track_bodies, world_bodies};
 }
 
 void WriteProjectScene(
@@ -141,6 +150,9 @@ void WriteProjectScene(
                         static_cast<double>(project.simulation.frame_period_nanoseconds) * 1e-9},
         simulate_project::MakeProjectSceneAssets(project), sampler.has_wheel_spin_angles());
     simulate_project::ProjectSceneTrack track(*session.preview());
+    std::vector<multibody_model::RigidBodyHandle> track_bodies;
+    for (const auto& body : session.checked_assembly()->body_placements())
+        track_bodies.push_back(assembled.model().GetRigidBodyByName(body.body_name));
     const auto& system = assembled.system();
     auto context = system.CreateDefaultRuntimeContext(0.0);
     std::size_t frame_index = 0;
@@ -152,7 +164,7 @@ void WriteProjectScene(
         const double time = samples.times_seconds[column];
         system.SetTimeAndContinuousState(*context, time, states.col(column));
         const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
-        track.IncludeBodyOrigins(assembled.model(), component.context());
+        track.IncludeBodyOrigins(assembled.model(), component.context(), track_bodies);
         if (record_frame) {
             writer.WriteFrame(sampler.Sample(component.context(), frame_index, samples.frames.size(),
                                              time, frame.time_nanoseconds));
@@ -200,7 +212,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
-    const auto inputs = ProjectRunInputs(session.project(), paths);
+    const auto inputs = ProjectRunInputs(session.project(), snapshot->assembly_input(), paths);
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
         failure_record = vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);
@@ -226,8 +238,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
     if (assembled.contact_force_plan())
-        observation_plan.emplace(assembled, snapshot->body_placements(),
-                                 NonCarrierFreeBodyNames(assembled));
+        observation_plan.emplace(ProjectContactObservations(*snapshot));
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()
                                        : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),

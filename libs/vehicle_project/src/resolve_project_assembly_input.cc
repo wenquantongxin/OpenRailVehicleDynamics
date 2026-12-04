@@ -187,9 +187,10 @@ void ResolveContact(cfg::MechanicalAssemblyBlock& block, const AssemblyNames& na
 
 void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBlock& block,
                          const AssemblyNames& names) {
+    block.uses_track_coordinates = state.reference_frame == InitialStateReferenceFrame::kTrack;
     for (const auto& body : state.free_bodies) {
         names.frames.RequireLocalInitial(block.instance_path, body.body_name, typeid(body));
-        if (state.reference_frame == InitialStateReferenceFrame::kTrack) {
+        if (block.uses_track_coordinates) {
             block.free_bodies.emplace_back(body.TrackStartupState());
         } else {
             block.free_bodies.emplace_back(cfg::WorldBodyInitialState{

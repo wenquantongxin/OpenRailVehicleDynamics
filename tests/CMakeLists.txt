@@ -1582,7 +1582,11 @@ add_test(NAME verify_simulate_vehicle_project
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_simulate_vehicle_project.py
         ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_project> $<TARGET_FILE:orvd_vehicle_modeling_service>
         $<TARGET_FILE:orvd_gz18_dynamics_qualification> $<TARGET_FILE:orvd_irw_passive_scenario>)
-set_tests_properties(verify_simulate_vehicle_project PROPERTIES PROCESSORS 8
+add_test(NAME verify_subsystem_project_results
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_subsystem_project_results.py
+        ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_project> $<TARGET_FILE:orvd_vehicle_modeling_service>
+        $<TARGET_FILE:orvd_gz18_dynamics_qualification> $<TARGET_FILE:orvd_read_simulation_results>)
+set_tests_properties(verify_simulate_vehicle_project verify_subsystem_project_results PROPERTIES PROCESSORS 8
     ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
 
 add_executable(verify_vehicle_project_assembly

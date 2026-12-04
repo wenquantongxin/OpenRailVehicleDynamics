@@ -27,12 +27,19 @@ export interface RecordedPathFrame {
   rotation_wxyz: Quaternion;
 }
 
+export interface RecordedWheelSection {
+  width_meters: number; back_face_offset_meters: number; flange_height_meters: number; flange_thickness_meters: number;
+  rim_depth_meters: number; web_thickness_meters: number; hub_radius_meters: number; hub_length_meters: number;
+  rim_marker: boolean;
+}
+
 export interface RecordedScene {
   frame_count: number;
   description: {
     nominal_sample_period_seconds: number;
     bodies: { name: string }[];
     wheel_placements: {
+      interface_name: string;
       wheel_body_name: string;
       side: 'left' | 'right';
       datum_in_wheel_body_frame_meters: Vector3;
@@ -43,11 +50,8 @@ export interface RecordedScene {
   assets: {
     visual_definition: {
       parts: RecordedPart[];
-      wheel_visual?: {
-        width_meters: number; back_face_offset_meters: number; flange_height_meters: number; flange_thickness_meters: number;
-        rim_depth_meters: number; web_thickness_meters: number; hub_radius_meters: number; hub_length_meters: number;
-        rim_marker: boolean;
-      };
+      wheel_visual?: RecordedWheelSection;
+      wheel_sections?: { interfaces: string[]; section: RecordedWheelSection }[];
     } | null;
     track_drawing?: {
       path_frames: RecordedPathFrame[];

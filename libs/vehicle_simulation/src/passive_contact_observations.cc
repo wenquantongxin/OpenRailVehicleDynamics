@@ -146,9 +146,11 @@ void RecordBoundaryUse(
 PassiveContactObservationPlan::PassiveContactObservationPlan(
     const configuration::AssembledVehicleSystem& assembled,
     std::span<const configuration::ResolvedBodyPlacement> body_placements,
-    std::span<const std::string> representative_body_names)
+    std::span<const std::string> representative_body_names,
+    std::span<const std::string> world_body_names)
     : assembled_(assembled),
       topology_(scene_observation::DescribeSceneTopology(assembled.model(), assembled.contact_force_plan())),
+      world_bodies_(assembled.model(), world_body_names),
       representative_names_(representative_body_names.begin(), representative_body_names.end()) {
     const auto carrier_count = static_cast<std::size_t>(assembled.contact_force_plan()->carrier_count());
     std::unordered_map<std::string_view, std::reference_wrapper<const scene_observation::SceneWheelPlacement>>
@@ -180,8 +182,11 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
 }
 
 PassiveContactSamples::PassiveContactSamples(const configuration::AssembledVehicleSystem& system,
-                                           std::span<const std::string> body_names)
-    : assembled_(system), representative_body_names_(body_names.begin(), body_names.end()) {}
+                                             std::span<const std::string> representative_body_names,
+                                             std::span<const std::string> world_body_names)
+    : assembled_(system),
+      representative_body_names_(representative_body_names.begin(), representative_body_names.end()),
+      world_body_names_(world_body_names.begin(), world_body_names.end()) {}
 
 PassiveContactSamples PassiveContactObservationPlan::Replay(
     const system_assembly::SystemRuntimeContext& accepted,
@@ -190,7 +195,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const std::function<void(const VehicleContactSample&,
                              const multibody_model::MultibodyEvaluationContext&)>& consume_sample) const {
     const auto& assembled = assembled_;
-    PassiveContactSamples samples(assembled, representative_names_);
+    PassiveContactSamples samples(assembled, representative_names_, world_bodies_.names());
     const auto carrier_count = carriers_.size();
     const auto interface_count = static_cast<std::size_t>(assembled.contact_force_plan()->interface_count());
     const auto linear_count = static_cast<std::size_t>(
@@ -281,6 +286,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
                 component.context(), std::span(samples.hysteretic_observations_)
                                          .subspan(sample * hysteretic_count, hysteretic_count));
         }
+        observation.world_bodies = world_bodies_.Sample(component.context());
         observation.sample_index = static_cast<std::uint64_t>(sample);
         observation.time_nanoseconds = sample_clock.TargetTimeNanoseconds(
             static_cast<std::uint64_t>(sample));

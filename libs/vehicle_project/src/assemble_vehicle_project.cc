@@ -22,7 +22,7 @@ auto WithProjectLocations(const configuration::MechanicalAssemblyInput& input, A
     } catch (const configuration::internal::RecordValidationError<>& error) {
         if (error.field_name == "reference_frame")
             throw configuration::internal::RecordValidationError(
-                error.record_type, error.record_name,
+                typeid(FreeBodyInitialState), error.record_name,
                 std::string(error.what()) + " at $.model.initial_state.reference_frame", error.field_name);
         throw;
     }
@@ -78,8 +78,10 @@ ProjectMechanicalDeclaration::AssembleMechanics(double gravity_meters_per_second
 PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project,
                                                    const track_geometry::TrackGeometry* line) {
     PlacedProjectInitialState placed;
-    placed.mechanical = configuration::PlaceMechanicalInitialState(
-        internal::ResolveInitializedModel(ProjectModel(project)), line, placed.body_placements);
+    placed.mechanical = WithProjectLocations(
+        internal::ResolveInitializedModel(ProjectModel(project)), [&](const auto& input) {
+            return configuration::PlaceMechanicalInitialState(input, line, placed.body_placements);
+        });
     placed.track_station_range_meters = StationRange(line, placed.body_placements);
     return placed;
 }

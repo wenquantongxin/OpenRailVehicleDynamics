@@ -19,7 +19,7 @@ struct PreviewTrack {
     const vehicle_project::ProjectTrack& record;
     std::span<const configuration::ResolvedBodyPlacement> body_placements;
     const std::array<wheel_rail_contact::LaidRailProfile, 2>& rails;
-    const vehicle_project::ProjectContactRecord* contact;
+    const vehicle_project::ProjectContactSettings* contact;
     const configuration::SpatialField* irregularity{};
 };
 

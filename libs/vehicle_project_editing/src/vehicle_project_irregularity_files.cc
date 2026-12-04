@@ -145,7 +145,6 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
     if (!fs::create_directory(file.directory))
         throw std::invalid_argument("snapshot directory already exists: " + file.directory.string());
     auto frozen = project_;
-    frozen.file_sources.reset();  // The single-layer snapshot owns the checked resource values.
     if (auto* imported = ImportOf(frozen)) {
         const auto source = imported->manifest_path;
         auto local = source.lexically_normal();
@@ -154,8 +153,15 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
             local = PackagePath(source.filename(), 1);
         WriteImportedPackage(source, file.directory / local);
         imported->manifest_path = std::move(local);
+    } else if (frozen.track) {
+        if (const auto* library = std::get_if<LibraryIrregularity>(&frozen.track->irregularity)) {
+            const auto manifest = configuration::TrackIrregularityLibrary(file.directory) /
+                                  (library->identifier + ".json");
+            configuration::internal::WriteTrackIrregularityPackage(
+                configuration::ReadLibraryIrregularity(data_root_, library->identifier), manifest);
+        }
     }
-    vehicle_project::WriteVehicleProjectFile(frozen, file);
+    vehicle_project::WriteFrozenVehicleProjectFile(frozen, file, data_root_);
     return file;
 }
 

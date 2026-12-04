@@ -269,9 +269,37 @@ struct VehicleProject {
     }
 };
 
+// A root owns its run settings whether its contact carriers are declared here or in children.
+// Editing needs references to the same fields used by checks, preview and publication.
+namespace internal {
+template <class Project, class Select>
+auto* RootContactField(Project& project, Select select) {
+    if (auto& record = project.contact_record)
+        return select(record->definition, record->rail_profile_vertical_datum);
+    auto* settings = std::get_if<ProjectContactSettings>(&project.unpaired_contact);
+    return settings ? select(*settings, settings->rail_profile_vertical_datum) : nullptr;
+}
+}  // namespace internal
+
+template <class Project>
+[[nodiscard]] auto* RootWheelSettings(Project& project) {
+    return internal::RootContactField(project, [](auto& parameters, auto&) { return &parameters.wheel; });
+}
+
+template <class Project>
+[[nodiscard]] auto* RootContactComputation(Project& project) {
+    return internal::RootContactField(project, [](auto& parameters, auto&) { return &parameters.computation; });
+}
+
+template <class Project>
+[[nodiscard]] auto* RootRailDatum(Project& project) {
+    return internal::RootContactField(project, [](auto&, auto& datum) { return &datum; });
+}
+
 // The editor changes the root. Each instance retains its referenced definition and overrides.
 [[nodiscard]] VehicleProject EditableProject(ProjectDocument document);
 [[nodiscard]] SubsystemDefinition ProjectModel(const VehicleProject& project);
+[[nodiscard]] std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& project);
 [[nodiscard]] ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity);
 [[nodiscard]] configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record);
 

@@ -22,6 +22,7 @@ namespace orvd::configuration {
 
 struct MechanicalAssemblyBlock {
     std::string instance_path;
+    bool uses_track_coordinates{};
     VehicleDefinition mechanics;
     std::optional<VehicleContactDeclaration> contact;
     std::vector<std::variant<WorldBodyInitialState, FreeBodyStartupState>> free_bodies;

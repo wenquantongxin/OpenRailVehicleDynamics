@@ -423,19 +423,28 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
         disk = request("freeze_project", directory=str(disk_snapshot))
         assert disk["result"] == {"name": name, "file": str(disk_snapshot / filename),
                                   "source_directory": str(saved)}
-        originals = {path.relative_to(saved): path.read_bytes() for path in saved.rglob("*") if path.is_file()}
-        for directory in (retained, disk_snapshot):
-            assert originals == {path.relative_to(directory): path.read_bytes()
-                                 for path in directory.rglob("*") if path.is_file()}
+        def contents(directory):
+            return {path.relative_to(directory): path.read_bytes()
+                    for path in directory.rglob("*") if path.is_file()}
+
+        assert contents(retained) == contents(disk_snapshot)
+        assert contents(saved / "imports") == contents(retained / "imports")
+        contact = read_json(retained / filename)["run"]["contact"]["parameters"]
+        assert (retained / contact["wheel"]["profile"]["profile_path"]).is_file()
         saved_result = scratch / "saved-result"
         simulate(command, saved / filename, root, saved_result)
 
-    # Run the frozen directory at the same absolute input location so provenance also compares byte for byte.
+    # Only the data root in the run provenance changes when the snapshot supplies its inputs.
     saved.rename(scratch / "edited-source")
     retained.rename(saved)
     frozen_result = scratch / "frozen-result"
-    simulate(command, saved / filename, root, frozen_result)
-    for filename in ("continuous_states.tsv", "observations.tsv", "contact_patches.tsv", "metadata.json", "COMPLETE"):
+    simulate(command, saved / filename, saved, frozen_result)
+    original_metadata = read_json(saved_result / "metadata.json")
+    snapshot_metadata = read_json(frozen_result / "metadata.json")
+    assert original_metadata["input_paths"].pop("orvd_data_root") == str(root)
+    assert snapshot_metadata["input_paths"].pop("orvd_data_root") == str(saved)
+    assert snapshot_metadata == original_metadata
+    for filename in ("continuous_states.tsv", "observations.tsv", "contact_patches.tsv", "COMPLETE"):
         assert filecmp.cmp(saved_result / filename, frozen_result / filename, shallow=False), filename
     assert read_json(saved_result / "performance.json")["integration_work"] == read_json(
         frozen_result / "performance.json")["integration_work"]

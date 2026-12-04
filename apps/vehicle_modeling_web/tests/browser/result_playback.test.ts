@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 async function frameAt(page: Page, seconds: number) {
   const time = page.getByRole('spinbutton', { name: 'Jump to time (s) 跳到时刻 (s)' });
@@ -149,4 +150,72 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await view.click();
   await firstFrame.waitFor();
   assert.ok(archived.equals(await sceneImage(page)), 'the archived geometry and straight line still render identically');
+});
+
+test('opening the three-car project checks and runs the train, then plays it on the wheelset timeline', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const project = JSON.parse(await readFile(join(bundledDataRoot, 'vehicle_library/gz18/consists/three_car.json'), 'utf8'));
+  for (const car of project.model.subsystems) car.definition = { data_file: 'vehicle_library/gz18/subsystem.json' };
+  project.run = JSON.parse(await readFile(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'), 'utf8'));
+  project.run.simulation.duration_nanoseconds = 50_000_000;
+  project.run.simulation.frame_period_nanoseconds = 10_000_000;
+  await writeFile(join(directory, 'three_car.vehicle_project.json'), JSON.stringify(project));
+
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'three_car', exact: true }).click();
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  await page.locator('[data-row="wheel_rail"] .row-label').click();
+  await page.locator('[data-subject="settings/wheel"] .row-label').click();
+  const radius = page.locator('[data-property="nominal_rolling_radius_meters"] input');
+  assert.equal(await radius.inputValue(), '0.42');
+  await radius.fill('0.42001');
+  await radius.press('Enter');
+  const dirty = page.getByText('Unsaved changes', { exact: true });
+  await dirty.waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await dirty.waitFor({ state: 'hidden' });
+  assert.equal(await radius.inputValue(), '0.42');
+
+  await page.locator('[data-subject="settings/contact_computation"] .row-label').click();
+  assert.equal(await page.locator('[data-property="profile_origin_mode"] select').inputValue(), 'profile_coordinate');
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/initial_conditions"] .row-label').click();
+  await page.locator('[data-property="rail_profile_identifier"]').getByText('uic60_rail_profile').waitFor();
+  assert.ok(await page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input').isEditable());
+
+  const jobs = page.getByRole('region', { name: 'Job 任务' });
+  await jobs.getByRole('button', { name: 'Run 运行', disabled: false }).click();
+  await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
+  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('car_1.front_leading_wheelset');
+  await page.getByRole('checkbox', { name: /Lateral displacement.*横移/ }).check();
+  await page.getByRole('img', { name: /Lateral displacement/ }).locator('polyline').waitFor({ state: 'attached' });
+  const frame = page.getByLabel('Frame time (s) 帧时刻 (s)');
+  await frame.filter({ hasText: '0 s' }).waitFor();
+  const first = await sceneImage(page);
+  await page.getByRole('button', { name: 'Play 播放' }).click();
+  await frame.filter({ hasText: '0.05 s' }).waitFor();
+  assert.equal(await page.getByRole('slider', { name: 'Cursor (s) 游标 (s)' }).inputValue(), '0.05');
+  assert.ok(!first.equals(await sceneImage(page)), 'the archived three-car train moves during playback');
+});
+
+test('a refusal in a referenced body names its full address and field', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const template = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json');
+  const root = JSON.parse(await readFile(template, 'utf8'));
+  const child = structuredClone(root);
+  child.run = null;
+  child.model.vehicle_definition.rigid_bodies[0].mass_kilograms = 0;
+  root.model.subsystems.push({ name: 'payload', definition: { file: 'payload.json' }, initial_values: {} });
+  await writeFile(join(directory, 'payload.json'), JSON.stringify(child));
+  await writeFile(join(directory, 'invalid_subsystem.vehicle_project.json'), JSON.stringify(root));
+
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'invalid_subsystem', exact: true }).click();
+  await page.getByRole('button', { name: /Check failed/ }).waitFor();
+  const item = (await openMessages(page)).getByRole('listitem').filter({ hasText: 'payload/body' });
+  await item.getByText('mass_kilograms', { exact: true }).waitFor();
+  assert.match(await item.innerText(), /finite positive mass/);
+  assert.equal(await item.getByRole('button').count(), 0);
 });

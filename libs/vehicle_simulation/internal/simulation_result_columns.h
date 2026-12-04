@@ -5,6 +5,8 @@
 #include <span>
 #include <string_view>
 
+#include "orvd/scene_observation/body_state.h"
+
 namespace orvd::vehicle_simulation {
 
 inline constexpr char kObservationsFile[] = "observations.tsv";
@@ -84,6 +86,17 @@ inline constexpr ResultColumn kLinearDamperColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"damping_force_newtons", "N"}, kElementForce};
 inline constexpr ResultColumn kHystereticSpringColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"hysteresis_force_newtons", "N"}, kElementForce};
+
+inline void WriteWorldBodyState(std::ostream& output, const scene_observation::BodyState& body) {
+    for (double value : body.position_meters)
+        output << '\t' << value;
+    for (double value : body.orientation_wxyz)
+        output << '\t' << value;
+    for (double value : body.linear_velocity_meters_per_second)
+        output << '\t' << value;
+    for (double value : body.angular_velocity_radians_per_second)
+        output << '\t' << value;
+}
 
 inline void WriteSampleColumns(std::ostream& output) {
     for (const auto key : kObservationJoinKey)

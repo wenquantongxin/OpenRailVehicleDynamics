@@ -72,18 +72,14 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { ProjectJobOptions } from './project_simulation_jobs.ts';
 import { readProjectStartingPointCatalogue } from './read_project_starting_point_catalogue.ts';
 import { terminalConversation } from './terminal_conversation.ts';
-import { startVehicleModelingHttpServer } from './vehicle_modeling_http_server.ts';
+import { startVehicleModelingHttpServer, type VehicleModelingHttpServerOptions } from './vehicle_modeling_http_server.ts';
 
 export const bundledDataRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
-export interface VehicleModelingServerArguments extends ProjectJobOptions {
-  servicePath: string;
-  resultCommand?: string;
-  host: string;
-  port: number;
+export interface VehicleModelingServerArguments
+  extends Omit<VehicleModelingHttpServerOptions, 'staticDirectory' | 'startingPoints' | 'terminal'> {
   startingPointsPath: string | null;
 }
 
