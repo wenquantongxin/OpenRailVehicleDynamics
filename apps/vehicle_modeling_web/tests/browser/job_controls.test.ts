@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 async function openJobTemplate(t: TestContext, settings: Record<string, unknown>) {
   const { page, origin, directory } = await modelingBrowser(t);
@@ -13,14 +13,20 @@ async function openJobTemplate(t: TestContext, settings: Record<string, unknown>
   Object.assign(project.simulation, settings);
   await writeFile(join(directory, file), JSON.stringify(project));
   await page.goto(`${origin}/?project=single_body`);
-  return { page, controls: page.getByRole('region', { name: 'Job 任务' }) };
+  return { page, controls: page.getByRole('banner').getByRole('region', { name: 'Job 任务' }) };
 }
 
-test('run locates a refused field, then shows the completed time and the published result after reload', async (t) => {
+test('run shows a refusal at the button and in messages, and clearing a finished job survives reload', async (t) => {
   const { page, controls } = await openJobTemplate(t, { duration_nanoseconds: 0 });
   const run = controls.getByRole('button', { name: 'Run 运行', disabled: false });
+  const failed = page.getByRole('banner').getByRole('button', { name: /Check failed/, expanded: false });
+  const refusal = /terminal time must be positive/;
   await run.click();
-  await page.getByRole('alert').getByRole('button', { name: /terminal time must be positive/ }).click();
+  await controls.getByText(refusal).waitFor();
+  await failed.getByLabel('Refusals 拒绝 1', { exact: true }).waitFor();
+  const messages = await openMessages(page);
+  assert.equal(await messages.getByText(refusal).count(), 1);
+  await messages.getByRole('button', { name: refusal }).click();
   const duration = page.locator('[data-property="duration_seconds"] input:focus');
   await duration.fill('0.02');
   await duration.press('Enter');
@@ -32,7 +38,18 @@ test('run locates a refused field, then shows the completed time and the publish
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '41 samples\n');
   await page.reload();
   await controls.getByText(directory, { exact: true }).waitFor();
-  await run.waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await failed.waitFor();
+  const clear = controls.getByRole('button', { name: 'Clear 清除' });
+  await clear.click();
+  await clear.waitFor({ state: 'hidden' });
+  await page.reload();
+  await failed.waitFor();
+  assert.equal(await controls.getByText('Completed', { exact: true }).count(), 0);
+  assert.equal(await controls.getByText(directory, { exact: true }).count(), 0);
+  assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '41 samples\n');
+  await (await openMessages(page)).getByRole('button', { name: refusal }).click();
+  assert.equal(await duration.inputValue(), '0');
 });
 
 test('a running job shows accepted time, resumes on reload and can be cancelled', async (t) => {

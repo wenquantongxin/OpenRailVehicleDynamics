@@ -85,8 +85,10 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal(ended.result_directory, child.output);
   assert.equal(ended.reason, null);
   assert.deepEqual([ended.status, ended.project_revision, ended.failure_record], ['completed', 0, null]);
-  assert.deepEqual(JSON.parse(await readFile(join(ended.result_directory, 'observed.json'), 'utf8')), { name: 'Specimen', sample: 1 });
   assert.deepEqual((await command('get_job')).result.job, ended);
+  assert.equal((await command('clear_job', { job_id: job.job_id })).result.job, null);
+  assert.equal((await command('get_job')).result.job, null);
+  assert.deepEqual(JSON.parse(await readFile(join(ended.result_directory, 'observed.json'), 'utf8')), { name: 'Specimen', sample: 1 });
   assert.equal(existsSync(dirname(child.file)), false);
   assert.deepEqual(await readdir(dirname(ended.result_directory)), [basename(ended.result_directory)]);
 

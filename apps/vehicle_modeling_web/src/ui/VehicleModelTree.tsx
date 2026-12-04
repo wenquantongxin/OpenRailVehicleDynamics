@@ -4,7 +4,7 @@ import { subjectKey, type CreationOffer, type ElementKindDescription, type Eleme
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { openRowsCarriedOver, rowsAboveSubject, rowsOpenWhenAVehicleOpens, rowsShownByFilter } from './model_tree_display_rules.ts';
-import { ModelTreeRow } from './ModelTreeRow.tsx';
+import { ModelTreeRow, type ModelTreeRowSurroundings } from './ModelTreeRow.tsx';
 
 // The left panel: the model tree as the service describes it, by domains at
 // the first level. When a vehicle opens, every domain is closed except the
@@ -15,7 +15,8 @@ import { ModelTreeRow } from './ModelTreeRow.tsx';
 // the element rows it matches with the rows above them, opened.
 
 export function VehicleModelTree(props: {
-  onAction: (command: string, args: Record<string, unknown>) => void;
+  onAction: ModelTreeRowSurroundings['onAction'];
+  refusal: ModelTreeRowSurroundings['refusal'];
   tree: ModelTreeNode[] | null;
   /** How many elements the vehicle has. */
   elementCount: number | null;
@@ -76,6 +77,7 @@ export function VehicleModelTree(props: {
   const filtered = tree === null || filter.trim() === '' ? null : rowsShownByFilter(tree, filter, selection);
   const surroundings = {
     onAction: props.onAction,
+    refusal: props.refusal,
     kinds: props.kinds,
     attachingKinds: props.kinds.flatMap((kind) => kind.attachment?.jointKinds ?? []),
     selection,

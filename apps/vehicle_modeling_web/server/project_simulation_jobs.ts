@@ -121,6 +121,7 @@ export class ProjectSimulationJobs {
 
   reply(request: { command?: string; id?: unknown; job_id?: unknown } | null): Promise<string> | undefined {
     const id = request?.id ?? null;
+    const job = this.latest?.report.job_id === request?.job_id ? this.latest : null;
     switch (request?.command) {
       case 'start_job':
         if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a project job is already running'));
@@ -128,12 +129,17 @@ export class ProjectSimulationJobs {
         return this.starting;
       case 'get_job':
         return Promise.resolve(this.starting).then(() => jobAnswer(id, this.latest?.report ?? null));
-      case 'cancel_job': {
-        const job = this.latest;
-        if (!job || request.job_id !== job.report.job_id) return Promise.resolve(jobRefusal(id, 'no matching project job'));
+      case 'cancel_job':
+        if (!job) break;
         return job.cancel().then(() => jobAnswer(id, job.report));
-      }
+      case 'clear_job':
+        if (!job) break;
+        this.latest = null;
+        return Promise.resolve(jobAnswer(id, null));
+      default:
+        return undefined;
     }
+    return Promise.resolve(jobRefusal(id, 'no matching project job'));
   }
 
   async stop(): Promise<void> {

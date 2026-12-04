@@ -1,11 +1,7 @@
-import { checkStatus, type SessionState } from '../session/vehicle_editing_session.ts';
+import { ActionRefusal } from './ActionRefusal.tsx';
+import type { ReactNode } from 'react';
+import type { SessionState } from '../session/vehicle_editing_session.ts';
 import { openChoiceName } from './open_choice_and_edited_project_wording.ts';
-
-const checkStatusNames = {
-  passed: { en: 'Check passed', zh: '检查通过' },
-  failed: { en: 'Check failed', zh: '检查未通过' },
-  not_checked: { en: 'Not checked', zh: '未检查' },
-};
 
 function HistoryArrow({ redo = false }: { redo?: boolean }) {
   return (
@@ -19,6 +15,8 @@ function HistoryArrow({ redo = false }: { redo?: boolean }) {
 
 export function VehicleModelingTopBar(props: {
   state: SessionState;
+  jobs: ReactNode;
+  messages: ReactNode;
   onShowOpenChoices: () => void;
   onSave: () => void;
   onSaveAs: () => void;
@@ -29,7 +27,6 @@ export function VehicleModelingTopBar(props: {
   const opened = state.vehicle !== null;
   const busy = state.opening !== null || state.failure !== null;
   const file = state.vehicleProjectFile;
-  const status = checkStatus(state);
   return (
     <header className="top-bar">
       <div className="brand">
@@ -57,6 +54,7 @@ export function VehicleModelingTopBar(props: {
             <span className="en">Save</span>
             <span className="zh">保存</span>
           </button>
+          <ActionRefusal refusal={state.commandRefusal} source="save_vehicle_project" />
           <button type="button" className="chip" disabled={!opened || busy} onClick={props.onSaveAs}>
             <span className="en">Save as</span>
             <span className="zh">另存为</span>
@@ -86,6 +84,7 @@ export function VehicleModelingTopBar(props: {
           </span>
         )}
       </div>
+      {props.jobs}
       <div className="top-session">
         <div className="history">
           <button type="button" className="chip" disabled={!state.canUndo || busy} onClick={props.onUndo} title="Ctrl+Z">
@@ -93,26 +92,22 @@ export function VehicleModelingTopBar(props: {
             <span className="en">Undo</span>
             <span className="zh">撤销</span>
           </button>
+          <ActionRefusal refusal={state.commandRefusal} source="undo" />
           <button type="button" className="chip" disabled={!state.canRedo || busy} onClick={props.onRedo} title="Ctrl+Shift+Z · Ctrl+Y">
             <HistoryArrow redo />
             <span className="en">Redo</span>
             <span className="zh">重做</span>
           </button>
+          <ActionRefusal refusal={state.commandRefusal} source="redo" />
         </div>
+        {props.messages}
         {opened && (
-          <>
-            <span className={`check-chip ${status}`} role="status">
-              <span className="dot" />
-              <span className="en">{checkStatusNames[status].en}</span>
-              <span className="zh">{checkStatusNames[status].zh}</span>
+          <span className="meta">
+            <span className="k">
+              Revision <span className="zh">修订</span>
             </span>
-            <span className="meta">
-              <span className="k">
-                Revision <span className="zh">修订</span>
-              </span>
-              <span className="v">{state.revision}</span>
-            </span>
-          </>
+            <span className="v">{state.revision}</span>
+          </span>
         )}
       </div>
     </header>

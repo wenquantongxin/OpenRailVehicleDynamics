@@ -4,12 +4,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
 
 import { readProjectStartingPointCatalogue } from '../../server/read_project_starting_point_catalogue.ts';
 import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_http_server.ts';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+
+export async function openMessages(page: Page) {
+  await page.getByRole('banner').getByRole('button', { name: /Check (failed|passed)/, expanded: false }).click();
+  const panel = page.getByRole('region', { name: 'Messages 消息' });
+  await panel.waitFor();
+  return panel;
+}
 
 export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot) {
   const [servicePath, jobCommand] = process.argv.slice(2);

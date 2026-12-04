@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { CommandParameterInput } from './CommandParameterInput.tsx';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
-import type { OpenChoice } from '../session/vehicle_editing_session.ts';
+import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
+import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { startingPointsByCategory } from './group_project_starting_points_by_category.ts';
@@ -17,8 +18,9 @@ export function VehicleModelingStartPage(props: {
   /** The projects of the folder, sorted by the service; null until listed. */
   vehicleProjects: string[] | null;
   vehicleProjectsDirectory: string | null;
-  /** Why something cannot be offered, or why the last open was refused. */
+  /** Why something cannot be offered. */
   problem: string | null;
+  refusal: SessionState['commandRefusal'];
   /** The name of what the session edits, when the page is shown over it; null when nothing is open. */
   shownOver: string | null;
   onOpen: (choice: OpenChoice) => void;
@@ -52,7 +54,7 @@ export function VehicleModelingStartPage(props: {
                 </h3>
                 <div className="open-choices">
                   {startingPoints.map((startingPoint) => (
-                    <TemplateChoice key={startingPoint.name} startingPoint={startingPoint} onOpen={props.onOpen} />
+                    <TemplateChoice key={startingPoint.name} startingPoint={startingPoint} refusal={props.refusal} onOpen={props.onOpen} />
                   ))}
                 </div>
               </section>
@@ -77,6 +79,7 @@ export function VehicleModelingStartPage(props: {
                     <button type="button" className="project-choice" onClick={() => props.onOpen({ source: 'vehicle_project', name })}>
                       {name}
                     </button>
+                    <ActionRefusal refusal={props.refusal} source={openChoiceSource({ source: 'vehicle_project', name })} />
                   </li>
                 ))}
               </ul>
@@ -88,8 +91,9 @@ export function VehicleModelingStartPage(props: {
   );
 }
 
-function TemplateChoice({ startingPoint, onOpen }: {
+function TemplateChoice({ startingPoint, refusal, onOpen }: {
   startingPoint: ProjectStartingPoint;
+  refusal: SessionState['commandRefusal'];
   onOpen: (choice: OpenChoice) => void;
 }) {
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -104,6 +108,7 @@ function TemplateChoice({ startingPoint, onOpen }: {
         <span className="choice-description"><BilingualTitleText title={startingPoint.description} /></span>
         <span className="choice-tag">{startingPoint.name}</span>
       </button>
+      <ActionRefusal refusal={refusal} source={openChoiceSource({ source: 'starting_point', startingPoint })} />
       {startingPoint.parameters.map((parameter) => (
         <CommandParameterInput key={parameter.name} choice={parameter} value={selected[parameter.name] ?? parameter.defaultValue}
           onChoose={(value) => setSelected((previous) => ({ ...previous, [parameter.name]: value }))} />

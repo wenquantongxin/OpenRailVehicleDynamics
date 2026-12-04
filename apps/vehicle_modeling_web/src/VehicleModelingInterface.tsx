@@ -117,13 +117,10 @@ export function VehicleModelingInterface() {
     },
     [session],
   );
-  const checkMessages = (level: 'refusals' | 'warnings') => {
-    const messages = state.check?.report[level];
-    return messages && messages.length > 0 && (
-      <CheckMessageList level={level} messages={messages} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />
-    );
-  };
-  const checkRefusals = checkMessages('refusals');
+  const refusals = state.check?.report.refusals;
+  const checkRefusals = refusals && refusals.length > 0 && (
+    <CheckMessageList level="refusals" messages={refusals} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />
+  );
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
@@ -131,6 +128,11 @@ export function VehicleModelingInterface() {
     <div className={state.opening === null ? 'app' : 'app opening'}>
       <VehicleModelingTopBar
         state={state}
+        jobs={(state.vehicle !== null || state.job !== null) && <JobControls job={state.job} refusal={state.commandRefusal}
+          canRun={state.vehicle !== null && !state.choosingWhatToOpen && state.opening === null}
+          busy={state.jobActionPending || state.failure !== null}
+          onAction={(action) => void session.requestJobAction(action)} />}
+        messages={<ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onShowRefusal={showLocation} />}
         onShowOpenChoices={() => void session.showOpenChoices()}
         onSave={() => void session.save()}
         onSaveAs={() => void session.startSaveAs()}
@@ -140,7 +142,8 @@ export function VehicleModelingInterface() {
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       <div className="workspace" inert={state.opening !== null}>
         <VehicleModelTree
-          onAction={(command, args) => void session.applyCommand(command, args)}
+          onAction={(command, args, rowKey) => void session.applyCommand(command, args, rowKey)}
+          refusal={state.commandRefusal}
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}
           kinds={state.elementKinds}
@@ -172,7 +175,8 @@ export function VehicleModelingInterface() {
               startingPoints={startingPoints}
               vehicleProjects={state.vehicleProjects}
               vehicleProjectsDirectory={state.vehicleProjectsDirectory}
-              problem={startupProblem ?? state.commandRefusal?.message ?? null}
+              problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
+              refusal={state.commandRefusal}
               shownOver={state.vehicle === null ? null : (state.vehicleProjectFile?.name ?? state.outline?.vehicleName ?? '')}
               onOpen={open}
               onLeave={() => session.leaveOpenChoices()}
@@ -196,12 +200,6 @@ export function VehicleModelingInterface() {
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
-        <ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} checkWarnings={checkMessages('warnings')} onShowRefusal={showLocation}>
-          {(state.vehicle !== null || state.job !== null) && <JobControls job={state.job}
-            canRun={state.vehicle !== null && !state.choosingWhatToOpen} busy={state.jobActionPending || state.failure !== null}
-            onRun={() => void session.requestJobAction({ command: 'start_job' })}
-            onCancel={(id) => void session.requestJobAction({ command: 'cancel_job', job_id: id })} />}
-        </ServiceMessagesPanel>
       </div>
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

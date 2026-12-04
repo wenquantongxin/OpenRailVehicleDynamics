@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { PropertySubject, SequenceTable } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VehicleEditingSession } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
+import { ActionRefusal } from './ActionRefusal.tsx';
 import type { ReactNode } from 'react';
 
 export function SequenceEditor({ table, selected, session, children, onSelect }: {
@@ -14,15 +15,19 @@ export function SequenceEditor({ table, selected, session, children, onSelect }:
 }) {
   const [choice, setChoice] = useState('');
   const insertChoice = table.choices.find((option) => option.value === choice) ?? table.choices[0]!;
-  const insert = (index: number) => {
-    void session.editSequence(table.location, index, { operation: 'insert', choice: insertChoice.value });
+  const insert = (index: number, source: string) => {
+    void session.editSequence(table.location, index, { operation: 'insert', choice: insertChoice.value }, source);
   };
-  const move = (offset: number) => {
-    if (selected !== null) void session.editSequence(table.location, selected, { operation: 'move', to: selected + offset });
+  const move = (offset: number, source: string) => {
+    if (selected !== null) void session.editSequence(table.location, selected, { operation: 'move', to: selected + offset }, source);
   };
-  const remove = () => {
-    if (selected !== null) void session.editSequence(table.location, selected, { operation: 'remove' });
+  const remove = (source: string) => {
+    if (selected !== null) void session.editSequence(table.location, selected, { operation: 'remove' }, source);
   };
+  const button = (source: string, label: string, disabled: boolean, apply: (source: string) => void) => <>
+    <button className="chip" disabled={disabled} onClick={() => apply(source)}>{label}</button>
+    <ActionRefusal refusal={session.state.commandRefusal} source={source} />
+  </>;
   return (
     <section className="sequence-editor" aria-label={titleText(table.title)}>
       <div className="sequence-head">
@@ -33,11 +38,11 @@ export function SequenceEditor({ table, selected, session, children, onSelect }:
         <select className="token-select" aria-label="Row type 行类型" value={insertChoice.value} onChange={(event) => setChoice(event.target.value)}>
           {table.choices.map((option) => <option key={option.value} value={option.value}>{titleText(option.title)}</option>)}
         </select>
-        <button className="chip" onClick={() => insert(table.rows.length)}>Append 追加</button>
-        <button className="chip" disabled={selected === null} onClick={() => selected !== null && insert(selected)}>Insert before 前插</button>
-        <button className="chip" disabled={selected === null || selected === 0} onClick={() => move(-1)}>↑ 上移</button>
-        <button className="chip" disabled={selected === null || selected + 1 === table.rows.length} onClick={() => move(1)}>↓ 下移</button>
-        <button className="chip" disabled={selected === null} onClick={remove}>Remove 删除</button>
+        {button('append', 'Append 追加', false, (source) => insert(table.rows.length, source))}
+        {button('insert', 'Insert before 前插', selected === null, (source) => selected !== null && insert(selected, source))}
+        {button('move_up', '↑ 上移', selected === null || selected === 0, (source) => move(-1, source))}
+        {button('move_down', '↓ 下移', selected === null || selected + 1 === table.rows.length, (source) => move(1, source))}
+        {button('remove_row', 'Remove 删除', selected === null, remove)}
       </div>
       <div className="sequence-scroll">
         <table>

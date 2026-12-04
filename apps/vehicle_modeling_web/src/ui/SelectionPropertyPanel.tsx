@@ -1,5 +1,5 @@
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
-import { sameSubject, subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference } from '../service/vehicle_modeling_service_protocol.ts';
+import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
 import { AttachmentChangeForm } from './AttachmentChangeForm.tsx';
 import { BodyAttachingHead } from './BodyAttachingHead.tsx';
@@ -149,7 +149,7 @@ export function SelectionPropertyPanel(props: {
           selection={selectedElement}
           kindTitle={elementKindTitle(state.elementKinds, selectedElement.kind)}
           removalPending={state.pendingRemoval !== null}
-          refusal={state.commandRefusal !== null && sameSubject(state.commandRefusal.subject, selection) ? state.commandRefusal : null}
+          refusal={state.commandRefusal?.source === 'get_removal_consequences' || state.commandRefusal?.source === 'remove_element' ? state.commandRefusal : null}
           onRemove={state.properties.some((reading) => reading.editable) ? () => props.onRequestRemoval(selectedElement) : null}
         />
         {below}

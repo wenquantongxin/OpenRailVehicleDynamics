@@ -201,10 +201,15 @@ test('a failed job retains its reason and optional record, and a refused start r
   const refusal = { subject: subject(body), property: 'size_quantity', message: 'a positive size is required' };
   for (const failure_record of [null, '/results/example.failure.json']) {
     const failed: ProjectJob = { ...runningJob, status: 'failed', reason: 'work stopped', failure_record };
-    let latest = runningJob;
+    let latest: ProjectJob | null = runningJob;
     const session = new VehicleEditingSession(async (command, args) => {
       if (command === 'get_job') return jobAnswer(latest);
       if (command === 'start_job') return { ok: false, refusal };
+      if (command === 'clear_job') {
+        assert.deepEqual(args, { job_id: runningJob.job_id });
+        latest = null;
+        return jobAnswer(latest);
+      }
       return service.send(command, args);
     });
     await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
@@ -212,9 +217,12 @@ test('a failed job retains its reason and optional record, and a refused start r
     await session.refreshRunningJob();
     assert.deepEqual(session.state.job, failed);
     await session.requestJobAction({ command: 'start_job' });
-    assert.deepEqual(session.state.commandRefusal, refusal);
+    assert.deepEqual(session.state.commandRefusal, { ...refusal, source: 'start_job' });
     assert.deepEqual(session.state.job, failed);
     assert.equal(session.state.jobActionPending, false);
+    await session.requestJobAction({ command: 'clear_job', job_id: runningJob.job_id });
+    assert.equal(session.state.job, null);
+    assert.deepEqual(session.state.commandRefusal, { ...refusal, source: 'start_job' });
   }
 });
 
@@ -464,6 +472,7 @@ test('a refused Save as keeps the dialog with the name typed and the service’s
   await session.saveAs('not a name', false);
   assert.equal(session.state.saveAs?.name, 'not a name');
   assert.match(session.state.saveAs?.refusal ?? '', /not a project name/);
+  assert.equal(session.state.commandRefusal, null);
   assert.equal(session.state.saveAs?.saving, false);
   assert.deepEqual([session.state.revision, session.state.vehicleProjectFile, session.state.outline], [before.revision, null, before.outline]);
 
@@ -839,6 +848,7 @@ test('a refused creation changes nothing and names the property at fault, which 
   assert.equal(missing?.property, 'body_ref');
   const dangling = await session.createElement('kind_frame', 'frame_c', { body_ref: 'frame_a' }, null);
   assert.equal(dangling?.property, 'body_ref');
+  assert.equal(session.state.commandRefusal, null);
   assert.deepEqual(commandsSince(service, sent), ['add_element', 'add_element', 'add_element']);
   assert.equal(session.state.revision, 0);
   assert.equal(session.state.creation?.chosen?.kind, 'kind_frame', 'the form stays open for correction');
@@ -1073,7 +1083,7 @@ test('a refused settings edit is kept at its field, about the settings, and chan
   const sent = service.log.length;
   assert.equal(await session.setProperty(identity, 'identity_text', 'other'), false);
   assert.deepEqual(commandsSince(service, sent), ['set_property']);
-  assert.deepEqual(session.state.editRefusal, { subject: identity, property: 'identity_text', title: session.state.properties[0]!.title, value: 'other', message: "'identity_text' is read-only" });
+  assert.deepEqual(session.state.editRefusal, { subject: identity, property: 'identity_text', value: 'other', message: "'identity_text' is read-only" });
   assert.equal(session.state.revision, 0);
   assert.deepEqual(session.state.selection, identity);
 });
@@ -1215,6 +1225,7 @@ test('a refusal about the joint names the joint and the field at fault; one abou
   assert.deepEqual([session.state.attachmentChange?.refusal?.subject, session.state.attachmentChange?.refusal?.property], [subject({ kind: 'kind_hinge', name: 'hinge_c' }), 'end_child']);
   assert.equal(await asked('hinge_c', { end_parent: 'body_c', end_child: 'body_c' }), false, 'held at itself');
   assert.equal(session.state.attachmentChange?.refusal?.property, 'end_parent');
+  assert.equal(session.state.commandRefusal, null);
   assert.equal(session.state.revision, 0);
   assert.deepEqual(session.state.attachmentChange?.body?.element, freeBody, 'the change stays to be corrected');
 

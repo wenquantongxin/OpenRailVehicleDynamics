@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('both check lists navigate located refusals and show unlocated reasons as text', async (t) => {
   const { directory, page, origin } = await modelingBrowser(t);
@@ -17,14 +17,14 @@ test('both check lists navigate located refusals and show unlocated reasons as t
 
   await page.goto(`${origin}/?project=single_body`);
   const emptyView = page.locator('.no-drawing .check-refusals');
-  const messages = page.getByRole('region', { name: 'Messages' }).locator('.check-refusals');
   await emptyView.waitFor();
-  assert.deepEqual(await emptyView.getByRole('listitem').allTextContents(), await messages.getByRole('listitem').allTextContents());
 
   await page.locator('[data-row="globals"] .row-label').click();
-  for (const list of [messages, emptyView]) {
+  for (const fromMenu of [true, false]) {
     const settings = page.locator('[data-subject="settings/gravity"] .row-label');
     await settings.click();
+    const list = fromMenu ? (await openMessages(page)).locator('.check-refusals') : emptyView;
+    if (fromMenu) assert.deepEqual(await list.getByRole('listitem').allTextContents(), await emptyView.getByRole('listitem').allTextContents());
     const plain = list.getByRole('listitem').filter({ hasText: 'magnitude must be finite and positive' });
     assert.equal(await plain.getByRole('button').count(), 0);
     await plain.click();

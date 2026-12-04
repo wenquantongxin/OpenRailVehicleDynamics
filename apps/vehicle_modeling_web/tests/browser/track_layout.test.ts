@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('a starting section with another rail reports the datum and accepts the value for that rail', async (t) => {
   const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
@@ -25,7 +25,7 @@ test('a starting section with another rail reports the datum and accepts the val
   const gz18 = page.locator('.template-choice').filter({ has: page.getByRole('button', { name: /GZ18/ }) });
   await gz18.getByRole('combobox', { name: /cross section/i }).selectOption({ label: 'other' });
   await gz18.getByRole('button').click();
-  const refusal = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /rail vertical datum/ });
+  const refusal = (await openMessages(page)).getByRole('button', { name: /rail vertical datum/ });
   await refusal.click();
   const datumProfile = page.locator('[data-property="rail_profile_identifier"]');
   await datumProfile.getByText(profile.profile_identifier, { exact: true }).waitFor();
@@ -37,6 +37,7 @@ test('a starting section with another rail reports the datum and accepts the val
   await page.getByText('Check passed', { exact: true }).waitFor();
   await datumProfile.getByText('other_rail', { exact: true }).waitFor();
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await openMessages(page);
   await refusal.waitFor();
 });
 

@@ -93,6 +93,10 @@ export type OpenedVehicle = symbol;
  */
 export type OpenChoice = { source: 'starting_point'; startingPoint: ProjectStartingPoint } | { source: 'vehicle_project'; name: string };
 
+export function openChoiceSource(choice: OpenChoice): string {
+  return `open:${choice.source}:${choice.source === 'starting_point' ? choice.startingPoint.name : choice.name}`;
+}
+
 /** A link the page was opened with: followed only when nothing is open. */
 export interface StartLink {
   open: OpenChoice;
@@ -122,7 +126,6 @@ export interface CheckOutcome {
 export type EditValue = number | Vector3 | string | null | readonly CurvePoint[] | RotationByAngles;
 
 export interface EditRefusal {
-  title: BilingualTitle | null;
   subject: PropertySubject;
   property: string;
   value: EditValue;
@@ -131,6 +134,8 @@ export interface EditRefusal {
 
 /** Sets one property of a subject; resolves to whether the service accepted the edit. */
 export type SetProperty = (subject: PropertySubject, property: string, value: EditValue) => Promise<boolean>;
+
+export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'clear_job'; job_id: number };
 
 /** A creation from a row's "+": the row, the kinds it offers, and the one chosen, whose form is shown. */
 export interface ElementCreation {
@@ -221,8 +226,8 @@ export interface SessionState {
   removedElements: ElementReference[] | null;
   /** The latest refused edit, until the next edit or open. */
   editRefusal: EditRefusal | null;
-  /** The latest refused open, listing, save, removal, undo or redo, in the service's words, until the next action. */
-  commandRefusal: Refusal | null;
+  /** The refused command and the control it came from, for the message list and the control's own feedback. */
+  commandRefusal: (Refusal & { source: string }) | null;
   /** The server or the service failed; the session cannot be trusted to match the project any more. */
   failure: string | null;
   /** What was asked to be opened last, until no open is left to finish; the shown project takes no actions meanwhile. */
@@ -281,6 +286,10 @@ const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pend
   removedElements: null,
   commandRefusal: null,
 };
+
+function refusedCommand(source: string, refusal: Refusal) {
+  return { commandRefusal: { ...refusal, source }, editRefusal: null };
+}
 
 export type CheckStatus = 'passed' | 'failed' | 'not_checked';
 
@@ -348,11 +357,13 @@ export class VehicleEditingSession {
     });
   }
 
-  requestJobAction({ command, ...args }: { command: 'start_job' } | { command: 'cancel_job'; job_id: number }): Promise<void> {
+  requestJobAction({ command, ...args }: JobAction): Promise<void> {
     this.publish({ jobActionPending: true });
     return this.enqueue(async () => {
       const answer = await this.send(command, args);
-      const result = answer.ok ? { job: jobFrom(answer), commandRefusal: null } : { commandRefusal: answer.refusal };
+      const result = answer.ok
+        ? { job: jobFrom(answer), commandRefusal: command === 'clear_job' ? this.current.commandRefusal : null }
+        : refusedCommand(command, answer.refusal);
       this.publish({ ...result, jobActionPending: false });
     });
   }
@@ -412,7 +423,7 @@ export class VehicleEditingSession {
       }
       const answer = await this.send('save_vehicle_project');
       if (!answer.ok) {
-        this.publish({ commandRefusal: answer.refusal });
+        this.publish(refusedCommand('save_vehicle_project', answer.refusal));
         return;
       }
       const updated = openSession(answer).revision === this.current.revision ? envelope(answer) :
@@ -579,16 +590,13 @@ export class VehicleEditingSession {
   setProperty(subject: PropertySubject, property: string, value: EditValue): Promise<boolean> {
     let accepted = false;
     const element = subjectElement(subject);
-    const title = sameSubject(this.current.selection, subject)
-      ? this.current.properties.find((field) => field.name === property)?.title ?? null
-      : null;
     const renames = this.pendingOpens === 0 && element !== null && this.isOwnName(element.kind, property);
     if (renames) this.publish({ renaming: element });
     return this.enqueueOnShownProject(async () => {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
       const answer = await this.send('set_property', { subject, property, value });
       if (!answer.ok) {
-        this.publish({ editRefusal: { subject, property, title, value, message: answer.refusal.message }, commandRefusal: null });
+        this.publish({ editRefusal: { subject, property, value, message: answer.refusal.message }, commandRefusal: null });
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
@@ -606,7 +614,7 @@ export class VehicleEditingSession {
       if (!treeHasSubject(this.current.modelTree, { element })) return;
       const answer = await this.send('get_removal_consequences', { element });
       if (!answer.ok) {
-        this.publish({ ...nothingPending, commandRefusal: answer.refusal });
+        this.publish({ ...nothingPending, ...refusedCommand('get_removal_consequences', answer.refusal) });
         return;
       }
       this.publish({ ...nothingPending, pendingRemoval: { element, ...readRemovalConsequences(answer.result) } });
@@ -619,7 +627,7 @@ export class VehicleEditingSession {
       if (pending === null) return;
       const answer = await this.send('remove_element', { element: pending.element });
       if (!answer.ok) {
-        this.publish({ ...nothingPending, commandRefusal: answer.refusal });
+        this.publish({ ...nothingPending, ...refusedCommand('remove_element', answer.refusal) });
         return;
       }
       const removedElements = readRemovedElements(answer.result);
@@ -692,7 +700,7 @@ export class VehicleEditingSession {
     const opened =
       choice.source === 'starting_point' ? await this.send(choice.startingPoint.openCommand, choice.startingPoint.openArguments) : await this.send('open_vehicle_project', { ...file });
     if (!opened.ok) {
-      this.publish({ commandRefusal: opened.refusal });
+      this.publish(refusedCommand(openChoiceSource(choice), opened.refusal));
       return false;
     }
     this.publish(await this.readOpenedProject(file));
@@ -735,7 +743,7 @@ export class VehicleEditingSession {
 
   private async listVehicleProjects(): Promise<void> {
     const listed = await this.send('list_vehicle_projects', { directory: this.projectsDirectory() });
-    this.publish(listed.ok ? { vehicleProjects: readVehicleProjectNames(listed.result) } : { commandRefusal: listed.refusal });
+    this.publish(listed.ok ? { vehicleProjects: readVehicleProjectNames(listed.result) } : refusedCommand('list_vehicle_projects', listed.refusal));
   }
 
   private plotSubjectFrom(result: unknown): PropertySubject | null {
@@ -769,22 +777,23 @@ export class VehicleEditingSession {
   }
 
   editSequence(sequence: SequenceLocation, index: number,
-               edit: { operation: 'insert'; choice: string } | { operation: 'move'; to: number } | { operation: 'remove' }): Promise<void> {
+               edit: { operation: 'insert'; choice: string } | { operation: 'move'; to: number } | { operation: 'remove' },
+               source: string = edit.operation): Promise<void> {
     return this.enqueueOnShownProject(async () => {
       const answer = await this.send('edit_sequence', { sequence, index, ...edit });
       if (!answer.ok) {
-        this.publish({ ...nothingPending, commandRefusal: answer.refusal });
+        this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
         return;
       }
       this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))) });
     });
   }
 
-  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<void> {
+  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}, source = command): Promise<void> {
     return this.enqueueOnShownProject(async () => {
       const answer = await this.send(command, args);
       if (!answer.ok) {
-        this.publish({ ...nothingPending, commandRefusal: answer.refusal });
+        this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
         return;
       }
       this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)) });

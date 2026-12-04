@@ -48,7 +48,6 @@
   --top-height: 52px;
   --tree-width: clamp(240px, 19vw, 310px);
   --properties-width: clamp(320px, 25vw, 410px);
-  --messages-height: clamp(150px, 22vh, 240px);
   color-scheme: light;
 }
 
@@ -93,11 +92,10 @@ input {
   inset: 0;
   display: grid;
   grid-template-columns: var(--tree-width) minmax(0, 1fr) var(--properties-width);
-  grid-template-rows: var(--top-height) minmax(0, 1fr) var(--messages-height);
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'top top top'
-    'tree view properties'
-    'tree messages properties';
+    'tree view properties';
 }
 
 .top-bar {
@@ -128,9 +126,26 @@ input {
   border-left: 1px solid var(--line-strong);
 }
 
+.message-disclosure { position: relative; }
+.message-disclosure .check-chip { cursor: pointer; }
+.refusal-count, .warning-count {
+  border-radius: 3px;
+  padding: 0 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.refusal-count { background: #f6dedc; color: var(--alert-deep); }
+.warning-count { background: #ffedb3; color: #674e06; }
 .messages-panel {
-  grid-area: messages;
-  border-top: 1px solid var(--line-strong);
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  right: 0;
+  width: min(30rem, 85vw);
+  max-height: min(65vh, 32rem);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px #26333e26;
 }
 
 .panel {
@@ -300,7 +315,9 @@ input {
 .top-bar {
   display: flex;
   align-items: center;
-  gap: 18px;
+  flex-wrap: wrap;
+  min-height: var(--top-height);
+  gap: 4px 16px;
   padding-right: 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--line-strong);
@@ -310,6 +327,7 @@ input {
   display: flex;
   align-items: center;
   align-self: stretch;
+  min-height: var(--top-height);
   flex: none;
 }
 
@@ -543,6 +561,7 @@ input {
 /* What is being edited, by name, and the mark of unsaved changes beside the name. */
 .edited-project {
   flex: 0 1 auto;
+  max-width: 18vw;
   min-width: 0;
 }
 
@@ -553,7 +572,8 @@ input {
 .edited-project .v {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 1px 8px;
   min-width: 0;
 }
 
@@ -1684,17 +1704,36 @@ table.value.curve {
 
 /* ---------- message area ---------- */
 
-.job-controls {
+.job-controls { display: contents; }
+.job-actions, .job-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 10px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 7px;
+  min-width: 0;
+  gap: 4px 8px;
 }
+.job-actions { flex: 1 1 auto; min-width: min-content; }
+.job-actions .action-refusal { flex-basis: 100%; }
+.job-buttons { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.job-summary {
+  order: 1;
+  flex-basis: 100%;
+  padding: 4px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.action-refusal {
+  color: var(--alert-deep);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-actions .action-refusal, .history .action-refusal { max-width: 15em; }
+
 .job-progress { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .job-progress progress { width: 5em; height: .5em; accent-color: var(--accent); }
-.job-detail { flex-basis: 100%; overflow-wrap: anywhere; }
+.job-detail { min-width: 0; }
 .job-detail[role="alert"] { color: var(--alert); white-space: pre-line; }
 .job-detail code { font: 12px var(--mono); }
 
@@ -1770,11 +1809,6 @@ button.message.refused {
 
 button.message.refused:hover {
   border-color: var(--alert);
-}
-
-.refused-target {
-  font: 400 12px var(--mono);
-  color: var(--ink1);
 }
 
 .group-title,
@@ -2408,9 +2442,10 @@ button.check-warning:hover {
   .history-arrow {
     grid-row: span 2;
   }
-  .top-bar {
-    gap: 14px;
-  }
+  .top-bar, .top-vehicle, .top-session { gap: 4px 8px; }
+  .title { display: grid; margin-left: 8px; font-size: 14px; }
+  .title .slash { display: none; }
+  .title .zh { font-size: 12px; }
   .view-toolbar .toolbar-label,
   .view-toolbar .segmented-label {
     display: none;

@@ -41,8 +41,9 @@
 // HTTP
 //   POST /api/command
 //     start_job freezes the current revision and starts the worker. get_job returns the
-//     latest job (null before the first). cancel_job takes its job_id and waits for exit
-//     and cleanup. Their result is {job} with job_id, project_name, project_revision,
+//     latest job. cancel_job takes its job_id and waits for exit and cleanup. clear_job
+//     takes the finished job's id and forgets its report. The result is {job}: the job
+//     is null when there is no report, otherwise it has job_id, project_name, project_revision,
 //     status (running/completed/cancelled/failed), phase, time_seconds, end_time_seconds,
 //     result_directory, failure_record and reason. Only a completed job has a result directory.
 //     Unavailable values are null, including the enclosing revision.

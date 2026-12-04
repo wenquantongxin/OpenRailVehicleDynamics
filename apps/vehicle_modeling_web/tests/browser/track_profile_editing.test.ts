@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('a line built from segments can be plotted, edited by radius and repaired from its refusal', async (t) => {
   const { page, origin } = await modelingBrowser(t);
@@ -80,7 +80,7 @@ test('a line built from segments can be plotted, edited by radius and repaired f
 
   await setNumber('length_meters', -2);
   await selectRow(0);
-  await page.locator('.check-refusals button:visible').filter({ hasText: /segment 2 must have positive length/ }).first().click();
+  await (await openMessages(page)).getByRole('button', { name: /segment 2 must have positive length/ }).click();
   await page.locator('[data-subject="sequence/curvature_profile/segments/2"] [aria-current="true"]').waitFor();
   assert.equal(await form('length_meters').evaluate((el) => el === document.activeElement), true);
   await setNumber('length_meters', 800);

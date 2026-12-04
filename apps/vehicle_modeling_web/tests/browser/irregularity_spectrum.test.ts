@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('generate a spectrum, edit its full-width seed and navigate from a warning and a refusal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
@@ -46,17 +46,17 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   const saved = JSON.parse(await readFile(join(directory, 'spectrum_example.vehicle_project.json'), 'utf8'));
   assert.equal(saved.track.irregularity.spectrum.realization_seed, decimal);
 
-  const warning = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m/ });
+  await page.getByRole('button', { name: /Check passed/, expanded: false }).getByLabel('Warnings 提醒 1', { exact: true }).waitFor();
+  const warning = (await openMessages(page)).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m/ });
   await warning.click();
   await page.locator('[data-property="frequency_count"] input:focus').waitFor();
   await page.locator('[data-subject="sequence/spectrum/components/0"] [aria-current="true"]').waitFor();
   const wavelength = page.locator('[data-property="minimum_wavelength_meters"] input');
   await wavelength.fill('0');
   await wavelength.press('Enter');
-  const error = page.locator('.check-refusals button:visible').filter({ hasText: /maximum_cycles_per_meter/ }).first();
-  await error.waitFor();
+  await page.getByRole('button', { name: /Check failed/, expanded: false }).waitFor();
   await parameters.locator('.row-label').click();
-  await error.click();
+  await (await openMessages(page)).getByRole('button', { name: /maximum_cycles_per_meter/ }).click();
   await page.waitForFunction(() => document.activeElement?.closest('[data-property]')?.getAttribute('data-property') === 'minimum_wavelength_meters');
   assert.equal(await wavelength.inputValue(), '0');
 });

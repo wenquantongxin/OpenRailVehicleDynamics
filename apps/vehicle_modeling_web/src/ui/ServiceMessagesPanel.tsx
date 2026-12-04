@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
-import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
-import { elementKey, sameSubject, subjectElement, type LocatedMessage, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
-import type { SessionState } from '../session/vehicle_editing_session.ts';
+import { useEffect, useRef, useState } from 'react';
+import { treeHasSubject } from '../service/find_model_tree_rows.ts';
+import { elementKey, sameSubject, type LocatedMessage, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
+import { checkStatus, type SessionState } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { CheckMessageList } from './CheckMessageList.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
@@ -10,37 +10,49 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 import { openChoiceInSentence } from './open_choice_and_edited_project_wording.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
-// The latest check (refusals, warnings and scope), refused edits and commands, removed
-// elements and visual parts without a body. Check messages carry the kernel's
-// wording. Besides, two notices of the session's
-// own: a link the page was opened with that was not followed because a
-// session was open, and a visual definition the view cannot draw from.
+const statusNames = {
+  passed: { en: 'Check passed', zh: '检查通过' },
+  failed: { en: 'Check failed', zh: '检查未通过' },
+  not_checked: { en: 'Not checked', zh: '未检查' },
+};
 
 export function ServiceMessagesPanel(props: {
   state: SessionState;
-  /** Visual definition parts whose body the drawing does not have. */
   partsWithoutBody: VisualPart[];
-  children: ReactNode;
-  checkWarnings: ReactNode;
   onShowRefusal: (subject: PropertySubject, property: string | null) => void;
 }) {
   const { state } = props;
-  const report = state.check?.report ?? null;
-  const { editRefusal, commandRefusal } = state;
-  // A refused command can return a refusal already in the latest check. Show it once, next to the action.
-  const repeatsCommandRefusal = (entry: LocatedMessage) => commandRefusal !== null
-    && entry.message === commandRefusal.message && entry.property === commandRefusal.property
-    && (entry.subject === commandRefusal.subject || sameSubject(entry.subject, commandRefusal.subject));
-  const checkRefusals = report?.refusals.filter((entry) => !repeatsCommandRefusal(entry)) ?? [];
-  const refusalList = (messages: readonly LocatedMessage[]) => <CheckMessageList level="refusals" messages={messages}
-    tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={props.onShowRefusal} />;
-  const refusedElement = subjectElement(editRefusal?.subject ?? null);
-  const refusedSettingsTitle = editRefusal === null || refusedElement !== null ? null : (rowPathOfSubject(state.modelTree ?? [], editRefusal.subject)?.at(-1)?.title ?? null);
-  return (
-    <section className="panel messages-panel" aria-label="Messages">
+  const [open, setOpen] = useState(false);
+  const disclosure = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!disclosure.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+
+  const report = state.check?.report;
+  const checkRefusals = report?.refusals ?? [];
+  const warnings = report?.warnings ?? [];
+  const recent = state.commandRefusal;
+  const repeatsCheck = recent && checkRefusals.some((entry) => entry.message === recent.message && entry.property === recent.property
+    && (entry.subject === recent.subject || sameSubject(entry.subject, recent.subject)));
+  const extraRefusal = recent && !repeatsCheck ? recent : null;
+  const refusalCount = checkRefusals.length + Number(extraRefusal !== null);
+  const showLocation = (subject: PropertySubject, property: string | null) => {
+    setOpen(false);
+    props.onShowRefusal(subject, property);
+  };
+  const messageList = (level: 'refusals' | 'warnings', messages: readonly LocatedMessage[]) => <CheckMessageList
+    level={level} messages={messages} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />;
+  const status = checkStatus(state);
+  const panel = open && (
+    <section className="panel messages-panel" id="service-messages" aria-label="Messages 消息">
       <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check && state.check.revision !== state.revision ? `Checked revision · 检查修订 ${state.check.revision}` : undefined} />
       <div className="messages">
-        {props.children}
         {state.failure !== null && (
           <div className="message failure" role="alert">
             <b>
@@ -52,14 +64,12 @@ export function ServiceMessagesPanel(props: {
             </span>
           </div>
         )}
-        {commandRefusal !== null && (
-          <div className={commandRefusal.subject ? undefined : 'message refused'} role="alert">
-            {commandRefusal.subject ? refusalList([commandRefusal]) : <>
-              <b>Refused <span className="zh">被拒绝</span></b>
-              <span>{commandRefusal.message}</span>
-            </>}
-          </div>
-        )}
+        {extraRefusal && <section className="message-group">
+          <h3 className="group-title failed">Action refused <span className="zh">操作被拒绝</span></h3>
+          {extraRefusal.subject && !treeHasSubject(state.modelTree, extraRefusal.subject)
+            ? <p className="message">{extraRefusal.message}</p>
+            : messageList('refusals', [extraRefusal])}
+        </section>}
         {state.linkNotFollowed !== null && (
           <div className="message notice" role="status">
             <b>
@@ -91,30 +101,17 @@ export function ServiceMessagesPanel(props: {
             </p>
           </section>
         )}
-        {editRefusal !== null && (
-          <button type="button" className="message refused" onClick={() => props.onShowRefusal(editRefusal.subject, editRefusal.property)}>
-            <b>
-              Edit refused <span className="zh">修改被拒绝</span>
-            </b>
-            <span className="refused-target">
-              {refusedElement !== null && <WrappableElementName name={refusedElement.name} />}
-              {refusedSettingsTitle !== null && <BilingualTitleText title={refusedSettingsTitle} />}
-              {editRefusal.title && <> · <BilingualTitleText title={editRefusal.title} /></>}
-            </span>
-            <span>{editRefusal.message}</span>
-          </button>
-        )}
-        {report !== null && (
+        {report && (
           <>
             {checkRefusals.length > 0 && (
               <section className="message-group">
                 <h3 className="group-title failed">
                   Check refusals <span className="zh">检查未通过的原因</span> <span className="count">{checkRefusals.length}</span>
                 </h3>
-                {refusalList(checkRefusals)}
+                {messageList('refusals', checkRefusals)}
               </section>
             )}
-            {props.checkWarnings}
+            {warnings.length > 0 && messageList('warnings', warnings)}
             <CollapsibleMessageGroup en="Check scope" zh="检查范围" count={report.coverageStatements.length}>
               <ul className="coverage">
                 {report.coverageStatements.map((statement, index) => (
@@ -137,5 +134,21 @@ export function ServiceMessagesPanel(props: {
         )}
       </div>
     </section>
+  );
+  return (
+    <div className="message-disclosure" ref={disclosure}
+      onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) { setOpen(false); trigger.current?.focus(); }
+      }}>
+      <button type="button" className={`check-chip ${state.failure ? 'failed' : status}`} ref={trigger} aria-controls="service-messages"
+        aria-expanded={open} title="Messages 消息" onClick={() => setOpen(!open)}>
+        <span className="dot" /><BilingualTitleText title={state.failure ? { en: 'Session stopped', zh: '会话已停止' } : statusNames[status]} />
+        {refusalCount > 0 && <span className="refusal-count" aria-label={`Refusals 拒绝 ${refusalCount}`}>{refusalCount}</span>}
+        {warnings.length > 0 && <span className="warning-count" aria-label={`Warnings 提醒 ${warnings.length}`}>{warnings.length}</span>}
+        <span className={`chevron ${open ? 'open' : ''}`} aria-hidden="true" />
+      </button>
+      {panel}
+    </div>
   );
 }
