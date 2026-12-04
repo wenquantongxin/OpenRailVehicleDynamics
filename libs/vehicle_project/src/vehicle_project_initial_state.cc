@@ -191,6 +191,18 @@ void ImportInitialState(VehicleProject& project,
         RailProfileVerticalDatum::FromResolvedStartup(startup_state);
 }
 
+configuration::FreeBodyStartupState FreeBodyInitialState::TrackStartupState() const {
+    configuration::FreeBodyStartupState body{
+        .body_name = body_name,
+        .rotation_local_track_from_body = rotation_reference_from_body,
+        .body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
+            body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second,
+        .body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+            body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second};
+    configuration::internal::SetTrackPosition(body, position_meters);
+    return body;
+}
+
 configuration::ResolvedStartupState GenerateResolvedStartupState(const VehicleProject& project) {
     const auto& initial = project.initial_state;
     const auto& contact = ContactDefinition(project);
@@ -220,18 +232,8 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
         .point_to_point_series_spring_bilinear_damper_force_states =
             initial.point_to_point_series_spring_bilinear_dampers,
         .translational_spring_damper_nominal_forces = initial.translational_spring_dampers};
-    for (const auto& body : initial.free_bodies) {
-        auto& startup_body =
-            state.free_body_startup_states.emplace_back(configuration::FreeBodyStartupState{
-                .body_name = body.body_name,
-                .rotation_local_track_from_body = body.rotation_reference_from_body,
-                .body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
-                    body.*internal::kInitialBodyVelocity.member,
-                .body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
-                    body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
-        configuration::internal::SetTrackPosition(startup_body,
-                                                  body.*internal::kInitialBodyPosition.member);
-    }
+    for (const auto& body : initial.free_bodies)
+        state.free_body_startup_states.push_back(body.TrackStartupState());
     for (const auto& target : initial.contact_carriers) {
         const auto& body =
             kBodyOfCarrier.Require(contact.declaration.carriers, target.carrier_name);

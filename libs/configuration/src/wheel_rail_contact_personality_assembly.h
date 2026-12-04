@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <string_view>
 
 #include "orvd/configuration/resolved_startup_state.h"
@@ -47,6 +48,11 @@ struct BoundWheelRailContact {
     wheel_rail_contact::RailGaugeDatum left_rail_gauge_datum;
     std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality> runtime_personality;
 };
+
+[[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
+    const std::filesystem::path& data_root, const VehicleWheelContactConfiguration& wheel,
+    const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
 
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,

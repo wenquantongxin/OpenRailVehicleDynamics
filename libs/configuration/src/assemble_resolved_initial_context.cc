@@ -37,32 +37,23 @@ std::string Describe(double value) { return std::to_string(value); }
     throw std::invalid_argument("resolved start-up assembly: " + detail);
 }
 
-// Every name family the record states must be exactly the family the assembled
-// system has: not a subset, not a superset. A missing entry is the dangerous
-// direction — the slot it would have filled keeps its default and nothing else
-// notices — so it is named as plainly as an unknown one.
-void RequireSameNames(const std::vector<std::string>& stated,
-                      const std::vector<std::string>& expected,
-                      const std::string& what) {
-    const std::unordered_set<std::string> stated_set(stated.begin(),
-                                                     stated.end());
-    const std::unordered_set<std::string> expected_set(expected.begin(),
-                                                       expected.end());
-    for (const std::string& name : expected) {
-        if (!stated_set.contains(name)) {
-            Reject("the record states no " + what + " for '" + name +
-                   "', which this vehicle has; a start-up state must state "
-                   "every one of them, because an omitted entry would leave "
-                   "its slot at a default nothing else would question");
-        }
+}  // namespace
+
+void internal::RequireMatchingInitialNames(const std::vector<std::string>& stated,
+                                           const std::vector<std::string>& expected,
+                                           const std::string& what) {
+    std::unordered_set<std::string> missing(expected.begin(), expected.end());
+    for (const auto& name : stated) {
+        if (!missing.erase(name))
+            Reject("unexpected or repeated " + what + " for '" + name + "'");
     }
-    for (const std::string& name : stated) {
-        if (!expected_set.contains(name)) {
-            Reject("the record states a " + what + " for '" + name +
-                   "', which this vehicle does not have");
-        }
+    for (const auto& name : expected) {
+        if (missing.contains(name))
+            Reject("the record states no " + what + " for '" + name + "'");
     }
 }
+
+namespace {
 
 // One block of the whole-model coordinate vectors, claimed by one element.
 struct ClaimedRange {
@@ -124,6 +115,17 @@ Eigen::Vector3d internal::TrackPositionOf(const FreeBodyStartupState& body) {
 void internal::SetTrackPosition(FreeBodyStartupState& body, const Eigen::Vector3d& position) {
     for (int i = 0; i < 3; ++i) {
         body.*kTrackPositionMembers[i] = position[i];
+    }
+}
+
+void internal::RequireForwardContactCarrier(const FreeBodyStartupState& body) {
+    const auto& velocity =
+        body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
+    if (velocity.x() <= 0.0) {
+        throw RecordValidationError(typeid(body), body.body_name,
+            "resolved start-up assembly: contact carrier body '" + body.body_name +
+            "' requires positive initial longitudinal velocity",
+            "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second");
     }
 }
 
@@ -219,7 +221,7 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
             const auto& names = instance.binding.*binding_names;
             expected.insert(expected.end(), names.begin(), names.end());
         }
-        RequireSameNames(stated, expected, family);
+        RequireMatchingInitialNames(stated, expected, family);
     };
     require_names(startup_state.wheel_pair_target_support_forces,
                   &WheelPairTargetSupportForces::station_reference_body_name,
@@ -260,20 +262,10 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         startup_state.point_to_point_series_spring_bilinear_damper_force_states,
         startup_state.translational_spring_damper_nominal_forces};
     for (const auto& body : startup_state.free_body_startup_states) {
-        // Near-zero and through-zero wheel-rail physics has not been qualified
-        // against the reference tool. This is a physics debt, not a missing accessor.
         const auto& velocity =
             body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
-        if (contact_carrier_bodies.contains(body.body_name) && velocity.x() <= 0.0) {
-            internal::WithRecordLocation(
-                typeid(FreeBodyStartupState), body.body_name,
-                [&] {
-                    Reject("contact carrier body '" + body.body_name +
-                           "' requires positive initial longitudinal velocity");
-                },
-                "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_"
-                "second");
-        }
+        if (contact_carrier_bodies.contains(body.body_name))
+            RequireForwardContactCarrier(body);
         mechanical.free_bodies.push_back(PlaceBodyOnTrack(
             {body.body_name, TrackPositionOf(body), body.rotation_local_track_from_body},
             line, velocity,

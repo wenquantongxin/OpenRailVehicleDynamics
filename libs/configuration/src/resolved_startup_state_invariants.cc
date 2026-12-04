@@ -53,6 +53,28 @@ void RequireDistinctNames(const std::vector<std::string>& names,
 
 }  // namespace
 
+void RequireWheelPairTargetSupport(const WheelPairTargetSupportForces& forces,
+                                   const std::string& what) {
+    RequireFinite(forces.left_support_force_newtons, what + ".left");
+    RequireFinite(forces.right_support_force_newtons, what + ".right");
+    const auto require_support = [&](double force, std::string_view member) {
+        if (force <= 0.0) {
+            WithRecordLocation(
+                typeid(forces), forces.station_reference_body_name,
+                [&] {
+                    Reject(what +
+                           " states a support force that is not strictly positive; "
+                           "these are magnitudes of compressive support along -z_T, "
+                           "and a wheel that carries nothing is not a resolved "
+                           "start-up state");
+                },
+                member);
+        }
+    };
+    require_support(forces.left_support_force_newtons, "left_support_force_newtons");
+    require_support(forces.right_support_force_newtons, "right_support_force_newtons");
+}
+
 void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
                                            const std::string& origin) {
     const auto field = [&origin](const std::string& name) {
@@ -105,24 +127,7 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
         const std::string what =
             field("wheel_pair_target_support_forces['" +
                   forces.station_reference_body_name + "']");
-        RequireFinite(forces.left_support_force_newtons, what + ".left");
-        RequireFinite(forces.right_support_force_newtons, what + ".right");
-        const auto require_support = [&](double force, std::string_view member) {
-            if (force <= 0.0) {
-                WithRecordLocation(
-                    typeid(forces), forces.station_reference_body_name,
-                    [&] {
-                        Reject(what +
-                               " states a support force that is not strictly positive; "
-                               "these are magnitudes of compressive support along -z_T, "
-                               "and a wheel that carries nothing is not a resolved "
-                               "start-up state");
-                    },
-                    member);
-            }
-        };
-        require_support(forces.left_support_force_newtons, "left_support_force_newtons");
-        require_support(forces.right_support_force_newtons, "right_support_force_newtons");
+        RequireWheelPairTargetSupport(forces, what);
         names.push_back(forces.station_reference_body_name);
     }
     RequireDistinctNames(names,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "orvd/configuration/resolved_startup_state.h"
 
@@ -18,6 +19,11 @@
 // naming the argument.
 
 namespace orvd::configuration::internal {
+
+void RequireMatchingInitialNames(const std::vector<std::string>& stated,
+                                 const std::vector<std::string>& expected, const std::string& what);
+void RequireWheelPairTargetSupport(const WheelPairTargetSupportForces& forces,
+                                   const std::string& what);
 
 // Throws std::invalid_argument on the first violation, naming the offending
 // field and its value.

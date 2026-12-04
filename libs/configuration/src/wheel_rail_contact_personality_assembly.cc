@@ -62,11 +62,27 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
+        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
+    RequireMatchingLogicalIdentifier(
+        startup_binding.wheel_rail_contact_strategy_identifier,
+        record.computation.contact_strategy_identifier,
+        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
+    return AssembleWheelRailContact(data_root, record.wheel, record.computation,
+                                    startup_binding.rail_profile_identifier,
+                                    rail_profile_reference_vertical_offset_meters, cross_section);
+}
+
+std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
+    const std::filesystem::path& data_root, const VehicleWheelContactConfiguration& wheel,
+    const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
+    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
     constexpr std::string_view vehicle = "vehicle";
-    const auto& settings = record.computation;
+    cross_section.RequireDatumProfile(rail_profile_identifier);
     wheel_rail_contact::ContactGeometryConfiguration geometry(
         cross_section.geometry_rail_cant_radians);
-    geometry.nominal_rolling_radius_meters = record.wheel.nominal_rolling_radius_meters;
+    geometry.nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters;
     geometry.envelope_bin_width_meters = settings.geometry.envelope_bin_width_meters;
     geometry.outline_sample_count = settings.geometry.outline_sample_count;
     geometry.contact_gap_epsilon_meters = settings.geometry.contact_gap_epsilon_meters;
@@ -98,20 +114,12 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
         .material = settings.material,
         .creep_coefficients_outside_table = settings.creep_coefficients_outside_table,
     };
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
-        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
-    cross_section.RequireDatumProfile(startup_binding.rail_profile_identifier);
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_rail_contact_strategy_identifier,
-        record.computation.contact_strategy_identifier,
-        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
     if (!std::isfinite(rail_profile_reference_vertical_offset_meters)) {
         Reject(vehicle, "the rail profile reference vertical offset is not finite");
     }
 
     const auto& rail_profile = cross_section.rail_profile;
-    const auto& profile = record.wheel.profile;
+    const auto& profile = wheel.profile;
     const auto wheel_profile = profile.ReadFrom(data_root);
     if (wheel_profile.identifier() != profile.profile_identifier) {
         WithRecordLocation(
@@ -134,10 +142,10 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const RailGaugeDatum left_rail_gauge_datum = cross_section.LayRail(WheelSide::kLeft).datum;
     const WheelRailPoseConstants right_pose_constants =
         MakePoseConstants(right_rail_gauge_datum, WheelSide::kRight,
-                          rail_profile_reference_vertical_offset_meters, record.wheel);
+                          rail_profile_reference_vertical_offset_meters, wheel);
     const WheelRailPoseConstants left_pose_constants =
         MakePoseConstants(left_rail_gauge_datum, WheelSide::kLeft,
-                          rail_profile_reference_vertical_offset_meters, record.wheel);
+                          rail_profile_reference_vertical_offset_meters, wheel);
 
     auto right_model = std::make_unique<WheelRailContactModel>(
         wheel_profile, rail_profile, WheelSide::kRight, settings.wheel_profile_preprocessing,
@@ -151,7 +159,8 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
             left_pose_constants, settings.profile_origin_mode);
 
     return std::make_unique<BoundWheelRailContact>(BoundWheelRailContact{
-        .binding = startup_binding,
+        .binding = {wheel.profile.profile_identifier, rail_profile_identifier,
+                    settings.contact_strategy_identifier},
         .contact_configuration = contact_configuration,
         .wheel_profile_preprocessing_configuration = settings.wheel_profile_preprocessing,
         .track_gauge_meters = cross_section.track_gauge_meters,

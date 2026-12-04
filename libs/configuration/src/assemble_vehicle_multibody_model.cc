@@ -112,18 +112,16 @@ struct EndResolver {
 
 void internal::AppendPointToPointLinearSpringDampers(
     std::span<const PointToPointLinearSpringDamperDefinition> definitions,
-    std::string_view name_prefix, const MultibodyModel& model,
+    const SolverName& qualified, const MultibodyModel& model,
     forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
     for (const auto& element : definitions) {
-        const auto name = QualifyVehicleName(name_prefix, element.name);
+        const auto name = qualified(element.name);
         const std::string what = "point-to-point linear spring-damper '" + name + "'";
         elements.point_to_point_linear_spring_dampers.push_back(
             {name,
-             resolve(element, QualifyVehicleName(name_prefix, element.reference_frame_name),
-                     what + " reference end"),
-             resolve(element, QualifyVehicleName(name_prefix, element.opposite_frame_name),
-                     what + " opposite end"),
+             resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+             resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
              element.nominal_length_meters, element.stiffness_newtons_per_meter,
              element.damping_newton_seconds_per_meter});
     }
@@ -131,30 +129,24 @@ void internal::AppendPointToPointLinearSpringDampers(
 
 void internal::AppendPointToPointHystereticSprings(
     std::span<const PointToPointHystereticSpringDefinition> definitions,
-    std::string_view name_prefix, const MultibodyModel& model,
+    const SolverName& qualified, const MultibodyModel& model,
     forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
     for (const auto& element : definitions) {
-        const auto name = QualifyVehicleName(name_prefix, element.name);
+        const auto name = qualified(element.name);
         const std::string what = "point-to-point hysteretic spring '" + name + "'";
         elements.point_to_point_hysteretic_springs.push_back(
             {name,
-             resolve(element, QualifyVehicleName(name_prefix, element.reference_frame_name),
-                     what + " reference end"),
-             resolve(element, QualifyVehicleName(name_prefix, element.opposite_frame_name),
-                     what + " opposite end"),
+             resolve(element, qualified(element.reference_frame_name), what + " reference end"),
+             resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
              element.nominal_length_meters, element.stiffness_newtons_per_meter,
              element.hysteresis_ratio, element.hysteresis_transition_speed_meters_per_second});
     }
 }
 
 void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
-                                          std::string_view instance_name,
-                                          const MultibodyModel& model,
+                                          const SolverName& qualified, const MultibodyModel& model,
                                           forces::VehicleForceElementCollection& elements) {
-    const auto qualified = [&](const std::string& name) {
-        return QualifyVehicleName(instance_name, name);
-    };
     const EndResolver resolve{&model};
 
     std::vector<forces::TranslationalSpringDamper> translational;
@@ -251,23 +243,21 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     append(elements.saturated_piecewise_linear_dampers, clipped);
     append(elements.reference_frame_linear_bushings, bushings);
     internal::AppendPointToPointLinearSpringDampers(vehicle.point_to_point_linear_spring_dampers,
-                                                    instance_name, model, elements);
+                                                    qualified, model, elements);
     internal::AppendPointToPointHystereticSprings(vehicle.point_to_point_hysteretic_springs,
-                                                  instance_name, model, elements);
+                                                  qualified, model, elements);
 }
 
 std::unique_ptr<forces::VehicleForcePlan> BuildVehicleForcePlan(const VehicleDefinition& vehicle,
                                                                 const MultibodyModel& model) {
     forces::VehicleForceElementCollection elements;
-    internal::AppendVehicleForceElements(vehicle, "", model, elements);
+    internal::AppendVehicleForceElements(vehicle, internal::VehicleInstanceNames(""), model,
+                                         elements);
     return std::make_unique<forces::VehicleForcePlan>(model, std::move(elements));
 }
 
 void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
-                                           std::string_view instance_name, MultibodyModel& model) {
-    const auto qualified = [&](const std::string& name) {
-        return QualifyVehicleName(instance_name, name);
-    };
+                                           const SolverName& qualified, MultibodyModel& model) {
     if (vehicle.vehicle_name.empty()) {
         throw std::invalid_argument(
             "a vehicle description must have a non-empty vehicle name");
@@ -358,7 +348,7 @@ std::unique_ptr<MultibodyModel> AssembleVehicleMultibodyModel(
     auto model = std::make_unique<MultibodyModel>();
     model->SetGravityVector(track_geometry::GravitationalAccelerationInInertial(
         gravitational_acceleration_magnitude_meters_per_second_squared));
-    internal::AppendVehicleMultibodyModel(vehicle, "", *model);
+    internal::AppendVehicleMultibodyModel(vehicle, internal::VehicleInstanceNames(""), *model);
     model->Finalize();
     return model;
 }

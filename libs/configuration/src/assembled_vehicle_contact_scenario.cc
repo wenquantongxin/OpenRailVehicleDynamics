@@ -106,37 +106,20 @@ internal::VehicleInstanceAssembler::AssembleContactScenario(
     const auto stations = IndexInitialBodyStations(startup_state);
     VehicleContactTopology expanded;
     for (const auto& binding : bindings) {
-        const auto qualified = [&](std::string& name) {
-            name = QualifyVehicleName(binding.instance_name, name);
-        };
-        for (auto carrier : contact.topology.carriers) {
-            qualified(carrier.carrier_name);
-            qualified(carrier.body_name);
-            const auto station = stations.find(carrier.body_name);
-            if (station == stations.end()) {
-                Reject(vehicle.vehicle_name,
-                       "station carrier '" + carrier.body_name +
-                           "' is missing from the resolved free-body start-up family");
-            }
-            carrier.initial_projection_station_meters = station->second;
-            expanded.carriers.push_back(std::move(carrier));
-        }
-        for (auto interface : contact.topology.interfaces) {
-            qualified(interface.interface_name);
-            qualified(interface.carrier_name);
-            qualified(interface.wheel_body_name);
-            if (interface.independent_wheel_revolute_joint) {
-                qualified(interface.independent_wheel_revolute_joint->joint_name);
-            }
-            expanded.interfaces.push_back(std::move(interface));
-        }
-        for (auto torque : contact.topology.active_torque_couples) {
-            qualified(torque.channel_name);
-            qualified(torque.axis_provider_body_name);
-            qualified(torque.wheel_body_name);
-            qualified(torque.reaction_frame_body_name);
-            expanded.active_torque_couples.push_back(std::move(torque));
-        }
+        const auto solver_name = VehicleInstanceNames(binding.instance_name);
+        AppendContactTopology(
+            contact.topology, solver_name,
+            [&](const std::string& body) {
+                const auto qualified = solver_name(body);
+                const auto station = stations.find(qualified);
+                if (station == stations.end()) {
+                    Reject(vehicle.vehicle_name,
+                           "station carrier '" + qualified +
+                               "' is missing from the resolved free-body start-up family");
+                }
+                return station->second;
+            },
+            expanded);
     }
     auto vehicle_system = AssembledVehicleSystem::AssembleWithWheelRailContact(
         vehicle, std::move(bindings), consist.point_to_point_linear_spring_dampers,

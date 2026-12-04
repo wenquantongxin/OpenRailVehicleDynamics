@@ -38,6 +38,7 @@ struct FreeBodyInitialState {
     Eigen::Vector3d body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second{
         Eigen::Vector3d::Zero()};
 
+    [[nodiscard]] configuration::FreeBodyStartupState TrackStartupState() const;
     bool operator==(const FreeBodyInitialState&) const = default;
 };
 
@@ -215,7 +216,8 @@ struct ProjectDocument {
     std::shared_ptr<const ProjectFileSources> file_sources;
 };
 
-// Row names in these independent initial states are full, slash-separated object addresses.
+// Definitions with initial states appear in declaration-order preorder. Every row name is a
+// full slash-separated object address.
 struct ResolvedSubsystemInitialState {
     std::string instance_path;
     ProjectInitialState initial_state;
@@ -223,6 +225,8 @@ struct ResolvedSubsystemInitialState {
 
 [[nodiscard]] std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
     const SubsystemDefinition& model);
+[[nodiscard]] std::string SubsystemObjectAddress(const std::string& instance_path,
+                                                 const std::string& relative_address);
 [[nodiscard]] std::optional<std::string_view> ProjectLocalNameError(std::string_view name);
 
 struct VehicleProject {

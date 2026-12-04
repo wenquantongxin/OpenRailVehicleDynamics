@@ -1,0 +1,11 @@
+{
+  "model": {
+    "vehicle_definition": {"data_file": "vehicle_library/gz18/vehicle_definition.json"},
+    "contact_declaration": {"from_contact_record": {"data_file": "vehicle_library/gz18/contact_record.json"}},
+    "visual_definition": null,
+    "initial_state": {"from_resolved_startup": {"data_file": "vehicle_library/gz18/startup_states/moving_startup_60kmh.json"}},
+    "element_groups": [],
+    "subsystems": []
+  },
+  "run": {"file": "rail_run.json"}
+}

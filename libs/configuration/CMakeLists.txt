@@ -3,6 +3,7 @@
 # not need the parser or its headers.
 
 add_library(orvd_configuration STATIC
+    src/assemble_mechanical_system.cc
     src/assemble_resolved_initial_context.cc
     src/assemble_vehicle_multibody_model.cc
     src/assembled_vehicle_contact_scenario.cc

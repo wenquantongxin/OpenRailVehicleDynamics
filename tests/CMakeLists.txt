@@ -1595,6 +1595,11 @@ target_link_libraries(verify_vehicle_project_assembly PRIVATE orvd_vehicle_proje
 add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_assembly
     ${PROJECT_SOURCE_DIR})
 
+add_executable(verify_subsystem_assembly vehicle_project/verify_subsystem_assembly.cc)
+orvd_configure_first_party_target(verify_subsystem_assembly)
+target_link_libraries(verify_subsystem_assembly PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
+add_test(NAME verify_subsystem_assembly COMMAND verify_subsystem_assembly ${PROJECT_SOURCE_DIR})
+
 # Projects saved as files of a directory of projects: both bundled vehicles,
 # opened as the modelling service opens them, and unfinished projects read
 # back as written and write the same bytes again; faulty documents, project

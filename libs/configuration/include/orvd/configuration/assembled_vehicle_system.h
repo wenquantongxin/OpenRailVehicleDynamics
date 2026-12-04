@@ -116,8 +116,6 @@ class AssembledVehicleSystem {
          std::unique_ptr<forces::VehicleForcePlan> force_plan,
          std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
          std::unique_ptr<forces::IndependentWheelActiveTorquePlan> active_torque_plan,
-         std::unique_ptr<system_assembly::SystemInstance> system,
-         std::unique_ptr<system_assembly::CompiledSystemPlan> compiled_plan,
          std::vector<VehicleInstanceBinding> instance_bindings,
          std::optional<VehicleContactTopology> checked_contact_topology = std::nullopt);
 

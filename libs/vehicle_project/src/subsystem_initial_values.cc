@@ -21,10 +21,6 @@ using configuration::strict_json::RequireString;
 constexpr std::array kAxes{"x", "y", "z"};
 using PartialVector = std::array<std::optional<double>, 3>;
 
-std::string ObjectAddress(const std::string& parent, const std::string& local) {
-    return parent.empty() ? local : parent + "/" + local;
-}
-
 void RequireObjectAddress(std::string_view address, const std::string& path) {
     if (address.empty() || address.front() == '/' || address.back() == '/' ||
         address.contains("//"))
@@ -115,14 +111,14 @@ void CollectInitialStates(const SubsystemDefinition& model, const std::string& p
         auto& local = states.emplace_back(path, *model.initial_state).initial_state;
         VisitInitialRecordKinds([&]<typename Kind>(Kind) {
             for (auto& row : local.*Kind::kInitialRecords)
-                row.*Kind::kInitialName = ObjectAddress(path, row.*Kind::kInitialName);
+                row.*Kind::kInitialName = SubsystemObjectAddress(path, row.*Kind::kInitialName);
         });
     }
     for (const auto& instance : model.subsystems) {
-        const auto child = ObjectAddress(path, instance.name);
+        const auto child = SubsystemObjectAddress(path, instance.name);
         CollectInitialStates(*instance.model, child, states);
         for (const auto& assignment : instance.initial_values) {
-            const auto address = ObjectAddress(child, assignment.target);
+            const auto address = SubsystemObjectAddress(child, assignment.target);
             const auto owner = address.substr(0, address.rfind('/'));
             const auto block =
                 std::ranges::find(states, owner, &ResolvedSubsystemInitialState::instance_path);
@@ -138,6 +134,11 @@ void CollectInitialStates(const SubsystemDefinition& model, const std::string& p
 }
 
 }  // namespace
+
+std::string SubsystemObjectAddress(const std::string& instance_path,
+                                   const std::string& relative_address) {
+    return instance_path.empty() ? relative_address : instance_path + "/" + relative_address;
+}
 
 std::optional<std::string_view> ProjectLocalNameError(std::string_view name) {
     if (name.empty())
