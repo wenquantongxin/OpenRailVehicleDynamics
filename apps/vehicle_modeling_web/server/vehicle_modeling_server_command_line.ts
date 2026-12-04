@@ -50,8 +50,8 @@
 //     Unavailable values are null, including the enclosing revision.
 //     list_results lists published results under the configured root (or beside project_directory,
 //     defaulting to --vehicle-projects). It returns results with project_name and result_directory.
-//     open_result, list_channels and read_curves each take a result_directory. A separate
-//     results reader answers them, with its own request queue and a cache for the last directory.
+//     open_result, list_channels, read_curves, read_scene and read_scene_frames each take a
+//     result_directory. A separate results reader answers them and caches the last directory.
 //     Other commands use the service protocol (tools/vehicle_modeling_service/vehicle_modeling_service.cc).
 //     Requests to that service are exchanged one line at a time. A request whose Origin
 //     names another host than its Host is refused with 403.

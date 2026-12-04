@@ -1,8 +1,12 @@
 #include "orvd/scene_record/scene_record_reader.h"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -41,7 +45,7 @@ SamplePhase ParsePhase(double code) {
 
 }  // namespace
 
-SceneRecord ReadSceneRecord(const std::filesystem::path& directory) try {
+SceneRecordReader::SceneRecordReader(const std::filesystem::path& directory) try {
     const std::filesystem::path scene_path =
         directory / internal::kSceneFileName;
     if (!std::filesystem::exists(scene_path)) {
@@ -53,16 +57,15 @@ SceneRecord ReadSceneRecord(const std::filesystem::path& directory) try {
         Reject("'" + scene_path.string() + "' is not an ORVD scene record");
     }
 
-    SceneRecord record;
-    record.description = scene_observation::DecodeSceneDescription(
+    description_ = scene_observation::DecodeSceneDescription(
         scene.at("description").dump());
-    record.assets = internal::DecodeSceneAssets(scene.at("assets"), directory);
-    if (record.description.world_frame != record.assets.world_frame) {
+    assets_ = internal::DecodeSceneAssets(scene.at("assets"), directory);
+    if (description_.world_frame != assets_.world_frame) {
         Reject("description and assets use different world frames");
     }
 
     const auto& frame_table = scene.at("frame_table");
-    const std::size_t frame_count = frame_table.at("frame_count").get<std::size_t>();
+    frame_count_ = frame_table.at("frame_count").get<std::size_t>();
     const std::size_t row_value_count =
         frame_table.at("row_value_count").get<std::size_t>();
     const auto& columns = frame_table.at("columns");
@@ -73,38 +76,75 @@ SceneRecord ReadSceneRecord(const std::filesystem::path& directory) try {
     const std::size_t scalar_offset = columns.at("scalar_values").at("offset").get<std::size_t>();
     const std::size_t scalar_count = columns.at("scalar_values").at("count").get<std::size_t>();
     const std::size_t spin_offset = columns.at("wheel_spin_angles").at("offset").get<std::size_t>();
-    const std::size_t spin_count = columns.at("wheel_spin_angles").at("count").get<std::size_t>();
-    if (body_count != record.description.topology.bodies.size() ||
+    spin_count_ = columns.at("wheel_spin_angles").at("count").get<std::size_t>();
+    if (body_count != description_.topology.bodies.size() ||
         values_per_body != internal::kValuesPerBody ||
         body_offset != internal::kIdentityValueCount ||
         spin_offset != body_offset + values_per_body * body_count ||
-        (spin_count != 0 &&
-         spin_count != record.description.topology.wheel_placements.size()) ||
-        scalar_offset != spin_offset + spin_count ||
-        scalar_count != record.description.scalar_definitions.size() ||
+        (spin_count_ != 0 &&
+         spin_count_ != description_.topology.wheel_placements.size()) ||
+        scalar_offset != spin_offset + spin_count_ ||
+        scalar_count != description_.scalar_definitions.size() ||
         row_value_count != scalar_offset + scalar_count) {
         Reject("the frame table layout disagrees with the topology or the "
                "scalar definitions");
     }
 
-    const std::string frame_bytes = internal::ReadWholeFile(
-        directory / frame_table.at("file").get<std::string>());
-    if (frame_bytes.size() != frame_count * row_value_count * 8) {
+    row_bytes_ = row_value_count * sizeof(double);
+    frames_.exceptions(std::ios::failbit | std::ios::badbit);
+    frames_.open(directory / frame_table.at("file").get<std::string>(), std::ios::binary | std::ios::ate);
+    if (frames_.tellg() != static_cast<std::streamoff>(frame_count_ * row_bytes_)) {
         Reject("frames file size disagrees with the stated frame count");
     }
     const auto& status_table = scene.at("scalar_status_table");
-    const std::string status_bytes = internal::ReadWholeFile(
-        directory / status_table.at("file").get<std::string>());
-    if (status_bytes.size() != frame_count * scalar_count) {
+    statuses_.exceptions(std::ios::failbit | std::ios::badbit);
+    statuses_.open(directory / status_table.at("file").get<std::string>(), std::ios::binary | std::ios::ate);
+    if (statuses_.tellg() != static_cast<std::streamoff>(frame_count_ * scalar_count)) {
         Reject("scalar status file size disagrees with the stated counts");
     }
+} catch (const nlohmann::json::exception& error) {
+    Reject(std::string("invalid scene record: ") + error.what());
+} catch (const std::invalid_argument& error) {
+    Reject(error.what());
+}
 
-    record.frames.reserve(frame_count);
-    const auto* bytes = reinterpret_cast<const unsigned char*>(frame_bytes.data());
-    for (std::size_t frame_index = 0; frame_index < frame_count; ++frame_index) {
-        const unsigned char* row = bytes + frame_index * row_value_count * 8;
-        const auto value_at = [row](std::size_t column) {
-            return LittleEndianDouble(row + column * 8);
+std::size_t SceneRecordReader::FirstFrameAfter(std::int64_t time_nanoseconds) {
+    const auto rows = std::views::iota(std::size_t{0}, frame_count_);
+    const auto at_or_before = [&](std::size_t row) {
+        std::array<std::array<unsigned char, sizeof(double)>, internal::kTimeNanosecondsColumn + 1> times;
+        frames_.seekg(static_cast<std::streamoff>(row * row_bytes_));
+        frames_.read(reinterpret_cast<char*>(times.data()), sizeof(times));
+        const auto tick = static_cast<std::int64_t>(
+            LittleEndianDouble(times[internal::kTimeNanosecondsColumn].data()));
+        if (tick != -1)
+            return tick <= time_nanoseconds;
+        const auto seconds = LittleEndianDouble(times[internal::kTimeSecondsColumn].data());
+        return seconds <= static_cast<double>(time_nanoseconds) / 1'000'000'000.0;
+    };
+    return static_cast<std::size_t>(std::ranges::partition_point(rows, at_or_before) - rows.begin());
+}
+
+std::vector<scene_observation::SceneFrame> SceneRecordReader::ReadFrames(
+    std::int64_t start_nanoseconds, std::int64_t end_nanoseconds) {
+    const auto after_start = FirstFrameAfter(start_nanoseconds);
+    return ReadRows(after_start == 0 ? 0 : after_start - 1, FirstFrameAfter(end_nanoseconds));
+}
+
+std::vector<scene_observation::SceneFrame> SceneRecordReader::ReadRows(
+    std::size_t first, std::size_t stop) {
+    const auto body_count = description_.topology.bodies.size();
+    const auto scalar_count = description_.scalar_definitions.size();
+    const auto spin_offset = internal::kIdentityValueCount + internal::kValuesPerBody * body_count;
+    const auto scalar_offset = spin_offset + spin_count_;
+    frames_.seekg(static_cast<std::streamoff>(first * row_bytes_));
+    statuses_.seekg(static_cast<std::streamoff>(first * scalar_count));
+    std::vector<scene_observation::SceneFrame> frames;
+    frames.reserve(stop - first);
+    std::vector<unsigned char> row(row_bytes_);
+    for (std::size_t frame_index = first; frame_index < stop; ++frame_index) {
+        frames_.read(reinterpret_cast<char*>(row.data()), static_cast<std::streamsize>(row.size()));
+        const auto value_at = [&row](std::size_t column) {
+            return LittleEndianDouble(row.data() + column * sizeof(double));
         };
         scene_observation::SceneFrame frame;
         frame.identity.time_seconds = value_at(internal::kTimeSecondsColumn);
@@ -115,7 +155,7 @@ SceneRecord ReadSceneRecord(const std::filesystem::path& directory) try {
         frame.identity.phase = ParsePhase(value_at(internal::kPhaseColumn));
         frame.bodies.resize(body_count);
         for (std::size_t body = 0; body < body_count; ++body) {
-            const std::size_t base = body_offset + body * values_per_body;
+            const std::size_t base = internal::kIdentityValueCount + body * internal::kValuesPerBody;
             auto& state = frame.bodies[body];
             for (std::size_t k = 0; k < 3; ++k) {
                 state.position_meters[k] = value_at(base + k);
@@ -132,24 +172,28 @@ SceneRecord ReadSceneRecord(const std::filesystem::path& directory) try {
                     value_at(base + 10 + k);
             }
         }
-        frame.wheel_spin_angles_radians.resize(spin_count);
-        for (std::size_t wheel = 0; wheel < spin_count; ++wheel) {
+        frame.wheel_spin_angles_radians.resize(spin_count_);
+        for (std::size_t wheel = 0; wheel < spin_count_; ++wheel) {
             frame.wheel_spin_angles_radians[wheel] = value_at(spin_offset + wheel);
         }
         frame.scalars.values.resize(scalar_count);
         frame.scalars.statuses.resize(scalar_count);
         for (std::size_t scalar = 0; scalar < scalar_count; ++scalar) {
             frame.scalars.values[scalar] = value_at(scalar_offset + scalar);
-            frame.scalars.statuses[scalar] = static_cast<std::uint8_t>(
-                status_bytes[frame_index * scalar_count + scalar]);
         }
-        record.frames.push_back(std::move(frame));
+        if (scalar_count != 0) {
+            statuses_.read(reinterpret_cast<char*>(frame.scalars.statuses.data()),
+                           static_cast<std::streamsize>(scalar_count));
+        }
+        frames.push_back(std::move(frame));
     }
-    return record;
-} catch (const nlohmann::json::exception& error) {
-    Reject(std::string("invalid scene record: ") + error.what());
-} catch (const std::invalid_argument& error) {
-    Reject(error.what());
+    return frames;
+}
+
+SceneRecord ReadSceneRecord(const std::filesystem::path& directory) {
+    SceneRecordReader reader(directory);
+    auto frames = reader.ReadRows(0, reader.frame_count());
+    return {std::move(reader.description_), std::move(reader.assets_), std::move(frames)};
 }
 
 }  // namespace orvd::scene_record

@@ -57,6 +57,7 @@ int main() {
         const orvd::scene_observation::BodyStateSampler sampler(model);
         orvd::scene_observation::SceneFrame frame;
         frame.identity.time_seconds = 0.0;
+        frame.identity.time_nanoseconds = 0;
         frame.identity.sample_index = 0;
         frame.bodies = sampler.Sample(*context);
 
@@ -64,6 +65,7 @@ int main() {
         const orvd::scene_observation::SceneDescription description{
             .topology = orvd::scene_observation::DescribeSceneTopology(
                 model, nullptr),
+            .scalar_definitions = {},
             .nominal_sample_period_seconds = 0.01};
         const auto decoded_description =
             orvd::scene_observation::DecodeSceneDescription(
@@ -73,9 +75,12 @@ int main() {
                 directory, decoded_description,
                 {.visual_definition_json = "{ \"parts\": [] }\n"}, false);
             writer.WriteFrame(frame);
+            frame.identity = {0.01, 10'000'000, 1, orvd::scene_observation::SamplePhase::kAcceptedEndpoint};
+            writer.WriteFrame(frame);
             writer.Close();
         }
         const auto record = orvd::scene_record::ReadSceneRecord(directory);
+        const auto frames = orvd::scene_record::SceneRecordReader(directory).ReadFrames(10'000'000, 10'000'000);
         const auto bundle_directory = FreshTemporaryDirectory();
         orvd::scene_record::WriteSceneBundle(bundle_directory, record.assets);
         const auto bundle = orvd::scene_record::ReadSceneBundle(bundle_directory);
@@ -83,7 +88,8 @@ int main() {
             bundle, orvd::scene_record::ReadSceneAssets(directory / "scene.json"));
         std::filesystem::remove_all(directory);
         std::filesystem::remove_all(bundle_directory);
-        if (record.frames.size() != 1 ||
+        if (record.frames.size() != 2 || frames.size() != 1 ||
+            frames.front().identity.sample_index != 1 ||
             record.description.topology.bodies.size() != 1 ||
             record.description.topology.bodies[0].name != "smoke_body" ||
             record.description.nominal_sample_period_seconds != 0.01 ||

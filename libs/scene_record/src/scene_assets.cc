@@ -147,8 +147,7 @@ void ValidateSceneAssets(const SceneAssets& assets) {
     }
 }
 
-nlohmann::json EncodeSceneAssets(const SceneAssets& assets) {
-    ValidateSceneAssets(assets);
+static nlohmann::json EncodeSceneGeometry(const SceneAssets& assets) {
     nlohmann::json track = nullptr;
     if (assets.track) {
         const auto& table = *assets.track;
@@ -167,17 +166,20 @@ nlohmann::json EncodeSceneAssets(const SceneAssets& assets) {
                   {{"left", RailDatumJson(table.left_rail_datum_in_track)},
                    {"right", RailDatumJson(table.right_rail_datum_in_track)}}}};
     }
-    nlohmann::json document{
-            {"world_frame", assets.world_frame},
-            {"length_unit", scene_observation::kSceneLengthUnit},
-            {"angle_unit", scene_observation::kSceneAngleUnit},
-            {"track", std::move(track)},
-            {"visual_definition_file",
-             assets.visual_definition_json.empty()
-                 ? nlohmann::json(nullptr)
-                 : nlohmann::json(std::string(kVisualDefinitionFileName))}};
+    nlohmann::json document{{"world_frame", assets.world_frame},
+                            {"length_unit", scene_observation::kSceneLengthUnit},
+                            {"angle_unit", scene_observation::kSceneAngleUnit},
+                            {"track", std::move(track)}};
     if (assets.track_drawing)
         document["track_drawing"] = *assets.track_drawing;
+    return document;
+}
+
+nlohmann::json EncodeSceneAssets(const SceneAssets& assets) {
+    ValidateSceneAssets(assets);
+    auto document = EncodeSceneGeometry(assets);
+    document["visual_definition_file"] = assets.visual_definition_json.empty()
+        ? nlohmann::json(nullptr) : nlohmann::json(std::string(kVisualDefinitionFileName));
     return document;
 }
 
@@ -272,6 +274,13 @@ void WriteSceneDocumentLast(const std::filesystem::path& directory,
 }
 
 }  // namespace internal
+
+std::string EncodeInlineSceneAssets(const SceneAssets& assets) {
+    auto document = internal::EncodeSceneGeometry(assets);
+    document["visual_definition"] = assets.visual_definition_json.empty()
+        ? nlohmann::json(nullptr) : nlohmann::json::parse(assets.visual_definition_json);
+    return document.dump();
+}
 
 void WriteSceneBundle(const std::filesystem::path& directory,
                       const SceneAssets& assets) {

@@ -40,10 +40,10 @@
 // Exits non-zero at the first broken expectation.
 //
 // Usage: npm run check-service -- <service binary> <repository root> <job command> [result command]
-// Runs jobs and reads their curves over HTTP. The reader defaults to orvd_read_simulation_results on PATH.
+// Runs jobs and reads their curves and scenes over HTTP. The reader defaults to orvd_read_simulation_results on PATH.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setInterval } from 'node:timers/promises';
@@ -865,6 +865,7 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   const invalid = readCheckReport((await accepted('check')).result);
   const refusal = await send('start_job');
   assert.deepEqual(refusal, { ok: false, refusal: invalid.refusals[0] });
+  await accepted('set_property', { subject: duration.subject, property: 'frame_period_seconds', value: '0.0015' });
   const valid = await accepted('set_property', { ...duration, value: '0.002' });
   const checked = readCheckReport((await accepted('check')).result);
   assert.ok(checked.passed && checked.warnings.length > 0);
@@ -891,9 +892,16 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
 
   const table = 'observations.tsv';
   const first = { result_directory: completed.result_directory, table };
-  const opened = (await accepted('open_result', first)).result as { start_time_nanoseconds: number; terminal_time_nanoseconds: number; tables: string[] };
-  assert.deepEqual([opened.start_time_nanoseconds, opened.terminal_time_nanoseconds], [0, 2000000]);
+  type ResultSummary = { start_time_nanoseconds: number; terminal_time_nanoseconds: number; tables: string[]; has_scene: boolean };
+  const opened = (await accepted('open_result', first)).result as ResultSummary;
+  assert.deepEqual([opened.start_time_nanoseconds, opened.terminal_time_nanoseconds, opened.has_scene], [0, 2000000, true]);
   assert.ok(opened.tables.includes(table));
+  const scene = (await accepted('read_scene', first)).result as {
+    description: { bodies: unknown[]; wheel_placements: unknown[] };
+    assets: { visual_definition: unknown; track_drawing: unknown }; frame_count: number;
+  };
+  assert.equal(scene.frame_count, 3);
+  assert.ok(scene.description.wheel_placements.length && scene.assets.visual_definition && scene.assets.track_drawing);
   const { channels } = (await accepted('list_channels', first)).result as {
     channels: { quantity: string; title: { en: string; zh: string }; unit: string }[];
   };
@@ -910,7 +918,23 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
     const [points] = curves[0]!.segments;
     assert.equal(points![0]![0], 1000000);
     assert.equal(points!.at(-1)![0], lastNanoseconds);
+    const { frames } = (await accepted('read_scene_frames', {
+      result_directory, start_nanoseconds: 1750000, end_nanoseconds: lastNanoseconds,
+    })).result as { frames: { time_nanoseconds: number; bodies: unknown[] }[] };
+    assert.deepEqual(frames.map((frame) => frame.time_nanoseconds),
+      lastNanoseconds === 4000000 ? [1500000, 3000000, 4000000] : [1500000, 2000000]);
+    assert.equal(frames[0]!.bodies.length, scene.description.bodies.length);
   }
+
+  const tablesOnly = join(directory, 'tables-only');
+  await mkdir(tablesOnly);
+  for (const file of ['metadata.json', table])
+    await copyFile(join(completed.result_directory, file), join(tablesOnly, file));
+  const withoutScene = (await accepted('open_result', { result_directory: tablesOnly })).result as ResultSummary;
+  assert.equal(withoutScene.has_scene, false);
+  const window = { table, channel_indices: [lateral], start_nanoseconds: 0, end_nanoseconds: 2000000, pixel_width: 100 };
+  assert.deepEqual((await accepted('read_curves', { result_directory: tablesOnly, ...window })).result,
+                   (await accepted('read_curves', { ...first, ...window })).result);
 
   await accepted('set_property', { ...duration, value: '20' });
   await requestJob('start_job');
@@ -927,7 +951,7 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   const failure = JSON.parse(await readFile(failed.failure_record, 'utf8'));
   assert.equal(failure.numerical_failure_reason, 'advance_work_budget_exhausted');
   assert.equal(failed.reason, failure.original_message);
-  return 'background jobs: located refusal, warning-only snapshot completion, cancellation and recorded integration failure; curves from two results read by directory';
+  return 'background jobs: located refusal, warning-only snapshot completion, cancellation and recorded integration failure; curves and scene windows from two results, curves from a table-only result';
 }
 
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free

@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -61,8 +63,9 @@ constexpr std::int64_t kSampleIdentities[] = {42, 105, 901, 1300};
 
 scene_observation::SceneFrame MakeFrame(int index) {
     scene_observation::SceneFrame frame;
-    frame.identity.time_seconds = 0.01 * index;
-    frame.identity.time_nanoseconds = 10000000LL * index;
+    constexpr std::int64_t times[] = {0, 10'000'000, 17'000'000, 30'000'000};
+    frame.identity.time_nanoseconds = times[index];
+    frame.identity.time_seconds = static_cast<double>(times[index]) * 1e-9;
     frame.identity.sample_index = kSampleIdentities[index];
     frame.identity.phase =
         index == 0 ? scene_observation::SamplePhase::kInitialAcceptedState
@@ -80,6 +83,23 @@ scene_observation::SceneFrame MakeFrame(int index) {
     frame.scalars.values = {1.5 + index, 0.0, 0.0};
     frame.scalars.statuses = {1, 0, 2};
     return frame;
+}
+
+void VerifyFrameWindows(const std::filesystem::path& directory) {
+    scene_record::SceneRecordReader reader(directory);
+    const auto check = [&](std::int64_t start, std::int64_t end,
+                           std::initializer_list<std::int64_t> expected) {
+        std::vector<std::int64_t> times;
+        for (const auto& frame : reader.ReadFrames(start, end))
+            times.push_back(frame.identity.time_nanoseconds);
+        if (!std::ranges::equal(times, expected))
+            Fail("time window did not return its active frame and subsequent recorded frames");
+    };
+    check(11'000'000, 16'000'000, {10'000'000});
+    check(17'000'000, 17'000'000, {17'000'000});
+    check(0, 10'000'000, {0, 10'000'000});
+    check(10'000'000, 20'000'000, {10'000'000, 17'000'000});
+    check(18'000'000, 19'000'000, {17'000'000});
 }
 
 scene_observation::TrackSampleTable MakeTrack() {
@@ -340,8 +360,14 @@ int main(int argc, char** argv) {
                                                   MakeDescription(), {}, false);
             scene_observation::SceneFrame frame = MakeFrame(0);
             frame.wheel_spin_angles_radians.clear();
+            frame.identity.time_nanoseconds = -1;
+            frame.identity.time_seconds = 0.015;
             plain.WriteFrame(frame);
             plain.Close();
+            scene_record::SceneRecordReader plain_reader(plain_directory);
+            if (!plain_reader.ReadFrames(0, 14'999'999).empty() ||
+                plain_reader.ReadFrames(15'000'000, 15'000'000).size() != 1)
+                Fail("a frame without an integer clock was not located by its recorded seconds");
             const auto plain_record = scene_record::ReadSceneRecord(plain_directory);
             if (plain_record.frames.size() != 1 ||
                 !plain_record.frames[0].wheel_spin_angles_radians.empty() ||
@@ -441,6 +467,7 @@ int main(int argc, char** argv) {
                 Fail("scalar values, statuses or spin angles did not round-trip");
             }
         }
+        VerifyFrameWindows(record_directory);
         VerifyAssets(fixtures, record.assets);
         std::puts("scene record and bundle round trip, asset composition, "
                   "incomplete-record refusal and "

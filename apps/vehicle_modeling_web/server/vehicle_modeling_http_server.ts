@@ -91,7 +91,9 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     switch (command?.command) {
       case 'open_result':
       case 'list_channels':
-      case 'read_curves': {
+      case 'read_curves':
+      case 'read_scene':
+      case 'read_scene_frames': {
         reader ??= new JsonLineCommandProcess(options.resultCommand ?? 'orvd_read_simulation_results', [],
           () => { reader = undefined; });
         answerLine = await reader.exchange(JSON.stringify({ ...command, result_directory: resolve(command.result_directory) }));

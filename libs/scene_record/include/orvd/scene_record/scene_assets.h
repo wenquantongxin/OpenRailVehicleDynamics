@@ -49,6 +49,9 @@ void WriteSceneBundle(const std::filesystem::path& directory,
 [[nodiscard]] SceneAssets ReadSceneAssets(
     const std::filesystem::path& scene_json_path);
 
+/// Encodes the geometry in one JSON object with the visual definition inline.
+[[nodiscard]] std::string EncodeInlineSceneAssets(const SceneAssets& assets);
+
 /// Present selected assets replace base assets; absent ones retain the base.
 /// Both sets must name the same world frame.
 [[nodiscard]] SceneAssets ComposeSceneAssets(const SceneAssets& base,
