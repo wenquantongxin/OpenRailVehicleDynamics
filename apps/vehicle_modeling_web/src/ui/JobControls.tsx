@@ -10,12 +10,13 @@ const statusTitles = {
 };
 const seconds = new Intl.NumberFormat('en', { maximumSignificantDigits: 6, useGrouping: false });
 
-export function JobControls({ job, refusal, canRun, busy, onAction }: {
+export function JobControls({ job, refusal, canRun, busy, onAction, onViewResults }: {
   job: SessionState['job'];
   refusal: SessionState['commandRefusal'];
   canRun: boolean;
   busy: boolean;
   onAction: (action: JobAction) => void;
+  onViewResults: (directory: string) => void;
 }) {
   const running = job?.status === 'running';
   return (
@@ -42,7 +43,9 @@ export function JobControls({ job, refusal, canRun, busy, onAction }: {
         <strong role="status"><BilingualTitleText title={statusTitles[job.status]} /></strong>
         <span>{job.project_name} · Revision <span className="zh">修订</span> {job.project_revision}</span>
         {running && job.phase && <span>Stage <span className="zh">阶段</span> · {job.phase}</span>}
-        {job.result_directory && <div className="job-detail">Result directory <span className="zh">结果目录</span> · <code>{job.result_directory}</code></div>}
+        {job.result_directory && <div className="job-detail">Result directory <span className="zh">结果目录</span> · <code>{job.result_directory}</code>{' '}
+          <button type="button" className="chip" onClick={() => onViewResults(job.result_directory!)}>View results <span className="zh">查看结果</span></button>
+        </div>}
         {job.reason && <div className="job-detail" role="alert">{job.reason}</div>}
         {job.failure_record && <div className="job-detail">Failure record <span className="zh">失败记录</span> · <code>{job.failure_record}</code></div>}
       </div>}

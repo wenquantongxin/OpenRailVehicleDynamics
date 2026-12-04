@@ -6,6 +6,7 @@ import { fetchVehicleProjectsDirectory } from './service/fetch_vehicle_projects_
 import { modelingServerCommandChannel } from './service/modeling_server_command_channel.ts';
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
+import { ResultCurvesSession } from './session/result_curves_session.ts';
 import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
@@ -13,6 +14,7 @@ import { JobControls } from './ui/JobControls.tsx';
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
 import { ProjectSaveAsDialog } from './ui/ProjectSaveAsDialog.tsx';
+import { ResultPage } from './ui/ResultPage.tsx';
 import { SequencePlotView } from './ui/SequencePlotView.tsx';
 import { SequenceEditor } from './ui/SequenceEditor.tsx';
 import { SelectionPropertyPanel } from './ui/SelectionPropertyPanel.tsx';
@@ -33,7 +35,10 @@ import { VehicleModelView } from './ui/VehicleModelView.tsx';
 const serverOrigin = window.location.origin;
 
 export function VehicleModelingInterface() {
-  const session = useMemo(() => new VehicleEditingSession(modelingServerCommandChannel(serverOrigin)), []);
+  const send = useMemo(() => modelingServerCommandChannel(serverOrigin), []);
+  const session = useMemo(() => new VehicleEditingSession(send), [send]);
+  const resultSession = useMemo(() => new ResultCurvesSession(send), [send]);
+  const [showingResults, setShowingResults] = useState(false);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [startingPoints, setStartingPoints] = useState<ProjectStartingPoint[] | null>(null);
   const [startupProblem, setStartupProblem] = useState<string | null>(null);
@@ -69,6 +74,7 @@ export function VehicleModelingInterface() {
   }, [session, state.job, state.jobActionPending, state.failure]);
 
   useEffect(() => {
+    if (showingResults) return;
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
@@ -96,7 +102,7 @@ export function VehicleModelingInterface() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session]);
+  }, [session, showingResults]);
 
   const partsWithoutBody = useMemo(
     () => (state.preview === null ? [] : assignPartsToDrawnBodies(state.visualGeometry, state.preview).withoutBody),
@@ -124,13 +130,21 @@ export function VehicleModelingInterface() {
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
+  function showResults(directory?: string) {
+    setShowingResults(true);
+    void resultSession.list(state.vehicleProjectFile?.directory);
+    if (directory) void resultSession.open(directory);
+  }
   return (
-    <div className={state.opening === null ? 'app' : 'app opening'}>
+    <div className={showingResults ? 'app viewing-results' : state.opening === null ? 'app' : 'app opening'}>
       <VehicleModelingTopBar
         state={state}
+        onShowResults={() => showResults()}
+        onReturn={showingResults ? () => setShowingResults(false) : undefined}
         jobs={(state.vehicle !== null || state.job !== null) && <JobControls job={state.job} refusal={state.commandRefusal}
           canRun={state.vehicle !== null && !state.choosingWhatToOpen && state.opening === null}
           busy={state.jobActionPending || state.failure !== null}
+          onViewResults={showResults}
           onAction={(action) => void session.requestJobAction(action)} />}
         messages={<ServiceMessagesPanel state={state} partsWithoutBody={partsWithoutBody} onShowRefusal={showLocation} />}
         onShowOpenChoices={() => void session.showOpenChoices()}
@@ -140,7 +154,8 @@ export function VehicleModelingInterface() {
         onRedo={() => void session.redo()}
       />
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
-      <div className="workspace" inert={state.opening !== null}>
+      {showingResults && <ResultPage session={resultSession} />}
+      <div className="workspace" hidden={showingResults} inert={state.opening !== null}>
         <VehicleModelTree
           onAction={(command, args, rowKey) => void session.applyCommand(command, args, rowKey)}
           refusal={state.commandRefusal}

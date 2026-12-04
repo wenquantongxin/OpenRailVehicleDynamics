@@ -18,6 +18,8 @@ export function VehicleModelingTopBar(props: {
   jobs: ReactNode;
   messages: ReactNode;
   onShowOpenChoices: () => void;
+  onShowResults: () => void;
+  onReturn?: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onUndo: () => void;
@@ -27,23 +29,32 @@ export function VehicleModelingTopBar(props: {
   const opened = state.vehicle !== null;
   const busy = state.opening !== null || state.failure !== null;
   const file = state.vehicleProjectFile;
+  const brand = (
+    <div className="brand">
+      <div className="tile">
+        <span className="slashes">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>ORVD</span>
+      </div>
+      <h1 className="title">
+        {props.onReturn ? 'Results' : 'Multibody modelling'}
+        <span className="slash">/</span>
+        <span className="zh">{props.onReturn ? '结果' : '多体建模'}</span>
+      </h1>
+    </div>
+  );
+  if (props.onReturn) return (
+    <header className="top-bar">
+      {brand}
+      <button type="button" className="chip" onClick={props.onReturn}>Back to modelling <span className="zh">返回建模</span></button>
+    </header>
+  );
   return (
     <header className="top-bar">
-      <div className="brand">
-        <div className="tile">
-          <span className="slashes">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>ORVD</span>
-        </div>
-        <h1 className="title">
-          Multibody modelling
-          <span className="slash">/</span>
-          <span className="zh">多体建模</span>
-        </h1>
-      </div>
+      {brand}
       <div className="top-vehicle">
         <div className="file-actions">
           <button type="button" className="chip" disabled={!opened || busy || state.choosingWhatToOpen} onClick={props.onShowOpenChoices}>
@@ -84,6 +95,7 @@ export function VehicleModelingTopBar(props: {
           </span>
         )}
       </div>
+      <button type="button" className="chip" onClick={props.onShowResults}>Results <span className="zh">结果</span></button>
       {props.jobs}
       <div className="top-session">
         <div className="history">

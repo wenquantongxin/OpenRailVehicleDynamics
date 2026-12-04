@@ -19,14 +19,15 @@ export async function openMessages(page: Page) {
 }
 
 export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot) {
-  const [servicePath, jobCommand] = process.argv.slice(2);
-  assert.ok(servicePath, 'usage: npm run test:browser -- <service executable> [job executable]');
+  const [servicePath, jobCommand, resultCommand] = process.argv.slice(2);
+  assert.ok(servicePath, 'usage: npm run test:browser -- <service executable> [job executable] [result executable]');
   const directory = await mkdtemp(join(tmpdir(), 'orvd-modeling-browser-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const staticDirectory = join(directory, 'web');
   await build({ logLevel: 'silent', build: { outDir: staticDirectory } });
   const server = await startVehicleModelingHttpServer({
-    servicePath: resolve(servicePath), jobCommand: jobCommand && resolve(jobCommand), staticDirectory, vehicleProjectsDirectory: directory,
+    servicePath: resolve(servicePath), jobCommand: jobCommand && resolve(jobCommand), resultCommand: resultCommand && resolve(resultCommand),
+    staticDirectory, vehicleProjectsDirectory: directory,
     startingPoints: await readProjectStartingPointCatalogue(fileURLToPath(new URL('../../project_starting_point_catalogue.json', import.meta.url))),
     dataRoot, host: '127.0.0.1', port: 0, terminal: null,
   }, (reason) => assert.fail(reason));

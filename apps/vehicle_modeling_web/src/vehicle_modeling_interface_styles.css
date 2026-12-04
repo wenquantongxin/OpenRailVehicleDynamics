@@ -2504,11 +2504,17 @@ button.check-warning:hover {
 .sequence-scroll tr.selected { background: var(--selection-tint); }
 .sequence-scroll tbody tr { cursor: pointer; }
 .sequence-figure { margin: 8px 0 4px; }
-.sequence-figure svg { display: block; width: 100%; max-height: 35vh; }
-.sequence-figure line { stroke: var(--line, #d3dbe3); }
-.sequence-figure text { fill: currentColor; font-size: 11px; }
-.sequence-figure polyline { fill: none; stroke: #19677d; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.sequence-figure polyline:nth-of-type(2) { stroke: #ae531e; stroke-dasharray: 6 3; }
+.curve-plot { display: block; width: 100%; }
+.sequence-figure .curve-plot { max-height: 35vh; }
+.plot-grid line { stroke: var(--line, #d3dbe3); }
+.curve-plot text { fill: currentColor; font-size: 11px; }
+.plot-series { color: #19677d; }
+.plot-series:nth-child(2) { color: #ae531e; stroke-dasharray: 6 3; }
+.plot-series polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.plot-series circle { fill: currentColor; }
+.plot-cursor { stroke: #41536b; stroke-dasharray: 4 3; }
+.plot-selection { fill: #2679b4; fill-opacity: .16; }
+.plot-pointer-surface { fill: transparent; touch-action: none; cursor: crosshair; }
 .sequence-figure figcaption > span { margin-right: 1em; color: #19677d; }
 .sequence-figure figcaption > span:nth-child(2) { color: #964516; }
 .command-form-dialog form { display: grid; gap: .75rem; padding: 1rem; max-height: 65vh; overflow-y: auto; }
