@@ -15,6 +15,14 @@ namespace orvd::vehicle_project {
                                                   const std::filesystem::path& data_root);
 void WriteProjectDocument(const ProjectDocument& document, const std::filesystem::path& path);
 
+// Append a model to the editable root, retaining shared definitions and their
+// imported resources for freezing. Pass an absolute file reference or a data-root
+// reference. root_document is the current project file, or empty for a new draft.
+void AppendSubsystemFromFile(VehicleProject& project, std::string name,
+                             ProjectFileReference definition,
+                             const std::filesystem::path& root_document,
+                             const std::filesystem::path& data_root);
+
 // The editable root retains its read-only subsystem definitions. A self-contained project
 // can be opened without supplying a data root. A save writes a pending file next to the
 // destination, closes it, then renames it into place.

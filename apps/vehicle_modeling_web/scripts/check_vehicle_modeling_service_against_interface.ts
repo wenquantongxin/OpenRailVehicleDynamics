@@ -43,6 +43,7 @@
 // Runs jobs and reads their curves and scenes over HTTP. The reader defaults to orvd_read_simulation_results on PATH.
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -59,6 +60,7 @@ import { rowPathOfSubject } from '../src/service/find_model_tree_rows.ts';
 import { modelingServerCommandChannel, type SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import type { ProjectJob } from '../src/service/project_job.ts';
 import {
+  type DefinitionChoices,
   elementKey,
   readCheckReport,
   readServiceSessionDescription,
@@ -354,7 +356,7 @@ async function checkStructuralEditing(origin: string, vehicle: ProjectStartingPo
 
   // Removing the body takes the frame and the force element with it; it waits to be confirmed.
   await settled(session, session.select({ element: renamed }));
-  state = await settled(session, session.requestRemoval(renamed));
+  state = await settled(session, session.requestRemoval({ element: renamed }));
   const pending = state.pendingRemoval ?? fail('removing the body would take nothing but the body');
   for (const goes of [renamed, frame, force]) assert.ok(pending.removedElements.some((each) => sameElement(each, goes)), `${goes.name} would not be removed with the body`);
   state = await settled(session, session.confirmRemoval());
@@ -502,7 +504,7 @@ async function checkAttachments(origin: string, vehicle: ProjectStartingPoint, w
   }
   // Any of them can be removed: what removing it takes is answered, and nothing is removed until that is confirmed.
   for (const body of opened.elements.filter((element) => element.kind === attachedKind.kind)) {
-    state = await settled(session, session.requestRemoval(body));
+    state = await settled(session, session.requestRemoval({ element: body }));
     const removal = state.pendingRemoval ?? fail(`removing ${body.name} is not asked about`);
     assert.ok(removal.removedElements.some((each) => sameElement(each, body)), `removing ${body.name} would not remove it`);
     state = await settled(session, session.cancelRemoval());
@@ -842,6 +844,38 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   ].join('\n');
 }
 
+async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartingPoint, directory: string, simulate: string) {
+  const send = modelingServerCommandChannel(origin);
+  const accepted = async (command: string, fields: Record<string, unknown>) => {
+    const answer = await send(command, fields);
+    if (!answer.ok) fail(answer.refusal.message);
+    return answer.result;
+  };
+  await accepted(startingPoint.openCommand, startingPoint.openArguments);
+  const sources = join(directory, 'input');
+  await mkdir(sources);
+  const cube = JSON.parse(await readFile(join(repositoryRoot!, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'), 'utf8'));
+  cube.run = null;
+  await writeFile(join(sources, 'mechanics.json'), JSON.stringify(cube.model.vehicle_definition));
+  cube.model.vehicle_definition = { file: 'mechanics.json' };
+  await writeFile(join(sources, 'cube.json'), JSON.stringify(cube));
+  cube.model.subsystems.push({ name: 'nested', definition: { file: 'cube.json' }, initial_values: {} });
+  const file = join(sources, 'pair.vehicle_project.json');
+  await writeFile(file, JSON.stringify(cube));
+  const choices = await accepted('list_definitions', { directory: sources }) as DefinitionChoices;
+  assert.deepEqual(choices.projects, [{ name: 'pair', file }]);
+  await accepted('add_instance', { name: 'left', definition: { file: choices.projects[0]!.file } });
+  await accepted('add_instance', { name: 'right', definition: { file } });
+  const directoryOfSnapshot = join(directory, 'frozen');
+  const frozen = await accepted('freeze_project', { directory: directoryOfSnapshot }) as { file: string };
+  await rm(sources, { recursive: true });
+  const output = join(directory, 'added-subsystems-result');
+  execFileSync(simulate, [frozen.file, '--data-root', directoryOfSnapshot, '--output', output]);
+  const scene = await accepted('read_scene', { result_directory: output }) as { description: { bodies: { name: string }[] } };
+  assert.deepEqual(scene.description.bodies.map((body) => body.name), ['body', 'left.body', 'left.nested.body', 'right.body', 'right.nested.body']);
+  return 'added shared nested definitions: the frozen unsaved project runs after removal of its source files and all five recorded bodies are readable';
+}
+
 async function checkBackgroundJob(origin: string, startingPoint: ProjectStartingPoint, directory: string): Promise<string> {
   const send = modelingServerCommandChannel(origin);
   const accepted = async (command: string, fields?: Record<string, unknown>) => {
@@ -993,6 +1027,8 @@ try {
     console.log(await checkSettings(origin, named('GZ18')));
     console.log(await checkSequences(origin, named('GZ18')));
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
+    if (jobCommand && resultCommand)
+      console.log(await checkAddedSubsystem(origin, named('single_body'), vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkBackgroundJob(origin, named('GZ18'), vehicleProjectsDirectory));
     console.log('check-service: passed');
   } catch (error) {

@@ -13,6 +13,7 @@ import {
   readSequencePlot,
   readSequenceTable,
   readProperties,
+  readSelectionProperties,
   readRemovedElements,
   readServiceSessionDescription,
   readVehicleProjectNames,
@@ -94,6 +95,19 @@ test('instance addresses preserve their segments and remain distinct from elemen
   const element = { element: { kind: 'kind_a', name: instance.instance } };
   assert.notEqual(subjectKey(instance), subjectKey(element));
   assert.equal(sameSubject(instance, element), false);
+});
+test('an instance reports explicit component assignments independently of their values and identifies stale targets', () => {
+  const invalid = { kind: 'free_body', target: 'nested/old.part' };
+  const selection = readSelectionProperties({ can_remove: false, attachment: null, invalid_overrides: [invalid], properties: [
+    { name: 'initial_position', title, value_kind: 'vector3', component_titles: [title, title, title],
+      section: null, editable: true, value: [0, 0, 0], overridden: [true, false, false] },
+    { name: 'end', title, value_kind: 'element_reference', referenced_kinds: ['frame'], optional: false,
+      section: null, editable: true, value: 'nested/frame', include_descendants: true },
+  ] });
+  assert.equal(selection.canRemove, false);
+  assert.deepEqual(selection.invalidOverrides, [invalid]);
+  assert.deepEqual(selection.properties[0]?.overridden, [true, false, false]);
+  assert.equal(selection.properties[1]?.includeDescendants, true);
 });
 const sideTitles = { left: { en: 'Left', zh: '左侧' }, right: { en: 'Right', zh: '右侧' } };
 const curveTitles = { speed: { en: 'Speed', zh: '速度' }, push: { en: 'Force', zh: '力' } };

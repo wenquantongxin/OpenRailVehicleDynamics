@@ -37,7 +37,7 @@
 //    "can_redo": <bool>, "has_unsaved_changes": <bool>, "result": {...}}
 //   revision, can_undo, can_redo and has_unsaved_changes describe the session
 //   after the command. All four are null while nothing is open, when only
-//   get_session and list_vehicle_projects are answered. Opening a vehicle or a
+//   get_session, list_vehicle_projects and list_definitions are answered. Opening a vehicle or a
 //   project, or a new project from a template, starts at revision 0; every
 //   accepted edit, undo and redo adds one. A save that changes the stored manifest path or
 //   the vehicle's names also adds one. Undo restores an earlier project and advances the revision.
@@ -234,6 +234,7 @@
 //            "choice_action": {"command": "<word>", "parameter": "<word>", "title": <title>,
 //                              "options": [{"label": "<text>", "value": "<value>"}, ...]} or null,
 //            "form_action": {"command": "<word>", "fields": [<field>, ...]} or null,
+//            "can_add_instance": true (on the current document's subsystem list),
 //            "children": [<node>, ...]}
 //     A choice_action starts without a selection and runs the command on confirmation.
 //     Import rows also describe a form_action with command and fields. Each field supplies its
@@ -305,9 +306,20 @@
 //     elements lists every element, kind by kind in the order above, each kind
 //     in declaration order: the outline order.
 //
+//   list_definitions {"directory": "<project directory>"} lists projects as {name,file}
+//     and library definitions as {name,data_file}. add_instance takes name and definition,
+//     using the same {file} or {data_file} reference as a saved project, and returns its subject.
 //   get_properties  {"subject": <subject>}
 //     result: {"properties": [<description> with "value": <value>, ...],
-//              "attachment": <attachment> or null}
+//              "attachment": <attachment> or null, "can_remove": <bool>}
+//     For instance initial values, overridden gives one flag per vector component,
+//     or one for a scalar or the entire orientation. set_property with component sets
+//     that vector component to the given number. clear_override takes subject, property
+//     and the same optional component. Direct instances list invalid_overrides as
+//     {kind,target}; clear_invalid_override removes the selected target from the draft.
+//     References with include_descendants may name objects in child instances. An instance
+//     can be removed by passing its subject to get_removal_consequences and remove_element.
+//     Undo and redo can take the selected subject and return its new address after a rename.
 //     attachment: {"summary": <title>, "note": <title> or null,
 //                  "joint": <element> or null, "held_at": <element> or null,
 //                  "can_become_free": <bool>, "can_take_joint": <bool>,
@@ -944,6 +956,8 @@ Json EncodeDescription(const PropertyDescription& description) {
         }
         encoded["referenced_kinds"] = std::move(referenced_kinds);
         encoded["optional"] = description.may_name_none;
+        if (description.references_subsystems)
+            encoded["include_descendants"] = true;
     }
     if (description.value_kind == PropertyValueKind::kToken) {
         Json choices = Json::array();
@@ -1107,6 +1121,8 @@ Json EncodeModelTreeNode(const ModelTreeNode& node) {
                               : Json(nullptr)},
         {"form_action", nullptr},
         {"children", std::move(children)}};
+    if (node.adds_subsystem)
+        encoded["can_add_instance"] = true;
     if (node.form_action) {
         Json fields = Json::array();
         for (const auto& field : node.form_action->fields)
@@ -1125,6 +1141,28 @@ struct AssetCatalogue {
     std::filesystem::path data_root;
     std::vector<ModelTreeChoiceOption> geometries, cross_sections, irregularities;
 };
+
+Json ListDefinitions(const Json& request, const AssetCatalogue& assets) {
+    namespace fs = std::filesystem;
+    using namespace orvd::vehicle_project;
+    const auto directory = fs::absolute(request.at("directory").get<std::string>());
+    Json projects = Json::array(), library = Json::array();
+    for (const auto& name : ListVehicleProjectNames(directory))
+        projects.push_back({{"name", name}, {"file", VehicleProjectFilePath({directory, name}).string()}});
+    const auto folder = assets.data_root / "vehicle_library";
+    if (fs::is_directory(folder)) {
+        std::vector<fs::path> definitions;
+        for (const auto& entry : fs::directory_iterator(folder)) {
+            const auto file = entry.path() / "subsystem.json";
+            if (fs::is_regular_file(file))
+                definitions.push_back(file.lexically_relative(assets.data_root));
+        }
+        std::ranges::sort(definitions);
+        for (const auto& file : definitions)
+            library.push_back({{"name", file.parent_path().filename().string()}, {"data_file", file.generic_string()}});
+    }
+    return {{"projects", std::move(projects)}, {"library", std::move(library)}};
+}
 
 Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets) {
     Json nodes = Json::array();
@@ -1505,15 +1543,26 @@ Json GetProperties(const Json& id, const Json& request,
     for (const PropertyReading& reading : readings) {
         Json property = EncodeDescription(reading.description);
         property["value"] = EncodePropertyValue(reading.value, reading.description);
+        if (!reading.overridden.empty())
+            property["overridden"] = reading.overridden;
         properties.push_back(std::move(property));
     }
     const auto* const element = std::get_if<ElementReference>(&subject);
     Json result{{"properties", std::move(properties)},
+                {"can_remove", orvd::vehicle_project_editing::CanRemoveSubject(subject)},
                 {"attachment",
                  element && element->kind == ElementKind::kRigidBody
                      ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
                            session.project(), element->name))
                      : Json(nullptr)}};
+    if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
+        std::vector<orvd::vehicle_project::InitialOverrideBindingError> issues;
+        (void)ResolveSubsystemInitialStates(ProjectModel(session.project()), &issues);
+        auto& invalid = result["invalid_overrides"] = Json::array();
+        for (const auto& issue : issues)
+            if (issue.instance_path == instance->path)
+                invalid.push_back({{"kind", NameOfElementKind(issue.kind)}, {"target", issue.target}});
+    }
     if (const auto plot = orvd::vehicle_project_editing::PlotSubjectFor(subject))
         result["plot_subject"] = EncodeSubject(*plot);
     if (const auto* row = std::get_if<SequenceSubject>(&subject))
@@ -1531,16 +1580,25 @@ std::expected<PropertyValue, std::string> DecodeGivenValue(
     return DecodePropertyValue(value, **described);
 }
 
+std::optional<std::size_t> ComponentOf(const Json& request) {
+    if (request.contains("component"))
+        return request.at("component").get<std::size_t>();
+    return std::nullopt;
+}
+
 Json SetProperty(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
     const PropertySubject subject = DecodeSubject(request.at("subject"));
     const std::string property_name = request.at("property").get<std::string>();
-    const std::expected<PropertyValue, std::string> value = DecodeGivenValue(
-        orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
-        request.at("value"));
+    const auto component = ComponentOf(request);
+    const std::expected<PropertyValue, std::string> value = component
+        ? PropertyValue{request.at("value").get<double>()}
+        : DecodeGivenValue(
+              orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
+              request.at("value"));
     if (!value.has_value()) {
         return Refused(id, subject, property_name, value.error());
     }
-    const auto edited = session.SetSubjectProperty(subject, property_name, *value);
+    const auto edited = session.SetSubjectProperty(subject, property_name, *value, component);
     if (!edited.has_value()) {
         return RefusedEdit(id, edited.error());
     }
@@ -1649,6 +1707,10 @@ Json SetAttachment(const Json& id, const Json& request, VehicleProjectEditingSes
 }
 
 Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
+    if (request.contains("subject")) {
+        const auto instance = std::get<InstanceSubject>(DecodeSubject(request.at("subject")));
+        return Accepted(id, session, {{"removed_elements", EncodeElements(session.RemoveSubsystem(instance))}});
+    }
     const auto removed = session.RemoveElement(DecodeElement(request.at("element")));
     if (!removed.has_value()) {
         return RefusedEdit(id, removed.error());
@@ -1658,6 +1720,11 @@ Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSes
 
 Json GetRemovalConsequences(const Json& id, const Json& request,
                             const VehicleProjectEditingSession& session) {
+    if (request.contains("subject")) {
+        const auto instance = std::get<InstanceSubject>(DecodeSubject(request.at("subject")));
+        const auto impact = session.CollectSubsystemRemovalConsequences(instance);
+        return Accepted(id, session, {{"removed_elements", EncodeElements(impact.removed_elements)}});
+    }
     const auto consequences =
         session.CollectRemovalConsequences(DecodeElement(request.at("element")));
     if (!consequences.has_value()) {
@@ -1725,6 +1792,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "get_session") {
             return GetSession(id, session);
         }
+        if (command == "list_definitions")
+            return AcceptedWhetherOrNotOpen(id, session, ListDefinitions(request, assets));
         if (command == "list_vehicle_projects") {
             return ListVehicleProjects(id, request, session);
         }
@@ -1808,6 +1877,23 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "set_property") {
             return SetProperty(id, request, open_session);
         }
+        if (command == "add_instance") {
+            const auto& ref = request.at("definition");
+            const bool library = ref.contains("data_file");
+            const auto instance = open_session.AddSubsystem(request.at("name").get<std::string>(),
+                {library, ref.at(library ? "data_file" : "file").get<std::string>()});
+            return Accepted(id, open_session, {{"subject", EncodeSubject(instance)}});
+        }
+        if (command == "clear_override" || command == "clear_invalid_override") {
+            const auto subject = DecodeSubject(request.at("subject"));
+            if (command == "clear_override")
+                open_session.ClearInitialOverride(std::get<ElementReference>(subject),
+                    request.at("property").get<std::string>(), ComponentOf(request));
+            else
+                open_session.ClearOverrideTarget(std::get<InstanceSubject>(subject),
+                    ElementKindNamed(request.at("kind").get<std::string>()), request.at("target").get<std::string>());
+            return Accepted(id, open_session, {{"subject", EncodeSubject(subject)}});
+        }
         if (command == "add_element") {
             return AddElement(id, request, open_session);
         }
@@ -1820,13 +1906,20 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "get_removal_consequences") {
             return GetRemovalConsequences(id, request, open_session);
         }
-        if (command == "undo") {
-            open_session.Undo();
-            return Accepted(id, open_session, Json::object());
-        }
-        if (command == "redo") {
-            open_session.Redo();
-            return Accepted(id, open_session, Json::object());
+        if (command == "undo" || command == "redo") {
+            const auto rename = command == "undo" ? open_session.Undo() : open_session.Redo();
+            Json result = Json::object();
+            if (rename && request.contains("subject") && !request.at("subject").is_null()) {
+                auto subject = DecodeSubject(request.at("subject"));
+                auto* instance = std::get_if<InstanceSubject>(&subject);
+                auto* element = std::get_if<ElementReference>(&subject);
+                std::string* path = instance ? &instance->path : element ? &element->name : nullptr;
+                if (path && ((instance && *path == rename->first) || path->starts_with(rename->first + "/"))) {
+                    path->replace(0, rename->first.size(), rename->second);
+                    result["subject"] = EncodeSubject(subject);
+                }
+            }
+            return Accepted(id, open_session, std::move(result));
         }
         if (command == "save_vehicle_project") {
             open_session.SaveVehicleProject();

@@ -56,8 +56,10 @@ export function NumberAndVectorPropertyEditor(props: {
         readOnly={!takesTyping(field) || props.frozen}
         onText={(position, text) => type((entry) => (entry ?? shown).map((each, index) => (index === position ? text : each)))}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') void commit();
-          else if (event.key === 'Escape') revert();
+          if (event.key === 'Enter') {
+            if (field.entry === null && props.allowReentry) type(() => shown);
+            void commit();
+          } else if (event.key === 'Escape') revert();
         }}
       />
       {field.unreadableAt !== null && <UnreadableNumberMessage />}

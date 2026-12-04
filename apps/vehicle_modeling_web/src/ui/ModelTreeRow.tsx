@@ -44,6 +44,7 @@ export interface ModelTreeRowSurroundings {
   creatingFromRow: string | null;
   onToggle: (key: string) => void;
   onSelect: (subject: PropertySubject) => void;
+  onAddInstance: () => void;
   onCreate: (rowKey: string, offers: CreationOffer[]) => void;
   onAttach: (rowKey: string, bodies: ElementReference[]) => void;
 }
@@ -132,6 +133,9 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
           <span className="row-count">
             {filtered !== null ? `${matchingElementRowsDirectlyUnder(row, filtered.matching)} / ${elementRowsDirectlyUnder(row)}` : elementRowsDirectlyUnder(row)}
           </span>
+        )}
+        {row.canAddInstance && (
+          <button type="button" className="create-button" aria-label="Add instance 添加实例" title="Add instance 添加实例" onClick={surroundings.onAddInstance}>+</button>
         )}
         {hasCreateButton(row) && (
           <button

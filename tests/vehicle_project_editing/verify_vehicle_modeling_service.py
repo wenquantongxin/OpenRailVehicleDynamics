@@ -157,7 +157,7 @@ def require_description(description, kind=None):
     if value_kind == "vector3":
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
-    assert set(description) - {"value"} == ({"name", "title", "value_kind", "editable", "section"} |
+    assert set(description) - {"value", "include_descendants", "overridden"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
@@ -252,7 +252,9 @@ def require_model_tree(service, vehicle_name):
     nodes = service.accepted("get_model_tree")["result"]["nodes"]
     assert [(node["title"]["en"], node["provided"]) for node in nodes] == DOMAINS, vehicle_name
     rows = list(rows_of(nodes))
-    assert all(set(row) == NODE_FIELDS for row, _ in rows)
+    assert all(set(row) == (NODE_FIELDS | {"can_add_instance"} if row["key"] == "subsystems" else NODE_FIELDS)
+               for row, _ in rows)
+    assert nodes[-1]["can_add_instance"]
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
@@ -560,7 +562,8 @@ def verify_attachments(service_command, gz18, irw):
 
     def reading_of(subject):
         result = service.accepted("get_properties", subject=subject)["result"]
-        assert set(result) == {"properties", "attachment"}, result
+        assert set(result) == {"properties", "attachment", "can_remove"}, result
+        assert result["can_remove"] == ("element" in subject)
         return result
 
     def attachment_of(name):
@@ -1263,7 +1266,9 @@ def verify_instance_preview(service, root, templates, projects):
     for kind, property_name in [("rigid_body", "mass_kilograms"), ("contact_carrier", "body_name")]:
         result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]
         assert property_name in {field["name"] for field in result["properties"]}
-        assert all(not field["editable"] for field in result["properties"])
+        assert not result["can_remove"]
+        for field in result["properties"]:
+            assert field["editable"] == ("overridden" in field), field
         if kind == "rigid_body":
             assert result["attachment"]["summary"]["en"] == "6 DOF"
             assert not result["attachment"]["can_become_free"] and not result["attachment"]["can_take_joint"]
@@ -1277,6 +1282,40 @@ def verify_instance_preview(service, root, templates, projects):
     for section, owners in ((standard, {"car_1", "car_3"}), (other, {"car_2"})):
         assert {name.split("/")[0] for name in section["interfaces"]} == owners
         assert len(section["interfaces"]) == 8 * len(owners)
+
+    frame = {"element": {"kind": "rigid_body", "name": "car_2/front_bogie_frame"}}
+    def position():
+        return next(p for p in service.accepted("get_properties", subject=frame)["result"]["properties"]
+                    if p["name"] == POSITION)
+    assert position()["value"][0] == -15.750000000000002
+    assert position()["overridden"] == [True, False, False]
+    # An explicit y equal to its inherited value must survive a round trip.
+    inherited_y = position()["value"][1]
+    service.accepted("set_property", subject=frame, property=POSITION, component=1, value=inherited_y)
+    assert position()["overridden"] == [True, True, False]
+    service.accepted("clear_override", subject=frame, property=POSITION, component=0)
+    assert position()["value"][:2] == [7.85, inherited_y]
+    assert position()["overridden"] == [False, True, False]
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="overrides")
+    service.accepted("open_vehicle_project", directory=str(projects), name="overrides")
+    assert position()["value"][:2] == [7.85, inherited_y]
+    assert position()["overridden"] == [False, True, False]
+
+    # A stale target stays in its owning instance's draft until the user clears it.
+    first["initial_values"]["free_bodies"].append({"target": "retired.frame", "position_meters": {"z": 0.0}})
+    (projects / "three_car.vehicle_project.json").write_text(json.dumps(document))
+    service.accepted("open_vehicle_project", directory=str(projects), name="three_car")
+    owning = {"instance": "car_1"}
+    issue = {"kind": "rigid_body", "target": "retired.frame"}
+    instance = service.accepted("get_properties", subject=owning)["result"]
+    assert instance["can_remove"] and instance["invalid_overrides"] == [issue]
+    assert position()["value"][0] == -15.750000000000002
+    require_check_refusal(service, owning, "retired.frame", "initial_values")
+    refused = service.refused("freeze_project", directory=str(projects / "frozen"))
+    assert refused["subject"] == owning and refused["property"] == "initial_values"
+    assert "retired.frame" in refused["message"]
+    service.accepted("clear_invalid_override", subject=owning, **issue)
+    assert service.accepted("check")["result"]["passed"]
 
 
 def verify_visual_assets(service, arguments, projects, expected_count):

@@ -105,6 +105,7 @@ struct ModelTreeNode {
     // One line shown with the row.
     std::optional<Title> note{};
     std::vector<ModelTreeCreationOffer> creates{};
+    bool adds_subsystem{false};
     // The rigid bodies the row's "+" attaches, in outline order: empty but for
     // the joints row.
     std::vector<vehicle_project::ElementReference> attaches{};

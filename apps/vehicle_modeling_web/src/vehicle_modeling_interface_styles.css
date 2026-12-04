@@ -938,6 +938,37 @@ button.row-label {
   outline-offset: -1px;
 }
 
+.component-overrides {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.coordinate-caption, .override-source {
+  font-size: 12px;
+  color: var(--ink1);
+}
+
+.override-source {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.override-source .chip {
+  white-space: normal;
+  text-align: left;
+}
+
+.invalid-override {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0;
+}
+
 .property-head {
   display: flex;
   align-items: baseline;

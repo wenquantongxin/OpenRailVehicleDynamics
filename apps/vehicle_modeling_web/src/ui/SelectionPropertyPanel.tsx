@@ -1,5 +1,5 @@
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
-import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type InvalidOverride, type RemovableSubject, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
 import { AttachmentChangeForm } from './AttachmentChangeForm.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -15,7 +15,6 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
 import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropertyList.tsx';
-import { WrappableElementName } from './WrappableElementName.tsx';
 
 // The property panel. For a selected element: its properties, the control that
 // removes it, and the question a removal asks; for an element that is
@@ -39,13 +38,16 @@ export function SelectionPropertyPanel(props: {
   onChooseBodyToAttach: (body: ElementReference) => void;
   onSetAttachment: (setting: AttachmentSetting) => Promise<boolean>;
   onCancelAttachmentChange: () => void;
-  onRequestRemoval: (element: ElementReference) => void;
+  onClearOverride: (subject: PropertySubject, property: string, component?: number) => void;
+  onClearInvalid: (subject: PropertySubject, target: InvalidOverride) => void;
+  onRequestRemoval: (subject: RemovableSubject) => void;
   onConfirmRemoval: () => void;
   onCancelRemoval: () => void;
 }) {
   const { state } = props;
   const { selection, creation, attachmentChange } = state;
-  const elements = state.outline?.elements.filter((element) => !element.name.includes('/')) ?? [];
+  const outline = state.outline?.elements ?? [];
+  const elements = outline.filter((element) => !element.name.includes('/'));
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
   const selectElement = (element: ElementReference) => props.onSelect({ element });
@@ -56,7 +58,10 @@ export function SelectionPropertyPanel(props: {
       <SubjectPropertyList
         selection={selection}
         properties={state.properties}
-        elements={elements}
+        invalidOverrides={state.invalidOverrides}
+        onClearInvalid={(target) => props.onClearInvalid(selection, target)}
+        onClearOverride={props.onClearOverride}
+        elements={outline}
         kinds={state.elementKinds}
         editRefusal={state.editRefusal}
         checkRefusals={state.check?.report.refusals ?? []}
@@ -82,6 +87,11 @@ export function SelectionPropertyPanel(props: {
       />
     );
 
+  const removal = state.pendingRemoval && <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
+  const head = (subject: RemovableSubject, name: string, kindTitle: { en: string; zh: string }) =>
+    <SelectedElementHead name={name} kindTitle={kindTitle} removalPending={removal !== null}
+      refusal={state.commandRefusal?.source === 'get_removal_consequences' || state.commandRefusal?.source === 'remove_element' ? state.commandRefusal : null}
+      onRemove={state.canRemove ? () => props.onRequestRemoval(subject) : null} />;
   let shown;
   if (creation !== null) {
     const fromRow = rowWithKey(tree, creation.rowKey);
@@ -96,7 +106,7 @@ export function SelectionPropertyPanel(props: {
             key={`${creation.rowKey}/${chosen.kind}`}
             kind={state.elementKinds.find((kind) => kind.kind === chosen.kind)!}
             fixedProperties={chosen.fixedProperties}
-            elements={elements}
+            elements={outline}
             kinds={state.elementKinds}
             onCreate={props.onCreate}
             onCancel={props.onCancelCreation}
@@ -128,8 +138,8 @@ export function SelectionPropertyPanel(props: {
     const description = kind?.attachment ?? null;
     const link = kind?.link;
     let below;
-    if (state.pendingRemoval !== null) {
-      below = <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
+    if (removal) {
+      below = removal;
     } else if (description !== null && attachmentChange?.body != null) {
       below = changeForm(description, true);
     } else {
@@ -155,29 +165,12 @@ export function SelectionPropertyPanel(props: {
     }
     shown = (
       <>
-        <SelectedElementHead
-          selection={selectedElement}
-          kindTitle={elementKindTitle(state.elementKinds, selectedElement.kind)}
-          removalPending={state.pendingRemoval !== null}
-          refusal={state.commandRefusal?.source === 'get_removal_consequences' || state.commandRefusal?.source === 'remove_element' ? state.commandRefusal : null}
-          onRemove={state.properties.some((reading) => reading.editable) ? () => props.onRequestRemoval(selectedElement) : null}
-        />
+        {head({ element: selectedElement }, selectedElement.name, elementKindTitle(state.elementKinds, selectedElement.kind))}
         {below}
       </>
     );
   } else if ('instance' in selection) {
-    const group = selectedPath?.at(-2)?.title;
-    shown = (
-      <>
-        <div className="selection-head">
-          <div className="selection-title">
-            {group && <span className="selection-kind"><BilingualTitleText title={group} /></span>}
-            <span className="selection-name"><WrappableElementName name={selection.instance} /></span>
-          </div>
-        </div>
-        {properties}
-      </>
-    );
+    shown = <>{head(selection, selection.instance, selectedPath!.at(-2)!.title!)}{removal ?? properties}</>;
   } else {
     const row = selectedPath?.at(-1);
     shown = (

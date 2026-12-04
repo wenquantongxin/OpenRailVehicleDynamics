@@ -59,7 +59,35 @@ void ForEachReference(Project& project, Visitor&& visit) {
     }
 }
 
+template <typename Project, typename Visitor>
+void VisitSubsystemReferences(Project& project, const std::string& instance, Visitor&& visit) {
+    const std::string prefix = instance + "/";
+    ForEachReference(project, [&](const ElementReference& holder, auto& name, auto) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(name)>, std::string>) {
+            if (name.starts_with(prefix)) visit(holder, name);
+        } else if (name && name->starts_with(prefix)) {
+            visit(holder, *name);
+        }
+    });
+}
+
 }  // namespace
+
+void RedirectSubsystemReferences(vehicle_project::VehicleProject& project, const std::string& instance,
+                                 const std::string& new_name) {
+    VisitSubsystemReferences(project, instance, [&](const auto&, std::string& address) {
+        address.replace(0, instance.size(), new_name);
+    });
+}
+
+std::vector<ElementReference> CollectSubsystemDependents(
+    const vehicle_project::VehicleProject& project, const std::string& instance) {
+    std::vector<ElementReference> dependents;
+    VisitSubsystemReferences(project, instance, [&](const auto& holder, const auto&) {
+        if (dependents.empty() || dependents.back() != holder) dependents.push_back(holder);
+    });
+    return dependents;
+}
 
 std::vector<ElementReference> CollectReferringElements(
     const vehicle_project::VehicleProject& project, const ElementReference& target) {

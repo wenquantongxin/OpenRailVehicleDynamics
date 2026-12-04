@@ -76,6 +76,8 @@ MechanicalCheckMessage LocateRecord(const configuration::internal::RecordLocatio
 
 MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& project,
                                      const std::exception& error) {
+    if (const auto* issue = dynamic_cast<const vehicle_project::InitialOverrideBindingError*>(&error))
+        return {InstanceSubject{issue->instance_path}, "initial_values", issue->what()};
     if (const auto* gauge = dynamic_cast<const wheel_rail_contact::RailGaugeError*>(&error)) {
         using Field = wheel_rail_contact::RailGaugeField;
         const char* property = nullptr;
@@ -152,11 +154,17 @@ VehicleProjectEditingSession::VehicleProjectEditingSession(
 }
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
-    const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
+    const PropertySubject& subject, std::string_view property_name, const PropertyValue& value,
+    std::optional<std::size_t> component) {
     const auto* element = std::get_if<ElementReference>(&subject);
-    if (std::holds_alternative<InstanceSubject>(subject) || (element && element->name.contains('/')))
+    if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
+        if (property_name == "name" && !instance->path.contains('/'))
+            return RenameSubsystem(*instance, std::get<ElementOwnName>(value).name);
         return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
-                                                  "the referenced instance is read-only"});
+                                                  "the referenced definition is read-only"});
+    }
+    if (element && element->name.contains('/'))
+        return SetInitialOverride(*element, property_name, value, component);
     vehicle_project::VehicleProject edited = project_;
     if (const auto* settings = std::get_if<ProjectSettings>(&subject)) {
         const auto changed =
@@ -263,38 +271,42 @@ void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
 }
 
 void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited,
-                                             bool preserves_mechanics) {
+                                             bool preserves_mechanics,
+                                             std::optional<InstanceRename> rename) {
     internal::RestoreDefaultCubes(project_, edited);
     // The redo history goes, and with it the saved state when it lay there.
     if (saved_state_position_.has_value() && *saved_state_position_ > undo_snapshots_.size()) {
         saved_state_position_.reset();
     }
-    undo_snapshots_.push_back({std::move(project_), preserves_mechanics});
+    undo_snapshots_.push_back({std::move(project_), preserves_mechanics, std::move(rename)});
     project_ = std::move(edited);
     redo_snapshots_.clear();
     AdvanceRevision(preserves_mechanics);
 }
 
-void VehicleProjectEditingSession::Undo() {
+std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditingSession::Undo() {
     if (undo_snapshots_.empty()) {
         throw std::logic_error("vehicle project editing: there is no step to undo");
     }
     HistoryStep& step = undo_snapshots_.back();
-    redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics});
+    redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
     undo_snapshots_.pop_back();
+    const auto& rename = redo_snapshots_.back().rename;
+    return rename.transform([](const auto& names) { return InstanceRename{names.second, names.first}; });
 }
 
-void VehicleProjectEditingSession::Redo() {
+std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditingSession::Redo() {
     if (redo_snapshots_.empty()) {
         throw std::logic_error("vehicle project editing: there is no step to redo");
     }
     HistoryStep& step = redo_snapshots_.back();
-    undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics});
+    undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
     redo_snapshots_.pop_back();
+    return undo_snapshots_.back().rename;
 }
 
 std::expected<SequenceSubject, SubjectEditRefusal> VehicleProjectEditingSession::EditSequence(

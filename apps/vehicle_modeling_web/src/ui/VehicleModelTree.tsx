@@ -27,6 +27,7 @@ export function VehicleModelTree(props: {
   /** The row whose "+" is in use. */
   creatingFromRow: string | null;
   onSelect: (subject: PropertySubject) => void;
+  onAddInstance: () => void;
   onCreate: (rowKey: string, offers: CreationOffer[]) => void;
   onAttach: (rowKey: string, bodies: ElementReference[]) => void;
 }) {
@@ -87,6 +88,7 @@ export function VehicleModelTree(props: {
     onToggle: toggle,
     onSelect: props.onSelect,
     onCreate: props.onCreate,
+    onAddInstance: props.onAddInstance,
     onAttach: props.onAttach,
   };
 

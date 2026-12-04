@@ -19,6 +19,7 @@ export function RotationAnglesPropertyEditor(props: {
   propertyName: string;
   /** Null where the subject holds no value yet. */
   current: RotationReading | null;
+  allowReentry?: boolean;
   refusal: EditRefusal | null;
   /** Takes no input: the element's rename is on its way. */
   frozen: boolean;
@@ -31,7 +32,7 @@ export function RotationAnglesPropertyEditor(props: {
   const { field, type, commit, revert } = useTypedFieldCommit<readonly string[], number[]>({
     // A field shown again after its edit was refused starts from the refused angles.
     refusedEntry: refusal !== null && isRotationByAngles(refusal.value) ? refusal.value.roll_pitch_yaw_radians.map(String) : null,
-    read: (texts) => readNumberEntry(texts, angles),
+    read: (texts) => readNumberEntry(texts, props.allowReentry ? null : angles),
     send: (values) => props.onCommit(subject, propertyName, rotationByAngles(values as Vector3)),
     onRevert: () => {
       if (refusal !== null) props.onDismissRefusal();
@@ -55,8 +56,10 @@ export function RotationAnglesPropertyEditor(props: {
           readOnly={!takesTyping(field) || props.frozen}
           onText={(position, text) => type((entry) => (entry ?? shown).map((each, index) => (index === position ? text : each)))}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void commit();
-            else if (event.key === 'Escape') revert();
+            if (event.key === 'Enter') {
+              if (field.entry === null && props.allowReentry) type(() => shown);
+              void commit();
+            } else if (event.key === 'Escape') revert();
           }}
         />
         {field.unreadableAt !== null && <UnreadableNumberMessage />}

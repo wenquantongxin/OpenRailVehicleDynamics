@@ -750,6 +750,38 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                     .initial_state == first,
             "relocated document no longer resolves its references");
 
+    // Add a saved definition to a new draft. A second reference shares its model,
+    // including the definitions and typed resources read through the first one.
+    auto draft = vehicle_project::EditableProject(ReadProjectDocument(cube_file, data_root));
+    const auto add = [&](std::string name, const fs::path& source) {
+        vehicle_project::AppendSubsystemFromFile(draft, std::move(name), {false, source}, file,
+                                                 data_root);
+    };
+    add("lead", directory / "car.json");
+    add("rear", directory / "car.json");
+    add("bogie", child_dir / "bogie.json");
+    Require(draft.subsystems[0].model == draft.subsystems[1].model &&
+                draft.subsystems[2].model == draft.subsystems[0].model->subsystems[0].model,
+            "adding an instance lost the shared definition or its shared child");
+    RequireRefusal<std::invalid_argument>([&] { add("loop", file); },
+                                          {"cyclic", "loop"}, "adding the root as its child");
+    const VehicleProjectFileLocation snapshot{FreshDirectory(directory, "added_snapshot"), "parent"};
+    vehicle_project::WriteFrozenVehicleProjectFile(draft, snapshot, data_root);
+    const auto frozen = vehicle_project::ReadVehicleProjectFile(snapshot, snapshot.directory);
+    const auto stored_car = Json::parse(ReadBytes(frozen.subsystems[0].definition.path));
+    Require(frozen.subsystems[0].model == frozen.subsystems[1].model &&
+                frozen.subsystems[2].model == frozen.subsystems[0].model->subsystems[0].model &&
+                stored_car.at("model").at("initial_state").contains("from_resolved_startup") &&
+                stored_car.at("model").at("contact_declaration").contains("from_contact_record"),
+            "the frozen additions lost definition sharing or their typed resources");
+    Require(std::ranges::equal(ResolveSubsystemInitialStates(vehicle_project::ProjectModel(frozen)),
+                               ResolveSubsystemInitialStates(vehicle_project::ProjectModel(draft)),
+                               [](const auto& stored, const auto& start) {
+                                   return stored.instance_path == start.instance_path &&
+                                          stored.initial_state == start.initial_state;
+                               }),
+            "the frozen draft did not retain its appended definitions and imported initial states");
+
     children[0]["initial_values"] = Json::object();
     put(file, root);
     Require(ResolveSubsystemInitialStates(ReadProjectDocument(file, data_root).model)
@@ -766,7 +798,20 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     children[0]["initial_values"]["free_bodies"].push_back(values["free_bodies"][0]);
     refused({"free_bodies[1]", "frame.local"});
     children[0]["initial_values"] = position("front_bogie/absent", 0);
-    refused({"a/front_bogie/absent"});
+    auto& overrides = children[0]["initial_values"]["free_bodies"];
+    overrides.push_back({{"target", "front_bogie/absent"}, {"position_meters", {{"y", 5.0}}}});
+    overrides.push_back(values["free_bodies"][0]);
+    put(file, root);
+    const auto unfinished = ReadProjectDocument(file, data_root);
+    std::vector<vehicle_project::InitialOverrideBindingError> unresolved;
+    const auto partial = ResolveSubsystemInitialStates(unfinished.model, &unresolved);
+    Require(partial.at(2).initial_state == first && unresolved.size() == 1 &&
+                unresolved[0].instance_path == "a" && unresolved[0].target == "front_bogie/absent" &&
+                unresolved[0].kind == vehicle_project::ElementKind::kRigidBody,
+            "an unbound target hid another override or lost its owning instance");
+    RequireRefusal<vehicle_project::InitialOverrideBindingError>(
+        [&] { (void)ResolveSubsystemInitialStates(unfinished.model); },
+        {"'a'", "'front_bogie/absent'"}, "binding an unfinished subsystem");
     children[0]["initial_values"] = Json::object();
     car_model["subsystems"][0]["definition"] = local(file.filename());
     put(directory / "car.json", car);

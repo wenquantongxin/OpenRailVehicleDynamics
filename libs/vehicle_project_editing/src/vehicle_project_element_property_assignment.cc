@@ -130,7 +130,12 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                    "; it cannot name none");
         }
     }
-    if (!ContainsElementOfKinds(edit.project, reference.referenced_kinds, *named)) {
+    const bool exists = reference.ReferencesSubsystems() && named->contains('/')
+        ? std::ranges::any_of(reference.referenced_kinds, [&](ElementKind kind) {
+              return std::ranges::contains(CollectElementNames(edit.project, kind), *named);
+          })
+        : ContainsElementOfKinds(edit.project, reference.referenced_kinds, *named);
+    if (!exists) {
         return std::unexpected(
             edit.quoted_property_name + " names '" + *named + "', and this project has no " +
             DescribeReferencedKinds(reference.referenced_kinds) + " of that name");

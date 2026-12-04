@@ -29,4 +29,9 @@ void RedirectReferences(vehicle_project::VehicleProject& project,
                         const vehicle_project::ElementReference& target,
                         const std::string& new_name);
 
+void RedirectSubsystemReferences(vehicle_project::VehicleProject& project, const std::string& instance,
+                                 const std::string& new_name);
+[[nodiscard]] std::vector<vehicle_project::ElementReference> CollectSubsystemDependents(
+    const vehicle_project::VehicleProject& project, const std::string& instance);
+
 }  // namespace orvd::vehicle_project_editing::internal

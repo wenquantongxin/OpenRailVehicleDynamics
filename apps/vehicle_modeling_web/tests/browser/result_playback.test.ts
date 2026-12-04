@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { Page } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
+import { readProperties } from '../../src/service/vehicle_modeling_service_protocol.ts';
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
+import { openThreeCarProject, pickMiddleBogie } from './three_car_fixture.ts';
 
 async function frameAt(page: Page, seconds: number) {
   const time = page.getByRole('spinbutton', { name: 'Jump to time (s) 跳到时刻 (s)' });
@@ -152,38 +155,73 @@ test('reopening a run after saving new geometry and a new line shows the archive
   assert.ok(archived.equals(await sceneImage(page)), 'the archived geometry and straight line still render identically');
 });
 
-test('opening the three-car project checks and runs the train, then plays it on the wheelset timeline', async (t) => {
+async function openThreeCarAndPickBogie(t: TestContext) {
   const { page, origin, directory } = await modelingBrowser(t);
-  const project = JSON.parse(await readFile(join(bundledDataRoot, 'vehicle_library/gz18/consists/three_car.json'), 'utf8'));
-  for (const car of project.model.subsystems) car.definition = { data_file: 'vehicle_library/gz18/subsystem.json' };
-  project.run = JSON.parse(await readFile(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'), 'utf8'));
-  project.run.simulation.duration_nanoseconds = 50_000_000;
-  project.run.simulation.frame_period_nanoseconds = 10_000_000;
-  await writeFile(join(directory, 'three_car.vehicle_project.json'), JSON.stringify(project));
-
-  await page.setViewportSize({ width: 1727, height: 880 });
-  await page.goto(origin);
-  await page.getByRole('button', { name: 'three_car', exact: true }).click();
-  await page.getByRole('button', { name: /Check passed/ }).waitFor();
-  const address = 'car_2/front_bogie_frame';
-  await page.getByRole('button', { name: /Side 侧视/ }).click();
-  const canvas = page.locator('canvas');
-  const box = await canvas.boundingBox();
-  assert.ok(box);
-  // Zoom onto the second car's front bogie and pick its visible running gear.
-  await page.mouse.move(box.x + box.width * 0.392, box.y + box.height * 0.503);
-  await page.mouse.wheel(0, -2400);
-  const bogie = { x: box.width * 0.406, y: box.height * 0.506 };
-  await canvas.hover({ position: bogie });
-  await page.locator('.hover-label:visible').filter({ hasText: `Rigid body · ${address}` }).waitFor();
-  await canvas.click({ position: bogie });
-  const selected = page.locator('.tree-row .row-label[aria-current="true"]');
-  await selected.getByText('front_bogie_frame', { exact: true }).waitFor();
-  await page.locator('.selection-name').filter({ hasText: address }).waitFor();
+  await openThreeCarProject({ page, origin, directory });
+  const { address, canvas, bogie } = await pickMiddleBogie(page, 'car_2');
   await page.locator('.read-only[data-property="mass_kilograms"]').waitFor();
-  assert.equal(await selected.count(), 1);
   assert.equal(await page.getByRole('button', { name: /Remove 删除/ }).count(), 0);
 
+  return { page, origin, canvas, bogie, address };
+}
+
+test('only the edited station overrides its definition and its source survives save as and reopen', async (t) => {
+  const { page, origin, address } = await openThreeCarAndPickBogie(t);
+  const name = 'initial_state.position_meters';
+  const property = page.locator(`[data-property="${name}"]`);
+  const station = property.locator('[data-component="0"]');
+  const input = station.getByRole('textbox');
+  const send = modelingServerCommandChannel(origin);
+  async function position(car: string) {
+    const answer = await send('get_properties', { subject: { element: { kind: 'rigid_body', name: `${car}/front_bogie_frame` } } });
+    assert.ok(answer.ok);
+    return readProperties(answer.result).find((row) => row.name === name)!;
+  }
+  const peers = async () => Promise.all(['car_1', 'car_3'].map(position));
+  const originalPeers = await peers();
+  const original = await position('car_2');
+  assert.deepEqual(original.overridden, [true, false, false]);
+  await input.fill('-15');
+  await input.press('Enter');
+  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  const edited = await position('car_2');
+  assert.deepEqual(edited.overridden, original.overridden);
+  assert.equal(original.valueKind, 'vector3');
+  assert.ok(Array.isArray(original.value));
+  assert.deepEqual(edited.value, [-15, ...original.value.slice(1)]);
+  assert.deepEqual(await peers(), originalPeers);
+  await station.getByRole('button', { name: /Use inherited value/ }).click();
+  await station.getByText('Inherited 继承', { exact: true }).waitFor();
+  await station.locator('input[value="7.85"]').waitFor();
+  const undo = page.getByRole('button', { name: /Undo 撤销/ });
+  await undo.click();
+  await station.locator('input[value="-15"]').waitFor();
+  await undo.click();
+  await station.locator('input[value="-15.750000000000002"]').waitFor();
+  await page.getByRole('button', { name: /Save as/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('train_copy');
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  await page.getByRole('button', { name: 'train_copy', exact: true }).click();
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  const filter = page.getByRole('searchbox');
+  await filter.fill('front_bogie_frame');
+  await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
+  await station.getByText('Overridden 本实例覆盖', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), '-15.750000000000002');
+  assert.equal(await property.getByText('Inherited 继承', { exact: true }).count(), 2);
+  const lateral = property.locator('[data-component="1"]');
+  await lateral.getByRole('textbox').press('Enter');
+  await lateral.getByText('Overridden 本实例覆盖', { exact: true }).waitFor();
+  assert.equal(await lateral.getByRole('textbox').inputValue(), '0');
+  await lateral.getByRole('button', { name: /Use inherited value/ }).click();
+  await lateral.getByText('Inherited 继承', { exact: true }).waitFor();
+});
+
+test('opening the three-car project checks and runs the train, then plays it on the wheelset timeline', async (t) => {
+  const { page, canvas, bogie, address } = await openThreeCarAndPickBogie(t);
   // The same point picks the individual part once the tree highlights its body.
   await page.locator('[data-element="rigid_body:car_2/carbody"] .row-label').click();
   await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();

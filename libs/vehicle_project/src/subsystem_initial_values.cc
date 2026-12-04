@@ -80,13 +80,12 @@ Json EncodeProperty(const InitialPropertyOverride& property) {
 }
 
 template <typename Kind>
-void ApplyInitialValues(const SubsystemInitialOverride& assignment, const std::string& address,
+bool ApplyInitialValues(const SubsystemInitialOverride& assignment, const std::string& address,
                         ResolvedSubsystemInitialState& block) {
     auto& rows = block.initial_state.*Kind::kInitialRecords;
     auto row = std::ranges::find(rows, address, Kind::kInitialName);
     if (row == rows.end())
-        throw std::invalid_argument("initial_values target '" + address + "' has no " +
-                                    Kind::kInitialRecordsKey + " record");
+        return false;
     for (const auto& property : assignment.properties) {
         VisitProperties<typename Kind::InitialRecord>([&](auto field) {
             if (property.property != field.key)
@@ -103,10 +102,12 @@ void ApplyInitialValues(const SubsystemInitialOverride& assignment, const std::s
             }
         });
     }
+    return true;
 }
 
 void CollectInitialStates(const SubsystemDefinition& model, const std::string& path,
-                          std::vector<ResolvedSubsystemInitialState>& states) {
+                          std::vector<ResolvedSubsystemInitialState>& states,
+                          std::vector<InitialOverrideBindingError>* unresolved) {
     if (model.initial_state) {
         auto& local = states.emplace_back(path, *model.initial_state).initial_state;
         VisitInitialRecordKinds([&]<typename Kind>(Kind) {
@@ -116,18 +117,25 @@ void CollectInitialStates(const SubsystemDefinition& model, const std::string& p
     }
     for (const auto& instance : model.subsystems) {
         const auto child = SubsystemObjectAddress(path, instance.name);
-        CollectInitialStates(*instance.model, child, states);
+        CollectInitialStates(*instance.model, child, states, unresolved);
         for (const auto& assignment : instance.initial_values) {
             const auto address = SubsystemObjectAddress(child, assignment.target);
             const auto owner = address.substr(0, address.rfind('/'));
             const auto block =
                 std::ranges::find(states, owner, &ResolvedSubsystemInitialState::instance_path);
-            if (block == states.end())
-                throw std::invalid_argument("initial_values target '" + address +
-                                            "' has no initial state");
             VisitElementKind(assignment.kind, [&]<typename Kind>(Kind) {
-                if constexpr (KindWithInitialRecord<Kind>)
-                    ApplyInitialValues<Kind>(assignment, address, *block);
+                if constexpr (KindWithInitialRecord<Kind>) {
+                    if (block != states.end() && ApplyInitialValues<Kind>(assignment, address, *block))
+                        return;
+                    if (!unresolved)
+                        throw InitialOverrideBindingError(child, assignment.kind, assignment.target);
+                    // Separate rows may assign different components of the same target.
+                    if (std::ranges::none_of(*unresolved, [&](const auto& issue) {
+                            return issue.instance_path == child && issue.kind == assignment.kind &&
+                                   issue.target == assignment.target;
+                        }))
+                        unresolved->emplace_back(child, assignment.kind, assignment.target);
+                }
             });
         }
     }
@@ -148,10 +156,17 @@ std::optional<std::string_view> ProjectLocalNameError(std::string_view name) {
     return {};
 }
 
+InitialOverrideBindingError::InitialOverrideBindingError(const std::string& instance,
+                                                         ElementKind element_kind,
+                                                         const std::string& object)
+    : std::invalid_argument("subsystem instance '" + instance + "' initial_values target '" + object +
+                            "' has no initial record for " + std::string(ElementKindWord(element_kind))),
+      instance_path(instance), kind(element_kind), target(object) {}
+
 std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
-    const SubsystemDefinition& model) {
+    const SubsystemDefinition& model, std::vector<InitialOverrideBindingError>* unresolved) {
     std::vector<ResolvedSubsystemInitialState> result;
-    CollectInitialStates(model, "", result);
+    CollectInitialStates(model, "", result, unresolved);
     return result;
 }
 

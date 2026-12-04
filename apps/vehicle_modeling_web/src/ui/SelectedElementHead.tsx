@@ -1,4 +1,4 @@
-import type { BilingualTitle, ElementReference, Refusal } from '../service/vehicle_modeling_service_protocol.ts';
+import type { BilingualTitle, Refusal } from '../service/vehicle_modeling_service_protocol.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
@@ -6,7 +6,7 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 // its name, the control that removes it, and the service's reason when it
 // refused to remove it.
 
-export function SelectedElementHead(props: { selection: ElementReference; kindTitle: BilingualTitle; removalPending: boolean; refusal: Refusal | null; onRemove: (() => void) | null }) {
+export function SelectedElementHead(props: { name: string; kindTitle: BilingualTitle; removalPending: boolean; refusal: Refusal | null; onRemove: (() => void) | null }) {
   return (
     <div className="selection-head">
       <div className="selection-title">
@@ -14,7 +14,7 @@ export function SelectedElementHead(props: { selection: ElementReference; kindTi
           <BilingualTitleText title={props.kindTitle} />
         </span>
         <span className="selection-name">
-          <WrappableElementName name={props.selection.name} />
+          <WrappableElementName name={props.name} />
         </span>
       </div>
       {props.onRemove !== null && (

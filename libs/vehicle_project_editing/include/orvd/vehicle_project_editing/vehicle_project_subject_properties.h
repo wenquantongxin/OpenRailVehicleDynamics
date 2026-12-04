@@ -162,6 +162,7 @@ struct PropertyDescription {
     // and whether it may name none. Empty and false for any other property.
     std::span<const vehicle_project::ElementKind> referenced_kinds{};
     bool may_name_none{false};
+    bool references_subsystems{false};
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};
@@ -178,7 +179,11 @@ struct PropertyReading {
     PropertyDescription description;
     // An unset setting, such as gravity, has no value.
     std::optional<PropertyValue> value;
+    // One entry per overridable value or vector component, in the current document.
+    std::vector<bool> overridden{};
 };
+
+[[nodiscard]] bool CanRemoveSubject(const PropertySubject& subject);
 
 // A read-only link from an element's properties to the settings that apply to it.
 struct SubjectLink {

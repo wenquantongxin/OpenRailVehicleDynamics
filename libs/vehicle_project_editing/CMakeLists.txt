@@ -27,6 +27,7 @@ add_library(orvd_vehicle_project_editing STATIC
     src/vehicle_project_rigid_body_attachments.cc
     src/vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians.cc
     src/vehicle_project_settings_property_assignment.cc
+    src/vehicle_project_subsystem_editing.cc
     src/vehicle_project_subject_properties.cc
     src/vehicle_project_track_drawing.cc
     src/vehicle_project_sequences.cc

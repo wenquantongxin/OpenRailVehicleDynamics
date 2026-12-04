@@ -18,6 +18,11 @@ import {
   readOutline,
   readPreview,
   readProperties,
+  readSelectionProperties,
+  type DefinitionChoices,
+  type DefinitionReference,
+  type InvalidOverride,
+  type RemovableSubject,
   readRemovalConsequences,
   readRemovedElements,
   readServiceSessionDescription,
@@ -129,11 +134,12 @@ export interface EditRefusal {
   subject: PropertySubject;
   property: string;
   value: EditValue;
+  component?: number;
   message: string;
 }
 
 /** Sets one property of a subject; resolves to whether the service accepted the edit. */
-export type SetProperty = (subject: PropertySubject, property: string, value: EditValue) => Promise<boolean>;
+export type SetProperty = (subject: PropertySubject, property: string, value: EditValue, component?: number) => Promise<boolean>;
 
 export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'clear_job'; job_id: number };
 
@@ -172,9 +178,8 @@ export interface AttachmentChange {
   refusal: Refusal | null;
 }
 
-export interface PendingRemoval {
-  element: ElementReference;
-  /** Everything the removal takes, the element itself included, in outline order. */
+export type PendingRemoval = RemovableSubject & {
+  /** Elements removed in outline order, including the subject when it is an element. */
   removedElements: ElementReference[];
   note?: BilingualTitle;
 }
@@ -210,6 +215,9 @@ export interface SessionState {
   selection: PropertySubject | null;
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
+  canRemove: boolean;
+  invalidOverrides: InvalidOverride[];
+  definitions: DefinitionChoices | null;
   sequenceTable: SequenceTable | null;
   plotSubject: PropertySubject | null;
   /** How the selected element is attached, read with its properties; null for every subject that is not attached. */
@@ -261,6 +269,9 @@ const closedSession: SessionState = {
   preview: null,
   selection: null,
   properties: [],
+  canRemove: false,
+  invalidOverrides: [],
+  definitions: null,
   sequenceTable: null, plotSubject: null,
   attachment: null,
   creation: null,
@@ -279,7 +290,8 @@ const closedSession: SessionState = {
 };
 
 /** What the panel shows once an action has changed what it is about. */
-const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pendingRemoval' | 'removedElements' | 'commandRefusal'> = {
+const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pendingRemoval' | 'removedElements' | 'commandRefusal' | 'definitions'> = {
+  definitions: null,
   creation: null,
   attachmentChange: null,
   pendingRemoval: null,
@@ -493,7 +505,7 @@ export class VehicleEditingSession {
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
   startCreation(rowKey: string, offers: readonly CreationOffer[]): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
+      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, invalidOverrides: [], sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
     });
   }
 
@@ -587,16 +599,16 @@ export class VehicleEditingSession {
    * stays selected under its new name; until the rename is answered the
    * element is being renamed.
    */
-  setProperty(subject: PropertySubject, property: string, value: EditValue): Promise<boolean> {
+  setProperty(subject: PropertySubject, property: string, value: EditValue, component?: number): Promise<boolean> {
     let accepted = false;
     const element = subjectElement(subject);
     const renames = this.pendingOpens === 0 && element !== null && this.isOwnName(element.kind, property);
     if (renames) this.publish({ renaming: element });
     return this.enqueueOnShownProject(async () => {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
-      const answer = await this.send('set_property', { subject, property, value });
+      const answer = await this.send('set_property', { subject, property, value, ...(component !== undefined && { component }) });
       if (!answer.ok) {
-        this.publish({ editRefusal: { subject, property, value, message: answer.refusal.message }, commandRefusal: null });
+        this.publish({ editRefusal: { subject, property, value, ...(component !== undefined && { component }), message: answer.refusal.message }, commandRefusal: null });
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
@@ -608,16 +620,39 @@ export class VehicleEditingSession {
     });
   }
 
-  /** Asks the service what removing the element would take; the removal then waits for confirmRemoval or cancelRemoval. */
-  requestRemoval(element: ElementReference): Promise<void> {
+  startAddingInstance(): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      if (!treeHasSubject(this.current.modelTree, { element })) return;
-      const answer = await this.send('get_removal_consequences', { element });
+      const answer = await this.accepted('list_definitions', { directory: this.projectsDirectory() });
+      this.publish({ ...nothingPending, definitions: answer.result as DefinitionChoices });
+    });
+  }
+
+  cancelAddingInstance(): void {
+    this.publish({ definitions: null });
+  }
+
+  addInstance(name: string, definition: DefinitionReference): Promise<Refusal | null> {
+    let refusal: Refusal | null = null;
+    return this.enqueueOnShownProject(async () => {
+      const answer = await this.send('add_instance', { name, definition });
+      if (!answer.ok) {
+        refusal = answer.refusal;
+        return;
+      }
+      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))) });
+    }).then(() => refusal);
+  }
+
+  /** Asks the service what removing the element would take; the removal then waits for confirmRemoval or cancelRemoval. */
+  requestRemoval(subject: RemovableSubject): Promise<void> {
+    return this.enqueueOnShownProject(async () => {
+      if (!treeHasSubject(this.current.modelTree, subject)) return;
+      const answer = await this.send('get_removal_consequences', 'instance' in subject ? { subject } : subject);
       if (!answer.ok) {
         this.publish({ ...nothingPending, ...refusedCommand('get_removal_consequences', answer.refusal) });
         return;
       }
-      this.publish({ ...nothingPending, pendingRemoval: { element, ...readRemovalConsequences(answer.result) } });
+      this.publish({ ...nothingPending, pendingRemoval: { ...subject, ...readRemovalConsequences(answer.result) } });
     });
   }
 
@@ -625,7 +660,7 @@ export class VehicleEditingSession {
     return this.enqueueOnShownProject(async () => {
       const pending = this.current.pendingRemoval;
       if (pending === null) return;
-      const answer = await this.send('remove_element', { element: pending.element });
+      const answer = await this.send('remove_element', 'instance' in pending ? { subject: { instance: pending.instance } } : { element: pending.element });
       if (!answer.ok) {
         this.publish({ ...nothingPending, ...refusedCommand('remove_element', answer.refusal) });
         return;
@@ -753,15 +788,14 @@ export class VehicleEditingSession {
 
   private async selectNow(subject: PropertySubject | null): Promise<void> {
     if (subject === null || !treeHasSubject(this.current.modelTree, subject)) {
-      this.publish({ ...nothingPending, selection: null, properties: [], sequenceTable: null, plotSubject: null, attachment: null });
+      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, invalidOverrides: [], sequenceTable: null, plotSubject: null, attachment: null });
       return;
     }
     const answer = await this.accepted('get_properties', { subject });
     this.publish({
-      ...nothingPending, ...envelope(answer), selection: subject, properties: readProperties(answer.result),
+      ...nothingPending, ...envelope(answer), selection: subject, ...readSelectionProperties(answer.result),
       plotSubject: this.plotSubjectFrom(answer.result),
       sequenceTable: 'sequence' in subject ? readSequenceTable(answer.result) : null,
-      attachment: readAttachment(answer.result),
     });
   }
 
@@ -791,12 +825,15 @@ export class VehicleEditingSession {
 
   applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}, source = command): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      const answer = await this.send(command, args);
+      const history = command === 'undo' || command === 'redo';
+      const selected = this.current.selection;
+      const answer = await this.send(command, history && selected ? { subject: selected } : args);
       if (!answer.ok) {
         this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)) });
+      const selection = history && 'subject' in (answer.result as object) ? readEditedSubject(answer.result) : selected;
+      this.publish({ ...nothingPending, ...(await this.readProject(selection)) });
     });
   }
 
@@ -819,16 +856,15 @@ export class VehicleEditingSession {
       kept = table && treeHasSubject(modelTree, table) ? table : null;
     }
     let last = treed;
-    let properties: PropertyReading[] = [];
-    let attachment: Attachment | null = null;
+    let details: Pick<SessionState, 'properties' | 'attachment' | 'canRemove' | 'invalidOverrides'> =
+      { properties: [], attachment: null, canRemove: false, invalidOverrides: [] };
     if (kept !== null) {
       last = await this.accepted('get_properties', { subject: kept });
-      properties = readProperties(last.result);
-      attachment = readAttachment(last.result);
+      details = readSelectionProperties(last.result);
     }
     return {
       ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report },
-      preview, outline, modelTree, selection: kept, properties, attachment,
+      preview, outline, modelTree, selection: kept, ...details,
       plotSubject: kept && this.plotSubjectFrom(last.result),
       sequenceTable: kept && 'sequence' in kept ? readSequenceTable(last.result) : null,
     };

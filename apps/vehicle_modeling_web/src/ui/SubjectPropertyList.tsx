@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 
-import { sameElement, sameSubject, subjectElement, subjectKey, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject, type Refusal } from '../service/vehicle_modeling_service_protocol.ts';
+import { sameElement, sameSubject, subjectElement, subjectKey, type ElementKindDescription, type InvalidOverride, type ElementReference, type PropertyReading, type PropertySubject, type Refusal } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
+import { BilingualTitleText } from './BilingualTitleText.tsx';
+import { elementKindTitle } from './find_element_kind_title.ts';
 import { PropertySections } from './PropertySections.tsx';
 import { SubjectPropertyRow } from './SubjectPropertyRow.tsx';
 
@@ -31,6 +33,9 @@ export function SubjectPropertyList(props: {
   renaming: ElementReference | null;
   focusRequest: PropertyFocusRequest | null;
   onCommit: SetProperty;
+  onClearOverride: (subject: PropertySubject, property: string, component?: number) => void;
+  invalidOverrides: readonly InvalidOverride[];
+  onClearInvalid: (target: InvalidOverride) => void;
   onDismissRefusal: () => void;
 }) {
   const { selection, editRefusal, focusRequest } = props;
@@ -38,6 +43,7 @@ export function SubjectPropertyList(props: {
   const refusedFields = new Set(props.checkRefusals.filter((refusal) => sameSubject(refusal.subject, selection)).map((refusal) => refusal.property));
   // A read-only value can depend on an editable value on the same subject.
   const readOnlyFieldRefused = props.properties.some((field) => !field.editable && refusedFields.has(field.name));
+  const canClearInvalid = props.properties.some((field) => field.valueKind === 'element_name' && field.editable);
   const body = useRef<HTMLDivElement>(null);
   const focusedSerial = useRef(0);
 
@@ -66,10 +72,18 @@ export function SubjectPropertyList(props: {
             refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}
             frozen={beingRenamed && property.valueKind !== 'element_name'}
             onCommit={props.onCommit}
+            onClearOverride={(component) => props.onClearOverride(selection, property.name, component)}
             onDismissRefusal={props.onDismissRefusal}
           />
         )}
       </PropertySections>
+      {props.invalidOverrides.length > 0 && <section className="property read-only" data-property="initial_values">
+        <h3 className="property-section-title">Unresolved overrides 失效的覆盖</h3>
+        {props.invalidOverrides.map((entry) => <div className="invalid-override" key={JSON.stringify([entry.kind, entry.target])}>
+          <span>{entry.target} <small><BilingualTitleText title={elementKindTitle(props.kinds, entry.kind)} /></small></span>
+          {canClearInvalid && <button type="button" className="chip" onClick={() => props.onClearInvalid(entry)}>Clear override 清除覆盖</button>}
+        </div>)}
+      </section>}
     </div>
   );
 }

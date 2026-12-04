@@ -14,7 +14,10 @@ export type ReferenceDescription = Extract<PropertyDescription, { valueKind: 'el
  */
 export function referenceChoices(elements: readonly ElementReference[], description: ReferenceDescription, filter: string): (ElementReference | null)[] {
   const needle = filter.trim().toLowerCase();
-  const named = elements.filter((element) => description.referencedKinds.includes(element.kind) && element.name.toLowerCase().includes(needle));
+  const named = elements.filter((element) =>
+    description.referencedKinds.includes(element.kind) &&
+    (description.includeDescendants || !element.name.includes('/')) &&
+    element.name.toLowerCase().includes(needle));
   return description.optional && needle === '' ? [null, ...named] : named;
 }
 

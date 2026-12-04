@@ -115,7 +115,6 @@ class DocumentReader {
         ProjectDocument document{ReadModel(json.at("model"), file, "", sources_), {}, {}};
         if (!json.at("run").is_null())
             document.run = ReadRun(json, file);
-        (void)ResolveSubsystemInitialStates(document.model);
         sources_.absent_initial = !document.model.initial_state;
         if (!sources_.resources.empty() || !sources_.definition_resources.empty() ||
             sources_.absent_initial || sources_.manifest) {
@@ -125,6 +124,26 @@ class DocumentReader {
             document.file_sources = std::make_shared<ProjectFileSources>(std::move(sources_));
         }
         return document;
+    }
+
+    void Append(VehicleProject& project, std::string name, ProjectFileReference ref,
+                const fs::path& root_document) {
+        std::set<std::string> names;
+        for (const auto& instance : project.subsystems)
+            names.insert(instance.name);
+        RequireInstanceName(name, "subsystem", names);
+        if (!root_document.empty())
+            active_.insert(fs::weakly_canonical(root_document));
+        if (project.file_sources)
+            sources_ = *project.file_sources;
+        VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
+            definitions_.emplace(fs::weakly_canonical(Locate(instance.definition, "definition")),
+                                 instance.model);
+        });
+        auto model = ReadDefinition(ref, name, "definition");
+        auto sources = std::make_shared<ProjectFileSources>(std::move(sources_));
+        project.subsystems.push_back({std::move(name), std::move(ref), {}, std::move(model)});
+        project.file_sources = std::move(sources);
     }
 
   private:
@@ -201,6 +220,29 @@ class DocumentReader {
         return found->second;
     }
 
+    std::shared_ptr<const SubsystemDefinition> ReadDefinition(const ProjectFileReference& ref,
+                                                              const std::string& address,
+                                                              const std::string& at) {
+        const auto path = fs::weakly_canonical(Locate(ref, at));
+        if (active_.contains(path))
+            throw std::invalid_argument(at + ": cyclic subsystem reference at '" + address +
+                                        "' to " + path.string());
+        if (const auto found = definitions_.find(path); found != definitions_.end())
+            return found->second;
+        active_.insert(path);
+        auto model = FromFile(path, [&] {
+            auto json = ReadJson(path);
+            RequireExactKeys(json, "$", {"model", "run"});
+            ProjectFileSources child_sources{};
+            auto definition = ReadModel(json.at("model"), path, address, child_sources);
+            sources_.definition_resources.insert_or_assign(path, std::move(child_sources.resources));
+            return std::make_shared<const SubsystemDefinition>(std::move(definition));
+        });
+        active_.erase(path);
+        definitions_.emplace(path, model);
+        return model;
+    }
+
     SubsystemDefinition ReadModel(Json& model, const fs::path& file, const std::string& parent,
                                   ProjectFileSources& sources) {
         Expand(model, "vehicle_definition", file, "/model/vehicle_definition", "", sources,
@@ -236,32 +278,11 @@ class DocumentReader {
             const auto name = RequireString(item.at("name"), at + ".name");
             RequireInstanceName(name, at, names);
             auto ref = ReadReference(item.at("definition"), at + ".definition", file);
-            const auto path = fs::weakly_canonical(Locate(ref, at + ".definition"));
-            const auto address = parent.empty() ? name : parent + "/" + name;
-            auto found = definitions_.find(path);
-            if (found == definitions_.end()) {
-                if (!active_.insert(path).second)
-                    throw std::invalid_argument(at +
-                                                ".definition: cyclic subsystem reference at '" +
-                                                address + "' to " + path.string());
-                auto child = FromFile(path, [&] {
-                    auto json = ReadJson(path);
-                    RequireExactKeys(json, "$", {"model", "run"});
-                    ProjectFileSources child_sources{};
-                    auto model = ReadModel(json.at("model"), path, address, child_sources);
-                    sources_.definition_resources.emplace(path, std::move(child_sources.resources));
-                    return model;
-                });
-                active_.erase(path);
-                found = definitions_
-                            .emplace(path,
-                                     std::make_shared<const SubsystemDefinition>(std::move(child)))
-                            .first;
-            }
+            auto child = ReadDefinition(ref, SubsystemObjectAddress(parent, name), at + ".definition");
             definition.subsystems.push_back({name, std::move(ref),
                                              internal::DecodeSubsystemInitialValues(
                                                  item.at("initial_values"), at + ".initial_values"),
-                                             found->second});
+                                             std::move(child)});
         }
         return definition;
     }
@@ -321,6 +342,12 @@ class DocumentReader {
 
 ProjectDocument ReadProjectDocument(const fs::path& path, const fs::path& data_root) {
     return FromFile(path, [&] { return DocumentReader(data_root).Read(fs::absolute(path)); });
+}
+
+void AppendSubsystemFromFile(VehicleProject& project, std::string name,
+                             ProjectFileReference definition, const fs::path& root_document,
+                             const fs::path& data_root) {
+    DocumentReader(data_root).Append(project, std::move(name), std::move(definition), root_document);
 }
 
 namespace {

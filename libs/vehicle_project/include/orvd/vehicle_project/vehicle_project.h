@@ -225,8 +225,18 @@ struct ResolvedSubsystemInitialState {
     ProjectInitialState initial_state;
 };
 
+struct InitialOverrideBindingError : std::invalid_argument {
+    InitialOverrideBindingError(const std::string& instance, ElementKind kind,
+                                const std::string& target);
+    std::string instance_path;
+    ElementKind kind;
+    std::string target;
+};
+
+// A draft can collect unbound targets while reading its other values. Assembly
+// requires every target to bind and throws the first binding error.
 [[nodiscard]] std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
-    const SubsystemDefinition& model);
+    const SubsystemDefinition& model, std::vector<InitialOverrideBindingError>* unresolved = nullptr);
 [[nodiscard]] std::string SubsystemObjectAddress(const std::string& instance_path,
                                                  const std::string& relative_address);
 [[nodiscard]] inline const SubsystemInstance& SubsystemInstanceAt(

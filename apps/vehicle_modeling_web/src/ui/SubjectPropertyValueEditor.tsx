@@ -22,7 +22,15 @@ export interface SubjectPropertyRowProps {
   /** The field takes no input: the element's rename is on its way. */
   frozen: boolean;
   onCommit: SetProperty;
+  onClearOverride: (component?: number) => void;
   onDismissRefusal: () => void;
+}
+
+function OverrideSource({ overridden, restore }: { overridden: boolean; restore: () => void }) {
+  return <div className="override-source">
+    <span>{overridden ? 'Overridden 本实例覆盖' : 'Inherited 继承'}</span>
+    {overridden && <button type="button" className="chip" onClick={restore}>Use inherited value 恢复继承值</button>}
+  </div>;
 }
 
 /**
@@ -36,9 +44,26 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
   const typing = { ...committing, propertyName: property.name, label: titleText(property.title), onDismissRefusal: props.onDismissRefusal };
   const { frozen } = props;
   if (!property.editable) return <ReadOnlyPropertyValue property={property} />;
+  if (property.overridden && property.valueKind === 'vector3') {
+    return <div className="component-overrides">
+      {property.overridden.map((overridden, index) => {
+        const title = property.componentTitles[index];
+        const label = title ? titleText(title) : `[${index}]`;
+        return <div key={index} data-component={index}>
+          <span className="coordinate-caption">{label}</span>
+          <NumberAndVectorPropertyEditor {...typing} label={`${typing.label} ${label}`} current={[property.value?.[index] ?? null]}
+            refusal={props.refusal?.component === index ? props.refusal : null} frozen={frozen} allowReentry={!overridden || props.allowReentry}
+            onCommit={(subject, key, value) => props.onCommit(subject, key, value, index)} />
+          <OverrideSource overridden={overridden} restore={() => props.onClearOverride(index)} />
+        </div>;
+      })}
+    </div>;
+  }
+  const source = property.overridden && <OverrideSource overridden={property.overridden[0]!} restore={() => props.onClearOverride()} />;
   switch (property.valueKind) {
     case 'number':
-      return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]} allowReentry={props.allowReentry} />;
+      return <><NumberAndVectorPropertyEditor {...typing} frozen={frozen} current={[property.value]}
+        allowReentry={props.allowReentry || property.overridden?.[0] === false} />{source}</>;
     case 'vector3':
       return <NumberAndVectorPropertyEditor {...typing} frozen={frozen} componentTitles={property.componentTitles} current={property.value ?? [null, null, null]} allowReentry={props.allowReentry} />;
     case 'element_name':
@@ -51,6 +76,6 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case curveValueKind:
       return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} titles={property.rowFieldTitles} current={property.value ?? []} />;
     case 'rotation':
-      return <RotationAnglesPropertyEditor {...typing} frozen={frozen} current={property.value} />;
+      return <><RotationAnglesPropertyEditor {...typing} allowReentry={property.overridden?.[0] === false} frozen={frozen} current={property.value} />{source}</>;
   }
 }

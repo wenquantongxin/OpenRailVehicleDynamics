@@ -293,7 +293,8 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 ModelTreeNode DescribeSubsystems(const std::vector<vehicle_project::SubsystemInstance>& instances,
                                  const ElementRowKeys& parent) {
     ModelTreeNode subsystems{.key = parent.DomainKey("subsystems"),
-                             .title = Title{"Subsystems", "子系统"}};
+                             .title = Title{"Subsystems", "子系统"},
+                             .adds_subsystem = parent.AtRoot()};
     for (const auto& instance : instances) {
         const auto path = parent.Address(instance.name);
         ElementRowKeys keys(path);

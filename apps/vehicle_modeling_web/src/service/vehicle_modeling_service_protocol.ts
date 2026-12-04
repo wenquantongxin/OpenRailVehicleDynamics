@@ -20,7 +20,8 @@ export interface BilingualTitle {
  * The settings word is the service's; the interface passes it on and never reads it.
  */
 export interface SequenceLocation { group: string; table: string; index: number | null }
-export type PropertySubject = { element: ElementReference } | { instance: string } | { settings: string } | { sequence: SequenceLocation };
+export type RemovableSubject = { element: ElementReference } | { instance: string };
+export type PropertySubject = RemovableSubject | { settings: string } | { sequence: SequenceLocation };
 
 export type Vector3 = [number, number, number];
 /** Three rows of a 3x3 matrix: a rotation in the preview's drawings; in a rotation property, what the record holds. */
@@ -123,6 +124,7 @@ export interface ModelTreeNode {
   attaches: ElementReference[];
   choiceAction: (ChoiceDescription & { command: string; parameter: string }) | null;
   formAction: CommandForm | null;
+  canAddInstance?: boolean;
   children: ModelTreeNode[];
 }
 
@@ -160,6 +162,8 @@ export type PropertyValue =
   | { valueKind: 'text'; value: string | null };
 
 export type PropertyReading = {
+  overridden?: readonly boolean[];
+  includeDescendants?: boolean;
   name: string;
   title: BilingualTitle;
   editable: boolean;
@@ -531,6 +535,7 @@ function propertyDescription(property: unknown): PropertyDescription {
       return {
         ...described,
         valueKind,
+        ...('include_descendants' in (property as object) && { includeDescendants: truth(field(property, 'include_descendants', name), name) }),
         referencedKinds: texts(field(property, 'referenced_kinds', name), `${name}.referenced_kinds`),
         optional: truth(field(property, 'optional', name), `${name}.optional`),
       };
@@ -549,6 +554,8 @@ function propertyDescription(property: unknown): PropertyDescription {
 
 function propertyReading(property: unknown): PropertyReading {
   const description = propertyDescription(property);
+  const source = property as Record<string, unknown>;
+  if ('overridden' in source) description.overridden = source.overridden as boolean[];
   const value = field(property, 'value', description.name);
   const what = description.name;
   switch (description.valueKind) {
@@ -570,6 +577,21 @@ function propertyReading(property: unknown): PropertyReading {
 
 export function readProperties(result: unknown): PropertyReading[] {
   return list(field(result, 'properties', 'properties'), 'properties').map(propertyReading);
+}
+
+export interface InvalidOverride { kind: string; target: string }
+export type DefinitionReference = { file: string } | { data_file: string };
+export interface DefinitionChoices {
+  projects: { name: string; file: string }[];
+  library: { name: string; data_file: string }[];
+}
+
+export function readSelectionProperties(result: unknown) {
+  const reading = result as { can_remove: boolean; invalid_overrides?: InvalidOverride[] };
+  return {
+    properties: readProperties(result), attachment: readAttachment(result),
+    canRemove: reading.can_remove, invalidOverrides: reading.invalid_overrides ?? [],
+  };
 }
 
 function elementList(value: unknown, what: string): ElementReference[] {
@@ -660,6 +682,7 @@ function modelTreeNode(node: unknown): ModelTreeNode {
   const title = nullable(field(node, 'title', key), (label) => readTitle(label, `${key}.title`));
   return {
     key, title,
+    ...('can_add_instance' in (node as object) && { canAddInstance: truth(field(node, 'can_add_instance', key), key) }),
     subject: nullable(field(node, 'subject', key), (subject) => readSubject(subject, `${key}.subject`)),
     provided: truth(field(node, 'provided', key), `${key}.provided`),
     note: nullable(field(node, 'note', key), (note) => readTitle(note, `${key}.note`)),

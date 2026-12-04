@@ -560,6 +560,7 @@ export class FakeVehicleModelingService {
       const settings = this.settings.find((each) => each.word === subject.settings);
       if (settings === undefined) return this.refused(`there are no settings '${subject.settings}'`, subject);
       return this.accepted({
+        can_remove: false,
         properties: settings.properties.map((property) => ({ ...described(property), value: this.settingsValue(settings, property.name) })),
         attachment: null,
       });
@@ -570,7 +571,7 @@ export class FakeVehicleModelingService {
       const value = property.value_kind === 'element_name' ? element.name : (element.values[property.name] ?? null);
       return { ...described(property), editable: property.editable && (value !== null || property.value_kind === 'element_reference'), value };
     });
-    return this.accepted({ properties, attachment: this.isBody(element) ? this.attachmentOf(element) : null });
+    return this.accepted({ properties, can_remove: true, attachment: this.isBody(element) ? this.attachmentOf(element) : null });
   }
 
   /** The kind whose elements are attached, and how. */

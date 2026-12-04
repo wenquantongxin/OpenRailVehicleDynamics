@@ -109,6 +109,7 @@ function outlineHas(state: SessionState, element: ElementReference): boolean {
 /** Every element the service was asked about, by get_properties, set_property or a removal. */
 function elementsAskedAbout(service: FakeVehicleModelingService, since: number): unknown[] {
   return service.log.slice(since).flatMap((entry) => {
+    if (entry.command === 'undo' || entry.command === 'redo') return [];
     const asked = (entry.commandArguments['subject'] as { element?: unknown } | undefined)?.element ?? entry.commandArguments['element'];
     return asked === undefined ? [] : [asked];
   });
@@ -780,6 +781,51 @@ test('undo or redo drops a selection the project no longer has, and asks nothing
   assert.deepEqual(elementsAskedAbout(service, sent), []);
 });
 
+test('instance actions retain the addressed selection and send only the edited vector component', async () => {
+  const service = serviceWithTwoVehicles();
+  const instance = { instance: 'pair.left' };
+  const child = { element: { kind: body.kind, name: 'pair.left/member' } };
+  const renamed = { element: { ...child.element, name: 'middle/member' } };
+  const calls: [string, Readonly<Record<string, unknown>>][] = [];
+  const choices = { projects: [], library: [{ name: 'Pair', data_file: 'pairs/definition.json' }] };
+  const accepted = (result: unknown) => ({ ok: true as const, session: {
+    revision: 0, canUndo: true, canRedo: true, hasUnsavedChanges: true,
+  }, result });
+  const row = (subject: PropertySubject) => ({ subject, key: JSON.stringify(subject), title: null, note: null,
+    provided: true, creates: [], attaches: [], choice_action: null, form_action: null, children: [] });
+  const session = new VehicleEditingSession(async (command, args = {}) => {
+    calls.push([command, args]);
+    switch (command) {
+      case 'list_definitions': return accepted(choices);
+      case 'add_instance': return accepted({ subject: instance });
+      case 'get_model_tree': return accepted({ nodes: [instance, child, renamed].map(row) });
+      case 'get_properties': return accepted({ properties: [], attachment: null, can_remove: 'instance' in (args.subject as PropertySubject) });
+      case 'set_property': return accepted({ subject: args.subject });
+      case 'undo': return accepted({ subject: renamed });
+      case 'get_removal_consequences': return accepted({ removed_elements: [spring] });
+      default: return service.send(command, args);
+    }
+  });
+  await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
+  await session.startAddingInstance();
+  assert.deepEqual(session.state.definitions, choices);
+  await session.addInstance(instance.instance, { data_file: choices.library[0]!.data_file });
+  assert.deepEqual(session.state.selection, instance);
+  assert.equal(session.state.definitions, null);
+  assert.equal(session.state.canRemove, true);
+  await session.requestRemoval(instance);
+  assert.deepEqual(calls.at(-1), ['get_removal_consequences', { subject: instance }]);
+  assert.deepEqual(session.state.pendingRemoval, { ...instance, removedElements: [spring] });
+  await session.cancelRemoval();
+  await session.select(child);
+  assert.equal(session.state.canRemove, false);
+  await session.setProperty(child, 'initial_vector', -15, 0);
+  assert.deepEqual(calls.find(([command]) => command === 'set_property')?.[1], { subject: child, property: 'initial_vector', value: -15, component: 0 });
+  await session.undo();
+  assert.deepEqual(calls.find(([command]) => command === 'undo')?.[1], { subject: child });
+  assert.deepEqual(session.state.selection, renamed);
+});
+
 test('a row offering one kind opens its form at once, with what the row fixes; a row offering several asks for a kind first', async () => {
   const one = [{ kind: 'kind_a', fixedProperties: { owner_ref: 'a' } }];
   const several = [
@@ -858,7 +904,7 @@ test('a removal that takes the element alone also waits to be confirmed, and und
   const { service, session } = await openedSession();
   await session.select(subject(spring));
   let sent = service.log.length;
-  await session.requestRemoval(spring);
+  await session.requestRemoval({ element: spring });
   assert.deepEqual(commandsSince(service, sent), ['get_removal_consequences']);
   assert.deepEqual(session.state.pendingRemoval, { element: spring, removedElements: [spring] });
   assert.ok(outlineHas(session.state, spring));
@@ -877,7 +923,7 @@ test('a removal that takes more waits to be confirmed: cancelling keeps everythi
   const { service, session } = await openedSession();
   await session.select(subject(otherBody));
   let sent = service.log.length;
-  await session.requestRemoval(otherBody);
+  await session.requestRemoval({ element: otherBody });
   assert.deepEqual(commandsSince(service, sent), ['get_removal_consequences']);
   const goes = [
     otherBody,
@@ -893,7 +939,7 @@ test('a removal that takes more waits to be confirmed: cancelling keeps everythi
   assert.equal(service.log.length, sent);
   assert.equal(session.state.pendingRemoval, null);
   assert.deepEqual(session.state.selection, subject(otherBody));
-  await session.requestRemoval(otherBody);
+  await session.requestRemoval({ element: otherBody });
   sent = service.log.length;
   await session.confirmRemoval();
   assert.deepEqual(commandsSince(service, sent), ['remove_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
@@ -910,7 +956,7 @@ test('a removal the service refuses, the element being gone already, asks nothin
   // Another page on the same service removed it meanwhile; this session has not read the project since.
   assert.ok((await service.send('remove_element', { element: spring })).ok);
   const sent = service.log.length;
-  await session.requestRemoval(spring);
+  await session.requestRemoval({ element: spring });
   assert.deepEqual(commandsSince(service, sent), ['get_removal_consequences']);
   assert.deepEqual(session.state.commandRefusal?.subject, subject(spring));
   assert.match(session.state.commandRefusal?.message ?? '', /no element named 'spring_a'/);
@@ -921,13 +967,13 @@ test('a removal the service refuses, the element being gone already, asks nothin
 test('nothing is asked about an element the model tree no longer has, whatever asks', async () => {
   const { service, session } = await openedSession();
   await session.select(subject(spring));
-  await session.requestRemoval(spring);
+  await session.requestRemoval({ element: spring });
   await session.confirmRemoval();
   const sent = service.log.length;
   // A stale drawing still shows the spring; a field of it may still commit.
   await session.select(subject(spring));
   assert.equal(await session.setProperty(subject(spring), 'axis_choice', 'axis_y'), false);
-  await session.requestRemoval(spring);
+  await session.requestRemoval({ element: spring });
   assert.equal(service.log.length, sent);
   assert.equal(session.state.selection, null);
 });
@@ -982,7 +1028,7 @@ test('nothing asked for against the shown project while another vehicle opens is
   // The panels still show the first vehicle; everything asked for against it now must not reach the second.
   const edited = session.setProperty(subject(body), 'size_quantity', 99);
   const created = session.createElement('kind_frame', 'frame_b', { body_ref: 'body_a' }, null);
-  const others = [session.select(subject(spring)), session.undo(), session.redo(), session.requestRemoval(spring), session.startCreation('domain/bodies', [{ kind: 'kind_body', fixedProperties: {} }]), session.save(), session.startSaveAs()];
+  const others = [session.select(subject(spring)), session.undo(), session.redo(), session.requestRemoval({ element: spring }), session.startCreation('domain/bodies', [{ kind: 'kind_body', fixedProperties: {} }]), session.save(), session.startSaveAs()];
   releaseOpen();
   await opening;
   await Promise.all(others);
@@ -1241,7 +1287,7 @@ test('a refusal about the joint names the joint and the field at fault; one abou
 test('a body left unattached by removing its joint says so in the tree, and has two ways out', async () => {
   const { session } = await openedSession();
   await session.select(subject(hinge));
-  await session.requestRemoval(hinge);
+  await session.requestRemoval({ element: hinge });
   await session.confirmRemoval();
   const bodyRow = rowWithKey(session.state.modelTree!, 'element/kind_body/body_b')!;
   assert.notEqual(bodyRow.note, null, 'its row says it is not attached');

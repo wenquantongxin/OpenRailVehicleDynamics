@@ -119,6 +119,12 @@ template <typename Record, typename Name>
 struct ReferenceMember {
     Name Record::* member;
     std::span<const ElementKind> referenced_kinds;
+
+    constexpr bool ReferencesSubsystems() const {
+        if constexpr (requires { member == &Record::reference_frame_name; member == &Record::opposite_frame_name; })
+            return member == &Record::reference_frame_name || member == &Record::opposite_frame_name;
+        return false;
+    }
 };
 
 // A member holding one of `tokens` as its text.

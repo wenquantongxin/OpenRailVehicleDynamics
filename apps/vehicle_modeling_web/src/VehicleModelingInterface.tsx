@@ -23,6 +23,7 @@ import type { PropertyFocusRequest } from './ui/SubjectPropertyList.tsx';
 
 import { VehicleModelingStartPage } from './ui/VehicleModelingStartPage.tsx';
 import { VehicleModelingTopBar } from './ui/VehicleModelingTopBar.tsx';
+import { AddInstanceDialog } from './ui/AddInstanceDialog.tsx';
 import { VehicleModelTree } from './ui/VehicleModelTree.tsx';
 import { VehicleModelView } from './ui/VehicleModelView.tsx';
 
@@ -79,7 +80,7 @@ export function VehicleModelingInterface() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       const now = session.state;
-      const asking = now.saveAs !== null || now.pendingOpen !== null;
+      const asking = now.saveAs !== null || now.pendingOpen !== null || now.definitions !== null;
       if (key === 's') {
         // Saving never reaches the browser, wherever the focus is.
         event.preventDefault();
@@ -111,7 +112,7 @@ export function VehicleModelingInterface() {
   const open = useCallback((choice: OpenChoice) => void session.open(choice), [session]);
   const select = useCallback((subject: PropertySubject | null) => void session.select(subject), [session]);
   const selectElement = useCallback((element: ElementReference | null) => void session.select(element === null ? null : { element }), [session]);
-  const commit = useCallback((subject: PropertySubject, property: string, value: EditValue) => session.setProperty(subject, property, value), [session]);
+  const commit = useCallback((subject: PropertySubject, property: string, value: EditValue, component?: number) => session.setProperty(subject, property, value, component), [session]);
   const create = useCallback(
     (kind: string, name: string, properties: Readonly<Record<string, EditValue>>, attachment: AttachmentSetting | null) => session.createElement(kind, name, properties, attachment),
     [session],
@@ -167,6 +168,7 @@ export function VehicleModelingInterface() {
           creatingFromRow={state.creation?.rowKey ?? state.attachmentChange?.fromRow?.rowKey ?? null}
           onSelect={select}
           onCreate={(rowKey, offers) => void session.startCreation(rowKey, offers)}
+          onAddInstance={() => void session.startAddingInstance()}
           onAttach={(rowKey, bodies) => void session.startAttaching(rowKey, bodies)}
         />
         <VehicleModelView
@@ -202,6 +204,8 @@ export function VehicleModelingInterface() {
           state={state}
           focusRequest={focusRequest}
           onCommit={commit}
+          onClearOverride={(subject, property, component) => void session.applyCommand('clear_override', { subject, property, component })}
+          onClearInvalid={(subject, target) => void session.applyCommand('clear_invalid_override', { subject, ...target })}
           onDismissRefusal={() => session.dismissEditRefusal()}
           onSelect={select}
           onChooseCreationOffer={(offer) => void session.chooseCreationOffer(offer)}
@@ -211,11 +215,13 @@ export function VehicleModelingInterface() {
           onChooseBodyToAttach={(body) => void session.chooseBodyToAttach(body)}
           onSetAttachment={(setting) => session.setAttachment(setting)}
           onCancelAttachmentChange={() => void session.cancelAttachmentChange()}
-          onRequestRemoval={(element) => void session.requestRemoval(element)}
+          onRequestRemoval={(subject) => void session.requestRemoval(subject)}
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />
       </div>
+      {state.definitions && <AddInstanceDialog choices={state.definitions} onAdd={(name, definition) => session.addInstance(name, definition)}
+        onCancel={() => session.cancelAddingInstance()} />}
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog
           dialog={state.saveAs}

@@ -699,8 +699,101 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(position != properties.end() && std::get<Eigen::Vector3d>(*position->value).x() == 307.85 &&
                 position->description.component_titles[0].en == "Station",
             "the instance panel must show its effective track station");
-    Require(std::ranges::none_of(properties, [](const auto& p) { return p.description.editable; }),
-            "a referenced body's property is editable");
+    Require(position->overridden == std::vector<bool>{true, false, false} &&
+                !vehicle_project_editing::CanRemoveSubject(body) &&
+                vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first"}) &&
+                std::ranges::all_of(
+                    properties,
+                    [](const auto& p) { return !p.description.editable || !p.overridden.empty(); }),
+            "only the initial values of a referenced body can be overridden");
+    Require(DomainTitled(tree, "Subsystems").adds_subsystem &&
+                !DomainTitled(instances.front().children, "Subsystems").adds_subsystem,
+            "instances are appended only to the current document");
+}
+
+void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
+    using namespace vehicle_project_editing;
+    using VectorOverride = std::array<std::optional<double>, 3>;
+    auto leaf = std::make_shared<vehicle_project::SubsystemDefinition>(
+        ProjectModel(PlacedProjectWithContact(vehicle)));
+    const ElementReference body{ElementKind::kRigidBody, "car_1/bogie/front_bogie_frame"};
+    const std::string target = "bogie/front_bogie_frame";
+    constexpr std::string_view position = "initial_state.position_meters";
+    constexpr std::string_view orientation = "initial_state.rotation_reference_from_body";
+    auto parent = std::make_shared<vehicle_project::SubsystemDefinition>();
+    parent->subsystems.push_back(
+        {"bogie",
+         {false, "bogie.json"},
+         {{body.kind, "front_bogie_frame", {{"position_meters", VectorOverride{8.75, 0.25, {}}}}}},
+         leaf});
+    VehicleProject root{.vehicle_definition = {},
+                        .simulation = testing::kSimulationSettingsExample};
+    root.subsystems.push_back(
+        {"car_1",
+         {false, "car.json"},
+         {{body.kind, target, {{"position_meters", VectorOverride{307.85, {}, {}}}}},
+          {body.kind,
+           target,
+           {{"position_meters", VectorOverride{std::nullopt, 0.25, std::nullopt}}}}},
+         parent});
+    root.subsystems.push_back({"car_10", {false, "car.json"}, {}, parent});
+    root.vehicle_definition.point_to_point_hysteretic_springs.push_back(
+        {.name = "connection",
+         .reference_frame_name = "car_1/bogie/front_bogie_frame",
+         .opposite_frame_name = "car_10/bogie/front_bogie_frame"});
+    VehicleProjectEditingSession session(std::move(root), {});
+    const auto read = [&](std::string_view field) {
+        const auto values = ReadSubjectProperties(session.project(), body);
+        return *std::ranges::find_if(
+            values, [&](const auto& value) { return value.description.name == field; });
+    };
+    Require(read(position).overridden == std::vector<bool>{true, true, false},
+            "an explicitly equal component in a separate assignment must be visible");
+    Require(session.SetSubjectProperty(body, position, -15.0, 0).has_value(), "set nested station");
+    session.ClearInitialOverride(body, position, 0);
+    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == 8.75 &&
+                read(position).overridden == std::vector<bool>{false, true, false} &&
+                session.project().subsystems.front().initial_values.size() == 1,
+            "clearing one component must restore the inner override and prune only the empty row");
+    session.Undo();
+    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == -15, "undo clear station");
+    session.Undo();
+    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == 307.85, "undo station edit");
+    Require(session.SetSubjectProperty(body, orientation,
+                                       PropertyOrientation{.roll_pitch_yaw_radians =
+                                                               Eigen::Vector3d{0.1, 0.2, 0.3}})
+                    .has_value() &&
+                read(orientation).overridden == std::vector<bool>{true},
+            "override whole orientation");
+    session.ClearInitialOverride(body, orientation);
+    Require(read(orientation).overridden == std::vector<bool>{false},
+            "the whole orientation must return to the inherited one");
+
+    const ElementReference connection{ElementKind::kPointToPointHystereticSpring, "connection"};
+    const auto renamed =
+        session.SetSubjectProperty(InstanceSubject{"car_1"}, "name", ElementOwnName{"car.one"});
+    const auto& force =
+        session.project().vehicle_definition.point_to_point_hysteretic_springs.front();
+    Require(
+        renamed == PropertySubject{InstanceSubject{"car.one"}} &&
+            force.reference_frame_name == "car.one/bogie/front_bogie_frame" &&
+            force.opposite_frame_name == "car_10/bogie/front_bogie_frame" &&
+            session.project().subsystems.front().initial_values.front().target == target,
+        "renaming an instance updates exactly one address segment, preserving relative targets");
+    Require(session.Undo() == VehicleProjectEditingSession::InstanceRename{"car.one", "car_1"} &&
+                session.Redo() == VehicleProjectEditingSession::InstanceRename{"car_1", "car.one"},
+            "undo and redo must locate an instance by its renamed address");
+    const InstanceSubject first{"car.one"};
+    const std::vector<ElementReference> removed{connection};
+    Require(session.CollectSubsystemRemovalConsequences(first).removed_elements == removed &&
+                session.RemoveSubsystem(first) == removed &&
+                session.project().subsystems.size() == 1 &&
+                session.project().vehicle_definition.point_to_point_hysteretic_springs.empty(),
+            "removing an instance must remove its local connection");
+    session.Undo();
+    Require(session.project().subsystems.size() == 2 &&
+                session.project().vehicle_definition.point_to_point_hysteretic_springs.size() == 1,
+            "one undo must restore the instance and its connection");
 }
 
 }  // namespace
@@ -721,6 +814,7 @@ int main(int argc, char** argv) {
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(gz18));
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(irw));
         VerifyNestedInstanceTree(gz18);
+        VerifyInstanceEdits(gz18);
         VerifyTreeFollowsEdits(gz18);
         VerifyBodyRowsCarryAttachmentNotes(gz18);
         VerifyRecordsAProjectFileCanHold(gz18);

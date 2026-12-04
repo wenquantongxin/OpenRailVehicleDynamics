@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -129,7 +130,17 @@ class VehicleProjectEditingSession {
     // SetRigidBodyAttachment changes whether a body moves freely. Representable settings
     // are editable as drafts and their numerical validity is assessed by CheckMechanics.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
-        const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
+        const PropertySubject& subject, std::string_view property_name, const PropertyValue& value,
+        std::optional<std::size_t> component = {});
+
+    // A vector override writes one component. Scalars and orientations are overridden as a whole.
+    void ClearInitialOverride(const vehicle_project::ElementReference& element,
+                              std::string_view property, std::optional<std::size_t> component = {});
+    void ClearOverrideTarget(const InstanceSubject& instance, vehicle_project::ElementKind kind,
+                             const std::string& target);
+    InstanceSubject AddSubsystem(std::string name, vehicle_project::ProjectFileReference definition);
+    [[nodiscard]] RemovalConsequences CollectSubsystemRemovalConsequences(const InstanceSubject&) const;
+    std::vector<vehicle_project::ElementReference> RemoveSubsystem(const InstanceSubject&);
 
     // Inserts, removes or moves one row and preserves seams on surviving ordered boundaries.
     [[nodiscard]] std::expected<SequenceSubject, SubjectEditRefusal> EditSequence(
@@ -232,12 +243,13 @@ class VehicleProjectEditingSession {
     // and moves that step to the redo history.
     //
     // Throws std::logic_error when there is no step to undo.
-    void Undo();
+    using InstanceRename = std::pair<std::string, std::string>;
+    std::optional<InstanceRename> Undo();
 
     // Repeats the most recently undone step.
     //
     // Throws std::logic_error when there is no step to redo.
-    void Redo();
+    std::optional<InstanceRename> Redo();
 
     // Writes the project to the file the session is associated with, and
     // marks the current state saved. Publishing an import under a new path advances the revision.
@@ -309,12 +321,19 @@ class VehicleProjectEditingSession {
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
-    void AdoptEdit(vehicle_project::VehicleProject edited, bool preserves_mechanics = false);
+    void AdoptEdit(vehicle_project::VehicleProject edited, bool preserves_mechanics = false,
+                   std::optional<InstanceRename> rename = {});
+    std::expected<PropertySubject, SubjectEditRefusal> RenameSubsystem(
+        const InstanceSubject& subject, const std::string& name);
+    std::expected<PropertySubject, SubjectEditRefusal> SetInitialOverride(
+        const vehicle_project::ElementReference& element, std::string_view property,
+        const PropertyValue& value, std::optional<std::size_t> component);
     void AdvanceRevision(bool preserves_mechanics);
 
     struct HistoryStep {
         vehicle_project::VehicleProject project;
         bool preserves_mechanics;
+        std::optional<InstanceRename> rename;
     };
 
     vehicle_project::VehicleProject project_;
