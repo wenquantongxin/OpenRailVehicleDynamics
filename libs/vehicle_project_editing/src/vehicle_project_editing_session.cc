@@ -289,6 +289,8 @@ std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditin
         throw std::logic_error("vehicle project editing: there is no step to undo");
     }
     HistoryStep& step = undo_snapshots_.back();
+    if (step.reload_definitions)
+        vehicle_project::ReloadSubsystemDefinitions(step.project, DocumentPath(), data_root_);
     redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
@@ -302,6 +304,8 @@ std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditin
         throw std::logic_error("vehicle project editing: there is no step to redo");
     }
     HistoryStep& step = redo_snapshots_.back();
+    if (step.reload_definitions)
+        vehicle_project::ReloadSubsystemDefinitions(step.project, DocumentPath(), data_root_);
     undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
@@ -341,6 +345,11 @@ void VehicleProjectEditingSession::ReplaceTrackCrossSection(
 }
 
 void VehicleProjectEditingSession::SaveVehicleProject() {
+    if (definition_file_) {
+        WriteDefinitionCopy(definition_file_->path);
+        saved_state_position_ = undo_snapshots_.size();
+        return;
+    }
     if (!associated_file_.has_value()) {
         throw std::logic_error(
             "vehicle project editing: the session has no vehicle project file to save to; save "

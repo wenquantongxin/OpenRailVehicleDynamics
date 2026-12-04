@@ -85,7 +85,14 @@ export interface VehicleProjectFile {
 }
 
 /** What get_session says is open: nothing, or a vehicle with the project file the session is associated with, if any. */
-export type ServiceSessionDescription = { open: false } | { open: true; vehicleProjectFile: VehicleProjectFile | null };
+export type ServiceSessionDescription = { open: false } | { open: true; vehicleProjectFile: VehicleProjectFile | null; definition?: OpenDefinition };
+export interface OpenDefinition {
+  name: string;
+  read_only: boolean;
+  parents: string[];
+  can_copy: boolean;
+  owner_name: string | null;
+}
 
 export interface Outline {
   vehicleName: string;
@@ -433,6 +440,7 @@ export function readServiceSessionDescription(result: unknown): ServiceSessionDe
   }
   return {
     open: true,
+    ...('definition' in (result as object) && { definition: (result as { definition: OpenDefinition }).definition }),
     vehicleProjectFile: nullable(field(result, 'vehicle_project_file', 'get_session'), (file) => ({
       directory: text(field(file, 'directory', 'vehicle_project_file'), 'vehicle_project_file.directory'),
       name: text(field(file, 'name', 'vehicle_project_file'), 'vehicle_project_file.name'),

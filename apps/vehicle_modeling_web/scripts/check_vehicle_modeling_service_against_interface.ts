@@ -44,9 +44,9 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setInterval } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -876,6 +876,67 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   return 'added shared nested definitions: the frozen unsaved project runs after removal of its source files and all five recorded bodies are readable';
 }
 
+async function checkSharedDefinition(origin: string, directory: string, simulate: string) {
+  const send = modelingServerCommandChannel(origin);
+  const accepted = async (command: string, fields: Record<string, unknown> = {}) => {
+    const answer = await send(command, fields);
+    if (!answer.ok) fail(command + ': ' + answer.refusal.message);
+    return answer.result;
+  };
+  const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
+  const working = join(directory, 'shared-definition');
+  await mkdir(working);
+  const project = await json(library('gz18', 'consists', 'three_car.json'));
+  project.run = await json(join(repositoryRoot!, 'tests/vehicle_project/subsystems/rail_run.json'));
+  project.run.simulation.duration_nanoseconds = 10_000_000;
+  for (const instance of project.model.subsystems) instance.definition = { file: 'car.json' };
+  const rootFile = join(working, 'train.vehicle_project.json');
+  await writeFile(rootFile, JSON.stringify(project));
+  const shared = await json(library('gz18', 'subsystem.json'));
+  for (const ref of [shared.model.initial_state.from_resolved_startup, shared.model.contact_declaration.from_contact_record,
+                     shared.model.visual_definition]) {
+    ref.data_file = 'vehicle_library/gz18/' + ref.file;
+    delete ref.file;
+  }
+  const mechanics = await json(library('gz18', shared.model.vehicle_definition.file));
+  const bogie = mechanics.rigid_bodies.find((body: { name: string }) => body.name === 'front_bogie_frame');
+  assert.equal(bogie.mass_kilograms, 8900);
+  const definitionFile = join(working, 'car.json');
+  shared.model.vehicle_definition = { file: 'mechanics.json' };
+  await writeFile(definitionFile, JSON.stringify(shared));
+  const mechanicsFile = join(working, 'mechanics.json');
+  const run = async (projectFile: string, dataRoot: string, name: string) => {
+    const output = join(directory, name);
+    execFileSync(simulate, [projectFile, '--data-root', dataRoot, '--output', output]);
+    return readFile(join(output, 'continuous_states.tsv'));
+  };
+  const control = async (mass: number) => {
+    bogie.mass_kilograms = mass;
+    await writeFile(mechanicsFile, JSON.stringify(mechanics));
+    return run(rootFile, repositoryRoot!, 'reference-' + mass);
+  };
+  const at9000 = await control(9000);
+  const at8900 = await control(8900);
+  assert.ok(!at9000.equals(at8900));
+
+  await accepted('open_vehicle_project', { name: 'train', directory: working });
+  const body = (name: string) => ({ element: { kind: 'rigid_body', name } });
+  const bogieSubject = body('car_2/front_bogie_frame');
+  await accepted('set_property', { subject: bogieSubject, property: 'initial_state.position_meters', component: 0, value: -15 });
+  await accepted('open_definition', { subject: bogieSubject });
+  await accepted('set_property', { subject: body('front_bogie_frame'), property: 'mass_kilograms', value: 9000 });
+  await accepted('return_from_definition', { action: 'save' });
+  await accepted('undo');
+  const snapshot = join(directory, 'definition-snapshot');
+  const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };
+  await rm(working, { recursive: true });
+  const moved = join(directory, 'moved-definition-snapshot');
+  await rename(snapshot, moved);
+  const actual = await run(join(moved, basename(frozen.file)), moved, 'frozen-after-undo');
+  assert.ok(actual.equals(at9000), 'the relocated snapshot must use the saved definition after undoing a parent edit');
+  return 'shared definition: after parent undo and relocation, the continuous states match 9000 kg byte for byte and differ from 8900 kg';
+}
+
 async function checkBackgroundJob(origin: string, startingPoint: ProjectStartingPoint, directory: string): Promise<string> {
   const send = modelingServerCommandChannel(origin);
   const accepted = async (command: string, fields?: Record<string, unknown>) => {
@@ -1029,6 +1090,7 @@ try {
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
     if (jobCommand && resultCommand)
       console.log(await checkAddedSubsystem(origin, named('single_body'), vehicleProjectsDirectory, resolve(jobCommand)));
+    console.log(await checkSharedDefinition(origin, vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkBackgroundJob(origin, named('GZ18'), vehicleProjectsDirectory));
     console.log('check-service: passed');
   } catch (error) {

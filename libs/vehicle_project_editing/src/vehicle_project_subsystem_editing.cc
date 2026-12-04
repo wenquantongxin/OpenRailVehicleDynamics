@@ -134,11 +134,53 @@ void VehicleProjectEditingSession::ClearOverrideTarget(const InstanceSubject& in
     AdoptEdit(std::move(edited));
 }
 
+VehicleProjectEditingSession::VehicleProjectEditingSession(
+    ProjectDocument definition, std::filesystem::path definition_file,
+    std::filesystem::path data_root)
+    : data_root_(std::move(data_root)),
+      definition_file_(DefinitionFile{std::move(definition_file),
+                                      std::exchange(definition.run, std::nullopt)}),
+      project_(EditableProject(std::move(definition))) {}
+
+std::filesystem::path VehicleProjectEditingSession::DocumentPath() const {
+    if (definition_file_)
+        return definition_file_->path;
+    return associated_file_ ? VehicleProjectFilePath(*associated_file_) : std::filesystem::path{};
+}
+
+void VehicleProjectEditingSession::WriteDefinitionCopy(const std::filesystem::path& file) const {
+    WriteProjectDocument({ProjectModel(project_), definition_file_->run, project_.file_sources},
+                         file);
+}
+
+void VehicleProjectEditingSession::RedirectDefinition(
+    const std::filesystem::path& original, const std::filesystem::path& copy) {
+    auto edited = project_;
+    if (RedirectSubsystemDefinition(edited, original, copy, data_root_))
+        AdoptEdit(std::move(edited));
+}
+
+void VehicleProjectEditingSession::RefreshDefinition(const std::filesystem::path& saved_file) {
+    auto references = [&](const VehicleProject& project) {
+        bool used = false;
+        VisitSubsystemInstances(project, [&](const SubsystemInstance& instance, const auto&) {
+            used = used || SubsystemDefinitionPath(instance.definition, data_root_) == saved_file;
+        });
+        return used;
+    };
+    for (auto* history : {&undo_snapshots_, &redo_snapshots_})
+        for (auto& step : *history)
+            step.reload_definitions = step.reload_definitions || references(step.project);
+    if (references(project_)) {
+        ReloadSubsystemDefinitions(project_, DocumentPath(), data_root_);
+        AdvanceRevision(false);
+    }
+}
+
 InstanceSubject VehicleProjectEditingSession::AddSubsystem(std::string name,
                                                            ProjectFileReference definition) {
     auto edited = project_;
-    const auto root =
-        associated_file_ ? VehicleProjectFilePath(*associated_file_) : std::filesystem::path{};
+    const auto root = DocumentPath();
     if (!definition.data_file && definition.path.is_relative())
         definition.path = std::filesystem::absolute(root.parent_path() / definition.path);
     AppendSubsystemFromFile(edited, name, std::move(definition), root, data_root_);

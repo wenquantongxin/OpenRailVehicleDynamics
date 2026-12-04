@@ -782,6 +782,63 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                                }),
             "the frozen draft did not retain its appended definitions and imported initial states");
 
+    const auto source = directory / "car.json";
+    const auto copy = destination.parent_path() / "my-car.json";
+    const auto original_bytes = ReadBytes(source);
+    WriteProjectDocument(ReadProjectDocument(source, data_root), copy);
+    // A runless definition exposes its own contact objects and borrows unchanged resources.
+    const auto component = ReadProjectDocument(copy, data_root);
+    auto editing = vehicle_project::EditableProject(component);
+    Require(vehicle_project::ElementKindRecords<ElementKind::kContactCarrier>::Records(editing)
+                    ->size() == vehicle.initial_state.contact_carriers.size(),
+            "the runless definition hid its contact carriers");
+    Require(vehicle_project::RedirectSubsystemDefinition(draft, source, copy, data_root) &&
+                draft.subsystems[0].definition.path == copy &&
+                draft.subsystems[1].definition.path == copy &&
+                draft.subsystems[2].definition.path == child_dir / "bogie.json",
+            "redirecting the two local instances changed a different definition");
+    const auto mass = ++editing.vehicle_definition.rigid_bodies.front().mass_kilograms;
+    WriteProjectDocument(
+        {vehicle_project::ProjectModel(editing), component.run, editing.file_sources}, copy);
+    const auto stored = Json::parse(ReadBytes(copy));
+    const auto& stored_model = stored.at("model");
+    Require(stored.at("run").is_null() &&
+                stored_model["vehicle_definition"]["rigid_bodies"][0]["mass_kilograms"] == mass &&
+                stored_model["contact_declaration"] == car_model["contact_declaration"] &&
+                stored_model["visual_definition"] == car_model["visual_definition"] &&
+                stored_model["initial_state"] == car_model["initial_state"] &&
+                ReadBytes(source) == original_bytes,
+            "saving the personal definition changed the library or lost an unchanged import");
+
+    // Editing a runnable child as a definition keeps its original run reference.
+    put(child_dir / "standalone-run.json", Json::parse(ReadBytes(cube_file)).at("run"));
+    const auto child = ReadProjectDocument(child_dir / "bogie.json", data_root);
+    auto child_edit = vehicle_project::EditableProject(child);
+    const auto child_mass = ++child_edit.vehicle_definition.rigid_bodies.front().mass_kilograms;
+    WriteProjectDocument(
+        {vehicle_project::ProjectModel(child_edit), child.run, child_edit.file_sources},
+        child_dir / "bogie.json");
+    Require(Json::parse(ReadBytes(child_dir / "bogie.json")).at("run") ==
+                local("standalone-run.json"),
+            "saving the runnable definition replaced its run reference");
+
+    draft.initial_state.free_bodies.front().position_meters.z() = -10.0;
+    vehicle_project::ReloadSubsystemDefinitions(draft, {}, data_root);
+    const auto& lead = *draft.subsystems[0].model;
+    Require(draft.initial_state.free_bodies.front().position_meters.z() == -10.0 &&
+                draft.subsystems[0].model == draft.subsystems[1].model &&
+                lead.vehicle_definition.rigid_bodies.front().mass_kilograms == mass &&
+                lead.subsystems[0].model == draft.subsystems[2].model &&
+                draft.subsystems[2].model->vehicle_definition.rigid_bodies.front().mass_kilograms ==
+                    child_mass,
+            "refresh lost the unsaved parent or left an earlier definition on a nested path");
+    const VehicleProjectFileLocation refreshed{FreshDirectory(directory, "refreshed"), "parent"};
+    vehicle_project::WriteFrozenVehicleProjectFile(draft, refreshed, data_root);
+    const auto archived = vehicle_project::ReadVehicleProjectFile(refreshed, refreshed.directory);
+    Require(archived.subsystems[0].model->vehicle_definition.rigid_bodies.front().mass_kilograms ==
+                mass,
+            "the frozen definition still used its former mechanical resource");
+
     children[0]["initial_values"] = Json::object();
     put(file, root);
     Require(ResolveSubsystemInitialStates(ReadProjectDocument(file, data_root).model)

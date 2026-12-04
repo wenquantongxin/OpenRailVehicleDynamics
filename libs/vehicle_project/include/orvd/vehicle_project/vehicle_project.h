@@ -324,6 +324,13 @@ struct VehicleProject {
     }
 };
 
+template <class Project>
+[[nodiscard]] auto* RootContactDeclaration(Project& project) {
+    if (auto& record = project.contact_record)
+        return &record->definition.declaration;
+    return std::get_if<configuration::VehicleContactDeclaration>(&project.unpaired_contact);
+}
+
 // A root owns its run settings whether its contact carriers are declared here or in children.
 // Editing needs references to the same fields used by checks, preview and publication.
 namespace internal {

@@ -120,7 +120,7 @@ struct ModelTreeNode {
     const vehicle_project::VehicleProject& project,
     const std::vector<ModelTreeChoiceOption>& track_geometries = {},
     const std::vector<ModelTreeChoiceOption>& cross_sections = {},
-    const std::vector<ModelTreeChoiceOption>& irregularities = {});
+    const std::vector<ModelTreeChoiceOption>& irregularities = {}, bool definition = false);
 
 // The name people know `kind` by: a row's tag in a list of several kinds, and
 // a choice among the kinds a row creates.

@@ -20,6 +20,7 @@ import {
   readProperties,
   readSelectionProperties,
   type DefinitionChoices,
+  type OpenDefinition,
   type DefinitionReference,
   type InvalidOverride,
   type RemovableSubject,
@@ -196,6 +197,9 @@ export interface SessionState {
   visualGeometry: VisualGeometry | null;
   /** The project file the session is associated with: the one it was opened from or last saved as. */
   vehicleProjectFile: VehicleProjectFile | null;
+  definition: OpenDefinition | null;
+  confirmLeaveDefinition: boolean;
+  changingDocument: boolean;
   /** The project differs from the state it was last saved in or, before any save, the state it was opened in. */
   hasUnsavedChanges: boolean;
   revision: number;
@@ -256,6 +260,9 @@ const closedSession: SessionState = {
   vehicle: null,
   visualGeometry: null,
   vehicleProjectFile: null,
+  definition: null,
+  confirmLeaveDefinition: false,
+  changingDocument: false,
   hasUnsavedChanges: false,
   revision: 0,
   canUndo: false,
@@ -356,7 +363,7 @@ export class VehicleEditingSession {
       const described = readServiceSessionDescription((await this.accepted('get_session')).result);
       await this.readCurrentJob();
       if (described.open) {
-        this.publish({ ...(await this.readOpenedProject(described.vehicleProjectFile)), linkNotFollowed: link?.open ?? null });
+        this.publish({ ...(await this.readOpenedProject(described.vehicleProjectFile, described.definition)), linkNotFollowed: link?.open ?? null });
         return;
       }
       await this.listVehicleProjects();
@@ -428,8 +435,8 @@ export class VehicleEditingSession {
   /** Writes the project to the file the session is associated with; without one, shows the Save as dialog. */
   save(): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      if (this.current.vehicle === null) return;
-      if (this.current.vehicleProjectFile === null) {
+      if (this.current.vehicle === null || this.current.definition?.read_only) return;
+      if (this.current.vehicleProjectFile === null && !this.current.definition) {
         this.publish({ saveAs: this.newSaveAsDialog() });
         return;
       }
@@ -474,6 +481,12 @@ export class VehicleEditingSession {
       const directory = this.projectsDirectory();
       const dialog = (changes: Partial<SaveAsDialog>): Partial<SessionState> => ({ saveAs: { name, replaceQuestion: false, refusal: null, saving: false, ...changes } });
       this.publish(dialog({ saving: true }));
+      if (this.current.definition) {
+        const copied = await this.send('save_definition_as', { directory, name });
+        if (!copied.ok) this.publish(dialog({ refusal: copied.refusal.message }));
+        else await this.showActiveDocument(this.current.selection);
+        return;
+      }
       if (!replacingAnotherProject) {
         const listed = await this.send('list_vehicle_projects', { directory });
         if (!listed.ok) {
@@ -704,7 +717,7 @@ export class VehicleEditingSession {
   }
 
   private newSaveAsDialog(): SaveAsDialog {
-    return { name: this.current.vehicleProjectFile?.name ?? '', replaceQuestion: false, refusal: null, saving: false };
+    return { name: this.current.definition?.name ?? this.current.vehicleProjectFile?.name ?? '', replaceQuestion: false, refusal: null, saving: false };
   }
 
   private openUnlessChangesAreUnsaved(choice: OpenChoice, discardingChanges: boolean): Promise<void> {
@@ -742,38 +755,68 @@ export class VehicleEditingSession {
     return true;
   }
 
-  /**
-   * Everything shown of a project the session shows from now on, opened or
-   * resumed, with nothing selected. The preview is asked for whatever the
-   * check says: a resumed project may have one the service kept from before a
-   * check that refused it.
-   */
-  private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null): Promise<SessionState> {
+  private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null, definition: OpenDefinition | null = null,
+                                  selection: PropertySubject | null = null): Promise<SessionState> {
     const elementKinds = readElementKinds((await this.accepted('describe_element_kinds')).result);
-    const visualGeometry = readVisualGeometry((await this.accepted('get_visual_geometry')).result);
-    const checked = await this.accepted('check');
-    const preview = readPreview((await this.accepted('get_preview')).result);
-    const outlined = await this.accepted('get_outline');
-    const treed = await this.accepted('get_model_tree');
     const { vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending } = this.current;
     return {
-      ...closedSession,
-      ...envelope(treed),
-      started: true,
-      vehicleProjectsDirectory,
-      vehicleProjects,
-      opening,
-      job,
-      jobActionPending,
-      vehicle: Symbol(),
-      visualGeometry,
-      vehicleProjectFile,
-      elementKinds,
-      check: { revision: openSession(checked).revision, report: readCheckReport(checked.result) },
-      preview,
-      outline: readOutline(outlined.result),
-      modelTree: readModelTree(treed.result),
+      ...closedSession, started: true, vehicle: Symbol(), elementKinds, definition, vehicleProjectFile,
+      vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending,
+      ...(await this.readProject(selection, definition)),
     };
+  }
+
+  openDefinition(subject: PropertySubject): Promise<void> {
+    return this.changeDocument(() => this.navigate('open_definition', { subject }));
+  }
+
+  openOwnerDefinition(): Promise<void> {
+    return this.changeDocument(() => this.navigate('open_owner_definition', {}));
+  }
+
+  returnFromDefinition(action?: 'save' | 'discard'): Promise<void> {
+    return this.changeDocument(async () => {
+      if (!action && this.current.hasUnsavedChanges) {
+        this.publish({ confirmLeaveDefinition: true });
+        return;
+      }
+      this.publish({ confirmLeaveDefinition: false });
+      await this.navigate('return_from_definition', { action: action ?? 'return' });
+    });
+  }
+
+  keepEditingDefinition(): void {
+    this.publish({ confirmLeaveDefinition: false });
+  }
+
+  // Finish earlier field edits before changing documents. Later clicks still aimed at
+  // the old document must not land on the newly opened definition or its parent.
+  private changeDocument(action: () => Promise<void>): Promise<void> {
+    if (this.pendingOpens || this.current.failure) return Promise.resolve();
+    this.pendingOpens++;
+    this.publish({ changingDocument: true });
+    return this.enqueue(async () => {
+      try {
+        await action();
+      } finally {
+        this.pendingOpens--;
+        this.publish({ changingDocument: false });
+      }
+    });
+  }
+
+  private async navigate(command: string, args: Record<string, unknown>): Promise<void> {
+    const response = await this.send(command, args);
+    if (!response.ok) {
+      this.publish(refusedCommand(command, response.refusal));
+      return;
+    }
+    await this.showActiveDocument((response.result as { subject: PropertySubject | null }).subject);
+  }
+
+  private async showActiveDocument(selection: PropertySubject | null): Promise<void> {
+    const current = readServiceSessionDescription((await this.accepted('get_session')).result);
+    if (current.open) this.publish(await this.readOpenedProject(current.vehicleProjectFile, current.definition, selection));
   }
 
   private async listVehicleProjects(): Promise<void> {
@@ -842,11 +885,16 @@ export class VehicleEditingSession {
    * outline, the model tree, and the selection's properties when the tree
    * still has the selection.
    */
-  private async readProject(selection: PropertySubject | null): Promise<Partial<SessionState>> {
+  private async readAssemblyView() {
     const visualGeometry = readVisualGeometry((await this.accepted('get_visual_geometry')).result);
     const checked = await this.accepted('check');
     const report = readCheckReport(checked.result);
     const preview = readPreview((await this.accepted('get_preview')).result);
+    return { visualGeometry, check: { revision: openSession(checked).revision, report }, preview };
+  }
+
+  private async readProject(selection: PropertySubject | null, definition = this.current.definition): Promise<Partial<SessionState>> {
+    const assembly = definition ? {} : await this.readAssemblyView();
     const outline = readOutline((await this.accepted('get_outline')).result);
     const treed = await this.accepted('get_model_tree');
     const modelTree = readModelTree(treed.result);
@@ -863,8 +911,7 @@ export class VehicleEditingSession {
       details = readSelectionProperties(last.result);
     }
     return {
-      ...envelope(last), visualGeometry, check: { revision: openSession(checked).revision, report },
-      preview, outline, modelTree, selection: kept, ...details,
+      ...envelope(last), ...assembly, outline, modelTree, selection: kept, ...details,
       plotSubject: kept && this.plotSubjectFrom(last.result),
       sequenceTable: kept && 'sequence' in kept ? readSequenceTable(last.result) : null,
     };

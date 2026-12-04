@@ -9,7 +9,7 @@ import { readStartLinkFromPageAddress } from './session/read_start_link_from_pag
 import { ResultCurvesSession } from './session/result_curves_session.ts';
 import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
-import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
+import { DiscardUnsavedChangesDialog, LeaveDefinitionDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
 import { JobControls } from './ui/JobControls.tsx';
 
 import { editedProjectInSentence, openChoiceInSentence } from './ui/open_choice_and_edited_project_wording.ts';
@@ -80,18 +80,18 @@ export function VehicleModelingInterface() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       const now = session.state;
-      const asking = now.saveAs !== null || now.pendingOpen !== null || now.definitions !== null;
+      const asking = now.saveAs !== null || now.pendingOpen !== null || now.definitions !== null || now.confirmLeaveDefinition || now.changingDocument;
       if (key === 's') {
         // Saving never reaches the browser, wherever the focus is.
         event.preventDefault();
-        if (asking || now.vehicle === null) return;
+        if (asking || now.vehicle === null || now.definition?.read_only) return;
         // A field commits what is typed in it when it loses the focus: that edit is then saved too.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         void session.save();
         return;
       }
       const target = event.target as HTMLElement;
-      if (target.tagName === 'INPUT' || asking) return;
+      if (target.tagName === 'INPUT' || asking || now.definition?.read_only) return;
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
       if (key === 'z' && !event.shiftKey && now.canUndo) {
         event.preventDefault();
@@ -137,13 +137,16 @@ export function VehicleModelingInterface() {
     if (directory) void resultSession.open(directory);
   }
   return (
-    <div className={showingResults ? 'app viewing-results' : state.opening === null ? 'app' : 'app opening'}>
+    <div className={['app', showingResults && 'viewing-results', state.definition && 'editing-definition',
+      (state.opening || state.changingDocument) && 'opening'].filter(Boolean).join(' ')}>
       <VehicleModelingTopBar
         state={state}
         onShowResults={() => showResults()}
         onReturn={showingResults ? () => setShowingResults(false) : undefined}
+        onBackToParent={() => void session.returnFromDefinition()}
+        onOpenOwner={() => void session.openOwnerDefinition()}
         jobs={(state.vehicle !== null || state.job !== null) && <JobControls job={state.job} refusal={state.commandRefusal}
-          canRun={state.vehicle !== null && !state.choosingWhatToOpen && state.opening === null}
+          canRun={state.vehicle !== null && !state.choosingWhatToOpen && state.opening === null && !state.changingDocument}
           busy={state.jobActionPending || state.failure !== null}
           onViewResults={showResults}
           onAction={(action) => void session.requestJobAction(action)} />}
@@ -156,7 +159,7 @@ export function VehicleModelingInterface() {
       />
       {/* While a vehicle opens, the panels still show the project it replaces and take no input. */}
       {showingResults && <ResultPage session={resultSession} />}
-      <div className="workspace" hidden={showingResults} inert={state.opening !== null}>
+      <div className="workspace" hidden={showingResults} inert={state.opening !== null || state.changingDocument}>
         <VehicleModelTree
           onAction={(command, args, rowKey) => void session.applyCommand(command, args, rowKey)}
           refusal={state.commandRefusal}
@@ -171,7 +174,7 @@ export function VehicleModelingInterface() {
           onAddInstance={() => void session.startAddingInstance()}
           onAttach={(rowKey, bodies) => void session.startAttaching(rowKey, bodies)}
         />
-        <VehicleModelView
+        {!state.definition && <VehicleModelView
           vehicle={state.vehicle}
           visualGeometry={state.visualGeometry}
           preview={state.preview}
@@ -199,7 +202,7 @@ export function VehicleModelingInterface() {
               onLeave={() => session.leaveOpenChoices()}
             />
           )}
-        </VehicleModelView>
+        </VehicleModelView>}
         <SelectionPropertyPanel
           state={state}
           focusRequest={focusRequest}
@@ -208,6 +211,7 @@ export function VehicleModelingInterface() {
           onClearInvalid={(subject, target) => void session.applyCommand('clear_invalid_override', { subject, ...target })}
           onDismissRefusal={() => session.dismissEditRefusal()}
           onSelect={select}
+          onOpenDefinition={(subject) => void session.openDefinition(subject)}
           onChooseCreationOffer={(offer) => void session.chooseCreationOffer(offer)}
           onCreate={create}
           onCancelCreation={() => void session.cancelCreation()}
@@ -225,12 +229,19 @@ export function VehicleModelingInterface() {
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog
           dialog={state.saveAs}
-          vehicleProjectsDirectory={state.vehicleProjectsDirectory}
+          forDefinition={state.definition !== null}
+          vehicleProjectsDirectory={state.definition
+            ? `${state.vehicleProjectFile?.directory ?? state.vehicleProjectsDirectory}/definitions` : state.vehicleProjectsDirectory}
           onSave={(name, replacingAnotherProject) => void session.saveAs(name, replacingAnotherProject)}
           onChooseAnotherName={() => session.chooseAnotherName()}
           onCancel={() => session.cancelSaveAs()}
         />
       )}
+      {state.confirmLeaveDefinition && state.definition && <LeaveDefinitionDialog
+        name={state.definition.name}
+        onSave={() => void session.returnFromDefinition('save')}
+        onDiscard={() => void session.returnFromDefinition('discard')}
+        onKeepEditing={() => session.keepEditingDefinition()} />}
       {state.pendingOpen !== null && (
         <DiscardUnsavedChangesDialog
           edited={editedProjectInSentence(state)}

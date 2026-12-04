@@ -103,6 +103,14 @@ input {
   grid-area: top;
 }
 
+.app.editing-definition {
+  grid-template-columns: var(--tree-width) minmax(0, 1fr);
+  grid-template-areas: 'top top' 'tree properties';
+}
+.editing-definition .edited-project { max-width: none; }
+.editing-definition .properties-panel > :not(.panel-head) { max-width: 54rem; }
+.definition-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 7px 12px; }
+
 /* The panels sit in the app's grid; their wrapper only carries the opening state. */
 .workspace {
   display: contents;
@@ -2433,6 +2441,9 @@ button.check-warning:hover {
 .modal-dialog::backdrop {
   background: rgba(31, 42, 53, 0.24);
 }
+
+.leave-definition-dialog { width: min(38rem, calc(100vw - 32px)); }
+.leave-definition-dialog .form-buttons { flex-wrap: wrap; }
 
 .dialog-body {
   display: flex;

@@ -137,13 +137,27 @@ class DocumentReader {
         if (project.file_sources)
             sources_ = *project.file_sources;
         VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
-            definitions_.emplace(fs::weakly_canonical(Locate(instance.definition, "definition")),
+            definitions_.emplace(SubsystemDefinitionPath(instance.definition, data_root_),
                                  instance.model);
         });
         auto model = ReadDefinition(ref, name, "definition");
         auto sources = std::make_shared<ProjectFileSources>(std::move(sources_));
         project.subsystems.push_back({std::move(name), std::move(ref), {}, std::move(model)});
         project.file_sources = std::move(sources);
+    }
+
+    void Reload(VehicleProject& project, const fs::path& document_file,
+                std::vector<SubsystemInstance> instances) {
+        if (instances.empty())
+            return;
+        if (!document_file.empty())
+            active_.insert(fs::weakly_canonical(document_file));
+        for (auto& instance : instances)
+            instance.model = ReadDefinition(instance.definition, instance.name, "definition");
+        auto sources = project.file_sources ? *project.file_sources : ProjectFileSources{};
+        sources.definition_resources = std::move(sources_.definition_resources);
+        project.file_sources = std::make_shared<ProjectFileSources>(std::move(sources));
+        project.subsystems = std::move(instances);
     }
 
   private:
@@ -344,6 +358,30 @@ ProjectDocument ReadProjectDocument(const fs::path& path, const fs::path& data_r
     return FromFile(path, [&] { return DocumentReader(data_root).Read(fs::absolute(path)); });
 }
 
+fs::path SubsystemDefinitionPath(const ProjectFileReference& reference, const fs::path& data_root) {
+    return fs::weakly_canonical(reference.data_file ? data_root / reference.path : reference.path);
+}
+
+void ReloadSubsystemDefinitions(VehicleProject& project, const fs::path& document_file,
+                                const fs::path& data_root) {
+    DocumentReader(data_root).Reload(project, document_file, project.subsystems);
+}
+
+bool RedirectSubsystemDefinition(VehicleProject& project, const fs::path& original,
+                                 const fs::path& copy, const fs::path& data_root) {
+    auto instances = project.subsystems;
+    bool changed = false;
+    for (auto& instance : instances) {
+        if (SubsystemDefinitionPath(instance.definition, data_root) == original) {
+            instance.definition = {false, copy};
+            changed = true;
+        }
+    }
+    if (changed)
+        DocumentReader(data_root).Reload(project, {}, std::move(instances));
+    return changed;
+}
+
 void AppendSubsystemFromFile(VehicleProject& project, std::string name,
                              ProjectFileReference definition, const fs::path& root_document,
                              const fs::path& data_root) {
@@ -507,28 +545,32 @@ VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location
 
 VehicleProject EditableProject(ProjectDocument document) {
     auto& model = document.model;
-    auto& run = document.run.value();
-    auto initial = model.initial_state.value_or(ProjectInitialState{});
-    initial.load_condition_identifier = std::move(run.load_condition_identifier);
     VehicleProject project{.vehicle_definition = std::move(model.vehicle_definition),
-                           .gravitational_acceleration_meters_per_second_squared =
-                               run.gravitational_acceleration_meters_per_second_squared,
-                           .track = std::move(run.track),
-                           .initial_state = std::move(initial),
-                           .simulation = std::move(run.simulation),
+                           .initial_state =
+                               std::move(model.initial_state).value_or(ProjectInitialState{}),
+                           .simulation = document.run ? std::move(document.run->simulation)
+                                                      : configuration::SimulationSettings{0, 0, 0, {}},
                            .element_groups = std::move(model.element_groups),
                            .visual_definition = std::move(model.visual_definition),
                            .file_sources = std::move(document.file_sources),
                            .subsystems = std::move(model.subsystems)};
-    if (model.contact_declaration && run.contact) {
+    if (document.run) {
+        auto& run = *document.run;
+        project.gravitational_acceleration_meters_per_second_squared =
+            run.gravitational_acceleration_meters_per_second_squared;
+        project.track = std::move(run.track);
+        project.initial_state.load_condition_identifier = std::move(run.load_condition_identifier);
+    }
+    if (model.contact_declaration && document.run && document.run->contact) {
+        auto& contact = *document.run->contact;
         project.contact_record = ProjectContactRecord{
-            {std::move(*model.contact_declaration), std::move(run.contact->wheel),
-             std::move(run.contact->computation)},
-            std::move(run.contact->rail_profile_vertical_datum)};
+            {std::move(*model.contact_declaration), std::move(contact.wheel),
+             std::move(contact.computation)},
+            std::move(contact.rail_profile_vertical_datum)};
     } else if (model.contact_declaration) {
         project.unpaired_contact = std::move(*model.contact_declaration);
-    } else if (run.contact) {
-        project.unpaired_contact = std::move(*run.contact);
+    } else if (document.run && document.run->contact) {
+        project.unpaired_contact = std::move(*document.run->contact);
     }
     return project;
 }
@@ -542,10 +584,7 @@ SubsystemDefinition ProjectModel(const VehicleProject& project) {
         if (state == ProjectInitialState{})
             model.initial_state.reset();
     }
-    if (project.contact_record)
-        model.contact_declaration = project.contact_record->definition.declaration;
-    else if (const auto* declaration =
-                 std::get_if<configuration::VehicleContactDeclaration>(&project.unpaired_contact))
+    if (const auto* declaration = RootContactDeclaration(project))
         model.contact_declaration = *declaration;
     return model;
 }

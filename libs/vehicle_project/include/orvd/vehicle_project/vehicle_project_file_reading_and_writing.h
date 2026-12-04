@@ -23,6 +23,19 @@ void AppendSubsystemFromFile(VehicleProject& project, std::string name,
                              const std::filesystem::path& root_document,
                              const std::filesystem::path& data_root);
 
+[[nodiscard]] std::filesystem::path SubsystemDefinitionPath(
+    const ProjectFileReference& reference, const std::filesystem::path& data_root);
+
+// Reload the referenced models and their resource sources, leaving local draft edits intact.
+void ReloadSubsystemDefinitions(VehicleProject& project, const std::filesystem::path& document_file,
+                                const std::filesystem::path& data_root);
+
+// Redirect every local instance of the original definition to the saved copy.
+// Both paths are canonical. The references written for the copy are file-relative.
+bool RedirectSubsystemDefinition(VehicleProject& project, const std::filesystem::path& original,
+                                 const std::filesystem::path& copy,
+                                 const std::filesystem::path& data_root);
+
 // The editable root retains its read-only subsystem definitions. A self-contained project
 // can be opened without supplying a data root. A save writes a pending file next to the
 // destination, closes it, then renames it into place.

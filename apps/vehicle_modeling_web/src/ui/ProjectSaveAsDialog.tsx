@@ -13,6 +13,7 @@ import { FieldRefusalMessage } from './FieldRefusalMessage.tsx';
 
 export function ProjectSaveAsDialog(props: {
   dialog: SaveAsDialog;
+  forDefinition?: boolean;
   vehicleProjectsDirectory: string;
   onSave: (name: string, replacingAnotherProject: boolean) => void;
   onChooseAnotherName: () => void;
@@ -36,8 +37,8 @@ export function ProjectSaveAsDialog(props: {
 
   return (
     <CenteredModalDialog
-      en="Save as"
-      zh="另存为"
+      en={props.forDefinition ? 'Save as my definition' : 'Save as'}
+      zh={props.forDefinition ? '另存为我的定义' : '另存为'}
       className="save-as-dialog"
       onDismiss={() => {
         if (!dialog.saving) props.onCancel();
@@ -50,13 +51,16 @@ export function ProjectSaveAsDialog(props: {
           if (takesTyping) props.onSave(name, false);
         }}
       >
-        <p className="dialog-note">
+        {props.forDefinition ? <p className="dialog-note">
+          Instances that reference this definition directly in the parent document will use your copy.
+          <span className="zh">父文档中直接引用此定义的实例将使用这份副本。</span>
+        </p> : <p className="dialog-note">
           This name also sets the model name and mechanical definition identifier.
           <span className="zh">模型名称和力学定义标识也将使用此名称。</span>
-        </p>
+        </p>}
         <label className="dialog-field">
           <span className="dialog-field-label">
-            Project name <span className="zh">工程名称</span>
+            {props.forDefinition ? 'Definition name' : 'Project name'} <span className="zh">{props.forDefinition ? '定义名称' : '工程名称'}</span>
           </span>
           <span className="text-field">
             <input

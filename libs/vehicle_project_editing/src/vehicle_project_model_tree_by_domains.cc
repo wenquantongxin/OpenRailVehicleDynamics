@@ -274,19 +274,18 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
 
 const Title kNotConfigured{"Not configured", "未配置"};
 
-ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& keys) {
-    ModelTreeNode wheel_rail{.key = "wheel_rail", .title = Title{.en = "Wheel-rail", .zh = "轮轨"}};
-    if (!vehicle_project::RootWheelSettings(project)) {
-        wheel_rail.note = kNotConfigured;
-        return wheel_rail;
+ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& keys,
+                               bool include_run_settings) {
+    ModelTreeNode wheel_rail{.key = "wheel_rail", .title = Title{"Wheel-rail", "轮轨"}};
+    if (include_run_settings && vehicle_project::RootWheelSettings(project)) {
+        wheel_rail.children.push_back(SettingsRow(ProjectSettings::kWheel, {"Wheel", "车轮"}));
+        wheel_rail.children.push_back(SettingsRow(ProjectSettings::kContactComputation,
+                                                  {"Contact computation", "接触计算"}));
     }
-    wheel_rail.children.push_back(
-        SettingsRow(ProjectSettings::kWheel, {.en = "Wheel", .zh = "车轮"}));
-    wheel_rail.children.push_back(SettingsRow(ProjectSettings::kContactComputation,
-                                              {.en = "Contact computation", .zh = "接触计算"}));
-    if (project.contact_record)
-        wheel_rail.children.push_back(
-            DescribeContactCarriers(project.contact_record->definition.declaration, keys));
+    if (const auto* declaration = RootContactDeclaration(project))
+        wheel_rail.children.push_back(DescribeContactCarriers(*declaration, keys));
+    if (wheel_rail.children.empty())
+        wheel_rail.note = kNotConfigured;
     return wheel_rail;
 }
 
@@ -322,17 +321,24 @@ ModelTreeNode DescribeSubsystems(const std::vector<vehicle_project::SubsystemIns
 std::vector<ModelTreeNode> DescribeModelTree(
     const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries,
     const std::vector<ModelTreeChoiceOption>& cross_sections,
-    const std::vector<ModelTreeChoiceOption>& irregularities) {
+    const std::vector<ModelTreeChoiceOption>& irregularities, bool definition) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
-    domains.push_back(DescribeGlobals());
+    if (!definition)
+        domains.push_back(DescribeGlobals());
     domains.push_back(DescribeBodies(project, keys));
     domains.push_back(DescribeJoints(project, keys));
     domains.push_back(DescribeForceElements(project, keys));
+    if (definition) {
+        if (RootContactDeclaration(project))
+            domains.push_back(DescribeWheelRail(project, keys, false));
+        domains.push_back(DescribeSubsystems(project.subsystems, keys));
+        return domains;
+    }
     domains.push_back(NotProvidedRow(
         "constraints", {.en = "Constraints", .zh = "约束"},
         {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
-    domains.push_back(DescribeWheelRail(project, keys));
+    domains.push_back(DescribeWheelRail(project, keys, true));
     ModelTreeNode track{.key = "track", .title = Title{"Track", "线路"}};
     if (project.track) {
         track.children.push_back(

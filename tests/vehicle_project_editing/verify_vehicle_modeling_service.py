@@ -1318,6 +1318,27 @@ def verify_instance_preview(service, root, templates, projects):
     assert service.accepted("check")["result"]["passed"]
 
 
+    # The declaration belongs to the model even when the definition has no run settings.
+    service.accepted("open_definition", subject=owning)
+    def contact_rows():
+        return [element for row, _ in rows_of(service.accepted("get_model_tree")["result"]["nodes"])
+                if (element := element_of(row)) and element["kind"] in ("contact_carrier", "contact_interface")]
+    original = contact_rows()
+    declaration = json.loads((library / "contact_record.json").read_text())["declaration"]
+    assert {e["name"] for e in original if e["kind"] == "contact_interface"} == {
+        item["interface_name"] for item in declaration["interfaces"]}
+    carrier = next(e for e in original if e["kind"] == "contact_carrier")
+    reading = service.accepted("get_properties", subject={"element": carrier})["result"]
+    assert not reading["can_remove"] and all(not prop["editable"] for prop in reading["properties"])
+    service.refused("remove_element", element=carrier)
+    service.refused("return_from_definition", action="save")
+    service.accepted("save_definition_as", directory=str(projects), name="editable-car")
+    service.accepted("remove_element", element=carrier)
+    assert carrier not in contact_rows()
+    service.accepted("undo")
+    assert contact_rows() == original
+    service.accepted("return_from_definition", action="return")
+
 def verify_visual_assets(service, arguments, projects, expected_count):
     """Check drawing data, lossless storage and the scope of a visual edit."""
     source = json.loads(Path(arguments["visual_definition_path"]).read_text())

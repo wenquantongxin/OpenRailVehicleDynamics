@@ -272,8 +272,8 @@ struct ElementKindRecords<ElementKind::kContactCarrier>
     static constexpr std::string_view kKindWord = "contact_carrier";
     static constexpr std::string Record::* kElementName = &Record::carrier_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->definition.declaration.carriers
-                                      : nullptr;
+        auto* declaration = RootContactDeclaration(project);
+        return declaration ? &declaration->carriers : nullptr;
     }
     static auto* Records(const SubsystemDefinition& model) {
         return model.contact_declaration ? &model.contact_declaration->carriers : nullptr;
@@ -287,8 +287,8 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
     static constexpr std::string_view kKindWord = "contact_interface";
     static constexpr std::string Record::* kElementName = &Record::interface_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
-        return project.contact_record ? &project.contact_record->definition.declaration.interfaces
-                                      : nullptr;
+        auto* declaration = RootContactDeclaration(project);
+        return declaration ? &declaration->interfaces : nullptr;
     }
     static auto* Records(const SubsystemDefinition& model) {
         return model.contact_declaration ? &model.contact_declaration->interfaces : nullptr;

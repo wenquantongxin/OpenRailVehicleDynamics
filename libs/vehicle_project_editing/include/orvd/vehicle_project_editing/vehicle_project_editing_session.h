@@ -84,6 +84,15 @@ class VehicleProjectEditingSession {
                                  vehicle_project::VehicleProjectFileLocation associated_file,
                                  std::filesystem::path data_root);
 
+    VehicleProjectEditingSession(vehicle_project::ProjectDocument definition,
+                                 std::filesystem::path definition_file,
+                                 std::filesystem::path data_root);
+
+    [[nodiscard]] std::filesystem::path DocumentPath() const;
+    void WriteDefinitionCopy(const std::filesystem::path& file) const;
+    void RedirectDefinition(const std::filesystem::path& original, const std::filesystem::path& copy);
+    void RefreshDefinition(const std::filesystem::path& saved_file);
+
     [[nodiscard]] const vehicle_project::VehicleProject& project() const { return project_; }
 
     // The project file the session was opened from or last saved as; absent
@@ -334,8 +343,14 @@ class VehicleProjectEditingSession {
         vehicle_project::VehicleProject project;
         bool preserves_mechanics;
         std::optional<InstanceRename> rename;
+        bool reload_definitions{false};
     };
 
+    struct DefinitionFile {
+        std::filesystem::path path;
+        std::optional<vehicle_project::ProjectRunSettings> run;
+    };
+    std::optional<DefinitionFile> definition_file_;
     vehicle_project::VehicleProject project_;
     std::optional<vehicle_project::VehicleProjectFileLocation> associated_file_;
     // Whole-project snapshots, the most recent last: the project before each

@@ -33,3 +33,22 @@ export function DiscardUnsavedChangesDialog(props: { edited: BilingualText; chos
     </CenteredModalDialog>
   );
 }
+
+/** Leaving a shared definition offers to save its draft or discard just that document's changes. */
+export function LeaveDefinitionDialog(props: { name: string; onSave: () => void; onDiscard: () => void; onKeepEditing: () => void }) {
+  return (
+    <CenteredModalDialog en="Leave definition" zh="离开定义" className="leave-definition-dialog" onDismiss={props.onKeepEditing}>
+      <div className="dialog-body">
+        <p className="removal-question">
+          Save changes to <b>{props.name}</b> before returning?
+          <span className="zh">返回上层前，是否保存对 {props.name} 的修改？</span>
+        </p>
+        <div className="form-buttons">
+          <button type="button" className="chip primary" onClick={props.onSave}>Save and return <span className="zh">保存并返回</span></button>
+          <button type="button" className="chip danger" onClick={props.onDiscard}>Discard and return <span className="zh">放弃并返回</span></button>
+          <button type="button" className="chip" autoFocus onClick={props.onKeepEditing}>Keep editing <span className="zh">继续编辑</span></button>
+        </div>
+      </div>
+    </CenteredModalDialog>
+  );
+}
