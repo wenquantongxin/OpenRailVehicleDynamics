@@ -129,6 +129,43 @@ test('commands are relayed one at a time, each answered with its own answer line
   }
 });
 
+test('cataloguing results needs no reader and an edit is answered during a curve query', { timeout: 10000 }, async (t) => {
+  const { directory, options } = await serverFiles();
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const resultCommand = join(directory, 'read-result.cjs');
+  const server = await startVehicleModelingHttpServer({ ...options, resultCommand }, (ending) => assert.fail(ending));
+  const origin = `http://127.0.0.1:${server.port}`;
+  const post = async (request: object) => (await command(origin, JSON.stringify(request))).json();
+  const resultDirectory = join(options.vehicleProjectsDirectory, 'simulation_results', 'example', '2026-12-04T06-24-00.179Z-1');
+  const stopped = join(directory, 'reader-ended');
+  try {
+    assert.deepEqual((await post({ command: 'list_results', id: 1 })).result.results, []);
+    await mkdir(resultDirectory, { recursive: true });
+    await mkdir(`${resultDirectory}.partial`);
+    assert.deepEqual((await post({ command: 'list_results', id: 2 })).result.results, [
+      { project_name: 'example', result_directory: resultDirectory },
+    ]);
+    // The reader can finish its query only after the modelling process has answered an edit.
+    await writeFile(resultCommand, `#!${process.execPath}
+const lines = require('node:readline').createInterface({ input: process.stdin });
+lines.on('line', async (line) => {
+  const query = JSON.parse(line);
+  const edit = await fetch(${JSON.stringify(origin + '/api/command')}, {
+    method: 'POST', body: JSON.stringify({ command: 'set_property', id: 4 }),
+  });
+  console.log(JSON.stringify({ id: query.id, directory: query.result_directory, edit: (await edit.json()).request }));
+});
+lines.on('close', () => require('node:fs').writeFileSync(${JSON.stringify(stopped)}, 'EOF'));
+`, { mode: 0o755 });
+    assert.deepEqual(await post({ command: 'read_curves', id: 3, result_directory: resultDirectory }), {
+      id: 3, directory: resultDirectory, edit: { command: 'set_property', id: 4 },
+    });
+  } finally {
+    await server.close();
+  }
+  assert.equal(await readFile(stopped, 'utf8'), 'EOF');
+});
+
 test('the starting points with the commands that open them, the folder of projects and the built files are served; nothing else is', { timeout: 10000 }, async () => {
   const { directory, server, origin, vehicleProjectsDirectory } = await fixture();
   try {

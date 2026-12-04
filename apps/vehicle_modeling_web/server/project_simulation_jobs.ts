@@ -7,18 +7,18 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import type { ProjectJob } from '../src/service/project_job.ts';
-import type { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_child_process.ts';
+import type { JsonLineCommandProcess } from './json_line_command_process.ts';
+import {
+  jobResultDirectoryName, listProjectResults, projectResultsRoot, type ProjectResultLocation,
+} from './project_result_directories.ts';
 
-export interface ProjectJobOptions {
+export interface ProjectJobOptions extends ProjectResultLocation {
   jobCommand?: string;
-  resultsRoot?: string;
-  /** Folder for unsaved projects and for the interface's file commands. */
-  vehicleProjectsDirectory: string;
   dataRoot: string;
 }
 
-function jobAnswer(id: unknown, job: ProjectJob | null): string {
-  return JSON.stringify({ id, ok: true, revision: null, can_undo: null, can_redo: null, has_unsaved_changes: null, result: { job } });
+function serverAnswer(id: unknown, result: unknown): string {
+  return JSON.stringify({ id, ok: true, revision: null, can_undo: null, can_redo: null, has_unsaved_changes: null, result });
 }
 
 function jobRefusal(id: unknown, message: string): string {
@@ -83,9 +83,9 @@ export class ProjectSimulationJobs {
   private starting: Promise<string> | null = null;
   private latest: ReturnType<typeof runFrozenProject> | null = null;
   private readonly options: ProjectJobOptions;
-  private readonly service: VehicleModelingServiceChildProcess;
+  private readonly service: JsonLineCommandProcess;
 
-  constructor(options: ProjectJobOptions, service: VehicleModelingServiceChildProcess) {
+  constructor(options: ProjectJobOptions, service: JsonLineCommandProcess) {
     this.options = options;
     this.service = service;
   }
@@ -101,41 +101,44 @@ export class ProjectSimulationJobs {
       }
       const { name, file, source_directory } = frozen.result;
       if (name === '.' || name === '..') throw new Error(`project name '${name}' cannot name a result subdirectory`);
-      const root = this.options.resultsRoot ?? join(source_directory ?? this.options.vehicleProjectsDirectory, 'simulation_results');
+      const root = projectResultsRoot(this.options, source_directory);
       const parent = join(root, name);
       await mkdir(parent, { recursive: true });
       const jobId = ++this.sequence;
-      const output = join(parent, `${new Date().toISOString().replaceAll(':', '-')}-${jobId}`);
+      const output = join(parent, jobResultDirectoryName(jobId));
       const report: ProjectJob = {
         job_id: jobId, project_name: name, project_revision: frozen.revision,
         status: 'running', phase: null, time_seconds: null, end_time_seconds: null,
         result_directory: null, failure_record: null, reason: null,
       };
       this.latest = runFrozenProject(report, this.options.jobCommand ?? 'orvd_simulate_project', file, this.options.dataRoot, snapshot, output);
-      return jobAnswer(id, report);
+      return serverAnswer(id, { job: report });
     } catch (error) {
       await removeTree(snapshot);
       throw error;
     }
   }
 
-  reply(request: { command?: string; id?: unknown; job_id?: unknown } | null): Promise<string> | undefined {
+  reply(request: { command?: string; id?: unknown; job_id?: unknown; project_directory?: string } | null): Promise<string> | undefined {
     const id = request?.id ?? null;
     const job = this.latest?.report.job_id === request?.job_id ? this.latest : null;
     switch (request?.command) {
+      case 'list_results':
+        return listProjectResults(projectResultsRoot(this.options, request.project_directory))
+          .then((results) => serverAnswer(id, { results }));
       case 'start_job':
         if (this.starting || this.latest?.report.status === 'running') return Promise.resolve(jobRefusal(id, 'a project job is already running'));
         this.starting = this.start(id).catch((error) => jobRefusal(id, error.message)).finally(() => { this.starting = null; });
         return this.starting;
       case 'get_job':
-        return Promise.resolve(this.starting).then(() => jobAnswer(id, this.latest?.report ?? null));
+        return Promise.resolve(this.starting).then(() => serverAnswer(id, { job: this.latest?.report ?? null }));
       case 'cancel_job':
         if (!job) break;
-        return job.cancel().then(() => jobAnswer(id, job.report));
+        return job.cancel().then(() => serverAnswer(id, { job: job.report }));
       case 'clear_job':
         if (!job) break;
         this.latest = null;
-        return Promise.resolve(jobAnswer(id, null));
+        return Promise.resolve(serverAnswer(id, { job: null }));
       default:
         return undefined;
     }

@@ -14,11 +14,12 @@ test('the service and the folder of projects are required; the catalogue, host a
   assert.ok(isAbsolute(defaults.vehicleProjectsDirectory) && defaults.vehicleProjectsDirectory.endsWith('/projects'));
   assert.deepEqual([defaults.host, defaults.port, defaults.startingPointsPath], ['127.0.0.1', 6651, null]);
   const given = parseVehicleModelingServerArguments(['--port', '7000', '--host', '0.0.0.0', '--starting-points', 'catalogue.json', '--data-root', 'other/data', '--vehicle-projects', '/p', '--service', 'x',
-    '--job-command', 'bin/worker', '--results-root', 'results']);
+    '--job-command', 'bin/worker', '--result-command', 'bin/reader', '--results-root', 'results']);
   assert.deepEqual([given.host, given.port, given.vehicleProjectsDirectory], ['0.0.0.0', 7000, '/p']);
   assert.ok(isAbsolute(given.dataRoot) && given.dataRoot.endsWith('/other/data'));
   assert.ok(given.startingPointsPath !== null && isAbsolute(given.startingPointsPath) && given.startingPointsPath.endsWith('/catalogue.json'));
   assert.ok(given.jobCommand && isAbsolute(given.jobCommand) && given.jobCommand.endsWith('/bin/worker'));
+  assert.ok(given.resultCommand && isAbsolute(given.resultCommand) && given.resultCommand.endsWith('/bin/reader'));
   assert.ok(given.resultsRoot && isAbsolute(given.resultsRoot) && given.resultsRoot.endsWith('/results'));
 });
 

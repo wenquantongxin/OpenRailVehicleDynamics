@@ -1,0 +1,4 @@
+add_executable(orvd_read_simulation_results read_simulation_results.cc)
+orvd_configure_first_party_target(orvd_read_simulation_results)
+target_link_libraries(orvd_read_simulation_results PRIVATE
+    orvd_vehicle_simulation nlohmann_json::nlohmann_json)

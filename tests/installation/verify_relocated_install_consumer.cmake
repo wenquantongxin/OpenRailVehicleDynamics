@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 foreach(required_variable
         ORVD_BUILD_DIR
         ORVD_SOURCE_DIR
+        PYTHON_EXECUTABLE
         INSTALLATION_SOURCE_DIR
         WORK_ROOT
         CMAKE_GENERATOR_NAME
@@ -429,6 +430,10 @@ if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")
 endif()
 run_installed_consumer(vehicle_simulation_installation_smoke
     "${WORK_ROOT}/simulation-result" "${project_simulation_result}")
+run_checked("reading a time window with the relocated result command"
+    "${PYTHON_EXECUTABLE}" "${INSTALLATION_SOURCE_DIR}/read_free_fall_window.py"
+    "${relocated_prefix}/${INSTALL_BINDIR}/orvd_read_simulation_results${EXECUTABLE_SUFFIX}"
+    "${project_simulation_result}")
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")

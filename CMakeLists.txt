@@ -162,7 +162,8 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     libs/scene_record
     libs/scene_stream
     libs/equilibrium
-    apps/simulate_project)
+    apps/simulate_project
+    apps/read_simulation_results)
 foreach(product_module_relative_path IN LISTS ORVD_PRODUCT_MODULE_DIRECTORIES)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${product_module_relative_path}/CMakeLists.txt")
         add_subdirectory(${product_module_relative_path})
@@ -224,6 +225,23 @@ if(ORVD_BUILD_STATE_STREAM)
 endif()
 
 # --- Installable package ---
+set(ORVD_PRODUCT_COMMANDS orvd_simulate_project orvd_read_simulation_results)
+# Installed products resolve co-installed libraries relative to the executable.
+# A separate shared dependency prefix is selected by the runtime loader environment.
+if(UNIX)
+    file(RELATIVE_PATH library_from_bin "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+    if(APPLE)
+        set(loader_origin "@loader_path")
+    else()
+        set(loader_origin "$ORIGIN")
+    endif()
+    set(command_rpath "${loader_origin}/${library_from_bin}")
+    list(APPEND command_rpath ${CMAKE_INSTALL_RPATH})
+    set_target_properties(${ORVD_PRODUCT_COMMANDS} PROPERTIES
+        INSTALL_RPATH "${command_rpath}" INSTALL_RPATH_USE_LINK_PATH FALSE)
+endif()
+install(TARGETS ${ORVD_PRODUCT_COMMANDS} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 # The installable first-party targets form the documented surface. The
 # rigid-tree archive is exported only because a static modelling archive must
 # retain its private implementation link edge; no vendored or proprietary

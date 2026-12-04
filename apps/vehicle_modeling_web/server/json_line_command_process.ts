@@ -1,36 +1,35 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
-// The modelling service as a child process. The service answers every input
-// line with exactly one output line, in order, so lines are exchanged strictly
-// one at a time: a request line is written only after the previous one has
-// been answered, and the next line the service writes is the answer to the
-// line just sent. Its standard error is passed through for people to read.
+// A resident command answers each input line with one output line, in order.
+// Each child has its own request queue; its diagnostics go to standard error.
 
-export class VehicleModelingServiceChildProcess {
+export class JsonLineCommandProcess {
   private readonly child;
+  private readonly closed: Promise<void>;
   private pendingAnswer: { resolve: (line: string) => void; reject: (error: Error) => void } | null = null;
   private exchanges: Promise<unknown> = Promise.resolve();
   private state: 'running' | 'stopping' | 'ended' = 'running';
 
   /** onEnd is called once if the service ends or cannot be started, unless stop() asked for it. */
-  constructor(servicePath: string, dataRoot: string, onEnd: (ending: string) => void) {
-    this.child = spawn(servicePath, ['--data-root', dataRoot], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(executable: string, args: string[], onEnd: (ending: string) => void) {
+    this.child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'inherit'] });
     const end = (ending: string): void => {
-      if (this.state === 'running') {
-        this.state = 'ended';
-        this.pendingAnswer?.reject(new Error(`the modelling service ${ending}`));
-        this.pendingAnswer = null;
-        onEnd(ending);
-      }
+      const unexpected = this.state === 'running';
+      this.state = 'ended';
+      this.pendingAnswer?.reject(new Error(`${executable} ${ending}`));
+      this.pendingAnswer = null;
+      if (unexpected) onEnd(ending);
     };
     this.child.on('error', (error) => end(`could not be run: ${error.message}`));
-    this.child.on('exit', (code, signal) => end(signal === null ? `exited with code ${code}` : `was ended by ${signal}`));
+    this.closed = new Promise((done) => this.child.once('close', (code, signal) => {
+      end(signal === null ? `exited with code ${code}` : `was ended by ${signal}`);
+      done();
+    }));
     createInterface({ input: this.child.stdout }).on('line', (line) => {
       const answer = this.pendingAnswer;
       if (answer === null) {
-        throw new Error(`the modelling service wrote a line no request asked for: ${line}`);
+        throw new Error(`${executable} wrote a line no request asked for: ${line}`);
       }
       this.pendingAnswer = null;
       answer.resolve(line);
@@ -42,6 +41,7 @@ export class VehicleModelingServiceChildProcess {
     const answered = this.exchanges.then(
       () =>
         new Promise<string>((resolve, reject) => {
+          if (this.state !== 'running') throw new Error(`${this.child.spawnfile} is no longer accepting requests`);
           this.pendingAnswer = { resolve, reject };
           this.child.stdin.write(`${requestLine}\n`);
         }),
@@ -51,13 +51,11 @@ export class VehicleModelingServiceChildProcess {
   }
 
   /** Ends the service the way the protocol provides: by ending its input. */
-  async stop(): Promise<void> {
-    if (this.state !== 'running') {
-      return;
+  stop(): Promise<void> {
+    if (this.state === 'running') {
+      this.state = 'stopping';
+      this.child.stdin.end();
     }
-    this.state = 'stopping';
-    const exited = once(this.child, 'exit');
-    this.child.stdin.end();
-    await exited;
+    return this.closed;
   }
 }

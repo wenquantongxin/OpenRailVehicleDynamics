@@ -4,14 +4,15 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
+import { JsonLineCommandProcess } from './json_line_command_process.ts';
 import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
 import type { ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
 import type { TerminalConversation } from './terminal_conversation.ts';
-import { VehicleModelingServiceChildProcess } from './vehicle_modeling_service_child_process.ts';
 
 export interface VehicleModelingHttpServerOptions extends ProjectJobOptions {
   servicePath: string;
+  resultCommand?: string;
   host: string;
   port: number;
   staticDirectory: string;
@@ -72,8 +73,9 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     ['/api/project_starting_points', JSON.stringify(options.startingPoints)],
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
-  const service = new VehicleModelingServiceChildProcess(options.servicePath, options.dataRoot,
-    (ending) => { void jobs.stop().then(() => onServiceEnd(ending)); });
+  let reader: JsonLineCommandProcess | undefined;
+  const service = new JsonLineCommandProcess(options.servicePath, ['--data-root', options.dataRoot],
+    (ending) => { void Promise.all([jobs.stop(), reader?.stop()]).then(() => onServiceEnd(ending)); });
   const jobs = new ProjectSimulationJobs(options, service);
 
   async function relayCommand(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -85,7 +87,19 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
       response.end(JSON.stringify({ message: 'the request body is not JSON' }));
       return;
     }
-    const answerLine = await (jobs.reply(command) ?? service.exchange(JSON.stringify(command)));
+    let answerLine: string;
+    switch (command?.command) {
+      case 'open_result':
+      case 'list_channels':
+      case 'read_curves': {
+        reader ??= new JsonLineCommandProcess(options.resultCommand ?? 'orvd_read_simulation_results', [],
+          () => { reader = undefined; });
+        answerLine = await reader.exchange(JSON.stringify({ ...command, result_directory: resolve(command.result_directory) }));
+        break;
+      }
+      default:
+        answerLine = await (jobs.reply(command) ?? service.exchange(JSON.stringify(command)));
+    }
     response.writeHead(200, jsonHeaders);
     response.end(answerLine);
   }
@@ -152,7 +166,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
     close: async () => {
       http.closeAllConnections();
       await new Promise<void>((done) => http.close(() => done()));
-      await jobs.stop();
+      await Promise.all([jobs.stop(), reader?.stop()]);
       await service.stop();
     },
   };

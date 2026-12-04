@@ -1,5 +1,5 @@
 // The modelling server: serves the built interface and relays its commands
-// to one resident orvd_vehicle_modeling_service.
+// to the modelling service and a separate, on-demand results reader.
 //
 // USAGE
 //
@@ -26,6 +26,7 @@
 //                                without a terminal refuses to start
 //   --data-root DIRECTORY         data root for library datasets.
 //   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
+//   --result-command PATH        results reader (default orvd_read_simulation_results on PATH)
 //   --results-root DIRECTORY     otherwise simulation_results in the project's directory,
 //                                or in --vehicle-projects until the project is saved
 //   --starting-points FILE       the catalogue of the starting points a new
@@ -47,6 +48,10 @@
 //     status (running/completed/cancelled/failed), phase, time_seconds, end_time_seconds,
 //     result_directory, failure_record and reason. Only a completed job has a result directory.
 //     Unavailable values are null, including the enclosing revision.
+//     list_results lists published results under the configured root (or beside project_directory,
+//     defaulting to --vehicle-projects). It returns results with project_name and result_directory.
+//     open_result, list_channels and read_curves each take a result_directory. A separate
+//     results reader answers them, with its own request queue and a cache for the last directory.
 //     Other commands use the service protocol (tools/vehicle_modeling_service/vehicle_modeling_service.cc).
 //     Requests to that service are exchanged one line at a time. A request whose Origin
 //     names another host than its Host is refused with 403.
@@ -76,6 +81,7 @@ export const bundledDataRoot = fileURLToPath(new URL('../../../', import.meta.ur
 
 export interface VehicleModelingServerArguments extends ProjectJobOptions {
   servicePath: string;
+  resultCommand?: string;
   host: string;
   port: number;
   startingPointsPath: string | null;
@@ -84,6 +90,7 @@ export interface VehicleModelingServerArguments extends ProjectJobOptions {
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
   let servicePath: string | null = null;
   let jobCommand: string | undefined;
+  let resultCommand: string | undefined;
   let resultsRoot: string | undefined;
   let vehicleProjectsDirectory: string | null = null;
   let host = '127.0.0.1';
@@ -99,6 +106,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
     seen.add(key);
     if (key === '--service') servicePath = resolve(value);
     else if (key === '--job-command') jobCommand = resolve(value);
+    else if (key === '--result-command') resultCommand = resolve(value);
     else if (key === '--results-root') resultsRoot = resolve(value);
     else if (key === '--vehicle-projects') vehicleProjectsDirectory = resolve(value);
     else if (key === '--data-root') dataRoot = resolve(value);
@@ -111,7 +119,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   }
   if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
-  return { servicePath, jobCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
+  return { servicePath, jobCommand, resultCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

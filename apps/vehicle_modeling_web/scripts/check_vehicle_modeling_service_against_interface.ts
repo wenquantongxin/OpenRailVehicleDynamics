@@ -39,8 +39,8 @@
 // no kind and no property is named here.
 // Exits non-zero at the first broken expectation.
 //
-// Usage: npm run check-service -- <service binary> <repository root> <job command>
-// Runs a complete job over HTTP with the supplied executable.
+// Usage: npm run check-service -- <service binary> <repository root> <job command> [result command]
+// Runs jobs and reads their curves over HTTP. The reader defaults to orvd_read_simulation_results on PATH.
 
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -79,9 +79,9 @@ import {
 import { checkStatus, VehicleEditingSession, previewIsStale, type OpenChoice, type SessionState } from '../src/session/vehicle_editing_session.ts';
 import type { ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
 
-const [servicePath, repositoryRoot, jobCommand] = process.argv.slice(2);
+const [servicePath, repositoryRoot, jobCommand, resultCommand] = process.argv.slice(2);
 if (servicePath === undefined || repositoryRoot === undefined || jobCommand === undefined) {
-  throw new Error('usage: npm run check-service -- <service binary> <repository root> <job command>');
+  throw new Error('usage: npm run check-service -- <service binary> <repository root> <job command> [result command]');
 }
 
 const library = (folder: string, ...path: string[]): string => resolve(join(repositoryRoot, 'vehicle_library', folder, ...path));
@@ -881,6 +881,37 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   assert.deepEqual([metadata.vehicle_name, metadata.terminal_time_nanoseconds], [job.project_name, 2000000]);
   assert.equal(await readFile(join(completed.result_directory, 'COMPLETE'), 'utf8'), `${metadata.sample_count} samples\n`);
 
+  await accepted('set_property', { ...duration, value: '0.004' });
+  await requestJob('start_job');
+  const longer = await waitForJob();
+  assert.equal(longer.status, 'completed', longer.reason ?? '');
+  assert.ok(longer.result_directory);
+  const listed = (await accepted('list_results')).result as { results: { result_directory: string; project_name: string }[] };
+  assert.deepEqual(new Set(listed.results.map((entry) => entry.result_directory)), new Set([completed.result_directory, longer.result_directory]));
+
+  const table = 'observations.tsv';
+  const first = { result_directory: completed.result_directory, table };
+  const opened = (await accepted('open_result', first)).result as { start_time_nanoseconds: number; terminal_time_nanoseconds: number; tables: string[] };
+  assert.deepEqual([opened.start_time_nanoseconds, opened.terminal_time_nanoseconds], [0, 2000000]);
+  assert.ok(opened.tables.includes(table));
+  const { channels } = (await accepted('list_channels', first)).result as {
+    channels: { quantity: string; title: { en: string; zh: string }; unit: string }[];
+  };
+  const lateral = channels.findIndex((channel) => channel.quantity === 'lateral_meters');
+  assert.ok(lateral >= 0);
+  assert.equal(channels[lateral]!.unit, 'm');
+  assert.match(channels[lateral]!.title.zh, /横/);
+  assert.ok(channels[lateral]!.title.en.length);
+  // Ask both windows for the same channel up to 4 ms, switching back without another open.
+  for (const [result_directory, lastNanoseconds] of [[longer.result_directory, 4000000], [completed.result_directory, 2000000]] as const) {
+    const { curves } = (await accepted('read_curves', {
+      result_directory, table, channel_indices: [lateral], start_nanoseconds: 1000000, end_nanoseconds: 4000000, pixel_width: 100,
+    })).result as { curves: { segments: [number, number][][] }[] };
+    const [points] = curves[0]!.segments;
+    assert.equal(points![0]![0], 1000000);
+    assert.equal(points!.at(-1)![0], lastNanoseconds);
+  }
+
   await accepted('set_property', { ...duration, value: '20' });
   await requestJob('start_job');
   const advancing = await waitForJob((job) => job.phase === 'advance' && (job.time_seconds ?? 0) > 0);
@@ -896,7 +927,7 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   const failure = JSON.parse(await readFile(failed.failure_record, 'utf8'));
   assert.equal(failure.numerical_failure_reason, 'advance_work_budget_exhausted');
   assert.equal(failed.reason, failure.original_message);
-  return 'background jobs: located refusal, warning-only snapshot completion, cancellation during advance and recorded integration failure';
+  return 'background jobs: located refusal, warning-only snapshot completion, cancellation and recorded integration failure; curves from two results read by directory';
 }
 
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free
@@ -910,6 +941,7 @@ try {
   const options = {
     servicePath: resolve(servicePath),
     jobCommand: resolve(jobCommand),
+    resultCommand: resultCommand && resolve(resultCommand),
     dataRoot: resolve(repositoryRoot),
     host: '127.0.0.1',
     port: 0,
