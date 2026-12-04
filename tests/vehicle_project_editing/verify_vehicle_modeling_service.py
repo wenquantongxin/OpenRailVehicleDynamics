@@ -121,12 +121,12 @@ def session_of(response):
     return tuple(response[field] for field in SESSION_FIELDS)
 
 
-def require_check_refusal(service, subject, message_fragment):
+def require_check_refusal(service, subject, message_fragment, field=None):
     report = service.accepted("check")["result"]
     assert not report["passed"], report
     refusal, = report["refusals"]
     assert message_fragment in refusal["message"], refusal
-    assert refusal == {"subject": subject, "property": None, "message": refusal["message"]}, refusal
+    assert refusal == {"subject": subject, "property": field, "message": refusal["message"]}, refusal
 
 
 def is_vector(value):
@@ -1671,7 +1671,8 @@ def main():
     assert (opened["revision"], opened["can_undo"], opened["can_redo"]) == (0, False, False)
     interface = contact["declaration"]["interfaces"][0]
     require_check_refusal(service, {"element": {"kind": "contact_interface",
-                                                "name": interface["interface_name"]}}, missing_body)
+                                                "name": interface["interface_name"]}},
+                          missing_body, "wheel_body_name")
     assert service.accepted("get_preview")["result"]["preview"] is None
 
     reopened = service.accepted("open_vehicle", **irw)

@@ -10,7 +10,8 @@
 
 #include <Eigen/Core>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_longitudinal_cruise_event_session.h"
 #include "orvd/configuration/load_irw_longitudinal_cruise_controller.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
@@ -99,12 +100,14 @@ void Run(const std::filesystem::path& vehicle_path,
     const auto startup =
         orvd::configuration::LoadResolvedStartupStateFromJsonFile(
             startup_path);
-    auto line = orvd::configuration::LoadTrackGeometryFromJsonFile(line_path);
-    auto scenario = orvd::configuration::AssembleIrwContactScenario(
-        vehicle, startup, std::move(line), data_root,
-        orvd::test::LoadStandardGaugeCrossSection(data_root));
-    auto& assembled = scenario->vehicle_system();
-    auto& accepted = scenario->initial_context().context();
+    auto line = orvd::configuration::LoadTrackGeometryRecordFromJsonFile(line_path);
+    auto input = orvd::test::ContactAssemblyInput(
+        vehicle, startup, orvd::test::ReferenceContact(data_root, "irw"),
+        {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), nullptr});
+    input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, data_root);
+    auto& assembled = *scenario.vehicle_system;
+    auto& accepted = *scenario.initial_context;
     auto cruise_asset = orvd::configuration::
         LoadIrwLongitudinalCruiseControllerFromJsonFile(controller_path);
     const double target_speed =

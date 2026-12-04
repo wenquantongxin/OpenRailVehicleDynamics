@@ -8,11 +8,10 @@
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
-#include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
+#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 namespace orvd::configuration {
 
-class AssembledVehicleContactScenario;
 namespace internal {
 struct BoundWheelRailContact;
 }
@@ -63,17 +62,12 @@ class Gz18WheelRailContact {
     [[nodiscard]] const wheel_rail_contact::WheelRailContactModel& model(
         wheel_rail_contact::WheelSide side) const;
    private:
-    friend class AssembledVehicleContactScenario;
     friend std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
         const std::filesystem::path&, const StartupWheelRailBinding&, double,
         const TrackCrossSection&);
 
     explicit Gz18WheelRailContact(
         std::unique_ptr<internal::BoundWheelRailContact> implementation);
-
-    [[nodiscard]] std::unique_ptr<
-        wheel_rail_contact::WheelRailContactRuntimePersonality>
-    ReleaseRuntimePersonality();
 
     std::unique_ptr<internal::BoundWheelRailContact> implementation_;
 };

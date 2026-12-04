@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "../vehicle_project/configuration_record_comparison.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
@@ -98,7 +98,6 @@ std::unique_ptr<AssembledVehicleSystem> RequireDeclarationAndAssembly(
     Require(topology.carriers.size() == declared.contact.carriers.size() &&
                 topology.interfaces.size() == declared.contact.interfaces.size(),
             "declaration generation changed the contact dimensions");
-    Require(topology.active_torque_couples.empty(), "contact declaration created active torques");
     for (std::size_t carrier_index = 0; carrier_index < topology.carriers.size(); ++carrier_index) {
         const auto& input = declared.contact.carriers[carrier_index];
         const auto& output = topology.carriers[carrier_index];
@@ -441,14 +440,16 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
     for (auto& interface : record.declaration.interfaces)
         interface.carrier_name = "projection." + interface.carrier_name;
     const auto line =
-        LoadTrackGeometryFromJsonFile(root / "track_library/geometries/straight_level_1100m.json");
-    const auto scenario = AssembleVehicleContactScenario(
-        vehicle, startup, record, line, root,
-        orvd::test::LoadStandardGaugeCrossSection(root));
-    const auto& plan = *scenario->vehicle_system().contact_force_plan();
+        LoadTrackGeometryRecordFromJsonFile(root / "track_library/geometries/straight_level_1100m.json");
+    record.wheel.wheel_lateral_datum_magnitude_meters = 0.75;
+    const auto input = orvd::test::ContactAssemblyInput(
+        vehicle, startup, record,
+        {line, orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, root);
+    const auto& plan = *scenario.vehicle_system->contact_force_plan();
     for (int carrier_index = 0; carrier_index < plan.carrier_count(); ++carrier_index) {
         const auto& carrier = plan.carrier_definition(carrier_index);
-        const auto& placements = scenario->initial_context().wheel_pair_placements();
+        const auto& placements = scenario.wheel_pair_placements;
         const auto placement =
             std::ranges::find(placements, carrier.body_name,
                               &ResolvedWheelPairPlacement::station_reference_body_name);
@@ -457,12 +458,10 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
                         placement->track_station_meters,
                 "an aliased carrier did not bind its body's resolved station");
     }
-    record.wheel.wheel_lateral_datum_magnitude_meters = 0.75;
-    const auto prepared = PrepareVehicleContact(
-        vehicle, startup, record, root, orvd::test::LoadStandardGaugeCrossSection(root));
-    Require(prepared.personality->pose_constants(WheelSide::kRight).wheel_lateral_datum_meters ==
+    Require(!scenario.vehicle_system->active_torque_plan(), "passive contact created active torques");
+    Require(plan.pose_constants(WheelSide::kRight).wheel_lateral_datum_meters ==
                     0.75 &&
-                prepared.personality->pose_constants(WheelSide::kLeft).wheel_lateral_datum_meters ==
+                plan.pose_constants(WheelSide::kLeft).wheel_lateral_datum_meters ==
                     -0.75,
             "runtime contact ignored the supplied record's wheel datum");
 }

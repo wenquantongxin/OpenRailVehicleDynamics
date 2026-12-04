@@ -6,6 +6,11 @@
 #include <stdexcept>
 #include <utility>
 
+#include "orvd/forces/vehicle_force_plan.h"
+#include "project_assembly_declarations.h"
+#include "record_validation_error.h"
+#include "vehicle_definition_validation.h"
+
 namespace orvd::vehicle_project {
 namespace {
 
@@ -43,28 +48,30 @@ class ObjectNames {
     }
 
     std::string Resolve(const std::string& scope, const std::string& relative,
-                        const std::string& owner, std::string_view field) const {
+                        cfg::internal::RecordLocation owner) const {
         auto address = SubsystemObjectAddress(scope, relative);
-        RequireDeclared(address, owner, field);
+        RequireDeclared(address, owner);
         return address;
     }
 
-    void RequireLocalInitial(const std::string& scope, const std::string& address) const {
+    void RequireLocalInitial(const std::string& scope, const std::string& address,
+                             std::type_index record_type) const {
         // Initial-state rows already carry their declaring scope. Only initial_values
         // can reach into a descendant's specification.
         if (address.find('/', scope.empty() ? 0 : scope.size() + 1) != std::string::npos)
             throw std::invalid_argument("initial_state for '" + address +
                                         "' must be declared in its own definition");
-        RequireDeclared(address, address, "initial_state");
+        RequireDeclared(address, {record_type, address, {}});
     }
 
   private:
-    void RequireDeclared(const std::string& address, const std::string& owner,
-                         std::string_view field) const {
+    void RequireDeclared(const std::string& address, const cfg::internal::RecordLocation& owner) const {
         const auto found = solver_names_.find(cfg::SolverObjectName(address));
         if (found == solver_names_.end() || found->second != address)
-            throw std::invalid_argument("'" + owner + "' " + std::string(field) +
-                                        " refers to undeclared object '" + address + "'");
+            throw cfg::internal::RecordValidationError(
+                owner.record_type, owner.record_name,
+                "'" + owner.record_name + "' " + owner.field_name + " refers to undeclared object '" +
+                    address + "'", owner.field_name);
     }
     std::map<std::string, std::string> solver_names_;
 };
@@ -119,16 +126,16 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
         body.name = SubsystemObjectAddress(path, body.name);
     for (auto& frame : mechanics.fixed_frames) {
         frame.name = SubsystemObjectAddress(path, frame.name);
-        frame.body_name = names.frames.Resolve(path, frame.body_name, frame.name, "body_name");
+        frame.body_name = names.frames.Resolve(path, frame.body_name, {typeid(frame), frame.name, "body_name"});
     }
     VisitMechanicalJointFamilies([&](auto family) {
         for (auto& joint : mechanics.*family) {
             has_records = true;
             joint.name = SubsystemObjectAddress(path, joint.name);
             joint.parent_frame_name = names.frames.Resolve(path, joint.parent_frame_name,
-                                                           joint.name, "parent_frame_name");
+                                                           {typeid(joint), joint.name, "parent_frame_name"});
             joint.child_frame_name =
-                names.frames.Resolve(path, joint.child_frame_name, joint.name, "child_frame_name");
+                names.frames.Resolve(path, joint.child_frame_name, {typeid(joint), joint.name, "child_frame_name"});
         }
     });
     VisitMechanicalForceFamilies([&](auto family) {
@@ -137,9 +144,9 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
                 force.reference_frame_name.contains('/') || force.opposite_frame_name.contains('/');
             force.name = SubsystemObjectAddress(path, force.name);
             force.reference_frame_name = names.frames.Resolve(path, force.reference_frame_name,
-                                                              force.name, "reference_frame_name");
+                                                              {typeid(force), force.name, "reference_frame_name"});
             force.opposite_frame_name = names.frames.Resolve(path, force.opposite_frame_name,
-                                                             force.name, "opposite_frame_name");
+                                                             {typeid(force), force.name, "opposite_frame_name"});
             if (connects_descendants) {
                 (connections.*family).push_back(std::move(force));
             } else {
@@ -158,23 +165,22 @@ void ResolveContact(cfg::MechanicalAssemblyBlock& block, const AssemblyNames& na
     if (!block.contact) {
         for (auto& name : stations)
             name =
-                names.frames.Resolve(path, name, path, "wheel_pair_station_reference_body_names");
+                names.frames.Resolve(path, name, {typeid(block.mechanics), path, "wheel_pair_station_reference_body_names"});
         return;
     }
     for (auto& carrier : block.contact->carriers) {
         carrier.carrier_name = SubsystemObjectAddress(path, carrier.carrier_name);
         carrier.body_name =
-            names.frames.Resolve(path, carrier.body_name, carrier.carrier_name, "body_name");
+            names.frames.Resolve(path, carrier.body_name, {typeid(carrier), carrier.carrier_name, "body_name"});
     }
     for (auto& interface : block.contact->interfaces) {
         interface.interface_name = SubsystemObjectAddress(path, interface.interface_name);
         interface.carrier_name = names.carriers.Resolve(path, interface.carrier_name,
-                                                        interface.interface_name, "carrier_name");
+                                                        {typeid(interface), interface.interface_name, "carrier_name"});
         interface.wheel_body_name = names.frames.Resolve(
-            path, interface.wheel_body_name, interface.interface_name, "wheel_body_name");
+            path, interface.wheel_body_name, {typeid(interface), interface.interface_name, "wheel_body_name"});
         if (auto& joint = interface.independent_wheel_revolute_joint_name)
-            *joint = names.joints.Resolve(path, *joint, interface.interface_name,
-                                          "independent_wheel_revolute_joint_name");
+            *joint = names.joints.Resolve(path, *joint, {typeid(interface), interface.interface_name, "independent_wheel_revolute_joint_name"});
     }
     stations = cfg::CollectWheelPairStationReferenceBodyNames(*block.contact);
 }
@@ -182,7 +188,7 @@ void ResolveContact(cfg::MechanicalAssemblyBlock& block, const AssemblyNames& na
 void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBlock& block,
                          const AssemblyNames& names) {
     for (const auto& body : state.free_bodies) {
-        names.frames.RequireLocalInitial(block.instance_path, body.body_name);
+        names.frames.RequireLocalInitial(block.instance_path, body.body_name, typeid(body));
         if (state.reference_frame == InitialStateReferenceFrame::kTrack) {
             block.free_bodies.emplace_back(body.TrackStartupState());
         } else {
@@ -194,7 +200,7 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
     }
     const auto take = [&](auto& records, const ObjectNames& objects, auto key) {
         for (const auto& record : records)
-            objects.RequireLocalInitial(block.instance_path, record.*key);
+            objects.RequireLocalInitial(block.instance_path, record.*key, typeid(record));
         return std::move(records);
     };
     block.revolute_joints =
@@ -225,7 +231,77 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
     }
 }
 
+cfg::MechanicalAssemblyInput ResolveBlocks(const SubsystemDefinition& root_model,
+                                          std::optional<std::vector<ResolvedSubsystemInitialState>> states) {
+    cfg::MechanicalAssemblyInput input{};
+    AssemblyNames names;
+    std::vector<ScopedDefinition> ordered;
+    CollectDefinitions(root_model, "", names, ordered);
+    std::map<std::string, ProjectInitialState> states_by_path;
+    if (states) {
+        for (auto& [path, state] : *states)
+            states_by_path.emplace(std::move(path), std::move(state));
+    }
+    for (const auto& [path, model] : ordered) {
+        cfg::MechanicalAssemblyBlock block{};
+        block.instance_path = path;
+        block.mechanics = model.vehicle_definition;
+        block.contact = model.contact_declaration;
+        const bool has_local_mechanics =
+            ResolveMechanics(block.mechanics, input.connections, names, path);
+        ResolveContact(block, names);
+        // Parent connections have been resolved against the entire tree. The remaining
+        // declaration, including its identifiers, follows the same rules as a single model.
+        if (!root_model.subsystems.empty())
+            internal::RequireMechanicalDeclaration(
+                block.mechanics, block.contact ? &*block.contact : nullptr, path);
+        if (states) {
+            auto& initial = states_by_path[path];
+            if (!path.empty())
+                internal::RequireSubsystemInvariants(model, path, initial);
+            ResolveInitialState(initial, block, names);
+        }
+        if (has_local_mechanics || block.contact || !block.series_spring_viscous_dampers.empty() ||
+            !block.point_to_point_series_spring_bilinear_dampers.empty() ||
+            !block.translational_spring_dampers.empty())
+            input.blocks.push_back(std::move(block));
+    }
+    return input;
+}
+
 }  // namespace
+
+void internal::RequireMechanicalDeclaration(const cfg::VehicleDefinition& vehicle,
+                                          const cfg::VehicleContactDeclaration* contact,
+                                          const std::string& instance_path) {
+    const auto path = SubsystemObjectAddress(instance_path, "$.model.vehicle_definition");
+    try {
+        cfg::internal::RequireVehicleDefinitionDeclarationInvariants(vehicle, path);
+    } catch (const cfg::internal::StationReferenceError& error) {
+        if (contact) {
+            const auto& carrier = contact->carriers.at(error.index);
+            throw cfg::internal::RecordValidationError(typeid(carrier), carrier.carrier_name,
+                                                       error.what(), "body_name");
+        }
+        throw;
+    }
+}
+
+void internal::ThrowProjectForceRefusal(const configuration::MechanicalAssemblyInput& input,
+                                        const forces::ForceElementValidationError& error) {
+    const auto locate = [&](const cfg::VehicleDefinition& definition) {
+        VisitMechanicalForceFamilies([&](auto family) {
+            for (const auto& force : definition.*family) {
+                if (cfg::SolverObjectName(force.name) == error.element_name)
+                    throw cfg::internal::RecordValidationError(typeid(force), force.name, error.what());
+            }
+        });
+    };
+    for (const auto& block : input.blocks)
+        locate(block.mechanics);
+    locate(input.connections);
+    throw error;
+}
 
 configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     const ProjectDocument& document,
@@ -251,31 +327,22 @@ configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     const SubsystemDefinition& root_model, double gravity_meters_per_second_squared,
     std::optional<cfg::MechanicalAssemblyTrack> track,
     std::optional<cfg::MechanicalContactSettings> contact) {
-    cfg::MechanicalAssemblyInput input{};
+    auto input = internal::ResolveInitializedModel(root_model);
     input.gravitational_acceleration_meters_per_second_squared = gravity_meters_per_second_squared;
     input.track = std::move(track);
     input.contact = std::move(contact);
-    AssemblyNames names;
-    std::vector<ScopedDefinition> ordered;
-    CollectDefinitions(root_model, "", names, ordered);
-    std::map<std::string, ProjectInitialState> states_by_path;
-    for (auto& [path, state] : ResolveSubsystemInitialStates(root_model))
-        states_by_path.emplace(std::move(path), std::move(state));
-    for (const auto& [path, model] : ordered) {
-        cfg::MechanicalAssemblyBlock block{};
-        block.instance_path = path;
-        block.mechanics = model.vehicle_definition;
-        block.contact = model.contact_declaration;
-        const bool has_local_mechanics =
-            ResolveMechanics(block.mechanics, input.connections, names, path);
-        ResolveContact(block, names);
-        if (model.initial_state)
-            ResolveInitialState(states_by_path.at(path), block, names);
-        if (has_local_mechanics || block.contact || !block.series_spring_viscous_dampers.empty() ||
-            !block.point_to_point_series_spring_bilinear_dampers.empty() ||
-            !block.translational_spring_dampers.empty())
-            input.blocks.push_back(std::move(block));
-    }
+    return input;
+}
+
+configuration::MechanicalAssemblyInput internal::ResolveInitializedModel(
+    const SubsystemDefinition& model) {
+    return ResolveBlocks(model, ResolveSubsystemInitialStates(model));
+}
+
+configuration::MechanicalAssemblyInput internal::ResolveProjectMechanicalDeclarations(
+    const SubsystemDefinition& model, double gravity) {
+    auto input = ResolveBlocks(model, {});
+    input.gravitational_acceleration_meters_per_second_squared = gravity;
     return input;
 }
 

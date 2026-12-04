@@ -28,10 +28,10 @@
 #include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/vehicle_contact_record.h"
+#include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
@@ -1792,11 +1792,10 @@ configuration::TrackIrregularityData ReferenceSeries(const std::filesystem::path
 void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
                                 const std::filesystem::path& root) {
     const auto project = editing_verification::PlacedProjectWithContact(vehicle);
-    const auto& section = project.track->cross_section;
-    const auto contact = configuration::PrepareVehicleContact(
-        project.vehicle_definition, vehicle_project::GenerateResolvedStartupState(project),
-        project.contact_record->definition, root, section);
     VehicleProjectEditingSession session(project, root);
+    editing_verification::RequireCheckPasses(session, "nominal track");
+    const auto nominal_assembly = session.checked_assembly();
+    const auto& nominal_contact = *nominal_assembly->vehicle_system().contact_force_plan();
     const std::array pages{ProjectSettings::kAlignment, ProjectSettings::kLevel,
                            ProjectSettings::kGaugeNarrowing, ProjectSettings::kTrackRoll};
     const auto same_bits = [](double a, double b) {
@@ -1847,7 +1846,7 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
         for (std::size_t i = 0; i < 2; ++i) {
             const auto side = i == 0 ? wheel_rail_contact::WheelSide::kLeft
                                      : wheel_rail_contact::WheelSide::kRight;
-            const auto& nominal = contact.personality->pose_constants(side);
+            const auto& nominal = nominal_contact.pose_constants(side);
             const auto& frames = drawing.section_frames[i];
             // On this horizontal straight the world X of the profile origin is its exact station.
             for (const auto& frame : frames) {
@@ -1925,7 +1924,7 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
                 "the dense survey was tessellated at sample density");
         const auto side =
             i == 0 ? wheel_rail_contact::WheelSide::kLeft : wheel_rail_contact::WheelSide::kRight;
-        const auto& constants = contact.personality->pose_constants(side);
+        const auto& constants = nominal_contact.pose_constants(side);
         for (double station = 23.; station < 30.; station += 0.005) {
             const auto high = std::ranges::lower_bound(frames, station, {},
                                                        [](const auto& f) { return f.origin.x(); });

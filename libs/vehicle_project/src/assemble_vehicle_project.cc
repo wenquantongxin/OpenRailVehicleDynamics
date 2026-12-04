@@ -6,20 +6,39 @@
 #include "orvd/track_geometry/track_inertial_frame.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "record_validation_error.h"
-#include "track_initial_pose.h"
-#include "vehicle_definition_validation.h"
+#include "project_assembly_declarations.h"
 
 namespace orvd::vehicle_project {
 namespace {
 
-std::array<double, 2> LineRange(const track_geometry::TrackGeometry& line) {
-    return {line.start_track_station_meters(), line.end_track_station_meters()};
+template <typename Assemble>
+auto WithProjectLocations(const configuration::MechanicalAssemblyInput& input, Assemble assemble) {
+    try {
+        return assemble(input);
+    } catch (const forces::ForceElementValidationError& error) {
+        internal::ThrowProjectForceRefusal(input, error);
+    } catch (const configuration::internal::RecordValidationError<>& error) {
+        if (error.field_name == "reference_frame")
+            throw configuration::internal::RecordValidationError(
+                error.record_type, error.record_name,
+                std::string(error.what()) + " at $.model.initial_state.reference_frame", error.field_name);
+        throw;
+    }
 }
 
-void IncludeStation(std::array<double, 2>& range, double station) {
-    range[0] = std::min(range[0], station);
-    range[1] = std::max(range[1], station);
+std::optional<std::array<double, 2>> StationRange(
+    const track_geometry::TrackGeometry* line,
+    const std::vector<configuration::ResolvedBodyPlacement>& bodies) {
+    if (!line)
+        return {};
+    std::array range{line->start_track_station_meters(), line->end_track_station_meters()};
+    for (const auto& body : bodies) {
+        range[0] = std::min(range[0], body.track_station_meters);
+        range[1] = std::max(range[1], body.track_station_meters);
+    }
+    return range;
 }
 
 }  // namespace
@@ -28,8 +47,10 @@ ProjectMechanicalDeclaration::ProjectMechanicalDeclaration(const VehicleProject&
     : vehicle(GenerateVehicleDefinition(project)), project_(project) {
     if (std::holds_alternative<configuration::VehicleContactDeclaration>(project.unpaired_contact))
         throw std::invalid_argument("$.run.contact: contact settings are required for the declared contact");
-    configuration::internal::RequireVehicleDefinitionDeclarationInvariants(vehicle,
-                                                                           "$.model.vehicle_definition");
+    // A leaf's declaration is self-contained. Parent endpoints are checked in the
+    // complete namespace by ResolveProjectAssemblyInput.
+    if (project.subsystems.empty())
+        internal::RequireMechanicalDeclaration(vehicle, contact() ? &contact()->declaration : nullptr, {});
 }
 
 const configuration::VehicleContactRecord* ProjectMechanicalDeclaration::contact() const {
@@ -49,63 +70,28 @@ double RequireProjectGravity(const VehicleProject& project) {
 
 std::unique_ptr<configuration::AssembledVehicleSystem>
 ProjectMechanicalDeclaration::AssembleMechanics(double gravity_meters_per_second_squared) const {
-    return configuration::AssembleVehicleSystem(vehicle, gravity_meters_per_second_squared,
-                                                contact() ? &contact()->declaration : nullptr);
+    return WithProjectLocations(
+        internal::ResolveProjectMechanicalDeclarations(ProjectModel(project_), gravity_meters_per_second_squared),
+        configuration::AssembleMechanicalDeclaration);
 }
 
 PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project,
                                                    const track_geometry::TrackGeometry* line) {
-    const auto& state = project.initial_state;
-    PlacedProjectInitialState placed{{{},
-                                      state.revolute_joints,
-                                      state.ball_rpy_joints,
-                                      state.series_spring_viscous_dampers,
-                                      state.point_to_point_series_spring_bilinear_dampers,
-                                      state.translational_spring_dampers},
-                                     std::nullopt};
-    if (project.track) {
-        placed.track_station_range_meters = LineRange(*line);
-    }
-    for (const auto& body : state.free_bodies) {
-        configuration::FreeBodyInitialPose pose{body.body_name, body.position_meters,
-                                                body.rotation_reference_from_body};
-        const auto& velocity =
-            body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second;
-        const auto& angular =
-            body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
-        if (state.reference_frame == InitialStateReferenceFrame::kTrack) {
-            if (!line)
-                throw std::invalid_argument("track initial coordinates require a line at $.run.track");
-            IncludeStation(*placed.track_station_range_meters, pose.position_meters.x());
-            placed.mechanical.free_bodies.push_back(
-                configuration::internal::PlaceBodyOnTrack(pose, *line, velocity, angular));
-        } else {
-            placed.mechanical.free_bodies.push_back({std::move(pose), velocity, angular});
-        }
-    }
+    PlacedProjectInitialState placed;
+    placed.mechanical = configuration::PlaceMechanicalInitialState(
+        internal::ResolveInitializedModel(ProjectModel(project)), line, placed.body_placements);
+    placed.track_station_range_meters = StationRange(line, placed.body_placements);
     return placed;
 }
 
-AssembledVehicleProject::AssembledVehicleProject(WithoutContact mechanical)
-    : assembly_(std::move(mechanical)) {}
-AssembledVehicleProject::AssembledVehicleProject(
-    std::unique_ptr<configuration::AssembledVehicleContactScenario> contact)
-    : assembly_(std::move(contact)) {}
-
-const configuration::AssembledVehicleSystem& AssembledVehicleProject::vehicle_system() const {
-    if (const auto* mechanical = std::get_if<WithoutContact>(&assembly_))
-        return *mechanical->system;
-    return std::get<std::unique_ptr<configuration::AssembledVehicleContactScenario>>(assembly_)
-        ->vehicle_system();
-}
-
-system_assembly::SystemRuntimeContext* AssembledVehicleProject::owned_context() const {
-    if (const auto* mechanical = std::get_if<WithoutContact>(&assembly_))
-        return mechanical->context.get();
-    return &std::get<std::unique_ptr<configuration::AssembledVehicleContactScenario>>(assembly_)
-                ->initial_context()
-                .context();
-}
+AssembledVehicleProject::AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
+                                                 const std::filesystem::path& data_root,
+                                                 const track_geometry::TrackGeometry* line)
+    : input_(std::move(input)),
+      assembled_(WithProjectLocations(input_, [&](const auto& declarations) {
+          return configuration::AssembleMechanicalSystem(declarations, data_root);
+      })),
+      track_range_(StationRange(line, body_placements())) {}
 
 std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext()
     const {
@@ -120,35 +106,18 @@ std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::
     return run;
 }
 
-std::optional<std::array<double, 2>> AssembledVehicleProject::initial_track_station_range_meters()
-    const {
-    if (const auto* mechanical = std::get_if<WithoutContact>(&assembly_))
-        return mechanical->track_station_range_meters;
-    const auto& scenario =
-        *std::get<std::unique_ptr<configuration::AssembledVehicleContactScenario>>(assembly_);
-    auto range = LineRange(scenario.vehicle_system().contact_force_plan()->track_geometry());
-    for (const auto& body : scenario.initial_context().body_placements())
-        IncludeStation(range, body.track_station_meters);
-    return range;
-}
-
 AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
     const track_geometry::TrackGeometry* line,
     const std::filesystem::path& data_root,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const {
-    const double gravity = RequireProjectGravity(project_);
-    if (const auto* record = contact()) {
-        const auto startup = GenerateResolvedStartupState(project_);
-        const auto& track = project_.track.value();
-        return AssembledVehicleProject(configuration::AssembleVehicleContactScenario(
-            vehicle, startup, *record, *line, data_root, track.cross_section,
-            std::move(irregularity)));
-    }
-    const auto placed = PlaceProjectInitialState(project_, line);
-    auto system = AssembleMechanics(gravity);
-    auto context = placed.mechanical.MakeInitialRuntimeContext(*system);
-    return AssembledVehicleProject(AssembledVehicleProject::WithoutContact{
-        std::move(system), std::move(context), placed.track_station_range_meters});
+    if (project_.contact_record)
+        RequireTrackForContactStartup(project_);
+    auto run = ProjectRun(project_, RequireProjectGravity(project_));
+    if (run.contact)
+        internal::RequireProjectContactRunIdentifiers(run);
+    auto input = ResolveProjectAssemblyInput({ProjectModel(project_), std::move(run), {}},
+                                             std::move(irregularity));
+    return AssembledVehicleProject(std::move(input), data_root, line);
 }
 
 AssembledVehicleProject AssembleVehicleProject(

@@ -22,15 +22,10 @@ void AppendInitialRecords(const std::vector<Row>& source, std::string Row::* nam
 
 }  // namespace
 
-AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input,
-                                                   const std::filesystem::path& data_root) {
-    std::optional<track_geometry::TrackGeometry> line;
-    if (input.track)
-        line.emplace(BuildTrackGeometry(input.track->geometry));
-
+MechanicalInitialState PlaceMechanicalInitialState(
+    const MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line,
+    std::vector<ResolvedBodyPlacement>& body_placements) {
     MechanicalInitialState initial;
-    std::vector<ResolvedBodyPlacement> body_placements;
-    std::unordered_map<std::string, const FreeBodyStartupState*> track_bodies;
     for (const auto& block : input.blocks) {
         for (const auto& state : block.free_bodies) {
             if (const auto* world = std::get_if<WorldBodyInitialState>(&state)) {
@@ -42,8 +37,7 @@ AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput
                     throw internal::RecordValidationError(
                         typeid(body), body.body_name,
                         "free body '" + body.body_name +
-                            "' uses track coordinates but the root has no track");
-                track_bodies.emplace(body.body_name, &body);
+                            "' uses track coordinates but the root has no track", "reference_frame");
                 const auto name = SolverObjectName(body.body_name);
                 body_placements.push_back({name, body.track_station_meters});
                 initial.free_bodies.push_back(internal::PlaceBodyOnTrack(
@@ -68,6 +62,24 @@ AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput
                              initial.translational_spring_dampers);
     }
 
+    return initial;
+}
+
+AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input,
+                                                  const std::filesystem::path& data_root) {
+    std::optional<track_geometry::TrackGeometry> line;
+    if (input.track)
+        line.emplace(BuildTrackGeometry(input.track->geometry));
+    std::vector<ResolvedBodyPlacement> body_placements;
+    auto initial = PlaceMechanicalInitialState(input, line ? &*line : nullptr, body_placements);
+
+    std::unordered_map<std::string, const FreeBodyStartupState*> track_bodies;
+    for (const auto& block : input.blocks) {
+        for (const auto& state : block.free_bodies) {
+            if (const auto* body = std::get_if<FreeBodyStartupState>(&state))
+                track_bodies.emplace(body->body_name, body);
+        }
+    }
     auto system = internal::VehicleInstanceAssembler::BuildMechanicalSystem(
         input, std::move(line), data_root, track_bodies);
     // The state vector covers joint and internal force coordinates. Preloads and

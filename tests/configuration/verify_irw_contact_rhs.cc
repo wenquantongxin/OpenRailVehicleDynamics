@@ -18,7 +18,8 @@
 #include <Eigen/Core>
 #include <omp.h>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -31,9 +32,8 @@
 
 namespace {
 
-using orvd::configuration::AssembleIrwContactScenario;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
-using orvd::configuration::LoadTrackGeometryFromJsonFile;
+using orvd::configuration::LoadTrackGeometryRecordFromJsonFile;
 using orvd::configuration::LoadVehicleDefinitionFromJsonFile;
 using orvd::forces::WheelRailContactInterfaceObservation;
 using orvd::multibody_model::AppliedBodyWrench;
@@ -158,11 +158,13 @@ int main(int argc, char** argv) {
     try {
         const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
         const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
-        auto line = LoadTrackGeometryFromJsonFile(argv[3]);
-        const auto scenario = AssembleIrwContactScenario(
-            vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-            orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
-        const auto& assembled = scenario->vehicle_system();
+        auto line = LoadTrackGeometryRecordFromJsonFile(argv[3]);
+        auto input = orvd::test::ContactAssemblyInput(
+            vehicle, startup, orvd::test::ReferenceContact(argv[4], "irw"),
+            {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
+        input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+        const auto& assembled = *scenario.vehicle_system;
         const auto* contact_plan = assembled.contact_force_plan();
         const auto* active_torque_plan = assembled.active_torque_plan();
         Require(contact_plan != nullptr,
@@ -200,7 +202,7 @@ int main(int argc, char** argv) {
                         static_cast<int>(kInterfaceCount),
                 "the IRW plan is not four carriers and eight interfaces");
 
-        auto& context = scenario->initial_context().context();
+        auto& context = *scenario.initial_context;
         Require(context.generalized_positions().size() == kPositionCount &&
                     context.generalized_velocities().size() ==
                         kVelocityCount &&
@@ -219,7 +221,7 @@ int main(int argc, char** argv) {
 
         std::unordered_map<std::string, double> resolved_stations;
         for (const auto& placement :
-             scenario->initial_context().wheel_pair_placements()) {
+             scenario.wheel_pair_placements) {
             resolved_stations.emplace(placement.station_reference_body_name,
                                       placement.track_station_meters);
         }

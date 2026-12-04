@@ -72,6 +72,10 @@ static_assert(
 template <typename Project>
 concept ConstOrMutableVehicleProject = std::same_as<std::remove_const_t<Project>, VehicleProject>;
 
+template <typename Model>
+concept ProjectOrSubsystem =
+    ConstOrMutableVehicleProject<Model> || std::same_as<std::remove_const_t<Model>, SubsystemDefinition>;
+
 template <ElementKind kind>
 struct ElementKindRecords;
 
@@ -101,7 +105,7 @@ struct ElementKindRecords<ElementKind::kRigidBody>
     static constexpr std::string_view kKindDescription = "rigid body";
     static constexpr std::string_view kKindWord = "rigid_body";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.rigid_bodies;
     }
 };
@@ -112,7 +116,7 @@ struct ElementKindRecords<ElementKind::kFixedFrame> {
     static constexpr std::string_view kKindDescription = "fixed frame";
     static constexpr std::string_view kKindWord = "fixed_frame";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.fixed_frames;
     }
 };
@@ -126,7 +130,7 @@ struct ElementKindRecords<ElementKind::kRevoluteJoint>
     static constexpr std::string_view kKindDescription = "revolute joint";
     static constexpr std::string_view kKindWord = "revolute_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.revolute_joints;
     }
 };
@@ -143,7 +147,7 @@ struct ElementKindRecords<ElementKind::kBallRpyJoint>
     static constexpr std::string_view kKindDescription = "Ball-RPY joint";
     static constexpr std::string_view kKindWord = "ball_rpy_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.ball_rpy_joints;
     }
 };
@@ -154,7 +158,7 @@ struct ElementKindRecords<ElementKind::kWeldJoint> {
     static constexpr std::string_view kKindDescription = "weld joint";
     static constexpr std::string_view kKindWord = "weld_joint";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.weld_joints;
     }
 };
@@ -168,7 +172,7 @@ struct ElementKindRecords<ElementKind::kTranslationalSpringDamper>
     static constexpr std::string_view kKindDescription = "translational spring-damper";
     static constexpr std::string_view kKindWord = "translational_spring_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.translational_spring_dampers;
     }
 };
@@ -179,7 +183,7 @@ struct ElementKindRecords<ElementKind::kRollSpringDamperCouple> {
     static constexpr std::string_view kKindDescription = "roll spring-damper couple";
     static constexpr std::string_view kKindWord = "roll_spring_damper_couple";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.roll_spring_damper_couples;
     }
 };
@@ -193,7 +197,7 @@ struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper>
     static constexpr std::string_view kKindDescription = "series spring-viscous damper";
     static constexpr std::string_view kKindWord = "series_spring_viscous_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.series_spring_viscous_dampers;
     }
 };
@@ -209,7 +213,7 @@ struct ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper>
         "point-to-point series spring-bilinear damper";
     static constexpr std::string_view kKindWord = "point_to_point_series_spring_bilinear_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.point_to_point_series_spring_bilinear_dampers;
     }
 };
@@ -220,7 +224,7 @@ struct ElementKindRecords<ElementKind::kSaturatedPiecewiseLinearDamper> {
     static constexpr std::string_view kKindDescription = "saturated piecewise-linear damper";
     static constexpr std::string_view kKindWord = "saturated_piecewise_linear_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.saturated_piecewise_linear_dampers;
     }
 };
@@ -231,7 +235,7 @@ struct ElementKindRecords<ElementKind::kReferenceFrameLinearBushing> {
     static constexpr std::string_view kKindDescription = "reference-frame linear bushing";
     static constexpr std::string_view kKindWord = "reference_frame_linear_bushing";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.reference_frame_linear_bushings;
     }
 };
@@ -242,7 +246,7 @@ struct ElementKindRecords<ElementKind::kPointToPointLinearSpringDamper> {
     static constexpr std::string_view kKindDescription = "point-to-point linear spring-damper";
     static constexpr std::string_view kKindWord = "point_to_point_linear_spring_damper";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.point_to_point_linear_spring_dampers;
     }
 };
@@ -253,7 +257,7 @@ struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring> {
     static constexpr std::string_view kKindDescription = "point-to-point hysteretic spring";
     static constexpr std::string_view kKindWord = "point_to_point_hysteretic_spring";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.point_to_point_hysteretic_springs;
     }
 };
@@ -271,6 +275,9 @@ struct ElementKindRecords<ElementKind::kContactCarrier>
         return project.contact_record ? &project.contact_record->definition.declaration.carriers
                                       : nullptr;
     }
+    static auto* Records(const SubsystemDefinition& model) {
+        return model.contact_declaration ? &model.contact_declaration->carriers : nullptr;
+    }
 };
 
 template <>
@@ -283,6 +290,9 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
         return project.contact_record ? &project.contact_record->definition.declaration.interfaces
                                       : nullptr;
     }
+    static auto* Records(const SubsystemDefinition& model) {
+        return model.contact_declaration ? &model.contact_declaration->interfaces : nullptr;
+    }
 };
 
 template <>
@@ -291,7 +301,7 @@ struct ElementKindRecords<ElementKind::kVisualBox> {
     static constexpr std::string_view kKindDescription = "visual box";
     static constexpr std::string_view kKindWord = "visual_box";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return project.visual_definition ? &project.visual_definition->boxes : nullptr;
     }
 };
@@ -302,7 +312,7 @@ struct ElementKindRecords<ElementKind::kVisualCylinder> {
     static constexpr std::string_view kKindDescription = "visual cylinder";
     static constexpr std::string_view kKindWord = "visual_cylinder";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return project.visual_definition ? &project.visual_definition->cylinders : nullptr;
     }
 };
@@ -313,7 +323,7 @@ struct ElementKindRecords<ElementKind::kVisualSphere> {
     static constexpr std::string_view kKindDescription = "visual sphere";
     static constexpr std::string_view kKindWord = "visual_sphere";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return project.visual_definition ? &project.visual_definition->spheres : nullptr;
     }
 };
@@ -324,7 +334,7 @@ struct ElementKindRecords<ElementKind::kVisualAxes> {
     static constexpr std::string_view kKindDescription = "visual axes";
     static constexpr std::string_view kKindWord = "visual_axes";
     static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ConstOrMutableVehicleProject auto& project) {
+    static auto* Records(ProjectOrSubsystem auto& project) {
         return project.visual_definition ? &project.visual_definition->axes : nullptr;
     }
 };
@@ -410,7 +420,7 @@ void AddDefaultInitialRecord(VehicleProject& project, const typename Kind::Recor
 // The record of the element of KindRecords' kind named `name`, sharing the
 // project's constness, or null when the project has none; a contact kind has
 // none while the project has no contact record.
-template <typename KindRecords, ConstOrMutableVehicleProject Project>
+template <typename KindRecords, ProjectOrSubsystem Project>
 auto* FindElementRecord(Project& project, const std::string& name) {
     auto* const records = KindRecords::Records(project);
     using RecordPointer = decltype(records->data());
@@ -422,7 +432,7 @@ auto* FindElementRecord(Project& project, const std::string& name) {
 }
 
 // Whether the project contains `element`.
-inline bool ContainsElement(const VehicleProject& project, const ElementReference& element) {
+inline bool ContainsElement(const ProjectOrSubsystem auto& project, const ElementReference& element) {
     return VisitElementKind(element.kind, [&project, &element]<typename KindRecords>(KindRecords) {
         return FindElementRecord<KindRecords>(project, element.name) != nullptr;
     });

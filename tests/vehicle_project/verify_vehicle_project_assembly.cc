@@ -6,6 +6,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -149,7 +151,11 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     carrier_in_world.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kWorld;
     VehicleProjectEditingSession wrong_frame(std::move(carrier_in_world), data_root);
     const auto report = wrong_frame.CheckMechanics();
+    const auto& carrier = project.contact_record->definition.declaration.carriers.front();
+    const vehicle_project::ElementReference carrier_body{vehicle_project::ElementKind::kRigidBody,
+                                                          carrier.body_name};
     Require(report.refusals.size() == 1 &&
+                report.refusals.front().subject == vehicle_project_editing::PropertySubject{carrier_body} &&
                 report.refusals.front().reason.contains("$.model.initial_state.reference_frame"),
             "world coordinates for a contact carrier must not be interpreted as track coordinates");
 
@@ -188,7 +194,6 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
             "a missing line suppressed the mechanical check");
 
     auto stopped = project;
-    const auto& carrier = stopped.contact_record->definition.declaration.carriers.front();
     auto& bodies = stopped.initial_state.free_bodies;
     auto body = std::ranges::find(bodies, carrier.body_name,
                                   &vehicle_project::FreeBodyInitialState::body_name);
@@ -299,8 +304,8 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
             "editing the session changed the retained assembly");
 }
 
-void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, vehicle_project::ProjectTrack track,
-                   int runner_torque_channels, const auto assemble_runner) {
+void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
+                   vehicle_project::ProjectTrack track, bool actuated_reference) {
     const auto files = root / "vehicle_library" / vehicle_name;
     const auto vehicle =
         configuration::LoadVehicleDefinitionFromJsonFile(files / "vehicle_definition.json");
@@ -309,9 +314,10 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     const auto departure_startup = startup;
     for (auto& body : startup.free_body_startup_states)
         body.track_station_meters += 300;
-    auto project = vehicle_project::MakeVehicleProject(
-        vehicle, testing::kSimulationSettingsExample,
-        configuration::LoadVehicleContactRecordFromJsonFile(files / "contact_record.json"));
+    const auto contact =
+        configuration::LoadVehicleContactRecordFromJsonFile(files / "contact_record.json");
+    auto project = vehicle_project::MakeVehicleProject(vehicle, testing::kSimulationSettingsExample,
+                                                       contact);
     const std::string dataset = "aar5_irregularity";
     track.irregularity = vehicle_project::LibraryIrregularity{dataset};
     project.track = track;
@@ -319,76 +325,70 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     const auto field = vehicle_project::ResolveProjectIrregularity(track.irregularity, root, {});
     auto actual = vehicle_project::AssembleVehicleProject(project, root, field);
     VerifyCheckedStartup(project, root);
-    const auto runner =
-        assemble_runner(vehicle, startup, configuration::BuildTrackGeometry(track.geometry), root,
-                        track.cross_section,
-                        std::make_unique<wheel_rail_contact::TrackIrregularityField>(
-                            configuration::LoadTrackIrregularityFieldFromDataRoot(root, dataset)));
-    // Compare the project and qualification entry points at their initial contexts.
-    const auto& reference = runner->vehicle_system();
-    auto& runner_context = runner->initial_context().context();
     auto& project_context = actual.initial_context();
-    CompareMechanicalState(project_context, runner_context);
-    const auto compare_initial_rhs = [&](auto& passive, const auto& qualification) {
-        auto& source = qualification.initial_context().context();
-        const auto& torques = source.held_independent_wheel_active_torques_newton_metres();
-        Require(passive.vehicle_system().system().held_active_torque_count() == 0 &&
-                    torques.size() == runner_torque_channels && torques.isZero(0.0),
-                "expected passive project and zero held wheel torques in the reference");
-        RequireSameBits(Derivatives(passive.vehicle_system(), passive.initial_context()),
-                        Derivatives(qualification.vehicle_system(), source),
-                        "initial RHS");
-    };
-    compare_initial_rhs(actual, *runner);
-    const auto expected = ContactObservations(reference, runner_context);
     const auto observations = ContactObservations(actual.vehicle_system(), project_context);
-    Require(observations.size() == expected.size(), "contact interface count");
-    std::size_t patch_count = 0;
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        const auto& interface = observations[i];
-        Require(interface.contact_patch_count == expected[i].contact_patch_count, "patch count");
-        patch_count += interface.contact_patch_count;
-        for (std::size_t patch = 0; patch < interface.contact_patch_count; ++patch) {
-            using Patch = forces::WheelRailContactPatchObservation;
-            for (auto force : {&Patch::normal_force_newtons,
-                               &Patch::longitudinal_force_on_wheel_in_contact_frame_newtons,
-                               &Patch::lateral_force_on_wheel_in_contact_frame_newtons}) {
-                Require(std::bit_cast<std::uint64_t>(interface.patches[patch].*force) ==
-                            std::bit_cast<std::uint64_t>(expected[i].patches[patch].*force),
-                        "patch force at " +
-                            std::string(reference.contact_force_plan()->interface_name(i)));
+    Require(observations.size() == project.contact_record->definition.declaration.interfaces.size() &&
+                std::ranges::any_of(observations, [](const auto& interface) {
+                    return interface.contact_patch_count > 0;
+                }),
+            "vehicle has missing interfaces or no loaded contact patch");
+
+    // The reference takes the original library records directly. The project arm imports
+    // the same records into an editable model and resolves them back to assembly input.
+    const auto compare_records = [&](vehicle_project::AssembledVehicleProject& passive,
+                                     const configuration::ResolvedStartupState& source,
+                                     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> field) {
+        auto input = test::ContactAssemblyInput(vehicle, source, contact,
+                                                {track.geometry, track.cross_section, std::move(field)});
+        if (actuated_reference)
+            input.active_torque_couples = configuration::IrwActiveTorqueCouples();
+        auto reference = configuration::AssembleMechanicalSystem(input, root);
+        auto& context = *reference.initial_context;
+        const auto& torques = context.held_independent_wheel_active_torques_newton_metres();
+        Require(passive.vehicle_system().system().held_active_torque_count() == 0 &&
+                    torques.size() == (actuated_reference ? 8 : 0) && torques.isZero(0.0),
+                "unexpected initial wheel torque channels");
+        CompareMechanicalState(passive.initial_context(), context);
+        RequireSameBits(Derivatives(passive.vehicle_system(), passive.initial_context()),
+                        Derivatives(*reference.vehicle_system, context), "initial RHS");
+        const auto expected = ContactObservations(*reference.vehicle_system, context);
+        const auto actual = ContactObservations(passive.vehicle_system(), passive.initial_context());
+        Require(expected.size() == actual.size(), "contact interface count");
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            Require(expected[i].contact_patch_count == actual[i].contact_patch_count, "patch count");
+            for (std::size_t j = 0; j < expected[i].contact_patch_count; ++j) {
+                using Patch = forces::WheelRailContactPatchObservation;
+                for (auto force : {&Patch::normal_force_newtons,
+                                   &Patch::longitudinal_force_on_wheel_in_contact_frame_newtons,
+                                   &Patch::lateral_force_on_wheel_in_contact_frame_newtons}) {
+                    Require(std::bit_cast<std::uint64_t>(expected[i].patches[j].*force) ==
+                                std::bit_cast<std::uint64_t>(actual[i].patches[j].*force),
+                            "project and library-record contact force differs at " +
+                                std::string(reference.vehicle_system->contact_force_plan()->interface_name(i)));
+                }
             }
         }
-    }
-    Require(patch_count > 0, "vehicle had no loaded contact patch");
-    // Compare departures at the library stations with and without track irregularity.
-    auto from_library = project;
-    vehicle_project::ImportInitialState(from_library, departure_startup);
-    auto without_source = from_library;
-    without_source.track->irregularity = std::monostate{};
-    for (const auto& departure : {from_library, without_source}) {
-        const auto departure_field =
-            vehicle_project::ResolveProjectIrregularity(departure.track->irregularity, root, {});
+    };
+    compare_records(actual, startup, field);
+    auto departure = project;
+    vehicle_project::ImportInitialState(departure, departure_startup);
+    for (const auto& source : {track.irregularity, vehicle_project::ProjectIrregularity{}}) {
+        departure.track->irregularity = source;
+        auto departure_field = vehicle_project::ResolveProjectIrregularity(source, root, {});
         auto passive = vehicle_project::AssembleVehicleProject(departure, root, departure_field);
-        auto runner_field = departure_field
-            ? std::make_unique<wheel_rail_contact::TrackIrregularityField>(
-                  configuration::LoadTrackIrregularityFieldFromDataRoot(root, dataset))
-            : nullptr;
-        auto departure_runner = assemble_runner(
-            vehicle, departure_startup, configuration::BuildTrackGeometry(track.geometry), root,
-            track.cross_section, std::move(runner_field));
-        compare_initial_rhs(passive, *departure_runner);
+        compare_records(passive, departure_startup, std::move(departure_field));
     }
     project.contact_record.reset();
     project.initial_state.contact_carriers.clear();
     const auto without_contact = vehicle_project::AssembleVehicleProject(project, root, field);
-    CompareMechanicalState(without_contact.initial_context(), runner_context);
+    CompareMechanicalState(without_contact.initial_context(), project_context);
     const auto line = configuration::BuildTrackGeometry(track.geometry);
+    project.gravitational_acceleration_meters_per_second_squared.reset();
     const auto from_temporary =
         vehicle_project::PlaceProjectInitialState(VehicleProject(project), &line);
     const auto owned_context =
         from_temporary.mechanical.MakeInitialRuntimeContext(without_contact.vehicle_system());
-    CompareMechanicalState(*owned_context, runner_context);
+    CompareMechanicalState(*owned_context, project_context);
 }
 }  // namespace
 
@@ -408,8 +408,8 @@ int main(int argc, char** argv) {
             vehicle_project::ReadVehicleProjectFile(
                 {root / "tools/vehicle_modeling_service/project_templates", "single_body"}),
             track, root);
-        VerifyContact(root, "gz18", track, 0, configuration::AssembleGz18ContactScenario);
-        VerifyContact(root, "irw", track, 8, configuration::AssembleIrwContactScenario);
+        VerifyContact(root, "gz18", track, false);
+        VerifyContact(root, "irw", track, true);
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());
         return 1;

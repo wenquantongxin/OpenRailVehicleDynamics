@@ -974,7 +974,7 @@ void CheckPointToPointHystereticLawAndWrenches() {
                                opposite.position_in_body_frame_meters,
                        "hysteretic forces act at the offset attachment points");
                 const Eigen::Vector3d origin(0.83, -1.27, 0.44);
-                const auto moment =
+                const Eigen::Vector3d moment =
                     (motion.reference_point_in_world - origin).cross(wrenches[0].force_newtons) +
                     (motion.opposite_point_in_world - origin).cross(wrenches[1].force_newtons);
                 const double dissipated_power = (expected - spring) * rate;

@@ -11,7 +11,8 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_full_state_control_event_session.h"
 #include "orvd/configuration/irw_full_state_control_observation_binding.h"
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
@@ -80,17 +81,18 @@ void Run(const std::filesystem::path& vehicle_path,
     const auto startup =
         orvd::configuration::LoadResolvedStartupStateFromJsonFile(
             startup_path);
-    auto line = orvd::configuration::LoadTrackGeometryFromJsonFile(line_path);
+    auto line = orvd::configuration::LoadTrackGeometryRecordFromJsonFile(line_path);
     auto irregularity =
         std::make_unique<orvd::wheel_rail_contact::TrackIrregularityField>(
             orvd::configuration::LoadTrackIrregularityFieldFromDataRoot(
                 data_root, "aar5_irregularity"));
-    auto scenario = orvd::configuration::AssembleIrwContactScenario(
-        vehicle, startup, std::move(line), data_root,
-        orvd::test::LoadStandardGaugeCrossSection(data_root),
-        std::move(irregularity));
-    auto& assembled = scenario->vehicle_system();
-    auto& accepted = scenario->initial_context().context();
+    auto input = orvd::test::ContactAssemblyInput(
+        vehicle, startup, orvd::test::ReferenceContact(data_root, "irw"),
+        {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), std::move(irregularity)});
+    input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, data_root);
+    auto& assembled = *scenario.vehicle_system;
+    auto& accepted = *scenario.initial_context;
 
     // The controller consumes the physical axle-bridge body basis. Exercise
     // its half-turn conversion at nonzero yaw, then restore the startup state.

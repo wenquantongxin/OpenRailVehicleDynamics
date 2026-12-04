@@ -53,7 +53,7 @@ std::optional<ProjectRunPaths> ParsePaths(int argc, char** argv) {
 
 vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
     const vehicle_project::VehicleProject& project,
-    const configuration::AssembledVehicleContactScenario* scenario, const ProjectRunPaths& paths) {
+    const ProjectRunPaths& paths) {
     const auto& vehicle = project.vehicle_definition;
     vehicle_simulation::PassiveSimulationInputs inputs{
         paths.project, paths.data_root, vehicle.vehicle_name,
@@ -74,8 +74,8 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
         else if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source))
             track.external_irregularity = paths.project.parent_path() / imported->manifest_path;
     }
-    if (scenario)
-        inputs.wheel_rail = scenario->initial_context().wheel_rail_binding();
+    if (project.contact_record)
+        inputs.wheel_rail = vehicle_project::StartupBindingFrom(*project.contact_record);
     return inputs;
 }
 
@@ -200,8 +200,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
-    const auto* scenario = snapshot->contact_scenario();
-    const auto inputs = ProjectRunInputs(session.project(), scenario, paths);
+    const auto inputs = ProjectRunInputs(session.project(), paths);
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
         failure_record = vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);
@@ -226,8 +225,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
-    if (scenario)
-        observation_plan.emplace(assembled, scenario->initial_context().body_placements(),
+    if (assembled.contact_force_plan())
+        observation_plan.emplace(assembled, snapshot->body_placements(),
                                  NonCarrierFreeBodyNames(assembled));
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()

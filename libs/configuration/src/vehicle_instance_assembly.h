@@ -3,7 +3,7 @@
 #include <functional>
 #include <unordered_map>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/mechanical_assembly_input.h"
 
 namespace orvd::configuration::internal {
@@ -28,11 +28,6 @@ class VehicleInstanceAssembler {
                                                          const ResolvedStartupState& startup_state,
                                                          const track_geometry::TrackGeometry& line,
                                                          const InitialBodyStations& placements);
-    static std::unique_ptr<AssembledVehicleContactScenario> AssembleContactScenario(
-        const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-        PreparedVehicleContact contact,
-        track_geometry::TrackGeometry line,
-        std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity);
 };
 
 }  // namespace orvd::configuration::internal

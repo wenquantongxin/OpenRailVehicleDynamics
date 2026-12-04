@@ -4,7 +4,6 @@
 
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 
 namespace orvd::configuration {
@@ -12,7 +11,6 @@ namespace orvd::configuration {
 struct VehicleContactTopology {
     std::vector<forces::WheelRailContactCarrierDefinition> carriers;
     std::vector<forces::WheelRailContactInterfaceDefinition> interfaces;
-    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples;
 };
 
 // Checks the declaration against the call-time mechanical description and

@@ -3,6 +3,7 @@
 #include <memory>
 #include <utility>
 
+#include "irw_closed_topology.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "wheel_rail_contact_personality_assembly.h"
 
@@ -63,11 +64,6 @@ const wheel_rail_contact::WheelRailContactModel& IrwWheelRailContact::model(
     return implementation_->runtime_personality->model(side);
 }
 
-std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality>
-IrwWheelRailContact::ReleaseRuntimePersonality() {
-    return std::move(implementation_->runtime_personality);
-}
-
 std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
@@ -77,6 +73,21 @@ std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
             LoadVehicleContactRecordFromJsonFile(orvd_data_root /
                                                  internal::kIrwContactRecordRelativePath),
             cross_section)));
+}
+
+std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> IrwActiveTorqueCouples() {
+    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> torques;
+    // Control and actuation keep their established channel order and reaction
+    // bodies. The contact declaration itself contains no control bindings.
+    for (const internal::IrwClosedInterfaceTopology& interface : internal::kIrwClosedInterfaces) {
+        torques.push_back({
+            .channel_name = std::string(interface.interface_name),
+            .axis_provider_body_name = std::string(interface.carrier_body_name),
+            .wheel_body_name = std::string(interface.wheel_body_name),
+            .reaction_frame_body_name = std::string(interface.reaction_frame_body_name),
+        });
+    }
+    return torques;
 }
 
 }  // namespace orvd::configuration

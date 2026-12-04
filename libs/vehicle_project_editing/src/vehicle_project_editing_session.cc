@@ -11,7 +11,6 @@
 
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/vehicle_definition.h"
-#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -103,24 +102,6 @@ MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& proj
     if (const auto* record = dynamic_cast<const configuration::internal::RecordLocation*>(&error)) {
         return LocateRecord(
             vehicle_project::internal::ProjectSourceOfStartupField(project, *record), error.what());
-    }
-    if (const auto* station =
-            dynamic_cast<const configuration::internal::StationReferenceError*>(&error);
-        station && project.contact_record) {
-        // GenerateVehicleDefinition lists the carriers' body names in declaration order.
-        const auto& carrier =
-            project.contact_record->definition.declaration.carriers[station->index];
-        return {
-            ElementReference{vehicle_project::ElementKind::kContactCarrier, carrier.carrier_name},
-            "body_name", error.what()};
-    }
-    if (const auto* force = dynamic_cast<const forces::ForceElementValidationError*>(&error)) {
-        for (const auto kind : internal::kForceElementKinds) {
-            ElementReference element{kind, force->element_name};
-            if (vehicle_project::ContainsElement(project, element)) {
-                return {element, std::nullopt, error.what()};
-            }
-        }
     }
     return {.reason = error.what()};
 }
@@ -383,7 +364,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
         "Simulation timing, integration parameters and internal step budget.");
     try {
         configuration::RequireValidSimulationSettings(
-            project_.simulation, internal::SeriesForceElementCount(project_.vehicle_definition) != 0);
+            project_.simulation, internal::SeriesForceElementCount(project_) != 0);
     } catch (const configuration::SimulationSettingsError& error) {
         report.refusals.push_back({ProjectSettings::kSimulationSettings,
                                    std::string(internal::SimulationPropertyForField(error.field)),
@@ -434,7 +415,6 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
 
     const track_geometry::TrackGeometry* line = nullptr;
     std::array<wheel_rail_contact::LaidRailProfile, 2> rails;
-    std::optional<internal::PreviewTrack> track;
     std::shared_ptr<const configuration::SpatialField> irregularity;
     if (project_.track) {
         try {
@@ -503,27 +483,30 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
     if (report.refusals.empty()) {
         const auto& system =
             checked_assembly_ ? checked_assembly_->vehicle_system() : *mechanical_draft;
-        if (line) {
-            track.emplace(*line, *project_.track, project_.initial_state.free_bodies, rails,
-                          project_.contact_record ? &*project_.contact_record : nullptr,
-                          irregularity.get());
-        }
+        const auto& model = system.model();
+        const auto draw = [&](const Eigen::VectorXd& positions,
+                              std::optional<std::array<double, 2>> range,
+                              std::span<const configuration::ResolvedBodyPlacement> placements) {
+            std::optional<internal::PreviewTrack> track;
+            if (line) {
+                track.emplace(*line, *project_.track, placements, rails,
+                              project_.contact_record ? &*project_.contact_record : nullptr,
+                              irregularity.get());
+            }
+            return internal::ComputeVehicleProjectPreview(positions, range, declaration->vehicle,
+                                                         declaration->contact(), model, track, revision_);
+        };
         try {
-            const auto& model = system.model();
             if (checked_assembly_) {
-                preview_ = internal::ComputeVehicleProjectPreview(
-                    checked_assembly_->initial_context().generalized_positions(),
-                    checked_assembly_->initial_track_station_range_meters(), declaration->vehicle,
-                    declaration->contact(), model, track, revision_);
+                preview_ = draw(checked_assembly_->initial_context().generalized_positions(),
+                                checked_assembly_->initial_track_station_range_meters(),
+                                checked_assembly_->body_placements());
             } else {
                 const auto placed = vehicle_project::PlaceProjectInitialState(project_, line);
-                Eigen::VectorXd positions =
-                    Eigen::VectorXd::Zero(model.num_generalized_positions());
+                Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());
                 configuration::CalcInitialGeneralizedPositions(
                     model, placed.mechanical.PositionsInWorld(), positions);
-                preview_ = internal::ComputeVehicleProjectPreview(
-                    positions, placed.track_station_range_meters, declaration->vehicle,
-                    declaration->contact(), model, track, revision_);
+                preview_ = draw(positions, placed.track_station_range_meters, placed.body_placements);
             }
         } catch (const std::invalid_argument& refusal) {
             report.refusals.push_back(LocateRefusal(project_, refusal));

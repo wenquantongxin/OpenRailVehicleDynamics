@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "project_assembly_declarations.h"
 #include "record_validation_error.h"
 #include "vehicle_project_initial_state_fields.h"
 
@@ -41,17 +42,19 @@ void CheckInitialValue(const Eigen::Quaterniond& value, const std::string& path)
 }
 
 template <KindWithInitialRecord Kind>
-void CheckInitialRecords(const VehicleProject& project) {
+void CheckInitialRecords(const auto& model, const ProjectInitialState& state,
+                         const std::string& instance_path) {
     const std::string path = std::string("initial_state.") + Kind::kInitialRecordsKey;
     std::map<std::string, bool> has_initial_record;
-    if (const auto* records = Kind::Records(project)) {
+    if (const auto* records = Kind::Records(model)) {
         for (const auto& record : *records) {
             if (Kind::HasInitialRecord(record)) {
-                has_initial_record.emplace(record.*Kind::kElementName, false);
+                has_initial_record.emplace(SubsystemObjectAddress(instance_path, record.*Kind::kElementName),
+                                           false);
             }
         }
     }
-    for (const auto& initial : project.initial_state.*Kind::kInitialRecords) {
+    for (const auto& initial : state.*Kind::kInitialRecords) {
         const std::string& name = initial.*Kind::kInitialName;
         const std::string entry = path + "['" + name + "']";
         const auto found = has_initial_record.find(name);
@@ -86,7 +89,7 @@ void CheckInitialRecords(const VehicleProject& project) {
 // locates `groups` in the project. `containing_group_of_element` maps every
 // member met so far, by kind and name, to the path of its group.
 void RequireGroupInvariants(
-    const VehicleProject& project, const std::vector<ElementGroup>& groups, const std::string& path,
+    const auto& model, const std::vector<ElementGroup>& groups, const std::string& path,
     std::map<std::pair<ElementKind, std::string>, std::string>& containing_group_of_element) {
     std::unordered_set<std::string> sibling_names;
     for (std::size_t index = 0; index < groups.size(); ++index) {
@@ -100,7 +103,7 @@ void RequireGroupInvariants(
         const std::string group_path = path + "['" + group.name + "']";
         for (const ElementReference& member : group.members) {
             const std::string element = DescribeElement(member);
-            if (!ContainsElement(project, member)) {
+            if (!ContainsElement(model, member)) {
                 Reject(group_path + ".members names " + element +
                        ", which this project does not contain");
             }
@@ -112,9 +115,23 @@ void RequireGroupInvariants(
                        " already contains; an element belongs to at most one group");
             }
         }
-        RequireGroupInvariants(project, group.subgroups, group_path + ".subgroups",
+        RequireGroupInvariants(model, group.subgroups, group_path + ".subgroups",
                                containing_group_of_element);
     }
+}
+
+void RequireInitialRecords(const auto& model, const ProjectInitialState& state,
+                           const std::string& instance_path) {
+    VisitInitialRecordKinds([&]<typename Kind>(Kind) {
+        CheckInitialRecords<Kind>(model, state, instance_path);
+    });
+}
+
+void RequireModelGroups(const auto& model, const std::string& instance_path) {
+    std::map<std::pair<ElementKind, std::string>, std::string> containing_group_of_element;
+    RequireGroupInvariants(model, model.element_groups,
+                           SubsystemObjectAddress(instance_path, "element_groups"),
+                           containing_group_of_element);
 }
 
 }  // namespace
@@ -133,15 +150,19 @@ void RequireInitialStateInvariants(const VehicleProject& project) {
                 "rail_profile_identifier");
         }
     }
-    VisitInitialRecordKinds(
-        [&project]<typename Kind>(Kind) { CheckInitialRecords<Kind>(project); });
+    RequireInitialRecords(project, project.initial_state, {});
 }
 
 void RequireVehicleProjectInvariants(const VehicleProject& project) {
     RequireInitialStateInvariants(project);
-    std::map<std::pair<ElementKind, std::string>, std::string> containing_group_of_element;
-    RequireGroupInvariants(project, project.element_groups, "element_groups",
-                           containing_group_of_element);
+    RequireModelGroups(project, {});
+}
+
+void internal::RequireSubsystemInvariants(const SubsystemDefinition& model,
+                                          const std::string& instance_path,
+                                          const ProjectInitialState& resolved_state) {
+    RequireInitialRecords(model, resolved_state, instance_path);
+    RequireModelGroups(model, instance_path);
 }
 
 }  // namespace orvd::vehicle_project

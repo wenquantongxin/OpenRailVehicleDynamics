@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
@@ -30,7 +30,6 @@ using orvd::configuration::AssembleResolvedInitialContext;
 using orvd::configuration::AssembleVehicleSystem;
 using orvd::configuration::FreeBodyStartupState;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
-using orvd::configuration::LoadTrackGeometryFromJsonFile;
 using orvd::configuration::LoadVehicleDefinitionFromJsonFile;
 using orvd::configuration::ResolvedInitialContext;
 using orvd::configuration::ResolvedStartupState;
@@ -250,7 +249,8 @@ int main(int argc, char** argv) {
             LoadVehicleDefinitionFromJsonFile(argv[1]);
         const ResolvedStartupState startup =
             LoadResolvedStartupStateFromJsonFile(argv[2]);
-        const TrackGeometry line = LoadTrackGeometryFromJsonFile(argv[3]);
+        const auto geometry = orvd::configuration::LoadTrackGeometryRecordFromJsonFile(argv[3]);
+        const TrackGeometry line = orvd::configuration::BuildTrackGeometry(geometry);
         Require(!line.first_curved_track_station_meters().has_value() &&
                     !line.first_superelevated_track_station_meters()
                          .has_value() &&
@@ -267,9 +267,11 @@ int main(int argc, char** argv) {
         CheckStateMatchesRecord(startup, line, *system, baseline);
         const auto data_root =
             std::filesystem::path(argv[1]).parent_path().parent_path().parent_path();
-        const auto scenario = orvd::configuration::AssembleGz18ContactScenario(
-            vehicle, startup, line, data_root, orvd::test::LoadStandardGaugeCrossSection(data_root));
-        CheckIndependentBodyStart(scenario->vehicle_system(), startup);
+        const auto input = orvd::test::ContactAssemblyInput(
+            vehicle, startup, orvd::test::ReferenceContact(data_root, "gz18"),
+            {geometry, orvd::test::LoadStandardGaugeCrossSection(data_root), nullptr});
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, data_root);
+        CheckIndependentBodyStart(*scenario.vehicle_system, startup);
 
         Eigen::VectorXd derivatives(system->system().continuous_state_size());
         system->compiled_plan().CalcStateTimeDerivatives(baseline.context(),

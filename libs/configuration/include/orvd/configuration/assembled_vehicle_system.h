@@ -14,12 +14,10 @@
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
-#include "orvd/wheel_rail_contact/track_irregularity_field.h"
 
 namespace orvd::configuration {
 
-class AssembledVehicleContactScenario;
-struct ResolvedStartupState;
+struct MechanicalAssemblyInput;
 namespace internal {
 class VehicleInstanceAssembler;
 }
@@ -106,8 +104,8 @@ class AssembledVehicleSystem {
 
    private:
      friend class internal::VehicleInstanceAssembler;
-     friend std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
-         const VehicleDefinition&, double, const VehicleContactDeclaration*);
+     friend std::unique_ptr<AssembledVehicleSystem> AssembleMechanicalDeclaration(
+         const MechanicalAssemblyInput&);
 
      AssembledVehicleSystem(
          std::unique_ptr<multibody_model::MultibodyModel> model,

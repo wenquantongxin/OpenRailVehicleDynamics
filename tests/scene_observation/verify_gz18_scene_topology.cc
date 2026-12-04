@@ -9,7 +9,7 @@
 
 #include <Eigen/Dense>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -37,12 +37,13 @@ int main(int argc, char** argv) {
             root / "vehicle_library/gz18/vehicle_definition.json");
         const auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
             root / "vehicle_library/gz18/startup_states/moving_startup_60kmh.json");
-        auto line = configuration::LoadTrackGeometryFromJsonFile(
+        auto line = configuration::LoadTrackGeometryRecordFromJsonFile(
             root / "track_library/geometries/r300_centerline_superelevation_1100m.json");
-        const auto scenario = configuration::AssembleGz18ContactScenario(
-            vehicle, startup, std::move(line), root,
-            orvd::test::LoadStandardGaugeCrossSection(root));
-        const auto& assembled = scenario->vehicle_system();
+        const auto input = orvd::test::ContactAssemblyInput(
+            vehicle, startup, orvd::test::ReferenceContact(root, "gz18"),
+            {std::move(line), orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, root);
+        const auto& assembled = *scenario.vehicle_system;
         const auto* plan = assembled.contact_force_plan();
         const auto topology = scene_observation::DescribeSceneTopology(assembled.model(), plan);
         Require(topology.bodies.size() == static_cast<std::size_t>(assembled.model().num_rigid_bodies()) &&

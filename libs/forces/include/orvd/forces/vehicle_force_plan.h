@@ -132,6 +132,15 @@ class VehicleForcePlan {
                point_to_point_series_spring_bilinear_damper_count();
     }
 
+    /// Owner of a series force in continuous-state order.
+    [[nodiscard]] std::string_view series_force_name(int state_index) const {
+        const auto fixed_axis_count = series_spring_viscous_damper_count();
+        if (state_index < fixed_axis_count)
+            return elements_.series_spring_viscous_dampers.at(state_index).name;
+        const auto& dampers = elements_.point_to_point_series_spring_bilinear_dampers;
+        return dampers.at(state_index - fixed_axis_count).name;
+    }
+
     /// A nominal force slot per translational element, three components each.
     [[nodiscard]] int nominal_force_component_count() const {
         return 3 * translational_spring_damper_count();

@@ -17,7 +17,7 @@
 #include <variant>
 #include <vector>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -223,6 +223,75 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
             "restoring the force element did not locate the preserved invalid scale");
 }
 
+void VerifySubsystemForceSettings(const std::filesystem::path& root) {
+    const auto car = vehicle_project::ReadProjectDocument(
+        root / "tests/vehicle_project/subsystems/car.json", root);
+    auto train = vehicle_project::ReadProjectDocument(
+        root / "vehicle_library/gz18/consists/three_car.json", root);
+    train.run = car.run;
+    auto project = vehicle_project::EditableProject(std::move(train));
+    const auto settings = ProjectSettings::kSimulationSettings;
+    const std::string field = "series_force_absolute_tolerance_newtons";
+    VehicleProjectEditingSession complete(project, root);
+    editing_verification::RequireCheckPasses(complete, "three referenced cars");
+    Require(ReadingOf(project, settings, field).description.section->zh ==
+                "作用于全部 6 个串联力元的内力状态",
+            "simulation settings missed the instances of a shared definition");
+    editing_verification::RequireAccepted(complete.SetSubjectProperty(settings, field, 0.0),
+                                          "set invalid series force tolerance");
+    const auto report = complete.CheckMechanics();
+    Require(report.refusals.size() == 1 && report.refusals.front().subject == PropertySubject{settings} &&
+                report.refusals.front().property_name == field,
+            "the check ignored series force states in child definitions");
+
+    auto parent_force = car.model.vehicle_definition.series_spring_viscous_dampers.front();
+    parent_force.name = "buffer";
+    parent_force.reference_frame_name = "car_1/rear_coupler_mount";
+    parent_force.opposite_frame_name = "car_2/front_coupler_mount";
+    project.vehicle_definition.series_spring_viscous_dampers.push_back(std::move(parent_force));
+    VehicleProjectEditingSession draft(std::move(project), root);
+    Require(!draft.CheckMechanics().refusals.empty() && !draft.checked_assembly(),
+            "a parent force without an initial state should be an unfinished draft");
+    Require(ReadingOf(draft.project(), settings, field).description.section->zh ==
+                "作用于全部 7 个串联力元的内力状态",
+            "settings must count the parent force and child forces before the draft can start");
+}
+
+void VerifyNestedDraftInvariants(const std::filesystem::path& root) {
+    using vehicle_project::ElementKind;
+    auto document = vehicle_project::ReadProjectDocument(
+        root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json", root);
+    auto child = std::make_shared<vehicle_project::SubsystemDefinition>(document.model);
+    document.model.subsystems.push_back({"sub", {}, {}, child});
+    auto& body = child->initial_state->free_bodies.front();
+    const auto check = [&] {
+        VehicleProjectEditingSession session(vehicle_project::EditableProject(document), root);
+        return session.CheckMechanics();
+    };
+    body.rotation_reference_from_body = Eigen::Quaterniond(2, 0, 0, 0);
+    editing_verification::RequireCheckRefusal(
+        check(), "must be a unit quaternion",
+        vehicle_project::ElementReference{ElementKind::kRigidBody, "sub/" + body.body_name},
+        "initial_state.rotation_reference_from_body");
+    document.model.subsystems.front().initial_values.push_back(
+        {ElementKind::kRigidBody, body.body_name,
+         {{"rotation_reference_from_body", Eigen::Quaterniond::Identity()}}});
+    Require(check().refusals.empty(), "an outer override restoring unit norm was ignored");
+
+    child->element_groups = {{"parts", {{ElementKind::kRigidBody, "missing"}}}};
+    const auto report = check();
+    Require(report.refusals.size() == 1 && report.refusals.front().reason.contains("sub/element_groups") &&
+                report.refusals.front().reason.contains("missing"),
+            "a child group member did not identify its declaring instance");
+
+    child->element_groups.clear();
+    child->initial_state.reset();
+    document.model.subsystems.front().initial_values.clear();
+    const auto missing = check();
+    Require(missing.refusals.size() == 1 && missing.refusals.front().reason.contains("omits 'sub/body'"),
+            "a missing child initial state did not identify its owner");
+}
+
 void VerifyGravity(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const double stated = gz18.startup_state.gravitational_acceleration_meters_per_second_squared;
@@ -323,12 +392,10 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
     editing_verification::RequireCheckPasses(session, "edited cross section");
     const auto& project = session.project();
     const auto& rails = session.preview()->swept_sections;
-    const auto prepared = configuration::PrepareVehicleContact(
-        project.vehicle_definition, vehicle_project::GenerateResolvedStartupState(project),
-        project.contact_record->definition, data_root, project.track->cross_section);
+    const auto& contact_plan = *session.checked_assembly()->vehicle_system().contact_force_plan();
     Require(rails.size() == 2, "the cross section must draw both rails");
     const auto face = [&](const auto& points, contact::WheelSide side) {
-        const auto& pose = prepared.personality->pose_constants(side);
+        const auto& pose = contact_plan.pose_constants(side);
         const auto profile = project.track->cross_section.rail_profile.ResolveForSide(side);
         const double c = std::cos(pose.rail_roll_radians), s = std::sin(pose.rail_roll_radians);
         const auto physical = [&](std::size_t i) -> Eigen::Vector2d {
@@ -694,6 +761,8 @@ int main(int argc, char** argv) {
 
         VerifySettingsWords();
         VerifySeriesForceSettings(irw);
+        VerifySubsystemForceSettings(argv[10]);
+        VerifyNestedDraftInvariants(argv[10]);
         VerifyLineRefusalLocations(gz18);
         VerifySimulationEditPreservesPreview(gz18, std::nullopt);
         VerifySimulationEditPreservesPreview(gz18, track_irregularity::AarTrackClass::kAar5);

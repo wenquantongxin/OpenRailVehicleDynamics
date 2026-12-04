@@ -12,7 +12,8 @@
 #include <Eigen/Core>
 
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_longitudinal_cruise_event_session.h"
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
 #include "orvd/configuration/load_irw_longitudinal_cruise_controller.h"
@@ -41,11 +42,12 @@ int main(int argc, char* argv[]) {
                          "straight-line point\n");
             return 1;
         }
-        auto r300_line =
-            orvd::configuration::LoadTrackGeometryFromJsonFile(
+        const auto r300 =
+            orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
                 std::filesystem::path(argv[4]) / "track_library" /
                 "geometries" /
                 "r300_centerline_superelevation_1100m.json");
+        const auto r300_line = orvd::configuration::BuildTrackGeometry(r300);
         if (r300_line.start_track_station_meters() != 0.0 ||
             r300_line.end_track_station_meters() != 1100.0 ||
             r300_line.CurvatureRadiansPerMeter(150.0) != 1.0 / 300.0 ||
@@ -155,11 +157,6 @@ int main(int argc, char* argv[]) {
                          "evaluate its real active table\n");
             return 1;
         }
-        auto irw_line =
-            orvd::configuration::LoadTrackGeometryFromJsonFile(
-                std::filesystem::path(argv[4]) / "track_library" /
-                "geometries" /
-                "r300_centerline_superelevation_1100m.json");
         auto irw_irregularity =
             orvd::configuration::ResolveTrackIrregularityField(
                 argv[4],
@@ -188,14 +185,15 @@ int main(int argc, char* argv[]) {
                          "realization identity\n");
             return 1;
         }
-        const auto irw_scenario = orvd::configuration::AssembleIrwContactScenario(
-            irw_vehicle, irw_startup, std::move(irw_line), argv[4],
-            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
-                std::filesystem::path(argv[4]) /
-                "track_library/cross_sections/standard_gauge.json"),
-            std::move(irw_irregularity.field));
-        const auto& irw_system = irw_scenario->vehicle_system();
-        const auto& irw_resolved = irw_scenario->initial_context();
+        const auto section = orvd::configuration::LoadTrackCrossSectionFromJsonFile(
+            std::filesystem::path(argv[4]) / "track_library/cross_sections/standard_gauge.json");
+        auto irw_input = orvd::test::ContactAssemblyInput(
+            irw_vehicle, irw_startup, orvd::test::ReferenceContact(argv[4], "irw"),
+            {r300, section, std::move(irw_irregularity.field)});
+        irw_input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
+        const auto irw_scenario = orvd::configuration::AssembleMechanicalSystem(irw_input, argv[4]);
+        const auto& irw_system = *irw_scenario.vehicle_system;
+        auto& irw_resolved = *irw_scenario.initial_context;
         if (irw_system.model().num_rigid_bodies() != 25 ||
             irw_system.model().num_generalized_positions() != 81 ||
             irw_system.model().num_generalized_velocities() != 74 ||
@@ -222,16 +220,16 @@ int main(int argc, char* argv[]) {
             irw_system.active_torque_plan()->body_wrench_count() != 16 ||
             irw_system.system().active_torque_body_wrench_count() != 16 ||
             irw_system.system().held_active_torque_count() != 8 ||
-            irw_resolved.context().generalized_positions().size() != 81 ||
-            irw_resolved.context().generalized_velocities().size() != 74 ||
-            irw_resolved.context().series_spring_damper_forces().size() != 14 ||
-            irw_resolved.context()
+            irw_resolved.generalized_positions().size() != 81 ||
+            irw_resolved.generalized_velocities().size() != 74 ||
+            irw_resolved.series_spring_damper_forces().size() != 14 ||
+            irw_resolved
                     .held_independent_wheel_active_torques_newton_metres()
                     .size() != 8 ||
-            !irw_resolved.context()
+            !irw_resolved
                  .held_independent_wheel_active_torques_newton_metres()
                  .isZero(0.0) ||
-            irw_resolved.wheel_pair_placements().size() != 4) {
+            irw_scenario.wheel_pair_placements.size() != 4) {
             std::fprintf(stderr,
                          "installed IRW assets did not assemble their complete "
                          "contact-enabled system\n");
@@ -245,7 +243,7 @@ int main(int argc, char* argv[]) {
                 std::move(irw_torque_conditioner));
         const auto irw_cruise_u0 =
             irw_cruise_session.ApplyInitializationUpdate(
-                irw_resolved.context());
+                irw_resolved);
         if (irw_cruise_session.sample_period_seconds() != 0.01 ||
             irw_cruise_u0.controller_result
                     .requested_common_wheel_torque_newton_metres >=
@@ -259,10 +257,10 @@ int main(int argc, char* argv[]) {
         const std::array<double, 8> installed_active_torques{
             10.0, -20.0, 30.0, -40.0, 50.0, -60.0, 70.0, -80.0};
         irw_system.system().SetHeldIndependentWheelActiveTorques(
-            irw_resolved.context(), installed_active_torques);
+            irw_resolved, installed_active_torques);
         Eigen::VectorXd irw_derivatives(169);
         irw_system.compiled_plan().CalcStateTimeDerivatives(
-            irw_resolved.context(), irw_derivatives);
+            irw_resolved, irw_derivatives);
         auto irw_contact_workspace =
             irw_system.contact_force_plan()->CreateWorkspace();
         std::vector<orvd::multibody_model::AppliedBodyWrench>
@@ -271,11 +269,11 @@ int main(int argc, char* argv[]) {
             irw_contact_observations(8);
         const auto irw_component =
             irw_system.system().GetMultibodyComponentView(
-                irw_resolved.context(),
+                irw_resolved,
                 irw_system.system().multibody_component());
         irw_system.contact_force_plan()->CalcAppliedForcesAndObservations(
             irw_component.context(), *irw_contact_workspace,
-            irw_resolved.context()
+            irw_resolved
                 .wheel_rail_projection_station_hints_meters(),
             irw_contact_wrenches, irw_contact_observations);
         const std::vector<std::string> expected_wheels{
@@ -420,20 +418,18 @@ int main(int argc, char* argv[]) {
                          "realization identity\n");
             return 1;
         }
-        const auto scenario = orvd::configuration::AssembleGz18ContactScenario(
-            vehicle, startup, std::move(r300_line), argv[4],
-            orvd::configuration::LoadTrackCrossSectionFromJsonFile(
-                std::filesystem::path(argv[4]) /
-                "track_library/cross_sections/standard_gauge.json"),
-            std::move(gz18_generated_irregularity.field));
-        const auto& system = scenario->vehicle_system();
-        const auto& resolved = scenario->initial_context();
+        const auto input = orvd::test::ContactAssemblyInput(
+            vehicle, startup, orvd::test::ReferenceContact(argv[4], "gz18"),
+            {r300, section, std::move(gz18_generated_irregularity.field)});
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+        const auto& system = *scenario.vehicle_system;
+        auto& resolved = *scenario.initial_context;
         Eigen::VectorXd derivatives(system.system().continuous_state_size());
-        system.compiled_plan().CalcStateTimeDerivatives(resolved.context(),
+        system.compiled_plan().CalcStateTimeDerivatives(resolved,
                                                         derivatives);
-        if (resolved.wheel_pair_placements().size() != 4 ||
-            resolved.context().generalized_positions().size() != 57 ||
-            resolved.context().series_spring_damper_forces().size() != 2 ||
+        if (scenario.wheel_pair_placements.size() != 4 ||
+            resolved.generalized_positions().size() != 57 ||
+            resolved.series_spring_damper_forces().size() != 2 ||
             system.contact_force_plan() == nullptr ||
             system.contact_force_plan()->carrier_count() != 4 ||
             system.contact_force_plan()->interface_count() != 8 ||
@@ -455,10 +451,10 @@ int main(int argc, char* argv[]) {
         std::vector<orvd::forces::WheelRailContactInterfaceObservation>
             contact_observations(8);
         const auto component = system.system().GetMultibodyComponentView(
-            resolved.context(), system.system().multibody_component());
+            resolved, system.system().multibody_component());
         system.contact_force_plan()->CalcAppliedForcesAndObservations(
             component.context(), *contact_workspace,
-            resolved.context()
+            resolved
                 .wheel_rail_projection_station_hints_meters(),
             contact_wrenches, contact_observations);
         for (const auto& observation : contact_observations) {

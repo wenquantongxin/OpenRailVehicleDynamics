@@ -128,7 +128,7 @@ Property NewtonScale(PropertyTitle title) {
 
 Property ForSeriesForceStates(Property property) {
     property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
-        const auto count = SeriesForceElementCount(project.vehicle_definition);
+        const auto count = SeriesForceElementCount(project);
         if (count == 0)
             return std::nullopt;
         const auto number = std::to_string(count);

@@ -21,7 +21,7 @@
 #include "orvd/vehicle_project/visual_definition.h"
 
 // A project document contains a reusable model and optional root run settings.
-// VehicleProject is the editable single-layer view. Physical completeness is
+// VehicleProject holds the editable root and its referenced definitions. Physical completeness is
 // checked separately so that work in progress can be saved and reopened.
 
 namespace orvd::vehicle_project {
@@ -262,9 +262,17 @@ struct VehicleProject {
     std::variant<std::monostate, configuration::VehicleContactDeclaration, ProjectContactSettings>
         unpaired_contact{};
 
+    std::vector<SubsystemInstance> subsystems{};
+
     [[nodiscard]] InitialStateReferenceFrame reference_frame() const {
         return initial_state.reference_frame;
     }
 };
+
+// The editor changes the root. Each instance retains its referenced definition and overrides.
+[[nodiscard]] VehicleProject EditableProject(ProjectDocument document);
+[[nodiscard]] SubsystemDefinition ProjectModel(const VehicleProject& project);
+[[nodiscard]] ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity);
+[[nodiscard]] configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record);
 
 }  // namespace orvd::vehicle_project

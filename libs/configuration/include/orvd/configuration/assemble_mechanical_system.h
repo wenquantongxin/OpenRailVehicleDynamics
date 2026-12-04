@@ -17,6 +17,16 @@ struct AssembledMechanicalSystem {
     std::vector<ResolvedWheelPairPlacement> wheel_pair_placements;
 };
 
+// Checks the mechanical and contact declarations without placing bodies or loading contact assets.
+[[nodiscard]] std::unique_ptr<AssembledVehicleSystem> AssembleMechanicalDeclaration(
+    const MechanicalAssemblyInput& input);
+
+// Places the specified initial coordinates in the world and appends track body stations.
+// A draft can be placed before it supplies all the values needed for a runtime context.
+[[nodiscard]] MechanicalInitialState PlaceMechanicalInitialState(
+    const MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line,
+    std::vector<ResolvedBodyPlacement>& body_placements);
+
 [[nodiscard]] AssembledMechanicalSystem AssembleMechanicalSystem(
     const MechanicalAssemblyInput& input, const std::filesystem::path& data_root);
 

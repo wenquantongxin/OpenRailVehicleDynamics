@@ -8,7 +8,8 @@
 
 #include <Eigen/Dense>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -45,13 +46,15 @@ int main(int argc, char** argv) {
         const auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
             root / "vehicle_library" / "irw" / "startup_states" /
             "moving_startup_60kmh.json");
-        auto line = configuration::LoadTrackGeometryFromJsonFile(
+        auto line = configuration::LoadTrackGeometryRecordFromJsonFile(
             root / "track_library" / "geometries" /
             "r300_centerline_superelevation_1100m.json");
-        const auto scenario = configuration::AssembleIrwContactScenario(
-            vehicle, startup, std::move(line), root,
-            orvd::test::LoadStandardGaugeCrossSection(root));
-        const auto& assembled = scenario->vehicle_system();
+        auto input = orvd::test::ContactAssemblyInput(
+            vehicle, startup, orvd::test::ReferenceContact(root, "irw"),
+            {std::move(line), orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
+        input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, root);
+        const auto& assembled = *scenario.vehicle_system;
         const auto* plan = assembled.contact_force_plan();
         const auto topology = scene_observation::DescribeSceneTopology(
             assembled.model(), plan);
@@ -61,7 +64,7 @@ int main(int argc, char** argv) {
             topology.wheel_placements.size() != 8) {
             Fail("the IRW topology does not list every body and eight wheels");
         }
-        auto& context = scenario->initial_context().context();
+        auto& context = *scenario.initial_context;
         const auto component = assembled.system().GetMultibodyComponentView(
             context, assembled.system().multibody_component());
         const scene_observation::WheelSpinAngleSampler spin_sampler(

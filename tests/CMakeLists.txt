@@ -1175,7 +1175,6 @@ set_tests_properties(verify_irw_longitudinal_cruise_event_session PROPERTIES
 # hints across eight interfaces, and the Radau5 research recipe advances those
 # hints at its internal accepted endpoints without a second synthetic vehicle.
 add_executable(verify_gz18_contact_rhs
-    configuration/assembled_vehicle_contact_scenario_header_self_containment.cc
     forces/wheel_rail_contact_force_plan_header_self_containment.cc
     forces/track_irregularity_on_line_header_self_containment.cc
     wheel_rail_contact/wheel_rail_contact_runtime_personality_header_self_containment.cc
@@ -1597,7 +1596,8 @@ add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_ass
 
 add_executable(verify_subsystem_assembly vehicle_project/verify_subsystem_assembly.cc)
 orvd_configure_first_party_target(verify_subsystem_assembly)
-target_link_libraries(verify_subsystem_assembly PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
+target_link_libraries(verify_subsystem_assembly PRIVATE orvd_vehicle_project_editing
+    orvd_vehicle_simulation nlohmann_json::nlohmann_json)
 add_test(NAME verify_subsystem_assembly COMMAND verify_subsystem_assembly ${PROJECT_SOURCE_DIR})
 
 # Projects saved as files of a directory of projects: both bundled vehicles,

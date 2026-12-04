@@ -3,7 +3,7 @@
 #include <memory>
 #include <utility>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"

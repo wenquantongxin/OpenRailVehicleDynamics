@@ -14,7 +14,7 @@
 
 #include <Eigen/Core>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "../installation/consumer/contact_assembly_input.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -26,10 +26,9 @@
 
 namespace {
 
-using orvd::configuration::AssembledVehicleContactScenario;
-using orvd::configuration::AssembleGz18ContactScenario;
+using orvd::configuration::AssembledMechanicalSystem;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
-using orvd::configuration::LoadTrackGeometryFromJsonFile;
+using orvd::configuration::LoadTrackGeometryRecordFromJsonFile;
 using orvd::configuration::LoadVehicleDefinitionFromJsonFile;
 using orvd::forces::WheelRailContactInterfaceObservation;
 using orvd::integrators::ContinuousStateErrorTolerances;
@@ -86,15 +85,15 @@ struct ShortWindowObservation {
 };
 
 std::vector<ShortWindowObservation> BuildObservationBatch(
-    const AssembledVehicleContactScenario& scenario,
+    const AssembledMechanicalSystem& scenario,
     const std::array<double, kSampleCount>& sample_times,
     const Eigen::MatrixXd& dense_states) {
-    const auto& assembled = scenario.vehicle_system();
+    const auto& assembled = *scenario.vehicle_system;
     const auto* contact_plan = assembled.contact_force_plan();
     auto observation_context =
         assembled.system().CreateDefaultRuntimeContext(sample_times.front());
     assembled.system().CopyContextLocalData(
-        scenario.initial_context().context(), *observation_context);
+        *scenario.initial_context, *observation_context);
     auto workspace = contact_plan->CreateWorkspace();
     std::vector<AppliedBodyWrench> wrenches(kInterfaceCount);
     std::vector<WheelRailContactInterfaceObservation> interface_observations(
@@ -146,10 +145,10 @@ std::vector<ShortWindowObservation> BuildObservationBatch(
 }
 
 void CheckInitialVerticalAcceleration(
-    const AssembledVehicleContactScenario& scenario,
+    const AssembledMechanicalSystem& scenario,
     const orvd::configuration::ResolvedStartupState& startup) {
-    const auto& assembled = scenario.vehicle_system();
-    auto& context = scenario.initial_context().context();
+    const auto& assembled = *scenario.vehicle_system;
+    auto& context = *scenario.initial_context;
     Eigen::VectorXd derivatives(109);
     assembled.compiled_plan().CalcStateTimeDerivatives(context, derivatives);
     const int nq = assembled.model().num_generalized_positions();
@@ -183,11 +182,11 @@ void CheckInitialVerticalAcceleration(
 }
 
 void CheckPhysicalObservationBatch(
-    const AssembledVehicleContactScenario& scenario,
+    const AssembledMechanicalSystem& scenario,
     std::span<const ShortWindowObservation> observations) {
     const auto& placements =
-        scenario.initial_context().wheel_pair_placements();
-    const auto* contact_plan = scenario.vehicle_system().contact_force_plan();
+        scenario.wheel_pair_placements;
+    const auto* contact_plan = scenario.vehicle_system->contact_force_plan();
     Require(placements.size() == kCarrierCount,
             "the resolved start-up did not retain four target wheelsets");
 
@@ -260,9 +259,9 @@ void CheckPhysicalObservationBatch(
 }
 
 void CheckFinalDynamicWiring(
-    const AssembledVehicleContactScenario& scenario) {
-    const auto& assembled = scenario.vehicle_system();
-    auto& context = scenario.initial_context().context();
+    const AssembledMechanicalSystem& scenario) {
+    const auto& assembled = *scenario.vehicle_system;
+    auto& context = *scenario.initial_context;
     const auto* contact_plan = assembled.contact_force_plan();
     const int nq = assembled.model().num_generalized_positions();
     const int nv = assembled.model().num_generalized_velocities();
@@ -355,19 +354,20 @@ int main(int argc, char** argv) {
 
     const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
     const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
-    auto line = LoadTrackGeometryFromJsonFile(argv[3]);
-    std::unique_ptr<AssembledVehicleContactScenario> scenario = AssembleGz18ContactScenario(
-        vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
+    auto line = LoadTrackGeometryRecordFromJsonFile(argv[3]);
+    const auto input = orvd::test::ContactAssemblyInput(
+        vehicle, startup, orvd::test::ReferenceContact(argv[4], "gz18"),
+        {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
 
-    CheckInitialVerticalAcceleration(*scenario, startup);
-    auto& accepted = scenario->initial_context().context();
+    CheckInitialVerticalAcceleration(scenario, startup);
+    auto& accepted = *scenario.initial_context;
     Eigen::VectorXd initial_state(109);
-    scenario->vehicle_system().system().CopyContinuousState(accepted,
+    scenario.vehicle_system->system().CopyContinuousState(accepted,
                                                             initial_state);
     const auto sample_times = MakeSampleTimes();
     auto advancer = std::make_unique<orvd::integrators::SystemContinuousStateAdvancer>(
-        scenario->vehicle_system().system(), scenario->vehicle_system().compiled_plan(), accepted,
+        scenario.vehicle_system->system(), scenario.vehicle_system->compiled_plan(), accepted,
         orvd::integrators::SystemIntegrationConfiguration{
             orvd::integrators::Radau5Configuration{MakeGz18Tolerances()}},
         NoCallTimeAppliedForces{});
@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
         advancer->AdvanceToWithDenseStateSamples(sample_times.back(),
                                                  sample_times);
     Eigen::VectorXd final_state(109);
-    scenario->vehicle_system().system().CopyContinuousState(accepted,
+    scenario.vehicle_system->system().CopyContinuousState(accepted,
                                                             final_state);
     Require(dense_states.rows() == 109 &&
                 dense_states.cols() ==
@@ -394,9 +394,9 @@ int main(int argc, char** argv) {
             "boundary states");
 
     const auto observations =
-        BuildObservationBatch(*scenario, sample_times, dense_states);
-    CheckPhysicalObservationBatch(*scenario, observations);
-    CheckFinalDynamicWiring(*scenario);
+        BuildObservationBatch(scenario, sample_times, dense_states);
+    CheckPhysicalObservationBatch(scenario, observations);
+    CheckFinalDynamicWiring(scenario);
 
     if (failures != 0) {
         std::fprintf(stderr, "%d GZ18 short-window assertion(s) failed\n",

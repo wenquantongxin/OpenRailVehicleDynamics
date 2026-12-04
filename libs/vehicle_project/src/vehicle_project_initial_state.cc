@@ -7,6 +7,8 @@
 
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
+#include "configuration_identifier_validation.h"
+#include "project_assembly_declarations.h"
 #include "project_startup_record_location.h"
 #include "track_initial_pose.h"
 #include "vehicle_project_initial_state_fields.h"
@@ -59,36 +61,63 @@ struct StartupBindingField {
     std::string configuration::StartupWheelRailBinding::* member;
     std::type_index source_record;
     const char* source_property;
-    const std::string& (*read)(const ProjectContactRecord&);
 };
 
 using Binding = configuration::StartupWheelRailBinding;
 const auto kStartupBindingFields = std::to_array<StartupBindingField>({
     {"wheel_profile_identifier", &Binding::wheel_profile_identifier,
-     typeid(configuration::VehicleWheelContactConfiguration), "profile.profile_identifier",
-     [](const ProjectContactRecord& record) -> const auto& {
-         return record.definition.wheel.profile.profile_identifier;
-     }},
+     typeid(configuration::VehicleWheelContactConfiguration), "profile.profile_identifier"},
     {"rail_profile_identifier", &Binding::rail_profile_identifier, typeid(VehicleProject),
-     "rail_profile_identifier",
-     [](const ProjectContactRecord& record) -> const auto& {
-         return record.rail_profile_vertical_datum.rail_profile_identifier;
-     }},
+     "rail_profile_identifier"},
     {"wheel_rail_contact_strategy_identifier", &Binding::wheel_rail_contact_strategy_identifier,
-     typeid(configuration::VehicleContactComputationSettings), "contact_strategy_identifier",
-     [](const ProjectContactRecord& record) -> const auto& {
-         return record.definition.computation.contact_strategy_identifier;
-     }},
+     typeid(configuration::VehicleContactComputationSettings), "contact_strategy_identifier"},
 });
 
-configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record) {
-    Binding binding;
-    for (const auto& field : kStartupBindingFields)
-        binding.*field.member = field.read(record);
-    return binding;
+Binding WheelRailBinding(const configuration::VehicleWheelContactConfiguration& wheel,
+                         const RailProfileVerticalDatum& rail,
+                         const configuration::VehicleContactComputationSettings& computation) {
+    return {wheel.profile.profile_identifier, rail.rail_profile_identifier,
+            computation.contact_strategy_identifier};
+}
+
+// Support loads in the assembly name the body, while the editable state names its carrier.
+std::string CarrierAddressForBody(const VehicleProject& project, const std::string& address) {
+    std::string_view local = address;
+    std::span<const SubsystemInstance> instances = project.subsystems;
+    const SubsystemDefinition* definition = nullptr;
+    for (auto separator = local.find('/'); separator != local.npos; separator = local.find('/')) {
+        const auto instance = std::ranges::find(instances, local.substr(0, separator),
+                                                &SubsystemInstance::name);
+        definition = instance->model.get();
+        instances = definition->subsystems;
+        local.remove_prefix(separator + 1);
+    }
+    const auto& declaration = definition ? *definition->contact_declaration
+                                         : project.contact_record->definition.declaration;
+    return address.substr(0, address.size() - local.size()) +
+           kCarrierOfBody.Require(declaration.carriers, std::string(local));
 }
 
 }  // namespace
+
+configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record) {
+    return WheelRailBinding(record.definition.wheel, record.rail_profile_vertical_datum,
+                            record.definition.computation);
+}
+
+void internal::RequireProjectContactRunIdentifiers(const ProjectRunSettings& run) {
+    const auto require = [](std::type_index record, std::string_view field, const std::string& value) {
+        configuration::internal::WithRecordLocation(record, {}, [&] {
+            configuration::internal::RequireConfigurationIdentifier(value, field, "logical identity");
+        }, field);
+    };
+    const auto& settings = *run.contact;
+    const auto binding = WheelRailBinding(settings.wheel, settings.rail_profile_vertical_datum,
+                                          settings.computation);
+    for (const auto& field : kStartupBindingFields)
+        require(field.source_record, field.source_property, binding.*field.member);
+    require(typeid(VehicleProject), "load_condition_identifier", run.load_condition_identifier);
+}
 
 configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
     const VehicleProject& project, const configuration::internal::RecordLocation& location) {
@@ -102,9 +131,7 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
         return {typeid(FreeBodyInitialState), name, {}};
     }
     if (type == typeid(configuration::WheelPairTargetSupportForces)) {
-        if (const auto* carrier =
-                kCarrierOfBody.Find(project.contact_record->definition.declaration.carriers, name))
-            return {typeid(CarrierTargetSupportForces), *carrier, field};
+        return {typeid(CarrierTargetSupportForces), CarrierAddressForBody(project, name), field};
     }
     if (type == typeid(Binding)) {
         const auto source =

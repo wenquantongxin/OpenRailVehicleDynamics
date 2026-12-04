@@ -63,11 +63,6 @@ const wheel_rail_contact::WheelRailContactModel& Gz18WheelRailContact::model(
     return implementation_->runtime_personality->model(side);
 }
 
-std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality>
-Gz18WheelRailContact::ReleaseRuntimePersonality() {
-    return std::move(implementation_->runtime_personality);
-}
-
 std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {

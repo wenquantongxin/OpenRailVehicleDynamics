@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/mechanical_assembly_input.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
@@ -29,12 +30,12 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     if (track) {
         const auto& line = track->line;
         const double start = line.start_track_station_meters();
-        const auto [minimum, maximum] = std::ranges::minmax_element(
-            track->free_bodies, {}, [](const auto& body) { return body.position_meters.x(); });
-        const double grid_station = minimum == track->free_bodies.end()
+        const auto [first_body, last_body] = std::ranges::minmax_element(
+            track->body_placements, {}, &configuration::ResolvedBodyPlacement::track_station_meters);
+        const double grid_station = first_body == track->body_placements.end()
                                         ? start
-                                        : std::midpoint(minimum->position_meters.x(),
-                                                        maximum->position_meters.x());
+                                        : std::midpoint(first_body->track_station_meters,
+                                                        last_body->track_station_meters);
         preview.grid_frame = line.EvaluateTrackFrame(grid_station).pose();
         const double end = line.end_track_station_meters();
         const auto [first, last] = *track_station_range;
@@ -47,7 +48,8 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     model.SetGeneralizedPositions(context.get(), positions);
 
     const auto pose_of_frame = [&](const std::string& frame_name) {
-        return model.CalcPoseInWorld(*context, model.GetFrameByName(frame_name));
+        const auto frame = model.GetFrameByName(configuration::SolverObjectName(frame_name));
+        return model.CalcPoseInWorld(*context, frame);
     };
 
     for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {

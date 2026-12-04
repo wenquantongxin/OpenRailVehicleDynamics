@@ -2,7 +2,6 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -10,12 +9,12 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "orvd/configuration/assemble_mechanical_system.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
-#include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
+#include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 namespace {
@@ -34,11 +33,6 @@ namespace fs = std::filesystem;
 void Require(bool condition, std::string_view message) {
     if (!condition)
         throw std::runtime_error(std::string(message));
-}
-
-void RequireSameBits(const Eigen::VectorXd& a, const Eigen::VectorXd& b, std::string_view what) {
-    Require(a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0,
-            what);
 }
 
 Eigen::VectorXd ContinuousState(const AssembledVehicleSystem& system,
@@ -65,84 +59,12 @@ std::vector<forces::PointToPointHystereticSpringObservation> Couplers(
     return couplers;
 }
 
-void CompareAssembly(const AssembledMechanicalSystem& actual,
-                     const configuration::AssembledVehicleContactScenario& old) {
-    const auto& assembled = *actual.vehicle_system;
-    const auto& reference = old.vehicle_system();
-    auto& context = *actual.initial_context;
-    auto& old_context = old.initial_context().context();
-    const auto& model = assembled.model();
-    const auto& old_model = reference.model();
-    Require(model.num_rigid_bodies() == old_model.num_rigid_bodies(), "rigid body count");
-    for (int i = 0; i < model.num_rigid_bodies(); ++i) {
-        Require(model.GetRigidBodyName(model.GetRigidBody(i)) ==
-                    old_model.GetRigidBodyName(old_model.GetRigidBody(i)),
-                "rigid body name or order");
-    }
-    Require(model.num_joints() == old_model.num_joints(), "joint count");
-    for (int i = 0; i < model.num_joints(); ++i) {
-        Require(
-            model.GetJointName(model.GetJoint(i)) == old_model.GetJointName(old_model.GetJoint(i)),
-            "joint name or order");
-    }
-    const auto state = ContinuousState(assembled, context);
-    const auto old_state = ContinuousState(reference, old_context);
-    Require(vehicle_simulation::SerializeContinuousStateLayout(assembled, state) ==
-                vehicle_simulation::SerializeContinuousStateLayout(reference, old_state),
-            "coordinate owners, names or q/v/z ranges differ");
-    RequireSameBits(state, old_state, "initial state differs bitwise");
-    RequireSameBits(context.nominal_forces(), old_context.nominal_forces(), "initial preloads");
-    Require(std::ranges::equal(actual.body_placements, old.initial_context().body_placements(),
-                               [](const auto& a, const auto& b) {
-                                   return a.body_name == b.body_name &&
-                                          a.track_station_meters == b.track_station_meters;
-                               }),
-            "body placement names, order or direct stations");
-    Require(std::ranges::equal(
-                actual.wheel_pair_placements, old.initial_context().wheel_pair_placements(),
-                [](const auto& a, const auto& b) {
-                    return a.station_reference_body_name == b.station_reference_body_name &&
-                           a.track_station_meters == b.track_station_meters &&
-                           a.left_support_force_newtons == b.left_support_force_newtons &&
-                           a.right_support_force_newtons == b.right_support_force_newtons;
-                }),
-            "wheel pair stations or target support forces");
-    const auto& contact = *assembled.contact_force_plan();
-    const auto& old_contact = *reference.contact_force_plan();
-    Require(contact.carrier_count() == old_contact.carrier_count() &&
-                contact.interface_count() == old_contact.interface_count(),
-            "contact counts");
-    for (int i = 0; i < contact.carrier_count(); ++i) {
-        Require(contact.carrier_name(i) == old_contact.carrier_name(i) &&
-                    contact.initial_projection_station_meters(i) ==
-                        old_contact.initial_projection_station_meters(i),
-                "carrier order or projection station differs");
-    }
-    for (int i = 0; i < contact.interface_count(); ++i) {
-        Require(contact.interface_name(i) == old_contact.interface_name(i),
-                "interface name or order");
-    }
-    RequireSameBits(InitialRhs(assembled, context), InitialRhs(reference, old_context),
-                    "initial right-hand side differs bitwise");
-}
-
 void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train,
                                const fs::path& root) {
-    const auto library = root / "vehicle_library/gz18";
-    const auto mechanical =
-        configuration::LoadVehicleDefinitionFromJsonFile(library / "vehicle_definition.json");
-    const auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
-        library / "startup_states/moving_startup_60kmh.json");
-    const auto& track = *train.run->track;
-    const auto line = configuration::BuildTrackGeometry(track.geometry);
     car.run->track->irregularity = vehicle_project::LibraryIrregularity{"aar5_irregularity"};
     const auto irregularity =
         vehicle_project::ResolveProjectIrregularity(car.run->track->irregularity, root, {});
-    const auto reference_car = configuration::AssembleGz18ContactScenario(
-        mechanical, startup, line, root, track.cross_section,
-        std::make_unique<wheel_rail_contact::TrackIrregularityField>(*irregularity));
     auto single = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, irregularity), root);
-    CompareAssembly(single, *reference_car);
     Require(single.vehicle_system->contact_force_plan()->track_irregularity_field() ==
                 irregularity.get(),
             "the assembled plan lost the root track irregularity");
@@ -169,7 +91,11 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     const int nq = single_model.num_generalized_positions();
     const int nv = single_model.num_generalized_velocities();
     const int nz = single_system.force_plan().series_spring_damper_force_state_count();
-    Require(three.body_placements.size() == 3 * one.body_placements.size(), "free-body count");
+    const auto& single_contact = *single_system.contact_force_plan();
+    Require(three.body_placements.size() == 3 * one.body_placements.size() &&
+                three.wheel_pair_placements.size() == 3 * one.wheel_pair_placements.size() &&
+                system.model().num_joints() == 3 * single_model.num_joints(),
+            "three-car free-body, wheel-pair or joint count");
     for (int index = 0; index < 3; ++index) {
         const auto prefix = "car_" + std::to_string(index + 1) + ".";
         for (int i = 0; i < single_model.num_rigid_bodies(); ++i) {
@@ -178,6 +104,27 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
             const auto local_name = single_model.GetRigidBodyName(single_model.GetRigidBody(i));
             Require(system.model().GetRigidBodyName(body) == prefix + std::string(local_name),
                     "three-car body order");
+        }
+        for (int i = 0; i < single_model.num_joints(); ++i) {
+            const auto joint = system.model().GetJoint(index * single_model.num_joints() + i);
+            const auto local = single_model.GetJointName(single_model.GetJoint(i));
+            Require(system.model().GetJointName(joint) == prefix + std::string(local),
+                    "three-car joint order");
+        }
+        for (int i = 0; i < single_contact.interface_count(); ++i)
+            Require(contact.interface_name(index * single_contact.interface_count() + i) ==
+                        prefix + std::string(single_contact.interface_name(i)),
+                    "three-car contact interface order");
+        for (std::size_t i = 0; i < one.wheel_pair_placements.size(); ++i) {
+            const auto& local = one.wheel_pair_placements[i];
+            const auto ordinal = index * one.wheel_pair_placements.size() + i;
+            const auto& placed = three.wheel_pair_placements[ordinal];
+            Require(placed.station_reference_body_name == prefix + local.station_reference_body_name &&
+                        placed.left_support_force_newtons == local.left_support_force_newtons &&
+                        placed.right_support_force_newtons == local.right_support_force_newtons &&
+                        placed.track_station_meters == contact.initial_projection_station_meters(ordinal) &&
+                        contact.carrier_name(ordinal) == prefix + std::string(single_contact.carrier_name(i)),
+                    "three-car wheel pair loads, carrier names or projection anchors");
         }
         for (std::size_t i = 0; i < one.body_placements.size(); ++i) {
             const auto& local = one.body_placements[i];
@@ -317,6 +264,19 @@ void RequireRefusal(const ProjectDocument& project, const fs::path& root,
     throw std::runtime_error("assembly accepted invalid input");
 }
 
+void RequirePropertyRefusal(const ProjectDocument& document, const fs::path& root,
+                            vehicle_project::ElementReference element, std::string_view property) {
+    vehicle_project_editing::VehicleProjectEditingSession session(
+        vehicle_project::EditableProject(document), root);
+    const auto report = session.CheckMechanics();
+    const auto subject = vehicle_project_editing::PropertySubject{element};
+    Require(std::ranges::any_of(report.refusals, [&](const auto& refusal) {
+                return refusal.subject == subject && refusal.property_name == property;
+            }),
+            "refusal lost its object address or property: " + element.name + "." +
+                std::string(property));
+}
+
 void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
                             const fs::path& root) {
     parent.run->track.reset();
@@ -326,9 +286,11 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
     model.subsystems = {Instance("left", cube)};
     cube.initial_state->free_bodies.front().position_meters.x() = 2.0;
     model.subsystems.push_back(Instance("right.x", std::move(cube)));
-    auto& spring = model.vehicle_definition.series_spring_viscous_dampers.emplace_back(
+    auto& springs = model.vehicle_definition.series_spring_viscous_dampers;
+    springs.emplace_back("first", "left/body", "right.x/body", "lateral", 1e4, 300.0);
+    auto& spring = springs.emplace_back(
         "link", "left/body", "right.x/body", "longitudinal", 2e4, 300.0);
-    model.initial_state.emplace().series_spring_viscous_dampers.push_back({"link", 37.0});
+    model.initial_state.emplace().series_spring_viscous_dampers = {{"first", 11.0}, {"link", 37.0}};
     auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr), root);
     const auto& system = *assembled.vehicle_system;
     const auto& mechanics = system.system();
@@ -338,6 +300,19 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
                 ContinuousState(system, *assembled.initial_context)[force.start()] == 37.0,
             "a parent-owned series force lost its initial value or added a vehicle instance");
 
+    const auto layout = nlohmann::json::parse(vehicle_simulation::SerializeContinuousStateLayout(
+        system, ContinuousState(system, *assembled.initial_context)));
+    const auto& blocks = layout.at("coordinate_blocks");
+    const auto state = std::ranges::find_if(blocks, [](const auto& block) {
+        return block.at("owner") == "link" && block.at("family") == "force";
+    });
+    Require(state != blocks.end() && state->at("internal_state_start") == 1 &&
+                state->at("physical_state_start") == force.start() &&
+                state->at("internal_state_start") ==
+                    force.start() - mechanics.series_spring_damper_force_state_range().start() &&
+                state->at("size") == 1 && state->at("unit") == "N",
+            "parent-owned series force lost its state index or unit in the result layout");
+
     // This address has the same dotted spelling as the real endpoint, but a different owner.
     spring.opposite_frame_name = "right/x.body";
     RequireRefusal(parent, root, {"link", "right/x.body", "opposite_frame_name"});
@@ -345,7 +320,38 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
 
 void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemDefinition cube,
                      const fs::path& root) {
-    parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    auto& couplers = parent.model.vehicle_definition.point_to_point_hysteretic_springs;
+    couplers.front().opposite_frame_name = "car_2/missing_mount";
+    RequirePropertyRefusal(parent, root,
+                           {vehicle_project::ElementKind::kPointToPointHystereticSpring, "coupler_12"},
+                           "opposite_frame_name");
+    couplers.clear();
+    auto invalid_body = cube;
+    invalid_body.vehicle_definition.rigid_bodies.front().mass_kilograms = 0.0;
+    parent.model.subsystems = {Instance("platform.x", std::move(invalid_body))};
+    RequirePropertyRefusal(parent, root, {vehicle_project::ElementKind::kRigidBody, "platform.x/body"},
+                           "mass_kilograms");
+    auto invalid_station = car;
+    auto& carriers = invalid_station.contact_declaration->carriers;
+    carriers.back().body_name = carriers.front().body_name;
+    const auto source = "train/" + carriers.back().carrier_name;
+    parent.model.subsystems = {Instance("train", std::move(invalid_station))};
+    RequirePropertyRefusal(parent, root, {vehicle_project::ElementKind::kContactCarrier, source},
+                           "body_name");
+
+    auto invalid_load = car;
+    auto& carrier = invalid_load.contact_declaration->carriers.front();
+    auto& support = *std::ranges::find(invalid_load.initial_state->contact_carriers, carrier.carrier_name,
+                                      &vehicle_project::CarrierTargetSupportForces::carrier_name);
+    for (auto& interface : invalid_load.contact_declaration->interfaces)
+        if (interface.carrier_name == carrier.carrier_name)
+            interface.carrier_name = "projection";
+    carrier.carrier_name = support.carrier_name = "projection";
+    support.left_support_force_newtons = -1.0;
+    parent.model.subsystems = {Instance("train", std::move(invalid_load))};
+    RequirePropertyRefusal(parent, root, {vehicle_project::ElementKind::kContactCarrier, "train/projection"},
+                           "initial_state.left_support_force_newtons");
+
     car.initial_state->reference_frame = InitialStateReferenceFrame::kWorld;
     parent.model.subsystems = {Instance("train", std::move(car))};
     RequireRefusal(parent, root, {"train/front_leading_wheelset", "track"});

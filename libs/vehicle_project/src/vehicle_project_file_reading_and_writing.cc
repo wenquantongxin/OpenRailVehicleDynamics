@@ -377,11 +377,15 @@ VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location
     if (!document.run)
         throw std::invalid_argument(path.string() +
                                     ": $.run: open a runnable project with run settings");
-    auto& model = document.model;
-    if (!model.subsystems.empty())
+    if (!document.model.subsystems.empty())
         throw std::invalid_argument(
             path.string() + ": $.model.subsystems: this editor opens single-layer projects");
-    auto& run = *document.run;
+    return EditableProject(std::move(document));
+}
+
+VehicleProject EditableProject(ProjectDocument document) {
+    auto& model = document.model;
+    auto& run = document.run.value();
     auto initial = model.initial_state.value_or(ProjectInitialState{});
     initial.load_condition_identifier = std::move(run.load_condition_identifier);
     VehicleProject project{.vehicle_definition = std::move(model.vehicle_definition),
@@ -392,7 +396,8 @@ VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location
                            .simulation = std::move(run.simulation),
                            .element_groups = std::move(model.element_groups),
                            .visual_definition = std::move(model.visual_definition),
-                           .file_sources = std::move(document.file_sources)};
+                           .file_sources = std::move(document.file_sources),
+                           .subsystems = std::move(model.subsystems)};
     if (model.contact_declaration && run.contact) {
         project.contact_record = ProjectContactRecord{
             {std::move(*model.contact_declaration), std::move(run.contact->wheel),
@@ -406,6 +411,34 @@ VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location
     return project;
 }
 
+SubsystemDefinition ProjectModel(const VehicleProject& project) {
+    SubsystemDefinition model{project.vehicle_definition, {}, project.visual_definition,
+                              project.initial_state, project.element_groups, project.subsystems};
+    if (project.file_sources && project.file_sources->absent_initial) {
+        auto& state = *model.initial_state;
+        state.load_condition_identifier.clear();
+        if (state == ProjectInitialState{})
+            model.initial_state.reset();
+    }
+    if (project.contact_record)
+        model.contact_declaration = project.contact_record->definition.declaration;
+    else if (const auto* declaration =
+                 std::get_if<configuration::VehicleContactDeclaration>(&project.unpaired_contact))
+        model.contact_declaration = *declaration;
+    return model;
+}
+
+ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity) {
+    ProjectRunSettings run{gravity, project.initial_state.load_condition_identifier,
+                           project.track, {}, project.simulation};
+    if (const auto& contact = project.contact_record)
+        run.contact = ProjectContactSettings{contact->definition.wheel, contact->definition.computation,
+                                             contact->rail_profile_vertical_datum};
+    else if (const auto* settings = std::get_if<ProjectContactSettings>(&project.unpaired_contact))
+        run.contact = *settings;
+    return run;
+}
+
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location) {
     const auto path = VehicleProjectFilePath(location);
@@ -413,37 +446,9 @@ void WriteVehicleProjectFile(const VehicleProject& project,
         throw std::invalid_argument(
             "$.run.gravitational_acceleration_meters_per_second_squared cannot be written: the "
             "project states no gravitational acceleration");
-    ProjectDocument document{
-        {project.vehicle_definition,
-         {},
-         project.visual_definition,
-         project.initial_state,
-         project.element_groups,
-         {}},
-        ProjectRunSettings{*project.gravitational_acceleration_meters_per_second_squared,
-                           project.initial_state.load_condition_identifier,
-                           project.track,
-                           {},
-                           project.simulation},
-        project.file_sources};
-    if (project.file_sources && project.file_sources->absent_initial) {
-        auto& state = *document.model.initial_state;
-        state.load_condition_identifier.clear();
-        if (state == ProjectInitialState{})
-            document.model.initial_state.reset();
-    }
-    if (const auto* decl =
-            std::get_if<configuration::VehicleContactDeclaration>(&project.unpaired_contact))
-        document.model.contact_declaration = *decl;
-    else if (const auto* settings = std::get_if<ProjectContactSettings>(&project.unpaired_contact))
-        document.run->contact = *settings;
-    if (const auto& contact = project.contact_record) {
-        document.model.contact_declaration = contact->definition.declaration;
-        document.run->contact =
-            ProjectContactSettings{contact->definition.wheel, contact->definition.computation,
-                                   contact->rail_profile_vertical_datum};
-    }
-    WriteDocument(document, path, false);
+    WriteDocument({ProjectModel(project),
+                   ProjectRun(project, *project.gravitational_acceleration_meters_per_second_squared),
+                   project.file_sources}, path, false);
 }
 
 }  // namespace orvd::vehicle_project

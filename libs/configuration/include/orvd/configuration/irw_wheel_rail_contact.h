@@ -3,16 +3,16 @@
 #include <filesystem>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/configuration/track_cross_section.h"
+#include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
-#include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
+#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 namespace orvd::configuration {
-
-class AssembledVehicleContactScenario;
 
 namespace internal {
 struct BoundWheelRailContact;
@@ -56,17 +56,12 @@ class IrwWheelRailContact {
     [[nodiscard]] const wheel_rail_contact::WheelRailContactModel& model(
         wheel_rail_contact::WheelSide side) const;
    private:
-    friend class AssembledVehicleContactScenario;
     friend std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
         const std::filesystem::path&, const StartupWheelRailBinding&, double,
         const TrackCrossSection&);
 
     explicit IrwWheelRailContact(
         std::unique_ptr<internal::BoundWheelRailContact> implementation);
-
-    [[nodiscard]] std::unique_ptr<
-        wheel_rail_contact::WheelRailContactRuntimePersonality>
-    ReleaseRuntimePersonality();
 
     std::unique_ptr<internal::BoundWheelRailContact> implementation_;
 };
@@ -82,5 +77,9 @@ class IrwWheelRailContact {
 [[nodiscard]] std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
+
+// Independent wheel torque channels in controller order.
+[[nodiscard]] std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition>
+IrwActiveTorqueCouples();
 
 }  // namespace orvd::configuration

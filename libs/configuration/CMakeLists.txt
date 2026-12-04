@@ -6,7 +6,6 @@ add_library(orvd_configuration STATIC
     src/assemble_mechanical_system.cc
     src/assemble_resolved_initial_context.cc
     src/assemble_vehicle_multibody_model.cc
-    src/assembled_vehicle_contact_scenario.cc
     src/assembled_vehicle_system.cc
     src/configuration_identifier_validation.cc
     src/gz18_wheel_rail_contact.cc

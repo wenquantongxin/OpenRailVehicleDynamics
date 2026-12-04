@@ -80,24 +80,11 @@ nlohmann::json ContinuousStateLayout(
         for (const auto& name : vehicle.binding.ball_rpy_joint_names)
             angle_joint(name, "ball_rpy");
     }
-    const auto force_block = [&](const std::string& name,
-                                 system_assembly::SystemContinuousStateRange range) {
-        const int start = range.start() - zr.start();
-        blocks.push_back({{"owner", name}, {"family", "force"}, {"joint_kind", "series_force"},
-                          {"internal_state_start", start}, {"physical_state_start", range.start()},
+    for (int index = 0; index < zr.size(); ++index) {
+        blocks.push_back({{"owner", assembled.force_plan().series_force_name(index)},
+                          {"family", "force"}, {"joint_kind", "series_force"},
+                          {"internal_state_start", index}, {"physical_state_start", zr.start() + index},
                           {"size", 1}, {"unit", "N"}});
-    };
-    for (const auto& vehicle : assembled.instance_bindings()) {
-        for (const auto& name : vehicle.binding.series_spring_viscous_damper_names) {
-            force_block(name, system.series_spring_damper_force_state_range(
-                                  system.GetSeriesSpringViscousDamperIndexByName(name)));
-        }
-        for (const auto& name :
-             vehicle.binding.point_to_point_series_spring_bilinear_damper_names) {
-            force_block(name,
-                        system.series_spring_damper_force_state_range(
-                            system.GetPointToPointSeriesSpringBilinearDamperIndexByName(name)));
-        }
     }
     return Json{
         {"physical_positions", {{"start", qr.start()}, {"size", qr.size()}}},
