@@ -238,12 +238,13 @@ interface PartReference {
   body: ElementReference;
 }
 
-export type VisualPart = PartReference & (
+export type PartShape =
   | { kind: 'box'; appearance: string; centerInBodyFrameMeters: Vector3; sizeMeters: Vector3; cornerRadiusMeters: number }
   | { kind: 'cylinder'; appearance: string; startInBodyFrameMeters: Vector3; endInBodyFrameMeters: Vector3; radiusMeters: number }
   | { kind: 'sphere'; appearance: string; centerInBodyFrameMeters: Vector3; radiusMeters: number }
-  | { kind: 'axes'; originInBodyFrameMeters: Vector3; lengthMeters: number }
-);
+  | { kind: 'axes'; originInBodyFrameMeters: Vector3; lengthMeters: number };
+
+export type VisualPart = PartReference & PartShape;
 
 export interface WheelSectionSizes {
   widthMeters: number;

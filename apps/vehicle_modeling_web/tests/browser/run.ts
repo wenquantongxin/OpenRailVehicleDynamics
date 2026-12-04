@@ -6,3 +6,4 @@ import './irregularity_spectrum.test.ts';
 import './simulation_settings.test.ts';
 import './job_controls.test.ts';
 import './result_curves.test.ts';
+import './result_playback.test.ts';

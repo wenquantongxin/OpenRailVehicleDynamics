@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { ResultChannel, ResultCurvesSession } from '../session/result_curves_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
 import { CurvePlot, PlotRangeForm, usePlotPixelWidth } from './CurvePlot.tsx';
+import { CursorTimeInput, ScenePlayback } from './ScenePlayback.tsx';
 import './result_page.css';
 
 function directoryName(directory: string) {
@@ -14,7 +15,37 @@ function quantityName(channel: ResultChannel) {
   return channel.patch_ordinal === null ? label : `${label} #${channel.patch_ordinal}`;
 }
 
-const seconds = new Intl.NumberFormat('en', { maximumFractionDigits: 9, useGrouping: false });
+const ChannelSelector = memo(function ChannelSelector({ session, tables, table, channels, object, selected }: {
+  session: ResultCurvesSession; tables: string[]; table: string; channels: ResultChannel[]; object: string; selected: number[];
+}) {
+  const objects = [...new Set(channels.map((channel) => channel.object))];
+  return (
+    <section>
+      <label className="result-field">
+        <span>Table <span className="zh">数据表</span></span>
+        <select value={table} onChange={(event) => void session.selectTable(event.target.value)}>
+          {tables.map((name) => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      {objects.length > 0 && <label className="result-field">
+        <span>Object <span className="zh">对象</span></span>
+        <select value={object} onChange={(event) => session.selectObject(event.target.value)}>
+          {objects.map((name) => <option key={name}>{name}</option>)}
+        </select>
+      </label>}
+      {object && <fieldset className="result-quantities">
+        <legend>Quantities <span className="zh">物理量</span></legend>
+        {channels.map((channel, index) => channel.object === object && (
+          <label key={index}>
+            <input type="checkbox" checked={selected.includes(index)} onChange={() => void session.toggleChannel(index)} />
+            <span>{quantityName(channel)}</span>
+            <span className="result-unit">{channel.unit}</span>
+          </label>
+        ))}
+      </fieldset>}
+    </section>
+  );
+});
 
 export function ResultPage({ session }: { session: ResultCurvesSession }) {
   const state = useSyncExternalStore(session.subscribe, () => session.state);
@@ -24,8 +55,10 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
 
   const { results, directory, object, table, channels, selected } = state;
   const run = results.find((entry) => entry.result_directory === directory);
-  const objects = [...new Set(channels.map((channel) => channel.object))];
   const haveTable = table !== '';
+  const plottedSeries = useMemo(
+    () => new Map(Array.from(state.curves, ([index, segments]) => [index, [{ segments }]])), [state.curves],
+  );
 
   return (
     <main className="result-page" aria-label="Results 结果">
@@ -53,30 +86,8 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
             </form>
           </details>
         </section>
-        {haveTable && <section>
-          <label className="result-field">
-            <span>Table <span className="zh">数据表</span></span>
-            <select value={table} onChange={(event) => void session.selectTable(event.target.value)}>
-              {state.tables.map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </label>
-          {objects.length > 0 && <label className="result-field">
-            <span>Object <span className="zh">对象</span></span>
-            <select value={object} onChange={(event) => session.selectObject(event.target.value)}>
-              {objects.map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </label>}
-          {object && <fieldset className="result-quantities">
-            <legend>Quantities <span className="zh">物理量</span></legend>
-            {channels.map((channel, index) => channel.object === object && (
-              <label key={index}>
-                <input type="checkbox" checked={selected.includes(index)} onChange={() => void session.toggleChannel(index)} />
-                <span>{quantityName(channel)}</span>
-                <span className="result-unit">{channel.unit}</span>
-              </label>
-            ))}
-          </fieldset>}
-        </section>}
+        {haveTable && <ChannelSelector session={session} tables={state.tables} table={table}
+          channels={channels} object={object} selected={selected} />}
       </aside>
 
       <section className="result-drawings" aria-label="Curves 曲线">
@@ -84,16 +95,17 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
           <h2>{object || <>Curves <span className="zh">曲线</span></>}</h2>
           {directory && <code>{directory}</code>}
         </header>
-        {haveTable && <div className="result-timeline">
+        {(haveTable || state.hasScene) && <div className="result-timeline">
           <PlotRangeForm key={state.window.join('/')} label="Time window (s) 时间窗 (s)" range={state.window} limits={state.extent}
             resetLabel="Full range 全程" apply={(range) => void (range ? session.setWindow(range) : session.resetWindow())} />
-          <label className="result-cursor">
-            <span>Cursor <span className="zh">游标</span></span>
-            <input type="range" step="any" min={state.window[0]} max={state.window[1]} value={state.cursor}
+          <div className="result-cursor">
+            <label htmlFor="result-cursor-time">Cursor <span className="zh">游标</span></label>
+            <input id="result-cursor-time" type="range" step="any" min={state.window[0]} max={state.window[1]} value={state.cursor}
               aria-label="Cursor (s) 游标 (s)" onChange={(event) => session.setCursor(event.target.valueAsNumber)} />
-            <output>{seconds.format(state.cursor)} s</output>
-          </label>
+            <CursorTimeInput key={directory} session={session} />
+          </div>
         </div>}
+        {state.hasScene && <ScenePlayback key={directory} session={session} />}
         {state.error && <p role="alert" className="result-error">{state.error}</p>}
         {!directory && <p className="result-prompt">Choose a run or open a result directory. <span className="zh">请选择运行记录或打开结果目录。</span></p>}
         {directory && !state.error && !state.loading && selected.length === 0 && (
@@ -102,17 +114,17 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
             : <>No channels available. <span className="zh">暂无可用通道。</span></>}</p>
         )}
         {state.loading && <p className="result-prompt" role="status">Loading… <span className="zh">读取中…</span></p>}
-        {selected.length > 0 && <p className="result-gesture">Click to place the cursor · Drag to zoom <span className="zh">单击定位游标 · 横向拖动放大</span></p>}
+        {selected.length > 0 && <p className="result-gesture">Drag the cursor to scrub · Drag the plot to zoom <span className="zh">拖动游标定位 · 拖选绘图区放大</span></p>}
         <div className="result-plots" ref={plotContainer}>
           {selected.map((index) => {
             const channel = channels[index]!;
             const name = quantityName(channel);
-            const segments = state.curves.get(index);
+            const series = plottedSeries.get(index);
             return <figure className="result-plot" key={index}>
               <figcaption><strong>{name}</strong><span>{channel.unit}</span></figcaption>
-              {segments && pixelWidth > 0 && <CurvePlot label={`${name} (${channel.unit})`}
+              {series && pixelWidth > 0 && <CurvePlot label={`${name} (${channel.unit})`}
                 horizontalLabel="Time 时间 (s)" verticalLabel={`(${channel.unit})`} pixelWidth={pixelWidth}
-                series={[{ segments }]} interaction={{ range: state.window, cursor: state.cursor,
+                series={series} interaction={{ range: state.window, cursor: state.cursor,
                   onCursor: (time) => session.setCursor(time), onZoom: (range) => void session.setWindow(range) }} />}
             </figure>;
           })}

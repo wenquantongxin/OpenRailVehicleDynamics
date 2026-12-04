@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-import type { VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
+import type { PartShape } from '../service/vehicle_modeling_service_protocol.ts';
 
 // Meshes for the visual definition's parts, built in their body's frame as the
 // scene viewer builds them (apps/scene_viewer_web/src/scene/scene_builder.ts),
@@ -10,7 +10,7 @@ import type { VisualPart } from '../service/vehicle_modeling_service_protocol.ts
 // Draw the translucent materials after opaque parts, in floor, glass, shell order.
 const translucentOrder: Readonly<Record<string, number>> = { floor: 1, glass: 2, shell: 3 };
 
-export type SolidPart = Exclude<VisualPart, { kind: 'axes' }>;
+export type SolidPart = Exclude<PartShape, { kind: 'axes' }>;
 
 /** A cylinder whose axis runs from start to end. */
 export function cylinderBetween(start: THREE.Vector3, end: THREE.Vector3, radius: number, material: THREE.Material): THREE.Mesh {

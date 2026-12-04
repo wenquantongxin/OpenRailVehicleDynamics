@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import { sameElement, type ElementReference, type Preview } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
+import type { RecordedScene, RecordedSceneFrame } from '../service/recorded_scene.ts';
+import { RecordedSceneDrawing } from './recorded_scene_drawing.ts';
 import { SweptPathDrawing } from './swept_profile_meshes.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
@@ -41,7 +43,7 @@ export interface ViewportCallbacks {
 
 export class VehicleModelViewport {
   private readonly container: HTMLElement;
-  private readonly callbacks: ViewportCallbacks;
+  private readonly callbacks?: ViewportCallbacks;
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   private readonly scene = new THREE.Scene();
   private readonly worldAxes = new WorldAxesIndicator();
@@ -55,6 +57,7 @@ export class VehicleModelViewport {
   private readonly hoverLabel = document.createElement('div');
   private readonly raycaster = new THREE.Raycaster();
   private preview: VehiclePreviewScene | null = null;
+  private recording: RecordedSceneDrawing | null = null;
   private grid: THREE.Group | null = null;
   private lastPreview: Preview | null = null;
   private display: SceneDisplay = { parts: 'solid', frames: false };
@@ -65,7 +68,7 @@ export class VehicleModelViewport {
   private hoverAt: { x: number; y: number } | null = null;
   private hoverMoved = false;
 
-  constructor(container: HTMLElement, callbacks: ViewportCallbacks) {
+  constructor(container: HTMLElement, callbacks?: ViewportCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
@@ -105,11 +108,13 @@ export class VehicleModelViewport {
     canvas.addEventListener('webglcontextrestored', () => {
       this.needsRender = true;
     });
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointerenter', this.updateHoverPosition);
-    canvas.addEventListener('pointermove', this.updateHoverPosition);
-    canvas.addEventListener('pointerleave', this.clearHover);
+    if (callbacks) {
+      canvas.addEventListener('pointerdown', this.onPointerDown);
+      canvas.addEventListener('pointerup', this.onPointerUp);
+      canvas.addEventListener('pointerenter', this.updateHoverPosition);
+      canvas.addEventListener('pointermove', this.updateHoverPosition);
+      canvas.addEventListener('pointerleave', this.clearHover);
+    }
     this.loop();
   }
 
@@ -156,6 +161,28 @@ export class VehicleModelViewport {
     return bounds !== null;
   }
 
+  showRecording(scene: RecordedScene, frame: RecordedSceneFrame): void {
+    this.recording = new RecordedSceneDrawing(scene, this.palette);
+    this.scene.add(this.recording.root);
+    this.recording.setFrame(frame);
+    this.recording.root.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(this.recording.bodies);
+    if (bounds.isEmpty()) {
+      for (const body of this.recording.bodies.children) bounds.expandByPoint(body.getWorldPosition(new THREE.Vector3()));
+    }
+    this.grid = buildGroundGrid(bounds, null);
+    this.scene.add(this.grid);
+    this.container.append(this.worldAxes.element);
+    this.frameView('overview', bounds);
+  }
+
+  showRecordedFrame(frame: RecordedSceneFrame): void {
+    const travel = this.recording!.setFrame(frame);
+    this.camera.position.add(travel);
+    this.controls.target.add(travel);
+    this.needsRender = true;
+  }
+
   setDisplay(display: SceneDisplay): void {
     this.display = display;
     this.preview?.setDisplay(display);
@@ -183,6 +210,7 @@ export class VehicleModelViewport {
     cancelAnimationFrame(this.animationFrame);
     this.resizeObserver.disconnect();
     this.controls.dispose();
+    this.recording?.dispose();
     this.preview?.dispose();
     this.path.update(null);
     if (this.grid !== null) disposeGroundGrid(this.grid);
@@ -211,7 +239,8 @@ export class VehicleModelViewport {
     if (this.needsRender) {
       this.preview?.fitMarksToScreen(this.camera, this.renderer.domElement.clientHeight);
       this.renderer.render(this.scene, this.camera);
-      if (this.preview) this.worldAxes.orient(this.camera.matrixWorldInverse, this.preview.root.matrixWorld);
+      const root = this.preview?.root ?? this.recording?.root;
+      if (root) this.worldAxes.orient(this.camera.matrixWorldInverse, root.matrixWorld);
     }
     if (this.hoverAt !== null && (this.needsRender || this.hoverMoved)) this.showHover(this.hoverAt);
     this.needsRender = false;
@@ -234,7 +263,7 @@ export class VehicleModelViewport {
       return;
     }
     const rect = this.container.getBoundingClientRect();
-    this.hoverLabel.textContent = this.callbacks.describe(drawing);
+    this.hoverLabel.textContent = this.callbacks!.describe(drawing);
     this.hoverLabel.style.display = 'block';
     // Beside the pointer, on its left where the right would run out of the view.
     const x = at.x - rect.left;
@@ -253,7 +282,7 @@ export class VehicleModelViewport {
     const pressedAt = this.pressedAt;
     this.pressedAt = null;
     if (pressedAt === null || Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > clickTolerancePixels) return;
-    this.callbacks.pick(this.drawingAt(event.clientX, event.clientY));
+    this.callbacks!.pick(this.drawingAt(event.clientX, event.clientY));
   };
 
   private updateHoverPosition = (event: PointerEvent): void => {

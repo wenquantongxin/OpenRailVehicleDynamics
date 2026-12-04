@@ -6,7 +6,7 @@ import type { ServiceAnswer } from '../src/service/vehicle_modeling_service_prot
 import { ResultCurvesSession, type ResultChannel } from '../src/session/result_curves_session.ts';
 
 const location = { project_name: 'Example', result_directory: '/runs/Example/run' };
-const bounds = { start_time_nanoseconds: 1_000_000_000, terminal_time_nanoseconds: 6_000_000_000, tables: ['samples', 'patches'] };
+const bounds = { start_time_nanoseconds: 1_000_000_000, terminal_time_nanoseconds: 6_000_000_000, tables: ['samples', 'patches'], has_scene: false };
 const channels: ResultChannel[] = [
   { object: 'A', quantity: 'value', unit: 'm', reference_frame: 'world', column_name: 'A.value', patch_ordinal: null },
   { object: 'B', quantity: 'value', unit: 'm', reference_frame: 'world', column_name: 'B.value', patch_ordinal: null },
@@ -46,6 +46,102 @@ test('completed, listed and moved result directories open through the same chann
   assert.equal(session.state.channels[0]!.patch_ordinal, 0);
   assert.deepEqual(requests.at(-1)!.fields, { result_directory: '/moved example', table: 'patches' });
   assert.equal(requests.some(({ command }) => command === 'read_curves'), false);
+  assert.equal(session.state.hasScene, false);
+});
+
+function playbackReader() {
+  const { send: curves } = reader();
+  const calls: string[] = [];
+  const ticks = [...Array.from({ length: 41 }, (_, i) => i * 20_000_000), 805_000_000];
+  const recorded = ticks.map((time, index) => ({ sample_index: index, time_nanoseconds: time,
+    time_seconds: time / 1e9, bodies: [{ position_meters: [index, 0, 0] }], wheel_spin_angles_radians: [index * 7.3] }));
+  const send: SendCommand = async (command, fields = {}) => {
+    calls.push(command);
+    if (command === 'open_result') return accepted({ ...bounds, start_time_nanoseconds: 0,
+      terminal_time_nanoseconds: ticks.at(-1), has_scene: fields.result_directory !== 'tables' });
+    if (command === 'read_scene') return accepted({ description: { nominal_sample_period_seconds: 0.02 }, frame_count: ticks.length });
+    if (command === 'read_scene_frames') {
+      const start = fields.start_nanoseconds as number;
+      const end = fields.end_nanoseconds as number;
+      const first = ticks.filter(tick => tick <= start).length - 1;
+      return accepted({ frames: recorded.slice(first, ticks.filter(tick => tick <= end).length) });
+    }
+    return curves(command, fields);
+  };
+  return { send, calls, recorded };
+}
+
+test('playback holds the recorded pose, changes speed, crosses blocks and stops at the shared window end', async () => {
+  const { send, calls, recorded } = playbackReader();
+  const session = new ResultCurvesSession(send);
+  await session.open('run');
+  await session.setPixelWidth(200);
+  await session.toggleChannel(0);
+  const reads = () => calls.filter(c => c === 'read_scene_frames').length;
+  assert.equal(reads(), 1);
+  assert.equal(session.state.frame, recorded[0]);
+  await session.play();
+  await session.advancePlayback(0.015);
+  assert.equal(session.state.cursor, 0.015);
+  assert.equal(session.state.frame, recorded[0], 'the complete pose and wheel angle stay at the preceding frame');
+  session.setSpeed(2);
+  await session.advancePlayback(0.0125);
+  assert.equal(session.state.frame, recorded[2], 'the exact boundary belongs to the new frame');
+  session.pause();
+  await session.advancePlayback(1);
+  assert.equal(session.state.cursor, 0.04);
+  await session.setCursor(0.64);
+  assert.equal(reads(), 1, 'the right endpoint is already in the loaded block');
+  await session.play();
+  await session.advancePlayback(0.0075);
+  assert.equal(reads(), 2);
+  assert.equal(session.state.cursor, 0.655);
+  assert.equal(session.state.frame, recorded[32]);
+  await session.setCursor(0.785);
+  assert.equal(session.state.playing, false);
+  await session.play();
+  await session.advancePlayback(0.1);
+  assert.deepEqual([session.state.playing, session.state.cursor, session.state.frame], [false, 0.805, recorded.at(-1)]);
+  assert.equal(calls.filter(c => c === 'read_curves').length, 1, 'playback and seeking never reread a curve');
+  assert.equal(calls.filter(c => c === 'read_scene').length, 1);
+  await session.setWindow([0.2, 0.231]);
+  await session.play();
+  assert.equal(session.state.cursor, 0.2, 'playing from the end restarts at the window start');
+  await session.advancePlayback(1);
+  assert.deepEqual([session.state.playing, session.state.cursor, session.state.frame], [false, 0.231, recorded[11]]);
+});
+
+test('the displayed frame holds while the next block loads and late frames cannot overwrite another result', async () => {
+  const { send, recorded } = playbackReader();
+  let finish!: () => void;
+  let held = 0;
+  const session = new ResultCurvesSession((command, fields) => {
+    const answer = send(command, fields);
+    if (command === 'read_scene_frames' && fields!.start_nanoseconds !== 0) {
+      ++held;
+      return new Promise(resolve => { finish = () => resolve(answer); });
+    }
+    return answer;
+  });
+  await session.open('run');
+  await session.setCursor(0.64);
+  await session.play();
+  const first = session.advancePlayback(0.06);
+  assert.equal(session.state.frame, recorded[32]);
+  await session.advancePlayback(0.01);
+  assert.equal(session.state.cursor, 0.7, 'playback waits for the requested block');
+  await session.setCursor(0.785);
+  assert.equal(held, 1);
+  assert.equal(session.state.frame, recorded[32], 'seeking inside the pending block keeps the last displayed pose and time');
+  finish();
+  await first;
+  assert.equal(session.state.frame, recorded[39]);
+  await session.setCursor(0.1);
+  const late = session.setCursor(0.7);
+  await session.open('tables');
+  finish();
+  await late;
+  assert.deepEqual([session.state.hasScene, session.state.frame, session.state.scene], [false, null, null]);
 });
 
 test('selected quantities share a window, read by actual width; the shared cursor moves without another read', async () => {

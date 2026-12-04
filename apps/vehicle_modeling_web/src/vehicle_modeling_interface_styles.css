@@ -9,6 +9,7 @@
    force, joint, selection and axis colours. */
 
 :root {
+  --world-axes-width: 140px;
   --bg: #eef0f2;
   --panel: #f8f9fa;
   --panel-head: #eceff2;
@@ -1936,7 +1937,6 @@ button.check-warning:hover {
 
 .view-area {
   position: relative;
-  --world-axes-width: 140px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;

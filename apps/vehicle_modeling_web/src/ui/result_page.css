@@ -45,8 +45,29 @@
 }
 .result-timeline .sequence-range { margin: 0; gap: 6px; }
 .result-cursor { display: inline-flex; align-items: center; gap: 8px; }
-.result-cursor input { width: clamp(90px, 10vw, 180px); accent-color: var(--accent); }
-.result-cursor output { min-width: 6em; font: 12px var(--mono); }
+.result-cursor input[type=range] { width: clamp(90px, 10vw, 180px); accent-color: var(--accent); }
+.result-jump { display: inline-flex; align-items: center; gap: 4px; }
+.result-jump input, .scene-playback select {
+  padding: 3px 5px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+  background: var(--field); color: var(--ink0); font: 12px var(--mono);
+}
+.result-jump input { width: 9em; }
+.scene-playback { margin-block: 12px; border: 1px solid var(--line-strong); }
+.scene-playback header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 10px;
+  background: var(--panel);
+}
+.playback-disclosure {
+  border: 0; background: none; color: var(--ink0); padding: 4px 0;
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.playback-disclosure::before { content: '▸'; display: inline-block; margin-right: 6px; }
+.playback-disclosure[aria-expanded=true]::before { transform: rotate(90deg); }
+.playback-frame { margin-left: auto; color: var(--ink2); }
+.playback-frame output { font: 12px var(--mono); color: var(--ink0); }
+.recorded-scene-viewport { position: relative; height: clamp(215px, 30vh, 340px); border-top: 1px solid var(--line); }
+.recorded-scene-viewport canvas { display: block; width: 100%; height: 100%; }
+.plot-cursor-handle { stroke: transparent; stroke-width: 14px; pointer-events: stroke; cursor: ew-resize; touch-action: none; }
 .result-gesture, .result-prompt { color: var(--ink2); }
 .result-gesture { font-size: 12px; margin: 10px 0; }
 .result-gesture .zh { margin-left: 6px; }

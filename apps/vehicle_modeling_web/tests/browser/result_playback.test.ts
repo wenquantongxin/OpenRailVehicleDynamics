@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Page } from 'playwright-core';
+
+import { modelingBrowser } from './modeling_browser.ts';
+
+async function frameAt(page: Page, seconds: number) {
+  const time = page.getByRole('spinbutton', { name: 'Jump to time (s) 跳到时刻 (s)' });
+  await time.fill(String(seconds));
+  await time.press('Enter');
+}
+
+async function sceneImage(page: Page) {
+  const canvas = page.locator('.recorded-scene-viewport canvas');
+  await canvas.waitFor();
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  return canvas.screenshot();
+}
+
+test('playback shares the plot cursor, holds recorded poses and reads frames by block', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(`${origin}/?starting_point=single_body`);
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
+  const interval = page.locator('[data-property="frame_period_seconds"] input');
+  await interval.fill('0.01');
+  await interval.press('Enter');
+  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+
+  const jobs = page.getByRole('region', { name: 'Job 任务' });
+  await jobs.getByRole('button', { name: 'Run 运行' }).click();
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/command')) reads.push(request.postDataJSON().command);
+  });
+  await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
+  await page.getByRole('checkbox', { name: /Position Z.*位置 Z/ }).check();
+  const plot = page.getByRole('img', { name: /Position Z/ });
+  await plot.locator('polyline').waitFor({ state: 'attached' });
+  const frame = page.getByLabel('Frame time (s) 帧时刻 (s)');
+  const cursor = page.getByRole('slider', { name: 'Cursor (s) 游标 (s)' });
+  await frameAt(page, 0.6);
+  await frame.filter({ hasText: '0.6 s' }).waitFor();
+  const playback = page.getByRole('region', { name: 'Playback 回放' });
+  const disclosure = playback.getByRole('button', { name: 'Playback 回放' });
+  const canvas = playback.locator('canvas');
+  const axes = await playback.getByRole('img', { name: 'World axes 世界坐标轴' }).boundingBox();
+  const area = await canvas.boundingBox();
+  assert.ok(axes && area && axes.width < area.height && axes.y >= area.y);
+  const beforeCollapse = await canvas.elementHandle();
+  await disclosure.click();
+  await canvas.waitFor({ state: 'hidden' });
+  await disclosure.click();
+  assert.ok(await canvas.evaluate((current, previous) => current === previous, beforeCollapse));
+  const atFrame = await sceneImage(page);
+  const nReads = reads.length;
+  await frameAt(page, 0.605);
+  assert.equal(await cursor.inputValue(), '0.605');
+  assert.ok(atFrame.equals(await sceneImage(page)), 'a time between frames displays the exact recorded pose');
+  assert.equal(reads.length, nReads);
+
+  const handle = plot.locator('.plot-cursor-handle');
+  await handle.scrollIntoViewIfNeeded();
+  const bounds = await plot.locator('.plot-pointer-surface').boundingBox();
+  assert.ok(bounds);
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(bounds.x + 0.605 * bounds.width, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 0.85 * bounds.width, y);
+  await page.mouse.up();
+  assert.ok(Math.abs(Number(await cursor.inputValue()) - 0.85) < 0.005);
+  assert.equal(await page.getByRole('spinbutton', { name: 'From 起' }).inputValue(), '0');
+  assert.equal(await page.getByRole('spinbutton', { name: 'To 止' }).inputValue(), '1');
+  await frame.filter({ hasText: /0\.8[45]/ }).waitFor();
+  assert.ok(!atFrame.equals(await sceneImage(page)), 'the following recorded heights change the picture');
+  assert.deepEqual(reads.slice(nReads), ['read_scene_frames']);
+
+  const play = playback.getByRole('button', { name: 'Play 播放' });
+  const pause = playback.getByRole('button', { name: 'Pause 暂停' });
+  await frameAt(page, 0.01);
+  await frame.filter({ hasText: '0.01 s' }).waitFor();
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  await play.dispatchEvent('click');
+  await page.clock.runFor(96);
+  await pause.dispatchEvent('click');
+  const paused = Number(await cursor.inputValue());
+  assert.ok(paused > 0.07 && paused <= 0.11);
+  await page.clock.runFor(96);
+  assert.equal(Number(await cursor.inputValue()), paused);
+  await playback.getByRole('combobox', { name: 'Speed 倍速' }).selectOption('2');
+  await play.dispatchEvent('click');
+  await page.clock.runFor(96);
+  const faster = Number(await cursor.inputValue()) - paused;
+  assert.ok(Math.abs(faster - 2 * (paused - 0.01)) < 0.033);
+  await pause.dispatchEvent('click');
+  await frameAt(page, 0.985);
+  await frame.filter({ hasText: /0\.98/ }).waitFor();
+  await play.dispatchEvent('click');
+  await page.clock.runFor(64);
+  assert.equal(await cursor.inputValue(), '1');
+  await play.waitFor();
+  await frame.filter({ hasText: '1 s' }).waitFor();
+});
+
+test('reopening a run after saving new geometry and a new line shows the archived scene', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(`${origin}/?starting_point=GZ18`);
+  await page.getByRole('button', { name: /Save as/ }).click();
+  const saveAs = page.getByRole('dialog');
+  await saveAs.getByRole('textbox').fill('archived');
+  await saveAs.locator('button[type="submit"]').click();
+  await saveAs.waitFor({ state: 'detached' });
+  const project = () => readFile(join(directory, 'archived.vehicle_project.json'), 'utf8').then(JSON.parse);
+  const original = await project();
+  const jobs = page.getByRole('region', { name: 'Job 任务' });
+  await jobs.getByRole('button', { name: 'Run 运行' }).click();
+  const view = jobs.getByRole('button', { name: 'View results 查看结果' });
+  await view.click();
+  const firstFrame = page.getByLabel('Frame time (s) 帧时刻 (s)').filter({ hasText: '0 s' });
+  await firstFrame.waitFor();
+  const archived = await sceneImage(page);
+  await page.getByRole('button', { name: 'Back to modelling 返回建模' }).click();
+
+  const search = page.getByRole('searchbox');
+  await search.fill('carbody_shell');
+  await page.locator('[data-element$=":carbody_shell"] .row-label').click();
+  const length = page.locator('[data-property="size_meters"] input').first();
+  await length.fill('6');
+  await length.press('Enter');
+  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await search.fill('');
+  await page.locator('[data-row="track"] .row-label').click();
+  const replace = page.locator('[data-row="replace_track_geometry"]');
+  await replace.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
+  const changed = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
+    response.request().postDataJSON().command === 'replace_track_geometry');
+  await replace.getByRole('button', { name: /Apply/ }).click();
+  assert.ok((await (await changed).json()).ok);
+  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+  const edited = await project();
+  assert.notDeepEqual(edited.track.geometry, original.track.geometry);
+  assert.notDeepEqual(edited.visual_definition, original.visual_definition);
+  await view.click();
+  await firstFrame.waitFor();
+  assert.ok(archived.equals(await sceneImage(page)), 'the archived geometry and straight line still render identically');
+});

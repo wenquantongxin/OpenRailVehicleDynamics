@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type PointerEvent } from 'react';
+import { memo, useEffect, useId, useState, type PointerEvent } from 'react';
 
 import type { PlotRange } from '../service/vehicle_modeling_service_protocol.ts';
 
@@ -36,12 +36,12 @@ function tickLabel(value: number, span: number): string {
   return Number(value.toPrecision(Math.min(precision, 16))).toString();
 }
 
-/** Click to place the cursor; dragging selects an interval on the horizontal axis. */
+/** Drag the cursor to scrub, or drag the plot to select an interval. */
 function PlotSelection({ interaction, width }: { interaction: PlotInteraction; width: number }) {
   const [drag, setDrag] = useState<PlotRange | null>(null);
   const [start, end] = interaction.range;
   const cursorX = frame.left + (interaction.cursor - start) / (end - start || 1) * width;
-  const localX = (event: PointerEvent<SVGRectElement>) => {
+  const localX = (event: PointerEvent<SVGGraphicsElement>) => {
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(event.currentTarget.getScreenCTM()!.inverse());
     return Math.max(0, Math.min(width, point.x - frame.left));
   };
@@ -49,8 +49,6 @@ function PlotSelection({ interaction, width }: { interaction: PlotInteraction; w
   return <>
     {drag && <rect className="plot-selection" x={frame.left + Math.min(...drag)} y={frame.top}
       width={Math.abs(drag[1] - drag[0])} height={plotHeight} />}
-    {interaction.cursor >= start && interaction.cursor <= end && <line className="plot-cursor"
-      x1={cursorX} x2={cursorX} y1={frame.top} y2={frame.top + plotHeight} />}
     <rect className="plot-pointer-surface" x={frame.left} y={frame.top} width={width} height={plotHeight}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
@@ -67,15 +65,28 @@ function PlotSelection({ interaction, width }: { interaction: PlotInteraction; w
         else interaction.onZoom([timeAt(Math.min(drag[0], x)), timeAt(Math.max(drag[0], x))]);
       }}
       onLostPointerCapture={() => setDrag(null)} />
+    {interaction.cursor >= start && interaction.cursor <= end && <g>
+      <line className="plot-cursor" x1={cursorX} x2={cursorX} y1={frame.top} y2={frame.top + plotHeight} />
+      <line className="plot-cursor-handle" x1={cursorX} x2={cursorX} y1={frame.top} y2={frame.top + plotHeight}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          interaction.onCursor(interaction.cursor);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) interaction.onCursor(timeAt(localX(event)));
+        }}
+      />
+    </g>}
   </>;
 }
 
-export function CurvePlot({ label, horizontalLabel, verticalLabel, series, equalScale, pixelWidth, interaction }: {
-  label: string; horizontalLabel: string; verticalLabel: string; series: PlotSeries[];
-  equalScale?: boolean; pixelWidth?: number; interaction?: PlotInteraction;
-}) {
+interface PlotContentProps {
+  horizontalLabel: string; verticalLabel: string; series: PlotSeries[]; equalScale?: boolean;
+}
+const PlotContent = memo(function PlotContent({ horizontalLabel, verticalLabel, series, equalScale, range, width }:
+  PlotContentProps & { range?: PlotRange; width: number }) {
   const clip = useId();
-  const width = pixelWidth ?? frame.width - axisMargin;
   let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
   for (const curve of series) {
     for (const segment of curve.segments) {
@@ -89,7 +100,7 @@ export function CurvePlot({ label, horizontalLabel, verticalLabel, series, equal
   }
   const hasPoints = yMin !== Infinity;
   if (!hasPoints) { xMin = yMin = 0; xMax = yMax = 1; }
-  if (interaction) [xMin, xMax] = interaction.range;
+  if (range) [xMin, xMax] = range;
   let dx = xMax - xMin, dy = yMax - yMin;
   if (equalScale) {
     const unitsPerPixel = Math.max(dx / width, dy / plotHeight) || 1;
@@ -103,7 +114,7 @@ export function CurvePlot({ label, horizontalLabel, verticalLabel, series, equal
   yMin += (yMax - yMin - dy) / 2;
   const pixelX = (x: number) => frame.left + (x - xMin) / dx * width;
   const pixelY = (y: number) => frame.top + plotHeight - (y - yMin) / dy * plotHeight;
-  return <svg className="curve-plot" viewBox={`0 0 ${width + axisMargin} ${frame.height}`} role="img" aria-label={label}>
+  return <>
     <defs><clipPath id={clip}><rect x={frame.left - 2} y={frame.top - 2} width={width + 4} height={plotHeight + 4} /></clipPath></defs>
     {ticks.map((fraction) => {
       const x = frame.left + width * fraction, y = frame.top + plotHeight * (1 - fraction);
@@ -126,6 +137,15 @@ export function CurvePlot({ label, horizontalLabel, verticalLabel, series, equal
     {!hasPoints && <text x={frame.left + width / 2} y={frame.top + plotHeight / 2} textAnchor="middle">No samples in window 此时间窗内无采样点</text>}
     <text x={frame.left + width / 2} y={frame.height - 3} textAnchor="middle">{horizontalLabel}</text>
     <text transform={`translate(13 ${frame.top + plotHeight / 2}) rotate(-90)`} textAnchor="middle">{verticalLabel}</text>
+  </>;
+});
+
+export function CurvePlot({ label, pixelWidth, interaction, ...content }: PlotContentProps & {
+  label: string; pixelWidth?: number; interaction?: PlotInteraction;
+}) {
+  const width = pixelWidth ?? frame.width - axisMargin;
+  return <svg className="curve-plot" viewBox={`0 0 ${width + axisMargin} ${frame.height}`} role="img" aria-label={label}>
+    <PlotContent {...content} range={interaction?.range} width={width} />
     {interaction && <PlotSelection interaction={interaction} width={width} />}
   </svg>;
 }
