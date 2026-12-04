@@ -31,7 +31,6 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
         {"numerical_execution_contract", std::move(numerical)}};
     if (inputs.track) {
         const auto& track = *inputs.track;
-        metadata["vehicle_layout_reference_track_station_meters"] = track.layout_station_meters;
         metadata["initial_longitudinal_velocities_meters_per_second"] =
             track.longitudinal_velocities_meters_per_second;
         metadata["track_irregularity_identifier"] = nullptr;

@@ -159,11 +159,9 @@ int main(int argc, char** argv) {
         const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
         const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
         auto line = LoadTrackGeometryFromJsonFile(argv[3]);
-        constexpr double kReferenceStationMeters = 0.0;
         const auto scenario = AssembleIrwContactScenario(
             vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-            orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-            kReferenceStationMeters);
+            orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
         const auto& assembled = scenario->vehicle_system();
         const auto* contact_plan = assembled.contact_force_plan();
         const auto* active_torque_plan = assembled.active_torque_plan();

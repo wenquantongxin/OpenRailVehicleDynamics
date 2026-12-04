@@ -25,7 +25,7 @@
 //   generate_assembly_inputs_from_vehicle_project.h;
 // - the magnitude of the gravitational acceleration the vehicle is checked
 //   under, once someone has stated it;
-// - the line geometry, track cross section and layout station for a track-referenced project;
+// - the line geometry and track cross section for a track-referenced project;
 // - named initial body, joint, force and carrier states, visual parts and element groups.
 //
 // Like the vehicle definition it carries, this is deliberately a mutable value
@@ -42,6 +42,7 @@ enum class InitialStateReferenceFrame { kWorld, kTrack };
 
 struct FreeBodyInitialState {
     std::string body_name;
+    // World XYZ, or direct track station and lateral/vertical offsets in the frame at that station.
     Eigen::Vector3d position_meters{Eigen::Vector3d::Zero()};
     Eigen::Quaterniond rotation_reference_from_body{Eigen::Quaterniond::Identity()};
     Eigen::Vector3d body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second{
@@ -72,11 +73,9 @@ struct ProjectContactRecord {
     RailProfileVerticalDatum rail_profile_vertical_datum{};
 };
 
-// The layout station is an initial condition present exactly when the project has a track.
 struct ProjectTrack {
     configuration::TrackGeometryRecord geometry;
     configuration::TrackCrossSection cross_section;
-    double vehicle_layout_reference_track_station_meters{};
     ProjectIrregularity irregularity{};
 
     bool operator==(const ProjectTrack&) const = default;

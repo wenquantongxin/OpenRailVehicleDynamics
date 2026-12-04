@@ -40,7 +40,7 @@ constexpr std::string_view kRecord = R"json({
       "body_name": "wheelset",
       "rotation_local_track_from_body":
         {"w": 0.9689124217106447, "x": 0.24740395925452294, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": 0.125,
+      "track_station_meters": 0.125,
       "lateral_offset_in_local_track_frame_meters": -0.004,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second":
@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
         const auto& body = state.free_body_startup_states.front();
         Require(body.rotation_local_track_from_body.w() == 0.9689124217106447 &&
                     body.rotation_local_track_from_body.x() == 0.24740395925452294 &&
-                    body.track_station_from_layout_zero_meters == 0.125 &&
+                    body.track_station_meters == 0.125 &&
                     body.lateral_offset_in_local_track_frame_meters == -0.004 &&
                     body.vertical_offset_in_local_track_frame_meters == -0.42,
                 "the initial orientation and position were not mapped");

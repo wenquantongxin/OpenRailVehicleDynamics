@@ -9,10 +9,8 @@ and IRW, creates through a row's offer, and reads, sets and refuses settings
 through the subject forms. Reads how GZ18's rigid bodies are attached, hangs
 a free body on a joint, frees a hanging one and creates one with a joint, each
 one edit, and refuses by subject and property, an IRW wheel's freedom
-included. Shows the vehicle layout zero: no settings for it, a row under
-Globals selecting nothing, the car body attached, removed and renamed like any
-body, the station section's title, and a project file holding a key the
-station layout no longer has refused. Starts a new project from the single
+included. Moves individual free bodies by track station and edits the car
+body like any other body. Starts a new project from the single
 rigid body's template, reads it, builds on it, saves it as a project and opens
 that, and refuses templates that cannot be read, the open session staying.
 Then saves GZ18 as a project,
@@ -65,7 +63,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
            ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Substructures", False)]
-SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "vehicle_layout_zero", "wheel",
+SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "form_action", "children"}
@@ -707,14 +705,34 @@ def verify_attachments(service_command, gz18, irw):
 def verify_project_track(service_command, vehicle, work_directory):
     service = Service(service_command)
     service.accepted("open_vehicle", **vehicle)
-    station = "vehicle_layout_reference_track_station_meters"
-    service.accepted("set_property", subject={"settings": "vehicle_layout_zero"}, property=station, value=300)
     def preview():
         return service.accepted("get_preview")["result"]["preview"]
     def checked():
         assert service.accepted("check")["result"]["passed"]
         return preview()
+    def body_subject(name):
+        return {"element": {"kind": "rigid_body", "name": name}}
+    def position_of(name):
+        fields = service.accepted("get_properties", subject=body_subject(name))["result"]["properties"]
+        return next(field["value"] for field in fields if field["name"] == POSITION)
+    def set_station(name, station):
+        service.accepted("set_property", subject=body_subject(name), property=POSITION,
+                         value=[station, *position_of(name)[1:]])
+    def drawn(scene, name):
+        return next(body for body in scene["rigid_bodies"] if body["element"]["name"] == name)
+    original = checked()
+    set_station("carbody", 300)
+    moved = checked()
+    assert drawn(moved, "carbody") != drawn(original, "carbody")
+    assert drawn(moved, "front_bogie_frame") == drawn(original, "front_bogie_frame")
+    set_station("front_bogie_frame", 307.85)
     straight = checked()
+    assert drawn(straight, "front_bogie_frame") != drawn(moved, "front_bogie_frame")
+    assert drawn(straight, "carbody") == drawn(moved, "carbody")
+    assert straight["grid_frame"] != moved["grid_frame"]
+    service.accepted("undo")
+    assert checked()["rigid_bodies"] == moved["rigid_bodies"]
+    service.accepted("redo")
     curve = Path(vehicle["track_geometry_path"]).with_name("r300_centerline_superelevation_1100m.json")
     service.accepted("replace_track_geometry", track_geometry_path=str(curve))
     curved = checked()
@@ -745,8 +763,12 @@ def verify_project_track(service_command, vehicle, work_directory):
     profile_file = library_section.parent / section.pop("rail_profile_path")
     section["rail_profile"] = json.loads(profile_file.read_text())
     assert saved["track"]["cross_section"] == section
-    assert saved["initial_state"][station] == 300 and "reference_frame" not in saved["initial_state"]
+    saved_stations = {body["body_name"]: body["position_meters"]["x"]
+                      for body in saved["initial_state"]["free_bodies"]}
+    assert (saved_stations["carbody"], saved_stations["front_bogie_frame"]) == (300, 307.85)
+    assert "reference_frame" not in saved["initial_state"]
     service.accepted("open_vehicle_project", **location)
+    assert (position_of("carbody")[0], position_of("front_bogie_frame")[0]) == (300, 307.85)
     assert service.accepted("check")["result"]["refusals"] == report["result"]["refusals"]
     assert preview() is None
 
@@ -766,26 +788,11 @@ def verify_project_track(service_command, vehicle, work_directory):
     service.finish()
 
 
-def verify_vehicle_layout_zero(service_command, gz18, work_directory):
-    """The vehicle layout zero, through commands alone: the settings words, the
-    row under Globals, the car body attached, removed and renamed like any free
-    body, the station section's title, and a project file holding a key the
-    station layout no longer has refused on opening."""
+def verify_free_body_properties(service_command, gz18, work_directory):
+    """A free body's position, attachments and mechanical references."""
     service = Service(service_command)
     service.accepted("open_vehicle", **gz18)
     car_body = {"kind": "rigid_body", "name": "carbody"}
-
-    # Six rows under Globals, the third editing the layout station; "station_layout" names no
-    # settings, as an unknown word does not.
-    globals_row = service.accepted("get_model_tree")["result"]["nodes"][0]
-    assert len(globals_row["children"]) == 6, globals_row
-    layout = globals_row["children"][2]
-    assert layout["key"] == "vehicle_layout_zero" and is_title(layout["title"])
-    assert layout["subject"] == {"settings": "vehicle_layout_zero"} and layout["provided"]
-    assert layout["creates"] == layout["attaches"] == layout["children"] == []
-    for word in ("station_layout", "colour"):
-        refusal = service.refused("get_properties", subject={"settings": word})
-        assert (refusal["subject"], refusal["property"]) == (None, None), refusal
 
     # Track station is a position. The velocity component along the track is longitudinal.
     kinds = service.accepted("describe_element_kinds")["result"]["element_kinds"]
@@ -897,18 +904,13 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert gravity["properties"][0]["value"] == 9.81, gravity
     check = service.accepted("check")["result"]
     assert check["passed"], check
+    assert service.accepted("get_preview")["result"]["preview"]["grid_frame"] is None
     nodes = service.accepted("get_model_tree")["result"]["nodes"]
-    assert all(row["key"] != "vehicle_layout_zero" for row in nodes[0]["children"])
     wheel_rail = next(node for node in nodes
                       if node["title"]["en"] == "Wheel-rail")
     assert wheel_rail["children"] == [] and wheel_rail["note"] == {"en": "Not configured", "zh": "未配置"}, wheel_rail
     track = next(node for node in nodes if node["key"] == "track")
     assert track["children"] == [] and track["note"] == wheel_rail["note"]
-    layout = {"settings": "vehicle_layout_zero"}
-    for refusal in (service.refused("get_properties", subject=layout),
-                    service.refused("set_property", subject=layout,
-                                    property="vehicle_layout_reference_track_station_meters", value=1)):
-        assert "track required" in refusal["message"], refusal
     geometry = service.accepted("get_visual_geometry")["result"]
     assert [part["body"] for part in geometry["parts"]] == [body], geometry
     assert geometry["wheel_section"] is None and not geometry["problems"], geometry
@@ -1686,7 +1688,7 @@ def main():
     verify_simulation_settings(service_command, templates, gz18, irw, work_directory)
     verify_model_tree_and_settings(service_command, gz18, irw)
     verify_attachments(service_command, gz18, irw)
-    verify_vehicle_layout_zero(service_command, gz18, work_directory)
+    verify_free_body_properties(service_command, gz18, work_directory)
     verify_project_track(service_command, gz18, work_directory)
     verify_new_project_from_template(service_command, templates, work_directory)
     verify_orientations(service_command, irw, templates)

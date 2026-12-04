@@ -429,8 +429,11 @@ void VerifyConfigurationRoundtrip(const std::filesystem::path& root) {
 void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
     const auto vehicle =
         LoadVehicleDefinitionFromJsonFile(root / "vehicle_library/gz18/vehicle_definition.json");
-    const auto startup = LoadResolvedStartupStateFromJsonFile(
+    auto startup = LoadResolvedStartupStateFromJsonFile(
         root / "vehicle_library/gz18/startup_states/moving_startup_60kmh.json");
+    for (auto& body : startup.free_body_startup_states) {
+        body.track_station_meters += 15.0;
+    }
     auto record =
         LoadVehicleContactRecordFromJsonFile(root / "vehicle_library/gz18/contact_record.json");
     for (auto& carrier : record.declaration.carriers)
@@ -441,7 +444,7 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
         LoadTrackGeometryFromJsonFile(root / "track_library/geometries/straight_level_1100m.json");
     const auto scenario = AssembleVehicleContactScenario(
         vehicle, startup, record, line, root,
-        orvd::test::LoadStandardGaugeCrossSection(root), 15.0);
+        orvd::test::LoadStandardGaugeCrossSection(root));
     const auto& plan = *scenario->vehicle_system().contact_force_plan();
     for (int carrier_index = 0; carrier_index < plan.carrier_count(); ++carrier_index) {
         const auto& carrier = plan.carrier_definition(carrier_index);

@@ -56,7 +56,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using configuration::AssembledVehicleContactScenario;
-constexpr double kVehicleReferenceTrackStationMeters = 0.0;
 
 [[noreturn]] void Reject(std::string detail) {
     throw std::runtime_error("vehicle dynamics qualification: " + detail);
@@ -435,8 +434,6 @@ void WriteMetadata(const std::filesystem::path& path,
     output << ",\n"
            << "  \"initial_longitudinal_velocities_meters_per_second\": "
            << longitudinal_velocities.dump() << ",\n"
-           << "  \"vehicle_layout_reference_track_station_meters\": "
-           << kVehicleReferenceTrackStationMeters << ",\n"
            << "  \"input_paths\": {\n"
            << "    \"vehicle_definition\": "
            << JsonString(configuration.vehicle_definition_path.string()) << ",\n"
@@ -625,12 +622,11 @@ QualificationRunSummary RunVehicleQualification(
         auto contact = recipe.prepare_contact(
             vehicle, startup, resolved_run_configuration.orvd_data_root, cross_section);
         scenario = configuration::AssembleConsistContactScenario(
-            vehicle, startup, consist, std::move(contact), std::move(line),
-            kVehicleReferenceTrackStationMeters, std::move(irregularity));
+            vehicle, startup, consist, std::move(contact), std::move(line), std::move(irregularity));
     } else {
         scenario = recipe.assemble_scenario(
             vehicle, startup, std::move(line), resolved_run_configuration.orvd_data_root,
-            cross_section, kVehicleReferenceTrackStationMeters, std::move(irregularity));
+            cross_section, std::move(irregularity));
     }
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();

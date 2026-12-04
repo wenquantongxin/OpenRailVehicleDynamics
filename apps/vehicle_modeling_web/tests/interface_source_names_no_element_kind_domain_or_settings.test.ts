@@ -40,7 +40,7 @@ const elementKinds = [
   'visual_axes',
 ];
 
-const distinctiveSettingsWords = ['simulation_settings', 'gravity', 'vehicle_identity', 'contact_computation', 'vehicle_layout_zero', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll', 'spectrum_parameters'];
+const distinctiveSettingsWords = ['simulation_settings', 'gravity', 'vehicle_identity', 'contact_computation', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll', 'spectrum_parameters'];
 const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', 'zhai', 'alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions', 'spectrum', 'components', 'transitions', 'transition', 'aar5', 'aar6', 'erri_b176_low', 'erri_b176_high',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic',
   'advance', 'observation', 'publication'];
@@ -72,7 +72,6 @@ const propertyNames = ['duration_seconds', 'sample_period_seconds', 'frame_perio
   'superelevation_meters', 'start_side', 'start_radius_meters', 'end_side', 'end_radius_meters', 'centerline_upward_grade',
   'start_centerline_upward_grade', 'end_centerline_upward_grade', 'start_superelevation_meters',
   'end_superelevation_meters', 'after_segment', 'before_segment', 'window_length_meters',
-  'vehicle_layout_reference_track_station_meters',
   'mass_kilograms',
   'center_of_mass_in_body_frame_meters',
   'inertia_moments_about_center_of_mass_kilogram_square_meters',
@@ -159,7 +158,6 @@ const titles = [
   ['Globals', '全局'],
   ['Gravity', '重力加速度'],
   ['Model identity', '模型标识'],
-  ['Vehicle layout zero', '车辆布局零点'],
   ['Initial conditions', '初始条件'],
   ['Views', '观察视角'],
   ['Bodies', '刚体'],
@@ -200,7 +198,6 @@ const titles = [
   ['Held at', '挂接在'],
   ['Hangs on a joint', '由铰挂接'],
   ['Mass and inertia', '质量与惯量'],
-  ['Station along the track, from the vehicle layout zero', '沿线路的站位（相对车辆布局零点）'],
   ['Preview placement', '预览摆放'],
 ].flat();
 

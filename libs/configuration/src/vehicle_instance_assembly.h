@@ -4,7 +4,6 @@
 #include <unordered_map>
 
 #include "orvd/configuration/assembled_vehicle_contact_scenario.h"
-#include "track_initial_pose.h"
 
 namespace orvd::configuration::internal {
 
@@ -23,10 +22,8 @@ void AppendPointToPointHystereticSprings(
     forces::VehicleForceElementCollection& elements);
 std::vector<VehicleInstanceBinding> CaptureVehicleInstanceBindings(
     const VehicleDefinition& vehicle, const ConsistDefinition& consist);
-using InitialBodyStations = std::unordered_map<std::string, TrackBodyAtStation>;
-InitialBodyStations ResolveInitialBodyStations(const std::vector<VehicleInstanceBinding>& bindings,
-                                               const ResolvedStartupState& startup_state,
-                                               double layout_station);
+using InitialBodyStations = std::unordered_map<std::string, double>;
+InitialBodyStations IndexInitialBodyStations(const ResolvedStartupState& startup_state);
 
 class VehicleInstanceAssembler {
   public:
@@ -37,7 +34,7 @@ class VehicleInstanceAssembler {
     static std::unique_ptr<AssembledVehicleContactScenario> AssembleContactScenario(
         const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
         const ConsistDefinition& consist, PreparedVehicleContact contact,
-        track_geometry::TrackGeometry line, double layout_station,
+        track_geometry::TrackGeometry line,
         std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity);
 };
 

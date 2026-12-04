@@ -504,7 +504,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         const auto& system =
             checked_assembly_ ? checked_assembly_->vehicle_system() : *mechanical_draft;
         if (line) {
-            track.emplace(*line, *project_.track, rails,
+            track.emplace(*line, *project_.track, project_.initial_state.free_bodies, rails,
                           project_.contact_record ? &*project_.contact_record : nullptr,
                           irregularity.get());
         }

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/configuration/vehicle_definition.h"
@@ -15,6 +16,7 @@ namespace orvd::vehicle_project_editing::internal {
 struct PreviewTrack {
     const track_geometry::TrackGeometry& line;
     const vehicle_project::ProjectTrack& record;
+    std::span<const vehicle_project::FreeBodyInitialState> free_bodies;
     const std::array<wheel_rail_contact::LaidRailProfile, 2>& rails;
     const vehicle_project::ProjectContactRecord* contact;
     const configuration::SpatialField* irregularity{};

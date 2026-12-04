@@ -37,7 +37,7 @@ const ownWheel = { kind: 'kind_interface', name: 'own_wheel.right' };
 const bearing = { kind: 'kind_hinge', name: 'own_wheel_bearing' };
 
 const previewJson = {
-  layout_frame: null,
+  grid_frame: null,
   path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [],
   project_revision: 2,
   rigid_bodies: [

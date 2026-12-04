@@ -61,9 +61,7 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
                                       state.point_to_point_series_spring_bilinear_dampers,
                                       state.translational_spring_dampers},
                                      std::nullopt};
-    std::optional<configuration::internal::TrackLayoutZero> zero;
     if (project.track) {
-        zero.emplace(project.track->vehicle_layout_reference_track_station_meters);
         placed.track_station_range_meters = LineRange(*line);
     }
     for (const auto& body : state.free_bodies) {
@@ -74,9 +72,9 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
         const auto& angular =
             body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
         if (project.track) {
-            auto located = zero->Locate(std::move(pose));
-            IncludeStation(*placed.track_station_range_meters, located.station_meters);
-            placed.mechanical.free_bodies.push_back(located.PlaceOn(*line, velocity, angular));
+            IncludeStation(*placed.track_station_range_meters, pose.position_meters.x());
+            placed.mechanical.free_bodies.push_back(
+                configuration::internal::PlaceBodyOnTrack(pose, *line, velocity, angular));
         } else {
             placed.mechanical.free_bodies.push_back({std::move(pose), velocity, angular});
         }
@@ -140,7 +138,7 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
         const auto& track = project_.track.value();
         return AssembledVehicleProject(configuration::AssembleVehicleContactScenario(
             vehicle, startup, *record, *line, data_root, track.cross_section,
-            track.vehicle_layout_reference_track_station_meters, std::move(irregularity)));
+            std::move(irregularity)));
     }
     const auto placed = PlaceProjectInitialState(project_, line);
     auto system = AssembleMechanics(gravity);

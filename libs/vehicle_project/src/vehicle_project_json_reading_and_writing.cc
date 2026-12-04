@@ -29,7 +29,6 @@ using configuration::strict_json::RequireString;
 
 constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_second_squared";
 
-constexpr const char* kLayoutStationKey = "vehicle_layout_reference_track_station_meters";
 constexpr const char* kRailDatumKey = "rail_profile_vertical_datum";
 
 Json EncodeSpectrum(const ProjectSpectrum& record) {
@@ -220,9 +219,6 @@ std::vector<ElementGroup> DecodeGroups(const Json& value, const std::string& pat
 Json EncodeInitialState(const VehicleProject& project) {
     const auto& state = project.initial_state;
     Json encoded = {{"load_condition_identifier", state.load_condition_identifier}};
-    if (project.track) {
-        encoded[kLayoutStationKey] = project.track->vehicle_layout_reference_track_station_meters;
-    }
     if (project.contact_record) {
         const auto& datum = project.contact_record->rail_profile_vertical_datum;
         encoded[kRailDatumKey] = {{"rail_profile_identifier", datum.rail_profile_identifier},
@@ -243,18 +239,11 @@ Json EncodeInitialState(const VehicleProject& project) {
 void DecodeInitialState(const Json& state, VehicleProject& project) {
     const std::string path = "$.initial_state";
     std::vector<std::string_view> keys{"load_condition_identifier"};
-    if (project.track) {
-        keys.push_back(kLayoutStationKey);
-    }
     VisitInitialRecordKinds([&]<typename Kind>(Kind) { keys.push_back(Kind::kInitialRecordsKey); });
     if (project.contact_record) {
         keys.push_back(kRailDatumKey);
     }
     RequireExactKeys(state, path, keys);
-    if (project.track) {
-        project.track->vehicle_layout_reference_track_station_meters =
-            RequireFiniteNumber(state.at(kLayoutStationKey), path + "." + kLayoutStationKey);
-    }
     auto& initial = project.initial_state;
     initial.load_condition_identifier =
         RequireString(state.at("load_condition_identifier"), path + ".load_condition_identifier");

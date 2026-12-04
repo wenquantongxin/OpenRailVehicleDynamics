@@ -172,7 +172,7 @@ export function VehicleModelView(props: {
               <b className="axis-letter axis-z">z</b>
               Axes <span className="zh">坐标轴</span>
             </span>
-            {preview.layoutFrame && <span><BilingualTitleText title={preview.layoutFrame.gridTitle} /></span>}
+            {preview.gridFrame && <span><BilingualTitleText title={preview.gridFrame.gridTitle} /></span>}
           </div>
         </>
       )}

@@ -10,18 +10,9 @@
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
 
-namespace orvd::track_geometry {
-class TrackGeometry;
-}
-
-namespace orvd::wheel_rail_contact {
-class TrackIrregularityField;
-}
-
 namespace orvd::configuration {
 
 class AssembledVehicleContactScenario;
-struct VehicleDefinition;
 
 namespace internal {
 struct BoundWheelRailContact;
@@ -69,10 +60,6 @@ class IrwWheelRailContact {
     friend std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
         const std::filesystem::path&, const StartupWheelRailBinding&, double,
         const TrackCrossSection&);
-    friend std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
-        const VehicleDefinition&, const ResolvedStartupState&, track_geometry::TrackGeometry,
-        const std::filesystem::path&, const TrackCrossSection&, double,
-        std::unique_ptr<wheel_rail_contact::TrackIrregularityField>);
 
     explicit IrwWheelRailContact(
         std::unique_ptr<internal::BoundWheelRailContact> implementation);

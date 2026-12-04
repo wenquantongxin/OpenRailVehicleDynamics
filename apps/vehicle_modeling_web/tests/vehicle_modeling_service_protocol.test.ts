@@ -361,7 +361,7 @@ test('a creation names the element it made, an edit the subject it leaves, and a
 test('every drawing of a preview names its element', () => {
   const vehicle = fakeVehicle();
   assert.equal(readPreview({ preview: null }), null);
-  const drawing = { ...vehicle.drawings, project_revision: 7, layout_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [] };
+  const drawing = { ...vehicle.drawings, project_revision: 7, grid_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [] };
   const preview = readPreview({ preview: drawing })!;
   assert.equal(preview.projectRevision, 7);
   assert.deepEqual(

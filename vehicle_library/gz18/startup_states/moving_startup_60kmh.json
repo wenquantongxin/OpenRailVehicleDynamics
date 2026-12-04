@@ -37,7 +37,7 @@
     {
       "body_name": "carbody",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": 0.0,
+      "track_station_meters": 0.0,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": 0.0,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -46,7 +46,7 @@
     {
       "body_name": "front_bogie_frame",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": 7.85,
+      "track_station_meters": 7.85,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": 0.0,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -55,7 +55,7 @@
     {
       "body_name": "rear_bogie_frame",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": -7.85,
+      "track_station_meters": -7.85,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": 0.0,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -64,7 +64,7 @@
     {
       "body_name": "front_leading_wheelset",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": 9.1,
+      "track_station_meters": 9.1,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -73,7 +73,7 @@
     {
       "body_name": "front_trailing_wheelset",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": 6.6,
+      "track_station_meters": 6.6,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -82,7 +82,7 @@
     {
       "body_name": "rear_leading_wheelset",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": -6.6,
+      "track_station_meters": -6.6,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
@@ -91,7 +91,7 @@
     {
       "body_name": "rear_trailing_wheelset",
       "rotation_local_track_from_body": {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0},
-      "track_station_from_layout_zero_meters": -9.1,
+      "track_station_meters": -9.1,
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},

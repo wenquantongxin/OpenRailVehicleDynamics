@@ -29,8 +29,7 @@
 // the carrier it names; joints and force elements are each one list in
 // outline order; the domains come in the contract's order, provided or not;
 // keys are unique; each row offers what the contract says it creates, the
-// joints row nothing; the vehicle layout zero is the third row under Globals,
-// selecting its editable track station; the joints row attaches every free body; and
+// joints row nothing; the joints row attaches every free body; and
 // no body's row has a note. The tree follows
 // edits, keeping the keys of the rows an edit leaves alone; a body left
 // unattached by a removed joint, and the bodies a joint joins to two free
@@ -307,25 +306,24 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                          OutlineElements(project, vehicle_project::kElementKinds)),
             vehicle_name + ": the tree does not hold every element of the outline exactly once");
 
-    // The settings rows, the vehicle layout zero and the rows not provided yet.
+    // The settings rows and the rows not provided yet.
     const ModelTreeNode& globals = DomainTitled(tree, "Globals");
-    Require(globals.children.size() == 6 &&
+    Require(globals.children.size() == 5 &&
                 SettingsOf(globals.children[0]) == ProjectSettings::kGravity &&
                 SettingsOf(globals.children[1]) == ProjectSettings::kVehicleIdentity &&
                 globals.children[1].title == Title{.en = "Model identity", .zh = "模型标识"} &&
                 globals.children[1].note == Title{.en = "Save as gives the model both names.",
                                                   .zh = "另存为时设定这两个名称。"} &&
-                SettingsOf(globals.children[3]) == ProjectSettings::kInitialConditions &&
-                globals.children[3].provided && !globals.children[4].provided &&
-                SettingsOf(globals.children[5]) == ProjectSettings::kSimulationSettings &&
-                globals.children[5].provided,
+                SettingsOf(globals.children[2]) == ProjectSettings::kInitialConditions &&
+                globals.children[2].provided && !globals.children[3].provided &&
+                SettingsOf(globals.children[4]) == ProjectSettings::kSimulationSettings &&
+                globals.children[4].provided,
             vehicle_name +
-                ": globals must list gravity, model identity, layout zero, initial conditions, "
+                ": globals must list gravity, model identity, initial conditions, "
                 "views and simulation settings");
-    Require(SettingsOf(globals.children[2]) == ProjectSettings::kVehicleLayoutZero &&
-                std::ranges::any_of(DomainTitled(tree, "Track").children,
+    Require(std::ranges::any_of(DomainTitled(tree, "Track").children,
                                     [](const auto& row) { return row.choice_action.has_value(); }),
-            vehicle_name + ": the tree must offer layout station editing and line replacement");
+            vehicle_name + ": the tree must offer line replacement");
 
     // Bodies with their markers; each marker under the body it names.
     const ModelTreeNode& bodies = DomainTitled(tree, "Bodies");

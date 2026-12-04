@@ -356,11 +356,9 @@ int main(int argc, char** argv) {
     const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
     const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
     auto line = LoadTrackGeometryFromJsonFile(argv[3]);
-    constexpr double kReferenceStationMeters = 0.0;
     std::unique_ptr<AssembledVehicleContactScenario> scenario = AssembleGz18ContactScenario(
         vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-        kReferenceStationMeters);
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
 
     CheckInitialVerticalAcceleration(*scenario, startup);
     auto& accepted = scenario->initial_context().context();

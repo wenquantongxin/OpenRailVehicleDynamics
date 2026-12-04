@@ -5,7 +5,7 @@ import { drawingPoseMatrix } from './vehicle_preview_scene.ts';
 import { framedBox } from './vehicle_model_view_camera_presets.ts';
 import { viewColors } from './vehicle_model_view_colors_and_materials.ts';
 
-// A drafting grid in the frame at the vehicle layout zero, one line per
+// A drafting grid in the supplied grid frame, one line per
 // metre and a stronger one every five, a little larger than the drawn vehicle,
 // with an arrow beside the vehicle's front end pointing forward, to +x, on the
 // side the overview looks from. Beside a drawing shorter than a vehicle the
@@ -53,15 +53,15 @@ export function forwardArrowPlacement(bounds: THREE.Box3): { tip: number; side: 
   return { tip: bounds.max.x - 0.5 * scale, side: bounds.min.z - 1 * scale, scale, lengthMeters: forwardArrowLengthMeters * scale };
 }
 
-/** Takes a y-up grid at the origin into the layout frame, in three's y-up world. */
-export function gridFrameTransform(layout: Preview['pathFrames'][number] | null): THREE.Matrix4 {
-  if (layout === null) return new THREE.Matrix4();
+/** Takes a y-up grid at the origin into the grid frame, in three's y-up world. */
+export function gridFrameTransform(frame: Preview['pathFrames'][number] | null): THREE.Matrix4 {
+  if (frame === null) return new THREE.Matrix4();
   const yUp = new THREE.Matrix4().makeRotationX(Math.PI / 2);
-  return yUp.clone().multiply(drawingPoseMatrix(layout.rotation, layout.origin)).multiply(yUp.invert());
+  return yUp.clone().multiply(drawingPoseMatrix(frame.rotation, frame.origin)).multiply(yUp.invert());
 }
 
-export function buildGroundGrid(worldBounds: THREE.Box3, layout: Preview['layoutFrame']): THREE.Group {
-  const transform = gridFrameTransform(layout);
+export function buildGroundGrid(worldBounds: THREE.Box3, frame: Preview['gridFrame']): THREE.Group {
+  const transform = gridFrameTransform(frame);
   const bounds = worldBounds.clone().applyMatrix4(transform.clone().invert());
   const group = new THREE.Group();
   group.rotation.x = Math.PI / 2;

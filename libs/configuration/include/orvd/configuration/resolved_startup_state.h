@@ -11,8 +11,7 @@
 // equilibrium search, no preload solver and no iteration here: the numbers
 // below are inputs.
 //
-// Where the vehicle sits on a line is selected by the run. Each free body
-// states its complete station relative to the layout zero.
+// Each free body states the track station of its origin.
 //
 // The state is expressed in the local track frame at each body's own station,
 // because that is the frame a human author can write down and check. The
@@ -45,9 +44,7 @@ struct StartupWheelRailBinding {
 };
 
 // One free body's resolved place and motion, in the local track frame at that
-// body's own station.
-//
-// The absolute station adds the run and vehicle instance offsets to the recorded station.
+// body's own station on the horizontal projection of the track centerline.
 struct FreeBodyStartupState {
     std::string body_name;
     // The rotation taking body-frame components to local-track-frame
@@ -55,7 +52,7 @@ struct FreeBodyStartupState {
     // order a library stores a quaternion in.
     Eigen::Quaterniond rotation_local_track_from_body{
         Eigen::Quaterniond::Identity()};
-    double track_station_from_layout_zero_meters{0.0};
+    double track_station_meters{0.0};
     double lateral_offset_in_local_track_frame_meters{0.0};
     double vertical_offset_in_local_track_frame_meters{0.0};
     // The body origin's inertial velocity is expressed in the local track frame.
@@ -162,11 +159,6 @@ struct ResolvedStartupState {
     // describes. Gravity is not part of a vehicle's mechanical identity, which
     // is why it is stated here and not in the vehicle definition.
     double gravitational_acceleration_meters_per_second_squared{0.0};
-    // The station of the vehicle layout zero is a run's assembly argument.
-    // This static point of the line belongs to no body and does not move with
-    // the vehicle. The same resolved start-up state can be placed at every
-    // finite station of a line or its native straight continuation.
-    //
     // The signed vertical shift applied to the rail profile reference frame,
     // along +z_T, before contact geometry is evaluated. Positive lowers the
     // rail profile, negative raises it. It is passed through exactly as

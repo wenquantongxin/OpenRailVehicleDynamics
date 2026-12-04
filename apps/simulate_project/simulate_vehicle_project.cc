@@ -62,8 +62,7 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
         *project.gravitational_acceleration_meters_per_second_squared, project.simulation,
         std::nullopt, std::nullopt};
     if (project.track) {
-        auto& track = inputs.track.emplace(vehicle_simulation::PassiveTrackInputs{
-            project.track->vehicle_layout_reference_track_station_meters, {}, {}});
+        auto& track = inputs.track.emplace();
         for (const auto& body : project.initial_state.free_bodies)
             track.longitudinal_velocities_meters_per_second.emplace(
                 body.body_name,

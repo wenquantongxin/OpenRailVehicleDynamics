@@ -10,7 +10,7 @@ import { SweptPathDrawing } from './swept_profile_meshes.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
-import { drawingPoseMatrix, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
 import { WorldAxesIndicator } from './world_axes_indicator.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
@@ -20,13 +20,9 @@ import { WorldAxesIndicator } from './world_axes_indicator.ts';
 /** A press and release closer than this, in pixels, is a click; anything longer moved the camera. */
 const clickTolerancePixels = 4;
 
-function vehicleLayoutMoved(before: Preview, after: Preview): boolean {
-  const from = before.layoutFrame;
-  const to = after.layoutFrame;
-  if (!from || !to) return false;
-  if (!drawingPoseMatrix(from.rotation, from.origin).equals(drawingPoseMatrix(to.rotation, to.origin))) return true;
-  // Two lines can share a frame at the layout zero and place the vehicle elsewhere.
-  return after.rigidBodies.length > 0 && before.rigidBodies.length === after.rigidBodies.length &&
+function allBodiesMovedOnTrack(before: Preview, after: Preview): boolean {
+  return before.gridFrame !== null && after.gridFrame !== null &&
+    after.rigidBodies.length > 0 && before.rigidBodies.length === after.rigidBodies.length &&
     after.rigidBodies.every((body, index) => {
       const previous = before.rigidBodies[index]!;
       return sameElement(previous.element, body.element) &&
@@ -147,11 +143,11 @@ export class VehicleModelViewport {
     }
     if (bounds !== null && preview !== null) {
       this.container.append(this.worldAxes.element);
-      this.grid = buildGroundGrid(bounds, preview.layoutFrame);
+      this.grid = buildGroundGrid(bounds, preview.gridFrame);
       this.scene.add(this.grid);
       if (frameOnOpen) {
         this.frameView('overview', bounds);
-      } else if (previous && vehicleLayoutMoved(previous, preview)) {
+      } else if (previous && allBodiesMovedOnTrack(previous, preview)) {
         this.frameView(this.camera, bounds);
       }
     } else {

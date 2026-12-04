@@ -193,7 +193,7 @@ int main(int argc, char* argv[]) {
             orvd::configuration::LoadTrackCrossSectionFromJsonFile(
                 std::filesystem::path(argv[4]) /
                 "track_library/cross_sections/standard_gauge.json"),
-            0.0, std::move(irw_irregularity.field));
+            std::move(irw_irregularity.field));
         const auto& irw_system = irw_scenario->vehicle_system();
         const auto& irw_resolved = irw_scenario->initial_context();
         if (irw_system.model().num_rigid_bodies() != 25 ||
@@ -425,7 +425,7 @@ int main(int argc, char* argv[]) {
             orvd::configuration::LoadTrackCrossSectionFromJsonFile(
                 std::filesystem::path(argv[4]) /
                 "track_library/cross_sections/standard_gauge.json"),
-            0.0, std::move(gz18_generated_irregularity.field));
+            std::move(gz18_generated_irregularity.field));
         const auto& system = scenario->vehicle_system();
         const auto& resolved = scenario->initial_context();
         Eigen::VectorXd derivatives(system.system().continuous_state_size());

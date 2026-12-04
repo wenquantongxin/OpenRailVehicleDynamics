@@ -1,8 +1,10 @@
 #include "vehicle_project_preview_computation.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -26,10 +28,14 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     VehicleProjectPreview preview{.project_revision = project_revision};
     if (track) {
         const auto& line = track->line;
-        preview.layout_frame =
-            line.EvaluateTrackFrame(track->record.vehicle_layout_reference_track_station_meters)
-                .pose();
         const double start = line.start_track_station_meters();
+        const auto [minimum, maximum] = std::ranges::minmax_element(
+            track->free_bodies, {}, [](const auto& body) { return body.position_meters.x(); });
+        const double grid_station = minimum == track->free_bodies.end()
+                                        ? start
+                                        : std::midpoint(minimum->position_meters.x(),
+                                                        maximum->position_meters.x());
+        preview.grid_frame = line.EvaluateTrackFrame(grid_station).pose();
         const double end = line.end_track_station_meters();
         const auto [first, last] = *track_station_range;
         DrawProjectTrack(*track, first, last, preview);

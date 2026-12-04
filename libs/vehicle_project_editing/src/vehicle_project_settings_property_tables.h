@@ -250,16 +250,6 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Pr
     });
 }
 
-constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::ProjectTrack>) {
-    using Record = vehicle_project::ProjectTrack;
-    return std::to_array<SettingsRecordProperty<Record>>({
-        {"vehicle_layout_reference_track_station_meters",
-         {"Track station", "线路里程"},
-         EditableSettingsMember<Record>(
-             SettingsMember<&Record::vehicle_layout_reference_track_station_meters>())},
-    });
-}
-
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::TrackGeometryRecord>) {
     using Record = configuration::TrackGeometryRecord;
     return std::to_array<SettingsRecordProperty<Record>>({
@@ -451,7 +441,7 @@ struct SettingsRecords;
 // Each RecordIn() returns a pointer to the settings' record in the project,
 // sharing its constness. It is never null for settings the project always
 // holds; for the wheel, the rail and the contact computation it is null while
-// the project has no contact record. The layout zero requires a track.
+// the project has no contact record.
 
 template <>
 struct SettingsRecords<ProjectSettings::kSimulationSettings> {
@@ -490,17 +480,6 @@ struct SettingsRecords<ProjectSettings::kInitialConditions> {
     static constexpr std::string_view kSettingsDescription = "initial conditions";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
         return &project;
-    }
-};
-
-template <>
-struct SettingsRecords<ProjectSettings::kVehicleLayoutZero> {
-    using Record = vehicle_project::ProjectTrack;
-    static constexpr std::string_view kSettingsWord = "vehicle_layout_zero";
-    static constexpr std::string_view kSettingsDescription = "vehicle layout zero";
-    static constexpr std::string_view kRequiredRecord = "track";
-    static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return project.track ? &*project.track : nullptr;
     }
 };
 
@@ -658,8 +637,6 @@ decltype(auto) VisitProjectSettings(ProjectSettings settings, Visitor&& visitor)
             return visitor(SettingsRecords<ProjectSettings::kVehicleIdentity>{});
         case ProjectSettings::kInitialConditions:
             return visitor(SettingsRecords<ProjectSettings::kInitialConditions>{});
-        case ProjectSettings::kVehicleLayoutZero:
-            return visitor(SettingsRecords<ProjectSettings::kVehicleLayoutZero>{});
         case ProjectSettings::kWheel:
             return visitor(SettingsRecords<ProjectSettings::kWheel>{});
         case ProjectSettings::kIrregularity:

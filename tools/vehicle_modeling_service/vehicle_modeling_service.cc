@@ -68,7 +68,7 @@
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
 //                  contact_interface
-//   settings word  one of gravity, vehicle_identity, initial_conditions, simulation_settings, vehicle_layout_zero,
+//   settings word  one of gravity, vehicle_identity, initial_conditions, simulation_settings,
 //                  wheel, contact_computation, track_geometry, track_cross_section,
 //                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
 //                  gauge_narrowing, track_roll: the project's settings, never created, removed,
@@ -108,7 +108,6 @@
 //                          the profile identifier recorded with it (read-only)
 //     simulation_settings  duration, output interval, internal step budget and active method parameters;
 //                          integer counts and seconds use decimal text on the editing protocol
-//     vehicle_layout_zero  the layout origin's track station, when the project has a line
 //     wheel, contact_computation  wheel and computational settings in the contact record
 //     track_geometry       line parameters
 //     track_cross_section  rail profile, gauge, measuring depth and rail cant
@@ -164,7 +163,7 @@
 //   frame; its initial angular velocity uses the body frame. Every vector3
 //   carries component_titles, empty for unnamed components.
 //   A stated load condition uses configuration identifier syntax. Visual axes are read-only.
-//   Of the settings, the layout zero, line parameters, load condition, rail datum offset, gravity,
+//   Of the settings, line parameters, load condition, rail datum offset, gravity,
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the cross section's track_gauge_meters,
 //   gauge_measuring_depth_meters and rail_cant_radians (sets the cant for positioning and contact),
@@ -242,7 +241,7 @@
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
 //     are the domains, in this order:
 //       Globals         gravity, model identity, initial conditions and simulation settings;
-//                       track projects also offer the editable vehicle layout zero; views are not provided
+//                       views are not provided
 //       Bodies          every rigid body with its markers and visual parts;
 //                       items naming a missing body are under "Owner not found"
 //       Joints          one list of the joints, in outline order
@@ -317,8 +316,8 @@
 //     rotation whose record holds no rotation has a value and is editable, a
 //     reference that names none is null and editable, and so is the gravity of
 //     a project that states none. Refused for wheel and
-//     contact_computation while the project has no contact record, and for vehicle_layout_zero
-//     or track_geometry or track_cross_section while it has no track. Sequence subjects also
+//     contact_computation while the project has no contact record, and for track_geometry
+//     or track_cross_section while it has no track. Sequence subjects also
 //     return sequence_table. A graph returns plot_subject, shared by all rows of its table.
 //     attachment is null but for a rigid body, whose attachment is read from
 //     the records alone, whatever check would say of them. A joint relates two
@@ -368,7 +367,7 @@
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
 //     result: {}
-//     Replaces the selected part of the embedded track in one edit and retains the layout station.
+//     Replaces the selected part of the embedded track in one edit and retains the individual body stations.
 //     Requires a track. Replacing its cross section retains the resolved rail datum.
 //
 //   set_property  {"subject": <subject>, "property": "<name>", "value": <value>}
@@ -377,9 +376,9 @@
 //     value is required, null included: an explicit null makes a reference
 //     that may name none name none. The value is read as the property's value
 //     kind, and a value of another shape is refused. The edit is then refused
-//     unless the subject exists. The project holds track_geometry, track_cross_section and
-//     vehicle_layout_zero only with a track, and wheel and contact_computation only with a contact
-//     record. The property must be editable. Numbers must be finite, including a rotation's three
+//     unless the subject exists. The project holds track_geometry and track_cross_section only
+//     with a track, and wheel and contact_computation only with a contact record.
+//     The property must be editable. Numbers must be finite, including a rotation's three
 //     angles. A reference names an element of one of its referenced_kinds or, where optional,
 //     none. A token is one of its choices, and a new name is not empty and taken by no other
 //     element of the element's name space. Renaming changes every reference to the element and its
@@ -504,7 +503,7 @@
 //     result: {"preview": null} before any mechanical preview is available, otherwise
 //     {"preview": {
 //       "project_revision": <integer>,
-//       "layout_frame": {"rotation": <rotation>, "origin": <vector>, "grid_title": <title>} or null,
+//       "grid_frame": {"rotation": <rotation>, "origin": <vector>, "grid_title": <title>} or null,
 //       "path_frames": [{"origin": <vector>, "rotation": <rotation>}, ...],
 //       "path_extension_lengths_meters": [before_first_frame, after_last_frame],
 //       "swept_sections": [[[lateral, vertical], ...], ...],
@@ -538,8 +537,10 @@
 //     The latest mechanically valid preview. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
 //     the preview shows an older project. Poses use the world frame. With a line, each free body
-//     uses the local track frame at its initial station. The path extends along its end tangents
-//     to reach outlying vehicles. Swept sections are present with a resolved rail vertical datum.
+//     uses the local track frame at its initial station. The grid uses the frame halfway between
+//     the outermost free body stations, or the line start without free bodies. The path extends
+//     along its end tangents to reach outlying vehicles. Swept sections are present with a
+//     resolved rail vertical datum.
 //     A revolute joint's axis is a unit vector.
 //     A wheel is drawn for each contact interface of the contact record, in
 //     its declaration's interface order; a project without a contact record
@@ -1222,11 +1223,11 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
     }
     return Json{
         {"project_revision", preview->project_revision},
-        {"layout_frame",
-         preview->layout_frame
+        {"grid_frame",
+         preview->grid_frame
              ? Json{{"rotation",
-                     EncodeRotation(preview->layout_frame->rotation_inertial_from_track())},
-                    {"origin", EncodeVector(preview->layout_frame->origin_in_inertial_meters())},
+                     EncodeRotation(preview->grid_frame->rotation_inertial_from_track())},
+                    {"origin", EncodeVector(preview->grid_frame->origin_in_inertial_meters())},
                     {"grid_title", {{"en", "Grid: track frame"}, {"zh", "网格：线路坐标系"}}}}
              : Json(nullptr)},
         {"path_frames", std::move(frames)},

@@ -31,7 +31,6 @@ class SimulationResultDirectory;
 class VehicleIntegration;
 
 struct PassiveTrackInputs {
-    double layout_station_meters;
     std::map<std::string, double> longitudinal_velocities_meters_per_second;
     // An external dataset is identified by a library name or a resolved manifest path.
     std::variant<std::monostate, std::string, std::filesystem::path> external_irregularity;

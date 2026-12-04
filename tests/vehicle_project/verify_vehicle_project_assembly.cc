@@ -41,7 +41,7 @@ void RequireSameBits(const Eigen::VectorXd& actual, const Eigen::VectorXd& expec
 void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack& track,
                     const std::filesystem::path& data_root) {
     auto& body = project.initial_state.free_bodies.front();
-    const Eigen::Vector3d position(2.0, 0.4, -1.2), velocity(-2.0, 3.0, 0.5);
+    const Eigen::Vector3d position(302.0, 0.4, -1.2), velocity(-2.0, 3.0, 0.5);
     body.position_meters = position;
     body.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second = velocity;
     body.rotation_reference_from_body = Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY());
@@ -78,10 +78,8 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     const auto tracked = vehicle_project::AssembleVehicleProject(
         project, data_root,
         vehicle_project::ResolveProjectIrregularity(track.irregularity, data_root, {}));
-    const auto frame =
-        configuration::BuildTrackGeometry(track.geometry)
-            .EvaluateTrackFrame(track.vehicle_layout_reference_track_station_meters + position.x())
-            .pose();
+    const auto frame = configuration::BuildTrackGeometry(track.geometry)
+                           .EvaluateTrackFrame(position.x()).pose();
     const auto& rotation = frame.rotation_inertial_from_track();
     const auto& initial = tracked.initial_context();
     const Eigen::Quaterniond orientation =
@@ -97,6 +95,20 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     RequireSameBits(initial.generalized_velocities(), expected_velocity,
                     "track/body velocity bases");
     Require(tracked.vehicle_system().contact_force_plan() == nullptr, "free fall gained contact");
+
+    project.initial_state.free_bodies.clear();
+    project.vehicle_definition.rigid_bodies.clear();
+    project.visual_definition.reset();
+    project.track->geometry.start_track_station_meters = 120;
+    const auto empty_line = configuration::BuildTrackGeometry(project.track->geometry);
+    vehicle_project_editing::VehicleProjectEditingSession empty(std::move(project), data_root);
+    const auto report = empty.CheckMechanics();
+    Require(report.refusals.empty(), report.refusals.empty() ? "" : report.refusals.front().reason);
+    const auto& grid = empty.preview()->grid_frame.value();
+    const auto origin = empty_line.EvaluateTrackFrame(120).pose();
+    Require(grid.origin_in_inertial_meters() == origin.origin_in_inertial_meters() &&
+                grid.rotation_inertial_from_track() == origin.rotation_inertial_from_track(),
+            "with no free bodies the grid must use the start of the line");
 }
 
 void CompareMechanicalState(const SystemRuntimeContext& actual,
@@ -226,27 +238,25 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
                     "initial_state.right_support_force_newtons", "not strictly positive");
     draft = project;
     auto& station = draft.initial_state.free_bodies.front();
-    const double largest = std::numeric_limits<double>::max();
-    station.position_meters.x() = largest;
-    draft.track->vehicle_layout_reference_track_station_meters = largest;
+    station.position_meters.x() = std::numeric_limits<double>::infinity();
     require_refusal(draft,
                     vehicle_project::ElementReference{vehicle_project::ElementKind::kRigidBody,
                                                       station.body_name},
-                    "initial_state.position_meters", "not finite");
+                    "initial_state.position_meters", "must be finite");
     const vehicle_project::ElementReference unplaced{vehicle_project::ElementKind::kRigidBody,
                                                      station.body_name};
-    draft.initial_state.load_condition_identifier.clear();
+    draft.gravitational_acceleration_meters_per_second_squared.reset();
     VehicleProjectEditingSession two_errors(std::move(draft), data_root);
     const auto both = two_errors.CheckMechanics().refusals;
     Require(both.size() == 2 &&
                 both[0].subject == vehicle_project_editing::PropertySubject{unplaced} &&
                 both[0].property_name == "initial_state.position_meters" &&
-                both[0].reason.contains("not finite") &&
+                both[0].reason.contains("must be finite") &&
                 both[1].subject ==
-                    vehicle_project_editing::PropertySubject{ProjectSettings::kInitialConditions} &&
-                both[1].property_name == "load_condition_identifier" &&
-                both[1].reason.contains("non-empty logical identity") && two_errors.CheckMechanics().refusals == both,
-            "the preview and start-up refusals must both survive the check");
+                    vehicle_project_editing::PropertySubject{ProjectSettings::kGravity} &&
+                both[1].property_name == "gravitational_acceleration_meters_per_second_squared" &&
+                both[1].reason.contains("no gravitational acceleration") && two_errors.CheckMechanics().refusals == both,
+            "the position and gravity refusals must both survive the check");
 
     VehicleProjectEditingSession imported(project, data_root);
     configuration::TrackIrregularityData upload{.identifier = "unsaved"};
@@ -284,8 +294,11 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     const auto files = root / "vehicle_library" / vehicle_name;
     const auto vehicle =
         configuration::LoadVehicleDefinitionFromJsonFile(files / "vehicle_definition.json");
-    const auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
+    auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
         files / "startup_states/moving_startup_60kmh.json");
+    const auto departure_startup = startup;
+    for (auto& body : startup.free_body_startup_states)
+        body.track_station_meters += 300;
     auto project = vehicle_project::MakeVehicleProject(
         vehicle, testing::kSimulationSettingsExample,
         configuration::LoadVehicleContactRecordFromJsonFile(files / "contact_record.json"));
@@ -298,7 +311,7 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
     VerifyCheckedStartup(project, root);
     const auto runner =
         assemble_runner(vehicle, startup, configuration::BuildTrackGeometry(track.geometry), root,
-                        track.cross_section, track.vehicle_layout_reference_track_station_meters,
+                        track.cross_section,
                         std::make_unique<wheel_rail_contact::TrackIrregularityField>(
                             configuration::LoadTrackIrregularityFieldFromDataRoot(root, dataset)));
     // Compare the project and qualification entry points at their initial contexts.
@@ -338,11 +351,12 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
         }
     }
     Require(patch_count > 0, "vehicle had no loaded contact patch");
-    // Both passive departures use layout station zero, with and without track irregularity.
-    auto without_source = project;
+    // Compare departures at the library stations with and without track irregularity.
+    auto from_library = project;
+    vehicle_project::ImportInitialState(from_library, departure_startup);
+    auto without_source = from_library;
     without_source.track->irregularity = std::monostate{};
-    for (auto departure : {project, without_source}) {
-        departure.track->vehicle_layout_reference_track_station_meters = 0.0;
+    for (const auto& departure : {from_library, without_source}) {
         const auto departure_field =
             vehicle_project::ResolveProjectIrregularity(departure.track->irregularity, root, {});
         auto passive = vehicle_project::AssembleVehicleProject(departure, root, departure_field);
@@ -351,8 +365,8 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name, 
                   configuration::LoadTrackIrregularityFieldFromDataRoot(root, dataset))
             : nullptr;
         auto departure_runner = assemble_runner(
-            vehicle, startup, configuration::BuildTrackGeometry(track.geometry), root,
-            track.cross_section, 0.0, std::move(runner_field));
+            vehicle, departure_startup, configuration::BuildTrackGeometry(track.geometry), root,
+            track.cross_section, std::move(runner_field));
         compare_initial_rhs(passive, *departure_runner);
     }
     project.contact_record.reset();
@@ -379,7 +393,6 @@ int main(int argc, char** argv) {
                 tracks / "geometries/r300_centerline_superelevation_1100m.json"),
             configuration::LoadTrackCrossSectionFromJsonFile(tracks /
                                                              "cross_sections/standard_gauge.json"),
-            300.0,
             {}};
         VerifyFreeFall(
             vehicle_project::ReadVehicleProjectFile(

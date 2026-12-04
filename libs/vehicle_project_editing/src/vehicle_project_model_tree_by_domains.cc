@@ -66,8 +66,8 @@ ModelTreeNode NotProvidedRow(std::string key, Title title, Title note) {
             .note = std::move(note)};
 }
 
-ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame) {
-    ModelTreeNode globals{
+ModelTreeNode DescribeGlobals() {
+    return {
         .key = "globals",
         .title = Title{.en = "Globals", .zh = "全局"},
         .children = {
@@ -76,22 +76,13 @@ ModelTreeNode DescribeGlobals(vehicle_project::InitialStateReferenceFrame frame)
                         {.en = "Model identity", .zh = "模型标识"},
                         Title{.en = "Save as gives the model both names.",
                               .zh = "另存为时设定这两个名称。"}),
-        }};
-    if (frame == vehicle_project::InitialStateReferenceFrame::kTrack) {
-        globals.children.push_back(SettingsRow(ProjectSettings::kVehicleLayoutZero,
-                                               {"Vehicle layout zero", "车辆布局零点"}));
-    }
-    globals.children.insert(
-        globals.children.end(),
-        {
             SettingsRow(ProjectSettings::kInitialConditions,
                         {.en = "Initial conditions", .zh = "初始条件"}),
             NotProvidedRow(
                 "views", {.en = "Views", .zh = "观察视角"},
                 {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),
             SettingsRow(ProjectSettings::kSimulationSettings, {"Simulation settings", "仿真设置"}),
-        });
-    return globals;
+        }};
 }
 
 std::map<std::string, std::vector<ElementReference>> GeometryByBody(const VehicleProject& project) {
@@ -287,7 +278,7 @@ std::vector<ModelTreeNode> DescribeModelTree(
     const std::vector<ModelTreeChoiceOption>& irregularities) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
-    domains.push_back(DescribeGlobals(project.reference_frame()));
+    domains.push_back(DescribeGlobals());
     domains.push_back(DescribeBodies(project, keys));
     domains.push_back(DescribeJoints(project, keys));
     domains.push_back(DescribeForceElements(project, keys));

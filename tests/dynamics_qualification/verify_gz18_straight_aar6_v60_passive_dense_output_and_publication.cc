@@ -615,8 +615,7 @@ void CheckRealGz18Run(char** argv, const std::filesystem::path& root) {
     const auto& body_velocities =
         metadata_document.at("initial_longitudinal_velocities_meters_per_second");
     Require(body_velocities.at("front_leading_wheelset") == 60.0 / 3.6 &&
-                body_velocities.at("carbody") == 60.0 / 3.6 && body_velocities.size() == 7 &&
-                metadata_document.at("vehicle_layout_reference_track_station_meters") == 0.0,
+                body_velocities.at("carbody") == 60.0 / 3.6 && body_velocities.size() == 7,
             "the successful artifact lacks its physical input identity");
     const auto& input_paths = metadata_document.at("input_paths");
     Require(input_paths.at("vehicle_definition").get<std::string>() ==

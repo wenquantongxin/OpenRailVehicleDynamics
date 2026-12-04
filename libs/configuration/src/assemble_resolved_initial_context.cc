@@ -27,7 +27,7 @@ using system_assembly::SystemRuntimeContext;
 
 // The three track coordinates in the same order as a project's position vector.
 constexpr auto kTrackPositionMembers =
-    std::to_array({&FreeBodyStartupState::track_station_from_layout_zero_meters,
+    std::to_array({&FreeBodyStartupState::track_station_meters,
                    &FreeBodyStartupState::lateral_offset_in_local_track_frame_meters,
                    &FreeBodyStartupState::vertical_offset_in_local_track_frame_meters});
 
@@ -62,15 +62,6 @@ void RequireSameNames(const std::vector<std::string>& stated,
                    "', which this vehicle does not have");
         }
     }
-}
-
-std::vector<std::string> NamesOfFreeBodies(const ResolvedStartupState& state) {
-    std::vector<std::string> names;
-    names.reserve(state.free_body_startup_states.size());
-    for (const FreeBodyStartupState& body : state.free_body_startup_states) {
-        names.push_back(body.body_name);
-    }
-    return names;
 }
 
 // One block of the whole-model coordinate vectors, claimed by one element.
@@ -120,45 +111,6 @@ void RequireExactCover(std::vector<ClaimedRange> claims, int total,
     }
 }
 
-void RequireFiniteStation(double station, const std::string& body_name) {
-    if (!std::isfinite(station)) {
-        internal::WithRecordLocation(
-            typeid(FreeBodyStartupState), body_name,
-            [&] {
-                Reject("the station of '" + body_name + "' is " + Describe(station) +
-                       ", which is not finite");
-            },
-            "track_station_from_layout_zero_meters");
-    }
-}
-
-ResolvedStartupState QualifyStartupState(const ResolvedStartupState& source,
-                                         std::string_view instance_name) {
-    auto state = source;
-    const auto qualify = [&](std::string& name) { name = QualifyVehicleName(instance_name, name); };
-    for (auto& body : state.free_body_startup_states) {
-        qualify(body.body_name);
-    }
-    for (auto& joint : state.revolute_joint_startup_states) {
-        qualify(joint.joint_name);
-    }
-    for (auto& joint : state.ball_rpy_joint_startup_states) {
-        qualify(joint.joint_name);
-    }
-    for (auto& force : state.series_spring_viscous_damper_force_states) {
-        qualify(force.element_name);
-    }
-    for (auto& force : state.point_to_point_series_spring_bilinear_damper_force_states) {
-        qualify(force.element_name);
-    }
-    for (auto& force : state.translational_spring_damper_nominal_forces) {
-        qualify(force.element_name);
-    }
-    for (auto& target : state.wheel_pair_target_support_forces) {
-        qualify(target.station_reference_body_name);
-    }
-    return state;
-}
 }  // namespace
 
 Eigen::Vector3d internal::TrackPositionOf(const FreeBodyStartupState& body) {
@@ -175,47 +127,26 @@ void internal::SetTrackPosition(FreeBodyStartupState& body, const Eigen::Vector3
     }
 }
 
-internal::TrackLayoutZero::TrackLayoutZero(double station) : station_meters(station) {
-    if (!std::isfinite(station)) {
-        Reject("layout reference station must be finite");
-    }
-}
-
-internal::TrackBodyAtStation internal::TrackLayoutZero::Locate(
-    FreeBodyInitialPose body, double instance_offset_meters) const {
-    const double station = (station_meters + instance_offset_meters) + body.position_meters.x();
-    RequireFiniteStation(station, body.body_name);
-    return {std::move(body), station};
-}
-
-WorldBodyInitialState internal::TrackBodyAtStation::PlaceOn(
-    const track_geometry::TrackGeometry& line, const Eigen::Vector3d& origin_velocity_in_track,
-    const Eigen::Vector3d& angular_velocity_in_body) const {
-    const auto& position = local_pose.position_meters;
-    const auto frame = line.EvaluateTrackFrame(station_meters).pose();
+WorldBodyInitialState internal::PlaceBodyOnTrack(
+    const FreeBodyInitialPose& pose, const track_geometry::TrackGeometry& line,
+    const Eigen::Vector3d& origin_velocity_in_track, const Eigen::Vector3d& angular_velocity_in_body) {
+    const auto& position = pose.position_meters;
+    const auto frame = line.EvaluateTrackFrame(position.x()).pose();
     const auto& rotation = frame.rotation_inertial_from_track();
     FreeBodyInitialPose world_pose{
-        local_pose.body_name,
+        pose.body_name,
         frame.origin_in_inertial_meters() +
             rotation * Eigen::Vector3d(0, position.y(), position.z()),
-        Eigen::Quaterniond(rotation) * local_pose.rotation_reference_from_body};
+        Eigen::Quaterniond(rotation) * pose.rotation_reference_from_body};
     // Both velocities are inertial. Express the linear velocity in world axes at this
     // station; no transport term of the track frame enters.
     return {std::move(world_pose), rotation * origin_velocity_in_track, angular_velocity_in_body};
 }
 
-internal::InitialBodyStations internal::ResolveInitialBodyStations(
-    const std::vector<VehicleInstanceBinding>& bindings, const ResolvedStartupState& startup_state,
-    double layout_station) {
-    const TrackLayoutZero zero(layout_station);
+internal::InitialBodyStations internal::IndexInitialBodyStations(const ResolvedStartupState& startup) {
     InitialBodyStations stations;
-    for (const auto& entry : bindings) {
-        for (const auto& body : startup_state.free_body_startup_states) {
-            const auto name = QualifyVehicleName(entry.instance_name, body.body_name);
-            stations.emplace(name, zero.Locate({name, TrackPositionOf(body),
-                                                body.rotation_local_track_from_body},
-                                               entry.station_offset_meters));
-        }
+    for (const auto& body : startup.free_body_startup_states) {
+        stations.emplace(body.body_name, body.track_station_meters);
     }
     return stations;
 }
@@ -240,135 +171,94 @@ ResolvedInitialContext& ResolvedInitialContext::operator=(
 ResolvedInitialContext::~ResolvedInitialContext() = default;
 
 ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContext(
-    const AssembledVehicleSystem& system, const ResolvedStartupState& source_startup_state,
+    const AssembledVehicleSystem& system, const ResolvedStartupState& startup_state,
     const track_geometry::TrackGeometry& line, const InitialBodyStations& stations_by_body) {
-    internal::RequireResolvedStartupStateInvariants(source_startup_state,
-                                                    "resolved start-up state");
     const auto* contact_plan = system.contact_force_plan();
     if (contact_plan != nullptr && &line != &contact_plan->track_geometry()) {
         Reject("a contact-enabled system already owns the line used by its wheel-rail force plan");
     }
     const MultibodyModel& model = system.model();
-    ResolvedStartupState expanded = source_startup_state;
-    expanded.free_body_startup_states.clear();
-    expanded.revolute_joint_startup_states.clear();
-    expanded.ball_rpy_joint_startup_states.clear();
-    expanded.series_spring_viscous_damper_force_states.clear();
-    expanded.point_to_point_series_spring_bilinear_damper_force_states.clear();
-    expanded.translational_spring_damper_nominal_forces.clear();
-    expanded.wheel_pair_target_support_forces.clear();
-    const auto append = [](auto& target, const auto& source) {
-        target.insert(target.end(), source.begin(), source.end());
-    };
-    for (const auto& instance_binding : system.instance_bindings()) {
-        const auto startup_state =
-            QualifyStartupState(source_startup_state, instance_binding.instance_name);
-        // 2. Identity, including the gravity this state was resolved under.
-        const VehicleBinding& binding = instance_binding.binding;
-        if (startup_state.vehicle_binding.vehicle_name != binding.vehicle_name) {
-            Reject("the record was resolved for vehicle '" +
-                   startup_state.vehicle_binding.vehicle_name +
-                   "', but this system was assembled from '" + binding.vehicle_name + "'");
-        }
-        if (startup_state.vehicle_binding.mechanical_definition_identifier !=
-            binding.mechanical_definition_identifier) {
-            Reject("the record was resolved for mechanical definition '" +
-                   startup_state.vehicle_binding.mechanical_definition_identifier +
-                   "', but this system was assembled from '" +
-                   binding.mechanical_definition_identifier +
-                   "'; identifier equality is what binds a resolved state to a "
-                   "mechanical definition, and keeping the identifier current is "
-                   "the caller's responsibility");
-        }
-        const Eigen::Vector3d expected_gravity(
-            0.0, 0.0, startup_state.gravitational_acceleration_meters_per_second_squared);
-        if (model.gravity_vector() != expected_gravity) {
-            Reject("the record was resolved under gravity " +
-                   Describe(startup_state.gravitational_acceleration_meters_per_second_squared) +
-                   " m/s^2 along +z, but this system was assembled with (" +
-                   Describe(model.gravity_vector().x()) + ", " +
-                   Describe(model.gravity_vector().y()) + ", " +
-                   Describe(model.gravity_vector().z()) +
-                   ") m/s^2; every preload, every target wheel load and the rail "
-                   "offset that produces them follow from that value, so this is "
-                   "compared exactly rather than within a tolerance");
-        }
-
-        // 3. Every name family, all and only.
-        std::vector<std::string> stated;
-        stated.reserve(startup_state.wheel_pair_target_support_forces.size());
-        for (const WheelPairTargetSupportForces& forces :
-             startup_state.wheel_pair_target_support_forces) {
-            stated.push_back(forces.station_reference_body_name);
-        }
-        RequireSameNames(stated, binding.wheel_pair_station_reference_body_names,
-                         "wheel-pair target support force");
-
-        RequireSameNames(NamesOfFreeBodies(startup_state), binding.free_body_names,
-                         "free-body start-up state");
-
-        stated.clear();
-        for (const RevoluteJointStartupState& joint : startup_state.revolute_joint_startup_states) {
-            stated.push_back(joint.joint_name);
-        }
-        RequireSameNames(stated, binding.revolute_joint_names, "revolute-joint start-up state");
-
-        stated.clear();
-        for (const BallRpyJointStartupState& joint : startup_state.ball_rpy_joint_startup_states) {
-            stated.push_back(joint.joint_name);
-        }
-        RequireSameNames(stated, binding.ball_rpy_joint_names, "Ball-RPY-joint start-up state");
-
-        stated.clear();
-        for (const SeriesSpringViscousDamperForceState& element :
-             startup_state.series_spring_viscous_damper_force_states) {
-            stated.push_back(element.element_name);
-        }
-        RequireSameNames(stated, binding.series_spring_viscous_damper_names, "series force state");
-
-        stated.clear();
-        for (const PointToPointSeriesSpringBilinearDamperForceState& element :
-             startup_state.point_to_point_series_spring_bilinear_damper_force_states) {
-            stated.push_back(element.element_name);
-        }
-        RequireSameNames(stated, binding.point_to_point_series_spring_bilinear_damper_names,
-                         "point-to-point series force state");
-
-        stated.clear();
-        for (const TranslationalSpringDamperNominalForce& element :
-             startup_state.translational_spring_damper_nominal_forces) {
-            stated.push_back(element.element_name);
-        }
-        RequireSameNames(stated, binding.translational_spring_damper_names, "nominal force");
-
-        append(expanded.free_body_startup_states, startup_state.free_body_startup_states);
-        append(expanded.revolute_joint_startup_states, startup_state.revolute_joint_startup_states);
-        append(expanded.ball_rpy_joint_startup_states, startup_state.ball_rpy_joint_startup_states);
-        append(expanded.series_spring_viscous_damper_force_states,
-               startup_state.series_spring_viscous_damper_force_states);
-        append(expanded.point_to_point_series_spring_bilinear_damper_force_states,
-               startup_state.point_to_point_series_spring_bilinear_damper_force_states);
-        append(expanded.translational_spring_damper_nominal_forces,
-               startup_state.translational_spring_damper_nominal_forces);
-        append(expanded.wheel_pair_target_support_forces,
-               startup_state.wheel_pair_target_support_forces);
+    // All instances in a consist share the mechanical definition.
+    const VehicleBinding& binding = system.instance_bindings().front().binding;
+    if (startup_state.vehicle_binding.vehicle_name != binding.vehicle_name) {
+        Reject("the record was resolved for vehicle '" +
+               startup_state.vehicle_binding.vehicle_name +
+               "', but this system was assembled from '" + binding.vehicle_name + "'");
     }
-    const ResolvedStartupState& startup_state = expanded;
+    if (startup_state.vehicle_binding.mechanical_definition_identifier !=
+        binding.mechanical_definition_identifier) {
+        Reject("the record was resolved for mechanical definition '" +
+               startup_state.vehicle_binding.mechanical_definition_identifier +
+               "', but this system was assembled from '" +
+               binding.mechanical_definition_identifier +
+               "'; identifier equality is what binds a resolved state to a "
+               "mechanical definition, and keeping the identifier current is "
+               "the caller's responsibility");
+    }
+    const Eigen::Vector3d expected_gravity(
+        0.0, 0.0, startup_state.gravitational_acceleration_meters_per_second_squared);
+    if (model.gravity_vector() != expected_gravity) {
+        Reject("the record was resolved under gravity " +
+               Describe(startup_state.gravitational_acceleration_meters_per_second_squared) +
+               " m/s^2 along +z, but this system was assembled with (" +
+               Describe(model.gravity_vector().x()) + ", " +
+               Describe(model.gravity_vector().y()) + ", " +
+               Describe(model.gravity_vector().z()) +
+               ") m/s^2; every preload, every target wheel load and the rail "
+               "offset that produces them follow from that value, so this is "
+               "compared exactly rather than within a tolerance");
+    }
+
+    const auto require_names = [&](const auto& records, auto name, auto binding_names,
+                                   const char* family) {
+        std::vector<std::string> stated, expected;
+        for (const auto& record : records) {
+            stated.push_back(record.*name);
+        }
+        for (const auto& instance : system.instance_bindings()) {
+            const auto& names = instance.binding.*binding_names;
+            expected.insert(expected.end(), names.begin(), names.end());
+        }
+        RequireSameNames(stated, expected, family);
+    };
+    require_names(startup_state.wheel_pair_target_support_forces,
+                  &WheelPairTargetSupportForces::station_reference_body_name,
+                  &VehicleBinding::wheel_pair_station_reference_body_names,
+                  "wheel-pair target support force");
+    require_names(startup_state.free_body_startup_states, &FreeBodyStartupState::body_name,
+                  &VehicleBinding::free_body_names, "free-body start-up state");
+    require_names(startup_state.revolute_joint_startup_states, &RevoluteJointStartupState::joint_name,
+                  &VehicleBinding::revolute_joint_names, "revolute-joint start-up state");
+    require_names(startup_state.ball_rpy_joint_startup_states, &BallRpyJointStartupState::joint_name,
+                  &VehicleBinding::ball_rpy_joint_names, "Ball-RPY-joint start-up state");
+    require_names(startup_state.series_spring_viscous_damper_force_states,
+                  &SeriesSpringViscousDamperForceState::element_name,
+                  &VehicleBinding::series_spring_viscous_damper_names, "series force state");
+    require_names(startup_state.point_to_point_series_spring_bilinear_damper_force_states,
+                  &PointToPointSeriesSpringBilinearDamperForceState::element_name,
+                  &VehicleBinding::point_to_point_series_spring_bilinear_damper_names,
+                  "point-to-point series force state");
+    require_names(startup_state.translational_spring_damper_nominal_forces,
+                  &TranslationalSpringDamperNominalForce::element_name,
+                  &VehicleBinding::translational_spring_damper_names, "nominal force");
 
     std::unordered_set<std::string_view> contact_carrier_bodies;
+    std::vector<double> projection_station_hints;
     if (contact_plan != nullptr) {
         for (int i = 0; i < contact_plan->carrier_count(); ++i) {
-            contact_carrier_bodies.insert(contact_plan->carrier_definition(i).body_name);
+            const auto& body = contact_plan->carrier_definition(i).body_name;
+            contact_carrier_bodies.insert(body);
+            projection_station_hints.push_back(stations_by_body.at(body));
         }
     }
 
     MechanicalInitialState mechanical{
         {},
-        std::move(expanded.revolute_joint_startup_states),
-        std::move(expanded.ball_rpy_joint_startup_states),
-        std::move(expanded.series_spring_viscous_damper_force_states),
-        std::move(expanded.point_to_point_series_spring_bilinear_damper_force_states),
-        std::move(expanded.translational_spring_damper_nominal_forces)};
+        startup_state.revolute_joint_startup_states,
+        startup_state.ball_rpy_joint_startup_states,
+        startup_state.series_spring_viscous_damper_force_states,
+        startup_state.point_to_point_series_spring_bilinear_damper_force_states,
+        startup_state.translational_spring_damper_nominal_forces};
     for (const auto& body : startup_state.free_body_startup_states) {
         // Near-zero and through-zero wheel-rail physics has not been qualified
         // against the reference tool. This is a physics debt, not a missing accessor.
@@ -384,13 +274,12 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
                 "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_"
                 "second");
         }
-        mechanical.free_bodies.push_back(
-            stations_by_body.at(body.body_name)
-                .PlaceOn(
-                    line, velocity,
-                    body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second));
+        mechanical.free_bodies.push_back(PlaceBodyOnTrack(
+            {body.body_name, TrackPositionOf(body), body.rotation_local_track_from_body},
+            line, velocity,
+            body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second));
     }
-    auto context = mechanical.MakeInitialRuntimeContext(system);
+    auto context = mechanical.MakeInitialRuntimeContext(system, projection_station_hints);
 
     // The placements and target loads belong to this initialized context.
     std::vector<ResolvedWheelPairPlacement> placements;
@@ -399,15 +288,14 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
          startup_state.wheel_pair_target_support_forces) {
         placements.push_back(ResolvedWheelPairPlacement{
             forces.station_reference_body_name,
-            stations_by_body.at(forces.station_reference_body_name).station_meters,
+            stations_by_body.at(forces.station_reference_body_name),
             forces.left_support_force_newtons, forces.right_support_force_newtons});
     }
 
     std::vector<ResolvedBodyPlacement> body_placements;
     body_placements.reserve(startup_state.free_body_startup_states.size());
     for (const auto& body : startup_state.free_body_startup_states) {
-        body_placements.push_back(
-            {body.body_name, stations_by_body.at(body.body_name).station_meters});
+        body_placements.push_back({body.body_name, body.track_station_meters});
     }
     return ResolvedInitialContext(
         std::move(context), std::move(placements), std::move(body_placements),
@@ -431,7 +319,7 @@ InitialPositions MechanicalInitialState::PositionsInWorld() const {
 }
 
 std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntimeContext(
-    const AssembledVehicleSystem& system) const {
+    const AssembledVehicleSystem& system, std::span<const double> projection_station_hints_meters) const {
     const auto& model = system.model();
     const auto& instance = system.system();
     const int position_count = model.num_generalized_positions();
@@ -520,7 +408,12 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
                                     continuous_state.head(position_count));
     // Publish the fresh context only after its complete state and all preloads are set.
     std::unique_ptr<SystemRuntimeContext> context = instance.CreateDefaultRuntimeContext(0.0);
-    instance.SetTimeAndContinuousState(*context, 0.0, continuous_state);
+    if (projection_station_hints_meters.empty()) {
+        instance.SetTimeAndContinuousState(*context, 0.0, continuous_state);
+    } else {
+        instance.SetTimeContinuousStateAndWheelRailProjectionHints(
+            *context, 0.0, continuous_state, projection_station_hints_meters);
+    }
     for (const auto& [index, force] : resolved_nominal_forces) {
         instance.SetNominalForce(*context, index, force);
     }
@@ -530,28 +423,23 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
 
 ResolvedInitialContext AssembleResolvedInitialContext(
     const AssembledVehicleSystem& system, const ResolvedStartupState& startup_state,
-    const track_geometry::TrackGeometry& line,
-    double vehicle_layout_reference_track_station_meters) {
+    const track_geometry::TrackGeometry& line) {
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
-    const auto stations = internal::ResolveInitialBodyStations(
-        system.instance_bindings(), startup_state, vehicle_layout_reference_track_station_meters);
+    const auto stations = internal::IndexInitialBodyStations(startup_state);
     return internal::VehicleInstanceAssembler::AssembleInitialContext(system, startup_state, line,
                                                                       stations);
 }
 
 ResolvedInitialContext AssembleResolvedInitialContext(
     const AssembledVehicleSystem& system,
-    const ResolvedStartupState& startup_state,
-    double vehicle_layout_reference_track_station_meters) {
+    const ResolvedStartupState& startup_state) {
     const forces::WheelRailContactForcePlan* contact_plan =
         system.contact_force_plan();
     if (contact_plan == nullptr) {
         Reject("the assembled system has no wheel-rail contact plan and thus "
                "owns no line to place this start-up state on");
     }
-    return AssembleResolvedInitialContext(
-        system, startup_state, contact_plan->track_geometry(),
-        vehicle_layout_reference_track_station_meters);
+    return AssembleResolvedInitialContext(system, startup_state, contact_plan->track_geometry());
 }
 
 }  // namespace orvd::configuration

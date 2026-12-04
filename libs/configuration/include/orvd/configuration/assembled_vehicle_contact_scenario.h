@@ -79,7 +79,6 @@ class AssembledVehicleContactScenario {
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& contact_record, track_geometry::TrackGeometry line,
     const std::filesystem::path& data_root, const TrackCrossSection& cross_section,
-    double vehicle_layout_reference_track_station_meters,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 // Builds the GZ18 vehicle, its installed contact record, one owned line,
@@ -89,7 +88,7 @@ class AssembledVehicleContactScenario {
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleGz18ContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 // Builds the IRW reference vehicle from its installed contact record and adds
@@ -98,16 +97,15 @@ class AssembledVehicleContactScenario {
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
 [[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const ConsistDefinition& consist, PreparedVehicleContact contact,
-    track_geometry::TrackGeometry line, double layout_reference_track_station_meters,
+    track_geometry::TrackGeometry line,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
-// The layout reference station is a scene property, not a start-up JSON field.
 // A non-null irregularity field is retained by the immutable force plan, while
 // null selects the explicit zero-irregularity scenario. Neither factory reads
 // files during right-hand-side evaluation.

@@ -36,7 +36,6 @@ using orvd::configuration::ResolvedStartupState;
 using orvd::configuration::VehicleDefinition;
 using orvd::track_geometry::TrackGeometry;
 
-constexpr double kLayoutReferenceStationMeters = 0.0;
 constexpr double kPrimaryNominalForceNewtons = 21552.427682531303;
 constexpr double kAirSpringNominalForceNewtons = -61312.5;
 int failure_count = 0;
@@ -220,8 +219,7 @@ void CheckWrittenState(const ResolvedStartupState& startup, const TrackGeometry&
             "the assembled context is q81/v74/z14");
 
     for (const FreeBodyStartupState& body : startup.free_body_startup_states) {
-        const double station =
-            kLayoutReferenceStationMeters + body.track_station_from_layout_zero_meters;
+        const double station = body.track_station_meters;
         const auto track_pose = line.EvaluateTrackFrame(station).pose();
         const Eigen::Quaterniond expected_rotation =
             Eigen::Quaterniond(track_pose.rotation_inertial_from_track()) *
@@ -419,7 +417,7 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
     const auto system = AssembleVehicleSystem(
         vehicle, startup.gravitational_acceleration_meters_per_second_squared);
     const auto baseline = AssembleResolvedInitialContext(
-        *system, startup, line, kLayoutReferenceStationMeters);
+        *system, startup, line);
     const Eigen::VectorXd values = CopyContinuousState(*system, baseline);
     const auto whole_range =
         system->system().series_spring_damper_force_state_range();
@@ -444,13 +442,13 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
         reordered.point_to_point_series_spring_bilinear_damper_force_states.begin(),
         reordered.point_to_point_series_spring_bilinear_damper_force_states.end());
     const auto reordered_point_to_point = AssembleResolvedInitialContext(
-        *system, reordered, line, kLayoutReferenceStationMeters);
+        *system, reordered, line);
     Require(CopyContinuousState(*system, reordered_point_to_point) == values,
             "reordering point-to-point states changed the assembled state");
     std::reverse(reordered.series_spring_viscous_damper_force_states.begin(),
                  reordered.series_spring_viscous_damper_force_states.end());
     const auto reordered_both = AssembleResolvedInitialContext(
-        *system, reordered, line, kLayoutReferenceStationMeters);
+        *system, reordered, line);
     Require(CopyContinuousState(*system, reordered_both) == values,
             "reordering the two series families changed the assembled state");
 
@@ -459,7 +457,7 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
     RequireRefusal(
         [&] {
             (void)AssembleResolvedInitialContext(
-                *system, missing, line, kLayoutReferenceStationMeters);
+                *system, missing, line);
         },
         "states no point-to-point series force state",
         "a missing point-to-point state was accepted");
@@ -469,7 +467,7 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
     RequireRefusal(
         [&] {
             (void)AssembleResolvedInitialContext(
-                *system, wrong_family, line, kLayoutReferenceStationMeters);
+                *system, wrong_family, line);
         },
         "point-to-point series force state",
         "a linear-series name was accepted as a point-to-point state");
@@ -480,7 +478,7 @@ void CheckMixedSeriesFamilies(const VehicleDefinition& original_vehicle,
     RequireRefusal(
         [&] {
             (void)AssembleResolvedInitialContext(
-                *system, nonfinite, line, kLayoutReferenceStationMeters);
+                *system, nonfinite, line);
         },
         "finite", "a nonfinite point-to-point force state was accepted");
 }
@@ -508,7 +506,7 @@ int main(int argc, char** argv) {
                 vehicle,
                 startup.gravitational_acceleration_meters_per_second_squared);
         const ResolvedInitialContext baseline = AssembleResolvedInitialContext(
-            *system, startup, line, kLayoutReferenceStationMeters);
+            *system, startup, line);
         CheckWrittenState(startup, line, *system, baseline);
         CheckSupportTargets(baseline);
         CheckMixedSeriesFamilies(vehicle, startup, line);
@@ -526,7 +524,7 @@ int main(int argc, char** argv) {
         ReverseEveryNamedFamily(&reordered);
         const ResolvedInitialContext reordered_context =
             AssembleResolvedInitialContext(
-                *system, reordered, line, kLayoutReferenceStationMeters);
+                *system, reordered, line);
         Require(CopyContinuousState(*system, baseline) ==
                     CopyContinuousState(*system, reordered_context) &&
                     baseline.context().nominal_forces() ==
@@ -545,7 +543,7 @@ int main(int argc, char** argv) {
             stated_omega;
         const ResolvedInitialContext moving_ball_context =
             AssembleResolvedInitialContext(
-                *system, moving_ball, line, kLayoutReferenceStationMeters);
+                *system, moving_ball, line);
         const auto ball =
             system->model().GetJointByName("ball_longibar_front_A");
         const auto velocity_range =
@@ -565,8 +563,7 @@ int main(int argc, char** argv) {
         RequireRefusal(
             [&] {
                 (void)AssembleResolvedInitialContext(
-                    *system, missing_ball, line,
-                    kLayoutReferenceStationMeters);
+                    *system, missing_ball, line);
             },
             "states no Ball-RPY-joint start-up state",
             "a missing Ball-RPY q/v family member was accepted");

@@ -1737,20 +1737,25 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
                                             double station) {
     auto project = editing_verification::PlacedProjectWithContact(reference);
     project.track->geometry = geometry;
-    project.track->vehicle_layout_reference_track_station_meters = station;
+    auto startup = reference.startup_state;
+    for (auto& body : startup.free_body_startup_states)
+        body.track_station_meters += station;
+    vehicle_project::ImportInitialState(project, startup);
     VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
     const auto line = configuration::BuildTrackGeometry(geometry);
     editing_verification::RequireCheckPasses(session, reference.definition.vehicle_name);
     const auto system = configuration::AssembleVehicleSystem(
         reference.definition,
         reference.startup_state.gravitational_acceleration_meters_per_second_squared);
-    const auto start = configuration::AssembleResolvedInitialContext(
-        *system, reference.startup_state, line, station);
-    const auto origin = line.EvaluateTrackFrame(station).pose();
-    const auto& drawn_frame = session.preview()->layout_frame.value();
+    const auto start = configuration::AssembleResolvedInitialContext(*system, startup, line);
+    const auto [first, last] = std::ranges::minmax_element(
+        startup.free_body_startup_states, {}, &configuration::FreeBodyStartupState::track_station_meters);
+    const auto origin = line.EvaluateTrackFrame(
+        (first->track_station_meters + last->track_station_meters) / 2).pose();
+    const auto& drawn_frame = session.preview()->grid_frame.value();
     Require(drawn_frame.origin_in_inertial_meters() == origin.origin_in_inertial_meters() &&
                 drawn_frame.rotation_inertial_from_track() == origin.rotation_inertial_from_track(),
-            "the grid frame differs from the track frame at the vehicle layout zero");
+            "the grid frame differs from the track frame at the midpoint of the free body stations");
     const auto multibody = system->system().GetMultibodyComponentView(
         start.context(), system->system().multibody_component());
     for (const auto& body : reference.definition.rigid_bodies) {

@@ -99,11 +99,11 @@ std::unique_ptr<AssembledVehicleContactScenario>
 internal::VehicleInstanceAssembler::AssembleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const ConsistDefinition& consist, PreparedVehicleContact contact,
-    track_geometry::TrackGeometry line, double layout_station,
+    track_geometry::TrackGeometry line,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     internal::RequireResolvedStartupStateInvariants(startup_state, "resolved start-up state");
     auto bindings = CaptureVehicleInstanceBindings(vehicle, consist);
-    const auto stations = ResolveInitialBodyStations(bindings, startup_state, layout_station);
+    const auto stations = IndexInitialBodyStations(startup_state);
     VehicleContactTopology expanded;
     for (const auto& binding : bindings) {
         const auto qualified = [&](std::string& name) {
@@ -118,7 +118,7 @@ internal::VehicleInstanceAssembler::AssembleContactScenario(
                        "station carrier '" + carrier.body_name +
                            "' is missing from the resolved free-body start-up family");
             }
-            carrier.initial_projection_station_meters = station->second.station_meters;
+            carrier.initial_projection_station_meters = station->second;
             expanded.carriers.push_back(std::move(carrier));
         }
         for (auto interface : contact.topology.interfaces) {
@@ -156,45 +156,76 @@ internal::VehicleInstanceAssembler::AssembleContactScenario(
 std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const ConsistDefinition& consist, PreparedVehicleContact contact,
-    track_geometry::TrackGeometry line, double layout_reference_track_station_meters,
+    track_geometry::TrackGeometry line,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity) {
+    ResolvedStartupState expanded;
+    expanded.vehicle_binding = startup_state.vehicle_binding;
+    expanded.wheel_rail_binding = startup_state.wheel_rail_binding;
+    expanded.load_condition_identifier = startup_state.load_condition_identifier;
+    expanded.gravitational_acceleration_meters_per_second_squared =
+        startup_state.gravitational_acceleration_meters_per_second_squared;
+    expanded.rail_profile_reference_vertical_offset_meters =
+        startup_state.rail_profile_reference_vertical_offset_meters;
+    for (const auto& instance : consist.vehicles) {
+        for (auto body : startup_state.free_body_startup_states) {
+            body.body_name = QualifyVehicleName(instance.instance_name, body.body_name);
+            body.track_station_meters += instance.station_offset_meters;
+            expanded.free_body_startup_states.push_back(std::move(body));
+        }
+        const auto append = [&](auto family, auto name) {
+            for (auto record : startup_state.*family) {
+                record.*name = QualifyVehicleName(instance.instance_name, record.*name);
+                (expanded.*family).push_back(std::move(record));
+            }
+        };
+        append(&ResolvedStartupState::wheel_pair_target_support_forces,
+               &WheelPairTargetSupportForces::station_reference_body_name);
+        append(&ResolvedStartupState::revolute_joint_startup_states,
+               &RevoluteJointStartupState::joint_name);
+        append(&ResolvedStartupState::ball_rpy_joint_startup_states,
+               &BallRpyJointStartupState::joint_name);
+        append(&ResolvedStartupState::series_spring_viscous_damper_force_states,
+               &SeriesSpringViscousDamperForceState::element_name);
+        append(&ResolvedStartupState::point_to_point_series_spring_bilinear_damper_force_states,
+               &PointToPointSeriesSpringBilinearDamperForceState::element_name);
+        append(&ResolvedStartupState::translational_spring_damper_nominal_forces,
+               &TranslationalSpringDamperNominalForce::element_name);
+    }
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
-        vehicle, startup_state, consist, std::move(contact), std::move(line),
-        layout_reference_track_station_meters, std::move(track_irregularity));
+        vehicle, expanded, consist, std::move(contact), std::move(line),
+        std::move(track_irregularity));
 }
 
 std::unique_ptr<AssembledVehicleContactScenario> AssembleVehicleContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& record, track_geometry::TrackGeometry line,
     const std::filesystem::path& data_root, const TrackCrossSection& cross_section,
-    double layout_station,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
         PrepareVehicleContact(vehicle, startup_state, record, data_root, cross_section),
-        std::move(line), layout_station, std::move(irregularity));
+        std::move(line), std::move(irregularity));
 }
 
 std::unique_ptr<AssembledVehicleContactScenario> AssembleGz18ContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity) {
     ConsistDefinition single{
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single,
         PrepareGz18VehicleContact(vehicle, startup_state, orvd_data_root, cross_section),
-        std::move(line), vehicle_layout_reference_track_station_meters,
-        std::move(track_irregularity));
+        std::move(line), std::move(track_irregularity));
 }
 
 std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     track_geometry::TrackGeometry line, const std::filesystem::path& orvd_data_root,
-    const TrackCrossSection& cross_section, double vehicle_layout_reference_track_station_meters,
+    const TrackCrossSection& cross_section,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity) {
     PreparedVehicleContact prepared =
         PrepareVehicleContact(vehicle, startup_state,
@@ -216,7 +247,7 @@ std::unique_ptr<AssembledVehicleContactScenario> AssembleIrwContactScenario(
         {{"", vehicle.vehicle_name, vehicle.mechanical_definition_identifier, 0.0}}, {}, {}};
     return internal::VehicleInstanceAssembler::AssembleContactScenario(
         vehicle, startup_state, single, std::move(prepared), std::move(line),
-        vehicle_layout_reference_track_station_meters, std::move(track_irregularity));
+        std::move(track_irregularity));
 }
 
 }  // namespace orvd::configuration

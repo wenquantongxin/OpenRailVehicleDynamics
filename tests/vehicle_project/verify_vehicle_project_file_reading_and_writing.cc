@@ -190,7 +190,6 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
     const auto& initial = document.at("initial_state");
     const auto& bodies = source.at("free_body_startup_states");
     Require(document.at("track").contains("geometry") &&
-                initial.at("vehicle_layout_reference_track_station_meters") == 0 &&
                 initial.at("free_bodies").size() == bodies.size(),
             what + ": wrong saved body count or reference frame");
     for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -198,7 +197,7 @@ void RequireProjectFileLayout(const std::filesystem::path& project_path,
         const auto& body = bodies[i];
         Require(saved.at("body_name") == body.at("body_name") &&
                     saved.at("position_meters") ==
-                        Json{{"x", body.at("track_station_from_layout_zero_meters")},
+                        Json{{"x", body.at("track_station_meters")},
                              {"y", body.at("lateral_offset_in_local_track_frame_meters")},
                              {"z", body.at("vertical_offset_in_local_track_frame_meters")}} &&
                     saved.at("rotation_reference_from_body") ==
@@ -236,7 +235,7 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
     const auto assemble = [&](const auto& definition, const auto& startup) {
         auto system = configuration::AssembleVehicleSystem(
             definition, startup.gravitational_acceleration_meters_per_second_squared);
-        auto initial = configuration::AssembleResolvedInitialContext(*system, startup, line, 0.0);
+        auto initial = configuration::AssembleResolvedInitialContext(*system, startup, line);
         return std::pair{std::move(system), std::move(initial)};
     };
     const auto [original_system, original] = assemble(
@@ -408,16 +407,6 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     RequireReadingRefused(old_frame.dump(), directory,
                           {"$.initial_state.reference_frame", "unknown key"},
                           "a separately declared reference frame");
-
-    constexpr char station[] = "vehicle_layout_reference_track_station_meters";
-    Json wrong_station = document;
-    wrong_station["track"] = nullptr;
-    RequireReadingRefused(wrong_station.dump(), directory, {station, "unknown key"},
-                          "a layout station without a line");
-    wrong_station = document;
-    wrong_station["initial_state"].erase(station);
-    RequireReadingRefused(wrong_station.dump(), directory, {station, "required"},
-                          "a line without its layout station");
 
     Json missing_datum = document;
     missing_datum["initial_state"].erase("rail_profile_vertical_datum");

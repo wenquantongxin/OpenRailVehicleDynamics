@@ -19,8 +19,7 @@ struct ResolvedBodyPlacement {
 // Where one left/right wheel pair ended up, and what its two wheels are
 // resolved to carry.
 //
-// The station combines the instance's layout zero with the body's initial
-// longitudinal position. Wheel observations use this same resolved station.
+// The station is the free body's track station. Wheel observations use the same value.
 //
 // The station reference is the rigid wheelset body for GZ18 and the axle body
 // for IRW. It does not say which rigid bodies receive the contact wrenches.
@@ -80,13 +79,6 @@ class ResolvedInitialContext {
 
    private:
      friend class internal::VehicleInstanceAssembler;
-     friend ResolvedInitialContext AssembleResolvedInitialContext(
-         const AssembledVehicleSystem&, const ResolvedStartupState&,
-         const track_geometry::TrackGeometry&, double);
-     friend ResolvedInitialContext AssembleResolvedInitialContext(const AssembledVehicleSystem&,
-                                                                  const ResolvedStartupState&,
-                                                                  double);
-
      ResolvedInitialContext(std::unique_ptr<system_assembly::SystemRuntimeContext> context,
                             std::vector<ResolvedWheelPairPlacement> wheel_pair_placements,
                             std::vector<ResolvedBodyPlacement> body_placements,
@@ -105,10 +97,7 @@ class ResolvedInitialContext {
 // Places a resolved start-up state on a line and writes it into a fresh runtime
 // context.
 //
-// The vehicle layout zero is a static point of the line whose station is this
-// run's argument. It belongs to no body and does not move with the vehicle.
-// Every free body starts at the run layout station plus its instance offset
-// and its longitudinal position in the initial state.
+// Each free body is placed in the track frame at its stated station.
 //
 // Everything is checked before anything is written, and the context is not the
 // caller's until all of it succeeded. A failure part-way therefore leaves no
@@ -150,8 +139,7 @@ class ResolvedInitialContext {
 [[nodiscard]] ResolvedInitialContext AssembleResolvedInitialContext(
     const AssembledVehicleSystem& system,
     const ResolvedStartupState& startup_state,
-    const track_geometry::TrackGeometry& line,
-    double vehicle_layout_reference_track_station_meters);
+    const track_geometry::TrackGeometry& line);
 
 // The single-authority form for a contact-enabled system.  The line is owned
 // by that system's wheel--rail force plan, so it cannot disagree with the line
@@ -160,7 +148,6 @@ class ResolvedInitialContext {
 // Throws std::invalid_argument if `system` has no contact force plan.
 [[nodiscard]] ResolvedInitialContext AssembleResolvedInitialContext(
     const AssembledVehicleSystem& system,
-    const ResolvedStartupState& startup_state,
-    double vehicle_layout_reference_track_station_meters);
+    const ResolvedStartupState& startup_state);
 
 }  // namespace orvd::configuration

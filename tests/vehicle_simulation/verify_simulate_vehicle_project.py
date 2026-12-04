@@ -242,7 +242,7 @@ def compare_metadata(expected, actual, project_file):
     for key in ("completed", "sample_count", "terminal_time_nanoseconds", "sample_period_nanoseconds",
                 "vehicle_name", "mechanical_definition_identifier", "load_condition_identifier",
                 "wheel_profile_identifier", "rail_profile_identifier", "contact_strategy_identifier",
-                "track_irregularity_identifier", "vehicle_layout_reference_track_station_meters",
+                "track_irregularity_identifier",
                 "initial_longitudinal_velocities_meters_per_second", "assembled_state_and_force_layout",
                 "continuous_state_observation_contract", "contact_observation_contract",
                 "base_track_definition_interval_meters", "boundary_use", "longest_zero_contact_run_samples"):
@@ -343,8 +343,8 @@ def verify_track_without_contact(command, template, root, scratch):
     grade = 0.5
     track["geometry"]["vertical_profile"]["segments"][0]["centerline_upward_grade"] = grade
     project["track"] = track
-    project["initial_state"]["vehicle_layout_reference_track_station_meters"] = -0.1
     body = project["initial_state"]["free_bodies"][0]
+    body["position_meters"]["x"] = -0.1
     body["body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"]["x"] = 4.4
     project["simulation"].update(duration_nanoseconds=2_000_000_000, sample_period_nanoseconds=50_000_000,
                                  frame_period_nanoseconds=3_000_000_000)

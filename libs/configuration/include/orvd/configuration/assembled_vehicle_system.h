@@ -53,7 +53,6 @@ struct VehicleBinding {
 
 struct VehicleInstanceBinding {
     std::string instance_name;
-    double station_offset_meters{};
     VehicleBinding binding;
 };
 

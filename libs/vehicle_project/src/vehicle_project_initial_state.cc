@@ -97,7 +97,7 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
     const VehicleProject& project, const configuration::internal::RecordLocation& location) {
     const auto& [type, name, field] = location;
     if (type == typeid(configuration::FreeBodyStartupState)) {
-        if (field == "track_station_from_layout_zero_meters")
+        if (field == "track_station_meters")
             return {typeid(FreeBodyInitialState), name, kInitialBodyPosition.key};
         if (field ==
             "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second")

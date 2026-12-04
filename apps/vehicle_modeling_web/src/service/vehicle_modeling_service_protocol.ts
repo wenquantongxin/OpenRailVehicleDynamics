@@ -297,7 +297,7 @@ export interface WheelDrawing {
  */
 export interface Preview {
   projectRevision: number;
-  layoutFrame: { rotation: MatrixRows; origin: Vector3; gridTitle: BilingualTitle } | null;
+  gridFrame: { rotation: MatrixRows; origin: Vector3; gridTitle: BilingualTitle } | null;
   pathFrames: { rotation: MatrixRows; origin: Vector3 }[];
   pathExtensionLengths: [number, number];
   sweptSections: [number, number][][];
@@ -726,10 +726,10 @@ export function readPreview(result: unknown): Preview | null {
   });
   return {
     projectRevision: number(field(preview, 'project_revision', 'preview'), 'preview.project_revision'),
-    layoutFrame: nullable(field(preview, 'layout_frame', 'preview'), (frame) => ({
-      rotation: matrixRows(field(frame, 'rotation', 'layout frame'), 'layout frame.rotation'),
-      origin: vector(field(frame, 'origin', 'layout frame'), 'layout frame.origin'),
-      gridTitle: readTitle(field(frame, 'grid_title', 'layout frame'), 'layout frame.grid_title'),
+    gridFrame: nullable(field(preview, 'grid_frame', 'preview'), (frame) => ({
+      rotation: matrixRows(field(frame, 'rotation', 'grid frame'), 'grid frame.rotation'),
+      origin: vector(field(frame, 'origin', 'grid frame'), 'grid frame.origin'),
+      gridTitle: readTitle(field(frame, 'grid_title', 'grid frame'), 'grid frame.grid_title'),
     })),
     pathFrames: drawings('path_frames').map(pose),
     pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),

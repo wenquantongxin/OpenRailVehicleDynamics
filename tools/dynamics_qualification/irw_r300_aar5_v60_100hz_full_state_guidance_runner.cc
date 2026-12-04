@@ -61,7 +61,6 @@ constexpr std::uint64_t kObservationsPerEventPeriod =
     static_cast<std::uint64_t>(kEventPeriodNanoseconds /
                                kObservationPeriodNanoseconds);
 static_assert(kEventPeriodNanoseconds % kObservationPeriodNanoseconds == 0);
-constexpr double kVehicleReferenceTrackStationMeters = 0.0;
 constexpr std::string_view kIrregularityIdentifier =
     "aar5_irregularity";
 constexpr std::string_view kTrackGeometryFilename =
@@ -729,7 +728,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         vehicle, startup, std::move(line), resolved.orvd_data_root,
         orvd::configuration::LoadTrackCrossSectionFromJsonFile(
             resolved.orvd_data_root / internal::kStandardGaugeCrossSectionPath),
-        kVehicleReferenceTrackStationMeters, std::move(irregularity));
+        std::move(irregularity));
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();
     if (assembled.model().num_generalized_positions() != 81 ||

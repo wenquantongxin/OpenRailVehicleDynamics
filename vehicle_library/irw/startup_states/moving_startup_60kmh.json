@@ -42,7 +42,7 @@
         "y": -4.766640124262032e-17,
         "z": -5.212348686149249e-18
       },
-      "track_station_from_layout_zero_meters": 0.0,
+      "track_station_meters": 0.0,
       "lateral_offset_in_local_track_frame_meters": -1.097034186889446e-16,
       "vertical_offset_in_local_track_frame_meters": 0.00011757754597536986,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -64,7 +64,7 @@
         "y": 4.195329539971673e-18,
         "z": 1.5171304919713756e-18
       },
-      "track_station_from_layout_zero_meters": 8.75,
+      "track_station_meters": 8.75,
       "lateral_offset_in_local_track_frame_meters": -1.0076393671195088e-15,
       "vertical_offset_in_local_track_frame_meters": -0.4299150376545036,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -86,7 +86,7 @@
         "y": -5.656475830927142e-17,
         "z": -1.6668392673253627e-17
       },
-      "track_station_from_layout_zero_meters": -8.75,
+      "track_station_meters": -8.75,
       "lateral_offset_in_local_track_frame_meters": 5.973965005297243e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42991503765450345,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -108,7 +108,7 @@
         "y": 3.72626253608482e-15,
         "z": 5.9001932539600175e-09
       },
-      "track_station_from_layout_zero_meters": 9.999999994586057,
+      "track_station_meters": 9.999999994586057,
       "lateral_offset_in_local_track_frame_meters": 1.0674926879778026e-15,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433285,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -130,7 +130,7 @@
         "y": 3.1314588595547703e-16,
         "z": -5.900190686722202e-09
       },
-      "track_station_from_layout_zero_meters": 7.500000005413945,
+      "track_station_meters": 7.500000005413945,
       "lateral_offset_in_local_track_frame_meters": -1.0918693190044422e-15,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433274,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -152,7 +152,7 @@
         "y": -4.947771501226006e-16,
         "z": 5.900190965764816e-09
       },
-      "track_station_from_layout_zero_meters": -7.500000005413945,
+      "track_station_meters": -7.500000005413945,
       "lateral_offset_in_local_track_frame_meters": 3.330143903182503e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433257,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {
@@ -174,7 +174,7 @@
         "y": 2.267073440474317e-15,
         "z": -5.900192807790047e-09
       },
-      "track_station_from_layout_zero_meters": -9.999999994586055,
+      "track_station_meters": -9.999999994586055,
       "lateral_offset_in_local_track_frame_meters": -3.344432695467895e-16,
       "vertical_offset_in_local_track_frame_meters": -0.42982453063433257,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {

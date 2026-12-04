@@ -140,7 +140,7 @@ class VehicleProjectEditingSession {
                                                       std::optional<std::array<double, 2>> range,
                                                       std::size_t samples);
 
-    // Replaces one part of the track, retaining the layout station, in one edit.
+    // Replaces one part of the track in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
     void ReplaceTrackCrossSection(configuration::TrackCrossSection section);
 

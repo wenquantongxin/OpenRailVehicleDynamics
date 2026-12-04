@@ -101,20 +101,28 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   };
   await page.getByRole('button', { name: /Side 侧视/ }).click();
   await pointAtVehicle(initial.project_revision);
-  const globals = page.locator('[data-row="globals"]');
-  await globals.locator('.row-label').click();
-  await page.locator('[data-subject="settings/vehicle_layout_zero"] .row-label').click();
-  const station = page.locator('[data-property="vehicle_layout_reference_track_station_meters"] input');
-  const stationMeters = 300;
-  await station.fill(String(stationMeters));
+  // Start the line at -300 m so the bodies near station zero occupy its canted curve.
+  await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
+  const lineStart = page.locator('[data-property="start_track_station_meters"] input');
+  await lineStart.fill('-300');
   const tilted = nextPreview();
+  await lineStart.press('Enter');
+  const beforeEdit = await tilted;
+  await page.locator('[data-element="rigid_body:carbody"] .row-label').click();
+  const station = page.getByRole('textbox', { name: /Station 里程/ });
+  const stationMeters = 1;
+  await station.fill(String(stationMeters));
+  const moved = nextPreview();
   await station.press('Enter');
-  const carbody = (preview: { rigid_bodies: { element: { name: string }; origin_in_drawing_frame_meters: number[]; rotation_drawing_from_body: number[][] }[] }) =>
-    preview.rigid_bodies.find((body) => body.element.name === 'carbody')!;
-  const onCurve = await tilted;
-  const curved = carbody(onCurve);
+  const body = (preview: { rigid_bodies: { element: { name: string }; origin_in_drawing_frame_meters: number[]; rotation_drawing_from_body: number[][] }[] }, name: string) =>
+    preview.rigid_bodies.find((entry) => entry.element.name === name)!;
+  const onCurve = await moved;
+  const curved = body(onCurve, 'carbody');
+  assert.notDeepEqual(curved, body(beforeEdit, 'carbody'));
+  assert.deepEqual(body(onCurve, 'front_bogie_frame'), body(beforeEdit, 'front_bogie_frame'));
   assert.ok(Math.abs(curved.origin_in_drawing_frame_meters[1]!) > 1);
   assert.ok(Math.abs(curved.rotation_drawing_from_body[2]![1]!) > 0.05);
+  await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
   await pointAtVehicle(onCurve.project_revision);
   await page.locator('.legend').getByText('网格：线路坐标系', { exact: true }).waitFor();
   await page.getByRole('img', { name: 'World axes 世界坐标轴' }).waitFor();
@@ -142,7 +150,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const straight = nextPreview();
   await apply.click();
   const onStraight = await straight;
-  const level = carbody(onStraight);
+  const level = body(onStraight, 'carbody');
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[0]! - stationMeters) < 1e-9);
   assert.equal(sent.filter((command) => command === 'replace_track_geometry').length, 1);
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[1]!) < 0.01);
@@ -150,7 +158,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const undone = nextPreview();
   await page.getByRole('button', { name: /Undo/ }).click();
   const restored = await undone;
-  assert.deepEqual(carbody(restored), curved);
+  assert.deepEqual(body(restored, 'carbody'), curved);
   await pointAtVehicle(restored.project_revision);
 });
 

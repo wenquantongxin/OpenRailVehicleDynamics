@@ -1708,7 +1708,7 @@ add_test(NAME verify_vehicle_project_editing_session_saving
 # The model tree by domains on both bundled vehicles: every element of the
 # outline once, markers under their bodies and contact interfaces under their
 # carriers, joints and force elements one list each, the domains in order, the
-# vehicle layout zero under Globals and each row's offers, the bodies the
+# global settings and each row's offers, the bodies the
 # joints row attaches and the notes of bodies neither free nor hanging on a
 # joint; the tree follows edits and keeps the keys of the rows they leave
 # alone; owners a project file lacks are listed as not found; and a project
@@ -1780,8 +1780,8 @@ add_test(NAME verify_vehicle_project_rigid_body_attachment_changes
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
 
 # The project's settings edited through the session on both bundled vehicles:
-# the contract's five settings words and no other, the station layout's
-# refused like any unknown word; the gravity read, set, undone and stated
+# the contract's settings words, refusal of unknown subjects,
+# the gravity read, set, undone and stated
 # where none was, judged by the check alone; the wheel's radius reaching the
 # preview; the rail's origin mode and its choices; exactly the contract's
 # read-only properties refused; the contact settings refused without a contact
@@ -1872,7 +1872,7 @@ endforeach()
 # protocol's structure, property descriptions, creation, renaming and removal,
 # the model tree of GZ18 and IRW and creating through its offers, settings
 # read, set and refused as subjects, how rigid bodies are attached, the
-# vehicle layout zero and the car body treated as any body, a new project
+# free-body positions and the car body treated as any body, a new project
 # started from the single rigid body's template and templates that cannot be
 # read refused, saving a project into a directory and opening it again as it
 # was, a project file with the station layout's former key refused, one

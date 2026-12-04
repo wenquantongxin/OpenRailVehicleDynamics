@@ -90,8 +90,7 @@ std::vector<VehicleInstanceBinding> internal::CaptureVehicleInstanceBindings(
             std::isfinite(entry.station_offset_meters) &&
             entry.vehicle_name == vehicle.vehicle_name &&
             entry.mechanical_definition_identifier == vehicle.mechanical_definition_identifier) {
-            bindings.push_back({entry.instance_name, entry.station_offset_meters,
-                                CaptureBinding(vehicle, entry.instance_name)});
+            bindings.push_back({entry.instance_name, CaptureBinding(vehicle, entry.instance_name)});
         } else {
             throw std::invalid_argument(
                 "consist vehicle instance has an invalid name, placement or vehicle identity");
@@ -130,7 +129,7 @@ std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
     }
     internal::RequireVehicleMechanicalTrackStationLayoutInvariants(
         vehicle, "vehicle definition");
-    std::vector<VehicleInstanceBinding> bindings{{"", 0.0, CaptureBinding(vehicle, "")}};
+    std::vector<VehicleInstanceBinding> bindings{{"", CaptureBinding(vehicle, "")}};
 
     std::unique_ptr<multibody_model::MultibodyModel> model =
         AssembleVehicleMultibodyModel(

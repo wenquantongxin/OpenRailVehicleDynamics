@@ -218,11 +218,9 @@ int main(int argc, char** argv) {
     const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
     const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
     auto line = LoadTrackGeometryFromJsonFile(argv[3]);
-    constexpr double kReferenceStationMeters = 0.0;
     std::unique_ptr<AssembledVehicleContactScenario> scenario = AssembleGz18ContactScenario(
         vehicle, startup, std::move(line), std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-        kReferenceStationMeters);
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
 
     const auto& assembled = scenario->vehicle_system();
     const auto* contact_plan = assembled.contact_force_plan();
@@ -664,13 +662,11 @@ int main(int argc, char** argv) {
     const auto yawed_scenario = AssembleGz18ContactScenario(
         vehicle, yawed_startup, MakeCantedCurveWithGrade(kFixtureGrade),
         std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-        kReferenceStationMeters, std::move(fixture_irregularity));
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])), std::move(fixture_irregularity));
     const auto yawed_zero_field_scenario = AssembleGz18ContactScenario(
         vehicle, yawed_startup, MakeCantedCurveWithGrade(kFixtureGrade),
         std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-        kReferenceStationMeters);
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
     const auto* yawed_plan =
         yawed_scenario->vehicle_system().contact_force_plan();
     const auto* yawed_zero_field_plan =
@@ -995,7 +991,7 @@ int main(int argc, char** argv) {
     try {
         const auto separate_line = LoadTrackGeometryFromJsonFile(argv[3]);
         (void)orvd::configuration::AssembleResolvedInitialContext(
-            assembled, startup, separate_line, kReferenceStationMeters);
+            assembled, startup, separate_line);
     } catch (const std::invalid_argument& error) {
         separate_line_was_rejected =
             std::string_view(error.what()).find("already owns the line") !=
@@ -1013,21 +1009,20 @@ int main(int argc, char** argv) {
     auto boundary_line = LoadTrackGeometryFromJsonFile(argv[3]);
     const double boundary_end_station =
         boundary_line.end_track_station_meters();
-    double foremost_offset = -std::numeric_limits<double>::infinity();
-    for (const ResolvedWheelPairPlacement& placement :
-         scenario->initial_context().wheel_pair_placements()) {
-        foremost_offset =
-            std::max(foremost_offset,
-                     placement.track_station_meters - kReferenceStationMeters);
+    double foremost_station = -std::numeric_limits<double>::infinity();
+    for (const auto& placement : scenario->initial_context().wheel_pair_placements()) {
+        foremost_station = std::max(foremost_station, placement.track_station_meters);
     }
     constexpr double kBoundaryInitialInsetMeters = 0.035;
-    const double boundary_reference_station =
-        boundary_line.end_track_station_meters() - foremost_offset -
-        kBoundaryInitialInsetMeters;
+    auto boundary_startup = startup;
+    const double distance_to_boundary_start =
+        boundary_end_station - kBoundaryInitialInsetMeters - foremost_station;
+    for (auto& body : boundary_startup.free_body_startup_states) {
+        body.track_station_meters += distance_to_boundary_start;
+    }
     auto boundary_scenario = AssembleGz18ContactScenario(
-        vehicle, startup, std::move(boundary_line), std::filesystem::path(argv[4]),
-        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])),
-        boundary_reference_station);
+        vehicle, boundary_startup, std::move(boundary_line), std::filesystem::path(argv[4]),
+        orvd::test::LoadStandardGaugeCrossSection(std::filesystem::path(argv[4])));
     const auto& boundary_system = boundary_scenario->vehicle_system();
     auto& boundary_context = boundary_scenario->initial_context().context();
     SystemContinuousStateAdvancer boundary_advancer(

@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
             "r300_centerline_superelevation_1100m.json");
         const auto scenario = configuration::AssembleIrwContactScenario(
             vehicle, startup, std::move(line), root,
-            orvd::test::LoadStandardGaugeCrossSection(root), 0.0, nullptr);
+            orvd::test::LoadStandardGaugeCrossSection(root));
         const auto& assembled = scenario->vehicle_system();
         const auto* plan = assembled.contact_force_plan();
         const auto topology = scene_observation::DescribeSceneTopology(

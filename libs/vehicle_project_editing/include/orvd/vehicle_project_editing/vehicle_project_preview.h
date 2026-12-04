@@ -89,7 +89,7 @@ struct VehicleProjectPreview {
     // from. A session's revision only increases, so a value below the session's
     // current revision marks a preview of an older project.
     std::uint64_t project_revision{0};
-    std::optional<track_geometry::TrackFramePose> layout_frame{};
+    std::optional<track_geometry::TrackFramePose> grid_frame{};
     std::vector<track_geometry::TrackFramePose> path_frames{};
     // Tangent lengths beyond the first and last frames needed to reach outlying vehicles.
     std::array<double, 2> path_extension_lengths_meters{};

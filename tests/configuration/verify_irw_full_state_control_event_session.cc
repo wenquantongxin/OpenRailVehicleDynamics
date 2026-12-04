@@ -87,7 +87,7 @@ void Run(const std::filesystem::path& vehicle_path,
                 data_root, "aar5_irregularity"));
     auto scenario = orvd::configuration::AssembleIrwContactScenario(
         vehicle, startup, std::move(line), data_root,
-        orvd::test::LoadStandardGaugeCrossSection(data_root), 0.0,
+        orvd::test::LoadStandardGaugeCrossSection(data_root),
         std::move(irregularity));
     auto& assembled = scenario->vehicle_system();
     auto& accepted = scenario->initial_context().context();

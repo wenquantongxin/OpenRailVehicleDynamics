@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "orvd/configuration/initial_positions.h"
@@ -28,8 +29,11 @@ struct MechanicalInitialState {
     std::vector<TranslationalSpringDamperNominalForce> translational_spring_dampers;
 
     [[nodiscard]] InitialPositions PositionsInWorld() const;
+    // Explicit projection hints follow contact carrier order. Omitting them
+    // keeps the assembled plan's initial projection stations.
     [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> MakeInitialRuntimeContext(
-        const AssembledVehicleSystem& system) const;
+        const AssembledVehicleSystem& system,
+        std::span<const double> projection_station_hints_meters = {}) const;
 };
 
 }  // namespace orvd::configuration
