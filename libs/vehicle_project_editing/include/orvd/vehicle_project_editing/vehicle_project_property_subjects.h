@@ -9,7 +9,7 @@
 
 #include "orvd/vehicle_project/vehicle_project.h"
 
-// A property can belong to an element, a settings page or an indexed row.
+// A property can belong to an element, a settings page, an indexed row or a subsystem instance.
 // Settings are records of the project that are not
 // elements: they are read and edited through properties as an element is, but
 // they are never created, removed, renamed or named by a reference, so
@@ -65,8 +65,13 @@ struct SequenceSubject {
     bool operator==(const SequenceSubject&) const = default;
 };
 
+struct InstanceSubject {
+    std::string path;
+    bool operator==(const InstanceSubject&) const = default;
+};
+
 using PropertySubject =
-    std::variant<vehicle_project::ElementReference, ProjectSettings, SequenceSubject>;
+    std::variant<vehicle_project::ElementReference, ProjectSettings, SequenceSubject, InstanceSubject>;
 
 // The word the modelling service writes the settings as.
 [[nodiscard]] std::string_view ProjectSettingsWord(ProjectSettings settings);

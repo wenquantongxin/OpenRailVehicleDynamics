@@ -36,7 +36,9 @@
 //   rows and a note saying so.
 // - Track: line parameters, each profile's segment and seam tables, the cross section and their replacement actions.
 //   A project without a line marks the domain unconfigured.
-// - Substructures: not provided yet.
+// - Subsystems: instances in declaration order. Each instance lists its own bodies,
+//   joints, forces, contact declarations and nested instances. An instance and its
+//   elements are addressed from the root; only root rows offer editing actions.
 // A row's offers say what its "+" creates and with which properties fixed: a
 // marker or shape on its body, a contact interface on its carrier. A row with neither
 // offers nor bodies to attach has no "+".
@@ -91,7 +93,7 @@ struct ModelTreeFormAction {
 struct ModelTreeNode {
     // Unique in the tree.
     std::string key;
-    // Absent for an element row, which shows its element's name.
+    // Absent for element and instance rows, which show the local name from their address.
     std::optional<Title> title{};
     // What selecting the row selects; absent for a row that only groups or
     // only says what it is.

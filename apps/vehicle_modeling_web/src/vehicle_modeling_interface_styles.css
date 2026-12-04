@@ -933,6 +933,11 @@ button.row-label {
   border-bottom: 1px solid var(--line);
 }
 
+.property.read-only:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .property-head {
   display: flex;
   align-items: baseline;

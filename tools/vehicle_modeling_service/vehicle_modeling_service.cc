@@ -57,7 +57,7 @@
 //   object with an id.
 //
 // Values
-//   element        {"kind": "<element kind>", "name": "<element name>"}
+//   element        {"kind": "<element kind>", "name": "<slash-separated object address>"}
 //   element kind   one of, in this order: rigid_body, fixed_frame,
 //                  revolute_joint, ball_rpy_joint, weld_joint,
 //                  translational_spring_damper, roll_spring_damper_couple,
@@ -73,7 +73,8 @@
 //                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
 //                  gauge_narrowing, track_roll: the project's settings, never created, removed,
 //                  renamed or named by a reference
-//   subject        {"element": <element>}, {"settings": "<settings word>"} or
+//   subject        {"element": <element>}, {"instance": "<instance address>"},
+//                  {"settings": "<settings word>"} or
 //                  {"sequence": {"group": "<word>", "table": "<word>", "index": <row> or null}}.
 //                  A null index selects the table; row indices are zero based.
 //   title          {"en": "<text>", "zh": "<text>"}: a text for people, in
@@ -254,10 +255,10 @@
 //                       record it has no children and a note saying so.
 //       Track           line parameters, profile tables, cross section, irregularity sources and
 //                       channel plots, or unconfigured
-//       Substructures   not provided
+//       Subsystems      instance rows in declaration order, each with its local domains and instances
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
-//     An element node has a null title and shows its name; a list of several kinds shows
+//     Element and instance rows have no title and show their local name; a list of several kinds shows
 //     the element kind's title as a tag. subject is what selecting the node selects,
 //     null for grouping, informational and action rows. provided is false for what is not provided
 //     yet: such a node has no subject, no offers and no children, and its note
@@ -492,11 +493,12 @@
 //     covered and what passing means. A mechanically valid revision supplies the preview.
 //
 //   get_visual_geometry
-//     result: {"parts": [<drawing>, ...], "wheel_section": <sizes> or null,
+//     result: {"parts": [<drawing>, ...], "wheel_sections": [{"section": <sizes>,
+//              "interfaces": ["<interface address>", ...]}, ...],
 //              "problems": ["<message>", ...]}
 //     Each part names its element and body, its shape and its local geometry
-//     in metres. Solids also name their appearance. The optional wheel section
-//     supplies its eight lengths. The drawings follow the project's part order
+//     in metres. Solids also name their appearance. Each wheel section gives its
+//     eight lengths and the interfaces that use it. The drawings follow declaration order
 //     and are available independently of a mechanical check.
 //
 //   get_preview
@@ -616,6 +618,7 @@ using orvd::vehicle_project::VehicleProjectFileLocation;
 using orvd::vehicle_project_editing::CurveRowField;
 using orvd::vehicle_project_editing::ElementOwnName;
 using orvd::vehicle_project_editing::FreeInWorldAttachment;
+using orvd::vehicle_project_editing::InstanceSubject;
 using orvd::vehicle_project_editing::JointAttachment;
 using orvd::vehicle_project_editing::JointLocationDrawing;
 using orvd::vehicle_project_editing::MechanicalCheckReport;
@@ -715,6 +718,8 @@ ProjectSettings ProjectSettingsNamed(std::string_view word) {
 }
 
 Json EncodeSubject(const PropertySubject& subject) {
+    if (const auto* instance = std::get_if<InstanceSubject>(&subject))
+        return Json{{"instance", instance->path}};
     if (const auto* const element = std::get_if<ElementReference>(&subject)) {
         return Json{{"element", EncodeElement(*element)}};
     }
@@ -910,6 +915,8 @@ SequenceSubject DecodeSequence(const Json& sequence) {
 }
 
 PropertySubject DecodeSubject(const Json& subject) {
+    if (subject.contains("instance"))
+        return InstanceSubject{subject.at("instance").get<std::string>()};
     if (subject.contains("element")) {
         return DecodeElement(subject.at("element"));
     }
@@ -1393,42 +1400,42 @@ Json EncodeWheelSection(const orvd::vehicle_project::VisualWheelSection& wheel) 
 }
 
 Json EncodeVisualGeometry(const VehicleProject& project) {
-    Json parts = Json::array();
-    Json problems = Json::array();
-    Json wheel_section = nullptr;
-    if (project.visual_definition) {
-        const auto& visual = *project.visual_definition;
-        orvd::vehicle_project::VisitVisualPartsInOrder(visual, [&](const auto& part) {
+    const auto model = orvd::vehicle_project::ProjectModel(project);
+    const auto visuals = orvd::vehicle_project::CollectProjectVisuals(model);
+    Json parts = Json::array(), sections = Json::array(), problems = Json::array();
+    for (const auto& [path, definition] : visuals.instances) {
+        const auto address = [&](const std::string& local) {
+            return orvd::vehicle_project::SubsystemObjectAddress(path, local);
+        };
+        orvd::vehicle_project::VisitVisualPartsInOrder(*definition.visual_definition, [&](const auto& part) {
             try {
                 orvd::vehicle_project::RequireValidVisualPart(part);
             } catch (const std::invalid_argument& reason) {
-                problems.push_back(reason.what());
+                problems.push_back(path.empty() ? reason.what() : path + ": " + reason.what());
                 return;
             }
-            if (std::ranges::none_of(
-                    project.vehicle_definition.rigid_bodies,
-                    [&](const auto& body) { return body.name == part.body_name; })) {
-                problems.push_back("visual part '" + part.name + "' names unknown rigid body '" +
-                                   part.body_name + "'");
+            if (std::ranges::none_of(definition.vehicle_definition.rigid_bodies,
+                                     [&](const auto& body) { return body.name == part.body_name; })) {
+                problems.push_back("visual part '" + address(part.name) + "' names unknown rigid body '" +
+                                   address(part.body_name) + "'");
                 return;
             }
             Json drawing = EncodePart(part);
-            drawing["element"] =
-                EncodeElement({orvd::vehicle_project::VisualPartKind(part), part.name});
-            drawing["body"] = EncodeElement({ElementKind::kRigidBody, part.body_name});
+            drawing["element"] = EncodeElement({orvd::vehicle_project::VisualPartKind(part), address(part.name)});
+            drawing["body"] = EncodeElement({ElementKind::kRigidBody, address(part.body_name)});
             parts.push_back(std::move(drawing));
         });
-        if (visual.wheel_section) {
-            try {
-                orvd::vehicle_project::RequireValidVisualWheelSection(*visual.wheel_section);
-                wheel_section = EncodeWheelSection(*visual.wheel_section);
-            } catch (const std::invalid_argument& reason) {
-                problems.push_back(reason.what());
-            }
+    }
+    for (const auto& [definition, interfaces] : visuals.wheel_sections) {
+        const auto& section = *definition.visual_definition->wheel_section;
+        try {
+            orvd::vehicle_project::RequireValidVisualWheelSection(section);
+            sections.push_back({{"section", EncodeWheelSection(section)}, {"interfaces", interfaces}});
+        } catch (const std::invalid_argument& reason) {
+            problems.push_back(reason.what());
         }
     }
-    return Json{{"parts", std::move(parts)},
-                {"wheel_section", std::move(wheel_section)},
+    return Json{{"parts", std::move(parts)}, {"wheel_sections", std::move(sections)},
                 {"problems", std::move(problems)}};
 }
 
@@ -1503,7 +1510,7 @@ Json GetProperties(const Json& id, const Json& request,
     const auto* const element = std::get_if<ElementReference>(&subject);
     Json result{{"properties", std::move(properties)},
                 {"attachment",
-                 element != nullptr && element->kind == ElementKind::kRigidBody
+                 element && element->kind == ElementKind::kRigidBody
                      ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
                            session.project(), element->name))
                      : Json(nullptr)}};

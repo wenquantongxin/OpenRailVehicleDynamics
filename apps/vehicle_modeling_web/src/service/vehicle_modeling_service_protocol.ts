@@ -16,11 +16,11 @@ export interface BilingualTitle {
 }
 
 /**
- * What has properties: an element, or settings that are not an element. The
- * settings word is the service's; the interface passes it on and never reads it.
+ * Instance and element addresses retain every slash-separated instance segment.
+ * The settings word is the service's; the interface passes it on and never reads it.
  */
 export interface SequenceLocation { group: string; table: string; index: number | null }
-export type PropertySubject = { element: ElementReference } | { settings: string } | { sequence: SequenceLocation };
+export type PropertySubject = { element: ElementReference } | { instance: string } | { settings: string } | { sequence: SequenceLocation };
 
 export type Vector3 = [number, number, number];
 /** Three rows of a 3x3 matrix: a rotation in the preview's drawings; in a rotation property, what the record holds. */
@@ -259,7 +259,7 @@ export interface WheelSectionSizes {
 
 export interface VisualGeometry {
   parts: VisualPart[];
-  wheelSection: WheelSectionSizes | null;
+  wheelSections: ReadonlyMap<string, WheelSectionSizes>;
   problems: string[];
 }
 
@@ -374,10 +374,13 @@ function readTitle(value: unknown, what: string): BilingualTitle {
   return { en: text(field(value, 'en', what), `${what}.en`), zh: text(field(value, 'zh', what), `${what}.zh`) };
 }
 
-/** A selectable element, settings page, table or row. */
+/** A selectable element, instance, settings page, table or row. */
 export function readSubject(value: unknown, what: string): PropertySubject {
   if (typeof value === 'object' && value !== null && 'element' in value) {
     return { element: readElement(field(value, 'element', what), `${what}.element`) };
+  }
+  if (typeof value === 'object' && value !== null && 'instance' in value) {
+    return { instance: text(value.instance, `${what}.instance`) };
   }
   if (typeof value === 'object' && value !== null && 'sequence' in value) {
     const sequence = value.sequence;
@@ -460,17 +463,21 @@ function readVisualPart(part: unknown): VisualPart {
 
 /** Drawable geometry at the current edit, including parts on bodies without a preview pose. */
 export function readVisualGeometry(result: unknown): VisualGeometry {
+  const wheelSections = new Map<string, WheelSectionSizes>();
+  for (const group of list(field(result, 'wheel_sections', 'get_visual_geometry'), 'wheel_sections')) {
+    const wheel = field(group, 'section', 'wheel_sections');
+    const length = (key: string) => number(field(wheel, key, 'section'), key);
+    const sizes = {
+      widthMeters: length('width_meters'), backFaceOffsetMeters: length('back_face_offset_meters'),
+      flangeHeightMeters: length('flange_height_meters'), flangeThicknessMeters: length('flange_thickness_meters'),
+      rimDepthMeters: length('rim_depth_meters'), webThicknessMeters: length('web_thickness_meters'),
+      hubRadiusMeters: length('hub_radius_meters'), hubLengthMeters: length('hub_length_meters'),
+    };
+    for (const name of texts(field(group, 'interfaces', 'wheel_sections'), 'interfaces')) wheelSections.set(name, sizes);
+  }
   return {
     parts: list(field(result, 'parts', 'get_visual_geometry'), 'parts').map(readVisualPart),
-    wheelSection: nullable(field(result, 'wheel_section', 'get_visual_geometry'), (wheel) => {
-      const length = (key: string) => number(field(wheel, key, 'wheel_section'), key);
-      return {
-        widthMeters: length('width_meters'), backFaceOffsetMeters: length('back_face_offset_meters'),
-        flangeHeightMeters: length('flange_height_meters'), flangeThicknessMeters: length('flange_thickness_meters'),
-        rimDepthMeters: length('rim_depth_meters'), webThicknessMeters: length('web_thickness_meters'),
-        hubRadiusMeters: length('hub_radius_meters'), hubLengthMeters: length('hub_length_meters'),
-      };
-    }),
+    wheelSections,
     problems: texts(field(result, 'problems', 'get_visual_geometry'), 'problems'),
   };
 }
@@ -781,12 +788,14 @@ export function subjectElement(subject: PropertySubject | null): ElementReferenc
 export function sameSubject(a: PropertySubject | null, b: PropertySubject | null): boolean {
   if (a === null || b === null) return false;
   if ('element' in a) return 'element' in b && sameElement(a.element, b.element);
+  if ('instance' in a) return 'instance' in b && a.instance === b.instance;
   if ('settings' in a) return 'settings' in b && a.settings === b.settings;
   return 'sequence' in b && a.sequence.group === b.sequence.group && a.sequence.table === b.sequence.table && a.sequence.index === b.sequence.index;
 }
 
 /** Stable keys for named subjects and indexed rows. */
 export function subjectKey(subject: PropertySubject): string {
+  if ('instance' in subject) return `instance/${subject.instance}`;
   if ('sequence' in subject) return `sequence/${subject.sequence.group}/${subject.sequence.table}/${subject.sequence.index ?? ''}`;
   return 'element' in subject ? `element/${elementKey(subject.element)}` : `settings/${subject.settings}`;
 }

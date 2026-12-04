@@ -50,7 +50,7 @@ struct RelatingJoint {
 // Calls `visit(joint, parent_frame_name, child_frame_name)` for every joint
 // record, kind by kind in ElementKind's order, each kind in declaration order.
 template <typename Visitor>
-void ForEachJointRecord(const VehicleProject& project, Visitor&& visit) {
+void ForEachJointRecord(const auto& project, Visitor&& visit) {
     for (const ElementKind kind : internal::kJointKinds) {
         vehicle_project::VisitElementKind(kind, [&]<typename KindRecords>(KindRecords) {
             using Record = typename KindRecords::Record;
@@ -72,7 +72,7 @@ void ForEachJointRecord(const VehicleProject& project, Visitor&& visit) {
 // of its name, as an edit finds it.
 class BodiesRelatedByJoints {
   public:
-    explicit BodiesRelatedByJoints(const VehicleProject& project) : project_(project) {
+    explicit BodiesRelatedByJoints(const auto& project) : mechanical_(project.vehicle_definition) {
         for (const configuration::VehicleRigidBodyDefinition& body :
              project.vehicle_definition.rigid_bodies) {
             if (place_of_body_.emplace(body.name, bodies_.size()).second) {
@@ -205,7 +205,7 @@ class BodiesRelatedByJoints {
         if (const std::optional<std::size_t> body = PlaceOfBody(frame_name)) {
             return body;
         }
-        const auto& frames = project_.vehicle_definition.fixed_frames;
+        const auto& frames = mechanical_.fixed_frames;
         const auto frame = std::ranges::find(frames, frame_name,
                                              &configuration::VehicleFixedFrameDefinition::name);
         return frame == frames.end() ? std::nullopt : PlaceOfBody(frame->body_name);
@@ -238,7 +238,7 @@ class BodiesRelatedByJoints {
         return body;
     }
 
-    const VehicleProject& project_;
+    const configuration::VehicleDefinition& mechanical_;
     std::map<std::string, std::size_t> place_of_body_;
     std::vector<const configuration::VehicleRigidBodyDefinition*> bodies_;
     std::vector<RelatingJoint> joints_;
@@ -246,7 +246,7 @@ class BodiesRelatedByJoints {
 };
 
 // `body`'s own frame and its fixed frames.
-std::vector<ElementReference> FramesOn(const VehicleProject& project, const std::string& body) {
+std::vector<ElementReference> FramesOn(const auto& project, const std::string& body) {
     std::vector<ElementReference> frames{{ElementKind::kRigidBody, body}};
     for (const configuration::VehicleFixedFrameDefinition& frame :
          project.vehicle_definition.fixed_frames) {
@@ -269,43 +269,49 @@ Title DescribeConflict(bool closes_loop) {
             .zh = "它经由铰连到了不止一个自由刚体，请删除其间的一个铰"};
 }
 
-}  // namespace
-
-RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
-                                            const std::string& body_name) {
+RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& body_name,
+                                     const std::string& instance_path) {
     const BodiesRelatedByJoints bodies(project);
     const std::optional<std::size_t> body = bodies.PlaceOfBody(body_name);
     if (!body.has_value()) {
         throw std::invalid_argument(
             "this project contains no " +
-            vehicle_project::DescribeElement({ElementKind::kRigidBody, body_name}));
+            vehicle_project::DescribeElement({ElementKind::kRigidBody,
+                vehicle_project::SubsystemObjectAddress(instance_path, body_name)}));
     }
     const BodiesRelatedByJoints::Reading reading = bodies.Read(*body);
     RigidBodyAttachment attachment{.state = reading.state};
+    const bool editable = instance_path.empty();
     switch (reading.state) {
         case RigidBodyAttachmentState::kFree:
             attachment.summary = {.en = "6 DOF", .zh = "六自由度"};
-            attachment.can_take_joint = true;
+            attachment.can_take_joint = editable;
             break;
         case RigidBodyAttachmentState::kHangsOnJoint:
             attachment.summary = {.en = "Hangs on a joint", .zh = "由铰挂接"};
             attachment.joint = reading.hung_on->joint;
             attachment.held_at = reading.held_at;
-            attachment.can_become_free = true;
-            attachment.can_take_joint = true;
+            attachment.joint->name =
+                vehicle_project::SubsystemObjectAddress(instance_path, attachment.joint->name);
+            attachment.held_at->name =
+                vehicle_project::SubsystemObjectAddress(instance_path, attachment.held_at->name);
+            attachment.can_become_free = editable;
+            attachment.can_take_joint = editable;
             break;
         case RigidBodyAttachmentState::kUnattached:
             attachment.summary = {.en = "Not attached", .zh = "未接入"};
             attachment.note = Title{.en = "Neither free nor held by a joint",
                                     .zh = "既没有声明自由，也没有铰把它接到别的刚体上"};
-            attachment.can_become_free = true;
-            attachment.can_take_joint = true;
+            attachment.can_become_free = editable;
+            attachment.can_take_joint = editable;
             break;
         case RigidBodyAttachmentState::kConflicting:
             attachment.summary = {.en = "Attachment unclear", .zh = "挂接不明"};
             attachment.note = DescribeConflict(reading.closes_loop);
             break;
     }
+    if (!editable)
+        return attachment;
     attachment.frames_on_body = FramesOn(project, body_name);
     const std::vector<bool> reached = bodies.Reached(*body, attachment.joint);
     for (std::size_t other = 0; other < bodies.BodyCount(); ++other) {
@@ -315,6 +321,18 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
         }
     }
     return attachment;
+}
+
+}  // namespace
+
+RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
+                                            const std::string& body_name) {
+    const auto separator = body_name.rfind('/');
+    if (separator == std::string::npos)
+        return ReadAttachmentIn(project, body_name, {});
+    const auto path = body_name.substr(0, separator);
+    const auto& instance = vehicle_project::SubsystemInstanceAt(project.subsystems, path);
+    return ReadAttachmentIn(*instance.model, body_name.substr(separator + 1), path);
 }
 
 RigidBodyAttachmentDescription DescribeRigidBodyAttachment() {

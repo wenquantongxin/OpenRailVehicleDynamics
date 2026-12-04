@@ -276,7 +276,7 @@ test('opening sends the given open arguments unread, then reads the kinds, the v
   assert.equal(checkStatus(state), 'passed');
   assert.equal(state.preview?.projectRevision, 0);
   assert.equal(typeof state.vehicle, 'symbol');
-  assert.deepEqual(state.visualGeometry, { parts: [], wheelSection: null, problems: [] });
+  assert.deepEqual(state.visualGeometry, { parts: [], wheelSections: new Map(), problems: [] });
   assert.deepEqual(
     state.elementKinds.map((kind) => kind.kind),
     fakeVehicle().kinds.map((kind) => kind.kind),
@@ -564,16 +564,16 @@ test('a saved project opens as it was saved, tied to its file; one its check ref
 test('the service supplies drawable geometry and visual diagnostics, independently of mechanical checks', async () => {
   const wheelVisual = { width_meters: 0.1, back_face_offset_meters: 0.05, flange_height_meters: 0.02, flange_thickness_meters: 0.02, rim_depth_meters: 0.03, web_thickness_meters: 0.02, hub_radius_meters: 0.1, hub_length_meters: 0.1 };
   const service = serviceWithTwoVehicles({
-    visualGeometries: { '/fake/visual.json': { parts: [], wheel_section: wheelVisual, problems: [] }, '/fake/unusable.json': { parts: [], wheel_section: null, problems: ['broken tube has coincident endpoints'] } },
+    visualGeometries: { '/fake/visual.json': { parts: [], wheel_sections: [{ section: wheelVisual, interfaces: ['wheel_a'] }], problems: [] }, '/fake/unusable.json': { parts: [], wheel_sections: [], problems: ['broken tube has coincident endpoints'] } },
   });
   const drawable = { ...vehicle, openArguments: { ...vehicle.openArguments, visual_definition_path: '/fake/visual.json' } };
   const session = new VehicleEditingSession(service.send);
   await session.start(projectsDirectory, { open: startingAt(drawable), select: null });
-  assert.equal(session.state.visualGeometry?.wheelSection?.hubRadiusMeters, 0.1);
+  assert.equal(session.state.visualGeometry?.wheelSections.get('wheel_a')?.hubRadiusMeters, 0.1);
   assert.deepEqual(session.state.visualGeometry?.problems, []);
 
   await session.open(startingAt({ ...vehicle, openArguments: { ...vehicle.openArguments, visual_definition_path: '/fake/unusable.json' } }));
-  assert.equal(session.state.visualGeometry?.wheelSection, null);
+  assert.equal(session.state.visualGeometry?.wheelSections.size, 0);
   assert.match(session.state.visualGeometry?.problems[0] ?? '', /broken tube/);
   assert.equal(session.state.failure, null);
   assert.equal(await session.setProperty(subject(body), 'size_quantity', 3), true);

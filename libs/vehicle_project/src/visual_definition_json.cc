@@ -1,11 +1,15 @@
 #include "visual_definition_json.h"
 
 #include <array>
+#include <map>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
+
+#include "orvd/configuration/mechanical_assembly_input.h"
+#include "orvd/vehicle_project/vehicle_project.h"
 
 namespace orvd::vehicle_project {
 namespace {
@@ -69,6 +73,13 @@ constexpr std::pair<const char*, double VisualWheelSection::*> kSectionFields[]{
     {"hub_radius_meters", &VisualWheelSection::hub_radius_meters},
     {"hub_length_meters", &VisualWheelSection::hub_length_meters},
 };
+
+Json EncodeWheelSection(const VisualWheelSection& section, const std::string& path) {
+    auto wheel = ReadExtraFields(section.extra_fields, path);
+    for (const auto& [key, member] : kSectionFields)
+        wheel[key] = section.*member;
+    return wheel;
+}
 
 void ReadPart(VisualDefinition& visual, Json object, std::size_t order, const std::string& name,
               const std::string& path) {
@@ -217,14 +228,8 @@ Json EncodeVisualDefinition(const VisualDefinition& visual, const std::string& p
     VisitVisualPartsInOrder(visual, [&](const auto& part) {
         parts.push_back(EncodePart(part, ElementPath(path + ".parts", parts.size())));
     });
-    if (visual.wheel_section) {
-        const VisualWheelSection& section = *visual.wheel_section;
-        auto& wheel = object["wheel_visual"] =
-            ReadExtraFields(section.extra_fields, path + ".wheel_visual");
-        for (const auto& [key, member] : kSectionFields) {
-            wheel[key] = section.*member;
-        }
-    }
+    if (visual.wheel_section)
+        object["wheel_visual"] = EncodeWheelSection(*visual.wheel_section, path + ".wheel_visual");
     RequireFiniteJsonNumbers(object, path);
     return object;
 }
@@ -233,6 +238,60 @@ Json EncodeVisualDefinition(const VisualDefinition& visual, const std::string& p
 
 std::string SerializeVisualDefinition(const VisualDefinition& visual) {
     return internal::EncodeVisualDefinition(visual, "$").dump();
+}
+
+ProjectVisuals CollectProjectVisuals(const SubsystemDefinition& model) {
+    ProjectVisuals visuals;
+    std::map<const SubsystemDefinition*, std::size_t> section_indices;
+    const auto collect = [&](const SubsystemDefinition& definition, const std::string& path) {
+        if (!definition.visual_definition)
+            return;
+        visuals.instances.emplace_back(path, definition);
+        if (definition.visual_definition->wheel_section) {
+            const auto [index, first] = section_indices.emplace(&definition, visuals.wheel_sections.size());
+            if (first)
+                visuals.wheel_sections.push_back({definition, {}});
+            if (definition.contact_declaration) {
+                auto& interfaces = visuals.wheel_sections[index->second].interfaces;
+                for (const auto& interface : definition.contact_declaration->interfaces)
+                    interfaces.push_back(SubsystemObjectAddress(path, interface.interface_name));
+            }
+        }
+    };
+    collect(model, {});
+    VisitSubsystemInstances(model, [&](const SubsystemInstance& instance, const std::string& path) {
+        collect(*instance.model, path);
+    });
+    return visuals;
+}
+
+std::string SerializeProjectVisuals(const ProjectVisuals& visuals) {
+    Json parts = Json::array();
+    for (const auto& [path, definition] : visuals.instances) {
+        VisitVisualPartsInOrder(*definition.visual_definition, [&](const auto& part) {
+            Json record = EncodePart(part, ElementPath("$.parts", parts.size()));
+            record["name"] = configuration::SolverObjectName(SubsystemObjectAddress(path, part.name));
+            record["body_name"] =
+                configuration::SolverObjectName(SubsystemObjectAddress(path, part.body_name));
+            parts.push_back(std::move(record));
+        });
+    }
+    Json wheels = Json::array();
+    for (const auto& [definition, interfaces] : visuals.wheel_sections) {
+        if (!definition.contact_declaration)
+            continue;
+        const auto& section = *definition.visual_definition->wheel_section;
+        Json names = Json::array();
+        for (const auto& interface : interfaces)
+            names.push_back(configuration::SolverObjectName(interface));
+        wheels.push_back({{"section", EncodeWheelSection(section, "$.wheel_sections")},
+                          {"interfaces", std::move(names)}});
+    }
+    Json value{{"length_unit", "meter"},
+               {"parts", std::move(parts)},
+               {"wheel_sections", std::move(wheels)}};
+    RequireFiniteJsonNumbers(value, "$");
+    return value.dump();
 }
 
 VisualDefinition ReadVisualDefinitionFromFile(const std::filesystem::path& file) {

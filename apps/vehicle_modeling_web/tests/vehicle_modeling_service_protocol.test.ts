@@ -18,6 +18,8 @@ import {
   readVehicleProjectNames,
   readVisualGeometry,
   rotationByAngles,
+  sameSubject,
+  subjectKey,
 } from '../src/service/vehicle_modeling_service_protocol.ts';
 import { described, fakeTitle, fakeVehicle } from './fake_vehicle_modeling_service.ts';
 
@@ -76,13 +78,23 @@ test('visual geometry gives the drawable parts, their current owners and any pro
   const element = { kind: 'sculpture', name: 'figure' };
   const body = { kind: 'kind_body', name: 'body' };
   const wire = { element, body, shape: 'axes', origin_in_body_frame_meters: [1, 2, 3], length_meters: 1.5 };
-  assert.deepEqual(readVisualGeometry({ parts: [wire], wheel_section: null, problems: ['missing owner'] }), {
-    parts: [{ element, body, kind: 'axes', originInBodyFrameMeters: [1, 2, 3], lengthMeters: 1.5 }], wheelSection: null, problems: ['missing owner'],
+  assert.deepEqual(readVisualGeometry({ parts: [wire], wheel_sections: [], problems: ['missing owner'] }), {
+    parts: [{ element, body, kind: 'axes', originInBodyFrameMeters: [1, 2, 3], lengthMeters: 1.5 }], wheelSections: new Map(), problems: ['missing owner'],
   });
-  assert.throws(() => readVisualGeometry({ parts: [{ ...wire, body: undefined }], wheel_section: null, problems: [] }), /body.kind is missing/);
+  assert.throws(() => readVisualGeometry({ parts: [{ ...wire, body: undefined }], wheel_sections: [], problems: [] }), /body.kind is missing/);
 });
 
 const title = { en: 'Quantity', zh: '量' };
+
+test('instance addresses preserve their segments and remain distinct from element addresses', () => {
+  const instance = { instance: 'assembly/part.with.dots' };
+  assert.deepEqual(readEditedSubject({ subject: instance }), instance);
+  assert.equal(sameSubject(instance, { instance: 'assembly/part.with.dots' }), true);
+  assert.equal(sameSubject(instance, { instance: 'assembly/part/with.dots' }), false);
+  const element = { element: { kind: 'kind_a', name: instance.instance } };
+  assert.notEqual(subjectKey(instance), subjectKey(element));
+  assert.equal(sameSubject(instance, element), false);
+});
 const sideTitles = { left: { en: 'Left', zh: '左侧' }, right: { en: 'Right', zh: '右侧' } };
 const curveTitles = { speed: { en: 'Speed', zh: '速度' }, push: { en: 'Force', zh: '力' } };
 

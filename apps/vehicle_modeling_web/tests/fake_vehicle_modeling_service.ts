@@ -496,7 +496,7 @@ export class FakeVehicleModelingService {
         return this.accepted({});
       }
       case 'get_visual_geometry':
-        return this.accepted(this.visualGeometry ?? { parts: [], wheel_section: null, problems: [] });
+        return this.accepted(this.visualGeometry ?? { parts: [], wheel_sections: [], problems: [] });
       case 'describe_element_kinds':
         return this.accepted({
           element_kinds: this.vehicle.kinds.map((kind) => ({ ...kind, properties: kind.properties.map(described), attachment: kind.attachment ?? null })),

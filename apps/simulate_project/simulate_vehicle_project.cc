@@ -92,6 +92,8 @@ std::string CheckDiagnostic(const vehicle_project_editing::MechanicalCheckMessag
                 output << vehicle_project::ElementKindWord(subject.kind) << " '" << subject.name << "'";
             } else if constexpr (std::is_same_v<Subject, vehicle_project_editing::ProjectSettings>) {
                 output << vehicle_project_editing::ProjectSettingsWord(subject);
+            } else if constexpr (std::is_same_v<Subject, vehicle_project_editing::InstanceSubject>) {
+                output << "subsystem '" << subject.path << "'";
             } else {
                 output << subject.group << '.' << subject.table;
                 if (subject.index)

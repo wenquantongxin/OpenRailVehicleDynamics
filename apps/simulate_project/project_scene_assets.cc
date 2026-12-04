@@ -2,11 +2,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
-#include <map>
-#include <nlohmann/json.hpp>
 #include <utility>
-
-#include "orvd/configuration/mechanical_assembly_input.h"
 
 namespace orvd::simulate_project {
 namespace {
@@ -25,40 +21,6 @@ double SquaredDistanceToSegment(const Eigen::Vector3d& point, const Eigen::Vecto
     return (point - from - fraction * chord).squaredNorm();
 }
 
-// Parts belong to instances. A wheel section belongs to its definition, which several
-// instances can share. Interface names link the recorded placements to that section.
-struct InstanceVisuals {
-    using Json = nlohmann::json;
-    Json parts = Json::array();
-    Json wheel_sections = Json::array();
-    std::map<const vehicle_project::VisualDefinition*, std::size_t> section_indices;
-
-    void Append(const vehicle_project::SubsystemDefinition& definition, const std::string& path) {
-        const auto qualified = [&](const std::string& local) {
-            return configuration::SolverObjectName(vehicle_project::SubsystemObjectAddress(path, local));
-        };
-        if (const auto& visual = definition.visual_definition) {
-            auto layer = Json::parse(vehicle_project::SerializeVisualDefinition(*visual));
-            for (auto& part : layer.at("parts")) {
-                for (const auto* key : {"name", "body_name"})
-                    part[key] = qualified(part.at(key).get_ref<const std::string&>());
-                parts.push_back(std::move(part));
-            }
-            if (visual->wheel_section && definition.contact_declaration) {
-                const auto [position, first] = section_indices.emplace(&*visual, wheel_sections.size());
-                if (first)
-                    wheel_sections.push_back({{"section", std::move(layer.at("wheel_visual"))},
-                                              {"interfaces", Json::array()}});
-                auto& interfaces = wheel_sections[position->second].at("interfaces");
-                for (const auto& wheel : definition.contact_declaration->interfaces)
-                    interfaces.push_back(qualified(wheel.interface_name));
-            }
-        }
-        for (const auto& child : definition.subsystems)
-            Append(*child.model, vehicle_project::SubsystemObjectAddress(path, child.name));
-    }
-};
-
 }  // namespace
 
 scene_record::SceneAssets MakeProjectSceneAssets(const vehicle_project::VehicleProject& project) {
@@ -68,11 +30,9 @@ scene_record::SceneAssets MakeProjectSceneAssets(const vehicle_project::VehicleP
             assets.visual_definition_json =
                 vehicle_project::SerializeVisualDefinition(*project.visual_definition);
     } else {
-        InstanceVisuals visuals;
-        visuals.Append(vehicle_project::ProjectModel(project), {});
-        assets.visual_definition_json = nlohmann::json{
-            {"length_unit", "meter"}, {"parts", std::move(visuals.parts)},
-            {"wheel_sections", std::move(visuals.wheel_sections)}}.dump();
+        const auto model = vehicle_project::ProjectModel(project);
+        assets.visual_definition_json =
+            vehicle_project::SerializeProjectVisuals(vehicle_project::CollectProjectVisuals(model));
     }
     return assets;
 }

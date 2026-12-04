@@ -54,6 +54,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
   const action = row.choiceAction;
   if (filtered !== null && !filtered.shown.has(row.key)) return null;
   const element = subjectElement(row.subject);
+  const address = row.subject && 'instance' in row.subject ? row.subject.instance : element?.name;
   const opens = row.provided && row.children.length > 0;
   const open = opens && (filtered !== null ? filtered.open.has(row.key) : surroundings.openRows.has(row.key));
   // Under a filter the filter opens the rows, so a row shows whether it is open but is not opened or closed by hand.
@@ -64,10 +65,10 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
 
   const label = (
     <>
-      {element !== null ? (
+      {address !== undefined ? (
         <span className="row-name">
-          <WrappableElementName name={element.name} />
-          {showsKindTag(props.parent, element, surroundings.attachingKinds) && (
+          <WrappableElementName name={address.slice(address.lastIndexOf('/') + 1)} />
+          {element && showsKindTag(props.parent, element, surroundings.attachingKinds) && (
             <span className="kind-tag">
               <BilingualTitleText title={elementKindTitle(surroundings.kinds, element.kind)} />
             </span>

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { SweptPathDrawing } from '../src/scene/swept_profile_meshes.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
 import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
-import { readPreview, readVisualGeometry, sameElement, type VisualGeometry, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
+import { readPreview, readVisualGeometry, sameElement, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
 
 // The drawing is built from the preview alone: poses, parts in their body's
 // frame, marks at the drawn places, each drawing showing the element the
@@ -63,6 +63,17 @@ const previewJson = {
   ],
 };
 
+const sectionSizes = {
+  width_meters: 0.135,
+  back_face_offset_meters: 0.07,
+  flange_height_meters: 0.028,
+  flange_thickness_meters: 0.032,
+  rim_depth_meters: 0.045,
+  web_thickness_meters: 0.03,
+  hub_radius_meters: 0.11,
+  hub_length_meters: 0.13,
+};
+
 const visualJson = {
   problems: [],
   parts: [
@@ -72,16 +83,7 @@ const visualJson = {
     { element: { kind: 'part_sphere', name: 'gone' }, body: { kind: 'kind_body', name: 'removed' }, shape: 'sphere', appearance: 'dark', center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
     { element: { kind: 'part_cylinder', name: 'axle' }, body: { kind: 'kind_body', name: 'wheelset' }, shape: 'cylinder', appearance: 'dark', start_in_body_frame_meters: [0, -0.8, 0], end_in_body_frame_meters: [0, 0.8, 0], radius_meters: 0.08 },
   ],
-  wheel_section: {
-    width_meters: 0.135,
-    back_face_offset_meters: 0.07,
-    flange_height_meters: 0.028,
-    flange_thickness_meters: 0.032,
-    rim_depth_meters: 0.045,
-    web_thickness_meters: 0.03,
-    hub_radius_meters: 0.11,
-    hub_length_meters: 0.13,
-  },
+  wheel_sections: [{ section: sectionSizes, interfaces: [leftWheel.name, rightWheel.name, ownWheel.name] }],
 };
 
 /** Three's world position of a drawing-frame point: (x, y, z) goes to (x, -z, y). */
@@ -352,17 +354,22 @@ test('wheels are drawn on their owning body, at the datum and about the outward 
   }
 });
 
-test('a visual definition that states no wheel section draws the wheels as for a project with no visual definition', () => {
-  const withoutWheelSection = { ...visualJson, wheel_section: null };
-  const wheelSize = (definition: VisualGeometry | null): number[] => {
-    const geometry = wheelMeshes(new VehiclePreviewScene(preview, definition, createModelPalette()), leftWheel)[0]!.geometry;
+test('wheels use the section assigned to their interface, or the standard section when none is assigned', () => {
+  const wheelSize = (scene: VehiclePreviewScene, wheel: ElementReference): number[] => {
+    const geometry = wheelMeshes(scene, wheel)[0]!.geometry;
     geometry.computeBoundingBox();
     return geometry.boundingBox!.getSize(new THREE.Vector3()).toArray();
   };
-  const usual = wheelSize(null);
-  assert.deepEqual(wheelSize(readVisualGeometry(withoutWheelSection)), usual);
-  const wide = { ...visualJson, wheel_section: { ...visualJson.wheel_section, width_meters: 0.3, back_face_offset_meters: 0.15 } };
-  assert.notDeepEqual(wheelSize(readVisualGeometry(wide)), usual, 'a section that is stated is drawn as stated');
+  const palette = createModelPalette();
+  const ordinary = new VehiclePreviewScene(preview, null, palette);
+  const distinctSections = readVisualGeometry({ ...visualJson, wheel_sections: [
+    { section: { ...sectionSizes, width_meters: 0.3, back_face_offset_meters: 0.15 }, interfaces: [leftWheel.name] },
+    { section: sectionSizes, interfaces: [rightWheel.name] },
+  ] });
+  const scene = new VehiclePreviewScene(preview, distinctSections, palette);
+  assert.notDeepEqual(wheelSize(scene, leftWheel), wheelSize(scene, rightWheel));
+  assert.deepEqual(wheelSize(scene, rightWheel), wheelSize(build(), rightWheel));
+  assert.deepEqual(wheelSize(scene, ownWheel), wheelSize(ordinary, ownWheel));
 });
 
 test('a click on a wheel picks the body it turns with', () => {

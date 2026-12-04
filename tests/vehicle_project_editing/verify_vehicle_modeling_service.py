@@ -62,7 +62,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 # provided.
 DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
            ("Constraints", False), ("Wheel-rail", True), ("Track", True),
-           ("Substructures", False)]
+           ("Subsystems", True)]
 SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
@@ -913,7 +913,7 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert track["children"] == [] and track["note"] == wheel_rail["note"]
     geometry = service.accepted("get_visual_geometry")["result"]
     assert [part["body"] for part in geometry["parts"]] == [body], geometry
-    assert geometry["wheel_section"] is None and not geometry["problems"], geometry
+    assert geometry["wheel_sections"] == [] and not geometry["problems"], geometry
     consequence = service.accepted("get_removal_consequences", element=geometry["parts"][0]["element"])
     assert is_title(consequence["result"]["note"])
 
@@ -1192,7 +1192,7 @@ def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     assert service.accepted("get_session")["result"] == {"open": True,
                                                          "vehicle_project_file": None}
     assert service.accepted("get_visual_geometry")["result"] == {
-        "parts": [], "problems": [], "wheel_section": None}
+        "parts": [], "problems": [], "wheel_sections": []}
     service.refused("open_vehicle_project", directory=str(projects), name="absent_project")
     assert service.accepted("get_outline")["result"]["vehicle_name"] == "IRW"
     reopened = service.accepted("open_vehicle_project", **project_file)
@@ -1223,6 +1223,62 @@ def verify_saving_and_reopening(service_command, gz18, irw, work_directory):
     service.finish()
 
 
+def verify_instance_preview(service, root, templates, projects):
+    projects.mkdir()
+    library = root / "vehicle_library/gz18"
+    document = json.loads((library / "consists/three_car.json").read_text())
+    document["run"] = json.loads((root / "tests/vehicle_project/subsystems/rail_run.json").read_text())
+    first, middle, last = document["model"]["subsystems"]
+    for instance in (first, last):
+        instance["definition"] = {"data_file": "vehicle_library/gz18/subsystem.json"}
+
+    # A second definition has its own section and a nested body with a dot in its local name.
+    alternate = json.loads((root / "tests/vehicle_project/subsystems/car.json").read_text())
+    visual = json.loads((library / "visualization/visual_definition.json").read_text())
+    visual["wheel_visual"]["width_meters"] += 0.01
+    alternate["model"]["visual_definition"] = visual
+    cube = json.loads((templates / "single_body.vehicle_project.json").read_text())
+    cube["model"]["vehicle_definition"]["rigid_bodies"][0]["name"] = "box.local"
+    cube["model"]["initial_state"]["free_bodies"][0]["body_name"] = "box.local"
+    for part in cube["model"]["visual_definition"]["parts"]:
+        part["body_name"] = "box.local"
+    (projects / "box.json").write_text(json.dumps(cube))
+    alternate["model"]["subsystems"] = [
+        {"name": "payload", "definition": {"file": "box.json"}, "initial_values": {}}]
+    alternate["run"] = None
+    (projects / "alternate.json").write_text(json.dumps(alternate))
+    middle["definition"] = {"file": "alternate.json"}
+    (projects / "three_car.vehicle_project.json").write_text(json.dumps(document))
+    service.accepted("open_vehicle_project", directory=str(projects), name="three_car")
+
+    vehicle = service.accepted("get_outline")["result"]
+    tree = service.accepted("get_model_tree")["result"]["nodes"]
+    rows = list(rows_of(tree))
+    assert len({row["key"] for row, _ in rows}) == len(rows)
+    assert {(ref["kind"], ref["name"]) for ref in vehicle["elements"]} == {
+        (ref["kind"], ref["name"]) for row, _ in rows if (ref := element_of(row))}
+    assert [row["subject"]["instance"] for row, _ in rows if row["subject"] and "instance" in row["subject"]] == [
+        "car_1", "car_2", "car_2/payload", "car_3"]
+    address = "car_2/front_leading_wheelset"
+    for kind, property_name in [("rigid_body", "mass_kilograms"), ("contact_carrier", "body_name")]:
+        result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]
+        assert property_name in {field["name"] for field in result["properties"]}
+        assert all(not field["editable"] for field in result["properties"])
+        if kind == "rigid_body":
+            assert result["attachment"]["summary"]["en"] == "6 DOF"
+            assert not result["attachment"]["can_become_free"] and not result["attachment"]["can_take_joint"]
+    assert service.accepted("check")["result"]["passed"]
+    preview = service.accepted("get_preview")["result"]["preview"]
+    require_drawings_name_outline_elements(preview, vehicle)
+    assert {"kind": "rigid_body", "name": "car_2/payload/box.local"} in [
+        item["element"] for item in preview["rigid_bodies"]]
+    standard, other = service.accepted("get_visual_geometry")["result"]["wheel_sections"]
+    assert other["section"]["width_meters"] == standard["section"]["width_meters"] + 0.01
+    for section, owners in ((standard, {"car_1", "car_3"}), (other, {"car_2"})):
+        assert {name.split("/")[0] for name in section["interfaces"]} == owners
+        assert len(section["interfaces"]) == 8 * len(owners)
+
+
 def verify_visual_assets(service, arguments, projects, expected_count):
     """Check drawing data, lossless storage and the scope of a visual edit."""
     source = json.loads(Path(arguments["visual_definition_path"]).read_text())
@@ -1238,7 +1294,10 @@ def verify_visual_assets(service, arguments, projects, expected_count):
         if part["shape"] == "box":
             expected.setdefault("corner_radius_meters", 0)
         assert drawing == expected, part["name"]
-    assert geometry["wheel_section"] == {
+    contact = json.loads(Path(arguments["contact_record_path"]).read_text())
+    (section,) = geometry["wheel_sections"]
+    assert section["interfaces"] == [row["interface_name"] for row in contact["declaration"]["interfaces"]]
+    assert section["section"] == {
         key: value for key, value in source["wheel_visual"].items() if key.endswith("_meters")}
 
     name = source["vehicle_name"].lower()
@@ -1688,6 +1747,7 @@ def main():
         verify_visual_assets(service, arguments, work_directory, count)
     verify_visual_editing(service, templates)
     verify_visual_references(service, gz18, work_directory)
+    verify_instance_preview(service, vehicle_library.parent, templates, work_directory / "subsystems")
     service.finish()
 
     verify_simulation_settings(service_command, templates, gz18, irw, work_directory)

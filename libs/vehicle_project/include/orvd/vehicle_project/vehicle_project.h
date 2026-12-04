@@ -1,11 +1,13 @@
 #pragma once
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -227,6 +229,49 @@ struct ResolvedSubsystemInitialState {
     const SubsystemDefinition& model);
 [[nodiscard]] std::string SubsystemObjectAddress(const std::string& instance_path,
                                                  const std::string& relative_address);
+[[nodiscard]] inline const SubsystemInstance& SubsystemInstanceAt(
+    std::span<const SubsystemInstance> instances, std::string_view path) {
+    const auto separator = path.find('/');
+    const auto found =
+        std::ranges::find(instances, path.substr(0, separator), &SubsystemInstance::name);
+    if (found == instances.end())
+        throw std::invalid_argument("unknown subsystem instance '" + std::string(path) + "'");
+    if (separator == path.npos)
+        return *found;
+    return SubsystemInstanceAt(found->model->subsystems, path.substr(separator + 1));
+}
+
+// The root owns its local records; each descendant has an address in declaration order.
+template <class Model, class Visitor>
+void VisitSubsystemInstances(const Model& model, Visitor&& visit,
+                             const std::string& parent_path = {}) {
+    for (const auto& instance : model.subsystems) {
+        const auto path = SubsystemObjectAddress(parent_path, instance.name);
+        visit(instance, path);
+        VisitSubsystemInstances(*instance.model, visit, path);
+    }
+}
+
+// Parts belong to each instance. Shared definitions contribute one wheel section
+// with all of its interface addresses. These views borrow the model they describe.
+struct ProjectVisualInstance {
+    std::string path;
+    const SubsystemDefinition& model;
+};
+
+struct ProjectWheelSection {
+    const SubsystemDefinition& definition;
+    std::vector<std::string> interfaces;
+};
+
+struct ProjectVisuals {
+    std::vector<ProjectVisualInstance> instances;
+    std::vector<ProjectWheelSection> wheel_sections;
+};
+
+[[nodiscard]] ProjectVisuals CollectProjectVisuals(const SubsystemDefinition& model);
+[[nodiscard]] std::string SerializeProjectVisuals(const ProjectVisuals& visuals);
+
 [[nodiscard]] std::optional<std::string_view> ProjectLocalNameError(std::string_view name);
 
 struct VehicleProject {

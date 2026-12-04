@@ -43,11 +43,13 @@ export function SubjectPropertyList(props: {
 
   useEffect(() => {
     if (focusRequest?.property == null || focusRequest.serial === focusedSerial.current || !sameSubject(focusRequest.subject, selection)) return;
-    const input = body.current?.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-property="${CSS.escape(focusRequest.property)}"] :is(input, select)`);
-    if (input === null || input === undefined) return;
+    const row = body.current?.querySelector<HTMLElement>(`[data-property="${CSS.escape(focusRequest.property)}"]`);
+    if (!row) return;
+    const target = row.querySelector<HTMLInputElement | HTMLSelectElement>('input, select') ?? row;
+    if (target === row) row.tabIndex = -1;
     focusedSerial.current = focusRequest.serial;
-    input.focus();
-    if (input instanceof HTMLInputElement) input.select();
+    target.focus();
+    if (target instanceof HTMLInputElement) target.select();
   }, [focusRequest, selection, props.properties]);
 
   return (

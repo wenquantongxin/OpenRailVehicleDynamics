@@ -165,6 +165,31 @@ test('opening the three-car project checks and runs the train, then plays it on 
   await page.goto(origin);
   await page.getByRole('button', { name: 'three_car', exact: true }).click();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  const address = 'car_2/front_bogie_frame';
+  await page.getByRole('button', { name: /Side 侧视/ }).click();
+  const canvas = page.locator('canvas');
+  const box = await canvas.boundingBox();
+  assert.ok(box);
+  // Zoom onto the second car's front bogie and pick its visible running gear.
+  await page.mouse.move(box.x + box.width * 0.392, box.y + box.height * 0.503);
+  await page.mouse.wheel(0, -2400);
+  const bogie = { x: box.width * 0.406, y: box.height * 0.506 };
+  await canvas.hover({ position: bogie });
+  await page.locator('.hover-label:visible').filter({ hasText: `Rigid body · ${address}` }).waitFor();
+  await canvas.click({ position: bogie });
+  const selected = page.locator('.tree-row .row-label[aria-current="true"]');
+  await selected.getByText('front_bogie_frame', { exact: true }).waitFor();
+  await page.locator('.selection-name').filter({ hasText: address }).waitFor();
+  await page.locator('.read-only[data-property="mass_kilograms"]').waitFor();
+  assert.equal(await selected.count(), 1);
+  assert.equal(await page.getByRole('button', { name: /Remove 删除/ }).count(), 0);
+
+  // The same point picks the individual part once the tree highlights its body.
+  await page.locator('[data-element="rigid_body:car_2/carbody"] .row-label').click();
+  await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
+  await canvas.hover({ position: bogie });
+  await page.locator('.hover-label:visible').filter({ hasText: 'car_2/front_bogie_frame_' }).waitFor();
+
   await page.locator('[data-row="wheel_rail"] .row-label').click();
   await page.locator('[data-subject="settings/wheel"] .row-label').click();
   const radius = page.locator('[data-property="nominal_rolling_radius_meters"] input');
@@ -199,7 +224,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
   assert.ok(!first.equals(await sceneImage(page)), 'the archived three-car train moves during playback');
 });
 
-test('a refusal in a referenced body names its full address and field', async (t) => {
+test('a child mass refusal selects its body and focuses its read-only mass', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   const template = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json');
   const root = JSON.parse(await readFile(template, 'utf8'));
@@ -215,7 +240,10 @@ test('a refusal in a referenced body names its full address and field', async (t
   await page.getByRole('button', { name: 'invalid_subsystem', exact: true }).click();
   await page.getByRole('button', { name: /Check failed/ }).waitFor();
   const item = (await openMessages(page)).getByRole('listitem').filter({ hasText: 'payload/body' });
-  await item.getByText('mass_kilograms', { exact: true }).waitFor();
   assert.match(await item.innerText(), /finite positive mass/);
-  assert.equal(await item.getByRole('button').count(), 0);
+  await item.getByRole('button').click();
+  await page.locator('.selection-name').filter({ hasText: 'payload/body' }).waitFor();
+  const mass = page.locator('.read-only[data-property="mass_kilograms"]:focus');
+  await mass.waitFor();
+  assert.equal(await mass.evaluate((row) => getComputedStyle(row).outlineStyle), 'solid');
 });

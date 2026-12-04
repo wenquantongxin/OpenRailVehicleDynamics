@@ -153,7 +153,7 @@ export class VehiclePreviewScene {
     this.root.rotation.x = Math.PI / 2;
     this.root.add(this.vehicle);
     this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
-    this.drawWheels(preview, visualGeometry?.wheelSection ?? standardWheelSectionSizes);
+    this.drawWheels(preview, visualGeometry?.wheelSections);
     this.drawFrames(preview);
     this.drawJoints(preview);
     this.drawForceElements(preview);
@@ -200,14 +200,20 @@ export class VehiclePreviewScene {
   }
 
   /** Each wheel turned about its outward spin axis, the lathe's +y, at its datum in the drawing frame. */
-  private drawWheels(preview: Preview, sizes: WheelSectionSizes): void {
-    const sections = new Map<number, WheelSection>();
+  private drawWheels(preview: Preview, sizesByInterface?: ReadonlyMap<string, WheelSectionSizes>): void {
+    const geometries = new Map<WheelSectionSizes, Map<number, WheelSection>>();
     for (const wheel of preview.wheels) {
       const body = this.bodyDrawings.get(elementKey(wheel.wheelBody));
       if (body === undefined) {
         throw new Error(`the preview draws a wheel of '${wheel.element.name}' on '${wheel.wheelBody.name}', which it does not draw`);
       }
       const radius = wheel.nominalRollingRadiusMeters;
+      const sizes = sizesByInterface?.get(wheel.element.name) ?? standardWheelSectionSizes;
+      let sections = geometries.get(sizes);
+      if (!sections) {
+        sections = new Map();
+        geometries.set(sizes, sections);
+      }
       let section = sections.get(radius);
       if (section === undefined) {
         section = buildWheelSection(radius, sizes);

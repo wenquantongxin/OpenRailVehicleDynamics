@@ -15,6 +15,7 @@ import { elementKindTitle } from './find_element_kind_title.ts';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
 import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropertyList.tsx';
+import { WrappableElementName } from './WrappableElementName.tsx';
 
 // The property panel. For a selected element: its properties, the control that
 // removes it, and the question a removal asks; for an element that is
@@ -44,7 +45,7 @@ export function SelectionPropertyPanel(props: {
 }) {
   const { state } = props;
   const { selection, creation, attachmentChange } = state;
-  const elements = state.outline?.elements ?? [];
+  const elements = state.outline?.elements.filter((element) => !element.name.includes('/')) ?? [];
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
   const selectElement = (element: ElementReference) => props.onSelect({ element });
@@ -162,6 +163,19 @@ export function SelectionPropertyPanel(props: {
           onRemove={state.properties.some((reading) => reading.editable) ? () => props.onRequestRemoval(selectedElement) : null}
         />
         {below}
+      </>
+    );
+  } else if ('instance' in selection) {
+    const group = selectedPath?.at(-2)?.title;
+    shown = (
+      <>
+        <div className="selection-head">
+          <div className="selection-title">
+            {group && <span className="selection-kind"><BilingualTitleText title={group} /></span>}
+            <span className="selection-name"><WrappableElementName name={selection.instance} /></span>
+          </div>
+        </div>
+        {properties}
       </>
     );
   } else {

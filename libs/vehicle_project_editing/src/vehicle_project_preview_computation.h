@@ -7,7 +7,7 @@
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
-#include "orvd/configuration/vehicle_definition.h"
+#include "orvd/configuration/mechanical_assembly_input.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project_editing/vehicle_project_preview.h"
@@ -26,17 +26,11 @@ struct PreviewTrack {
 void DrawProjectTrack(const PreviewTrack& track, double first, double last,
                       VehicleProjectPreview& preview);
 
-// The preview of the checked project at `project_revision` (vehicle_project_preview.h).
-//
-// `vehicle` is the definition generated from the project and `model` the
-// multibody model the mechanical assembly built from it. The project must have
-// passed its initial-position invariants and, when it has a contact record, the
-// contact declaration check, so every interface names a carrier and a wheel
-// body that turns with it.
+// Draw the assembled positions, using the declarations' original object addresses for selection.
 [[nodiscard]] VehicleProjectPreview ComputeVehicleProjectPreview(
     const Eigen::VectorXd& positions, std::optional<std::array<double, 2>> track_station_range,
-    const configuration::VehicleDefinition& vehicle,
-    const configuration::VehicleContactRecord* contact,
+    const configuration::MechanicalAssemblyInput& input,
+    const configuration::VehicleWheelContactConfiguration* wheel,
     const multibody_model::MultibodyModel& model, const std::optional<PreviewTrack>& track,
     std::uint64_t project_revision);
 

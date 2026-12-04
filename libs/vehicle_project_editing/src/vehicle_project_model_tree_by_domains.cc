@@ -22,6 +22,7 @@ namespace {
 
 using vehicle_project::ElementKind;
 using vehicle_project::ElementReference;
+using vehicle_project::SubsystemObjectAddress;
 using vehicle_project::VehicleProject;
 
 // Row keys. A row of its own, a domain or settings, has a word without ':'
@@ -34,6 +35,16 @@ using vehicle_project::VehicleProject;
 // still has a row for each.
 class ElementRowKeys {
   public:
+    explicit ElementRowKeys(std::string path = {}) : path_(std::move(path)) {}
+
+    [[nodiscard]] std::string DomainKey(std::string key) const {
+        return path_.empty() ? key : key + ":" + path_;
+    }
+    [[nodiscard]] std::string Address(const std::string& name) const {
+        return SubsystemObjectAddress(path_, name);
+    }
+    [[nodiscard]] bool AtRoot() const { return path_.empty(); }
+
     std::string KeyOf(const ElementReference& element) {
         const std::size_t count = ++listed_[{element.kind, element.name}];
         std::string key(vehicle_project::ElementKindWord(element.kind));
@@ -44,11 +55,13 @@ class ElementRowKeys {
     }
 
   private:
+    std::string path_;
     std::map<std::pair<ElementKind, std::string>, std::size_t> listed_;
 };
 
-ModelTreeNode ElementRow(ElementRowKeys& keys, const ElementReference& element) {
-    return {.key = keys.KeyOf(element), .subject = element};
+ModelTreeNode ElementRow(ElementRowKeys& keys, ElementReference element) {
+    element.name = keys.Address(element.name);
+    return {.key = keys.KeyOf(element), .subject = std::move(element)};
 }
 
 ModelTreeNode SettingsRow(ProjectSettings settings, Title title,
@@ -85,7 +98,7 @@ ModelTreeNode DescribeGlobals() {
         }};
 }
 
-std::map<std::string, std::vector<ElementReference>> GeometryByBody(const VehicleProject& project) {
+std::map<std::string, std::vector<ElementReference>> GeometryByBody(const auto& project) {
     std::map<std::string, std::vector<ElementReference>> by_body;
     if (project.visual_definition) {
         VisitVisualPartsInOrder(*project.visual_definition, [&](const auto& part) {
@@ -98,10 +111,10 @@ std::map<std::string, std::vector<ElementReference>> GeometryByBody(const Vehicl
 // Every rigid body with its markers and geometry, then the markers whose body
 // the project does not have. A marker is listed under the first body of its
 // body's name.
-ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys) {
-    ModelTreeNode bodies{.key = "bodies",
-                         .title = Title{.en = "Bodies", .zh = "刚体"},
-                         .creates = {{.kind = ElementKind::kRigidBody}}};
+ModelTreeNode DescribeBodies(const auto& project, ElementRowKeys& keys) {
+    ModelTreeNode bodies{.key = keys.DomainKey("bodies"), .title = Title{.en = "Bodies", .zh = "刚体"}};
+    if (keys.AtRoot())
+        bodies.creates.push_back({.kind = ElementKind::kRigidBody});
     const auto& frames = project.vehicle_definition.fixed_frames;
     std::vector<bool> listed(frames.size(), false);
     auto parts_by_body = GeometryByBody(project);
@@ -109,16 +122,18 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
          project.vehicle_definition.rigid_bodies) {
         ModelTreeNode body_row = ElementRow(keys, {ElementKind::kRigidBody, body.name});
         // An unattached or conflicting body's row says what is the matter.
-        const RigidBodyAttachment attachment = ReadRigidBodyAttachment(project, body.name);
-        if (attachment.state == RigidBodyAttachmentState::kUnattached ||
-            attachment.state == RigidBodyAttachmentState::kConflicting) {
-            body_row.note = attachment.note;
+        if constexpr (std::same_as<std::remove_cvref_t<decltype(project)>, VehicleProject>) {
+            const RigidBodyAttachment attachment = ReadRigidBodyAttachment(project, body.name);
+            if (attachment.state == RigidBodyAttachmentState::kUnattached ||
+                attachment.state == RigidBodyAttachmentState::kConflicting)
+                body_row.note = attachment.note;
         }
-        ModelTreeNode markers{
-            .key = "markers:" + body_row.key,
-            .title = Title{.en = "Markers", .zh = "标记点"},
-            .creates = {{.kind = ElementKind::kFixedFrame,
-                         .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}}}};
+        ModelTreeNode markers{.key = "markers:" + body_row.key,
+                              .title = Title{.en = "Markers", .zh = "标记点"}};
+        if (keys.AtRoot())
+            markers.creates.push_back(
+                {.kind = ElementKind::kFixedFrame,
+                 .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
         for (std::size_t index = 0; index < frames.size(); ++index) {
             if (!listed[index] && frames[index].body_name == body.name) {
                 markers.children.push_back(
@@ -129,11 +144,12 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
         body_row.children.push_back(std::move(markers));
         ModelTreeNode geometry{.key = "geometry:" + body_row.key,
                                .title = Title{.en = "Geometry", .zh = "几何"}};
-        for (const ElementKind kind :
-             {ElementKind::kVisualBox, ElementKind::kVisualCylinder, ElementKind::kVisualSphere}) {
-            geometry.creates.push_back(
-                {.kind = kind,
-                 .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
+        if (keys.AtRoot()) {
+            for (const ElementKind kind :
+                 {ElementKind::kVisualBox, ElementKind::kVisualCylinder, ElementKind::kVisualSphere})
+                geometry.creates.push_back(
+                    {.kind = kind,
+                     .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
         }
         if (const auto found = parts_by_body.find(body.name); found != parts_by_body.end()) {
             for (const ElementReference& part : found->second) {
@@ -145,7 +161,7 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
         bodies.children.push_back(std::move(body_row));
     }
     ModelTreeNode owner_not_found{
-        .key = "markers_owner_not_found",
+        .key = keys.DomainKey("markers_owner_not_found"),
         .title = Title{.en = "Owner not found", .zh = "归属未解析"},
         .note = Title{.en = "Markers and shapes naming a body this project does not have.",
                       .zh = "所指刚体不在本工程中的标记点和外形。"}};
@@ -167,14 +183,15 @@ ModelTreeNode DescribeBodies(const VehicleProject& project, ElementRowKeys& keys
 }
 
 // One list of the elements of `kinds`, in outline order, creating any of them.
-ModelTreeNode DescribeElementList(const VehicleProject& project, ElementRowKeys& keys,
+ModelTreeNode DescribeElementList(const auto& project, ElementRowKeys& keys,
                                   std::string key, Title title,
                                   std::span<const ElementKind> kinds) {
-    ModelTreeNode list{.key = std::move(key), .title = std::move(title)};
+    ModelTreeNode list{.key = keys.DomainKey(std::move(key)), .title = std::move(title)};
     for (const ElementKind kind : kinds) {
-        for (const std::string& name : CollectElementNames(project, kind)) {
-            list.children.push_back(ElementRow(keys, {kind, name}));
-        }
+        vehicle_project::VisitElementKind(kind, [&]<typename Kind>(Kind) {
+            for (const auto& record : *Kind::Records(project))
+                list.children.push_back(ElementRow(keys, {kind, record.*Kind::kElementName}));
+        });
     }
     return list;
 }
@@ -197,13 +214,13 @@ ModelTreeNode DescribeJoints(const VehicleProject& project, ElementRowKeys& keys
 }
 
 // The force elements, each kind of which the row creates.
-ModelTreeNode DescribeForceElements(const VehicleProject& project, ElementRowKeys& keys) {
+ModelTreeNode DescribeForceElements(const auto& project, ElementRowKeys& keys) {
     ModelTreeNode force_elements =
         DescribeElementList(project, keys, "force_elements", {.en = "Force elements", .zh = "力元"},
                             internal::kForceElementKinds);
-    for (const ElementKind kind : internal::kForceElementKinds) {
-        force_elements.creates.push_back({.kind = kind});
-    }
+    if (keys.AtRoot())
+        for (const ElementKind kind : internal::kForceElementKinds)
+            force_elements.creates.push_back({.kind = kind});
     return force_elements;
 }
 
@@ -213,20 +230,22 @@ ModelTreeNode DescribeForceElements(const VehicleProject& project, ElementRowKey
 ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclaration& declaration,
                                       ElementRowKeys& keys) {
     ModelTreeNode carriers{
-        .key = "contact_carriers",
+        .key = keys.DomainKey("contact_carriers"),
         .title = Title{.en = "Contact carriers", .zh = "接触承载体"},
         .note = Title{.en = "The bodies carrying the wheel-rail contacts: rigid wheelsets, or axle "
                             "bridges whose wheels turn independently.",
-                      .zh = "承担轮轨接触的刚体：刚性轮对，或车轮独立旋转的轴桥。"},
-        .creates = {{.kind = ElementKind::kContactCarrier}}};
+                      .zh = "承担轮轨接触的刚体：刚性轮对，或车轮独立旋转的轴桥。"}};
+    if (keys.AtRoot())
+        carriers.creates.push_back({.kind = ElementKind::kContactCarrier});
     const auto& interfaces = declaration.interfaces;
     std::vector<bool> listed(interfaces.size(), false);
     for (const configuration::VehicleContactCarrierDeclaration& carrier : declaration.carriers) {
         ModelTreeNode carrier_row =
             ElementRow(keys, {ElementKind::kContactCarrier, carrier.carrier_name});
-        carrier_row.creates.push_back(
-            {.kind = ElementKind::kContactInterface,
-             .fixed_properties = {{"carrier_name", ReferencedElementName{carrier.carrier_name}}}});
+        if (keys.AtRoot())
+            carrier_row.creates.push_back(
+                {.kind = ElementKind::kContactInterface,
+                 .fixed_properties = {{"carrier_name", ReferencedElementName{carrier.carrier_name}}}});
         for (std::size_t index = 0; index < interfaces.size(); ++index) {
             if (!listed[index] && interfaces[index].carrier_name == carrier.carrier_name) {
                 carrier_row.children.push_back(ElementRow(
@@ -237,7 +256,7 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
         carriers.children.push_back(std::move(carrier_row));
     }
     ModelTreeNode owner_not_found{
-        .key = "contact_interfaces_owner_not_found",
+        .key = keys.DomainKey("contact_interfaces_owner_not_found"),
         .title = Title{.en = "Owner not found", .zh = "归属未解析"},
         .note = Title{.en = "Wheel-rail contacts naming a carrier this project does not have.",
                       .zh = "所指承载体不在本工程中的轮轨接触。"}};
@@ -269,6 +288,32 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
         wheel_rail.children.push_back(
             DescribeContactCarriers(project.contact_record->definition.declaration, keys));
     return wheel_rail;
+}
+
+ModelTreeNode DescribeSubsystems(const std::vector<vehicle_project::SubsystemInstance>& instances,
+                                 const ElementRowKeys& parent) {
+    ModelTreeNode subsystems{.key = parent.DomainKey("subsystems"),
+                             .title = Title{"Subsystems", "子系统"}};
+    for (const auto& instance : instances) {
+        const auto path = parent.Address(instance.name);
+        ElementRowKeys keys(path);
+        ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
+        const auto& model = *instance.model;
+        row.children.push_back(DescribeBodies(model, keys));
+        row.children.push_back(DescribeElementList(model, keys, "joints", {"Joints", "铰"},
+                                                   internal::kJointKinds));
+        row.children.push_back(DescribeForceElements(model, keys));
+        if (model.contact_declaration) {
+            ModelTreeNode contact{.key = keys.DomainKey("wheel_rail"),
+                                  .title = Title{"Wheel-rail", "轮轨"}};
+            contact.children.push_back(DescribeContactCarriers(*model.contact_declaration, keys));
+            row.children.push_back(std::move(contact));
+        }
+        if (!model.subsystems.empty())
+            row.children.push_back(DescribeSubsystems(model.subsystems, keys));
+        subsystems.children.push_back(std::move(row));
+    }
+    return subsystems;
 }
 
 }  // namespace
@@ -367,10 +412,7 @@ std::vector<ModelTreeNode> DescribeModelTree(
         track.note = kNotConfigured;
     }
     domains.push_back(std::move(track));
-    domains.push_back(NotProvidedRow("substructures", {.en = "Substructures", .zh = "子结构"},
-                                     {.en = "Other models included in this one, nested to any "
-                                            "depth.",
-                                      .zh = "引入本模型的其他模型，可逐层嵌套。"}));
+    domains.push_back(DescribeSubsystems(project.subsystems, keys));
     return domains;
 }
 

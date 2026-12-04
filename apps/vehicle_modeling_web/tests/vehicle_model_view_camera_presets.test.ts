@@ -103,7 +103,7 @@ test('an empty body gains camera bounds with its first solid shape', () => {
       element: { kind: 'part_box', name: 'box' }, body, shape: 'box', appearance: 'structure',
       center_in_body_frame_meters: [0, 0, 0], size_meters: [1, 1, 1], corner_radius_meters: 0,
     }],
-    wheel_section: null, problems: [],
+    wheel_sections: [], problems: [],
   });
   const bounds = new VehiclePreviewScene(preview, geometry, palette).bounds();
   assert.ok(bounds);

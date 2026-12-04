@@ -36,6 +36,7 @@ struct ProjectMechanicalDeclaration {
 [[nodiscard]] double RequireProjectGravity(const VehicleProject& project);
 
 struct PlacedProjectInitialState {
+    configuration::MechanicalAssemblyInput assembly_input;
     configuration::MechanicalInitialState mechanical;
     std::vector<configuration::ResolvedBodyPlacement> body_placements;
     // The declared line extended to include all initial body stations. Absent in world coordinates.

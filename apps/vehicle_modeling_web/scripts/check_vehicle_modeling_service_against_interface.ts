@@ -706,7 +706,7 @@ async function checkSingleBody(origin: string, startingPoint: ProjectStartingPoi
 
   const visualDefinition = state.visualGeometry ?? fail(`${startingPoint.name} starts without drawable geometry`);
   assert.deepEqual(visualDefinition.problems, []);
-  assert.equal(visualDefinition.wheelSection, null, 'the single body states a wheel section');
+  assert.equal(visualDefinition.wheelSections.size, 0, 'the single body states a wheel section');
   const preview = state.preview ?? fail('no preview after a passed check');
   assert.deepEqual(
     preview.rigidBodies.map((drawing) => drawing.element),

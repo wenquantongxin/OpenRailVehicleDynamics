@@ -173,7 +173,7 @@ const titles = [
   ['Contact computation', '接触计算'],
   ['Contact carriers', '接触承载体'],
   ['Track', '线路'],
-  ['Substructures', '子结构'],
+  ['Subsystems', '子系统'],
   ['Rigid body', '刚体'],
   ['Marker', '标记点'],
   ['Revolute joint', '转动铰'],

@@ -153,6 +153,10 @@ VehicleProjectEditingSession::VehicleProjectEditingSession(
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
     const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
+    const auto* element = std::get_if<ElementReference>(&subject);
+    if (std::holds_alternative<InstanceSubject>(subject) || (element && element->name.contains('/')))
+        return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
+                                                  "the referenced instance is read-only"});
     vehicle_project::VehicleProject edited = project_;
     if (const auto* settings = std::get_if<ProjectSettings>(&subject)) {
         const auto changed =
@@ -163,7 +167,6 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
             AdoptEdit(std::move(edited), *settings == ProjectSettings::kSimulationSettings);
         return subject;
     }
-    const auto* element = std::get_if<ElementReference>(&subject);
     const auto assigned =
         element ? internal::AssignElementProperty(edited, *element, property_name, value)
                       .and_then([&](const ElementReference& result) {
@@ -484,7 +487,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         const auto& system =
             checked_assembly_ ? checked_assembly_->vehicle_system() : *mechanical_draft;
         const auto& model = system.model();
-        const auto draw = [&](const Eigen::VectorXd& positions,
+        const auto draw = [&](const configuration::MechanicalAssemblyInput& input,
+                              const Eigen::VectorXd& positions,
                               std::optional<std::array<double, 2>> range,
                               std::span<const configuration::ResolvedBodyPlacement> placements) {
             const auto contact = vehicle_project::RootContactSettings(project_);
@@ -493,12 +497,13 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
                 track.emplace(*line, *project_.track, placements, rails,
                               contact ? &*contact : nullptr, irregularity.get());
             }
-            return internal::ComputeVehicleProjectPreview(positions, range, declaration->vehicle,
-                                                         declaration->contact(), model, track, revision_);
+            return internal::ComputeVehicleProjectPreview(
+                positions, range, input, contact ? &contact->wheel : nullptr, model, track, revision_);
         };
         try {
             if (checked_assembly_) {
-                preview_ = draw(checked_assembly_->initial_context().generalized_positions(),
+                preview_ = draw(checked_assembly_->assembly_input(),
+                                checked_assembly_->initial_context().generalized_positions(),
                                 checked_assembly_->initial_track_station_range_meters(),
                                 checked_assembly_->body_placements());
             } else {
@@ -506,7 +511,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
                 Eigen::VectorXd positions = Eigen::VectorXd::Zero(model.num_generalized_positions());
                 configuration::CalcInitialGeneralizedPositions(
                     model, placed.mechanical.PositionsInWorld(), positions);
-                preview_ = draw(positions, placed.track_station_range_meters, placed.body_placements);
+                preview_ = draw(placed.assembly_input, positions, placed.track_station_range_meters,
+                                placed.body_placements);
             }
         } catch (const std::invalid_argument& refusal) {
             report.refusals.push_back(LocateRefusal(project_, refusal));

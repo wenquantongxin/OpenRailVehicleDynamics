@@ -623,19 +623,22 @@ template <typename Record>
 inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<Record>{});
 
 // Visits the mechanical record and the initial record it owns, if present.
-template <typename Kind, typename Project, typename Record, typename Visit>
-void VisitPropertyRecords(Project& project, Record& record, Visit visit) {
+template <typename Kind, typename State, typename Record, typename Visit>
+void VisitPropertyRecords(State* state, const std::string& initial_name, Record& record, Visit visit) {
     visit(record);
     if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
-        if (Kind::HasInitialRecord(record)) {
-            auto& initial = project.initial_state.*Kind::kInitialRecords;
-            const auto found =
-                std::ranges::find(initial, record.*Kind::kElementName, Kind::kInitialName);
-            if (found != initial.end()) {
+        if (state && Kind::HasInitialRecord(record)) {
+            auto& initial = state->*Kind::kInitialRecords;
+            const auto found = std::ranges::find(initial, initial_name, Kind::kInitialName);
+            if (found != initial.end())
                 visit(*found);
-            }
         }
     }
+}
+
+template <typename Kind, typename Project, typename Record, typename Visit>
+void VisitPropertyRecords(Project& project, Record& record, Visit visit) {
+    VisitPropertyRecords<Kind>(&project.initial_state, record.*Kind::kElementName, record, visit);
 }
 
 // Whether the one plain text member KindRecords' table lists is the member

@@ -78,10 +78,10 @@ ProjectMechanicalDeclaration::AssembleMechanics(double gravity_meters_per_second
 PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project,
                                                    const track_geometry::TrackGeometry* line) {
     PlacedProjectInitialState placed;
-    placed.mechanical = WithProjectLocations(
-        internal::ResolveInitializedModel(ProjectModel(project)), [&](const auto& input) {
-            return configuration::PlaceMechanicalInitialState(input, line, placed.body_placements);
-        });
+    placed.assembly_input = internal::ResolveInitializedModel(ProjectModel(project));
+    placed.mechanical = WithProjectLocations(placed.assembly_input, [&](const auto& input) {
+        return configuration::PlaceMechanicalInitialState(input, line, placed.body_placements);
+    });
     placed.track_station_range_meters = StationRange(line, placed.body_placements);
     return placed;
 }

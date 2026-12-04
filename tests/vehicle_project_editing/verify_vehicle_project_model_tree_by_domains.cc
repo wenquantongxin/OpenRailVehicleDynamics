@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -20,6 +21,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_project_editing/vehicle_project_model_tree_by_domains.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
+#include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
 
@@ -279,8 +281,8 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
         {.en = "Globals", .zh = "全局"},     {.en = "Bodies", .zh = "刚体"},
         {.en = "Joints", .zh = "铰"},        {.en = "Force elements", .zh = "力元"},
         {.en = "Constraints", .zh = "约束"}, {.en = "Wheel-rail", .zh = "轮轨"},
-        {.en = "Track", .zh = "线路"},       {.en = "Substructures", .zh = "子结构"}};
-    const std::vector<bool> domains_provided = {true, true, true, true, false, true, true, false};
+        {.en = "Track", .zh = "线路"},       {.en = "Subsystems", .zh = "子系统"}};
+    const std::vector<bool> domains_provided = {true, true, true, true, false, true, true, true};
     Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has not eight domains");
     for (std::size_t index = 0; index < tree.size(); ++index) {
         Require(tree[index].title == domain_titles[index] &&
@@ -643,6 +645,64 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
             "the tree of a project failing its check differs");
 }
 
+void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
+    using vehicle_project::SubsystemDefinition;
+    using vehicle_project_editing::InstanceSubject;
+    auto leaf = std::make_shared<SubsystemDefinition>(ProjectModel(PlacedProjectWithContact(vehicle)));
+    leaf->vehicle_definition.fixed_frames.push_back(
+        {.name = "marker.with.dots", .body_name = "front_bogie_frame"});
+    auto assembly = std::make_shared<SubsystemDefinition>();
+    assembly->subsystems.push_back({"inner", {false, "inner.json"}, {}, leaf});
+    VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
+    const std::array<std::optional<double>, 3> station{307.85, {}, {}};
+    root.subsystems.push_back({"first", {false, "outer.json"},
+                               {{ElementKind::kRigidBody, "inner/front_bogie_frame",
+                                 {{"position_meters", station}}}},
+                               assembly});
+    root.subsystems.push_back({"second", {false, "outer.json"}, {}, assembly});
+
+    const auto tree = vehicle_project_editing::DescribeModelTree(root);
+    const auto& instances = DomainTitled(tree, "Subsystems").children;
+    Require(instances.size() == 2 &&
+                instances[0].subject == PropertySubject{InstanceSubject{"first"}} &&
+                instances[1].subject == PropertySubject{InstanceSubject{"second"}},
+            "the root's instances are not in declaration order");
+    const auto& nested = DomainTitled(instances.front().children, "Subsystems").children;
+    Require(nested.size() == 1 && nested.front().subject == PropertySubject{InstanceSubject{"first/inner"}},
+            "the nested instance is missing or has the wrong address");
+    const auto& contents = nested.front().children;
+    const auto name = leaf->contact_declaration->carriers.front().carrier_name;
+    Require(RowOf(contents, {ElementKind::kRigidBody, "first/inner/" + name}) &&
+                RowOf(contents, {ElementKind::kContactCarrier, "first/inner/" + name}) &&
+                RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
+            "scoped rows lose a kind or split a local name at a dot");
+    Require(KeysOf(tree).size() == RowsOf(tree).size(), "two instance rows share a key");
+    for (const auto& entry : RowsOf(instances)) {
+        Require(entry.row->creates.empty() && entry.row->attaches.empty() && !SettingsOf(*entry.row),
+                "a child row offers structural editing or repeats root settings");
+    }
+
+    const auto attachment = vehicle_project_editing::ReadRigidBodyAttachment(
+        root, "second/inner/front_leading_right_axlebox_carrier");
+    Require(attachment.joint == ElementReference{ElementKind::kRevoluteJoint,
+                "second/inner/front_leading_right_axlebox_carrier_pivot"} &&
+            attachment.held_at == ElementReference{ElementKind::kFixedFrame,
+                "second/inner/front_leading_right_axlebox_carrier_pivot_wheelset_side_attachment"} &&
+            !attachment.can_become_free && !attachment.can_take_joint,
+            "attachment links do not select their instance, or offer a structural edit");
+
+    const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};
+    const auto properties = vehicle_project_editing::ReadSubjectProperties(root, body);
+    const auto position = std::ranges::find_if(properties, [](const auto& reading) {
+        return reading.description.name == "initial_state.position_meters";
+    });
+    Require(position != properties.end() && std::get<Eigen::Vector3d>(*position->value).x() == 307.85 &&
+                position->description.component_titles[0].en == "Station",
+            "the instance panel must show its effective track station");
+    Require(std::ranges::none_of(properties, [](const auto& p) { return p.description.editable; }),
+            "a referenced body's property is editable");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -660,6 +720,7 @@ int main(int argc, char** argv) {
             editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(gz18));
         VerifyEveryElementOnceInItsPlace(PlacedProjectWithContact(irw));
+        VerifyNestedInstanceTree(gz18);
         VerifyTreeFollowsEdits(gz18);
         VerifyBodyRowsCarryAttachmentNotes(gz18);
         VerifyRecordsAProjectFileCanHold(gz18);

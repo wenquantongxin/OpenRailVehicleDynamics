@@ -22,8 +22,8 @@ using vehicle_project::ElementKind;
 
 VehicleProjectPreview ComputeVehicleProjectPreview(
     const Eigen::VectorXd& positions, std::optional<std::array<double, 2>> track_station_range,
-    const configuration::VehicleDefinition& vehicle,
-    const configuration::VehicleContactRecord* contact,
+    const configuration::MechanicalAssemblyInput& input,
+    const configuration::VehicleWheelContactConfiguration* wheel,
     const multibody_model::MultibodyModel& model, const std::optional<PreviewTrack>& track,
     std::uint64_t project_revision) {
     VehicleProjectPreview preview{.project_revision = project_revision};
@@ -47,84 +47,88 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     const auto context = model.CreateDefaultContext();
     model.SetGeneralizedPositions(context.get(), positions);
 
-    const auto pose_of_frame = [&](const std::string& frame_name) {
-        const auto frame = model.GetFrameByName(configuration::SolverObjectName(frame_name));
+    const auto pose_of_frame = [&](const std::string& address) {
+        const auto frame = model.GetFrameByName(configuration::SolverObjectName(address));
         return model.CalcPoseInWorld(*context, frame);
     };
-
-    for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
-        const multibody_model::RigidPose pose =
-            model.CalcPoseInWorld(*context, model.GetRigidBodyByName(body.name));
-        preview.rigid_bodies.push_back({body.name, pose.rotation(), pose.translation()});
-    }
-    for (const configuration::VehicleFixedFrameDefinition& frame : vehicle.fixed_frames) {
-        const multibody_model::RigidPose pose = pose_of_frame(frame.name);
-        preview.fixed_frames.push_back({frame.name, pose.rotation(), pose.translation()});
-    }
-
-    // A joint keeps the origins of its two frames together.
-    for (const configuration::VehicleRevoluteJointDefinition& joint : vehicle.revolute_joints) {
-        const multibody_model::RigidPose parent_frame = pose_of_frame(joint.parent_frame_name);
-        preview.revolute_joints.push_back(
-            {joint.name, parent_frame.translation(),
-             parent_frame.rotation() * joint.axis_in_parent_frame.normalized()});
-    }
-    const auto draw_joint_locations = [&](const auto& joints,
-                                          std::vector<JointLocationDrawing>& drawings) {
-        for (const auto& joint : joints) {
-            drawings.push_back({joint.name, pose_of_frame(joint.parent_frame_name).translation()});
-        }
+    const auto pose_of_body = [&](const std::string& address) {
+        const auto body = model.GetRigidBodyByName(configuration::SolverObjectName(address));
+        return model.CalcPoseInWorld(*context, body);
     };
-    draw_joint_locations(vehicle.ball_rpy_joints, preview.ball_rpy_joints);
-    draw_joint_locations(vehicle.weld_joints, preview.weld_joints);
 
-    const auto draw_force_elements = [&](ElementKind kind, const auto& elements) {
-        for (const auto& element : elements) {
-            preview.force_elements.push_back(
-                {{kind, element.name},
-                 pose_of_frame(element.reference_frame_name).translation(),
-                 pose_of_frame(element.opposite_frame_name).translation()});
+    const auto draw_mechanics = [&](const configuration::VehicleDefinition& vehicle) {
+        for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
+            const multibody_model::RigidPose pose = pose_of_body(body.name);
+            preview.rigid_bodies.push_back({body.name, pose.rotation(), pose.translation()});
         }
+        for (const configuration::VehicleFixedFrameDefinition& frame : vehicle.fixed_frames) {
+            const multibody_model::RigidPose pose = pose_of_frame(frame.name);
+            preview.fixed_frames.push_back({frame.name, pose.rotation(), pose.translation()});
+        }
+
+        // A joint keeps the origins of its two frames together.
+        for (const configuration::VehicleRevoluteJointDefinition& joint : vehicle.revolute_joints) {
+            const multibody_model::RigidPose parent_frame = pose_of_frame(joint.parent_frame_name);
+            preview.revolute_joints.push_back(
+                {joint.name, parent_frame.translation(),
+                 parent_frame.rotation() * joint.axis_in_parent_frame.normalized()});
+        }
+        const auto draw_joint_locations = [&](const auto& joints,
+                                              std::vector<JointLocationDrawing>& drawings) {
+            for (const auto& joint : joints) {
+                drawings.push_back({joint.name, pose_of_frame(joint.parent_frame_name).translation()});
+            }
+        };
+        draw_joint_locations(vehicle.ball_rpy_joints, preview.ball_rpy_joints);
+        draw_joint_locations(vehicle.weld_joints, preview.weld_joints);
+
+        const auto draw_force_elements = [&](ElementKind kind, const auto& elements) {
+            for (const auto& element : elements) {
+                preview.force_elements.push_back(
+                    {{kind, element.name},
+                     pose_of_frame(element.reference_frame_name).translation(),
+                     pose_of_frame(element.opposite_frame_name).translation()});
+            }
+        };
+        draw_force_elements(ElementKind::kTranslationalSpringDamper,
+                            vehicle.translational_spring_dampers);
+        draw_force_elements(ElementKind::kRollSpringDamperCouple, vehicle.roll_spring_damper_couples);
+        draw_force_elements(ElementKind::kSeriesSpringViscousDamper,
+                            vehicle.series_spring_viscous_dampers);
+        draw_force_elements(ElementKind::kPointToPointSeriesSpringBilinearDamper,
+                            vehicle.point_to_point_series_spring_bilinear_dampers);
+        draw_force_elements(ElementKind::kSaturatedPiecewiseLinearDamper,
+                            vehicle.saturated_piecewise_linear_dampers);
+        draw_force_elements(ElementKind::kReferenceFrameLinearBushing,
+                            vehicle.reference_frame_linear_bushings);
+        draw_force_elements(ElementKind::kPointToPointLinearSpringDamper,
+                            vehicle.point_to_point_linear_spring_dampers);
+        draw_force_elements(ElementKind::kPointToPointHystereticSpring,
+                            vehicle.point_to_point_hysteretic_springs);
     };
-    draw_force_elements(ElementKind::kTranslationalSpringDamper,
-                        vehicle.translational_spring_dampers);
-    draw_force_elements(ElementKind::kRollSpringDamperCouple, vehicle.roll_spring_damper_couples);
-    draw_force_elements(ElementKind::kSeriesSpringViscousDamper,
-                        vehicle.series_spring_viscous_dampers);
-    draw_force_elements(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-                        vehicle.point_to_point_series_spring_bilinear_dampers);
-    draw_force_elements(ElementKind::kSaturatedPiecewiseLinearDamper,
-                        vehicle.saturated_piecewise_linear_dampers);
-    draw_force_elements(ElementKind::kReferenceFrameLinearBushing,
-                        vehicle.reference_frame_linear_bushings);
-    draw_force_elements(ElementKind::kPointToPointLinearSpringDamper,
-                        vehicle.point_to_point_linear_spring_dampers);
-    draw_force_elements(ElementKind::kPointToPointHystereticSpring,
-                        vehicle.point_to_point_hysteretic_springs);
 
     // One wheel per contact interface, in the declaration's interface order,
     // as vehicle_project_preview.h states. The carrier-frame components R_BW
     // gives are the wheel body's own for the reason scene_observation's
     // scene_topology.h gives for SceneWheelPlacement; the contact declaration
     // check that reason needs has passed, as this function requires.
-    if (contact) {
+    const auto draw_wheels = [&](const configuration::VehicleContactDeclaration& contact) {
         std::unordered_map<std::string, Eigen::Matrix3d> rotation_body_from_profile_of_carrier;
         for (const configuration::VehicleContactCarrierDeclaration& carrier :
-             contact->declaration.carriers) {
+             contact.carriers) {
             rotation_body_from_profile_of_carrier.emplace(
                 carrier.carrier_name, carrier.rotation_body_from_nonspinning_wheel_profile);
         }
-        const double datum_magnitude_meters = contact->wheel.wheel_lateral_datum_magnitude_meters;
+        const double datum_magnitude_meters = wheel->wheel_lateral_datum_magnitude_meters;
         for (const configuration::VehicleContactInterfaceDeclaration& interface :
-             contact->declaration.interfaces) {
+             contact.interfaces) {
             // +magnitude for the right wheel, -magnitude for the left: the
             // sign MakePoseConstants gives the lateral datum in configuration's
             // wheel-rail contact assembly.
             const double signed_lateral_datum_meters =
                 interface.side == wheel_rail_contact::WheelSide::kRight ? datum_magnitude_meters
                                                                         : -datum_magnitude_meters;
-            const multibody_model::RigidPose wheel_body = model.CalcPoseInWorld(
-                *context, model.GetRigidBodyByName(interface.wheel_body_name));
+            const multibody_model::RigidPose wheel_body = pose_of_body(interface.wheel_body_name);
             const Eigen::Matrix3d rotation_drawing_from_profile =
                 wheel_body.rotation() *
                 rotation_body_from_profile_of_carrier.at(interface.carrier_name);
@@ -135,9 +139,15 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
                          Eigen::Vector3d(0.0, signed_lateral_datum_meters, 0.0),
                  rotation_drawing_from_profile *
                      Eigen::Vector3d(0.0, std::copysign(1.0, signed_lateral_datum_meters), 0.0),
-                 contact->wheel.nominal_rolling_radius_meters});
+                 wheel->nominal_rolling_radius_meters});
         }
+    };
+    for (const auto& block : input.blocks) {
+        draw_mechanics(block.mechanics);
+        if (wheel && block.contact)
+            draw_wheels(*block.contact);
     }
+    draw_mechanics(input.connections);
     return preview;
 }
 
