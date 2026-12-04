@@ -7,7 +7,7 @@ namespace {
 
 constexpr internal::VehicleQualificationRecipe kRecipe{
     "GZ18",
-    internal::kStandardGaugeCrossSectionPath,
+    internal::QualificationVehicle::kGz18,
     {"carbody", "front_bogie_frame", "rear_bogie_frame"},
     1.0e-6,
     1.0e-7,
@@ -18,9 +18,7 @@ constexpr internal::VehicleQualificationRecipe kRecipe{
     50,
     2,
     56,
-    internal::TrackIrregularityRequirement::kRequired,
-    &configuration::AssembleGz18ContactScenario,
-    &configuration::PrepareGz18VehicleContact};
+    internal::TrackIrregularityRequirement::kRequired};
 
 }  // namespace
 

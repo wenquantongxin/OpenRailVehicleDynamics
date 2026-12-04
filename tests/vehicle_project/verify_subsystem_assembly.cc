@@ -1,8 +1,6 @@
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -148,15 +146,11 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     Require(single.vehicle_system->contact_force_plan()->track_irregularity_field() ==
                 irregularity.get(),
             "the assembled plan lost the root track irregularity");
+    const auto& root_model = single.vehicle_system->model();
     Require(single.vehicle_system->instance_bindings().size() == 1 &&
-                single.vehicle_system->instance_bindings().front().instance_name.empty(),
+                root_model.GetRigidBodyName(root_model.GetRigidBody(0)) == "carbody",
             "a standalone root acquired an instance prefix");
 
-    const auto reference_train = configuration::AssembleConsistContactScenario(
-        mechanical, startup,
-        configuration::LoadConsistDefinition(library / "consists/three_car.json"),
-        configuration::PrepareGz18VehicleContact(mechanical, startup, root, track.cross_section),
-        line);
     auto three = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr), root);
     const auto& system = *three.vehicle_system;
     const auto& contact = *system.contact_force_plan();
@@ -166,23 +160,48 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
                 system.force_plan().series_spring_damper_force_state_count() == 6 &&
                 contact.carrier_count() == 12 && contact.interface_count() == 24,
             "three-car mechanical dimensions or contact counts");
-    CompareAssembly(three, *reference_train);
+    car.run->track->irregularity = std::monostate{};
+    const auto one = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr), root);
+    const auto& single_system = *one.vehicle_system;
+    const auto& single_model = single_system.model();
+    const auto single_rhs = InitialRhs(single_system, *one.initial_context);
+    const auto three_rhs = InitialRhs(system, *three.initial_context);
+    const int nq = single_model.num_generalized_positions();
+    const int nv = single_model.num_generalized_velocities();
+    const int nz = single_system.force_plan().series_spring_damper_force_state_count();
+    Require(three.body_placements.size() == 3 * one.body_placements.size(), "free-body count");
+    for (int index = 0; index < 3; ++index) {
+        const auto prefix = "car_" + std::to_string(index + 1) + ".";
+        for (int i = 0; i < single_model.num_rigid_bodies(); ++i) {
+            const auto body =
+                system.model().GetRigidBody(index * single_model.num_rigid_bodies() + i);
+            const auto local_name = single_model.GetRigidBodyName(single_model.GetRigidBody(i));
+            Require(system.model().GetRigidBodyName(body) == prefix + std::string(local_name),
+                    "three-car body order");
+        }
+        for (std::size_t i = 0; i < one.body_placements.size(); ++i) {
+            const auto& local = one.body_placements[i];
+            const auto& placed = three.body_placements[index * one.body_placements.size() + i];
+            Require(placed.body_name == prefix + local.body_name &&
+                        placed.track_station_meters == local.track_station_meters - 23.6 * index,
+                    "three-car direct station or placement order");
+        }
+        const auto matches = [&](int single_start, int train_start, int size) {
+            return (three_rhs.segment(train_start, size) - single_rhs.segment(single_start, size))
+                       .cwiseAbs()
+                       .maxCoeff() < 2e-8;
+        };
+        Require(matches(0, index * nq, nq) && matches(nq, 3 * nq + index * nv, nv) &&
+                    matches(nq + nv, 3 * (nq + nv) + index * nz, nz),
+                "three-car initial derivatives or q/v/z order differ from the individual car");
+    }
 
     const auto actual = Couplers(system, *three.initial_context);
-    const auto reference =
-        Couplers(reference_train->vehicle_system(), reference_train->initial_context().context());
-    Require(actual.size() == 2 && reference.size() == 2, "both parent couplers must be registered");
+    Require(actual.size() == 2, "both parent couplers must be registered");
     for (int i = 0; i < 2; ++i) {
         Require(system.force_plan().point_to_point_hysteretic_spring_name(i) ==
-                    reference_train->vehicle_system()
-                        .force_plan()
-                        .point_to_point_hysteretic_spring_name(i),
+                    (i == 0 ? "coupler_12" : "coupler_23"),
                 "parent coupler name or order");
-        Require(std::bit_cast<std::uint64_t>(actual[i].length_meters) ==
-                        std::bit_cast<std::uint64_t>(reference[i].length_meters) &&
-                    std::bit_cast<std::uint64_t>(actual[i].force_newtons) ==
-                        std::bit_cast<std::uint64_t>(reference[i].force_newtons),
-                "initial coupler length or force");
         Require(std::abs(actual[i].length_meters - 0.8) < 1e-13 &&
                     std::abs(actual[i].force_newtons) < 1e-6,
                 "coupler did not start at neutral length");
@@ -362,7 +381,9 @@ int main(int argc, char** argv) {
         const fs::path root(argv[1]);
         const auto fixtures = root / "tests/vehicle_project/subsystems";
         const auto car = vehicle_project::ReadProjectDocument(fixtures / "car.json", root);
-        const auto train = vehicle_project::ReadProjectDocument(fixtures / "three_car.json", root);
+        auto train = vehicle_project::ReadProjectDocument(
+            root / "vehicle_library/gz18/consists/three_car.json", root);
+        train.run = car.run;
         const auto cube = vehicle_project::ReadProjectDocument(
             root /
                 "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json",

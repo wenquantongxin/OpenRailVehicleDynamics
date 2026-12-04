@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "orvd/configuration/assembled_vehicle_system.h"
+#include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/scene_observation/scene_topology.h"
@@ -88,7 +88,8 @@ class PassiveContactSamples {
 // own observation context, separate from the accepted integration state.
 class PassiveContactObservationPlan {
   public:
-    PassiveContactObservationPlan(const configuration::AssembledVehicleContactScenario& scenario,
+    PassiveContactObservationPlan(const configuration::AssembledVehicleSystem& assembled,
+                                  std::span<const configuration::ResolvedBodyPlacement> body_placements,
                                   std::span<const std::string> representative_body_names);
 
     [[nodiscard]] const scene_observation::SceneTopology& scene_topology() const { return topology_; }

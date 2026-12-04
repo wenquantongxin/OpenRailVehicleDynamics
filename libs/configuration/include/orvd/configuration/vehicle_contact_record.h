@@ -17,6 +17,8 @@
 
 namespace orvd::configuration {
 
+struct StartupWheelRailBinding;
+
 struct VehicleContactCarrierDeclaration {
     std::string carrier_name;
     std::string body_name;
@@ -97,6 +99,8 @@ struct VehicleContactRecord {
     VehicleContactDeclaration declaration;
     VehicleWheelContactConfiguration wheel;
     VehicleContactComputationSettings computation;
+
+    void RequireStartupBinding(const StartupWheelRailBinding& binding) const;
 };
 
 // The project derives the mechanical layout's wheel-pair station body list

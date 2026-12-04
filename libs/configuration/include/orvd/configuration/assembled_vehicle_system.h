@@ -3,11 +3,9 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
-#include "orvd/configuration/consist_definition.h"
 #include "orvd/configuration/vehicle_contact_topology.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/forces/independent_wheel_active_torque_plan.h"
@@ -115,21 +113,9 @@ class AssembledVehicleSystem {
          std::unique_ptr<multibody_model::MultibodyModel> model,
          std::unique_ptr<forces::VehicleForcePlan> force_plan,
          std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
-         std::unique_ptr<forces::IndependentWheelActiveTorquePlan> active_torque_plan,
+         std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples,
          std::vector<VehicleInstanceBinding> instance_bindings,
          std::optional<VehicleContactTopology> checked_contact_topology = std::nullopt);
-
-     static std::unique_ptr<AssembledVehicleSystem> AssembleWithWheelRailContact(
-         const VehicleDefinition& vehicle, std::vector<VehicleInstanceBinding> instance_bindings,
-         std::span<const PointToPointLinearSpringDamperDefinition> linear_springs,
-         std::span<const PointToPointHystereticSpringDefinition> hysteretic_springs,
-         double gravitational_acceleration_magnitude_meters_per_second_squared,
-         track_geometry::TrackGeometry line,
-         std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality> personality,
-         std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity,
-         std::vector<forces::WheelRailContactCarrierDefinition> carriers,
-         std::vector<forces::WheelRailContactInterfaceDefinition> interfaces,
-         std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples);
 
      // Declaration order is construction order; destruction runs in reverse, so
      // each object outlives the ones that borrow it.

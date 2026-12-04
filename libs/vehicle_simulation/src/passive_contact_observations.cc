@@ -6,7 +6,6 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/scene_observation/track_heading.h"
 
 namespace orvd::vehicle_simulation {
@@ -145,12 +144,12 @@ void RecordBoundaryUse(
 }  // namespace
 
 PassiveContactObservationPlan::PassiveContactObservationPlan(
-    const configuration::AssembledVehicleContactScenario& scenario,
+    const configuration::AssembledVehicleSystem& assembled,
+    std::span<const configuration::ResolvedBodyPlacement> body_placements,
     std::span<const std::string> representative_body_names)
-    : assembled_(scenario.vehicle_system()),
-      topology_(scene_observation::DescribeSceneTopology(assembled_.model(), assembled_.contact_force_plan())),
+    : assembled_(assembled),
+      topology_(scene_observation::DescribeSceneTopology(assembled.model(), assembled.contact_force_plan())),
       representative_names_(representative_body_names.begin(), representative_body_names.end()) {
-    const auto& assembled = assembled_;
     const auto carrier_count = static_cast<std::size_t>(assembled.contact_force_plan()->carrier_count());
     std::unordered_map<std::string_view, std::reference_wrapper<const scene_observation::SceneWheelPlacement>>
         wheel_by_carrier;
@@ -169,7 +168,7 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
                              wheel.spin_axis_in_wheel_body_frame});
     }
     std::unordered_map<std::string_view, double> station_by_body;
-    for (const auto& placement : scenario.initial_context().body_placements()) {
+    for (const auto& placement : body_placements) {
         station_by_body.emplace(placement.body_name, placement.track_station_meters);
     }
     representative_bodies_.reserve(representative_body_names.size());

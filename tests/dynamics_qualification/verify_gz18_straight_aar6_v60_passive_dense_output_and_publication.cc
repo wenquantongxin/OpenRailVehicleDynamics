@@ -193,19 +193,44 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
     auto config = single;
     auto consist = nlohmann::json::parse(
         ReadWholeFile(config.orvd_data_root / "vehicle_library/gz18/consists/three_car.json"));
-    auto linear = consist.at("point_to_point_hysteretic_springs").at(0);
-    consist.at("point_to_point_hysteretic_springs").erase(0);
+    auto& mechanics = consist.at("model").at("vehicle_definition");
+    auto linear = mechanics.at("point_to_point_hysteretic_springs").at(0);
+    mechanics.at("point_to_point_hysteretic_springs").erase(0);
     linear.erase("hysteresis_ratio");
     linear.erase("hysteresis_transition_speed_meters_per_second");
     linear["damping_newton_seconds_per_meter"] = 130000.0;
-    consist.at("point_to_point_linear_spring_dampers").push_back(linear);
-    config.consist_path = root / "mixed_point_to_point_consist.json";
-    {
-        std::ofstream output(*config.consist_path);
-        output << consist.dump(2) << '\n';
+    mechanics.at("point_to_point_linear_spring_dampers").push_back(linear);
+    for (auto& instance : consist.at("model").at("subsystems"))
+        instance.at("definition") = {{"data_file", "vehicle_library/gz18/subsystem.json"}};
+    const auto write_input = [&](const char* name, const nlohmann::json& value) {
+        const auto path = root / name;
+        std::ofstream output;
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        output.open(path);
+        output << value.dump(2) << '\n';
         output.close();
-        Require(static_cast<bool>(output), "mixed constitutive fixture was not written");
+        return path;
+    };
+    config.consist_path = write_input("mixed_point_to_point_consist.json", consist);
+
+    auto vehicle = nlohmann::json::parse(ReadWholeFile(single.vehicle_definition_path));
+    for (auto& frame : vehicle.at("fixed_frames")) {
+        if (frame.at("name") == "front_coupler_mount")
+            frame.at("position_in_body_frame_meters").at("x") = 11.401;
+        if (frame.at("name") == "rear_coupler_mount")
+            frame.at("position_in_body_frame_meters").at("x") = -11.402;
     }
+    config.vehicle_definition_path = write_input("mechanics.json", vehicle);
+    auto startup = nlohmann::json::parse(ReadWholeFile(single.resolved_startup_state_path));
+    const double carbody_speed = 16.665;
+    for (auto& body : startup.at("free_body_startup_states")) {
+        if (body.at("body_name") == "carbody") {
+            body.at("track_station_meters") = 300.0;
+            body.at("body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second")
+                .at("x") = carbody_speed;
+        }
+    }
+    config.resolved_startup_state_path = write_input("startup.json", startup);
     config.output_directory = root / "three-car";
     auto scene = config;
     scene.publish_scene_record = true;
@@ -227,9 +252,13 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
                 layout.at("contact_body_wrench_count") == 24 &&
                 metadata.at("longest_zero_contact_run_samples").size() == 24,
             "the consist output has the wrong state or contact dimensions");
-    Require(metadata.at("input_paths").at("consist") ==
-                std::filesystem::canonical(*config.consist_path).string(),
-            "the consist input path was not recorded");
+    const auto& paths = metadata.at("input_paths");
+    Require(paths.at("vehicle_definition") ==
+                    std::filesystem::canonical(config.vehicle_definition_path).string() &&
+                paths.at("resolved_startup_state") ==
+                    std::filesystem::canonical(config.resolved_startup_state_path).string() &&
+                paths.at("consist") == std::filesystem::canonical(*config.consist_path).string(),
+            "reported input paths differ from the actual benchmark inputs");
     std::ifstream input(config.output_directory / "observations.tsv");
     std::string line;
     std::getline(input, line);
@@ -250,7 +279,10 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
             if (sample == 0) {
                 const auto column = FindColumn(header, prefix + "carbody.track_station_meters");
                 Require(std::abs(ParseDouble(row[column]) + 23.6 * car) <= 1e-12,
-                        "a consist representative-body projection lost its station offset");
+                        "the explicit station did not override the startup file");
+                Require(metadata.at("initial_longitudinal_velocities_meters_per_second")
+                            .at(prefix + "carbody") == carbody_speed,
+                        "the reported carbody speed differs from the startup file");
             }
             for (std::size_t axle = 0; axle < axles.size(); ++axle) {
                 const std::string name = prefix + std::string(axles[axle]);
@@ -293,9 +325,9 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
             Require(row[time] == "0" || row[time] == "30000000",
                     "the force table is detached from the sample clock");
             if (row[time] == "0") {
-                Require(std::abs(ParseDouble(row[length]) - 0.8) < 1e-12 &&
-                            std::abs(ParseDouble(row[force])) < 1e-4,
-                        "the published initial attachment geometry or force is wrong");
+                Require(std::abs(ParseDouble(row[length]) - 0.797) < 1e-12 &&
+                            std::abs(ParseDouble(row[force]) + 24000.0) < 1e-4,
+                        "the couplers did not use the attachment geometry of the supplied mechanics");
                 element_names.push_back(row[name]);
             }
             ++force_rows;
@@ -315,6 +347,21 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
     std::size_t state_rows = 0;
     while (std::getline(states, line)) {
         const auto row = SplitTabs(line);
+        if (state_rows == 0) {
+            const auto& blocks =
+                metadata.at("numerical_execution_contract").at("coordinate_layout").at("coordinate_blocks");
+            int carbodies = 0;
+            for (const auto& block : blocks) {
+                if (block.at("family") == "translation" &&
+                    block.at("owner").get_ref<const std::string&>().ends_with(".carbody")) {
+                    const auto column = block.at("physical_velocity_start").get<std::size_t>() + 3;
+                    Require(ParseDouble(row[column]) == carbody_speed,
+                            "the actual initial carbody velocity differs from the supplied startup");
+                    ++carbodies;
+                }
+            }
+            Require(carbodies == 3, "missing an initial carbody velocity");
+        }
         if (state_rows == 1) {
             for (Eigen::Index i = 0; i < result.terminal_continuous_state.size(); ++i) {
                 Require(ParseDouble(row[static_cast<std::size_t>(i) + 3]) ==

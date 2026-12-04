@@ -1,9 +1,8 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 
 #include <algorithm>
-#include <cmath>
+#include <functional>
 #include <stdexcept>
-#include <unordered_set>
 #include <utility>
 
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
@@ -83,69 +82,16 @@ std::string SolverObjectName(std::string address) {
     return address;
 }
 
-void internal::AppendContactTopology(
-    const VehicleContactTopology& source, const SolverName& solver_name,
-    const std::function<double(const std::string&)>& initial_station,
-    VehicleContactTopology& dest) {
-    for (auto carrier : source.carriers) {
-        carrier.initial_projection_station_meters = initial_station(carrier.body_name);
-        carrier.carrier_name = solver_name(carrier.carrier_name);
-        carrier.body_name = solver_name(carrier.body_name);
-        dest.carriers.push_back(std::move(carrier));
-    }
-    for (auto interface : source.interfaces) {
-        interface.interface_name = solver_name(interface.interface_name);
-        interface.carrier_name = solver_name(interface.carrier_name);
-        interface.wheel_body_name = solver_name(interface.wheel_body_name);
-        if (auto& joint = interface.independent_wheel_revolute_joint)
-            joint->joint_name = solver_name(joint->joint_name);
-        dest.interfaces.push_back(std::move(interface));
-    }
-    for (auto torque : source.active_torque_couples) {
-        torque.channel_name = solver_name(torque.channel_name);
-        torque.axis_provider_body_name = solver_name(torque.axis_provider_body_name);
-        torque.wheel_body_name = solver_name(torque.wheel_body_name);
-        torque.reaction_frame_body_name = solver_name(torque.reaction_frame_body_name);
-        dest.active_torque_couples.push_back(std::move(torque));
-    }
-}
-
-std::vector<VehicleInstanceBinding> internal::CaptureVehicleInstanceBindings(
-    const VehicleDefinition& vehicle, const ConsistDefinition& consist) {
-    internal::RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, "vehicle definition");
-    if (consist.vehicles.empty()) {
-        throw std::invalid_argument("consist has no vehicle instances");
-    }
-    std::vector<VehicleInstanceBinding> bindings;
-    std::unordered_set<std::string> names;
-    for (const auto& entry : consist.vehicles) {
-        if ((!entry.instance_name.empty() || consist.vehicles.size() == 1) &&
-            names.insert(entry.instance_name).second &&
-            std::isfinite(entry.station_offset_meters) &&
-            entry.vehicle_name == vehicle.vehicle_name &&
-            entry.mechanical_definition_identifier == vehicle.mechanical_definition_identifier) {
-            bindings.push_back(
-                {entry.instance_name,
-                 CaptureBinding(vehicle, VehicleInstanceNames(entry.instance_name))});
-        } else {
-            throw std::invalid_argument(
-                "consist vehicle instance has an invalid name, placement or vehicle identity");
-        }
-    }
-    return bindings;
-}
-
 AssembledVehicleSystem::AssembledVehicleSystem(
     std::unique_ptr<multibody_model::MultibodyModel> model,
     std::unique_ptr<forces::VehicleForcePlan> force_plan,
     std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
-    std::unique_ptr<forces::IndependentWheelActiveTorquePlan> active_torque_plan,
+    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples,
     std::vector<VehicleInstanceBinding> instance_bindings,
     std::optional<VehicleContactTopology> checked_contact_topology)
     : model_(std::move(model)),
       force_plan_(std::move(force_plan)),
       contact_force_plan_(std::move(contact_force_plan)),
-      active_torque_plan_(std::move(active_torque_plan)),
       instance_bindings_(std::move(instance_bindings)),
       checked_contact_topology_(std::move(checked_contact_topology)) {
     const auto make_system = [&](const auto&... additional_plans) {
@@ -153,12 +99,23 @@ AssembledVehicleSystem::AssembledVehicleSystem(
                                                                      additional_plans...);
         return std::make_unique<system_assembly::SystemInstance>(description);
     };
-    if (active_torque_plan_)
+    if (!active_torque_couples.empty()) {
+        for (auto& torque : active_torque_couples) {
+            torque.channel_name = SolverObjectName(std::move(torque.channel_name));
+            torque.axis_provider_body_name =
+                SolverObjectName(std::move(torque.axis_provider_body_name));
+            torque.wheel_body_name = SolverObjectName(std::move(torque.wheel_body_name));
+            torque.reaction_frame_body_name =
+                SolverObjectName(std::move(torque.reaction_frame_body_name));
+        }
+        active_torque_plan_ = std::make_unique<forces::IndependentWheelActiveTorquePlan>(
+            *model_, std::move(active_torque_couples));
         system_ = make_system(*contact_force_plan_, *active_torque_plan_);
-    else if (contact_force_plan_)
+    } else if (contact_force_plan_) {
         system_ = make_system(*contact_force_plan_);
-    else
+    } else {
         system_ = make_system();
+    }
     compiled_plan_ = std::make_unique<system_assembly::CompiledSystemPlan>(*system_);
 }
 
@@ -175,7 +132,7 @@ std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
     internal::RequireVehicleMechanicalTrackStationLayoutInvariants(
         vehicle, "vehicle definition");
     std::vector<VehicleInstanceBinding> bindings{
-        {"", CaptureBinding(vehicle, internal::VehicleInstanceNames(""))}};
+        {"", CaptureBinding(vehicle, std::identity{})}};
 
     std::unique_ptr<multibody_model::MultibodyModel> model =
         AssembleVehicleMultibodyModel(
@@ -185,56 +142,37 @@ std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
         BuildVehicleForcePlan(vehicle, *model);
 
     return std::unique_ptr<AssembledVehicleSystem>(
-        new AssembledVehicleSystem(std::move(model), std::move(force_plan), nullptr, nullptr,
+        new AssembledVehicleSystem(std::move(model), std::move(force_plan), nullptr, {},
                                    std::move(bindings), std::move(checked_contact_topology)));
 }
 
-std::unique_ptr<AssembledVehicleSystem> AssembledVehicleSystem::AssembleWithWheelRailContact(
-    const VehicleDefinition& vehicle, std::vector<VehicleInstanceBinding> instance_bindings,
-    std::span<const PointToPointLinearSpringDamperDefinition> linear_springs,
-    std::span<const PointToPointHystereticSpringDefinition> hysteretic_springs,
-    double gravitational_acceleration_magnitude_meters_per_second_squared,
-    track_geometry::TrackGeometry line,
-    std::unique_ptr<wheel_rail_contact::WheelRailContactRuntimePersonality> personality,
-    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> track_irregularity,
-    std::vector<forces::WheelRailContactCarrierDefinition> carriers,
-    std::vector<forces::WheelRailContactInterfaceDefinition> interfaces,
-    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples) {
-    internal::RequireVehicleMechanicalTrackStationLayoutInvariants(
-        vehicle, "vehicle definition");
-    auto model = std::make_unique<multibody_model::MultibodyModel>();
-    model->SetGravityVector(track_geometry::GravitationalAccelerationInInertial(
-        gravitational_acceleration_magnitude_meters_per_second_squared));
-    for (const auto& entry : instance_bindings) {
-        internal::AppendVehicleMultibodyModel(
-            vehicle, internal::VehicleInstanceNames(entry.instance_name), *model);
+std::unique_ptr<AssembledVehicleContactScenario>
+internal::VehicleInstanceAssembler::AssembleContactScenario(
+    const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
+    PreparedVehicleContact contact, track_geometry::TrackGeometry line,
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
+    const auto stations = IndexInitialBodyStations(startup_state);
+    for (auto& carrier : contact.topology.carriers) {
+        const auto station = stations.find(carrier.body_name);
+        if (station == stations.end())
+            throw std::invalid_argument("station carrier '" + carrier.body_name +
+                                        "' is missing from the resolved free-body start-up family");
+        carrier.initial_projection_station_meters = station->second;
     }
-    model->Finalize();
-    forces::VehicleForceElementCollection elements;
-    for (const auto& entry : instance_bindings) {
-        internal::AppendVehicleForceElements(
-            vehicle, internal::VehicleInstanceNames(entry.instance_name), *model, elements);
-    }
-    internal::AppendPointToPointLinearSpringDampers(
-        linear_springs, internal::VehicleInstanceNames(""), *model, elements);
-    internal::AppendPointToPointHystereticSprings(
-        hysteretic_springs, internal::VehicleInstanceNames(""), *model, elements);
-    auto force_plan = std::make_unique<forces::VehicleForcePlan>(*model, std::move(elements));
-    auto contact_force_plan =
-        std::make_unique<forces::WheelRailContactForcePlan>(
-            *model, std::move(line), std::move(personality),
-            std::move(track_irregularity),
-            std::move(carriers), std::move(interfaces));
-    std::unique_ptr<forces::IndependentWheelActiveTorquePlan>
-        active_torque_plan;
-    if (!active_torque_couples.empty()) {
-        active_torque_plan =
-            std::make_unique<forces::IndependentWheelActiveTorquePlan>(
-                *model, std::move(active_torque_couples));
-    }
-    return std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
-        std::move(model), std::move(force_plan), std::move(contact_force_plan),
-        std::move(active_torque_plan), std::move(instance_bindings)));
+    auto model = AssembleVehicleMultibodyModel(
+        vehicle, startup_state.gravitational_acceleration_meters_per_second_squared);
+    auto force_plan = BuildVehicleForcePlan(vehicle, *model);
+    auto contact_plan = std::make_unique<forces::WheelRailContactForcePlan>(
+        *model, std::move(line), std::move(contact.personality), std::move(irregularity),
+        std::move(contact.topology.carriers), std::move(contact.topology.interfaces));
+    auto system = std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
+        std::move(model), std::move(force_plan), std::move(contact_plan),
+        std::move(contact.topology.active_torque_couples),
+        {{"", CaptureBinding(vehicle, std::identity{})}}));
+    auto initial = AssembleInitialContext(*system, startup_state,
+                                          system->contact_force_plan()->track_geometry(), stations);
+    return std::unique_ptr<AssembledVehicleContactScenario>(
+        new AssembledVehicleContactScenario(std::move(system), std::move(initial)));
 }
 
 std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::BuildMechanicalSystem(
@@ -256,20 +194,27 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
                 {solver_name(block.instance_path), CaptureBinding(block.mechanics, solver_name)});
         }
         if (block.contact) {
-            const auto local = BuildVehicleContactTopology(block.mechanics, *block.contact);
-            AppendContactTopology(
-                local, solver_name,
-                [&](const std::string& body) {
-                    const auto found = track_bodies.find(body);
-                    if (found == track_bodies.end()) {
-                        throw RecordValidationError(
-                            typeid(VehicleRigidBodyDefinition), body,
-                            "contact carrier body '" + body + "' requires track coordinates");
-                    }
-                    RequireForwardContactCarrier(*found->second);
-                    return found->second->track_station_meters;
-                },
-                topology);
+            auto local = BuildVehicleContactTopology(block.mechanics, *block.contact);
+            for (auto& carrier : local.carriers) {
+                const auto body = track_bodies.find(carrier.body_name);
+                if (body == track_bodies.end())
+                    throw RecordValidationError(typeid(VehicleRigidBodyDefinition), carrier.body_name,
+                                                "contact carrier body '" + carrier.body_name +
+                                                    "' requires track coordinates");
+                RequireForwardContactCarrier(*body->second);
+                carrier.initial_projection_station_meters = body->second->track_station_meters;
+                carrier.carrier_name = solver_name(carrier.carrier_name);
+                carrier.body_name = solver_name(carrier.body_name);
+                topology.carriers.push_back(std::move(carrier));
+            }
+            for (auto& interface : local.interfaces) {
+                interface.interface_name = solver_name(interface.interface_name);
+                interface.carrier_name = solver_name(interface.carrier_name);
+                interface.wheel_body_name = solver_name(interface.wheel_body_name);
+                if (auto& joint = interface.independent_wheel_revolute_joint)
+                    joint->joint_name = solver_name(joint->joint_name);
+                topology.interfaces.push_back(std::move(interface));
+            }
         }
     }
     model->Finalize();
@@ -294,7 +239,7 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
     }
     return std::unique_ptr<AssembledVehicleSystem>(
         new AssembledVehicleSystem(std::move(model), std::move(force_plan), std::move(contact_plan),
-                                   nullptr, std::move(bindings)));
+                                   input.active_torque_couples, std::move(bindings)));
 }
 
 }  // namespace orvd::configuration

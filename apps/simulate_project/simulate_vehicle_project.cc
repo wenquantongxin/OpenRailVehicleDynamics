@@ -227,7 +227,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
     if (scenario)
-        observation_plan.emplace(*scenario, NonCarrierFreeBodyNames(assembled));
+        observation_plan.emplace(assembled, scenario->initial_context().body_placements(),
+                                 NonCarrierFreeBodyNames(assembled));
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()
                                        : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),

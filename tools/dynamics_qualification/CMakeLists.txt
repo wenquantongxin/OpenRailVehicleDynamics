@@ -5,6 +5,7 @@ add_library(orvd_dynamics_qualification_support STATIC
     gz18_qualification_runner.cc
     irw_passive_scenario_recipe_dispatch.cc
     irw_r300_aar5_v60_100hz_full_state_guidance_runner.cc
+    qualification_assembly_input.cc
     qualification_execution_conditions.cc
     qualification_integration_configuration.cc
     station_series_projection.cc
@@ -34,7 +35,7 @@ target_include_directories(orvd_dynamics_qualification_support
 
 target_link_libraries(orvd_dynamics_qualification_support
     PUBLIC orvd_vehicle_simulation orvd_scene_record nlohmann_json::nlohmann_json
-    PRIVATE OpenMP::OpenMP_CXX)
+    PRIVATE orvd_vehicle_project OpenMP::OpenMP_CXX)
 
 add_executable(orvd_gz18_dynamics_qualification
     run_gz18_qualification.cc)

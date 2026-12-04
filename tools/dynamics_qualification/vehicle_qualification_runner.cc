@@ -24,12 +24,8 @@
 #include <vector>
 
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
-#include "orvd/configuration/consist_definition.h"
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/configuration/load_track_geometry.h"
-#include "orvd/configuration/load_track_irregularity_field.h"
-#include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_model/multibody_applied_forces.h"
@@ -55,7 +51,6 @@ namespace orvd::dynamics_qualification::internal {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using configuration::AssembledVehicleContactScenario;
 
 [[noreturn]] void Reject(std::string detail) {
     throw std::runtime_error("vehicle dynamics qualification: " + detail);
@@ -385,15 +380,16 @@ void WriteMetadata(const std::filesystem::path& path,
                    const VehicleQualificationRecipe& recipe,
                    const nlohmann::json& numerical_metadata,
                    const configuration::ResolvedStartupState& startup,
+                   const configuration::MechanicalAssemblyInput& assembly_input,
                    const configuration::AssembledVehicleSystem& assembled,
                    const orvd::configuration::SimulationSampleClock& clock, const vehicle_simulation::TrackBoundaryUse& before,
                    const vehicle_simulation::TrackBoundaryUse& after,
                    std::span<const std::size_t> longest_zero_contact_runs) {
     nlohmann::json longitudinal_velocities = nlohmann::json::object();
-    for (const auto& instance : assembled.instance_bindings()) {
-        for (const auto& body : startup.free_body_startup_states) {
-            longitudinal_velocities[configuration::QualifyVehicleName(instance.instance_name,
-                                                                      body.body_name)] =
+    for (const auto& block : assembly_input.blocks) {
+        for (const auto& state : block.free_bodies) {
+            const auto& body = std::get<configuration::FreeBodyStartupState>(state);
+            longitudinal_velocities[configuration::SolverObjectName(body.body_name)] =
                 body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
                     .x();
         }
@@ -565,7 +561,7 @@ QualificationRunSummary RunVehicleQualification(
     if (run_configuration.consist_path && run_configuration.publish_scene_record) {
         throw std::invalid_argument("--consist cannot be combined with --scene-record");
     }
-    if (run_configuration.consist_path && recipe.prepare_contact == nullptr) {
+    if (run_configuration.consist_path && recipe.vehicle != QualificationVehicle::kGz18) {
         throw std::invalid_argument("this qualification recipe does not accept a consist");
     }
     if (recipe.track_irregularity_requirement ==
@@ -597,39 +593,17 @@ QualificationRunSummary RunVehicleQualification(
     vehicle_simulation::SimulationResultDirectory output_directory(
         resolved_run_configuration.output_directory);
 
-    const auto vehicle = configuration::LoadVehicleDefinitionFromJsonFile(
-        resolved_run_configuration.vehicle_definition_path);
-    const auto startup =
-        configuration::LoadResolvedStartupStateFromJsonFile(
-            resolved_run_configuration.resolved_startup_state_path);
-    auto line = configuration::LoadTrackGeometryFromJsonFile(
-        resolved_run_configuration.track_geometry_path);
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> irregularity;
-    if (resolved_run_configuration.track_irregularity_identifier.has_value()) {
-        irregularity =
-            std::make_unique<wheel_rail_contact::TrackIrregularityField>(
-                configuration::LoadTrackIrregularityFieldFromDataRoot(
-                    resolved_run_configuration.orvd_data_root,
-                    *resolved_run_configuration
-                         .track_irregularity_identifier));
-    }
-    const auto cross_section = configuration::LoadTrackCrossSectionFromJsonFile(
-        resolved_run_configuration.orvd_data_root / recipe.cross_section_path);
-    std::unique_ptr<AssembledVehicleContactScenario> scenario;
-    if (resolved_run_configuration.consist_path) {
-        const auto consist =
-            configuration::LoadConsistDefinition(*resolved_run_configuration.consist_path);
-        auto contact = recipe.prepare_contact(
-            vehicle, startup, resolved_run_configuration.orvd_data_root, cross_section);
-        scenario = configuration::AssembleConsistContactScenario(
-            vehicle, startup, consist, std::move(contact), std::move(line), std::move(irregularity));
-    } else {
-        scenario = recipe.assemble_scenario(
-            vehicle, startup, std::move(line), resolved_run_configuration.orvd_data_root,
-            cross_section, std::move(irregularity));
-    }
-    auto& assembled = scenario->vehicle_system();
-    auto& accepted = scenario->initial_context().context();
+    const auto startup = configuration::LoadResolvedStartupStateFromJsonFile(
+        resolved_run_configuration.resolved_startup_state_path);
+    const auto assembly_input = ResolveQualificationAssemblyInput(
+        recipe.vehicle, resolved_run_configuration.vehicle_definition_path, startup,
+        resolved_run_configuration.track_geometry_path, resolved_run_configuration.orvd_data_root,
+        resolved_run_configuration.track_irregularity_identifier,
+        resolved_run_configuration.consist_path);
+    const auto scenario = configuration::AssembleMechanicalSystem(
+        assembly_input, resolved_run_configuration.orvd_data_root);
+    auto& assembled = *scenario.vehicle_system;
+    auto& accepted = *scenario.initial_context;
     const int vehicle_count = static_cast<int>(assembled.instance_bindings().size());
     const auto linear_count = static_cast<std::size_t>(
         assembled.force_plan().point_to_point_linear_spring_damper_count());
@@ -652,9 +626,9 @@ QualificationRunSummary RunVehicleQualification(
     representative_body_names.reserve(assembled.instance_bindings().size() *
                                       recipe.representative_body_names.size());
     for (const auto& instance : assembled.instance_bindings()) {
+        const auto prefix = instance.instance_name.empty() ? "" : instance.instance_name + ".";
         for (const auto local_name : recipe.representative_body_names) {
-            representative_body_names.push_back(
-                configuration::QualifyVehicleName(instance.instance_name, local_name));
+            representative_body_names.push_back(prefix + std::string(local_name));
         }
     }
     if (accepted.time_seconds() != 0.0 || sample_times.front() != 0.0) {
@@ -698,7 +672,7 @@ QualificationRunSummary RunVehicleQualification(
     const auto sampled_states = integration.Advance(sample_clock.terminal_time_seconds(), sample_times);
 
     const vehicle_simulation::PassiveContactObservationPlan observation_plan(
-        *scenario, representative_body_names);
+        assembled, scenario.body_placements, representative_body_names);
     std::optional<SceneRecordExport> scene_export;
     if (run_configuration.publish_scene_record) {
         const std::filesystem::path visual_definition_path =
@@ -759,7 +733,7 @@ QualificationRunSummary RunVehicleQualification(
 
     WriteMetadata(output_directory.working_path() / "metadata.json",
                   resolved_run_configuration, recipe, numerics.metadata,
-                  startup, assembled,
+                  startup, assembly_input, assembled,
                   sample_clock, contact_samples.before_definition_interval,
                   contact_samples.after_definition_interval,
                   contact_samples.longest_zero_contact_runs);

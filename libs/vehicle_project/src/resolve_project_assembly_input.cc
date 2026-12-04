@@ -233,24 +233,33 @@ configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     if (!document.run)
         throw std::invalid_argument("$.run: mechanical assembly requires root run settings");
     const auto& run = *document.run;
-    cfg::MechanicalAssemblyInput input{};
-    input.gravitational_acceleration_meters_per_second_squared =
-        run.gravitational_acceleration_meters_per_second_squared;
+    std::optional<cfg::MechanicalAssemblyTrack> track;
     if (run.track)
-        input.track = cfg::MechanicalAssemblyTrack{run.track->geometry, run.track->cross_section,
-                                                   std::move(irregularity)};
+        track.emplace(run.track->geometry, run.track->cross_section, std::move(irregularity));
+    std::optional<cfg::MechanicalContactSettings> contact;
     if (run.contact) {
         const auto& datum = run.contact->rail_profile_vertical_datum;
-        input.contact =
-            cfg::MechanicalContactSettings{run.contact->wheel, run.contact->computation,
-                                           datum.rail_profile_identifier, datum.offset_meters};
+        contact.emplace(run.contact->wheel, run.contact->computation, datum.rail_profile_identifier,
+                        datum.offset_meters);
     }
+    return ResolveProjectAssemblyInput(document.model,
+                                       run.gravitational_acceleration_meters_per_second_squared,
+                                       std::move(track), std::move(contact));
+}
 
+configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
+    const SubsystemDefinition& root_model, double gravity_meters_per_second_squared,
+    std::optional<cfg::MechanicalAssemblyTrack> track,
+    std::optional<cfg::MechanicalContactSettings> contact) {
+    cfg::MechanicalAssemblyInput input{};
+    input.gravitational_acceleration_meters_per_second_squared = gravity_meters_per_second_squared;
+    input.track = std::move(track);
+    input.contact = std::move(contact);
     AssemblyNames names;
     std::vector<ScopedDefinition> ordered;
-    CollectDefinitions(document.model, "", names, ordered);
+    CollectDefinitions(root_model, "", names, ordered);
     std::map<std::string, ProjectInitialState> states_by_path;
-    for (auto& [path, state] : ResolveSubsystemInitialStates(document.model))
+    for (auto& [path, state] : ResolveSubsystemInitialStates(root_model))
         states_by_path.emplace(std::move(path), std::move(state));
     for (const auto& [path, model] : ordered) {
         cfg::MechanicalAssemblyBlock block{};

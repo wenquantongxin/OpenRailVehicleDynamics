@@ -32,13 +32,10 @@
 #include "strict_floating_point_qualification.h"
 #include "vehicle_qualification_runner_internal.h"
 
-#include "orvd/configuration/assembled_vehicle_contact_scenario.h"
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/irw_full_state_control_event_session.h"
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/configuration/load_track_geometry.h"
-#include "orvd/configuration/load_track_irregularity_field.h"
-#include "orvd/configuration/load_vehicle_definition.h"
 #include "orvd/configuration/load_wheel_drive_torque_command_conditioner.h"
 #include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
@@ -705,8 +702,6 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
     vehicle_simulation::RequireFailureResultDestinationAvailable(resolved.output_directory);
     vehicle_simulation::SimulationResultDirectory output_directory(
         resolved.output_directory);
-    const auto vehicle = configuration::LoadVehicleDefinitionFromJsonFile(
-        resolved.vehicle_definition_path);
     const auto startup =
         configuration::LoadResolvedStartupStateFromJsonFile(
             resolved.resolved_startup_state_path);
@@ -717,20 +712,14 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
                    body.body_name + "'");
         }
     }
-    auto line = configuration::LoadTrackGeometryFromJsonFile(
-        resolved.track_geometry_path);
-    auto irregularity =
-        std::make_unique<wheel_rail_contact::TrackIrregularityField>(
-            configuration::LoadTrackIrregularityFieldFromDataRoot(
-                resolved.orvd_data_root,
-                std::string(kIrregularityIdentifier)));
-    auto scenario = configuration::AssembleIrwContactScenario(
-        vehicle, startup, std::move(line), resolved.orvd_data_root,
-        orvd::configuration::LoadTrackCrossSectionFromJsonFile(
-            resolved.orvd_data_root / internal::kStandardGaugeCrossSectionPath),
-        std::move(irregularity));
-    auto& assembled = scenario->vehicle_system();
-    auto& accepted = scenario->initial_context().context();
+    const auto scenario = configuration::AssembleMechanicalSystem(
+        internal::ResolveQualificationAssemblyInput(
+            internal::QualificationVehicle::kIrw, resolved.vehicle_definition_path, startup,
+            resolved.track_geometry_path, resolved.orvd_data_root,
+            std::string(kIrregularityIdentifier), std::nullopt),
+        resolved.orvd_data_root);
+    auto& assembled = *scenario.vehicle_system;
+    auto& accepted = *scenario.initial_context;
     if (assembled.model().num_generalized_positions() != 81 ||
         assembled.model().num_generalized_velocities() != 74 ||
         assembled.force_plan().series_spring_damper_force_state_count() != 14 ||

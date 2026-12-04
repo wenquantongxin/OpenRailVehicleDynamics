@@ -11,4 +11,10 @@ namespace orvd::vehicle_project {
     const ProjectDocument& document,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity);
 
+// Resolve the same model when the caller supplies the root physical settings.
+[[nodiscard]] configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
+    const SubsystemDefinition& model, double gravity_meters_per_second_squared,
+    std::optional<configuration::MechanicalAssemblyTrack> track,
+    std::optional<configuration::MechanicalContactSettings> contact);
+
 }  // namespace orvd::vehicle_project

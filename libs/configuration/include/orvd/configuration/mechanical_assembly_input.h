@@ -11,6 +11,7 @@
 #include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/wheel_rail_contact/track_irregularity_field.h"
 
 namespace orvd::configuration {
@@ -53,6 +54,8 @@ struct MechanicalAssemblyInput {
     double gravitational_acceleration_meters_per_second_squared;
     std::optional<MechanicalAssemblyTrack> track;
     std::optional<MechanicalContactSettings> contact;
+    // Held wheel torques supplied by the run recipe, in controller channel order.
+    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples;
 };
 
 }  // namespace orvd::configuration

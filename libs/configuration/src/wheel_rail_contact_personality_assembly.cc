@@ -27,6 +27,15 @@ wheel_rail_contact::ProfilePoints ContactProfileReference::ReadFrom(
     }
 }
 
+void VehicleContactRecord::RequireStartupBinding(const StartupWheelRailBinding& binding) const {
+    internal::RequireMatchingLogicalIdentifier(
+        binding.wheel_profile_identifier, wheel.profile.profile_identifier,
+        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
+    internal::RequireMatchingLogicalIdentifier(
+        binding.wheel_rail_contact_strategy_identifier, computation.contact_strategy_identifier,
+        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
+}
+
 namespace internal {
 namespace {
 
@@ -62,13 +71,7 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_profile_identifier, record.wheel.profile.profile_identifier,
-        "vehicle wheel-rail contact: wheel profile identifier", "contact record");
-    RequireMatchingLogicalIdentifier(
-        startup_binding.wheel_rail_contact_strategy_identifier,
-        record.computation.contact_strategy_identifier,
-        "vehicle wheel-rail contact: wheel-rail contact strategy identifier", "contact record");
+    record.RequireStartupBinding(startup_binding);
     return AssembleWheelRailContact(data_root, record.wheel, record.computation,
                                     startup_binding.rail_profile_identifier,
                                     rail_profile_reference_vertical_offset_meters, cross_section);

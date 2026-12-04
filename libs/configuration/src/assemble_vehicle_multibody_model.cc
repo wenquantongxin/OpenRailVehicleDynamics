@@ -1,6 +1,8 @@
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
 
+#include <functional>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -108,11 +110,9 @@ struct EndResolver {
     }
 };
 
-}  // namespace
-
-void internal::AppendPointToPointLinearSpringDampers(
+void AppendPointToPointLinearSpringDampers(
     std::span<const PointToPointLinearSpringDamperDefinition> definitions,
-    const SolverName& qualified, const MultibodyModel& model,
+    const internal::SolverName& qualified, const MultibodyModel& model,
     forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
     for (const auto& element : definitions) {
@@ -127,9 +127,9 @@ void internal::AppendPointToPointLinearSpringDampers(
     }
 }
 
-void internal::AppendPointToPointHystereticSprings(
+void AppendPointToPointHystereticSprings(
     std::span<const PointToPointHystereticSpringDefinition> definitions,
-    const SolverName& qualified, const MultibodyModel& model,
+    const internal::SolverName& qualified, const MultibodyModel& model,
     forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
     for (const auto& element : definitions) {
@@ -143,6 +143,8 @@ void internal::AppendPointToPointHystereticSprings(
              element.hysteresis_ratio, element.hysteresis_transition_speed_meters_per_second});
     }
 }
+
+}  // namespace
 
 void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
                                           const SolverName& qualified, const MultibodyModel& model,
@@ -242,17 +244,16 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
     append(elements.point_to_point_series_spring_bilinear_dampers, point_to_point);
     append(elements.saturated_piecewise_linear_dampers, clipped);
     append(elements.reference_frame_linear_bushings, bushings);
-    internal::AppendPointToPointLinearSpringDampers(vehicle.point_to_point_linear_spring_dampers,
-                                                    qualified, model, elements);
-    internal::AppendPointToPointHystereticSprings(vehicle.point_to_point_hysteretic_springs,
-                                                  qualified, model, elements);
+    AppendPointToPointLinearSpringDampers(vehicle.point_to_point_linear_spring_dampers,
+                                         qualified, model, elements);
+    AppendPointToPointHystereticSprings(vehicle.point_to_point_hysteretic_springs,
+                                       qualified, model, elements);
 }
 
 std::unique_ptr<forces::VehicleForcePlan> BuildVehicleForcePlan(const VehicleDefinition& vehicle,
                                                                 const MultibodyModel& model) {
     forces::VehicleForceElementCollection elements;
-    internal::AppendVehicleForceElements(vehicle, internal::VehicleInstanceNames(""), model,
-                                         elements);
+    internal::AppendVehicleForceElements(vehicle, std::identity{}, model, elements);
     return std::make_unique<forces::VehicleForcePlan>(model, std::move(elements));
 }
 
@@ -348,7 +349,7 @@ std::unique_ptr<MultibodyModel> AssembleVehicleMultibodyModel(
     auto model = std::make_unique<MultibodyModel>();
     model->SetGravityVector(track_geometry::GravitationalAccelerationInInertial(
         gravitational_acceleration_magnitude_meters_per_second_squared));
-    internal::AppendVehicleMultibodyModel(vehicle, internal::VehicleInstanceNames(""), *model);
+    internal::AppendVehicleMultibodyModel(vehicle, std::identity{}, *model);
     model->Finalize();
     return model;
 }

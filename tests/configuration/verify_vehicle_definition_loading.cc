@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "../vehicle_project/configuration_record_comparison.h"
-#include "orvd/configuration/consist_definition.h"
 #include "orvd/configuration/load_vehicle_definition.h"
 #include "strict_json.h"
 #include "vehicle_definition_json_reading_and_writing.h"
@@ -629,56 +628,6 @@ void CheckMechanicalRecordRoundtrip() {
                      "$.vehicle_definition.fixed_frames[0].position_in_body_frame_meters.z");
 }
 
-void CheckConsistLoading(const std::filesystem::path& path) {
-    const std::string record = R"json({
-      "vehicles": [
-        {"instance_name":"car.a", "vehicle_name":"fixture",
-         "mechanical_definition_identifier":"mechanics", "station_offset_meters":0.0},
-        {"instance_name":"car.b", "vehicle_name":"fixture",
-         "mechanical_definition_identifier":"mechanics", "station_offset_meters":-23.6}],
-      "point_to_point_linear_spring_dampers": [{"name":"linear_link",
-        "reference_frame_name":"car.a.rear", "opposite_frame_name":"car.b.front",
-        "nominal_length_meters":0.8,"stiffness_newtons_per_meter":8000000,
-        "damping_newton_seconds_per_meter":130000}],
-      "point_to_point_hysteretic_springs": [{"name":"hysteretic_link",
-        "reference_frame_name":"car.a.carbody", "opposite_frame_name":"car.a.frame",
-        "nominal_length_meters":0.9,"stiffness_newtons_per_meter":9000000,
-        "hysteresis_ratio":0.25,"hysteresis_transition_speed_meters_per_second":0.001}]
-    })json";
-    Write(path, record);
-    const auto definition = orvd::configuration::LoadConsistDefinition(path);
-    Require(
-        definition.vehicles.size() == 2 &&
-            definition.point_to_point_linear_spring_dampers.size() == 1 &&
-            definition.point_to_point_hysteretic_springs.size() == 1 &&
-            definition.vehicles[1].station_offset_meters == -23.6 &&
-            definition.point_to_point_linear_spring_dampers[0].reference_frame_name ==
-                "car.a.rear" &&
-            definition.point_to_point_hysteretic_springs[0].opposite_frame_name == "car.a.frame" &&
-            definition.point_to_point_hysteretic_springs[0].hysteresis_ratio == 0.25,
-        "consist values and qualified endpoint names");
-    const std::vector<std::string> invalid{
-        ReplaceOnce(record, "\"instance_name\":\"car.b\", \"vehicle_name\"",
-                    "\"instance_name\":\"car.a\", \"vehicle_name\""),
-        ReplaceOnce(record, "\"opposite_frame_name\":\"car.b.front\"",
-                    "\"opposite_frame_name\":\"car.b.front\",\"direction\":-1"),
-        ReplaceOnce(record, "\"name\":\"hysteretic_link\"", "\"name\":\"linear_link\""),
-        ReplaceOnce(record, "\"hysteresis_ratio\":0.25", "\"hysteresis_ratio\":1.1"),
-        ReplaceOnce(record, "\"hysteresis_transition_speed_meters_per_second\":0.001",
-                    "\"hysteresis_transition_speed_meters_per_second\":0"),
-        ReplaceOnce(record, "\"nominal_length_meters\":0.8", "\"nominal_length_meters\":0")};
-    for (const auto& value : invalid) {
-        Write(path, value);
-        bool refused = false;
-        try {
-            (void)orvd::configuration::LoadConsistDefinition(path);
-        } catch (const std::invalid_argument&) {
-            refused = true;
-        }
-        Require(refused, "invalid consist was accepted");
-    }
-}
-
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -694,7 +643,6 @@ int main(int argc, char* argv[]) {
         CheckRecordIsMappedAndOwned(configuration);
         CheckRejections(configuration);
         CheckMechanicalRecordRoundtrip();
-        CheckConsistLoading(scratch / "consist.json");
         std::filesystem::remove_all(scratch);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "vehicle definition loading failed: %s\n", error.what());

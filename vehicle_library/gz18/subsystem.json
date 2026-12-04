@@ -1,0 +1,11 @@
+{
+  "model": {
+    "vehicle_definition": {"file": "vehicle_definition.json"},
+    "contact_declaration": {"from_contact_record": {"file": "contact_record.json"}},
+    "visual_definition": {"file": "visualization/visual_definition.json"},
+    "initial_state": {"from_resolved_startup": {"file": "startup_states/moving_startup_60kmh.json"}},
+    "element_groups": [],
+    "subsystems": []
+  },
+  "run": null
+}

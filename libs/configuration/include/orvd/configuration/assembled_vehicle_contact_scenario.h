@@ -2,10 +2,10 @@
 
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
-#include "orvd/configuration/consist_definition.h"
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
@@ -28,10 +28,6 @@ struct PreparedVehicleContact {
     const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
     const VehicleContactRecord& contact_record, const std::filesystem::path& data_root,
     const TrackCrossSection& cross_section);
-
-[[nodiscard]] PreparedVehicleContact PrepareGz18VehicleContact(
-    const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const std::filesystem::path& orvd_data_root, const TrackCrossSection& cross_section);
 
 // One transactionally assembled vehicle contact scenario.
 //
@@ -100,11 +96,9 @@ class AssembledVehicleContactScenario {
     const TrackCrossSection& cross_section,
     std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
 
-[[nodiscard]] std::unique_ptr<AssembledVehicleContactScenario> AssembleConsistContactScenario(
-    const VehicleDefinition& vehicle, const ResolvedStartupState& startup_state,
-    const ConsistDefinition& consist, PreparedVehicleContact contact,
-    track_geometry::TrackGeometry line,
-    std::unique_ptr<wheel_rail_contact::TrackIrregularityField> track_irregularity = nullptr);
+// Held wheel-torque channels for the IRW reference actuation and control recipes.
+[[nodiscard]] std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition>
+IrwActiveTorqueCouples();
 
 // A non-null irregularity field is retained by the immutable force plan, while
 // null selects the explicit zero-irregularity scenario. Neither factory reads
