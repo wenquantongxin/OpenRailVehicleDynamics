@@ -1,10 +1,8 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 
-#include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <limits>
-#include <stdexcept>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -13,39 +11,11 @@
 #include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
-namespace {
-
-Eigen::Index StateSize(int nq, int nv, int nz) {
-    if (nq <= 0 || nv < 0 || nz < 0) {
-        throw std::invalid_argument("continuous-state writer: invalid q/v/z dimensions");
-    }
-    const auto size = static_cast<std::uint64_t>(nq) +
-                      static_cast<std::uint64_t>(nv) +
-                      static_cast<std::uint64_t>(nz);
-    if (size > static_cast<std::uint64_t>(std::numeric_limits<Eigen::Index>::max())) {
-        throw std::invalid_argument("continuous-state writer: state size exceeds indexing range");
-    }
-    return static_cast<Eigen::Index>(size);
-}
-
-}  // namespace
-
 ContinuousStateWriter::ContinuousStateWriter(
     const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
     std::span<const double> sample_times_seconds, int nq, int nv, int nz)
     : clock_(clock), sample_times_seconds_(sample_times_seconds),
-      state_size_(StateSize(nq, nv, nz)) {
-    if (sample_times_seconds_.size() != clock_.sample_count() ||
-        sample_times_seconds_.empty() || sample_times_seconds_.front() != 0.0) {
-        throw std::invalid_argument("continuous-state writer: incompatible sample clock");
-    }
-    for (std::size_t i = 0; i < sample_times_seconds_.size(); ++i) {
-        if (!std::isfinite(sample_times_seconds_[i]) ||
-            (i != 0 && !(sample_times_seconds_[i] > sample_times_seconds_[i - 1]))) {
-            throw std::invalid_argument("continuous-state writer: sample times must be finite and increasing");
-        }
-    }
-    output_ = OpenSimulationResultFile(path);
+      output_(OpenSimulationResultFile(path)) {
     output_ << std::setprecision(std::numeric_limits<double>::max_digits10)
             << "sample_index\ttime_nanoseconds\ttime_seconds";
     for (int i = 0; i < nq; ++i) output_ << "\tq." << i;
@@ -57,26 +27,15 @@ ContinuousStateWriter::ContinuousStateWriter(
 void ContinuousStateWriter::Append(
     std::size_t sample_index,
     const Eigen::Ref<const Eigen::VectorXd>& physical_state) {
-    if (closed_ || sample_index != next_sample_ || sample_index >= clock_.sample_count()) {
-        throw std::invalid_argument("continuous-state writer: samples must be appended exactly once in clock order");
-    }
-    if (physical_state.size() != state_size_ || !physical_state.allFinite()) {
-        throw std::invalid_argument("continuous-state writer: incompatible or non-finite physical state");
-    }
     output_ << sample_index << '\t'
             << clock_.TargetTimeNanoseconds(static_cast<std::uint64_t>(sample_index))
             << '\t' << sample_times_seconds_[sample_index];
-    for (Eigen::Index i = 0; i < state_size_; ++i) output_ << '\t' << physical_state[i];
+    for (double value : physical_state) output_ << '\t' << value;
     output_ << '\n';
-    ++next_sample_;
 }
 
 void ContinuousStateWriter::Close() {
-    if (closed_ || next_sample_ != clock_.sample_count()) {
-        throw std::invalid_argument("continuous-state writer: incomplete sample clock or already closed");
-    }
     output_.close();
-    closed_ = true;
 }
 
 void WriteContinuousStates(
@@ -84,10 +43,6 @@ void WriteContinuousStates(
     std::span<const double> sample_times_seconds,
     const Eigen::Ref<const Eigen::MatrixXd>& continuous_states,
     int nq, int nv, int nz) {
-    if (continuous_states.rows() != StateSize(nq, nv, nz) ||
-        continuous_states.cols() != static_cast<Eigen::Index>(clock.sample_count())) {
-        throw std::invalid_argument("continuous-state writer: incompatible matrix layout or sample count");
-    }
     ContinuousStateWriter writer(path, clock, sample_times_seconds, nq, nv, nz);
     for (std::size_t i = 0; i < clock.sample_count(); ++i) {
         writer.Append(i, continuous_states.col(static_cast<Eigen::Index>(i)));

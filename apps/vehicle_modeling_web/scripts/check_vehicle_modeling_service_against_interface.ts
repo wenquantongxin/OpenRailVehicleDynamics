@@ -849,6 +849,15 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
     if (!answer.ok) fail(`${command}: ${answer.refusal.message}`);
     return answer;
   };
+  const requestJob = async (command: string, fields?: Record<string, unknown>) =>
+    ((await accepted(command, fields)).result as { job: ProjectJob }).job;
+  const waitForJob = async (running?: (job: ProjectJob) => boolean) => {
+    for await (const _ of setInterval(250, undefined, { signal: AbortSignal.timeout(60000) })) {
+      const job = await requestJob('get_job');
+      if (job.status !== 'running' || running?.(job)) return job;
+    }
+    throw new Error('timed out waiting for the background job');
+  };
   const duration = { subject: { settings: 'simulation_settings' }, property: 'duration_seconds' };
   await accepted(startingPoint.openCommand, startingPoint.openArguments);
   await accepted('generate_track_irregularity', { spectrum: 'aar5' });
@@ -859,24 +868,35 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   const valid = await accepted('set_property', { ...duration, value: '0.002' });
   const checked = readCheckReport((await accepted('check')).result);
   assert.ok(checked.passed && checked.warnings.length > 0);
-  const { job } = (await accepted('start_job')).result as { job: ProjectJob };
+  const job = await requestJob('start_job');
   assert.equal(job.project_revision, valid.session?.revision);
   await accepted('set_property', { ...duration, value: '0.004' });
   await accepted('undo');
   await accepted('save_vehicle_project_as', { directory, name: 'after_start' });
-  // Only the terminal state is required; the short run may finish between any two requests.
-  for await (const _ of setInterval(250, undefined, { signal: AbortSignal.timeout(60000) })) {
-    const { job: current } = (await accepted('get_job')).result as { job: ProjectJob };
-    if (current.status === 'running') continue;
-    assert.equal(current.status, 'completed', current.reason ?? '');
-    assert.deepEqual([current.job_id, current.project_revision, current.time_seconds], [job.job_id, job.project_revision, 0.002]);
-    assert.ok(current.result_directory);
-    const metadata = JSON.parse(await readFile(join(current.result_directory, 'metadata.json'), 'utf8'));
-    assert.deepEqual([metadata.vehicle_name, metadata.terminal_time_nanoseconds], [job.project_name, 2000000]);
-    assert.equal(await readFile(join(current.result_directory, 'COMPLETE'), 'utf8'), `${metadata.sample_count} samples\n`);
-    return 'background job: located refusal returned, warning-only snapshot ran to completion with its original name, revision and duration';
-  }
-  throw new Error('the background job did not finish');
+  const completed = await waitForJob();
+  assert.equal(completed.status, 'completed', completed.reason ?? '');
+  assert.deepEqual([completed.job_id, completed.project_revision, completed.time_seconds], [job.job_id, job.project_revision, 0.002]);
+  assert.ok(completed.result_directory);
+  const metadata = JSON.parse(await readFile(join(completed.result_directory, 'metadata.json'), 'utf8'));
+  assert.deepEqual([metadata.vehicle_name, metadata.terminal_time_nanoseconds], [job.project_name, 2000000]);
+  assert.equal(await readFile(join(completed.result_directory, 'COMPLETE'), 'utf8'), `${metadata.sample_count} samples\n`);
+
+  await accepted('set_property', { ...duration, value: '20' });
+  await requestJob('start_job');
+  const advancing = await waitForJob((job) => job.phase === 'advance' && (job.time_seconds ?? 0) > 0);
+  assert.equal(advancing.status, 'running', advancing.reason ?? '');
+  const cancelled = await requestJob('cancel_job', { job_id: advancing.job_id });
+  assert.equal(cancelled.status, 'cancelled');
+
+  await accepted('set_property', { subject: duration.subject, property: 'maximum_internal_steps_per_advance', value: '1' });
+  await requestJob('start_job');
+  const failed = await waitForJob();
+  assert.equal(failed.status, 'failed');
+  assert.ok(failed.failure_record);
+  const failure = JSON.parse(await readFile(failed.failure_record, 'utf8'));
+  assert.equal(failure.numerical_failure_reason, 'advance_work_budget_exhausted');
+  assert.equal(failed.reason, failure.original_message);
+  return 'background jobs: located refusal, warning-only snapshot completion, cancellation during advance and recorded integration failure';
 }
 
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free

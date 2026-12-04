@@ -13,8 +13,7 @@ namespace orvd::vehicle_simulation {
 // Construction creates a sibling `<final-name>.partial` directory. The caller
 // writes and closes every file below `working_path()` and then calls Publish(),
 // which performs one same-parent rename. A failed or abandoned instance removes
-// only the partial directory it created. Existing partial and final paths are
-// refused and are never removed or overwritten.
+// only the partial directory it created. Construction refuses existing paths.
 class SimulationResultDirectory final {
    public:
     explicit SimulationResultDirectory(
@@ -41,7 +40,6 @@ class SimulationResultDirectory final {
    private:
     std::filesystem::path final_path_;
     std::filesystem::path working_path_;
-    bool owns_working_directory_{false};
     bool published_{false};
 };
 

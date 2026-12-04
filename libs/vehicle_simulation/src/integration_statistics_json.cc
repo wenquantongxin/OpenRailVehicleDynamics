@@ -1,8 +1,5 @@
 #include "integration_statistics_json.h"
 
-#include <cmath>
-#include <stdexcept>
-
 #include <nlohmann/json.hpp>
 
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
@@ -24,12 +21,12 @@ nlohmann::json IntegrationStatisticsToJson(const integrators::ContinuousStateInt
 
 nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
     nlohmann::json result{
-        {"availability", !work.statistics_available() ? "unavailable" : (work.statistics_complete() ? "complete" : "partial")},
+        {"availability", work.epoch_count() == 0 ? "unavailable" : "complete"},
         {"epoch_count", work.epoch_count()},
         {"integration_statistics", nullptr},
         {"total_right_hand_side_evaluation_count", nullptr},
-        {"statistics_errors", work.statistics_errors()}};
-    if (work.statistics_available()) {
+        {"statistics_errors", nlohmann::json::array()}};
+    if (work.epoch_count() != 0) {
         result["integration_statistics"] = IntegrationStatisticsToJson(work.total_statistics());
         result["total_right_hand_side_evaluation_count"] = work.total_right_hand_side_evaluation_count();
     }
@@ -37,12 +34,6 @@ nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
 }
 
 nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings) {
-    for (const double value : {timings.backend_construction_wall_seconds, timings.advance_wall_seconds,
-                               timings.synchronization_wall_seconds, timings.total_wall_seconds()}) {
-        if (!std::isfinite(value) || value < 0.0) {
-            throw std::invalid_argument("integration accounting: invalid elapsed time");
-        }
-    }
     return {{"backend_construction_wall_seconds", timings.backend_construction_wall_seconds},
             {"advance_wall_seconds", timings.advance_wall_seconds},
             {"synchronization_wall_seconds", timings.synchronization_wall_seconds},

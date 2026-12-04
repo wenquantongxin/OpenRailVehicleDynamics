@@ -30,7 +30,7 @@ std::string_view NumericalReason(
         case Reason::kNonlinearConvergenceFailure: return "nonlinear_convergence_failure";
         case Reason::kSingularLinearSystem: return "singular_linear_system";
     }
-    throw std::logic_error("integration accounting: unknown numerical failure reason");
+    std::unreachable();
 }
 
 nlohmann::json NonNumericalFailure(std::string_view type, const char* message) {
@@ -41,7 +41,6 @@ nlohmann::json NonNumericalFailure(std::string_view type, const char* message) {
 }  // namespace
 
 nlohmann::json IntegrationFailureToJson(std::exception_ptr failure) {
-    if (!failure) throw std::invalid_argument("integration accounting: failure is empty");
     try {
         std::rethrow_exception(failure);
     } catch (const integrators::ContinuousStateNumericalFailure& error) {
@@ -72,15 +71,19 @@ std::optional<std::filesystem::path> RecordIntegrationFailure(
         {"work", IntegrationWorkToJson(failure.work)},
         {"numerical_timings", IntegrationTimingsToJson(failure.timings)},
         {"numerical_failure_reason", nullptr}, {"backend_code", nullptr}};
+    if (failure.work.epoch_count() == 0) {
+        result["work"]["statistics_errors"] = {"backend construction did not return an object"};
+    }
     const auto failure_details = IntegrationFailureToJson(failure.cause);
     result["failure"] = failure_details;
     result["original_message"] = failure_details.at("message");
     result["numerical_failure_reason"] = failure_details.at("reason");
     result["backend_code"] = failure_details.at("backend_code");
     result["configuration"] = std::move(configuration);
-    const auto publication_error = TryPublishFailureResult(output_directory, result);
-    if (publication_error) {
-        std::fprintf(stderr, "could not publish failure result: %s\n", publication_error->c_str());
+    try {
+        PublishFailureResult(output_directory, std::move(result));
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "could not publish failure result: %s\n", error.what());
         return std::nullopt;
     }
     return FailureResultPath(output_directory);

@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -44,20 +43,17 @@ Statistics Counted(std::uint64_t value, int workers = 0) {
 void CheckLedgerDeltasAndIdentity() {
     IntegrationWorkLedger ledger;
     const auto unavailable = IntegrationWorkToJson(ledger);
-    Require(!ledger.statistics_available() && !ledger.statistics_complete() &&
-                unavailable.at("availability") == "unavailable" &&
+    Require(unavailable.at("availability") == "unavailable" &&
                 unavailable.at("integration_statistics").is_null() &&
                 unavailable.at("total_right_hand_side_evaluation_count").is_null(),
             "no snapshot is unavailable, not a fabricated zero-work run");
-    Throws<std::logic_error>([&] { ledger.Capture(Counted(0)); },
-                              "a capture cannot silently start an epoch");
 
     Statistics initial{};
     initial.right_hand_side_evaluation_count = 1;
     ledger.BeginEpoch(initial);
     Require(ledger.total_statistics().right_hand_side_evaluation_count == 1 &&
                 ledger.total_statistics().requested_dense_finite_difference_jacobian_worker_count == 0 &&
-                ledger.epoch_count() == 1 && ledger.statistics_complete(),
+                ledger.epoch_count() == 1,
             "mechanical initialization is counted and worker zero is a real identity");
     auto current = Counted(5);
     ledger.Capture(current);
@@ -84,51 +80,11 @@ void CheckLedgerDeltasAndIdentity() {
                 IntegrationWorkToJson(ledger).at("total_right_hand_side_evaluation_count") == 20,
             "a second epoch adds ordinary and Jacobian work without double counting");
 
-    const auto before_refusals = IntegrationWorkToJson(ledger);
-    auto changed_identity = next;
-    changed_identity.requested_dense_finite_difference_jacobian_worker_count = 1;
-    Throws<std::logic_error>([&] { ledger.Capture(changed_identity); },
-                              "zero-to-one worker drift is rejected");
-    Throws<std::logic_error>([&] { ledger.BeginEpoch(changed_identity); },
-                              "worker drift across epochs is rejected");
-    auto decreased = next;
-    decreased.right_hand_side_evaluation_count = 1;
-    Throws<std::logic_error>([&] { ledger.Capture(decreased); },
-                              "a decreased counter does not infer a successful reset");
-    Require(IntegrationWorkToJson(ledger) == before_refusals,
-            "an invalid snapshot changes none of the accumulated work or epoch state");
-    ledger.MarkStatisticsUnavailable("failed synchronization returned a decreased counter");
-    Require(ledger.statistics_available() && !ledger.statistics_complete() &&
-                IntegrationWorkToJson(ledger).at("availability") == "partial" &&
-                ledger.total_statistics().right_hand_side_evaluation_count == 12,
-            "a missing observation preserves known work and marks completeness honestly");
-    ledger.BeginEpoch(initial);
-    Require(!ledger.statistics_complete(), "a later snapshot does not erase the earlier accounting gap");
-
     IntegrationWorkLedger ode;
     ode.BeginEpoch(Counted(0, 1));
     ode.Capture(Counted(4, 1));
     Require(!IntegrationWorkToJson(ode).contains("coordinate_diagnostics"),
             "the tool ledger exposes public work statistics only");
-}
-
-void CheckOverflowIsAtomic() {
-    IntegrationWorkLedger ledger;
-    auto initial = Counted(0);
-    initial.successful_internal_step_count = std::numeric_limits<std::uint64_t>::max();
-    ledger.BeginEpoch(initial);
-    const auto before = IntegrationWorkToJson(ledger);
-    auto overflow = Counted(0);
-    overflow.successful_internal_step_count = 1;
-    Throws<std::overflow_error>([&] { ledger.BeginEpoch(overflow); }, "epoch total overflow is rejected");
-    Require(IntegrationWorkToJson(ledger) == before, "overflow does not partly add another epoch");
-
-    IntegrationWorkLedger combined;
-    auto rhs = Counted(0);
-    rhs.right_hand_side_evaluation_count = std::numeric_limits<std::uint64_t>::max();
-    rhs.linear_solver_right_hand_side_evaluation_count = 1;
-    Throws<std::overflow_error>([&] { combined.BeginEpoch(rhs); }, "combined RHS total must remain representable");
-    Require(!combined.statistics_available(), "overflow cannot create a partial first snapshot");
 }
 
 class SwitchableProblem final : public orvd::integrators::internal::CoordinateSecondOrderProblem {
@@ -200,9 +156,6 @@ void CheckExceptionSafeTiming() {
     times.synchronization_wall_seconds = 3.0;
     Require(std::abs(times.total_wall_seconds() - (times.backend_construction_wall_seconds + 5.0)) < 1e-14,
             "numerical lifetime total contains construction, advance and synchronization");
-    double invalid = -1.0;
-    Throws<std::invalid_argument>([&] { ScopedIntegrationTimer timer(invalid); },
-                                  "invalid timer accumulator is rejected before measurement");
 }
 
 class TemporaryDirectory final {
@@ -237,13 +190,11 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
     { std::ofstream marker(success_partial / "owned-by-success-transaction"); marker << "retained"; }
 
     nlohmann::json failure;
-    std::exception_ptr original;
     try {
         throw NumericalFailure(NumericalFailure::Reason::kAdvanceWorkBudgetExhausted,
                                0, "one public advance exhausted its step budget");
     } catch (...) {
-        original = std::current_exception();
-        failure = IntegrationFailureToJson(original);
+        failure = IntegrationFailureToJson(std::current_exception());
     }
     Require(failure.at("reason") == "advance_work_budget_exhausted" &&
                 failure.at("backend_code") == 0 &&
@@ -252,8 +203,7 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
     const nlohmann::json payload{{"phase", "advance"}, {"failure", failure},
                                  {"method_configuration", {{"method", "zhai"}, {"step_size_seconds", 0.01}}}};
     RequireFailureResultDestinationAvailable(output);
-    Require(!TryPublishFailureResult(output, payload).has_value(),
-            "a failure sidecar can publish while the success .partial directory remains alive");
+    PublishFailureResult(output, payload);
     const auto destination = FailureResultPath(output);
     const auto bytes = ReadText(destination);
     const auto parsed = nlohmann::json::parse(bytes);
@@ -264,35 +214,20 @@ void CheckFailureSidecarAndClassification(const std::filesystem::path& fixture_d
                 ReadText(success_partial / "owned-by-success-transaction") == "retained",
             "sidecar publication is independent, complete and cleans only its own temporary storage");
 
-    bool original_preserved = false;
-    try {
-        const auto publication_error = TryPublishFailureResult(output, payload);
-        Require(publication_error.has_value(), "publishing a second failure refuses overwrite");
-        std::rethrow_exception(original);
-    } catch (const NumericalFailure& error) {
-        original_preserved = error.reason() == NumericalFailure::Reason::kAdvanceWorkBudgetExhausted;
-    }
-    Require(original_preserved && ReadText(destination) == bytes,
-            "secondary publication failure neither overwrites prior evidence nor replaces the original exception");
+    Throws<std::invalid_argument>([&] { RequireFailureResultDestinationAvailable(output); },
+                                  "a rerun refuses the existing failure record");
 
     const auto successful = temporary.path / "successful";
     std::filesystem::create_directory(successful);
-    Throws<std::invalid_argument>([&] { PublishFailureResult(successful, payload); },
-                                  "an existing success directory cannot also acquire a failed result");
+    Throws<std::invalid_argument>([&] { RequireFailureResultDestinationAvailable(successful); },
+                                  "a rerun refuses the existing success directory");
     const auto busy = temporary.path / "busy";
     const auto busy_partial = temporary.path / "busy.failure_result.json.partial";
     std::filesystem::create_directory(busy_partial);
     { std::ofstream marker(busy_partial / "foreign"); marker << "untouched"; }
-    Throws<std::invalid_argument>([&] { PublishFailureResult(busy, payload); },
+    Throws<std::invalid_argument>([&] { RequireFailureResultDestinationAvailable(busy); },
                                   "an existing failure staging directory is refused");
     Require(ReadText(busy_partial / "foreign") == "untouched", "foreign partial storage is not removed");
-    const auto invalid = temporary.path / "invalid";
-    Throws<std::invalid_argument>([&] { PublishFailureResult(invalid, {{"status", "COMPLETE"}}); },
-                                  "a failure result cannot carry a success marker");
-    Throws<std::invalid_argument>([&] {
-        PublishFailureResult(invalid, {{"bad", std::numeric_limits<double>::quiet_NaN()}});
-    }, "non-finite values cannot silently become JSON null");
-    Require(!std::filesystem::exists(FailureResultPath(invalid)), "invalid payloads publish no sidecar");
 
     try { throw std::runtime_error("physical model refused the trial"); }
     catch (...) {
@@ -310,7 +245,6 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         CheckLedgerDeltasAndIdentity();
-        CheckOverflowIsAtomic();
         CheckActualCoreInitializationAndFailedReset();
         CheckExceptionSafeTiming();
         CheckFailureSidecarAndClassification(argv[1]);

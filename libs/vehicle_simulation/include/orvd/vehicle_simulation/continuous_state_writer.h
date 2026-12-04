@@ -35,10 +35,7 @@ class ContinuousStateWriter final {
    private:
     const orvd::configuration::SimulationSampleClock& clock_;
     std::span<const double> sample_times_seconds_;
-    Eigen::Index state_size_{};
-    std::size_t next_sample_{};
     std::ofstream output_;
-    bool closed_{};
 };
 
 // Describes the archived columns, precision and integer sample clock as a JSON object.

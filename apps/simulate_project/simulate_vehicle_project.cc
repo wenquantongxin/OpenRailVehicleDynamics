@@ -184,18 +184,18 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
             next_update = now + std::chrono::milliseconds(250);
         }
     };
-    const auto trajectory = integration.AdvancePassiveWindow(times, initial, report_step);
+    const auto sampled_states = integration.Advance(clock.terminal_time_seconds(), times, report_step);
     WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", times.size()}});
     std::optional<vehicle_simulation::PassiveContactSamples> contact;
     if (scenario) {
         const vehicle_simulation::PassiveContactObservationPlan plan(
             *scenario, NonCarrierFreeBodyNames(assembled));
-        contact.emplace(plan.Replay(*context, clock, times, trajectory.sampled_states));
+        contact.emplace(plan.Replay(*context, clock, times, sampled_states));
     }
     WriteProgress({{"phase", "publication"}, {"accepted_time_seconds", context->time_seconds()}});
     vehicle_simulation::PublishPassiveSimulationResult(
-        result, assembled, clock, times, trajectory.sampled_states, integration,
+        result, assembled, clock, times, sampled_states, integration,
         contact ? &*contact : nullptr, inputs);
     WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", times.size()}, {"output_directory", paths.output.string()}});

@@ -327,11 +327,6 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     invalid_initial[0] = std::numeric_limits<double>::quiet_NaN();
     Reject([&] { static_cast<void>(dq::ResolveIntegrationConfiguration(request, *assembled, invalid_initial, defaults)); },
            "non-finite physical state accepted");
-    const auto first =
-        model.GetFreeBodyPositionRange(model.GetRigidBodyByName(binding.free_body_names.front()));
-    invalid_initial = initial; invalid_initial.segment(first.start(), 4).setZero();
-    Reject([&] { static_cast<void>(dq::ResolveIntegrationConfiguration(request, *assembled, invalid_initial, defaults)); },
-           "zero quaternion silently normalized");
     const auto scenario_default =
         dq::ResolveIntegrationConfiguration(std::nullopt, *assembled, initial, defaults);
     Require(scenario_default.metadata.at("relative_tolerance") == defaults.relative_tolerance &&

@@ -51,9 +51,9 @@ Result Capture(const Summary& summary, const std::string& method,
             "runner selected a different method");
     Require(summary.terminal_continuous_state.size() > 0 &&
                 summary.terminal_continuous_state.allFinite(), "invalid terminal physical state");
-    Require(summary.integration_work.statistics_complete(), "incomplete work ledger");
     const auto work = Json::parse(orvd::vehicle_simulation::SerializeIntegrationPerformance(
         summary.integration_work, summary.numerical_timings)).at("integration_work");
+    Require(work.at("availability") == "complete", "incomplete work ledger");
     const auto& statistics = summary.integration_work.total_statistics();
     const std::uint64_t epochs = controlled ? 2 : 1;
     const auto steps = static_cast<std::uint64_t>(duration / step);

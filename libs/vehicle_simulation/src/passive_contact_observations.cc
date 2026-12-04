@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <utility>
+#include <functional>
+#include <string_view>
+#include <unordered_map>
 
 #include "orvd/configuration/assembled_vehicle_contact_scenario.h"
 #include "orvd/scene_observation/track_heading.h"
-#include "simulation_result_error.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -54,27 +54,6 @@ struct ProjectionHistory final {
     double station_seed_meters{};
 };
 
-void RequireFinite(double value, std::string_view name) {
-    if (!std::isfinite(value)) {
-        RejectSimulationResult(std::string(name) + " is not finite");
-    }
-}
-
-void RequireFinite(const Eigen::Vector3d& value, std::string_view name) {
-    if (!value.allFinite()) {
-        RejectSimulationResult(std::string(name) + " is not finite");
-    }
-}
-
-[[nodiscard]] double InitialBodyTrackStation(std::span<const configuration::ResolvedBodyPlacement> placements,
-                                             std::string_view body_name) {
-    for (const auto& placement : placements) {
-        if (placement.body_name == body_name)
-            return placement.track_station_meters;
-    }
-    RejectSimulationResult("representative body has no initial station: " + std::string(body_name));
-}
-
 [[nodiscard]] double ProjectBodyOriginForObservation(
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Vector3d& body_origin_in_inertial_meters,
@@ -106,12 +85,9 @@ void RequireFinite(const Eigen::Vector3d& value, std::string_view name) {
     const Eigen::Vector3d axle_in_track = rotation_track_from_inertial *
         assembled.model().CalcPoseInWorld(context, wheel_body).rotation() *
         spin_axis_in_body;
-    BodyTrackSample observation{
+    return {
         track_station_meters, origin_in_track.y(),
         scene_observation::AxleHeadingRadians(axle_in_track)};
-    RequireFinite(observation.lateral_meters, "wheelset lateral position");
-    RequireFinite(observation.yaw_radians, "wheelset yaw");
-    return observation;
 }
 
 [[nodiscard]] BodyTrackSample ObserveRepresentativeBody(
@@ -132,15 +108,9 @@ void RequireFinite(const Eigen::Vector3d& value, std::string_view name) {
          track.pose().origin_in_inertial_meters());
     const Eigen::Vector3d forward_in_track =
         rotation_track_from_inertial * body_pose.rotation().col(0);
-    BodyTrackSample observation{
+    return {
         track_station_meters, origin_in_track.y(),
         scene_observation::ForwardHeadingRadians(forward_in_track)};
-    RequireFinite(observation.track_station_meters,
-                  "representative-body station");
-    RequireFinite(observation.lateral_meters,
-                  "representative-body lateral position");
-    RequireFinite(observation.yaw_radians, "representative-body yaw");
-    return observation;
 }
 void RecordBoundaryUse(
     const configuration::AssembledVehicleSystem& assembled,
@@ -182,26 +152,31 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
       representative_names_(representative_body_names.begin(), representative_body_names.end()) {
     const auto& assembled = assembled_;
     const auto carrier_count = static_cast<std::size_t>(assembled.contact_force_plan()->carrier_count());
+    std::unordered_map<std::string_view, std::reference_wrapper<const scene_observation::SceneWheelPlacement>>
+        wheel_by_carrier;
+    for (auto side : {wheel_rail_contact::WheelSide::kLeft, wheel_rail_contact::WheelSide::kRight}) {
+        for (const auto& wheel : topology_.wheel_placements) {
+            if (wheel.side == side) wheel_by_carrier.try_emplace(wheel.carrier_body_name, wheel);
+        }
+    }
     carriers_.reserve(carrier_count);
     for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
         const auto& name = assembled.contact_force_plan()->carrier_definition(
             static_cast<int>(carrier)).body_name;
-        const scene_observation::SceneWheelPlacement* selected = nullptr;
-        for (const auto& wheel : topology_.wheel_placements) {
-            if (wheel.carrier_body_name != name) continue;
-            if (!selected || wheel.side == wheel_rail_contact::WheelSide::kLeft) selected = &wheel;
-            if (wheel.side == wheel_rail_contact::WheelSide::kLeft) break;
-        }
-        if (!selected) RejectSimulationResult("carrier has no wheel placement: " + name);
+        const auto& wheel = wheel_by_carrier.at(name).get();
         carriers_.push_back({assembled.model().GetRigidBodyByName(name),
-                             assembled.model().GetRigidBodyByName(selected->wheel_body_name),
-                             selected->spin_axis_in_wheel_body_frame});
+                             assembled.model().GetRigidBodyByName(wheel.wheel_body_name),
+                             wheel.spin_axis_in_wheel_body_frame});
+    }
+    std::unordered_map<std::string_view, double> station_by_body;
+    for (const auto& placement : scenario.initial_context().body_placements()) {
+        station_by_body.emplace(placement.body_name, placement.track_station_meters);
     }
     representative_bodies_.reserve(representative_body_names.size());
     representative_stations_.reserve(representative_body_names.size());
     for (const auto& name : representative_body_names) {
         representative_bodies_.push_back(assembled.model().GetRigidBodyByName(name));
-        representative_stations_.push_back(InitialBodyTrackStation(scenario.initial_context().body_placements(), name));
+        representative_stations_.push_back(station_by_body.at(name));
     }
 }
 
@@ -342,26 +317,6 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
             pending_representative_body_projection_histories;
         for (std::size_t interface = 0; interface < interface_count; ++interface) {
             const auto& value = observation.interfaces[interface];
-            RequireFinite(
-                value.rail_profile_reference_marker_track_station_meters,
-                "rail-profile reference track station");
-            RequireFinite(value.vertical_support_force_on_wheel_newtons,
-                          "wheel vertical support force");
-            RequireFinite(value.normal_force_newtons,
-                          "wheel normal force");
-            RequireFinite(
-                value.total_force_on_wheel_in_carrier_track_frame_newtons,
-                          "total wheel force in Track-T");
-            RequireFinite(value.primary_patch_normal_force_newtons,
-                          "primary-patch normal force");
-            RequireFinite(
-                value
-                    .primary_patch_longitudinal_force_on_wheel_in_contact_frame_newtons,
-                "primary-patch longitudinal force");
-            RequireFinite(
-                value
-                    .primary_patch_lateral_force_on_wheel_in_contact_frame_newtons,
-                "primary-patch lateral force");
             if (value.contact_patch_count == 0) {
                 ++current_zero_contact_runs[interface];
                 samples.longest_zero_contact_runs[interface] = std::max(

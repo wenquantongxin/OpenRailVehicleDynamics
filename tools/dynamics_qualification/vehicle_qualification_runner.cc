@@ -725,7 +725,7 @@ QualificationRunSummary RunVehicleQualification(
         vehicle_simulation::SimulationFailureArchive{
             resolved_run_configuration.output_directory, failure_metadata.dump()});
     const auto method_identifier = integration.method_identifier();
-    auto trajectory = integration.AdvancePassiveWindow(sample_times, initial_continuous_state);
+    const auto sampled_states = integration.Advance(sample_clock.terminal_time_seconds(), sample_times);
 
     const vehicle_simulation::PassiveContactObservationPlan observation_plan(
         *scenario, representative_body_names);
@@ -755,7 +755,7 @@ QualificationRunSummary RunVehicleQualification(
         };
     }
     const auto contact_samples = observation_plan.Replay(
-        accepted, sample_clock, sample_times, trajectory.sampled_states, consume_sample);
+        accepted, sample_clock, sample_times, sampled_states, consume_sample);
 
     QualificationRunSummary summary(method_identifier);
     if (const auto& order = numerics.metadata.at("maximum_bdf_order"); !order.is_null())
@@ -771,7 +771,7 @@ QualificationRunSummary RunVehicleQualification(
     }
     summary.integration_work = integration.ledger();
     summary.numerical_timings = integration.timings();
-    summary.terminal_continuous_state = std::move(trajectory.accepted_terminal_state);
+    summary.terminal_continuous_state = sampled_states.col(sampled_states.cols() - 1);
     summary.used_before_track_definition_interval =
         contact_samples.before_definition_interval.observed;
     summary.used_after_track_definition_interval =
@@ -780,7 +780,7 @@ QualificationRunSummary RunVehicleQualification(
     const Clock::time_point write_begin = Clock::now();
     vehicle_simulation::WriteContinuousStates(
         output_directory.working_path() / "continuous_states.tsv",
-        sample_clock, sample_times, trajectory.sampled_states,
+        sample_clock, sample_times, sampled_states,
         assembled.model().num_generalized_positions(),
         assembled.model().num_generalized_velocities(),
         assembled.force_plan().series_spring_damper_force_state_count());

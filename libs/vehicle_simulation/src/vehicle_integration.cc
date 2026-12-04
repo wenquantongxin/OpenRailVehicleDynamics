@@ -1,11 +1,8 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 
 #include "integration_timing.h"
-#include "simulation_result_error.h"
 
-#include <cstdio>
 #include <exception>
-#include <string>
 #include <utility>
 
 namespace orvd::vehicle_simulation {
@@ -71,7 +68,7 @@ VehicleIntegration::VehicleIntegration(
     system_assembly::SystemRuntimeContext& accepted, double terminal,
     std::function<void(const IntegrationFailure&)> record_failure)
     : record_failure_(std::move(record_failure)),
-      system_(assembled.system()), accepted_(accepted), requested_terminal_time_seconds_(terminal) {
+      accepted_(accepted), requested_terminal_time_seconds_(terminal) {
     try {
         {
             ScopedIntegrationTimer timer(timings_.backend_construction_wall_seconds);
@@ -111,27 +108,6 @@ Eigen::MatrixXd VehicleIntegration::Advance(
     }
 }
 
-PassiveVehicleTrajectory VehicleIntegration::AdvancePassiveWindow(
-    std::span<const double> sample_times, const Eigen::Ref<const Eigen::VectorXd>& initial_state,
-    const std::function<void(double)>& on_accepted_step) {
-    auto dense_states = Advance(requested_terminal_time_seconds_, sample_times, on_accepted_step);
-    if (dense_states.rows() != system_.continuous_state_size() ||
-        dense_states.cols() != static_cast<Eigen::Index>(sample_times.size()) ||
-        !dense_states.allFinite() ||
-        accepted_.time_seconds() != requested_terminal_time_seconds_) {
-        RejectSimulationResult("the dense state batch is incomplete, non-finite or detached "
-                               "from its accepted endpoint");
-    }
-    Eigen::VectorXd accepted_terminal_state(system_.continuous_state_size());
-    system_.CopyContinuousState(accepted_, accepted_terminal_state);
-    if (dense_states.col(0) != initial_state ||
-        dense_states.col(dense_states.cols() - 1) != accepted_terminal_state) {
-        RejectSimulationResult("the dense state batch did not preserve its exact initial or "
-                               "accepted terminal state");
-    }
-    return {std::move(dense_states), std::move(accepted_terminal_state)};
-}
-
 void VehicleIntegration::Synchronize() {
     try {
         Capture();
@@ -147,22 +123,10 @@ void VehicleIntegration::Synchronize() {
 }
 
 void VehicleIntegration::RecordFailure(
-    const char* phase, double target, std::exception_ptr error) noexcept {
-    try {
-        if (advancer_) {
-            try { Capture(); }
-            catch (const std::exception& e) { ledger_.MarkStatisticsUnavailable(e.what()); }
-            catch (...) { ledger_.MarkStatisticsUnavailable("statistics retrieval failed"); }
-        } else {
-            ledger_.MarkStatisticsUnavailable("backend construction did not return an object");
-        }
-        record_failure_({phase, requested_terminal_time_seconds_, target, accepted_.time_seconds(),
-                         error, ledger_, timings_});
-    } catch (const std::exception& e) {
-        std::fprintf(stderr, "could not record numerical failure: %s\n", e.what());
-    } catch (...) {
-        std::fprintf(stderr, "could not record numerical failure\n");
-    }
+    const char* phase, double target, std::exception_ptr error) {
+    if (advancer_) Capture();
+    record_failure_({phase, requested_terminal_time_seconds_, target, accepted_.time_seconds(),
+                     error, ledger_, timings_});
 }
 
 }  // namespace orvd::vehicle_simulation

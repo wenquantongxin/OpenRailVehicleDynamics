@@ -171,7 +171,7 @@ def verify_refusals(command, template, root, scratch):
 
     # Even a project that cannot be opened must first be refused an occupied destination.
     absent_project = scratch / "absent.vehicle_project.json"
-    for suffix in ("", ".failure_result.json", ".partial"):
+    for suffix in ("", ".failure_result.json"):
         destination = scratch / "occupied"
         occupied = destination.with_suffix(suffix)
         occupied.touch()

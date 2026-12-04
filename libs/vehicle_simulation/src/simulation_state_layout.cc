@@ -1,11 +1,7 @@
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
-#include <cmath>
-#include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
-#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -13,69 +9,22 @@
 #include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
-namespace {
-using Json = nlohmann::json;
-
-[[noreturn]] void Invalid(const std::string& message) {
-    throw std::invalid_argument("simulation state layout: " + message);
-}
-
-void Positive(double value, std::string_view field) {
-    if (!std::isfinite(value) || value <= 0.0) {
-        Invalid(std::string(field) + " must be positive and finite");
-    }
-}
-
-void Mark(std::vector<bool>& covered, int start, int size) {
-    if (start < 0 || size < 0 || static_cast<std::size_t>(start) > covered.size() ||
-        static_cast<std::size_t>(size) > covered.size() - static_cast<std::size_t>(start)) {
-        Invalid("coordinate binding range is outside the state");
-    }
-    for (int i = start; i < start + size; ++i) {
-        if (covered[static_cast<std::size_t>(i)]) Invalid("overlapping coordinate binding ranges");
-        covered[static_cast<std::size_t>(i)] = true;
-    }
-}
-
-void RequireComplete(const std::vector<bool>& covered) {
-    for (bool present : covered) {
-        if (!present) Invalid("coordinate binding does not cover the complete state");
-    }
-}
-
-}  // namespace
 
 nlohmann::json ContinuousStateLayout(
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial) {
+    using Json = nlohmann::json;
     const auto& system = assembled.system();
     const auto& model = assembled.model();
-    if (initial.size() != system.continuous_state_size() || !initial.allFinite()) {
-        Invalid("initial physical state has invalid size or values");
-    }
     const auto qr = system.generalized_positions_state_range();
     const auto vr = system.generalized_velocities_state_range();
     const auto zr = system.series_spring_damper_force_state_range();
-    const int nq = qr.size();
-    const int nz = zr.size();
-    if (nq <= 0 || qr.start() != 0 || vr.start() != nq ||
-        zr.start() != vr.start() + vr.size() ||
-        zr.start() + nz != initial.size()) {
-        Invalid("unexpected physical state layout");
-    }
-    auto context = model.CreateDefaultContext();
-    model.SetGeneralizedPositions(context.get(), initial.segment(qr.start(), nq));
-    std::vector<bool> q_covered(static_cast<std::size_t>(nq), false);
-    std::vector<bool> v_covered(static_cast<std::size_t>(vr.size()), false);
-    std::vector<bool> z_covered(static_cast<std::size_t>(nz), false);
     Json blocks = Json::array();
     const auto coordinate_block = [&](const std::string& owner, const char* family,
                                       const char* joint_kind,
                                       int start, int size,
                                       int velocity_start, int velocity_size,
                                       double multiplier, const char* unit) {
-        Mark(q_covered, start, size);
-        Mark(v_covered, velocity_start, velocity_size);
         blocks.push_back({{"owner", owner}, {"family", family}, {"joint_kind", joint_kind},
                           {"coordinate_start", start}, {"size", size},
                           {"physical_velocity_start", vr.start() + velocity_start},
@@ -92,7 +41,6 @@ nlohmann::json ContinuousStateLayout(
             const auto range = model.GetFreeBodyPositionRange(handle);
             const auto velocity = model.GetFreeBodyVelocityRange(handle);
             const double rho = initial.segment(range.start(), 4).norm();
-            Positive(rho, "initial quaternion norm");
             coordinate_block(body_name, "quaternion", "free_quaternion", range.start(), 4,
                              velocity.start(), 3, rho, "stored_quaternion");
             blocks.back()["quaternion_order"] = "wxyz";
@@ -109,15 +57,13 @@ nlohmann::json ContinuousStateLayout(
                              {"initial_norm", rho}});
         }
     }
-    const auto angle_joint = [&](const std::string& name, int size, const char* joint_kind) {
+    const auto angle_joint = [&](const std::string& name, const char* joint_kind) {
         const auto joint = model.GetJointByName(name);
         const auto range = model.GetJointPositionRange(joint);
         const auto velocity = model.GetJointVelocityRange(joint);
-        if (range.size() != size) Invalid("unexpected angle joint range: " + name);
-        if (velocity.size() != size) Invalid("unexpected angle joint velocity range: " + name);
-        coordinate_block(name, "angle", joint_kind, range.start(), size,
+        coordinate_block(name, "angle", joint_kind, range.start(), range.size(),
                          velocity.start(), velocity.size(), 1.0, "rad");
-        if (size == 3) {
+        if (range.size() == 3) {
             blocks.back()["angle_order"] = "roll_pitch_yaw";
             blocks.back()["rotation_convention"] = "R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)";
             blocks.back()["physical_velocity_kind"] = "angular_velocity";
@@ -130,15 +76,13 @@ nlohmann::json ContinuousStateLayout(
     };
     for (const auto& vehicle : assembled.instance_bindings()) {
         for (const auto& name : vehicle.binding.revolute_joint_names)
-            angle_joint(name, 1, "revolute");
+            angle_joint(name, "revolute");
         for (const auto& name : vehicle.binding.ball_rpy_joint_names)
-            angle_joint(name, 3, "ball_rpy");
+            angle_joint(name, "ball_rpy");
     }
     const auto force_block = [&](const std::string& name,
                                  system_assembly::SystemContinuousStateRange range) {
-        if (range.size() != 1) Invalid("series-force range must have one entry");
         const int start = range.start() - zr.start();
-        Mark(z_covered, start, 1);
         blocks.push_back({{"owner", name}, {"family", "force"}, {"joint_kind", "series_force"},
                           {"internal_state_start", start}, {"physical_state_start", range.start()},
                           {"size", 1}, {"unit", "N"}});
@@ -155,13 +99,10 @@ nlohmann::json ContinuousStateLayout(
                             system.GetPointToPointSeriesSpringBilinearDamperIndexByName(name)));
         }
     }
-    RequireComplete(q_covered);
-    RequireComplete(v_covered);
-    RequireComplete(z_covered);
     return Json{
-        {"physical_positions", {{"start", qr.start()}, {"size", nq}}},
+        {"physical_positions", {{"start", qr.start()}, {"size", qr.size()}}},
         {"physical_velocities", {{"start", vr.start()}, {"size", vr.size()}}},
-        {"internal_state", {{"start", zr.start()}, {"size", nz}}},
+        {"internal_state", {{"start", zr.start()}, {"size", zr.size()}}},
         {"coordinate_blocks", std::move(blocks)},
         {"initial_quaternion_norms", std::move(norms)}};
 }
