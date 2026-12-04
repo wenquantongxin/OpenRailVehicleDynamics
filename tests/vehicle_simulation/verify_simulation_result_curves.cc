@@ -1,0 +1,176 @@
+#include "orvd/vehicle_simulation/simulation_result_curves.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <initializer_list>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
+
+namespace {
+
+using namespace orvd::vehicle_simulation;
+namespace fs = std::filesystem;
+
+constexpr std::int64_t kPeriod = 1'000'000;
+constexpr int kLastSample = 4096;
+
+void Require(bool condition, const char* reason) {
+    if (!condition) throw std::runtime_error(reason);
+}
+
+void WriteFixture(const fs::path& directory) {
+    fs::create_directories(directory);
+    auto metadata = OpenSimulationResultFile(directory / "metadata.json");
+    metadata << R"json({
+        "continuous_state_observation_contract":{"start_time_nanoseconds":0,"terminal_time_nanoseconds":4096000000,
+          "sample_period_nanoseconds":1000000,"sample_count":4097},
+        "numerical_execution_contract":{"coordinate_layout":{
+          "physical_positions":{"start":0,"size":11},"physical_velocities":{"start":11,"size":10},
+          "internal_state":{"start":21,"size":1},"coordinate_blocks":[
+            {"owner":"car.1.wheel","family":"quaternion","joint_kind":"free_quaternion","coordinate_start":0,"size":4,
+             "position_unit":"stored_quaternion","quaternion_order":"wxyz","rotation_convention":"R_WB",
+             "physical_velocity_start":11,"physical_velocity_size":3,"physical_velocity_kind":"angular_velocity",
+             "coordinate_velocity_unit":"stored_quaternion/s","physical_velocity_expression_frame":"world"},
+            {"owner":"car.1.wheel","family":"translation","joint_kind":"free_translation","coordinate_start":4,"size":3,
+             "position_unit":"m","position_expression_frame":"world","physical_velocity_start":14,"physical_velocity_size":3,
+             "physical_velocity_kind":"linear_velocity","coordinate_velocity_unit":"m/s","physical_velocity_expression_frame":"world"},
+            {"owner":"axle","family":"angle","joint_kind":"revolute","coordinate_start":7,"size":1,"position_unit":"rad",
+             "physical_velocity_start":17,"physical_velocity_size":1,"physical_velocity_kind":"joint_angular_rate",
+             "coordinate_velocity_unit":"rad/s","physical_velocity_expression_frame":"joint_axis_in_parent_frame"},
+            {"owner":"pivot","family":"angle","joint_kind":"ball_rpy","coordinate_start":8,"size":3,"position_unit":"rad",
+             "angle_order":"roll_pitch_yaw","rotation_convention":"R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)",
+             "physical_velocity_start":18,"physical_velocity_size":3,"physical_velocity_kind":"angular_velocity",
+             "coordinate_velocity_unit":"rad/s","physical_velocity_expression_frame":"parent_joint_frame"},
+            {"owner":"spring.1","family":"force","joint_kind":"series_force","internal_state_start":0,"physical_state_start":21,"size":1,"unit":"N"}
+          ]}},
+        "physical_observation_contract":{"force_frame":"carrier_projection_track_T",
+          "carriers":[{"name":"car.1.wheel","yaw_basis":"wheel_axle_heading_in_track_T_positive_right",
+            "station_column":"car.1.wheel.track_station_meters","lateral_column":"car.1.wheel.lateral_meters","yaw_column":"car.1.wheel.yaw_radians"}],
+          "interfaces":[{"name":"car.1.right","station_column":"car.1.right.rail_profile_reference_marker_track_station_meters",
+            "patch_count_column":"car.1.right.contact_patch_count","support_force_column":"car.1.right.vertical_support_force_on_wheel_newtons",
+            "normal_force_column":"car.1.right.normal_force_newtons","force_columns":{
+              "x":"car.1.right.total_force_on_wheel_in_carrier_track_frame_x_newtons","y":"car.1.right.total_force_on_wheel_in_carrier_track_frame_y_newtons",
+              "z":"car.1.right.total_force_on_wheel_in_carrier_track_frame_z_newtons"}}]},
+        "contact_observation_contract":{"interface_totals_frame":"carrier-projection Track-T axes"}
+    })json";
+    metadata.close();
+
+    constexpr auto clock = "sample_index\ttime_nanoseconds\ttime_seconds\t";
+    auto observations = OpenSimulationResultFile(directory / "observations.tsv");
+    observations << clock << "car.1.wheel.lateral_meters\tcar.1.wheel.yaw_radians\tframe.main.lateral_meters\tcar.1.right.normal_force_newtons\n";
+    auto patches = OpenSimulationResultFile(directory / "contact_patches.tsv");
+    patches << clock << "interface_name\tpatch_ordinal\tnormal_force_newtons\n";
+    auto states = OpenSimulationResultFile(directory / "continuous_states.tsv");
+    states << clock << "q.0\tq.1\tq.2\tq.3\tq.4\tq.5\tq.6\tq.7\tq.8\tq.9\tq.10\t"
+                    << "v.0\tv.1\tv.2\tv.3\tv.4\tv.5\tv.6\tv.7\tv.8\tv.9\tz.0\n";
+    auto linear = OpenSimulationResultFile(directory / "point_to_point_linear_spring_dampers.tsv");
+    auto hysteresis = OpenSimulationResultFile(directory / "point_to_point_hysteretic_springs.tsv");
+    linear << clock << "element_name\tdamping_force_newtons\n";
+    hysteresis << clock << "element_name\thysteresis_force_newtons\n";
+    constexpr std::array pattern{0, 19, 4, -7, 8, 3};
+    for (int sample = 0; sample <= kLastSample; ++sample) {
+        const auto keys = std::to_string(sample) + '\t' + std::to_string(sample * kPeriod) +
+                          '\t' + std::to_string(sample * 0.001) + '\t';
+        const auto value = pattern[sample % pattern.size()];
+        observations << keys << value << '\t' << -value << "\t0\t42\n";
+        patches << keys << "car.1.left\t0\t" << 2 * sample << '\n' << keys << "car.1.right\t0\t" << sample << '\n';
+        if (sample != 2048) patches << keys << "car.1.right\t1\t" << kLastSample + sample << '\n';
+        states << keys << "1\t0\t0\t0\t0\t0\t2\t3\t0\t8\t0\t0\t0\t4\t0\t0\t5\t6\t0\t9\t0\t7\n";
+        linear << keys << "member.A\t1\n" << keys << "member.B\t2\n";
+        hysteresis << keys << "member.A\t9\n";
+    }
+    observations.close();
+    patches.close();
+    states.close();
+    linear.close();
+    hysteresis.close();
+}
+
+std::size_t Channel(const std::vector<ResultCurveChannel>& channels, std::string_view column,
+                    std::string_view object, std::string_view unit, std::optional<int> patch = {}) {
+    const auto found = std::ranges::find_if(channels, [&](const auto& channel) {
+        return channel.column_name == column && channel.object == object && channel.patch_ordinal == patch;
+    });
+    if (found == channels.end() || found->unit != unit)
+        throw std::runtime_error("missing or mislabelled channel " + std::string(column) + " for " + std::string(object));
+    return static_cast<std::size_t>(found - channels.begin());
+}
+
+void CheckSegment(const std::vector<ResultCurvePoint>& points, std::initializer_list<ResultCurvePoint> expected) {
+    Require(std::ranges::equal(points, expected, [](const auto& actual, const auto& wanted) {
+        return actual.time_nanoseconds == wanted.time_nanoseconds && actual.value == wanted.value;
+    }), "unexpected sample time, value or order in the curve segment");
+}
+
+void VerifyCurves(const fs::path& directory) {
+    SimulationResultCurves result(directory);
+    Require(result.start_time_nanoseconds() == 0 && result.terminal_time_nanoseconds() == kLastSample * kPeriod &&
+            result.tables().size() == 5, "wrong result time range or set of available tables");
+    const auto& observed = result.channels("observations.tsv");
+    const auto lateral = Channel(observed, "car.1.wheel.lateral_meters", "car.1.wheel", "m");
+    const auto yaw = Channel(observed, "car.1.wheel.yaw_radians", "car.1.wheel", "rad");
+    Channel(observed, "frame.main.lateral_meters", "frame.main", "m");  // Representative body only in the header.
+    Channel(observed, "car.1.right.normal_force_newtons", "car.1.right", "N");
+    const std::array selection{yaw, lateral};
+    const auto peaks = result.ReadWindow("observations.tsv", selection, 0, 5 * kPeriod, 1);
+    CheckSegment(peaks.at(0).segments.at(0), {{0, 0}, {kPeriod, -19}, {3 * kPeriod, 7}, {5 * kPeriod, -3}});
+    CheckSegment(peaks.at(1).segments.at(0), {{0, 0}, {kPeriod, 19}, {3 * kPeriod, -7}, {5 * kPeriod, 3}});
+    const auto raw = result.ReadWindow("observations.tsv", selection, kPeriod + 1, 4 * kPeriod, 8);
+    CheckSegment(raw.at(1).segments.at(0), {{2 * kPeriod, 4}, {3 * kPeriod, -7}, {4 * kPeriod, 8}});
+
+    const auto& state = result.channels("continuous_states.tsv");
+    const std::array indices{
+        Channel(state, "q.0", "car.1.wheel", "1"), Channel(state, "q.6", "car.1.wheel", "m"),
+        Channel(state, "q.7", "axle", "rad"), Channel(state, "v.2", "car.1.wheel", "rad/s"),
+        Channel(state, "v.5", "car.1.wheel", "m/s"), Channel(state, "v.6", "axle", "rad/s"),
+        Channel(state, "z.0", "spring.1", "N"), Channel(state, "q.9", "pivot", "rad"),
+        Channel(state, "v.8", "pivot", "rad/s")};
+    Require(state[indices[0]].reference_frame == "world" && state[indices[3]].reference_frame == "world" &&
+            state[indices[5]].reference_frame == "joint_axis_in_parent_frame" &&
+            state[indices[7]].reference_frame == "parent_joint_frame" &&
+            state[indices[8]].reference_frame == "parent_joint_frame", "wrong orientation or physical velocity frame");
+    const auto state_samples = result.ReadWindow("continuous_states.tsv", indices, 7 * kPeriod - 1, 7 * kPeriod + 1, 10);
+    for (std::size_t i = 0; i < indices.size(); ++i)
+        CheckSegment(state_samples.at(i).segments.at(0), {{7 * kPeriod, static_cast<double>(i + 1)}});
+
+    const auto& patches = result.channels("contact_patches.tsv");
+    const std::array patch_indices{Channel(patches, "normal_force_newtons", "car.1.right", "N", 1),
+                                   Channel(patches, "normal_force_newtons", "car.1.left", "N", 0)};
+    const auto contacts = result.ReadWindow("contact_patches.tsv", patch_indices, 2046 * kPeriod, 2049 * kPeriod, 1);
+    const auto& intermittent = contacts.at(0).segments;
+    Require(intermittent.size() == 2, "a missing patch sample must break the curve");
+    CheckSegment(intermittent.at(0), {{2046 * kPeriod, 6142}, {2047 * kPeriod, 6143}});
+    CheckSegment(intermittent.at(1), {{2049 * kPeriod, 6145}});
+    CheckSegment(contacts.at(1).segments.at(0), {{2046 * kPeriod, 4092}, {2049 * kPeriod, 4098}});
+
+    const auto check_element = [&](const char* table, const char* column, const char* name, double value) {
+        const std::array index{Channel(result.channels(table), column, name, "N")};
+        const auto curve = result.ReadWindow(table, index, kLastSample * kPeriod - 1, kLastSample * kPeriod, 2);
+        CheckSegment(curve.at(0).segments.at(0), {{kLastSample * kPeriod, value}});
+    };
+    check_element("point_to_point_linear_spring_dampers.tsv", "damping_force_newtons", "member.B", 2);
+    check_element("point_to_point_hysteretic_springs.tsv", "hysteresis_force_newtons", "member.A", 9);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
+    try {
+        WriteFixture(argv[1]);
+        VerifyCurves(argv[1]);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+    return 0;
+}

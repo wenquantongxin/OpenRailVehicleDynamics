@@ -3,8 +3,8 @@
 #include <fstream>
 #include <iomanip>
 
-#include "contact_observation_columns.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "simulation_result_columns.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -12,29 +12,19 @@ namespace {
 void WriteObservationHeader(std::ofstream* output,
                             const configuration::AssembledVehicleSystem& assembled,
                             std::span<const std::string> representative_body_names) {
-    for (const auto key : kObservationJoinKey)
-        *output << key << '\t';
-    *output << "time_seconds";
-    const auto write_columns = [&](std::string_view name, const auto& columns) {
-        for (const auto& column : columns)
-            *output << '\t' << name << column.suffix;
-    };
+    WriteSampleColumns(*output);
     const auto* contact_plan = assembled.contact_force_plan();
     for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier)
-        write_columns(contact_plan->carrier_name(carrier), kBodyTrackColumns);
+        WriteQuantityColumns(*output, kBodyTrackColumns, contact_plan->carrier_name(carrier));
     for (int interface = 0; interface < contact_plan->interface_count();
          ++interface) {
         const auto name = contact_plan->interface_name(interface);
-        write_columns(name, kContactInterfaceColumns);
-        write_columns(name, kContactForceColumns);
-        *output << '\t' << name << ".primary_patch_ordinal"
-                << '\t' << name << ".primary_patch_normal_force_newtons"
-                << '\t' << name
-                << ".longitudinal_force_on_wheel_newtons"
-                << '\t' << name << ".lateral_force_on_wheel_newtons";
+        WriteQuantityColumns(*output, kContactInterfaceColumns, name);
+        WriteQuantityColumns(*output, kContactForceColumns, name);
+        WriteQuantityColumns(*output, kPrimaryPatchColumns, name);
     }
     for (const auto& name : representative_body_names)
-        write_columns(name, kBodyTrackColumns);
+        WriteQuantityColumns(*output, kBodyTrackColumns, name);
     *output << '\n';
 }
 
@@ -79,20 +69,15 @@ void WriteObservation(std::ofstream* output,
     *output << '\n';
 }
 
-void WritePatchObservationHeader(std::ofstream* output) {
-    *output
-        << "sample_index\ttime_nanoseconds\ttime_seconds\tinterface_name"
-        << "\tpatch_ordinal"
-        << "\tnormal_force_newtons"
-        << "\tlongitudinal_force_on_wheel_in_contact_frame_newtons"
-        << "\tlateral_force_on_wheel_in_contact_frame_newtons"
-        << "\tcontact_frame_angle_radians"
-        << "\tcontact_point_in_carrier_track_frame_x_meters"
-        << "\tcontact_point_in_carrier_track_frame_y_meters"
-        << "\tcontact_point_in_carrier_track_frame_z_meters"
-        << "\tforce_on_wheel_in_carrier_track_frame_x_newtons"
-        << "\tforce_on_wheel_in_carrier_track_frame_y_newtons"
-        << "\tforce_on_wheel_in_carrier_track_frame_z_newtons\n";
+std::ofstream OpenForceElementTable(const std::filesystem::path& file,
+                                    std::span<const ResultColumn> columns) {
+    auto output = OpenSimulationResultFile(file);
+    output << std::setprecision(17);
+    WriteSampleColumns(output);
+    output << '\t' << kElementNameColumn;
+    WriteQuantityColumns(output, columns);
+    output << '\n';
+    return output;
 }
 
 }  // namespace
@@ -124,7 +109,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
         assembled.force_plan().point_to_point_linear_spring_damper_count());
     const auto hysteretic_count =
         static_cast<std::size_t>(assembled.force_plan().point_to_point_hysteretic_spring_count());
-    auto observation_output = OpenSimulationResultFile(directory / "observations.tsv");
+    auto observation_output = OpenSimulationResultFile(directory / kObservationsFile);
     observation_output << std::setprecision(17);
     WriteObservationHeader(&observation_output, assembled, representative_body_names_);
     for (const VehicleContactSample& observation : observations_) {
@@ -132,9 +117,12 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     }
     observation_output.close();
 
-    auto patch_observation_output = OpenSimulationResultFile(directory / "contact_patches.tsv");
+    auto patch_observation_output = OpenSimulationResultFile(directory / kContactPatchesFile);
     patch_observation_output << std::setprecision(17);
-    WritePatchObservationHeader(&patch_observation_output);
+    WriteSampleColumns(patch_observation_output);
+    patch_observation_output << '\t' << kInterfaceNameColumn << '\t' << kPatchOrdinalColumn;
+    WriteQuantityColumns(patch_observation_output, kContactPatchColumns);
+    patch_observation_output << '\n';
     for (const ContactPatchSample& observation :
          patch_observations_) {
         WritePatchObservation(patch_observation_output, observation);
@@ -142,12 +130,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     patch_observation_output.close();
 
     if (linear_count != 0) {
-        auto output =
-            OpenSimulationResultFile(directory / "point_to_point_linear_spring_dampers.tsv");
-        output << std::setprecision(17)
-               << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
-                  "\tlength_meters\tlength_rate_meters_per_second"
-                  "\tspring_force_newtons\tdamping_force_newtons\tforce_newtons\n";
+        auto output = OpenForceElementTable(directory / kLinearDampersFile, kLinearDamperColumns);
         for (std::size_t sample = 0; sample < observations_.size(); ++sample) {
             for (std::size_t element = 0; element < linear_count; ++element) {
                 const auto& value = linear_observations_[sample * linear_count + element];
@@ -164,11 +147,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     }
 
     if (hysteretic_count != 0) {
-        auto output = OpenSimulationResultFile(directory / "point_to_point_hysteretic_springs.tsv");
-        output << std::setprecision(17)
-               << "sample_index\ttime_nanoseconds\ttime_seconds\telement_name"
-                  "\tlength_meters\tlength_rate_meters_per_second"
-                  "\tspring_force_newtons\thysteresis_force_newtons\tforce_newtons\n";
+        auto output = OpenForceElementTable(directory / kHystereticSpringsFile, kHystereticSpringColumns);
         for (std::size_t sample = 0; sample < observations_.size(); ++sample) {
             for (std::size_t element = 0; element < hysteretic_count; ++element) {
                 const auto& value = hysteretic_observations_[sample * hysteretic_count + element];

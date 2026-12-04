@@ -12,6 +12,7 @@
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "passive_simulation_metadata.h"
+#include "simulation_result_columns.h"
 
 namespace orvd::vehicle_simulation {
 namespace {
@@ -40,17 +41,10 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
     const scene_observation::BodyStateSampler sampler(assembled.model());
     auto context = assembled.system().CreateDefaultRuntimeContext(0.0);
     auto output = OpenSimulationResultFile(path);
-    output << std::setprecision(std::numeric_limits<double>::max_digits10)
-           << "sample_index\ttime_nanoseconds\ttime_seconds";
-    for (const auto& name : sampler.names()) {
-        for (const auto* column :
-             {"position_x_meters", "position_y_meters", "position_z_meters", "orientation_w",
-              "orientation_x", "orientation_y", "orientation_z",
-              "linear_velocity_x_meters_per_second", "linear_velocity_y_meters_per_second",
-              "linear_velocity_z_meters_per_second", "angular_velocity_x_radians_per_second",
-              "angular_velocity_y_radians_per_second", "angular_velocity_z_radians_per_second"})
-            output << '\t' << name << '.' << column;
-    }
+    output << std::setprecision(std::numeric_limits<double>::max_digits10);
+    WriteSampleColumns(output);
+    for (const auto& name : sampler.names())
+        WriteQuantityColumns(output, kWorldBodyColumns, name);
     output << '\n';
     for (std::size_t sample = 0; sample < sample_times.size(); ++sample) {
         assembled.system().SetTimeAndContinuousState(*context, sample_times[sample],
@@ -72,8 +66,8 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
         output << '\n';
     }
     output.close();
-    return {{"file", "observations.tsv"},
-            {"row_join_key", {"sample_index", "time_nanoseconds"}},
+    return {{"file", kObservationsFile},
+            {"row_join_key", kObservationJoinKey},
             {"body_names", sampler.names()},
             {"reference_frame", "world"},
             {"orientation", "world_from_body_wxyz"}};
@@ -128,11 +122,11 @@ void PublishPassiveSimulationResult(
     } else {
         ScopedIntegrationTimer timer(observation_seconds);
         metadata["physical_observation_contract"] = WriteWorldBodyObservations(
-            working / "observations.tsv", assembled, clock, sample_times, sampled_states);
+            working / kObservationsFile, assembled, clock, sample_times, sampled_states);
     }
     {
         ScopedIntegrationTimer timer(write_seconds);
-        WriteContinuousStates(working / "continuous_states.tsv", clock, sample_times,
+        WriteContinuousStates(working / kContinuousStatesFile, clock, sample_times,
                               sampled_states, positions, velocities, series);
         WriteJsonResult(working / "metadata.json", metadata);
     }

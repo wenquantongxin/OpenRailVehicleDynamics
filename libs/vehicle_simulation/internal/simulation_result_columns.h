@@ -1,0 +1,104 @@
+#pragma once
+
+#include <array>
+#include <ostream>
+#include <span>
+#include <string_view>
+
+namespace orvd::vehicle_simulation {
+
+inline constexpr char kObservationsFile[] = "observations.tsv";
+inline constexpr char kContinuousStatesFile[] = "continuous_states.tsv";
+inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
+inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampers.tsv";
+inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
+
+inline constexpr std::array kObservationJoinKey{"sample_index", "time_nanoseconds"};
+inline constexpr char kTimeSecondsColumn[] = "time_seconds";
+inline constexpr char kInterfaceNameColumn[] = "interface_name";
+inline constexpr char kPatchOrdinalColumn[] = "patch_ordinal";
+inline constexpr char kElementNameColumn[] = "element_name";
+inline constexpr char kPositionColumnPrefix[] = "q.";
+inline constexpr char kVelocityColumnPrefix[] = "v.";
+inline constexpr char kInternalStateColumnPrefix[] = "z.";
+
+enum class ResultColumnFrame { kScalar, kWorld, kTrack, kCarrierTrack, kContact };
+
+// Column names are complete quantities. In a wide table the owner precedes
+// the final dot; its own name can contain dots. Arrays are in TSV order.
+struct ResultColumn {
+    const char* name;
+    const char* unit;
+    ResultColumnFrame frame = ResultColumnFrame::kScalar;
+    const char* metadata_key = nullptr;
+};
+inline constexpr ResultColumn kBodyTrackColumns[]{
+    {"track_station_meters", "m", ResultColumnFrame::kTrack, "station_column"},
+    {"lateral_meters", "m", ResultColumnFrame::kTrack, "lateral_column"},
+    {"yaw_radians", "rad", ResultColumnFrame::kTrack, "yaw_column"}};
+inline constexpr ResultColumn kNormalForceColumn{
+    "normal_force_newtons", "N", ResultColumnFrame::kScalar, "normal_force_column"};
+inline constexpr ResultColumn kContactInterfaceColumns[]{
+    {"rail_profile_reference_marker_track_station_meters", "m", ResultColumnFrame::kTrack, "station_column"},
+    {"contact_patch_count", "1", ResultColumnFrame::kScalar, "patch_count_column"},
+    {"vertical_support_force_on_wheel_newtons", "N", ResultColumnFrame::kCarrierTrack, "support_force_column"},
+    kNormalForceColumn};
+inline constexpr ResultColumn kContactForceColumns[]{
+    {"total_force_on_wheel_in_carrier_track_frame_x_newtons", "N", ResultColumnFrame::kCarrierTrack, "x"},
+    {"total_force_on_wheel_in_carrier_track_frame_y_newtons", "N", ResultColumnFrame::kCarrierTrack, "y"},
+    {"total_force_on_wheel_in_carrier_track_frame_z_newtons", "N", ResultColumnFrame::kCarrierTrack, "z"}};
+inline constexpr ResultColumn kPrimaryPatchColumns[]{
+    {"primary_patch_ordinal", "1"}, {"primary_patch_normal_force_newtons", "N"},
+    {"longitudinal_force_on_wheel_newtons", "N", ResultColumnFrame::kContact},
+    {"lateral_force_on_wheel_newtons", "N", ResultColumnFrame::kContact}};
+inline constexpr ResultColumn kWorldBodyColumns[]{
+    {"position_x_meters", "m", ResultColumnFrame::kWorld},
+    {"position_y_meters", "m", ResultColumnFrame::kWorld},
+    {"position_z_meters", "m", ResultColumnFrame::kWorld},
+    {"orientation_w", "1", ResultColumnFrame::kWorld},
+    {"orientation_x", "1", ResultColumnFrame::kWorld},
+    {"orientation_y", "1", ResultColumnFrame::kWorld},
+    {"orientation_z", "1", ResultColumnFrame::kWorld},
+    {"linear_velocity_x_meters_per_second", "m/s", ResultColumnFrame::kWorld},
+    {"linear_velocity_y_meters_per_second", "m/s", ResultColumnFrame::kWorld},
+    {"linear_velocity_z_meters_per_second", "m/s", ResultColumnFrame::kWorld},
+    {"angular_velocity_x_radians_per_second", "rad/s", ResultColumnFrame::kWorld},
+    {"angular_velocity_y_radians_per_second", "rad/s", ResultColumnFrame::kWorld},
+    {"angular_velocity_z_radians_per_second", "rad/s", ResultColumnFrame::kWorld}};
+inline constexpr ResultColumn kContactPatchColumns[]{
+    kNormalForceColumn,
+    {"longitudinal_force_on_wheel_in_contact_frame_newtons", "N", ResultColumnFrame::kContact},
+    {"lateral_force_on_wheel_in_contact_frame_newtons", "N", ResultColumnFrame::kContact},
+    {"contact_frame_angle_radians", "rad", ResultColumnFrame::kCarrierTrack},
+    {"contact_point_in_carrier_track_frame_x_meters", "m", ResultColumnFrame::kCarrierTrack},
+    {"contact_point_in_carrier_track_frame_y_meters", "m", ResultColumnFrame::kCarrierTrack},
+    {"contact_point_in_carrier_track_frame_z_meters", "m", ResultColumnFrame::kCarrierTrack},
+    {"force_on_wheel_in_carrier_track_frame_x_newtons", "N", ResultColumnFrame::kCarrierTrack},
+    {"force_on_wheel_in_carrier_track_frame_y_newtons", "N", ResultColumnFrame::kCarrierTrack},
+    {"force_on_wheel_in_carrier_track_frame_z_newtons", "N", ResultColumnFrame::kCarrierTrack}};
+inline constexpr ResultColumn kElementLength{"length_meters", "m"};
+inline constexpr ResultColumn kElementLengthRate{"length_rate_meters_per_second", "m/s"};
+inline constexpr ResultColumn kSpringForce{"spring_force_newtons", "N"};
+inline constexpr ResultColumn kElementForce{"force_newtons", "N"};
+inline constexpr ResultColumn kLinearDamperColumns[]{
+    kElementLength, kElementLengthRate, kSpringForce, {"damping_force_newtons", "N"}, kElementForce};
+inline constexpr ResultColumn kHystereticSpringColumns[]{
+    kElementLength, kElementLengthRate, kSpringForce, {"hysteresis_force_newtons", "N"}, kElementForce};
+
+inline void WriteSampleColumns(std::ostream& output) {
+    for (const auto key : kObservationJoinKey)
+        output << key << '\t';
+    output << kTimeSecondsColumn;
+}
+
+inline void WriteQuantityColumns(std::ostream& output, std::span<const ResultColumn> columns,
+                                 std::string_view owner = {}) {
+    for (const auto& column : columns) {
+        output << '\t';
+        if (!owner.empty())
+            output << owner << '.';
+        output << column.name;
+    }
+}
+
+}  // namespace orvd::vehicle_simulation

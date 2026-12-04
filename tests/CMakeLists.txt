@@ -1229,7 +1229,7 @@ add_library(verify_vehicle_simulation_headers OBJECT)
 orvd_configure_first_party_target(verify_vehicle_simulation_headers)
 target_link_libraries(verify_vehicle_simulation_headers PRIVATE orvd_vehicle_simulation)
 foreach(header IN ITEMS continuous_state_writer passive_contact_observations passive_simulation_archive
-                        simulation_failure_archive simulation_result_directory
+                        simulation_failure_archive simulation_result_curves simulation_result_directory
                         simulation_result_metadata vehicle_integration)
     set(header_test "${CMAKE_CURRENT_BINARY_DIR}/vehicle_simulation/${header}_header_self_containment.cc")
     file(GENERATE OUTPUT "${header_test}" CONTENT "#include \"orvd/vehicle_simulation/${header}.h\"\n")
@@ -1246,6 +1246,11 @@ add_test(NAME verify_qualification_integration_configuration
 add_test(NAME verify_integration_work_accounting
     COMMAND verify_integration_work_accounting
         ${CMAKE_CURRENT_BINARY_DIR}/simulation-run-accounting-fixtures)
+add_executable(verify_simulation_result_curves vehicle_simulation/verify_simulation_result_curves.cc)
+orvd_configure_first_party_target(verify_simulation_result_curves)
+target_link_libraries(verify_simulation_result_curves PRIVATE orvd_vehicle_simulation)
+add_test(NAME verify_simulation_result_curves COMMAND verify_simulation_result_curves
+    ${CMAKE_CURRENT_BINARY_DIR}/simulation-result-curves-fixtures)
 add_test(NAME verify_vehicle_integrator_smoke
     COMMAND verify_vehicle_integrator_smoke ${CMAKE_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/vehicle-integrator-smoke-fixtures)

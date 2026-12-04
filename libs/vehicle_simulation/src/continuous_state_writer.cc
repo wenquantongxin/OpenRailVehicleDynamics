@@ -9,6 +9,7 @@
 
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "passive_simulation_metadata.h"
+#include "simulation_result_columns.h"
 
 namespace orvd::vehicle_simulation {
 ContinuousStateWriter::ContinuousStateWriter(
@@ -16,11 +17,11 @@ ContinuousStateWriter::ContinuousStateWriter(
     std::span<const double> sample_times_seconds, int nq, int nv, int nz)
     : clock_(clock), sample_times_seconds_(sample_times_seconds),
       output_(OpenSimulationResultFile(path)) {
-    output_ << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "sample_index\ttime_nanoseconds\ttime_seconds";
-    for (int i = 0; i < nq; ++i) output_ << "\tq." << i;
-    for (int i = 0; i < nv; ++i) output_ << "\tv." << i;
-    for (int i = 0; i < nz; ++i) output_ << "\tz." << i;
+    output_ << std::setprecision(std::numeric_limits<double>::max_digits10);
+    WriteSampleColumns(output_);
+    for (int i = 0; i < nq; ++i) output_ << '\t' << kPositionColumnPrefix << i;
+    for (int i = 0; i < nv; ++i) output_ << '\t' << kVelocityColumnPrefix << i;
+    for (int i = 0; i < nz; ++i) output_ << '\t' << kInternalStateColumnPrefix << i;
     output_ << '\n';
 }
 
@@ -53,8 +54,8 @@ void WriteContinuousStates(
 nlohmann::json ContinuousStateObservationContract(
     const configuration::SimulationSampleClock& clock) {
     return nlohmann::json{
-        {"file", "continuous_states.tsv"},
-        {"row_join_key", {"sample_index", "time_nanoseconds"}},
+        {"file", kContinuousStatesFile},
+        {"row_join_key", kObservationJoinKey},
         {"time_seconds_role", "audit_only"}, {"state_layout", "[q;v;z]"},
         {"float_precision_digits", std::numeric_limits<double>::max_digits10},
         {"sample_count", clock.sample_count()}, {"start_time_nanoseconds", 0},

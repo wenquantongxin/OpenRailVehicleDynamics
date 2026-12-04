@@ -5,11 +5,11 @@
 
 #include <nlohmann/json.hpp>
 
-#include "contact_observation_columns.h"
 #include "orvd/configuration/integration_method_report.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
 #include "simulation_failure_json.h"
+#include "simulation_result_columns.h"
 
 namespace orvd::vehicle_simulation {
 
@@ -62,7 +62,7 @@ nlohmann::json ContactObservationColumns(const forces::WheelRailContactForcePlan
     const auto named_columns = [](const std::string& name, const auto& columns) {
         nlohmann::json fields;
         for (const auto& column : columns)
-            fields[column.metadata_key] = name + column.suffix;
+            fields[column.metadata_key] = name + '.' + column.name;
         return fields;
     };
     nlohmann::json carriers = nlohmann::json::array();
@@ -82,7 +82,7 @@ nlohmann::json ContactObservationColumns(const forces::WheelRailContactForcePlan
         interfaces.push_back(std::move(fields));
     }
     return nlohmann::json{
-        {"file", "observations.tsv"},        {"row_join_key", kObservationJoinKey},
+        {"file", kObservationsFile},         {"row_join_key", kObservationJoinKey},
         {"time_seconds_role", "audit_only"}, {"force_frame", "carrier_projection_track_T"},
         {"carriers", std::move(carriers)},   {"interfaces", std::move(interfaces)}};
 }

@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -12,11 +15,35 @@
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "orvd/vehicle_simulation/simulation_failure_archive.h"
+#include "orvd/vehicle_simulation/simulation_result_curves.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 
+void ReadFreeFallWindow(const std::filesystem::path& directory) {
+    using namespace orvd::vehicle_simulation;
+    SimulationResultCurves curves(directory);
+    if (curves.tables().size() != 2)
+        throw std::runtime_error("free fall should offer the state and world-body tables");
+    const auto& columns = curves.channels("observations.tsv");
+    const auto found = std::ranges::find(columns, "body.position_z_meters", &ResultCurveChannel::column_name);
+    if (found == columns.end() || found->object != "body" || found->unit != "m" ||
+        found->reference_frame != "world")
+        throw std::runtime_error("missing world height channel in the relocated result");
+    const std::array selection{static_cast<std::size_t>(found - columns.begin())};
+    const auto samples = curves.ReadWindow("observations.tsv", selection, 500'000'000, 501'000'000, 100);
+    const auto& points = samples.at(0).segments.at(0);
+    if (points.size() != 3) throw std::runtime_error("wrong sample count in the free-fall window");
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto expected_time = 500'000'000 + static_cast<std::int64_t>(i) * 500'000;
+        const double seconds = static_cast<double>(expected_time) * 1e-9;
+        if (points[i].time_nanoseconds != expected_time ||
+            std::abs(points[i].value - (-0.5 + 0.5 * 9.81 * seconds * seconds)) > 2e-6)
+            throw std::runtime_error("the installed reader returned the wrong free-fall sample");
+    }
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
     try {
         const orvd::configuration::SimulationSampleClock clock(500'000'000, 500'000'000);
         Eigen::MatrixXd states(2, 2);
@@ -52,6 +79,7 @@ int main(int argc, char** argv) {
         archive({"advance", 0.5, 0.5, 0.0, cause, work, timings});
         if (!std::filesystem::is_regular_file(orvd::vehicle_simulation::FailureResultPath(failed_output)))
             throw std::runtime_error("missing installed simulation failure record");
+        ReadFreeFallWindow(argv[2]);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

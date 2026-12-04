@@ -1,0 +1,54 @@
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <ios>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "orvd/vehicle_simulation/simulation_result_curves.h"
+
+namespace orvd::vehicle_simulation::internal {
+
+struct ResultRowKey {
+    std::string object;
+    std::optional<int> patch_ordinal;
+    auto operator<=>(const ResultRowKey&) const = default;
+};
+
+struct ResultColumnSelection {
+    std::size_t column;
+    ResultRowKey row;
+};
+
+class ResultTableIndex {
+  public:
+    explicit ResultTableIndex(std::filesystem::path path);
+
+    const std::vector<std::string>& columns() const { return columns_; }
+    const std::set<ResultRowKey>& row_keys() const { return row_keys_; }
+    std::vector<SampledResultCurve> ReadWindow(std::span<const ResultColumnSelection> selections,
+                                               std::int64_t start_nanoseconds, std::int64_t end_nanoseconds,
+                                               std::size_t pixel_width) const;
+
+  private:
+    struct FrameAnchor {
+        std::int64_t time_nanoseconds;
+        std::streamoff offset;
+    };
+    std::filesystem::path path_;
+    std::vector<std::string> columns_;
+    std::size_t sample_column_;
+    std::size_t time_column_;
+    std::optional<std::size_t> object_column_;
+    std::optional<std::size_t> ordinal_column_;
+    std::set<ResultRowKey> row_keys_;
+    std::vector<FrameAnchor> anchors_;
+};
+
+}  // namespace orvd::vehicle_simulation::internal
