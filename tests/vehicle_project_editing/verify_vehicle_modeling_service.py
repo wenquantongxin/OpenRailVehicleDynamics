@@ -1400,6 +1400,73 @@ def verify_instance_preview(service, root, templates, projects):
     assert contact_rows() == original
 
 
+def verify_example_model(service, templates, vehicle_directory, projects):
+    """Edit both typed fields in a user's example, then start and compose runnable projects."""
+    examples = projects / "examples"
+    car = examples / "vehicle_library/gz18"
+    shutil.copytree(vehicle_directory, car, ignore=shutil.ignore_patterns("reference_models"))
+    source = car / "subsystem.json"
+    profile_file = car / "wheel_profiles/gz18_reference_wheel_profile.json"
+    profile = json.loads(profile_file.read_text())
+    profile["vertical_meters"][0] += 0.00001
+    profile_file.write_text(json.dumps(profile))
+    vehicle = json.loads(source.read_text())
+    service.accepted("open_vehicle_project", file=str(source))
+    frame = {"element": {"kind": "rigid_body", "name": "front_bogie_frame"}}
+    service.accepted("set_property", subject=frame, property=POSITION, value=[8.0, 0.0, 0.0])
+    wheel = {"element": {"kind": "contact_interface", "name": "front_leading_wheelset.right"}}
+    service.accepted("set_property", subject=wheel, property="interface_name", value="right.front")
+    service.accepted("save_vehicle_project")
+    edited = json.loads(source.read_text())
+    assert edited["run"] is None
+    for field, kind in (("initial_state", "from_resolved_startup"),
+                        ("contact_declaration", "from_contact_record")):
+        assert edited["model"][field][kind] == vehicle["model"][field][kind]
+    assert "right.front" in [row["interface_name"] for row in
+                             edited["model"]["contact_declaration"]["value"]["interfaces"]]
+
+    template = templates / "empty_rail.vehicle_project.json"
+    start = {"file": str(source), "run_template_path": str(template),
+             "simulation_settings_path": str(templates / "gz18.simulation.json")}
+    service.accepted("new_project_from_example", **start)
+    assert service.accepted("get_session")["result"] == {"open": True, "vehicle_project_file": None}
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="from_example")
+    new = json.loads((projects / "from_example.vehicle_project.json").read_text())
+
+    service.accepted("new_project_from_template", directory=str(templates), name="empty_rail")
+    result = service.accepted("add_instance", name="first", definition={"file": str(source)})["result"]
+    assert result["note"]
+    assert service.accepted("check")["result"]["passed"]
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="with_example")
+    composed = json.loads((projects / "with_example.vehicle_project.json").read_text())
+    first, = composed["model"]["subsystems"]
+    for model in (new["model"], first["model"]):
+        frame = next(row for row in model["initial_state"]["free_bodies"]
+                     if row["body_name"] == "front_bogie_frame")
+        assert frame["position_meters"]["x"] == 8.0
+        assert "right.front" in [row["interface_name"] for row in model["contact_declaration"]["interfaces"]]
+    startup = json.loads((car / "startup_states/moving_startup_60kmh.json").read_text())
+    for settings in (new["run"], composed["run"]):
+        assert settings["contact"]["parameters"]["wheel"]["profile"] == profile
+        datum = settings["contact"]["rail_profile_vertical_datum"]
+        assert datum["offset_meters"] == startup["rail_profile_reference_vertical_offset_meters"]
+        assert settings["load_condition_identifier"] == startup["load_condition_identifier"]
+
+    # A mechanical example gets the complete run environment even without wheel-rail settings.
+    edited["model"]["contact_declaration"] = None
+    initial = edited["model"]["initial_state"]["value"]
+    initial["contact_carriers"] = []
+    edited["model"]["initial_state"] = initial
+    source.write_text(json.dumps(edited))
+    service.accepted("new_project_from_example", **start)
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="mechanical_example")
+    saved = json.loads((projects / "mechanical_example.vehicle_project.json").read_text())
+    expected = json.loads(template.read_text())["run"]
+    expected["simulation"] = json.loads((templates / "gz18.simulation.json").read_text())
+    assert saved["run"] == expected
+    assert saved["model"]["contact_declaration"] is None
+
+
 def verify_visual_assets(service, arguments, projects, expected_count):
     """Check drawing data, lossless storage and the scope of a visual edit."""
     source = json.loads(Path(arguments["visual_definition_path"]).read_text())
@@ -1544,10 +1611,11 @@ def verify_visual_references(service, gz18, projects):
 
 def main():
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
-    service_command = [str(Path(sys.argv[1]).resolve()), "--data-root", str(vehicle_library.parent)]
     templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
                  "project_templates")
     work_directory = Path(sys.argv[3]).resolve()
+    service_command = [str(Path(sys.argv[1]).resolve()), "--data-root", str(vehicle_library.parent),
+                       "--examples-root", str(work_directory / "examples")]
     shutil.rmtree(work_directory, ignore_errors=True)
     work_directory.mkdir(parents=True)
     gz18, irw = ({"simulation_settings_path": str(vehicle_library.parent / "tools/vehicle_modeling_service/project_templates" / (name + ".simulation.json")),
@@ -1866,6 +1934,7 @@ def main():
 
     for arguments, count in ((gz18, 50), (irw, 78)):
         verify_visual_assets(service, arguments, work_directory, count)
+    verify_example_model(service, templates, vehicle_library / "gz18", work_directory)
     verify_visual_editing(service, templates)
     verify_visual_references(service, gz18, work_directory)
     verify_instance_preview(service, vehicle_library.parent, templates, work_directory / "subsystems")

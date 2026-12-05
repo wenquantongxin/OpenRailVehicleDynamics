@@ -32,7 +32,7 @@
 //   --starting-points FILE       the catalogue of the starting points a new
 //                                project can start from (see
 //                                read_project_starting_point_catalogue.ts);
-//                                without it there are none
+//                                defaults to the bundled catalogue
 //   --host HOST                  default 127.0.0.1
 //   --port PORT                  default 6651
 // Paths given here are resolved against the working directory when the server
@@ -59,8 +59,8 @@
 //     [{"name", "title", "description", "category", "open": {"command",
 //     "arguments"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
 //     the service command that starts a new project from the starting point,
-//     new_project_from_template for a template and open_vehicle for a
-//     vehicle's own files, with its arguments, their paths absolute.
+//     new_project_from_template or new_project_from_example, with absolute paths.
+//     An editable example also names its example_file for opening the source itself.
 //   GET /api/vehicle_projects_directory
 //     {"directory": "<absolute path>"}: the folder of projects, which the
 //     interface passes to the service's commands that take a folder.
@@ -80,7 +80,7 @@ export const bundledDataRoot = fileURLToPath(new URL('../../../', import.meta.ur
 
 export interface VehicleModelingServerArguments
   extends Omit<VehicleModelingHttpServerOptions, 'staticDirectory' | 'startingPoints' | 'terminal'> {
-  startingPointsPath: string | null;
+  startingPointsPath: string;
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
@@ -92,7 +92,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
   let host = '127.0.0.1';
   let port = 6651;
   let dataRoot = bundledDataRoot;
-  let startingPointsPath: string | null = null;
+  let startingPointsPath = fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url));
   const seen = new Set<string>();
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index]!;
@@ -121,7 +121,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { startingPointsPath, ...options } = parseVehicleModelingServerArguments(process.argv.slice(2));
-    const startingPoints = startingPointsPath === null ? [] : await readProjectStartingPointCatalogue(startingPointsPath);
+    const startingPoints = await readProjectStartingPointCatalogue(startingPointsPath);
     const staticDirectory = fileURLToPath(new URL('../dist', import.meta.url));
     const terminal = terminalConversation();
     const server = await startVehicleModelingHttpServer({ ...options, staticDirectory, startingPoints, terminal }, (ending) => {

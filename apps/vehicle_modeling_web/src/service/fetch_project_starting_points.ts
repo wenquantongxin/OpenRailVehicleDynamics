@@ -12,6 +12,8 @@ export interface ProjectStartingPoint {
   description: BilingualTitle;
   /** Only helps to find a starting point. */
   category: BilingualTitle;
+  /** The editable example file for starting points supplied by an example. */
+  exampleFile?: string;
   openCommand: string;
   openArguments: Readonly<Record<string, unknown>>;
 }
@@ -30,12 +32,12 @@ export async function fetchProjectStartingPoints(serverOrigin: string): Promise<
   if (!Array.isArray(listed)) {
     throw new Error('the list of starting points is not a list');
   }
-  return listed.map((entry: { name?: unknown; title?: unknown; description?: unknown; category?: unknown; open?: { command?: unknown; arguments?: Readonly<Record<string, unknown>> } }) => {
+  return listed.map((entry: { name?: unknown; title?: unknown; description?: unknown; category?: unknown; example_file?: string; open?: { command?: unknown; arguments?: Readonly<Record<string, unknown>> } }) => {
     const [title, description, category] = [bilingual(entry.title), bilingual(entry.description), bilingual(entry.category)];
     const openArguments = entry.open?.arguments;
     if (typeof entry.name !== 'string' || title === null || description === null || category === null || typeof entry.open?.command !== 'string' || typeof openArguments !== 'object' || openArguments === null) {
       throw new Error('a starting point lacks its name, title, description, category or the command that opens it');
     }
-    return { name: entry.name, title, description, category, openCommand: entry.open.command, openArguments };
+    return { name: entry.name, title, description, category, openCommand: entry.open.command, openArguments, exampleFile: entry.example_file };
   });
 }

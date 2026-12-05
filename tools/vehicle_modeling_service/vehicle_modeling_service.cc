@@ -17,8 +17,8 @@
 // is one line holding one JSON object. Every request line, well formed or not,
 // receives exactly one response line, in request order, written and flushed
 // before the next line is read. Nothing else is written to standard output;
-// text for people goes to standard error. --data-root DIRECTORY supplies the track library
-// and the wheel profiles.
+// text for people goes to standard error. --data-root DIRECTORY supplies the public
+// data library. --examples-root DIRECTORY supplies wheel profiles for editable examples.
 // The end of input ends the service with exit code 0.
 //
 // Both ends are our own processes, so a request is read leniently: fields may
@@ -221,6 +221,9 @@
 //     project. The template is never written. A refused command keeps the
 //     session that was open.
 //
+//   new_project_from_example  {file, run_template_path, simulation_settings_path}
+//     Starts an unnamed project with the example model and the template's run settings.
+//
 //   Every other command is refused while nothing is open.
 //
 //   get_model_tree
@@ -309,7 +312,7 @@
 //     in declaration order: the outline order.
 //
 //   list_definitions {"directory": "<project directory>"} lists projects as {name,file}
-//     and library definitions as {name,data_file}. add_instance takes name, optional owner and definition,
+//     in that directory. add_instance takes name, optional owner and definition,
 //     using a {file} or {data_file} source. It imports the model and returns the new
 //     subject, with a bilingual note when the instance supplied the root's shared settings.
 //   get_properties  {"subject": <subject>}
@@ -1148,30 +1151,18 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {
 }
 
 struct AssetCatalogue {
-    std::filesystem::path data_root;
+    std::filesystem::path data_root, examples_root;
     std::vector<ModelTreeChoiceOption> geometries, cross_sections, irregularities;
 };
 
-Json ListDefinitions(const Json& request, const AssetCatalogue& assets) {
+Json ListDefinitions(const Json& request) {
     namespace fs = std::filesystem;
     using namespace orvd::vehicle_project;
     const auto directory = fs::absolute(request.at("directory").get<std::string>());
-    Json projects = Json::array(), library = Json::array();
+    Json projects = Json::array();
     for (const auto& name : ListVehicleProjectNames(directory))
         projects.push_back({{"name", name}, {"file", VehicleProjectFilePath({directory, name}).string()}});
-    const auto folder = assets.data_root / "vehicle_library";
-    if (fs::is_directory(folder)) {
-        std::vector<fs::path> definitions;
-        for (const auto& entry : fs::directory_iterator(folder)) {
-            const auto file = entry.path() / "subsystem.json";
-            if (fs::is_regular_file(file))
-                definitions.push_back(file.lexically_relative(assets.data_root));
-        }
-        std::ranges::sort(definitions);
-        for (const auto& file : definitions)
-            library.push_back({{"name", file.parent_path().filename().string()}, {"data_file", file.generic_string()}});
-    }
-    return {{"projects", std::move(projects)}, {"library", std::move(library)}};
+    return {{"projects", std::move(projects)}};
 }
 
 Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets,
@@ -1371,16 +1362,15 @@ VehicleProjectFileLocation DecodeVehicleProjectFileLocation(const Json& request)
             .name = request.at("name").get<std::string>()};
 }
 
-VehicleProjectEditingSession OpenVehicleProject(const Json& request,
-                                                const std::filesystem::path& data_root) {
+VehicleProjectEditingSession OpenVehicleProject(const Json& request, const AssetCatalogue& assets) {
     const auto location = request.contains("file") ? std::nullopt :
         std::optional{DecodeVehicleProjectFileLocation(request)};
     const auto file = location ? VehicleProjectFilePath(*location) :
         std::filesystem::absolute(request.at("file").get<std::string>());
-    auto document = orvd::vehicle_project::ReadProjectDocument(file, data_root);
+    auto document = orvd::vehicle_project::ReadProjectDocument(file, assets.data_root, assets.examples_root);
     if (location && document.run)
-        return VehicleProjectEditingSession(EditableProject(std::move(document)), *location, data_root);
-    return VehicleProjectEditingSession(std::move(document), file, data_root);
+        return VehicleProjectEditingSession(EditableProject(std::move(document)), *location, assets.data_root);
+    return VehicleProjectEditingSession(std::move(document), file, assets.data_root);
 }
 
 // A new project: the template's, read as a project file is read, in a session
@@ -1790,7 +1780,7 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             return GetSession(id, session);
         }
         if (command == "list_definitions")
-            return AcceptedWhetherOrNotOpen(id, session, ListDefinitions(request, assets));
+            return AcceptedWhetherOrNotOpen(id, session, ListDefinitions(request));
         if (command == "list_vehicle_projects") {
             return ListVehicleProjects(id, request, session);
         }
@@ -1799,8 +1789,16 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             return Accepted(id, *draft, Json::object());
         }
         if (command == "open_vehicle_project") {
-            draft.emplace(OpenVehicleProject(request, assets.data_root));
+            draft.emplace(OpenVehicleProject(request, assets));
             return Accepted(id, *draft, SourceFile(*draft));
+        }
+        if (command == "new_project_from_example") {
+            draft.emplace(VehicleProjectEditingSession::NewFromExample(
+                request.at("file").get<std::string>(), assets.examples_root,
+                assets.data_root, request.at("run_template_path").get<std::string>(),
+                orvd::configuration::ReadSimulationSettings(
+                    request.at("simulation_settings_path").get<std::string>())));
+            return Accepted(id, *draft, Json::object());
         }
         if (command == "new_project_from_template") {
             draft.emplace(NewProjectFromTemplate(request, assets.data_root));
@@ -1809,7 +1807,7 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (!session) {
             throw std::invalid_argument(
                 "nothing is open; send open_vehicle, open_vehicle_project or "
-                "new_project_from_template first");
+                "start a new project first");
         }
         VehicleProjectEditingSession& open_session = *session;
         if (command == "get_model_tree")
@@ -1882,7 +1880,7 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             const bool library = ref.contains("data_file");
             const auto added = open_session.AddSubsystem(request.at("name").get<std::string>(),
                 {library, ref.at(library ? "data_file" : "file").get<std::string>()},
-                request.value("owner", std::string{}));
+                request.value("owner", std::string{}), assets.examples_root);
             if (!added)
                 return RefusedEdit(id, added.error());
             Json result{{"subject", EncodeSubject(added->subject)}};
@@ -1956,12 +1954,16 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
 int main(int argc, char** argv) {
     try {
         AssetCatalogue assets;
-        if (argc != 1) {
-            if (argc != 3 || std::string_view(argv[1]) != "--data-root") {
-                std::fprintf(stderr, "usage: %s [--data-root DIRECTORY]\n", argv[0]);
+        for (int i = 1; i < argc; i += 2) {
+            const std::string_view option(argv[i]);
+            if (i + 1 == argc || (option != "--data-root" && option != "--examples-root")) {
+                std::fprintf(stderr, "usage: %s [--data-root DIRECTORY] [--examples-root DIRECTORY]\n", argv[0]);
                 return 2;
             }
-            assets.data_root = std::filesystem::absolute(argv[2]);
+            auto& root = option == "--data-root" ? assets.data_root : assets.examples_root;
+            root = std::filesystem::absolute(argv[i + 1]);
+        }
+        if (!assets.data_root.empty()) {
             const auto irregularities = orvd::configuration::TrackIrregularityLibrary(assets.data_root);
             const auto library = irregularities.parent_path();
             assets.geometries = ListJsonAssets(library / "geometries");

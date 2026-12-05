@@ -151,14 +151,13 @@ test('renaming an instance updates its endpoints and picked objects; a missing e
   assert.deepEqual(attachments, ['front_left_air_spring_bogie_side_attachment', attachment, 'front_left_air_spring_bogie_side_attachment']);
 });
 
-test('adding a library instance, removing a connected instance and undoing restores both couplers', async (t) => {
+test('adding an example instance, removing a connected instance and undoing restores both couplers', async (t) => {
   const { page, file } = await openTrain(t);
   await page.locator('[data-row="subsystems"]').getByRole('button', { name: 'Add instance 添加实例' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name 名称').fill('spare');
-  await dialog.getByLabel('Source 来源').selectOption('library');
-  const definition = 'vehicle_library/gz18/subsystem.json';
-  await dialog.getByLabel('Definition 定义').selectOption(definition);
+  await dialog.getByLabel('Source 来源').selectOption('example');
+  await dialog.getByLabel('Definition 定义').selectOption({ label: 'Bogie vehicle with rigid wheelsets 刚性轮对转向架车辆' });
   await dialog.getByRole('button', { name: 'Add 添加' }).click();
   await page.locator('[data-subject="instance/spare"] [aria-current="true"]').waitFor();
   await save(page);

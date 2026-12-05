@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
 import { JsonLineCommandProcess } from './json_line_command_process.ts';
+import { prepareEditableExamples } from './prepare_editable_examples.ts';
 import { ProjectSimulationJobs, type ProjectJobOptions } from './project_simulation_jobs.ts';
 import type { ProjectStartingPointCatalogueEntry } from './read_project_starting_point_catalogue.ts';
 import { requireOrCreateVehicleProjectsDirectory } from './require_or_create_vehicle_projects_directory.ts';
@@ -69,13 +70,15 @@ async function readBody(request: IncomingMessage): Promise<string> {
  */
 export async function startVehicleModelingHttpServer(options: VehicleModelingHttpServerOptions, onServiceEnd: (ending: string) => void): Promise<RunningVehicleModelingHttpServer> {
   await requireOrCreateVehicleProjectsDirectory(options.vehicleProjectsDirectory, options.terminal);
+  const examplesRoot = resolve(options.vehicleProjectsDirectory, 'examples');
+  const startingPoints = await prepareEditableExamples(options.startingPoints, options.dataRoot, examplesRoot);
   // What the interface asks the server itself, answered the same for the server's whole life.
   const serverAnswers = new Map([
-    ['/api/project_starting_points', JSON.stringify(options.startingPoints)],
+    ['/api/project_starting_points', JSON.stringify(startingPoints)],
     ['/api/vehicle_projects_directory', JSON.stringify({ directory: options.vehicleProjectsDirectory })],
   ]);
   let reader: JsonLineCommandProcess | undefined;
-  const service = new JsonLineCommandProcess(options.servicePath, ['--data-root', options.dataRoot],
+  const service = new JsonLineCommandProcess(options.servicePath, ['--data-root', options.dataRoot, '--examples-root', examplesRoot],
     (ending) => { void Promise.all([jobs.stop(), reader?.stop()]).then(() => onServiceEnd(ending)); });
   const jobs = new ProjectSimulationJobs(options, service);
 

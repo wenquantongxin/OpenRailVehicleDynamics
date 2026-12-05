@@ -44,7 +44,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { setInterval } from 'node:timers/promises';
@@ -94,12 +94,20 @@ async function vehicleWithMissingWheel(directory: string, source: ProjectStartin
   contact.declaration.interfaces[0].wheel_body_name = 'missing_wheel_body';
   const contactPath = join(directory, 'contact_with_missing_wheel.json');
   await writeFile(contactPath, JSON.stringify(contact));
+  const document = JSON.parse(await readFile(library('irw', 'subsystem.json'), 'utf8'));
+  const model = document.model;
+  model.vehicle_definition.file = library('irw', model.vehicle_definition.file);
+  model.initial_state.from_resolved_startup.file = library('irw', model.initial_state.from_resolved_startup.file);
+  model.contact_declaration.from_contact_record.file = contactPath;
+  model.visual_definition = null;
+  const file = join(directory, 'missing_wheel.json');
+  await writeFile(file, JSON.stringify(document));
   return {
     name: 'IRW_WITH_MISSING_WHEEL',
     title: { en: 'IRW with a missing wheel', zh: '车轮缺失的 IRW' },
     description: { en: 'A wheel interface names a missing body.', zh: '车轮接口引用的刚体缺失。' },
     category: { en: 'Checks', zh: '检查' },
-    open: { ...source.open, arguments: { ...source.open.arguments, contact_record_path: contactPath, visual_definition_path: null } },
+    open: { ...source.open, arguments: { ...source.open.arguments, file } },
   };
 }
 
@@ -780,7 +788,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   const refusedDialog = session.state.saveAs ?? fail('a refused Save as closed its dialog');
   const refusal = refusedDialog.refusal ?? fail('the service took a name with spaces in it');
   assert.equal(refusedDialog.name, 'not a project name');
-  assert.deepEqual(await readdir(directory), [], 'a refused Save as wrote into the folder');
+  assert.deepEqual(await readdir(directory), ['examples'], 'a refused Save as wrote into the folder');
 
   // Save as: written, the vehicle renamed in one revision, the session tied to the file.
   state = await settled(session, session.saveAs(savedProjectName, false));
@@ -790,7 +798,8 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal(state.outline?.vehicleName, savedProjectName);
   assert.equal(state.revision, revisionBeforeSaving + 1);
   assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
-  assert.equal((await readdir(directory)).length, 1, 'the folder holds more than the one project file');
+  const expectedEntries = ['examples', savedProjectName + '.vehicle_project.json'].sort();
+  assert.deepEqual((await readdir(directory)).sort(), expectedEntries);
   const savedOutline = state.outline!;
   const savedCheck = checkStatus(state);
 
@@ -833,7 +842,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal(await session.setProperty({ element: edited.element }, edited.property.name, tripled), true);
   state = await settled(session, session.save());
   assert.equal(state.hasUnsavedChanges, false);
-  assert.equal((await readdir(directory)).length, 1);
+  assert.deepEqual((await readdir(directory)).sort(), expectedEntries);
   assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
 
   return [
@@ -845,14 +854,36 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   ].join('\n');
 }
 
-async function checkEmptyRailProject(origin: string, startingPoint: ProjectStartingPoint, directory: string) {
+async function checkEmptyRailProject(origin: string, startingPoint: (name: string) => ProjectStartingPoint, directory: string, simulate: string) {
   const send = modelingServerCommandChannel(origin);
   const accepted = async (command: string, fields: Record<string, unknown> = {}) => {
     const answer = await send(command, fields);
     if (!answer.ok) fail(command + ': ' + answer.refusal.message);
     return answer.result;
   };
-  await accepted(startingPoint.openCommand, startingPoint.openArguments);
+  const exampleInstance = (name: string, example: string) => ({
+    name, definition: { file: startingPoint(example).exampleFile! },
+  });
+  const firstCar = exampleInstance('first', 'GZ18');
+  const userData = join(directory, 'examples');
+  const userCar = join(userData, 'vehicle_library/gz18');
+  const { wheel, computation } = JSON.parse(await readFile(join(userCar, 'contact_record.json'), 'utf8'));
+  const profileFile = join(userData, wheel.profile.profile_path);
+  const profile = JSON.parse(await readFile(profileFile, 'utf8'));
+  profile.vertical_meters[0] += 0.000001;
+  await writeFile(profileFile, JSON.stringify(profile));
+
+  await accepted('open_vehicle_project', { file: firstCar.definition.file });
+  const subject = { element: { kind: 'rigid_body', name: 'front_bogie_frame' } };
+  const position = readProperties(await accepted('get_properties', { subject }))
+    .find((field) => field.name === 'initial_state.position_meters')!;
+  assert.ok(position.valueKind === 'vector3' && position.value);
+  const station = 7.850001;
+  await accepted('set_property', { subject, property: position.name, value: [station, ...position.value.slice(1)] });
+  await accepted('save_vehicle_project');
+
+  const emptyRail = startingPoint('empty_rail');
+  await accepted(emptyRail.openCommand, emptyRail.openArguments);
   const name = 'composed';
   await accepted('save_vehicle_project_as', { directory, name });
   const project = async () => JSON.parse(await readFile(join(directory, name + '.vehicle_project.json'), 'utf8'));
@@ -861,25 +892,19 @@ async function checkEmptyRailProject(origin: string, startingPoint: ProjectStart
   assert.equal(empty.run.contact, null);
   assert.equal(empty.run.track.irregularity, null);
 
-  const choices = await accepted('list_definitions', { directory }) as DefinitionChoices;
-  const libraryInstance = (instanceName: string, folder: string) => {
-    const data_file = 'vehicle_library/' + folder + '/subsystem.json';
-    assert.ok(choices.library.some((item) => item.data_file === data_file));
-    return { name: instanceName, definition: { data_file } };
-  };
-  const first = await accepted('add_instance', libraryInstance('first', 'gz18')) as { note: { en: string; zh: string } };
+  const first = await accepted('add_instance', firstCar) as { note: { en: string; zh: string } };
   assert.ok(first.note.en && first.note.zh);
-  const conflict = await send('add_instance', libraryInstance('different', 'irw'));
+  const conflict = await send('add_instance', exampleInstance('different', 'IRW'));
   assert.ok(!conflict.ok);
   assert.deepEqual(conflict.refusal.subject, { instance: 'different' });
   assert.equal(conflict.refusal.property, 'profile.profile_identifier');
   await accepted('save_vehicle_project');
   const saved = await project();
   assert.deepEqual(saved.model.subsystems.map((instance: { name: string }) => instance.name), ['first']);
-  const { wheel, computation } = JSON.parse(await readFile(library('gz18', 'contact_record.json'), 'utf8'));
-  const profile = JSON.parse(await readFile(resolve(repositoryRoot!, wheel.profile.profile_path), 'utf8'));
+  const bodies = saved.model.subsystems[0].model.initial_state.free_bodies;
+  assert.equal(bodies.find((body: { body_name: string }) => body.body_name === 'front_bogie_frame').position_meters.x, station);
   assert.deepEqual(saved.run.contact.parameters, { wheel: { ...wheel, profile }, computation });
-  const startup = JSON.parse(await readFile(library('gz18', 'startup_states/moving_startup_60kmh.json'), 'utf8'));
+  const startup = JSON.parse(await readFile(join(userCar, 'startup_states/moving_startup_60kmh.json'), 'utf8'));
   assert.deepEqual(saved.run.contact.rail_profile_vertical_datum, {
     rail_profile_identifier: startup.wheel_rail_binding.rail_profile_identifier,
     offset_meters: startup.rail_profile_reference_vertical_offset_meters,
@@ -888,7 +913,17 @@ async function checkEmptyRailProject(origin: string, startingPoint: ProjectStart
   await accepted('undo');
   await accepted('save_vehicle_project');
   assert.deepEqual(await project(), empty);
-  return 'empty rail project: adopted and saved shared contact settings with the first instance, located the incompatible wheel and undid the addition';
+  await accepted('redo');
+  await accepted('set_property', { subject: { settings: 'simulation_settings' }, property: 'duration_seconds', value: '0.003' });
+  const snapshot = join(directory, 'first-car-snapshot');
+  const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };
+  const document = JSON.parse(await readFile(frozen.file, 'utf8'));
+  assert.deepEqual(document.run.contact.parameters.wheel.profile, profile);
+  const output = join(directory, 'first-car-results');
+  execFileSync(simulate, [frozen.file, '--data-root', snapshot, '--output', output]);
+  const result = await accepted('open_result', { result_directory: output }) as { has_scene: boolean };
+  assert.ok(result.has_scene);
+  return 'edited single-car example: saved station, adopted copied wheel points and rail datum, located the wheel conflict, undid and redid the addition, ran the snapshot without the source library and opened its recorded scene';
 }
 
 async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartingPoint, directory: string, simulate: string) {
@@ -1137,12 +1172,17 @@ const workDirectory = await mkdtemp(join(tmpdir(), 'orvd-check-service-'));
 try {
   const vehicleProjectsDirectory = join(workDirectory, 'projects');
   await mkdir(vehicleProjectsDirectory);
+  const dataRoot = join(workDirectory, 'data');
+  await cp(join(repositoryRoot, 'vehicle_library'), join(dataRoot, 'vehicle_library'), {
+    recursive: true, filter: (path) => basename(path) !== 'reference_models',
+  });
+  await symlink(resolve(repositoryRoot, 'track_library'), join(dataRoot, 'track_library'));
   const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),
     jobCommand: resolve(jobCommand),
     resultCommand: resultCommand && resolve(resultCommand),
-    dataRoot: resolve(repositoryRoot),
+    dataRoot,
     host: '127.0.0.1',
     port: 0,
     staticDirectory: fileURLToPath(new URL('../dist', import.meta.url)),
@@ -1169,11 +1209,12 @@ try {
     console.log(await checkSettings(origin, named('GZ18')));
     console.log(await checkSequences(origin, named('GZ18')));
     console.log(await checkProjectSaving(origin, named('GZ18'), named('IRW')));
-    console.log(await checkEmptyRailProject(origin, named('empty_rail'), vehicleProjectsDirectory));
     if (jobCommand && resultCommand)
       console.log(await checkAddedSubsystem(origin, named('single_body'), vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkOwnedInstances(origin, vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkBackgroundJob(origin, named('GZ18'), vehicleProjectsDirectory));
+    await rename(join(dataRoot, 'vehicle_library'), join(workDirectory, 'moved-vehicle-library'));
+    console.log(await checkEmptyRailProject(origin, named, vehicleProjectsDirectory, resolve(jobCommand)));
     console.log('check-service: passed');
   } catch (error) {
     console.error(`check-service: ${error instanceof Error ? error.message : String(error)}`);

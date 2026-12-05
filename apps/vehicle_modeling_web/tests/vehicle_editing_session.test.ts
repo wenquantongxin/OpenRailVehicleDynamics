@@ -788,7 +788,7 @@ test('instance actions retain the addressed selection and edit its own initial v
   const child = { element: { kind: body.kind, name: 'pair.left/member' } };
   const renamed = { element: { ...child.element, name: 'middle/member' } };
   const calls: [string, Readonly<Record<string, unknown>>][] = [];
-  const choices = { projects: [], library: [{ name: 'Pair', data_file: 'pairs/definition.json' }] };
+  const choices = { projects: [{ name: 'Pair', file: '/projects/pair.vehicle_project.json' }] };
   const accepted = (result: unknown) => ({ ok: true as const, session: {
     revision: 0, canUndo: true, canRedo: true, hasUnsavedChanges: true,
   }, result });
@@ -814,7 +814,10 @@ test('instance actions retain the addressed selection and edit its own initial v
   await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
   await session.startAddingInstance();
   assert.deepEqual(session.state.definitions, { ...choices, owner: '' });
-  await session.addInstance(instance.instance, { data_file: choices.library[0]!.data_file });
+  await session.addInstance(instance.instance, { file: choices.projects[0]!.file });
+  assert.deepEqual(calls.find(([command]) => command === 'add_instance'), [
+    'add_instance', { name: instance.instance, definition: { file: choices.projects[0]!.file } },
+  ]);
   assert.deepEqual(session.state.selection, instance);
   assert.deepEqual(session.state.selectionNote, note);
   assert.equal(session.state.definitions, null);

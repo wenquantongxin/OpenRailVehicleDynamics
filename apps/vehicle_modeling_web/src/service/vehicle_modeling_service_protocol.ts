@@ -581,9 +581,12 @@ export function readProperties(result: unknown): PropertyReading[] {
 }
 
 export type DefinitionReference = { file: string } | { data_file: string };
+export interface NamedFile {
+  name: string;
+  file: string;
+}
 export interface DefinitionChoices {
-  projects: { name: string; file: string }[];
-  library: { name: string; data_file: string }[];
+  projects: NamedFile[];
 }
 
 export function readSelectionProperties(result: unknown) {

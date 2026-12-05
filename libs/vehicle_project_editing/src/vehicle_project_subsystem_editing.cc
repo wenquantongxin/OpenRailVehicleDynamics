@@ -35,33 +35,10 @@ void AdoptContactSettings(VehicleProject& project, const SubsystemContactDefault
         project.initial_state.load_condition_identifier = source.load_condition_identifier;
 }
 
-}  // namespace
-
-VehicleProjectEditingSession::VehicleProjectEditingSession(
-    ProjectDocument document, std::filesystem::path source_file, std::filesystem::path data_root)
-    : data_root_(std::move(data_root)),
-      source_file_(std::move(source_file)),
-      model_only_(!document.run),
-      project_(EditableProject(std::move(document))) {
-    LocateImportedManifest(source_file_->parent_path());
-}
-
-std::filesystem::path VehicleProjectEditingSession::DocumentPath() const {
-    if (source_file_)
-        return *source_file_;
-    return associated_file_ ? VehicleProjectFilePath(*associated_file_) : std::filesystem::path{};
-}
-
-std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::AddSubsystem(
-    const std::string& name, ProjectFileReference definition, const std::string& owner) {
-    auto edited = project_;
-    const auto root = DocumentPath();
-    if (!definition.data_file && definition.path.is_relative())
-        definition.path = std::filesystem::absolute(root.parent_path() / definition.path);
-    const auto defaults = AppendSubsystemFromFile(edited, name, std::move(definition), data_root_,
-                                                  !model_only_, owner);
+std::expected<bool, SubjectEditRefusal> ApplyContactDefaults(
+    VehicleProject& project, const std::vector<SubsystemContactDefaults>& defaults) {
     bool adopted = false;
-    if (!RootWheelSettings(edited) && !defaults.empty()) {
+    if (!RootWheelSettings(project) && !defaults.empty()) {
         const auto first = std::ranges::find_if(defaults, [](const auto& source) {
             return source.parameters && source.rail_datum;
         });
@@ -73,10 +50,10 @@ std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::
                 "' does not supply " + field + ". Add a definition with complete wheel-rail settings first. 实例 " +
                 source.instance_path + " 未提供 " + field + "，请先添加带完整轮轨设置的定义。"});
         }
-        AdoptContactSettings(edited, *first);
+        AdoptContactSettings(project, *first);
         adopted = true;
     }
-    if (const auto* wheel = RootWheelSettings(edited)) {
+    if (const auto* wheel = RootWheelSettings(project)) {
         for (const auto& source : defaults) {
             if (!source.parameters)
                 continue;
@@ -89,8 +66,55 @@ std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::
                     " 的车轮属性 " + field + " 与根设置不同。"});
         }
     }
+    return adopted;
+}
+
+}  // namespace
+
+VehicleProjectEditingSession::VehicleProjectEditingSession(
+    ProjectDocument document, std::filesystem::path source_file, std::filesystem::path data_root)
+    : data_root_(std::move(data_root)),
+      source_file_(std::move(source_file)),
+      model_only_(!document.run),
+      project_(EditableProject(std::move(document))) {
+    LocateImportedManifest(source_file_->parent_path());
+}
+
+VehicleProjectEditingSession VehicleProjectEditingSession::NewFromExample(
+    const std::filesystem::path& file, const std::filesystem::path& examples_root,
+    const std::filesystem::path& data_root, const std::filesystem::path& run_template,
+    configuration::SimulationSettings simulation) {
+    std::vector<SubsystemContactDefaults> defaults;
+    auto document = ReadProjectDocument(run_template, data_root);
+    document.model = ReadProjectDocument(file, data_root, examples_root, &defaults).model;
+    document.run.value().simulation = std::move(simulation);
+    auto project = EditableProject(std::move(document));
+    const auto contact = ApplyContactDefaults(project, defaults);
+    if (!contact)
+        throw std::invalid_argument(contact.error().reason);
+    return VehicleProjectEditingSession(std::move(project), data_root);
+}
+
+std::filesystem::path VehicleProjectEditingSession::DocumentPath() const {
+    if (source_file_)
+        return *source_file_;
+    return associated_file_ ? VehicleProjectFilePath(*associated_file_) : std::filesystem::path{};
+}
+
+std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::AddSubsystem(
+    const std::string& name, ProjectFileReference definition, const std::string& owner,
+    const std::filesystem::path& examples_root) {
+    auto edited = project_;
+    const auto root = DocumentPath();
+    if (!definition.data_file && definition.path.is_relative())
+        definition.path = std::filesystem::absolute(root.parent_path() / definition.path);
+    const auto defaults = AppendSubsystemFromFile(edited, name, std::move(definition), data_root_,
+                                                  !model_only_, owner, examples_root);
+    const auto adopted = ApplyContactDefaults(edited, defaults);
+    if (!adopted)
+        return std::unexpected(adopted.error());
     AdoptEdit(std::move(edited));
-    return AddedSubsystem{{SubsystemObjectAddress(owner, name)}, adopted};
+    return AddedSubsystem{{SubsystemObjectAddress(owner, name)}, *adopted};
 }
 
 

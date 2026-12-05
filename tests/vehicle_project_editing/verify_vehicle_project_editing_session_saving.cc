@@ -325,15 +325,21 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     vehicle_project::WriteProjectDocument(definition, edited_car.path);
     definition.file_sources.reset();
     vehicle_project::WriteProjectDocument(definition, inline_car.path);
+    const vehicle_project::ProjectFileReference no_datum{false, folder / "no-rail-datum.json"};
+    std::ofstream(no_datum.path) << R"({"model":{
+        "vehicle_definition":{"data_file":"vehicle_library/gz18/vehicle_definition.json"},
+        "contact_declaration":{"from_contact_record":{"data_file":"vehicle_library/gz18/contact_record.json"}},
+        "visual_definition":null,"initial_state":null,"element_groups":[],"subsystems":[]
+    },"run":null})";
     for (const auto& [reference, field] :
-         {std::pair{edited_car, "rail_profile_vertical_datum"}, std::pair{inline_car, "wheel"}}) {
+         {std::pair{no_datum, "rail_profile_vertical_datum"}, std::pair{inline_car, "wheel"}}) {
         const auto missing = session.AddSubsystem("incomplete", reference);
         Require(!missing && missing.error().subject ==
                                 PropertySubject{InstanceSubject{"incomplete"}} &&
                     missing.error().property_name == field && !session.can_undo(),
                 "a definition without available root settings must identify the missing field");
     }
-    const auto first = RequireAccepted(session.AddSubsystem("first", car), "add the first car");
+    const auto first = RequireAccepted(session.AddSubsystem("first", edited_car), "add the edited first car");
     Require(first.adopted_contact_settings &&
                 RootWheelSettings(session.project())->profile == gz18.contact_record.wheel.profile &&
                 vehicle_project::RootContactComputation(session.project())->contact_strategy_identifier ==
@@ -359,7 +365,7 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     RootWheelSettings(copied)->profile = points;
     VehicleProjectEditingSession configured(copied, data_root);
     RequireAccepted(configured.AddSubsystem("same_wheel", car), "same wheel from separate files");
-    RequireAccepted(configured.AddSubsystem("local_initial", edited_car), "reuse the root rail datum");
+    RequireAccepted(configured.AddSubsystem("local_initial", no_datum), "reuse the root rail datum");
     RequireAccepted(configured.AddSubsystem("local_records", inline_car), "reuse the root wheel and datum");
 
     auto lateral = std::move(points).authored_lateral_meters();

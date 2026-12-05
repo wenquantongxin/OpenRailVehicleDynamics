@@ -20,14 +20,31 @@
       "description": { "en": "Four wheelsets, eight wheel–rail contacts.", "zh": "四个轮对，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
       "source": {
-        "vehicle_files": {
-          "track_geometry_path": "../../track_library/geometries/straight_level_2000m.json",
-          "track_cross_section_path": "../../track_library/cross_sections/standard_gauge.json",
-          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json",
-          "vehicle_definition_path": "../../vehicle_library/gz18/vehicle_definition.json",
-          "startup_state_path": "../../vehicle_library/gz18/startup_states/moving_startup_60kmh.json",
-          "contact_record_path": "../../vehicle_library/gz18/contact_record.json",
-          "visual_definition_path": "../../vehicle_library/gz18/visualization/visual_definition.json"
+        "example": {
+          "file": "vehicle_library/gz18/subsystem.json",
+          "resources": [
+            "vehicle_definition.json",
+            "contact_record.json",
+            "visualization/visual_definition.json",
+            "startup_states/moving_startup_60kmh.json",
+            "wheel_profiles/gz18_reference_wheel_profile.json"
+          ],
+          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json"
+        }
+      }
+    },
+    {
+      "name": "three_car",
+      "title": { "en": "Three-car train", "zh": "三车编组" },
+      "description": { "en": "Three cars connected by two couplers.", "zh": "三辆车由两个车钩连接。" },
+      "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
+      "source": {
+        "example": {
+          "file": "vehicle_library/gz18/consists/three_car.json",
+          "resources": [],
+          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json"
         }
       }
     },
@@ -37,14 +54,17 @@
       "description": { "en": "Four axle bridges, eight wheel–rail contacts.", "zh": "四根轴桥，八处轮轨接触。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
       "source": {
-        "vehicle_files": {
-          "track_geometry_path": "../../track_library/geometries/straight_level_2000m.json",
-          "track_cross_section_path": "../../track_library/cross_sections/standard_gauge.json",
-          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/irw.simulation.json",
-          "vehicle_definition_path": "../../vehicle_library/irw/vehicle_definition.json",
-          "startup_state_path": "../../vehicle_library/irw/startup_states/moving_startup_60kmh.json",
-          "contact_record_path": "../../vehicle_library/irw/contact_record.json",
-          "visual_definition_path": "../../vehicle_library/irw/visualization/visual_definition.json"
+        "example": {
+          "file": "vehicle_library/irw/subsystem.json",
+          "resources": [
+            "vehicle_definition.json",
+            "contact_record.json",
+            "visualization/visual_definition.json",
+            "startup_states/moving_startup_60kmh.json",
+            "wheel_profiles/irw_reference_wheel_profile.json"
+          ],
+          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/irw.simulation.json"
         }
       }
     }

@@ -3,12 +3,13 @@ import { dirname, resolve } from 'node:path';
 
 import type { BilingualTitle } from '../src/service/vehicle_modeling_service_protocol.ts';
 
-/** A catalogue entry with its source paths resolved against the catalogue’s folder. */
+/** Template and settings paths are relative to the catalogue; example files belong to the data root. */
 export interface ProjectStartingPointCatalogueEntry {
   name: string;
   title: BilingualTitle;
   description: BilingualTitle;
   category: BilingualTitle;
+  exampleResources?: string[];
   open: { command: string; arguments: Readonly<Record<string, string | null>> };
 }
 
@@ -43,30 +44,29 @@ function bilingual(value: unknown, what: string): BilingualTitle {
   return { en: text(fields['en'], `${what}.en`), zh: text(fields['zh'], `${what}.zh`) };
 }
 
-/** The command that opens a source and its arguments, its paths made absolute against the catalogue's folder. */
-function openingOf(value: unknown, what: string, catalogueDirectory: string): ProjectStartingPointCatalogueEntry['open'] {
+function openingOf(value: unknown, what: string, catalogueDirectory: string): Pick<ProjectStartingPointCatalogueEntry, 'open' | 'exampleResources'> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw refused(what, 'is not an object');
   const kinds = Object.keys(value);
-  if (kinds.length !== 1) throw refused(what, "is not one of 'vehicle_project_template' and 'vehicle_files'");
+  if (kinds.length !== 1) throw refused(what, "is not one of 'vehicle_project_template' and 'example'");
   const kind = kinds[0]!;
   const source = (value as Record<string, unknown>)[kind];
   const path = (fields: Record<string, unknown>, key: string): string => resolve(catalogueDirectory, text(fields[key], `${what}.${kind}.${key}`));
   if (kind === 'vehicle_project_template') {
     const fields = fieldsOf(source, ['directory', 'name'], `${what}.${kind}`);
-    return { command: 'new_project_from_template', arguments: { directory: path(fields, 'directory'), name: text(fields['name'], `${what}.${kind}.name`) } };
+    const name = text(fields['name'], `${what}.${kind}.name`);
+    return { open: { command: 'new_project_from_template', arguments: { directory: path(fields, 'directory'), name } } };
   }
-  if (kind === 'vehicle_files') {
-    const fields = fieldsOf(source, ['track_geometry_path', 'track_cross_section_path', 'simulation_settings_path', 'vehicle_definition_path', 'startup_state_path', 'contact_record_path', 'visual_definition_path'], `${what}.${kind}`);
+  if (kind === 'example') {
+    const fields = fieldsOf(source, ['file', 'resources', 'run_template_path', 'simulation_settings_path'], `${what}.${kind}`);
     return {
-      command: 'open_vehicle',
-      arguments: {
-        track_geometry_path: path(fields, 'track_geometry_path'),
-        track_cross_section_path: path(fields, 'track_cross_section_path'),
-        simulation_settings_path: path(fields, 'simulation_settings_path'),
-        vehicle_definition_path: path(fields, 'vehicle_definition_path'),
-        startup_state_path: path(fields, 'startup_state_path'),
-        contact_record_path: path(fields, 'contact_record_path'),
-        visual_definition_path: fields['visual_definition_path'] === null ? null : path(fields, 'visual_definition_path'),
+      exampleResources: list(fields.resources, `${what}.${kind}.resources`).map((item) => text(item, `${what}.${kind}.resources`)),
+      open: {
+        command: 'new_project_from_example',
+        arguments: {
+          file: text(fields.file, `${what}.${kind}.file`),
+          run_template_path: path(fields, 'run_template_path'),
+          simulation_settings_path: path(fields, 'simulation_settings_path'),
+        },
       },
     };
   }
@@ -92,7 +92,7 @@ export function parseProjectStartingPointCatalogue(catalogueText: string, catalo
       title: bilingual(fields['title'], `${name}.title`),
       description: bilingual(fields['description'], `${name}.description`),
       category: bilingual(fields['category'], `${name}.category`),
-      open: openingOf(fields.source, `${name}.source`, catalogueDirectory),
+      ...openingOf(fields.source, `${name}.source`, catalogueDirectory),
     };
   });
 }

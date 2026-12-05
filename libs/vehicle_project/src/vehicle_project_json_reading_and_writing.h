@@ -15,6 +15,8 @@
 // from_contact_record takes a file reference and imports local declarations or root wheel
 // and computation parameters. from_resolved_startup imports local track-frame initial values
 // or the root rail-profile vertical datum, according to where the reference appears.
+// An edited local declaration or initial state in a pure manifest keeps its typed source
+// for wheel and rail defaults and stores its model data in value alongside that reference.
 // A saved project stores the resolved wheel profile, including its original point arrays,
 // in run.contact.parameters.wheel.profile.
 //

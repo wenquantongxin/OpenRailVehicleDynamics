@@ -93,6 +93,10 @@ class VehicleProjectEditingSession {
                                  std::filesystem::path source_file,
                                  std::filesystem::path data_root);
 
+    static VehicleProjectEditingSession NewFromExample(const std::filesystem::path& file,
+        const std::filesystem::path& examples_root, const std::filesystem::path& data_root,
+        const std::filesystem::path& run_template, configuration::SimulationSettings simulation);
+
     [[nodiscard]] std::filesystem::path DocumentPath() const;
     [[nodiscard]] const auto& source_file() const { return source_file_; }
     [[nodiscard]] bool model_only() const { return model_only_; }
@@ -147,7 +151,7 @@ class VehicleProjectEditingSession {
 
     [[nodiscard]] std::expected<AddedSubsystem, SubjectEditRefusal> AddSubsystem(
         const std::string& name, vehicle_project::ProjectFileReference definition,
-        const std::string& owner = {});
+        const std::string& owner = {}, const std::filesystem::path& examples_root = {});
 
     // Inserts, removes or moves one row and preserves seams on surviving ordered boundaries.
     [[nodiscard]] std::expected<SequenceSubject, SubjectEditRefusal> EditSequence(

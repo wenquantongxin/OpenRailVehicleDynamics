@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -19,11 +19,12 @@ test('the last template can be reached at both window sizes and opens with the d
     const bounds = await card.boundingBox();
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height);
     if (size.width === 1024) assert.ok(await card.locator('.open-columns').evaluate((area) => area.scrollTop > 0));
-    const open = page.waitForRequest((request) => request.url().endsWith('/api/command') && request.postDataJSON().command === 'open_vehicle');
+    const open = page.waitForRequest((request) => request.url().endsWith('/api/command') && request.postDataJSON().command === 'new_project_from_example');
     await last.click();
-    const { track_geometry_path, track_cross_section_path } = (await open).postDataJSON();
-    assert.equal(basename(track_geometry_path), 'straight_level_2000m.json');
-    assert.equal(basename(track_cross_section_path), 'standard_gauge.json');
+    const { run_template_path } = (await open).postDataJSON();
+    const { run } = JSON.parse(await readFile(run_template_path, 'utf8'));
+    assert.equal(basename(run.track.geometry.data_file), 'straight_level_2000m.json');
+    assert.equal(basename(run.track.cross_section.data_file), 'standard_gauge.json');
     await card.waitFor({ state: 'hidden' });
     await page.getByRole('banner').getByText('IRW', { exact: true }).waitFor();
   }
@@ -33,9 +34,8 @@ test('replacing the section with another rail reports the datum and accepts the 
   const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
   t.after(() => rm(files, { recursive: true, force: true }));
   const trackLibrary = 'track_library';
-  const wheels = 'vehicle_library/gz18/wheel_profiles';
   await cp(join(bundledDataRoot, trackLibrary), join(files, trackLibrary), { recursive: true });
-  await cp(join(bundledDataRoot, wheels), join(files, wheels), { recursive: true });
+  await symlink(join(bundledDataRoot, 'vehicle_library'), join(files, 'vehicle_library'));
   const sections = join(files, trackLibrary, 'cross_sections');
   const section = JSON.parse(await readFile(join(sections, 'standard_gauge.json'), 'utf8'));
   const profile = JSON.parse(await readFile(resolve(sections, section.rail_profile_path), 'utf8'));

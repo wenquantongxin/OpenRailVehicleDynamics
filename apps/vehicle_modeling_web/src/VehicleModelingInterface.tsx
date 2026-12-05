@@ -9,6 +9,7 @@ import { readStartLinkFromPageAddress } from './session/read_start_link_from_pag
 import { ResultCurvesSession } from './session/result_curves_session.ts';
 import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
+import { titleText } from './ui/BilingualTitleText.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
 import { JobControls } from './ui/JobControls.tsx';
 
@@ -42,6 +43,8 @@ export function VehicleModelingInterface() {
   const [showingResults, setShowingResults] = useState(false);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [startingPoints, setStartingPoints] = useState<ProjectStartingPoint[] | null>(null);
+  const examples = (startingPoints ?? []).flatMap(({ exampleFile, title }) =>
+    exampleFile === undefined ? [] : [{ name: titleText(title), file: exampleFile }]);
   const [startupProblem, setStartupProblem] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<PropertyFocusRequest | null>(null);
 
@@ -191,6 +194,7 @@ export function VehicleModelingInterface() {
           {showStartPage && (
             <VehicleModelingStartPage
               startingPoints={startingPoints}
+              examples={examples}
               vehicleProjects={state.vehicleProjects}
               vehicleProjectsDirectory={state.vehicleProjectsDirectory}
               problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
@@ -219,7 +223,7 @@ export function VehicleModelingInterface() {
           onCancelRemoval={() => void session.cancelRemoval()}
         />
       </div>
-      {state.definitions && <AddInstanceDialog choices={state.definitions} onAdd={(name, definition) => session.addInstance(name, definition)}
+      {state.definitions && <AddInstanceDialog choices={state.definitions} examples={examples} onAdd={(name, definition) => session.addInstance(name, definition)}
         onCancel={() => session.cancelAddingInstance()} />}
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog

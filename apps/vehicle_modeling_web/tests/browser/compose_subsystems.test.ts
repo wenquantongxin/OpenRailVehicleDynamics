@@ -8,12 +8,12 @@ import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_li
 import { modelingBrowser } from './modeling_browser.ts';
 import { pickMiddleBogie, readJson } from './three_car_fixture.ts';
 
-async function addFromLibrary(page: Page, name: string, library: string, row = 'subsystems') {
+async function addFromExample(page: Page, name: string, example: string, row = 'subsystems') {
   await page.locator(`[data-row="${row}"]`).getByRole('button', { name: 'Add instance 添加实例' }).click();
   const form = page.getByRole('dialog', { name: 'Add instance' });
   await form.getByLabel('Name 名称').fill(name);
-  await form.getByLabel('Source 来源').selectOption('library');
-  await form.getByLabel('Definition 定义').selectOption(`vehicle_library/${library}/subsystem.json`);
+  await form.getByLabel('Source 来源').selectOption('example');
+  await form.getByLabel('Definition 定义').selectOption({ label: example });
   await form.getByRole('button', { name: 'Add 添加' }).click();
   return form;
 }
@@ -64,7 +64,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   const recipe = (await readJson(join(bundledDataRoot, 'vehicle_library/gz18/consists/three_car.json'))).model;
   const cars: { name: string; initial_values: { free_bodies: { target: string; position_meters: { x: number } }[] } }[] = recipe.subsystems;
   for (const car of cars) {
-    const form = await addFromLibrary(page, car.name, 'gz18');
+    const form = await addFromExample(page, car.name, 'Bogie vehicle with rigid wheelsets 刚性轮对转向架车辆');
     await form.waitFor({ state: 'detached' });
     if (car === cars[0]) {
       await page.getByRole('status').filter({ hasText: /共用轮轨设置/ }).waitFor();
@@ -73,7 +73,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
       assert.ok(bounds);
       await canvas.hover({ position: { x: bounds.width / 2, y: bounds.height * 0.45 } });
       await page.locator('.hover-label:visible').filter({ hasText: 'Rigid body · car_1/carbody' }).waitFor();
-      const refused = await addFromLibrary(page, 'different_wheels', 'irw');
+      const refused = await addFromExample(page, 'different_wheels', 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆');
       const reason = refused.getByRole('alert');
       await reason.waitFor();
       assert.match(await reason.innerText(), /different_wheels/);
@@ -178,7 +178,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   await selected('train/instrument_spring').waitFor();
 
   const instanceRow = 'subsystems:' + scope;
-  const refused = await addFromLibrary(page, 'different_wheels', 'irw', instanceRow);
+  const refused = await addFromExample(page, 'different_wheels', 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆', instanceRow);
   const reason = await refused.getByRole('alert').innerText();
   assert.match(reason, /train\/car_2\/different_wheels/);
   assert.match(reason, /profile\.profile_identifier/);

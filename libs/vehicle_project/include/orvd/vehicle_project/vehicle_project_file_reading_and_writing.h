@@ -7,14 +7,6 @@
 
 namespace orvd::vehicle_project {
 
-// Read embedded instance models or import them from a source manifest. A file
-// reference is relative to its declaring document, a data_file to the data root.
-// An imported document contributes only its model.
-// The file format is described in src/vehicle_project_json_reading_and_writing.h.
-[[nodiscard]] ProjectDocument ReadProjectDocument(const std::filesystem::path& path,
-                                                  const std::filesystem::path& data_root);
-void WriteProjectDocument(const ProjectDocument& document, const std::filesystem::path& path);
-
 struct SubsystemContactDefaults {
     struct Parameters {
         configuration::VehicleWheelContactConfiguration wheel;
@@ -26,12 +18,25 @@ struct SubsystemContactDefaults {
     std::string load_condition_identifier;
 };
 
+// Read embedded instance models or import them from a source manifest. A file
+// reference is relative to its declaring document, a data_file to the data root.
+// An imported document contributes only its model.
+// Wheel profile paths in records under examples_root resolve against that root. Supply
+// defaults when starting a runnable project from the root model of a source manifest.
+// The file format is described in src/vehicle_project_json_reading_and_writing.h.
+[[nodiscard]] ProjectDocument ReadProjectDocument(
+    const std::filesystem::path& path, const std::filesystem::path& data_root,
+    const std::filesystem::path& examples_root = {},
+    std::vector<SubsystemContactDefaults>* defaults = nullptr);
+void WriteProjectDocument(const ProjectDocument& document, const std::filesystem::path& path);
+
 // Import an independent model under the given owner. Pass an absolute file or a data-root reference.
 // When composing a runnable root, also read the incoming definition's wheel-rail defaults.
 std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
     VehicleProject& project, std::string name, ProjectFileReference definition,
     const std::filesystem::path& data_root,
-    bool read_contact_defaults = false, const std::string& owner = {});
+    bool read_contact_defaults = false, const std::string& owner = {},
+    const std::filesystem::path& examples_root = {});
 
 // Change the instance and its declaring source row together when editing a manifest.
 void RenameSubsystemInstance(VehicleProject& project, const std::string& name,

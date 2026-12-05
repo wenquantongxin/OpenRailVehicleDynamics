@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { access, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { createServer as createViteServer } from 'vite';
 
-import type { ProjectStartingPointCatalogueEntry } from '../server/read_project_starting_point_catalogue.ts';
+import { readProjectStartingPointCatalogue, type ProjectStartingPointCatalogueEntry } from '../server/read_project_starting_point_catalogue.ts';
 import type { TerminalConversation } from '../server/terminal_conversation.ts';
 import { startVehicleModelingHttpServer } from '../server/vehicle_modeling_http_server.ts';
 import { fetchProjectStartingPoints } from '../src/service/fetch_project_starting_points.ts';
@@ -19,7 +20,7 @@ import { modellingServerProxy } from '../vite.config.ts';
 // with a chosen exit code on request.
 
 const fakeServiceSource = `
-require('node:fs').appendFileSync(require('node:path').join(__dirname, 'started.txt'), 'started\\n');
+require('node:fs').appendFileSync(require('node:path').join(__dirname, 'started.txt'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const lines = require('node:readline').createInterface({ input: process.stdin });
 let held = 0;
 let received = 0;
@@ -180,6 +181,51 @@ test('the starting points with the commands that open them, the folder of projec
   } finally {
     await server.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('startup supplies the thirteen example files and a restart fills only the missing file', async (t) => {
+  const { directory, options } = await serverFiles();
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dataRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const catalogue = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)));
+  const examples = join(options.vehicleProjectsDirectory, 'examples');
+  const start = () => startVehicleModelingHttpServer({ ...options, dataRoot, startingPoints: catalogue }, (ending) => assert.fail(ending));
+  const first = await start();
+  try {
+    const entries = await readdir(examples, { recursive: true, withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile());
+    assert.equal(files.length, 13);
+    for (const entry of files) {
+      const file = join(entry.parentPath, entry.name);
+      assert.deepEqual(await readFile(file), await readFile(resolve(dataRoot, relative(examples, file))));
+    }
+    const origin = `http://127.0.0.1:${first.port}`;
+    const choices = await (await fetch(`${origin}/api/project_starting_points`)).json();
+    const paths = ['gz18/subsystem.json', 'gz18/consists/three_car.json', 'irw/subsystem.json'].map((file) => join(examples, 'vehicle_library', file));
+    const offered = choices.filter((entry: { example_file?: string }) => entry.example_file);
+    assert.deepEqual(offered.map((entry: { example_file: string }) => entry.example_file), paths);
+    assert.deepEqual(offered.map((entry: { open: { arguments: { file: string } } }) => entry.open.arguments.file), paths);
+    for (const [id, name] of ['new_project_from_example', 'open_vehicle_project', 'add_instance', 'list_definitions'].entries()) {
+      const request = { id, command: name };
+      const reply = await (await command(origin, JSON.stringify(request))).json();
+      assert.deepEqual(reply, { id, ok: true, request, heldOnArrival: 0, received: id + 1 });
+    }
+    assert.deepEqual(JSON.parse(await readFile(join(directory, 'started.txt'), 'utf8')),
+      ['--data-root', dataRoot, '--examples-root', examples]);
+  } finally {
+    await first.close();
+  }
+  const edited = join(examples, 'vehicle_library/gz18/subsystem.json');
+  const missing = 'vehicle_library/irw/visualization/visual_definition.json';
+  await writeFile(edited, 'an edited example');
+  await rm(join(examples, missing));
+  const restarted = await start();
+  try {
+    assert.equal(await readFile(edited, 'utf8'), 'an edited example');
+    assert.deepEqual(await readFile(join(examples, missing)), await readFile(join(dataRoot, missing)));
+  } finally {
+    await restarted.close();
   }
 });
 
