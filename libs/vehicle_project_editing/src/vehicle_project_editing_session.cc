@@ -22,6 +22,7 @@
 #include "vehicle_project_element_creation.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_assignment.h"
+#include "vehicle_project_element_references.h"
 #include "vehicle_project_element_removal.h"
 #include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_preview_computation.h"
@@ -153,6 +154,43 @@ void Qualify(std::optional<ElementReference>& element, const std::string& owner)
         Qualify(*element, owner);
 }
 
+void Qualify(InstanceSubject& instance, const std::string& owner) {
+    instance.path = vehicle_project::SubsystemObjectAddress(owner, instance.path);
+}
+
+template <class Edit>
+auto WithEditableModel(vehicle_project::VehicleProject& edited, const std::string& owner, Edit edit) {
+    if (owner.empty())
+        return edit(edited);
+    auto& model = vehicle_project::SubsystemInstanceAt(edited.subsystems, owner).model;
+    const bool had_initial = model.initial_state.has_value();
+    auto local = vehicle_project::EditableProject({std::move(model), {}, {}});
+    auto result = edit(local);
+    model = vehicle_project::ProjectModel(local);
+    if (!had_initial && local.initial_state == vehicle_project::ProjectInitialState{})
+        model.initial_state.reset();
+    return result;
+}
+
+std::optional<PropertySubject> UpdateSelection(std::optional<PropertySubject> selected,
+                                               const std::optional<PropertySubject>& from,
+                                               const std::optional<PropertySubject>& to) {
+    if (selected == from)
+        return to;
+    if (selected && from && std::holds_alternative<InstanceSubject>(*from)) {
+        const auto& prefix = std::get<InstanceSubject>(*from).path;
+        auto* instance = std::get_if<InstanceSubject>(&*selected);
+        auto* element = std::get_if<ElementReference>(&*selected);
+        auto* path = instance ? &instance->path : element ? &element->name : nullptr;
+        if (path && path->starts_with(prefix + "/")) {
+            if (!to)
+                return std::nullopt;
+            path->replace(0, prefix.size(), std::get<InstanceSubject>(*to).path);
+        }
+    }
+    return selected;
+}
+
 }  // namespace
 
 VehicleProjectEditingSession::VehicleProjectEditingSession(vehicle_project::VehicleProject project,
@@ -169,43 +207,63 @@ VehicleProjectEditingSession::VehicleProjectEditingSession(
 
 template <class Edit>
 auto VehicleProjectEditingSession::EditModel(const std::string& owner, bool preserves_mechanics,
-                                             Edit edit) {
+                                             Edit edit, std::optional<SelectionChange> rename) {
     auto edited = project_;
-    if (owner.empty()) {
-        auto result = edit(edited);
-        if (result)
-            AdoptEdit(std::move(edited), preserves_mechanics);
-        return result;
-    }
-
-    auto& model = vehicle_project::SubsystemInstanceAt(edited.subsystems, owner).model;
-    const bool had_initial = model.initial_state.has_value();
-    auto local = vehicle_project::EditableProject({std::move(model), {}, {}});
-    auto result = edit(local);
+    auto result = WithEditableModel(edited, owner, [&](auto& model) {
+        auto changed = edit(model);
+        if (changed && preserves_mechanics && !owner.empty()) {
+            const auto& before = vehicle_project::SubsystemInstanceAt(project_.subsystems, owner).model;
+            internal::RestoreDefaultCubes(before.visual_definition, model);
+        }
+        return changed;
+    });
     if (!result) {
-        Qualify(std::get<ElementReference>(result.error().subject), owner);
+        auto& subject = result.error().subject;
+        if (auto* element = std::get_if<ElementReference>(&subject))
+            Qualify(*element, owner);
+        else
+            Qualify(std::get<InstanceSubject>(subject), owner);
         return result;
     }
-    if (preserves_mechanics) {
-        const auto& before = vehicle_project::SubsystemInstanceAt(project_.subsystems, owner).model;
-        internal::RestoreDefaultCubes(before.visual_definition, local);
-    }
-    model = vehicle_project::ProjectModel(local);
-    if (!had_initial && local.initial_state == vehicle_project::ProjectInitialState{})
-        model.initial_state.reset();
     Qualify(*result, owner);
-    AdoptEdit(std::move(edited), preserves_mechanics);
+    if (rename) {
+        if (const auto* element = std::get_if<ElementReference>(&*rename->before))
+            internal::RedirectReferences(edited, *element,
+                std::get<ElementReference>(*rename->after).name);
+        else
+            internal::RedirectSubsystemReferences(edited, std::get<InstanceSubject>(*rename->before).path,
+                std::get<InstanceSubject>(*rename->after).path);
+    }
+    AdoptEdit(std::move(edited), preserves_mechanics, std::move(rename));
     return result;
+}
+
+std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::RenameSubsystem(
+    const InstanceSubject& subject, const std::string& name) {
+    if (auto error = vehicle_project::ProjectLocalNameError(name))
+        return std::unexpected(SubjectEditRefusal{subject, "name", std::string(*error)});
+    const auto [owner, old_name] = OwnerAndName(subject.path);
+    if (old_name == name)
+        return subject;
+    const auto rename = [&](auto& model) -> std::expected<InstanceSubject, SubjectEditRefusal> {
+        if (std::ranges::find(model.subsystems, name, &vehicle_project::SubsystemInstance::name) !=
+            model.subsystems.end())
+            return std::unexpected(SubjectEditRefusal{
+                InstanceSubject{old_name}, "name", "duplicate subsystem instance '" + name + "'"});
+        vehicle_project::RenameSubsystemInstance(model, old_name, name);
+        return InstanceSubject{name};
+    };
+    return EditModel(owner, false, rename,
+        SelectionChange{subject, InstanceSubject{vehicle_project::SubsystemObjectAddress(owner, name)}});
 }
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
     const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
     const auto* element = std::get_if<ElementReference>(&subject);
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
-        if (property_name == "name" && !instance->path.contains('/'))
-            return RenameSubsystem(*instance, std::get<ElementOwnName>(value).name);
-        return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
-                                                  "only direct instances can be renamed"});
+        if (auto field = DescribeSubjectProperty(subject, property_name); !field)
+            return std::unexpected(SubjectEditRefusal{subject, std::string(property_name), field.error()});
+        return RenameSubsystem(*instance, std::get<ElementOwnName>(value).name);
     }
     if (const auto* settings = std::get_if<ProjectSettings>(&subject)) {
         auto edited = project_;
@@ -219,16 +277,17 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
     }
     if (element) {
         const auto [owner, name] = OwnerAndName(element->name);
-        if (!owner.empty() && std::holds_alternative<ElementOwnName>(value))
-            return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
-                                                      "only local elements can be renamed"});
+        std::optional<SelectionChange> rename;
+        if (const auto* new_name = std::get_if<ElementOwnName>(&value))
+            rename = SelectionChange{subject, ElementReference{
+                element->kind, vehicle_project::SubsystemObjectAddress(owner, new_name->name)}};
         const ElementReference local{element->kind, name};
         return EditModel(owner, internal::IsVisualPart(local.kind), [&](auto& model) {
             return internal::AssignElementProperty(model, local, property_name, value)
                 .and_then([&](const ElementReference& result) {
                     return ValidateEditedElement(model, result, std::string(property_name));
                 });
-        });
+        }, std::move(rename));
     }
     auto edited = project_;
     auto assigned = internal::AssignSequenceRowProperty(
@@ -272,34 +331,55 @@ VehicleProjectEditingSession::SetRigidBodyAttachment(const std::string& body_nam
 }
 
 std::expected<std::vector<ElementReference>, SubjectEditRefusal>
-VehicleProjectEditingSession::RemoveElement(const ElementReference& element) {
-    std::expected<std::vector<ElementReference>, SubjectEditRefusal> removed =
-        internal::CollectElementsRemovedWith(project_, element);
-    if (removed.has_value()) {
-        vehicle_project::VehicleProject edited = project_;
-        internal::RemoveElements(edited, *removed);
-        AdoptEdit(std::move(edited), internal::IsVisualPart(element.kind));
-    }
-    return removed;
+VehicleProjectEditingSession::RemoveSubject(const PropertySubject& subject) {
+    auto impact = CollectRemovalConsequences(subject);
+    if (!impact)
+        return std::unexpected(impact.error());
+    const auto* element = std::get_if<ElementReference>(&subject);
+    AdoptEdit(std::move(prepared_removal_->project), element && internal::IsVisualPart(element->kind),
+              SelectionChange{subject, std::nullopt});
+    return std::move(impact->removed_elements);
 }
 
 std::expected<RemovalConsequences, SubjectEditRefusal>
-VehicleProjectEditingSession::CollectRemovalConsequences(const ElementReference& element) const {
-    auto removed = internal::CollectElementsRemovedWith(project_, element);
-    if (!removed.has_value()) {
-        return std::unexpected(std::move(removed.error()));
+VehicleProjectEditingSession::CollectRemovalConsequences(const PropertySubject& subject) const {
+    if (prepared_removal_ && prepared_removal_->subject == subject)
+        return prepared_removal_->consequences;
+    auto removed = internal::CollectElementsRemovedWith(project_, subject);
+    if (!removed)
+        return std::unexpected(removed.error());
+
+    auto edited = project_;
+    std::map<std::string, std::vector<ElementReference>> by_owner;
+    for (const auto& element : *removed) {
+        const auto [owner, name] = OwnerAndName(element.name);
+        by_owner[owner].push_back({element.kind, name});
     }
-    vehicle_project::VehicleProject edited = project_;
-    internal::RemoveElements(edited, *removed);
     RemovalConsequences consequences{.removed_elements = std::move(*removed)};
-    if (internal::RestoreDefaultCubes(project_.visual_definition, edited)) {
-        consequences.note =
-            Title{.en = "The body will regain its default cube.", .zh = "刚体将恢复默认立方体。"};
+    for (const auto& [owner, elements] : by_owner) {
+        const auto& before = owner.empty() ? project_.visual_definition :
+            vehicle_project::SubsystemInstanceAt(project_.subsystems, owner).model.visual_definition;
+        const bool restored = WithEditableModel(edited, owner, [&](auto& local) {
+            internal::RemoveElements(local, elements);
+            return internal::RestoreDefaultCubes(before, local);
+        });
+        if (restored)
+            consequences.note =
+                Title{.en = "The body will regain its default cube.", .zh = "刚体将恢复默认立方体。"};
     }
+    if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
+        const auto [owner, name] = OwnerAndName(instance->path);
+        WithEditableModel(edited, owner, [&](auto& local) {
+            vehicle_project::EraseSubsystemInstance(local, name);
+            return true;
+        });
+    }
+    prepared_removal_.emplace(subject, std::move(edited), consequences);
     return consequences;
 }
 
 void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
+    prepared_removal_.reset();
     ++revision_;
     if (!preserves_mechanics) {
         mechanical_check_.reset();
@@ -313,41 +393,45 @@ void VehicleProjectEditingSession::AdvanceRevision(bool preserves_mechanics) {
 
 void VehicleProjectEditingSession::AdoptEdit(vehicle_project::VehicleProject edited,
                                              bool preserves_mechanics,
-                                             std::optional<InstanceRename> rename) {
+                                             std::optional<SelectionChange> selection) {
     internal::RestoreDefaultCubes(project_.visual_definition, edited);
     // The redo history goes, and with it the saved state when it lay there.
     if (saved_state_position_.has_value() && *saved_state_position_ > undo_snapshots_.size()) {
         saved_state_position_.reset();
     }
-    undo_snapshots_.push_back({std::move(project_), preserves_mechanics, std::move(rename)});
+    undo_snapshots_.push_back({std::move(project_), preserves_mechanics, std::move(selection)});
     project_ = std::move(edited);
     redo_snapshots_.clear();
     AdvanceRevision(preserves_mechanics);
 }
 
-std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditingSession::Undo() {
-    if (undo_snapshots_.empty()) {
-        throw std::logic_error("vehicle project editing: there is no step to undo");
-    }
-    HistoryStep& step = undo_snapshots_.back();
-    redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
-    project_ = std::move(step.project);
-    AdvanceRevision(step.preserves_mechanics);
-    undo_snapshots_.pop_back();
-    const auto& rename = redo_snapshots_.back().rename;
-    return rename.transform([](const auto& names) { return InstanceRename{names.second, names.first}; });
+std::optional<PropertySubject> VehicleProjectEditingSession::Undo(std::optional<PropertySubject> selected) {
+    return RestoreHistory(true, std::move(selected));
 }
 
-std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditingSession::Redo() {
-    if (redo_snapshots_.empty()) {
-        throw std::logic_error("vehicle project editing: there is no step to redo");
+std::optional<PropertySubject> VehicleProjectEditingSession::Redo(std::optional<PropertySubject> selected) {
+    return RestoreHistory(false, std::move(selected));
+}
+
+std::optional<PropertySubject> VehicleProjectEditingSession::RestoreHistory(
+    bool undo, std::optional<PropertySubject> selected) {
+    auto& from = undo ? undo_snapshots_ : redo_snapshots_;
+    auto& to = undo ? redo_snapshots_ : undo_snapshots_;
+    if (from.empty()) {
+        throw std::logic_error(undo ? "vehicle project editing: there is no step to undo"
+                                    : "vehicle project editing: there is no step to redo");
     }
-    HistoryStep& step = redo_snapshots_.back();
-    undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
-    project_ = std::move(step.project);
+    auto& step = from.back();
+    std::swap(project_, step.project);
+    if (step.selection) {
+        auto& [before, after] = *step.selection;
+        selected = UpdateSelection(std::move(selected), after, before);
+        std::swap(before, after);
+    }
     AdvanceRevision(step.preserves_mechanics);
-    redo_snapshots_.pop_back();
-    return undo_snapshots_.back().rename;
+    to.push_back(std::move(step));
+    from.pop_back();
+    return selected;
 }
 
 std::expected<SequenceSubject, SubjectEditRefusal> VehicleProjectEditingSession::EditSequence(

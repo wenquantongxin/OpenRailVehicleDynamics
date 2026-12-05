@@ -1267,7 +1267,7 @@ def verify_instance_preview(service, root, templates, projects):
     for kind, property_name in [("rigid_body", "mass_kilograms"), ("contact_carrier", "body_name")]:
         result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]
         assert property_name in {field["name"] for field in result["properties"]}
-        assert not result["can_remove"]
+        assert result["can_remove"]
         assert next(p for p in result["properties"] if p["name"] == property_name)["editable"]
         if kind == "rigid_body":
             assert result["attachment"]["summary"]["en"] == "6 DOF"
@@ -1349,6 +1349,20 @@ def verify_instance_preview(service, root, templates, projects):
     service.accepted("save_vehicle_project")
     renamed = json.loads(source.read_text())["model"]["subsystems"][1]
     assert renamed == {**manifest["model"]["subsystems"][1], "name": "middle"}
+    service.accepted("undo")
+    service.accepted("save_vehicle_project")
+    assert json.loads(source.read_text()) == manifest
+
+    marker = {"element": {"kind": "fixed_frame", "name": "car_2/front_coupler_mount"}}
+    service.accepted("set_property", subject=marker, property="name", value="mount.front")
+    service.accepted("save_vehicle_project")
+    changed = json.loads(source.read_text())
+    first, middle, last = changed["model"]["subsystems"]
+    assert [first, last] == [manifest["model"]["subsystems"][i] for i in (0, 2)]
+    assert set(middle) == {"name", "model"} and middle["name"] == "car_2"
+    assert "mount.front" in {f["name"] for f in middle["model"]["vehicle_definition"]["fixed_frames"]}
+    couplers = changed["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"]
+    assert couplers[0]["opposite_frame_name"] == "car_2/mount.front" and changed["run"] is None
     service.accepted("undo")
     service.accepted("save_vehicle_project")
     assert json.loads(source.read_text()) == manifest

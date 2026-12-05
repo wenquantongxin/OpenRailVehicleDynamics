@@ -2,8 +2,6 @@
 
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
-#include "vehicle_project_element_references.h"
-#include "vehicle_project_element_removal.h"
 
 namespace orvd::vehicle_project_editing {
 namespace {
@@ -95,44 +93,5 @@ std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::
     return AddedSubsystem{{SubsystemObjectAddress(owner, name)}, adopted};
 }
 
-std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::RenameSubsystem(
-    const InstanceSubject& subject, const std::string& name) {
-    if (auto error = ProjectLocalNameError(name))
-        return std::unexpected(SubjectEditRefusal{subject, "name", std::string(*error)});
-    if (subject.path == name)
-        return subject;
-    auto edited = project_;
-    if (std::ranges::find(edited.subsystems, name, &SubsystemInstance::name) !=
-        edited.subsystems.end())
-        return std::unexpected(
-            SubjectEditRefusal{subject, "name", "duplicate subsystem instance '" + name + "'"});
-    RenameSubsystemInstance(edited, subject.path, name);
-    internal::RedirectSubsystemReferences(edited, subject.path, name);
-    AdoptEdit(std::move(edited), false, InstanceRename{subject.path, name});
-    return InstanceSubject{name};
-}
-
-RemovalConsequences VehicleProjectEditingSession::CollectSubsystemRemovalConsequences(
-    const InstanceSubject& subject) const {
-    RemovalConsequences result;
-    for (const auto& dependent : internal::CollectSubsystemDependents(project_, subject.path)) {
-        const auto removed = internal::CollectElementsRemovedWith(project_, dependent).value();
-        for (const auto& element : removed)
-            if (std::ranges::find(result.removed_elements, element) ==
-                result.removed_elements.end())
-                result.removed_elements.push_back(element);
-    }
-    return result;
-}
-
-std::vector<ElementReference> VehicleProjectEditingSession::RemoveSubsystem(
-    const InstanceSubject& subject) {
-    auto removed = CollectSubsystemRemovalConsequences(subject).removed_elements;
-    auto edited = project_;
-    internal::RemoveElements(edited, removed);
-    EraseSubsystemInstance(edited, subject.path);
-    AdoptEdit(std::move(edited));
-    return removed;
-}
 
 }  // namespace orvd::vehicle_project_editing

@@ -317,7 +317,6 @@
 //              "attachment": <attachment> or null, "can_remove": <bool>}
 //     References with include_descendants may name objects in child instances. An instance
 //     can be removed by passing its subject to get_removal_consequences and remove_element.
-//     Undo and redo can take the selected subject and return its new address after a rename.
 //     attachment: {"summary": <title>, "note": <title> or null,
 //                  "joint": <element> or null, "held_at": <element> or null,
 //                  "can_become_free": <bool>, "can_take_joint": <bool>,
@@ -444,26 +443,29 @@
 //     for a conflicting body. A refusal about the joint names the joint as its
 //     subject, with the property at fault; any other names the body.
 //
-//   remove_element  {"element": <element>}
+//   remove_element  {"element": <element>} or {"subject": {"instance": <address>}}
 //     result: {"removed_elements": [<element>, ...]}
 //     Removes the element and every element holding a reference to one
 //     removed, transitively, with their initial coordinates,
 //     display references and group memberships; groups stay. removed_elements lists
-//     everything removed, the element included, in outline order. A surviving
-//     body that loses its last solid shape receives a default cube.
+//     the selected element and dependent elements in outline order, with full addresses.
+//     Removing an instance removes its subtree and dependent connections in ancestor
+//     models. A surviving body that loses its last solid shape receives a default cube.
 //
-//   get_removal_consequences  {"element": <element>}
+//   get_removal_consequences  same request as remove_element
 //     result: {"removed_elements": [<element>, ...]}
-//     Applies the removal to a copy. The optional "note" is a <title> shown
-//     in the confirmation when the removal restores a default cube.
+//     Prepares the removal of the current revision for confirmation. The optional
+//     "note" is a <title> shown when the removal restores a default cube.
 //
 //   set_property, add_element, set_attachment and remove_element are each one
 //   edit: one undo step and one revision. After any edit, undo, redo or
 //   save_vehicle_project_as an element may be gone, renamed or under another
 //   owner, so a client reads the model tree and the outline again.
 //
-//   undo, redo
-//     result: {}
+//   undo, redo  {"subject": <selected subject>} (optional)
+//     result: {"subject": <subject> or null} when the selection changes, otherwise {}.
+//     A renamed object follows its address. Undoing a removal restores its selection
+//     when nothing else is selected.
 //     Refused when there is nothing to undo or to redo.
 //
 //   save_vehicle_project
@@ -1709,11 +1711,8 @@ Json SetAttachment(const Json& id, const Json& request, VehicleProjectEditingSes
 }
 
 Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
-    if (request.contains("subject")) {
-        const auto instance = std::get<InstanceSubject>(DecodeSubject(request.at("subject")));
-        return Accepted(id, session, {{"removed_elements", EncodeElements(session.RemoveSubsystem(instance))}});
-    }
-    const auto removed = session.RemoveElement(DecodeElement(request.at("element")));
+    const auto subject = DecodeSubject(request.contains("subject") ? request.at("subject") : request);
+    const auto removed = session.RemoveSubject(subject);
     if (!removed.has_value()) {
         return RefusedEdit(id, removed.error());
     }
@@ -1722,13 +1721,8 @@ Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSes
 
 Json GetRemovalConsequences(const Json& id, const Json& request,
                             const VehicleProjectEditingSession& session) {
-    if (request.contains("subject")) {
-        const auto instance = std::get<InstanceSubject>(DecodeSubject(request.at("subject")));
-        const auto impact = session.CollectSubsystemRemovalConsequences(instance);
-        return Accepted(id, session, {{"removed_elements", EncodeElements(impact.removed_elements)}});
-    }
-    const auto consequences =
-        session.CollectRemovalConsequences(DecodeElement(request.at("element")));
+    const auto subject = DecodeSubject(request.contains("subject") ? request.at("subject") : request);
+    const auto consequences = session.CollectRemovalConsequences(subject);
     if (!consequences.has_value()) {
         return RefusedEdit(id, consequences.error());
     }
@@ -1910,18 +1904,14 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             return GetRemovalConsequences(id, request, open_session);
         }
         if (command == "undo" || command == "redo") {
-            const auto rename = command == "undo" ? open_session.Undo() : open_session.Redo();
+            std::optional<PropertySubject> selected;
+            if (request.contains("subject") && !request.at("subject").is_null())
+                selected = DecodeSubject(request.at("subject"));
+            const auto restored = command == "undo" ? open_session.Undo(selected)
+                                                    : open_session.Redo(selected);
             Json result = Json::object();
-            if (rename && request.contains("subject") && !request.at("subject").is_null()) {
-                auto subject = DecodeSubject(request.at("subject"));
-                auto* instance = std::get_if<InstanceSubject>(&subject);
-                auto* element = std::get_if<ElementReference>(&subject);
-                std::string* path = instance ? &instance->path : element ? &element->name : nullptr;
-                if (path && ((instance && *path == rename->first) || path->starts_with(rename->first + "/"))) {
-                    path->replace(0, rename->first.size(), rename->second);
-                    result["subject"] = EncodeSubject(subject);
-                }
-            }
+            if (restored != selected)
+                result["subject"] = restored ? EncodeSubject(*restored) : Json(nullptr);
             return Accepted(id, open_session, std::move(result));
         }
         if (command == "save_vehicle_project") {

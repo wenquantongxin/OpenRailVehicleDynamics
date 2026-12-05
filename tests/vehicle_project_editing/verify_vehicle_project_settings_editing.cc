@@ -212,7 +212,7 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.reference", 0.0),
                                           "set a draft force scale");
     for (const auto& element : elements)
-        editing_verification::RequireAccepted(session.RemoveElement(element), "remove " + element.name);
+        editing_verification::RequireAccepted(session.RemoveSubject(element), "remove " + element.name);
     check_fields(0, {});
     editing_verification::RequireCheckPasses(session, "no remaining series force element");
     session.Undo();

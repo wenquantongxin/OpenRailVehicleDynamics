@@ -31,6 +31,74 @@ async function save(page: Page) {
   await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
 }
 
+test('rename a nested mount and instance, follow their links, and undo a connected removal', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const root = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json'));
+  root.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
+  root.model.subsystems.push({ name: 'train', initial_values: {},
+    definition: { data_file: 'vehicle_library/gz18/consists/three_car.json' } });
+  const file = join(directory, 'nested.vehicle_project.json');
+  await writeFile(file, JSON.stringify(root));
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'nested', exact: true }).click();
+  const treeFilter = page.getByRole('searchbox');
+  const node = (subject: string) => page.locator(`[data-subject="${subject}"] .row-label`);
+  const renameSelected = async (name: string) => {
+    const field = page.locator('[data-property="name"] input');
+    await field.fill(name);
+    await field.press('Enter');
+  };
+  const selected = (address: string) => page.locator('.selection-name').filter({ hasText: address });
+  await treeFilter.fill('front_coupler_mount');
+  await page.locator('[data-element="fixed_frame:train/car_2/front_coupler_mount"] .row-label').click();
+  await renameSelected('mount.front');
+  await selected('train/car_2/mount.front').waitFor();
+  await treeFilter.fill('coupler_12');
+  await page.locator('[data-element="point_to_point_hysteretic_spring:train/coupler_12"] .row-label').click();
+  await page.locator('[data-property="opposite_frame_name"] input[value="car_2/mount.front"]').waitFor();
+  await treeFilter.fill('car_2');
+  await node('instance/train/car_2').click();
+  await selected('train/car_2').waitFor();
+  await page.locator('[data-property="name"] input[value="car_2"]').waitFor();
+  await renameSelected('middle');
+  await selected('train/middle').waitFor();
+  await treeFilter.fill('');
+  await save(page);
+  const model = async () => (await readJson(file)).model.subsystems[0].model;
+  const couplers = (await model()).vehicle_definition.point_to_point_hysteretic_springs;
+  assert.equal(couplers[0].opposite_frame_name, 'middle/mount.front');
+  assert.equal(couplers[1].reference_frame_name, 'middle/rear_coupler_mount');
+  await pickMiddleBogie(page, 'train/middle');
+  const undo = page.getByRole('button', { name: /Undo 撤销/ });
+  await undo.click();
+  await selected('train/car_2/front_bogie_frame').waitFor();
+  await page.locator('[data-element="rigid_body:train/car_2/front_bogie_frame"] [aria-current="true"]').waitFor();
+  await save(page);
+  const beforeRemoval = await model();
+  await node('instance/train/car_2').click();
+  await page.locator('[data-property="name"] input[value="car_2"]').waitFor();
+  const remove = page.getByRole('button', { name: /Remove 删除/ });
+  await remove.click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.locator('.removed-name').allTextContents(), ['train/coupler_12', 'train/coupler_23']);
+  await dialog.getByRole('button', { name: /Cancel/ }).click();
+  await selected('train/car_2').waitFor();
+  assert.equal(await page.getByText('Unsaved changes', { exact: true }).count(), 0);
+  await remove.click();
+  await dialog.getByRole('button', { name: /Remove all 3/ }).click();
+  await node('instance/train/car_2').waitFor({ state: 'detached' });
+  await save(page);
+  const removed = await model();
+  assert.deepEqual(removed.subsystems.map((car: { name: string }) => car.name), ['car_1', 'car_3']);
+  assert.deepEqual(removed.vehicle_definition.point_to_point_hysteretic_springs, []);
+  await undo.click();
+  await selected('train/car_2').waitFor();
+  await save(page);
+  assert.deepEqual(await model(), beforeRemoval);
+});
+
 test('renaming an instance updates its endpoints and picked objects; a missing endpoint can be repaired', async (t) => {
   const { page, file } = await openTrain(t);
   await page.locator('[data-subject="instance/car_2"] .row-label').click();

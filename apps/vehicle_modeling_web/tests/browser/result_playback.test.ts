@@ -160,7 +160,7 @@ async function openThreeCarAndPickBogie(t: TestContext) {
   await openThreeCarProject({ page, origin, directory });
   const { address, canvas, bogie } = await pickMiddleBogie(page, 'car_2');
   await page.locator('[data-property="mass_kilograms"] input').waitFor();
-  assert.equal(await page.getByRole('button', { name: /Remove 删除/ }).count(), 0);
+  assert.ok(await page.getByRole('button', { name: /Remove 删除/ }).isEnabled());
 
   return { page, origin, canvas, bogie, address };
 }

@@ -73,7 +73,7 @@ static_assert(
                       orvd::vehicle_project_editing::SubjectEditRefusal>>);
 static_assert(std::is_same_v<
               decltype(std::declval<orvd::vehicle_project_editing::VehicleProjectEditingSession&>()
-                           .RemoveElement(
+                           .RemoveSubject(
                                std::declval<const orvd::vehicle_project::ElementReference&>())),
               std::expected<std::vector<orvd::vehicle_project::ElementReference>,
                             orvd::vehicle_project_editing::SubjectEditRefusal>>);

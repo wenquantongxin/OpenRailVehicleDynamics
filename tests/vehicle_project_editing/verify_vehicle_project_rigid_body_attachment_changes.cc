@@ -328,7 +328,7 @@ void VerifyUnattachedBody(const ReferenceVehicle& gz18) {
     const configuration::VehicleRevoluteJointDefinition& pivot =
         Named(gz18.definition.revolute_joints, carrier + "_pivot");
     const ElementReference pivot_element{ElementKind::kRevoluteJoint, pivot.name};
-    RequireAccepted(session.RemoveElement(pivot_element), "removing an axlebox carrier's pivot");
+    RequireAccepted(session.RemoveSubject(pivot_element), "removing an axlebox carrier's pivot");
     Require(ReadRigidBodyAttachment(session.project(), carrier).state ==
                 RigidBodyAttachmentState::kUnattached,
             "an axlebox carrier without its pivot is not unattached");

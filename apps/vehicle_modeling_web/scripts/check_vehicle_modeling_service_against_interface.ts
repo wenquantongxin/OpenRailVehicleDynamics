@@ -1004,13 +1004,18 @@ async function checkOwnedInstances(origin: string, directory: string, simulate: 
   await accepted('save_vehicle_project_as', copy);
   await accepted('open_vehicle_project', copy);
   assert.deepEqual(await masses(), [8900, 9000, 8900]);
+  await accepted('set_property', { subject: { element: { kind: 'fixed_frame', name: 'car_2/front_coupler_mount' } },
+    property: 'name', value: 'mount.front' });
+  const coupler = { element: { kind: 'point_to_point_hysteretic_spring', name: 'coupler_12' } };
+  const fields = readProperties(await accepted('get_properties', { subject: coupler }));
+  assert.equal(fields.find((field) => field.name === 'opposite_frame_name')!.value, 'car_2/mount.front');
   const snapshot = join(directory, 'train-snapshot');
   const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };
   const moved = join(directory, 'relocated-train');
   await rename(snapshot, moved);
   const actual = await run(join(moved, basename(frozen.file)), moved, 'owned-result');
   assert.ok(actual.equals(expected), 'the frozen train must match the independently specified 8900/9000/8900 kg train');
-  return 'owned instances: undo, redo, reopen, Save As and relocation preserve the three masses; continuous states match a train with only the middle bogie changed';
+  return 'owned instances: undo, redo, reopen and Save As preserve the three masses; after renaming a nested mount, the relocated snapshot matches the reference continuous states';
 }
 
 async function checkBackgroundJob(origin: string, startingPoint: ProjectStartingPoint, directory: string): Promise<string> {

@@ -510,7 +510,7 @@ void VerifyTreeFollowsEdits(const ReferenceVehicle& gz18) {
             "a created force element is not in the one list of force elements");
 
     // A removed body takes the rows of its markers with it.
-    const auto removed = session.RemoveElement(rear_bogie);
+    const auto removed = session.RemoveSubject(rear_bogie);
     Require(removed.has_value(), "removing the rear bogie frame was refused");
     const std::vector<ModelTreeNode> after_removal = tree();
     for (const ElementReference& element : *removed) {
@@ -530,7 +530,7 @@ void VerifyBodyRowsCarryAttachmentNotes(const ReferenceVehicle& gz18) {
     // unattached: its row says so, and the joints row attaches it.
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const std::string carrier = "front_leading_right_axlebox_carrier";
-    Require(session.RemoveElement({ElementKind::kRevoluteJoint, carrier + "_pivot"}).has_value(),
+    Require(session.RemoveSubject(ElementReference{ElementKind::kRevoluteJoint, carrier + "_pivot"}).has_value(),
             "removing the pivot of an axlebox carrier was refused");
     const std::vector<ModelTreeNode> unattached =
         vehicle_project_editing::DescribeModelTree(session.project());
@@ -702,9 +702,9 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(position != properties.end() && std::get<Eigen::Vector3d>(*position->value).x() == 307.85 &&
                 position->description.component_titles[0].en == "Station",
             "the instance panel must show its effective track station");
-    Require(position->description.editable && !vehicle_project_editing::CanRemoveSubject(body) &&
-                vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first"}),
-            "a nested body's station must be editable while its structure stays local");
+    Require(position->description.editable && vehicle_project_editing::CanRemoveSubject(body) &&
+                vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first/inner"}),
+            "a nested body and its instance must offer removal");
     const auto& leaf_instances = DomainTitled(contents, "Subsystems");
     Require(DomainTitled(tree, "Subsystems").adds_subsystem &&
                 DomainTitled(instances.front().children, "Subsystems").adds_subsystem &&
@@ -769,13 +769,14 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
             force.reference_frame_name == "car.one/bogie/front_bogie_frame" &&
             force.opposite_frame_name == "car_10/bogie/front_bogie_frame",
         "renaming an instance updates exactly one address segment, preserving relative targets");
-    Require(session.Undo() == VehicleProjectEditingSession::InstanceRename{"car.one", "car_1"} &&
-                session.Redo() == VehicleProjectEditingSession::InstanceRename{"car_1", "car.one"},
-            "undo and redo must locate an instance by its renamed address");
+    const PropertySubject renamed_body = ElementReference{body.kind, "car.one/bogie/front_bogie_frame"};
+    Require(session.Undo(renamed_body) == PropertySubject{body} &&
+                session.Redo(InstanceSubject{"car_1"}) == PropertySubject{InstanceSubject{"car.one"}},
+            "undo and redo must locate both the renamed instance and its descendants");
     const InstanceSubject first{"car.one"};
     const std::vector<ElementReference> removed{connection};
-    Require(session.CollectSubsystemRemovalConsequences(first).removed_elements == removed &&
-                session.RemoveSubsystem(first) == removed &&
+    Require(session.CollectRemovalConsequences(first)->removed_elements == removed &&
+                session.RemoveSubject(first) == removed &&
                 session.project().subsystems.size() == 1 &&
                 session.project().vehicle_definition.point_to_point_hysteretic_springs.empty(),
             "removing an instance must remove its local connection");

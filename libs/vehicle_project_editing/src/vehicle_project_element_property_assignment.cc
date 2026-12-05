@@ -13,7 +13,6 @@
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_tables.h"
-#include "vehicle_project_element_references.h"
 #include "vehicle_project_orientation_property_values.h"
 #include "vehicle_project_property_edit_value_checks.h"
 #include "vehicle_project_records_following_elements.h"
@@ -107,7 +106,6 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     if (!available.has_value()) {
         return available;
     }
-    RedirectReferences(edit.project, edit.element, new_name);
     RenameRecordsFollowingElement(edit.project, edit.element, new_name);
     name = new_name;
     return {};

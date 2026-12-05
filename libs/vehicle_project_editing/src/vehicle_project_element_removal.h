@@ -9,13 +9,11 @@
 
 namespace orvd::vehicle_project_editing::internal {
 
-// Every element removing `element` takes with it: `element` itself and every
-// element holding a reference to one taken, transitively, in outline order,
-// kind by kind in ElementKind's order and each kind in declaration order. The
-// checks are those VehicleProjectEditingSession::RemoveElement states.
+// The selected element (if any) and the elements that refer to it or to the
+// selected instance, including transitive dependents, in outline order.
 [[nodiscard]] std::expected<std::vector<vehicle_project::ElementReference>, SubjectEditRefusal>
 CollectElementsRemovedWith(const vehicle_project::VehicleProject& project,
-                           const vehicle_project::ElementReference& element);
+                           const PropertySubject& subject);
 
 // Removes `elements` and the records following each of them.
 void RemoveElements(vehicle_project::VehicleProject& project,

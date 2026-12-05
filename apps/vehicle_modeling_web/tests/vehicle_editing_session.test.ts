@@ -765,20 +765,19 @@ test('undo and redo add revisions and are followed by the same reading as an edi
   assert.equal(session.state.preview?.projectRevision, 3);
 });
 
-test('undo or redo drops a selection the project no longer has, and asks nothing about it', async () => {
+test('undo and redo keep the renamed element selected at its current address', async () => {
   const { service, session } = await openedSession();
   await session.select(subject(body));
   await session.setProperty(subject(body), 'name', 'body_d');
   let sent = service.log.length;
   await session.undo();
-  assert.equal(session.state.selection, null);
-  assert.deepEqual(commandsSince(service, sent), ['undo', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree']);
-  assert.ok(outlineHas(session.state, body));
-  await session.select(subject(body));
+  assert.deepEqual(session.state.selection, subject(body));
+  assert.deepEqual(elementsAskedAbout(service, sent), [body]);
   sent = service.log.length;
   await session.redo();
-  assert.equal(session.state.selection, null, 'redo renamed the selection away again');
-  assert.deepEqual(elementsAskedAbout(service, sent), []);
+  const renamed = { ...body, name: 'body_d' };
+  assert.deepEqual(session.state.selection, subject(renamed));
+  assert.deepEqual(elementsAskedAbout(service, sent), [renamed]);
 });
 
 test('instance actions retain the addressed selection and edit its own initial vector', async () => {
@@ -805,7 +804,7 @@ test('instance actions retain the addressed selection and edit its own initial v
         creates: [{ kind: body.kind, fixed_properties: {} }],
       }] });
       case 'add_element': return accepted({ element: child.element });
-      case 'get_properties': return accepted({ properties: [], attachment: null, can_remove: 'instance' in (args.subject as PropertySubject) });
+      case 'get_properties': return accepted({ properties: [], attachment: null, can_remove: true });
       case 'set_property': return accepted({ subject: args.subject });
       case 'undo': return accepted({ subject: renamed });
       case 'get_removal_consequences': return accepted({ removed_elements: [spring] });
@@ -826,7 +825,7 @@ test('instance actions retain the addressed selection and edit its own initial v
   await session.cancelRemoval();
   await session.select(child);
   assert.equal(session.state.selectionNote, null);
-  assert.equal(session.state.canRemove, false);
+  assert.equal(session.state.canRemove, true);
   await session.setProperty(child, 'initial_vector', [-15, 0, 0]);
   assert.deepEqual(calls.find(([command]) => command === 'set_property')?.[1], { subject: child, property: 'initial_vector', value: [-15, 0, 0] });
   await session.undo();
@@ -932,6 +931,9 @@ test('a removal that takes the element alone also waits to be confirmed, and und
   await session.undo();
   assert.ok(outlineHas(session.state, spring));
   assert.equal(session.state.removedElements, null);
+  assert.deepEqual(session.state.selection, subject(spring));
+  await session.redo();
+  assert.equal(session.state.selection, null);
 });
 
 test('a removal that takes more waits to be confirmed: cancelling keeps everything, confirming removes all it named', async () => {

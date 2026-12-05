@@ -12,7 +12,7 @@
 
 namespace orvd::vehicle_project_editing::internal {
 
-// The elements holding a reference that names `target`, each once.
+// Full addresses of the elements holding a reference to the target, each once.
 [[nodiscard]] std::vector<vehicle_project::ElementReference> CollectReferringElements(
     const vehicle_project::VehicleProject& project,
     const vehicle_project::ElementReference& target);
@@ -24,13 +24,13 @@ namespace orvd::vehicle_project_editing::internal {
     const vehicle_project::VehicleProject& project, const vehicle_project::ElementReference& target,
     vehicle_project::ElementKind kind);
 
-// Makes every reference that names `target` name `new_name` instead.
+// Rewrite references in their declaring models, given the original and replacement addresses.
 void RedirectReferences(vehicle_project::VehicleProject& project,
                         const vehicle_project::ElementReference& target,
-                        const std::string& new_name);
+                        const std::string& new_address);
 
 void RedirectSubsystemReferences(vehicle_project::VehicleProject& project, const std::string& instance,
-                                 const std::string& new_name);
+                                 const std::string& new_address);
 [[nodiscard]] std::vector<vehicle_project::ElementReference> CollectSubsystemDependents(
     const vehicle_project::VehicleProject& project, const std::string& instance);
 

@@ -148,8 +148,6 @@ class VehicleProjectEditingSession {
     [[nodiscard]] std::expected<AddedSubsystem, SubjectEditRefusal> AddSubsystem(
         const std::string& name, vehicle_project::ProjectFileReference definition,
         const std::string& owner = {});
-    [[nodiscard]] RemovalConsequences CollectSubsystemRemovalConsequences(const InstanceSubject&) const;
-    std::vector<vehicle_project::ElementReference> RemoveSubsystem(const InstanceSubject&);
 
     // Inserts, removes or moves one row and preserves seams on surviving ordered boundaries.
     [[nodiscard]] std::expected<SequenceSubject, SubjectEditRefusal> EditSequence(
@@ -207,7 +205,7 @@ class VehicleProjectEditingSession {
     // rotation; its joint is removed. Refused for a body
     // already free and for a conflicting one, and, naming them, while other
     // elements name the joint it hangs on: such a joint goes, with what names
-    // it, only by RemoveElement.
+    // it, only by RemoveSubject.
     //
     // Taking a joint: a joint of the attachment's kind is created with its
     // name and properties, checked as AddElement checks an element's; its
@@ -226,19 +224,12 @@ class VehicleProjectEditingSession {
     SetRigidBodyAttachment(const std::string& body_name,
                            const RigidBodyAttachmentChoice& attachment);
 
-    // Removes `element`, every element holding a reference to an element
-    // removed, transitively, and the records following each of them, keeping
-    // their groups. Returns everything removed, `element` included, in outline
-    // order: kind by kind in ElementKind's order, each kind in declaration
-    // order.
-    //
-    // Refused when the project does not contain the element.
+    // Removes the selected element or instance and its dependent elements. The
+    // preview and confirmation use one plan for this subject at the current revision.
     [[nodiscard]] std::expected<std::vector<vehicle_project::ElementReference>, SubjectEditRefusal>
-    RemoveElement(const vehicle_project::ElementReference& element);
-
-    // Lists what RemoveElement would remove, with a note if it would restore a default cube.
+    RemoveSubject(const PropertySubject& subject);
     [[nodiscard]] std::expected<RemovalConsequences, SubjectEditRefusal> CollectRemovalConsequences(
-        const vehicle_project::ElementReference& element) const;
+        const PropertySubject& subject) const;
 
     void SelectLibraryIrregularity(std::optional<std::string> identifier);
     void SelectIrregularitySpectrum(vehicle_project::TrackIrregularitySpectrum spectrum);
@@ -250,16 +241,16 @@ class VehicleProjectEditingSession {
         const std::filesystem::path& data_root);
 
     // Returns to the project before the most recent step of the undo history
-    // and moves that step to the redo history.
+    // and moves that step to the redo history. Return the selection at its
+    // restored address, including an object restored after deletion.
     //
     // Throws std::logic_error when there is no step to undo.
-    using InstanceRename = std::pair<std::string, std::string>;
-    std::optional<InstanceRename> Undo();
+    std::optional<PropertySubject> Undo(std::optional<PropertySubject> selected = {});
 
     // Repeats the most recently undone step.
     //
     // Throws std::logic_error when there is no step to redo.
-    std::optional<InstanceRename> Redo();
+    std::optional<PropertySubject> Redo(std::optional<PropertySubject> selected = {});
 
     // Writes the project to the file the session is associated with, and
     // marks the current state saved. Publishing an import under a new path advances the revision.
@@ -305,6 +296,12 @@ class VehicleProjectEditingSession {
     [[nodiscard]] const std::optional<VehicleProjectPreview>& preview() const { return preview_; }
 
   private:
+    struct PreparedRemoval {
+        PropertySubject subject;
+        vehicle_project::VehicleProject project;
+        RemovalConsequences consequences;
+    };
+    mutable std::optional<PreparedRemoval> prepared_removal_;
     MechanicalCheckReport CheckMechanicalModel();
     const track_geometry::TrackGeometry& ProjectLine();
     struct GeneratedField {
@@ -329,13 +326,18 @@ class VehicleProjectEditingSession {
     std::map<std::filesystem::path, ImportOrigin> import_origins_;
     std::shared_ptr<const configuration::SpatialField> file_field_;
 
+    struct SelectionChange {
+        std::optional<PropertySubject> before;
+        std::optional<PropertySubject> after;
+    };
     template <class Edit>
-    auto EditModel(const std::string& owner, bool preserves_mechanics, Edit edit);
+    auto EditModel(const std::string& owner, bool preserves_mechanics, Edit edit,
+                   std::optional<SelectionChange> rename = {});
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.
     void AdoptEdit(vehicle_project::VehicleProject edited, bool preserves_mechanics = false,
-                   std::optional<InstanceRename> rename = {});
+                   std::optional<SelectionChange> selection = {});
     std::expected<PropertySubject, SubjectEditRefusal> RenameSubsystem(
         const InstanceSubject& subject, const std::string& name);
     void AdvanceRevision(bool preserves_mechanics);
@@ -343,8 +345,9 @@ class VehicleProjectEditingSession {
     struct HistoryStep {
         vehicle_project::VehicleProject project;
         bool preserves_mechanics;
-        std::optional<InstanceRename> rename;
+        std::optional<SelectionChange> selection;
     };
+    std::optional<PropertySubject> RestoreHistory(bool undo, std::optional<PropertySubject> selected);
 
     std::optional<std::filesystem::path> source_file_;
     bool model_only_{false};

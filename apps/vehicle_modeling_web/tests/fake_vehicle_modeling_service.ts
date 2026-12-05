@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import { readAnswer } from '../src/service/vehicle_modeling_service_protocol.ts';
 
@@ -146,6 +147,7 @@ interface ProjectState {
   elements: FakeElement[];
   settings: FakeSettings[];
   stateNumber: number;
+  selection?: [Subject | null, Subject | null];
 }
 
 /** A project as saved: the vehicle as it was then, and the visual definition document it carries. */
@@ -395,12 +397,12 @@ export class FakeVehicleModelingService {
     return this.outline().filter((each) => removed.has(each));
   }
 
-  private projectState(): ProjectState {
-    return structuredClone({ vehicleName: this.vehicleName, elements: this.elements, settings: this.settings, stateNumber: this.stateNumber });
+  private projectState(selection?: ProjectState['selection']): ProjectState {
+    return structuredClone({ vehicleName: this.vehicleName, elements: this.elements, settings: this.settings, stateNumber: this.stateNumber, selection });
   }
 
-  private edit(change: () => void): void {
-    this.undoSteps.push(this.projectState());
+  private edit(change: () => void, selection?: ProjectState['selection']): void {
+    this.undoSteps.push(this.projectState(selection));
     this.redoSteps = [];
     change();
     this.stateNumber = ++this.stateNumbersGiven;
@@ -525,7 +527,9 @@ export class FakeVehicleModelingService {
         const subject = target === undefined ? null : { element: target };
         if (element === undefined) return this.refused(`no element named '${target?.name}'`, subject);
         const removed = this.removalOf(element);
-        if (command === 'remove_element') this.edit(() => (this.elements = this.elements.filter((each) => !removed.some((gone) => gone.kind === each.kind && gone.name === each.name))));
+        if (command === 'remove_element') this.edit(() => {
+          this.elements = this.elements.filter((each) => !removed.includes(each));
+        }, [null, subject]);
         return this.accepted({ removed_elements: removed.map(({ kind, name }) => ({ kind, name })) });
       }
       case 'undo':
@@ -533,10 +537,12 @@ export class FakeVehicleModelingService {
         const [from, to] = command === 'undo' ? [this.undoSteps, this.redoSteps] : [this.redoSteps, this.undoSteps];
         const restored = from.pop();
         if (restored === undefined) return this.refused(`there is no step to ${command}`);
-        to.push(this.projectState());
+        const selection = restored.selection;
+        to.push(this.projectState(selection && [selection[1], selection[0]]));
         ({ vehicleName: this.vehicleName, elements: this.elements, settings: this.settings, stateNumber: this.stateNumber } = restored);
         this.revision += 1;
-        return this.accepted({});
+        return this.accepted(selection && isDeepStrictEqual(commandArguments.subject ?? null, selection[0])
+          ? { subject: selection[1] } : {});
       }
       case 'check': {
         const isRotation = (kind: string, property: string): boolean => this.kindOf(kind)!.properties.some((each) => each.name === property && each.value_kind === 'rotation');
@@ -833,6 +839,7 @@ export class FakeVehicleModelingService {
     if (property.value_kind === 'element_name' && value !== element.name && this.nameTaken(element.kind, value as string)) {
       return this.refused(`the name '${String(value)}' is taken`, subject!, name);
     }
+    const renamed = property.value_kind === 'element_name' ? { element: { kind: element.kind, name: value as string } } : null;
     this.edit(() => {
       const edited = this.find(element)!;
       if (property.value_kind !== 'element_name') {
@@ -847,8 +854,8 @@ export class FakeVehicleModelingService {
         }
       }
       edited.name = value as string;
-    });
-    return this.accepted({ subject: { element: { kind: element.kind, name: property.value_kind === 'element_name' ? value : element.name } } });
+    }, renamed && subject ? [renamed, subject] : undefined);
+    return this.accepted({ subject: renamed ?? subject });
   }
 
   /**

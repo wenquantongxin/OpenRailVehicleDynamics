@@ -73,8 +73,10 @@ template <typename Project>
 concept ConstOrMutableVehicleProject = std::same_as<std::remove_const_t<Project>, VehicleProject>;
 
 template <typename Model>
-concept ProjectOrSubsystem =
-    ConstOrMutableVehicleProject<Model> || std::same_as<std::remove_const_t<Model>, SubsystemDefinition>;
+concept ConstOrMutableSubsystem = std::same_as<std::remove_const_t<Model>, SubsystemDefinition>;
+
+template <typename Model>
+concept ProjectOrSubsystem = ConstOrMutableVehicleProject<Model> || ConstOrMutableSubsystem<Model>;
 
 template <ElementKind kind>
 struct ElementKindRecords;
@@ -275,7 +277,7 @@ struct ElementKindRecords<ElementKind::kContactCarrier>
         auto* declaration = RootContactDeclaration(project);
         return declaration ? &declaration->carriers : nullptr;
     }
-    static auto* Records(const SubsystemDefinition& model) {
+    static auto* Records(ConstOrMutableSubsystem auto& model) {
         return model.contact_declaration ? &model.contact_declaration->carriers : nullptr;
     }
 };
@@ -290,7 +292,7 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
         auto* declaration = RootContactDeclaration(project);
         return declaration ? &declaration->interfaces : nullptr;
     }
-    static auto* Records(const SubsystemDefinition& model) {
+    static auto* Records(ConstOrMutableSubsystem auto& model) {
         return model.contact_declaration ? &model.contact_declaration->interfaces : nullptr;
     }
 };

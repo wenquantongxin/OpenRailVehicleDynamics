@@ -153,7 +153,7 @@ void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
             entry.*Kind::kInitialName = "renamed_element";
             Require(session.project().initial_state == expected,
                     "initial record did not follow the new name");
-            RequireAccepted(session.RemoveElement({kind, "renamed_element"}),
+            RequireAccepted(session.RemoveSubject(ElementReference{kind, "renamed_element"}),
                             "removing the renamed element");
             Require(session.project().initial_state == opened.initial_state,
                     "removing the owner left its record");
@@ -294,7 +294,7 @@ void VerifyRemovingABody(const ReferenceVehicle& reference, const std::string& b
         "asking for the consequences of removing " + what + " changed the session");
 
     const std::vector<ElementReference> removed =
-        RequireAccepted(session.RemoveElement(body), "removing " + what);
+        RequireAccepted(session.RemoveSubject(body), "removing " + what);
     Require(
         removed == consequences.removed_elements && session.revision() == 1 && session.can_undo(),
         "removing " + what + " did not take what its consequences listed, as one edit");
@@ -378,7 +378,7 @@ void VerifyGroupsFollowElements(const ReferenceVehicle& gz18) {
     Require(vehicle_project_comparison::SameGroups(expected, session.project().element_groups),
             "the renamed body's membership did not follow it, or its carrier's did");
 
-    RequireAccepted(session.RemoveElement(frame), "removing a grouped frame");
+    RequireAccepted(session.RemoveSubject(frame), "removing a grouped frame");
     expected.front().members = {carrier_element};
     Require(vehicle_project_comparison::SameGroups(expected, session.project().element_groups),
             "removing a grouped frame did not drop exactly its membership");
@@ -786,7 +786,7 @@ void VerifyRepairingAMismatchedContactRecord(const ReferenceVehicle& gz18,
                                                ElementOwnName{interface.name + "_renamed"}),
                     "renaming an interface whose wheel body GZ18 does not have");
     const std::vector<ElementReference> removed =
-        RequireAccepted(session.RemoveElement(carrier), "removing the repointed carrier");
+        RequireAccepted(session.RemoveSubject(carrier), "removing the repointed carrier");
     Require(
         std::ranges::count(removed, ElementKind::kContactInterface, &ElementReference::kind) ==
             std::ranges::count(irw.contact_record.declaration.interfaces, irw_carrier.carrier_name,
@@ -826,7 +826,7 @@ void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
             "wrong default cube");
     RequireCheckPasses(session, "GZ18 with a name-only body");
 
-    RequireAccepted(session.RemoveElement(sphere), "removing the last solid beside a set of axes");
+    RequireAccepted(session.RemoveSubject(sphere), "removing the last solid beside a set of axes");
     Require(
         Named(session.project().visual_definition->boxes, "carbody_cube").body_name == "carbody",
         "removing the last solid did not restore the owner's cube");
@@ -839,7 +839,7 @@ void VerifyDefaultBodyGeometry(const ReferenceVehicle& gz18) {
     Require(Named(moved.spheres, sphere.name).body_name == "cargo" &&
                 Named(moved.boxes, "carbody_cube").body_name == "carbody",
             "moving the last solid failed to restore the original owner's cube");
-    RequireAccepted(session.RemoveElement(sphere), "removing one of two cargo shapes");
+    RequireAccepted(session.RemoveSubject(sphere), "removing one of two cargo shapes");
     Require(session.project().visual_definition->boxes == moved.boxes,
             "removing an extra shape changed the remaining cubes");
 }
@@ -860,6 +860,124 @@ void VerifyAxisTokensPassTheCheck(const ReferenceVehicle& gz18) {
     }
 }
 
+VehicleProject NestedTrain() {
+    vehicle_project::SubsystemDefinition leaf;
+    leaf.vehicle_definition.rigid_bodies.push_back({.name = "body"});
+    leaf.vehicle_definition.fixed_frames.push_back({.name = "mount.end", .body_name = "body"});
+    leaf.visual_definition.emplace();
+    leaf.visual_definition->spheres.push_back({.name = "ball", .body_name = "body", .radius_meters = 0.5});
+    vehicle_project::SubsystemDefinition parent;
+    parent.subsystems = {{"car_2", leaf}, {"car_20", leaf}};
+    parent.vehicle_definition.point_to_point_hysteretic_springs.push_back({
+        .name = "link", .reference_frame_name = "car_2/mount.end", .opposite_frame_name = "car_20/mount.end"});
+    VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
+    root.subsystems = {{"train", parent}};
+    root.vehicle_definition.point_to_point_hysteretic_springs.push_back({
+        .name = "link", .reference_frame_name = "train/car_2/mount.end",
+        .opposite_frame_name = "train/car_20/mount.end"});
+    return root;
+}
+
+void VerifyNestedRename() {
+    auto root = NestedTrain();
+    auto& car = SubsystemInstanceAt(root.subsystems, "train/car_2").model;
+    const ElementReference body{ElementKind::kRigidBody, "body"};
+    const ElementReference carrier{ElementKind::kContactCarrier, "body"};
+    car.contact_declaration.emplace().carriers.push_back({.carrier_name = "body", .body_name = "body"});
+    car.initial_state.emplace().free_bodies.push_back({.body_name = "body"});
+    car.element_groups.push_back({.name = "members", .members = {body, carrier}});
+    VehicleProjectEditingSession session(std::move(root), {});
+    const auto require_endpoints = [&](const std::string& left) {
+        const auto& project = session.project();
+        const auto& train = project.subsystems.front().model;
+        const auto& parent_link = train.vehicle_definition.point_to_point_hysteretic_springs.front();
+        const auto& root_link = project.vehicle_definition.point_to_point_hysteretic_springs.front();
+        Require(parent_link.reference_frame_name == left &&
+                    root_link.reference_frame_name == "train/" + left &&
+                    parent_link.opposite_frame_name == "car_20/mount.end" &&
+                    root_link.opposite_frame_name == "train/car_20/mount.end",
+                "update each ancestor in its own address space and keep the sibling endpoint");
+    };
+    RequireAccepted(session.SetSubjectProperty(
+        ElementReference{ElementKind::kFixedFrame, "train/car_2/mount.end"}, "name",
+        ElementOwnName{"mount.new"}), "rename the nested marker");
+    require_endpoints("car_2/mount.new");
+    const vehicle_project_editing::InstanceSubject original{"train/car_2"};
+    const vehicle_project_editing::InstanceSubject renamed{"train/middle.car"};
+    Require(!session.SetSubjectProperty(original, "vehicle_name", ElementOwnName{"middle.car"}),
+            "only the instance name field renames the instance");
+    Require(RequireAccepted(session.SetSubjectProperty(original, "name", ElementOwnName{"middle.car"}),
+                            "rename the nested instance") == vehicle_project_editing::PropertySubject{renamed},
+            "the new instance name has its complete address");
+    require_endpoints("middle.car/mount.new");
+    session.Undo();
+    require_endpoints("car_2/mount.new");
+    session.Undo();
+    require_endpoints("car_2/mount.end");
+
+    RequireAccepted(session.SetSubjectProperty(ElementReference{body.kind, "train/car_2/body"},
+                                              "name", ElementOwnName{"body.new"}), "rename the nested body");
+    const auto& edited = SubsystemInstanceAt(session.project().subsystems, "train/car_2").model;
+    const auto& declared = edited.contact_declaration->carriers.front();
+    Require(declared.body_name == "body.new" && declared.carrier_name == "body" &&
+                edited.vehicle_definition.fixed_frames.front().body_name == "body.new" &&
+                edited.initial_state->free_bodies.front().body_name == "body.new" &&
+                edited.visual_definition->spheres.front().body_name == "body.new" &&
+                edited.element_groups.front().members ==
+                    std::vector{ElementReference{body.kind, "body.new"}, carrier},
+            "local records follow the body by kind while the same-named carrier keeps its identity");
+}
+
+void VerifyNestedRemoval() {
+    VehicleProjectEditingSession session(NestedTrain(), {});
+    const ElementReference shape{ElementKind::kVisualSphere, "train/car_2/ball"};
+    Require(session.CollectRemovalConsequences(shape)->note.has_value(), "preview the new default cube");
+    RequireAccepted(session.RemoveSubject(shape), "remove the leaf's last shape");
+    Require(SubsystemInstanceAt(session.project().subsystems, "train/car_2").model
+                .visual_definition->boxes.front().body_name == "body",
+            "restore the cube in the shape's own model");
+    session.Undo();
+    const vehicle_project_editing::InstanceSubject instance{"train/car_2"};
+    const ElementReference marker{ElementKind::kFixedFrame, "train/car_2/mount.end"};
+    const ElementReference root_link{ElementKind::kPointToPointHystereticSpring, "link"};
+    const ElementReference parent_link{root_link.kind, "train/link"};
+    const auto removed_with = [&](const auto& subject) {
+        return RequireAccepted(session.CollectRemovalConsequences(subject), "preview removal").removed_elements;
+    };
+    Require(removed_with(instance) == std::vector{root_link, parent_link},
+            "instance removal must list connections in both ancestor models");
+    Require(removed_with(marker) == std::vector{marker, root_link, parent_link},
+            "marker removal must list the actual frame and its connections at both levels");
+
+    // Editing after inspecting the impact gives the next removal a new dependency set.
+    RequireAccepted(session.SetSubjectProperty(root_link, "reference_frame_name",
+                                              ReferencedElementName{"train/car_20/mount.end"}),
+                    "move the root connection to the sibling");
+    Require(RequireAccepted(session.RemoveSubject(marker), "delete marker") ==
+                std::vector{marker, parent_link},
+            "the root connection no longer depends on the removed marker");
+    const auto has_marker = [&](const std::string& path) {
+        return ContainsElement(SubsystemInstanceAt(session.project().subsystems, path).model,
+                               {ElementKind::kFixedFrame, "mount.end"});
+    };
+    Require(!has_marker("train/car_2") && has_marker("train/car_20") &&
+                ContainsElement(session.project(), root_link),
+            "the sibling marker and reattached root connection must survive");
+    session.Undo();
+    session.Undo();
+    const auto impact = removed_with(instance);
+    Require(session.RemoveSubject(instance) == impact && impact == std::vector{root_link, parent_link},
+            "instance removal must consume the confirmed list");
+    const auto& train = session.project().subsystems.front().model;
+    Require(train.subsystems.size() == 1 && train.subsystems.front().name == "car_20" &&
+                train.vehicle_definition.point_to_point_hysteretic_springs.empty() &&
+                !ContainsElement(session.project(), root_link),
+            "nested instance and both dependent links must be removed together");
+    session.Undo();
+    Require(has_marker("train/car_2") && removed_with(instance) == impact,
+            "one undo restores the instance with both connections");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -871,6 +989,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
+        VerifyNestedRename();
+        VerifyNestedRemoval();
         const ReferenceVehicle gz18 =
             editing_verification::LoadReferenceVehicle(argv[1], argv[2], argv[3], argv[7], argv[8]);
         const ReferenceVehicle irw =

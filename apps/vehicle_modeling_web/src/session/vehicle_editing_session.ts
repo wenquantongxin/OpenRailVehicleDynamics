@@ -671,7 +671,8 @@ export class VehicleEditingSession {
         return;
       }
       const removedElements = readRemovedElements(answer.result);
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)), removedElements });
+      const selection = sameSubject(this.current.selection, pending) ? null : this.current.selection;
+      this.publish({ ...nothingPending, ...(await this.readProject(selection)), removedElements });
     });
   }
 
@@ -815,7 +816,8 @@ export class VehicleEditingSession {
         this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
         return;
       }
-      const selection = history && 'subject' in (answer.result as object) ? readEditedSubject(answer.result) : selected;
+      const result = answer.result as { subject?: PropertySubject | null };
+      const selection = history && result.subject !== undefined ? result.subject : selected;
       this.publish({ ...nothingPending, ...(await this.readProject(selection)) });
     });
   }

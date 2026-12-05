@@ -263,10 +263,7 @@ std::vector<PropertyReading> ReadProperties(const auto& model, const std::string
                 *frame, tokens.choices.tokens, tokens.values)});
         }
         for (const auto& property : kRecordProperties<std::remove_cvref_t<decltype(owner)>>) {
-            auto description = DescribeProperty(property, frame);
-            if constexpr (instance)
-                description.editable &= description.value_kind != PropertyValueKind::kElementName;
-            readings.push_back({std::move(description),
+            readings.push_back({DescribeProperty(property, frame),
                                 std::visit([&](const auto& member) { return ReadMember(owner, member); },
                                            property.member)});
         }
@@ -474,10 +471,10 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
     if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
         return internal::OperationsFor(*sequence).describe(*sequence, property_name);
     }
-    if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
-        if (!instance->path.contains('/') && property_name == kInstanceName.name)
+    if (std::holds_alternative<InstanceSubject>(subject)) {
+        if (property_name == kInstanceName.name)
             return &kInstanceName;
-        return std::unexpected("only direct instances can be renamed");
+        return std::unexpected("an instance has no property named '" + std::string(property_name) + "'");
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     const std::span<const PropertyDescription> descriptions = DescribeSettingsProperties(settings);
@@ -492,10 +489,8 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
 
 bool CanRemoveSubject(const PropertySubject& subject) {
     if (const auto* element = std::get_if<ElementReference>(&subject))
-        return !element->name.contains('/') && element->kind != ElementKind::kVisualAxes;
-    if (const auto* instance = std::get_if<InstanceSubject>(&subject))
-        return !instance->path.contains('/');
-    return false;
+        return element->kind != ElementKind::kVisualAxes;
+    return std::holds_alternative<InstanceSubject>(subject);
 }
 
 std::vector<std::string> CollectElementNames(const VehicleProject& project, ElementKind kind) {
@@ -519,9 +514,7 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
         const auto& record =
             vehicle_project::SubsystemInstanceAt(project.subsystems, instance->path);
-        auto name = kInstanceName;
-        name.editable = !instance->path.contains('/');
-        return {{name, ElementOwnName{record.name}}};
+        return {{kInstanceName, ElementOwnName{record.name}}};
     }
     if (const auto* element = std::get_if<ElementReference>(&subject)) {
         const auto separator = element->name.rfind('/');
