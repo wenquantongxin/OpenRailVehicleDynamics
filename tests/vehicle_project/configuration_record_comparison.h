@@ -139,11 +139,6 @@ inline auto Members(const configuration::VehicleContactDeclaration& declaration)
     return std::tie(carriers, interfaces);
 }
 
-inline auto Members(const configuration::ContactProfileReference& profile) {
-    const auto& [profile_identifier, profile_path] = profile;
-    return std::tie(profile_identifier, profile_path);
-}
-
 inline auto Members(const configuration::VehicleWheelContactConfiguration& wheel) {
     const auto& [profile, nominal_rolling_radius, lateral_datum_magnitude] = wheel;
     return std::tie(profile, nominal_rolling_radius, lateral_datum_magnitude);

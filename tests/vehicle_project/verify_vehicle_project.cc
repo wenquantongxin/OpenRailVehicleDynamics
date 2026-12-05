@@ -340,16 +340,17 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
+        const auto data_root = std::filesystem::path(argv[3]).parent_path().parent_path().parent_path();
         const configuration::VehicleDefinition gz18_definition =
             configuration::LoadVehicleDefinitionFromJsonFile(argv[1]);
         const ReferenceVehicle gz18{gz18_definition,
                                     configuration::LoadResolvedStartupStateFromJsonFile(argv[2]),
-                                    configuration::LoadVehicleContactRecordFromJsonFile(argv[3])};
+                                    configuration::LoadVehicleContactRecordFromJsonFile(argv[3], data_root)};
         const configuration::VehicleDefinition irw_definition =
             configuration::LoadVehicleDefinitionFromJsonFile(argv[4]);
         const ReferenceVehicle irw{irw_definition,
                                    configuration::LoadResolvedStartupStateFromJsonFile(argv[5]),
-                                   configuration::LoadVehicleContactRecordFromJsonFile(argv[6])};
+                                   configuration::LoadVehicleContactRecordFromJsonFile(argv[6], data_root)};
 
         (void)configuration::BuildVehicleContactTopology(gz18.definition,
                                                          gz18.contact_record.declaration);

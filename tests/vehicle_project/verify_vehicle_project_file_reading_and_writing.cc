@@ -127,10 +127,11 @@ struct ReferenceVehicleFiles {
 // mechanical and contact definitions, resolved initial state and visual definition.
 VehicleProject OpenAsTheModelingServiceDoes(const ReferenceVehicleFiles& files,
                                             const vehicle_project::ProjectTrack& track) {
+    const auto data_root = files.contact_record.parent_path().parent_path().parent_path();
     VehicleProject project = vehicle_project::MakeVehicleProject(
         configuration::LoadVehicleDefinitionFromJsonFile(files.vehicle_definition),
         orvd::testing::kSimulationSettingsExample,
-        configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record));
+        configuration::LoadVehicleContactRecordFromJsonFile(files.contact_record, data_root));
     const configuration::ResolvedStartupState startup_state =
         configuration::LoadResolvedStartupStateFromJsonFile(files.startup_state);
     project.track = track;
@@ -749,6 +750,21 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                     .at(2)
                     .initial_state == first,
             "relocated document no longer resolves its references");
+
+    // Ordinary project saves retain the wheel points even when all run settings were borrowed.
+    auto external_run = root;
+    put(directory / "run.json", root.at("run"));
+    external_run["run"] = local("run.json");
+    put(directory / "external.json", external_run);
+    const VehicleProjectFileLocation standalone{directory, "standalone"};
+    vehicle_project::WriteVehicleProjectFile(
+        vehicle_project::EditableProject(ReadProjectDocument(directory / "external.json", data_root)),
+        standalone);
+    const auto owned = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(standalone)));
+    const auto binding = Json::parse(ReadBytes(files.contact_record)).at("wheel").at("profile");
+    const auto expected_profile = Json::parse(ReadBytes(data_root / binding.at("profile_path").get<std::string>()));
+    Require(owned.at("run").at("contact").at("parameters").at("wheel").at("profile") == expected_profile,
+            "ordinary project save lost the profile from the referenced run settings");
 
     // Add a saved definition to a new draft. A second reference shares its model,
     // including the definitions and typed resources read through the first one.

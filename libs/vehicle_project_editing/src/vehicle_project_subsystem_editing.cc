@@ -66,13 +66,11 @@ std::string_view InitialField(std::string_view property) {
 
 std::string_view ConflictingWheelProperty(
     const configuration::VehicleWheelContactConfiguration& root,
-    const configuration::VehicleWheelContactConfiguration& incoming,
-    const std::filesystem::path& data_root) {
-    if (root.profile.profile_identifier != incoming.profile.profile_identifier)
+    const configuration::VehicleWheelContactConfiguration& incoming) {
+    if (root.profile.identifier() != incoming.profile.identifier())
         return "profile.profile_identifier";
-    if (std::filesystem::weakly_canonical(data_root / root.profile.profile_path) !=
-        std::filesystem::weakly_canonical(data_root / incoming.profile.profile_path))
-        return "profile.profile_path";
+    if (root.profile != incoming.profile)
+        return "profile";
     if (root.nominal_rolling_radius_meters != incoming.nominal_rolling_radius_meters)
         return "nominal_rolling_radius_meters";
     if (root.wheel_lateral_datum_magnitude_meters != incoming.wheel_lateral_datum_magnitude_meters)
@@ -234,7 +232,7 @@ std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::
         for (const auto& source : defaults) {
             if (!source.parameters)
                 continue;
-            const std::string field(ConflictingWheelProperty(*wheel, source.parameters->wheel, data_root_));
+            const std::string field(ConflictingWheelProperty(*wheel, source.parameters->wheel));
             if (!field.empty())
                 return std::unexpected(SubjectEditRefusal{
                     InstanceSubject{source.instance_path}, field,

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
@@ -19,8 +20,8 @@
 
 int main(int argc, char** argv) {
     using namespace orvd;
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: vehicle_project_installation_smoke PROJECT_DIRECTORY\n");
+    if (argc != 3) {
+        std::fprintf(stderr, "usage: vehicle_project_installation_smoke PROJECT_DIRECTORY DATA_ROOT\n");
         return 2;
     }
     try {
@@ -47,6 +48,11 @@ int main(int argc, char** argv) {
 
         project.gravitational_acceleration_meters_per_second_squared = 9.81;
         project.visual_definition.emplace();
+        const std::filesystem::path data_root = argv[2];
+        const auto contact = configuration::LoadVehicleContactRecordFromJsonFile(
+            data_root / "vehicle_library/gz18/contact_record.json", data_root);
+        project.unpaired_contact = vehicle_project::ProjectContactSettings{
+            contact.wheel, contact.computation, {"uic60_rail_profile", 0.0}};
         const vehicle_project::VehicleProjectFileLocation file{argv[1], "smoke_vehicle"};
         vehicle_project::WriteVehicleProjectFile(project, file);
         const vehicle_project::VehicleProject read = vehicle_project::ReadVehicleProjectFile(file);
@@ -58,7 +64,8 @@ int main(int argc, char** argv) {
             read.initial_state.free_bodies[0].position_meters.z() == -1.0 &&
             read.element_groups.size() == 1 &&
             read.gravitational_acceleration_meters_per_second_squared == 9.81 &&
-            read.visual_definition.has_value();
+            read.visual_definition.has_value() &&
+            vehicle_project::RootWheelSettings(read)->profile == contact.wheel.profile;
 
         if (project.initial_state.free_bodies[0].position_meters.z() != -1.0 ||
             generated.rigid_bodies.size() != 1 || generated.rigid_bodies[0].name != "carbody" ||

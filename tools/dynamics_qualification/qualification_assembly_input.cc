@@ -23,7 +23,7 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
                              : vehicle_project::SubsystemDefinition{};
     const auto vehicle_directory = vehicle == QualificationVehicle::kGz18 ? "gz18" : "irw";
     auto record = configuration::LoadVehicleContactRecordFromJsonFile(
-        data_root / "vehicle_library" / vehicle_directory / "contact_record.json");
+        data_root / "vehicle_library" / vehicle_directory / "contact_record.json", data_root);
     const auto& binding = startup.wheel_rail_binding;
     record.RequireStartupBinding(binding);
 

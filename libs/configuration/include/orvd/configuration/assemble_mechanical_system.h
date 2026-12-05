@@ -1,6 +1,5 @@
 #pragma once
 
-#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -28,6 +27,6 @@ struct AssembledMechanicalSystem {
     std::vector<ResolvedBodyPlacement>& body_placements);
 
 [[nodiscard]] AssembledMechanicalSystem AssembleMechanicalSystem(
-    const MechanicalAssemblyInput& input, const std::filesystem::path& data_root);
+    const MechanicalAssemblyInput& input);
 
 }  // namespace orvd::configuration

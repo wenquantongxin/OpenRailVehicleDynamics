@@ -105,7 +105,7 @@ void Run(const std::filesystem::path& vehicle_path,
         vehicle, startup, orvd::test::ReferenceContact(data_root, "irw"),
         {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), nullptr});
     input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
-    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, data_root);
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
     auto& assembled = *scenario.vehicle_system;
     auto& accepted = *scenario.initial_context;
     auto cruise_asset = orvd::configuration::

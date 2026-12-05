@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -26,7 +25,6 @@ struct ProjectMechanicalDeclaration {
 
     [[nodiscard]] AssembledVehicleProject AssembleInitialState(
         const track_geometry::TrackGeometry* line,
-        const std::filesystem::path& data_root,
         std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const;
 
   private:
@@ -76,7 +74,6 @@ class AssembledVehicleProject {
   private:
     friend struct ProjectMechanicalDeclaration;
     AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
-                            const std::filesystem::path& data_root,
                             const track_geometry::TrackGeometry* line);
     configuration::MechanicalAssemblyInput input_;
     configuration::AssembledMechanicalSystem assembled_;
@@ -84,7 +81,7 @@ class AssembledVehicleProject {
 };
 
 [[nodiscard]] AssembledVehicleProject AssembleVehicleProject(
-    const VehicleProject& project, const std::filesystem::path& data_root,
+    const VehicleProject& project,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity);
 
 }  // namespace orvd::vehicle_project

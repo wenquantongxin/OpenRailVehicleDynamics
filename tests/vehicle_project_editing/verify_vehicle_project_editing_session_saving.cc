@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/load_profile_points.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
@@ -334,8 +335,7 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     }
     const auto first = RequireAccepted(session.AddSubsystem("first", car), "add the first car");
     Require(first.adopted_contact_settings &&
-                RootWheelSettings(session.project())->profile.profile_identifier ==
-                    gz18.contact_record.wheel.profile.profile_identifier &&
+                RootWheelSettings(session.project())->profile == gz18.contact_record.wheel.profile &&
                 vehicle_project::RootContactComputation(session.project())->contact_strategy_identifier ==
                     gz18.contact_record.computation.contact_strategy_identifier &&
                 *RootRailDatum(session.project()) ==
@@ -351,15 +351,28 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     Require(!RequireAccepted(session.AddSubsystem("second", car), "add a second car").adopted_contact_settings,
             "the second instance replaced the root settings");
 
-    auto via_alias = session.project();
-    auto& profile = RootWheelSettings(via_alias)->profile;
-    const auto alias = folder / "same-wheel-profile.json";
-    std::filesystem::create_symlink(data_root / profile.profile_path, alias);
-    profile.profile_path = std::filesystem::absolute(alias);
-    VehicleProjectEditingSession configured(std::move(via_alias), data_root);
-    RequireAccepted(configured.AddSubsystem("wheel_alias", car), "same wheel through an absolute alias");
+    auto copied = session.project();
+    const auto copy = folder / "wheel-profile.json";
+    std::filesystem::copy_file(
+        data_root / "vehicle_library/gz18/wheel_profiles/gz18_reference_wheel_profile.json", copy);
+    auto points = configuration::LoadProfilePointsFromJsonFile(copy);
+    RootWheelSettings(copied)->profile = points;
+    VehicleProjectEditingSession configured(copied, data_root);
+    RequireAccepted(configured.AddSubsystem("same_wheel", car), "same wheel from separate files");
     RequireAccepted(configured.AddSubsystem("local_initial", edited_car), "reuse the root rail datum");
     RequireAccepted(configured.AddSubsystem("local_records", inline_car), "reuse the root wheel and datum");
+
+    auto lateral = std::move(points).authored_lateral_meters();
+    auto vertical = std::move(points).authored_vertical_meters();
+    vertical.front() += 0.001;
+    configuration::WriteProfilePointsToJsonFile(copy, wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
+        points.role(), points.identifier(), std::move(lateral), std::move(vertical)));
+    RootWheelSettings(copied)->profile = configuration::LoadProfilePointsFromJsonFile(copy);
+    VehicleProjectEditingSession different(std::move(copied), data_root);
+    const auto mismatch = different.AddSubsystem("different_wheel", car);
+    Require(!mismatch && mismatch.error().subject == PropertySubject{InstanceSubject{"different_wheel"}} &&
+                mismatch.error().property_name == "profile" && !different.can_undo(),
+            "the same identifier and point count with a different ordinate must locate the conflicting profile");
 
     const std::string radius = "nominal_rolling_radius_meters";
     RequireAccepted(session.SetSubjectProperty(ProjectSettings::kWheel, radius, 0.425), "change root wheel radius");

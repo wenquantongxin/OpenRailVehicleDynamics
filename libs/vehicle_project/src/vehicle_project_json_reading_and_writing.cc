@@ -357,7 +357,7 @@ ProjectContactSettings DecodeProjectContactSettings(const Json& value) {
     const std::string at = "$.run.contact.rail_profile_vertical_datum";
     RequireExactKeys(datum, at, {"rail_profile_identifier", "offset_meters"});
     return {
-        configuration::internal::DecodeContactWheel(parameters.at("wheel"),
+        configuration::internal::DecodeProjectWheel(parameters.at("wheel"),
                                                     "$.run.contact.parameters.wheel"),
         configuration::internal::DecodeContactComputation(
             parameters.at("computation"), "$.run.contact.parameters.computation"),

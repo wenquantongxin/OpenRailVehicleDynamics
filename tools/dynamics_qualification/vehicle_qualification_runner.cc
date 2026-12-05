@@ -600,8 +600,7 @@ QualificationRunSummary RunVehicleQualification(
         resolved_run_configuration.track_geometry_path, resolved_run_configuration.orvd_data_root,
         resolved_run_configuration.track_irregularity_identifier,
         resolved_run_configuration.consist_path);
-    const auto scenario = configuration::AssembleMechanicalSystem(
-        assembly_input, resolved_run_configuration.orvd_data_root);
+    const auto scenario = configuration::AssembleMechanicalSystem(assembly_input);
     auto& assembled = *scenario.vehicle_system;
     auto& accepted = *scenario.initial_context;
     const int vehicle_count = static_cast<int>(assembled.instance_bindings().size());

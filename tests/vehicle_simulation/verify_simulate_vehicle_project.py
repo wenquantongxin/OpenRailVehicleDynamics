@@ -5,6 +5,7 @@ import filecmp
 import json
 import math
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -280,22 +281,33 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     settings["frame_period_nanoseconds"] = 37_750_000
     settings_file = scratch / "settings.json"
     write_json(settings_file, settings)
-    requests = [dict(command="open_vehicle", vehicle_definition_path=str(definition),
-                     startup_state_path=str(startup), contact_record_path=str(assets / "contact_record.json"),
-                     track_geometry_path=str(line), simulation_settings_path=str(settings_file),
-                     track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
-                     visual_definition_path=str(assets / "visualization/visual_definition.json"))]
-    if dataset:
-        requests.append(dict(command="select_track_irregularity", library_identifier=dataset))
-    requests.append(dict(command="save_vehicle_project_as", directory=str(scratch), name=vehicle))
+    contact = read_json(assets / "contact_record.json")
+    source = scratch / "wheel-profile.json"
+    shutil.copyfile(root / contact["wheel"]["profile"]["profile_path"], source)
+    contact["wheel"]["profile"]["profile_path"] = str(source)
+    write_json(scratch / "contact.json", contact)
     with editing_session(service, root) as request:
-        for arguments in requests:
-            request(**arguments)
+        request("open_vehicle", vehicle_definition_path=str(definition),
+                startup_state_path=str(startup), contact_record_path=str(scratch / "contact.json"),
+                track_geometry_path=str(line), simulation_settings_path=str(settings_file),
+                track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
+                visual_definition_path=str(assets / "visualization/visual_definition.json"))
+        profile = read_json(source.rename(scratch / "removed-wheel-profile.json"))
+        if dataset:
+            request("select_track_irregularity", library_identifier=dataset)
+        request("save_vehicle_project_as", directory=str(scratch), name=vehicle)
+        request("open_vehicle_project", directory=str(scratch), name=vehicle)
+        request("save_vehicle_project")
+        properties = request("get_properties", subject={"settings": "wheel"})["result"]["properties"]
+        assert [(p["name"], p["editable"], p["value"]) for p in properties if p["name"].startswith("profile.")] == [
+            ("profile.profile_identifier", False, profile["profile_identifier"]),
+            ("profile.point_count", False, len(profile["lateral_meters"]))]
         assert request("check")["result"]["passed"]
         preview = request("get_preview")["result"]["preview"]
 
     project_file = scratch / (vehicle + ".vehicle_project.json")
     project = read_json(project_file)
+    assert project["run"]["contact"]["parameters"]["wheel"]["profile"] == profile
     # Save As names the vehicle and definition after its file. Compare the original asset identities too.
     identity = read_json(definition)
     for key in ("vehicle_name", "mechanical_definition_identifier"):
@@ -430,7 +442,7 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
         assert contents(retained) == contents(disk_snapshot)
         assert contents(saved / "imports") == contents(retained / "imports")
         contact = read_json(retained / filename)["run"]["contact"]["parameters"]
-        assert (retained / contact["wheel"]["profile"]["profile_path"]).is_file()
+        assert contact["wheel"]["profile"] == draft["run"]["contact"]["parameters"]["wheel"]["profile"]
         saved_result = scratch / "saved-result"
         simulate(command, saved / filename, root, saved_result)
 

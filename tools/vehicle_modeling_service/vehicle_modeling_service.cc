@@ -1351,7 +1351,7 @@ VehicleProjectEditingSession OpenVehicle(const Json& request,
         .contact_record =
             orvd::vehicle_project::ProjectContactRecord{
                 orvd::configuration::LoadVehicleContactRecordFromJsonFile(
-                    request.at("contact_record_path").get<std::string>())},
+                    request.at("contact_record_path").get<std::string>(), data_root)},
         .track =
             orvd::vehicle_project::ProjectTrack{
                 orvd::configuration::LoadTrackGeometryRecordFromJsonFile(

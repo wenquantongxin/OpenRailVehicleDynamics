@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -66,8 +67,9 @@ inline ReferenceVehicle LoadReferenceVehicle(const char* vehicle_path,
                                              const char* cross_section_path) {
     configuration::VehicleDefinition definition =
         configuration::LoadVehicleDefinitionFromJsonFile(vehicle_path);
-    configuration::VehicleContactRecord contact_record =
-        configuration::LoadVehicleContactRecordFromJsonFile(contact_record_path);
+    const auto data_root =
+        std::filesystem::path(contact_record_path).parent_path().parent_path().parent_path();
+    auto contact_record = configuration::LoadVehicleContactRecordFromJsonFile(contact_record_path, data_root);
     return {std::move(definition),
             configuration::LoadResolvedStartupStateFromJsonFile(startup_state_path),
             std::move(contact_record),

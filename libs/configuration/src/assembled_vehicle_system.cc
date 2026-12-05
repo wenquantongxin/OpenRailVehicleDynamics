@@ -181,7 +181,6 @@ std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
 
 std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::BuildMechanicalSystem(
     const MechanicalAssemblyInput& input, std::optional<track_geometry::TrackGeometry> line,
-    const std::filesystem::path& data_root,
     const std::unordered_map<std::string, const FreeBodyStartupState*>& track_bodies) {
     auto parts = BuildDeclaration(input);
     std::unique_ptr<forces::WheelRailContactForcePlan> contact_plan;
@@ -209,7 +208,7 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
                 "$.run.contact: contact settings are required for the declared contact");
         const auto& settings = *input.contact;
         auto bound = AssembleWheelRailContact(
-            data_root, settings.wheel, settings.computation, settings.rail_profile_identifier,
+            settings.wheel, settings.computation, settings.rail_profile_identifier,
             settings.rail_profile_reference_vertical_offset_meters, input.track->cross_section);
         contact_plan = std::make_unique<forces::WheelRailContactForcePlan>(
             *parts.model, std::move(*line), std::move(bound->runtime_personality),

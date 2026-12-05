@@ -716,8 +716,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         internal::ResolveQualificationAssemblyInput(
             internal::QualificationVehicle::kIrw, resolved.vehicle_definition_path, startup,
             resolved.track_geometry_path, resolved.orvd_data_root,
-            std::string(kIrregularityIdentifier), std::nullopt),
-        resolved.orvd_data_root);
+            std::string(kIrregularityIdentifier), std::nullopt));
     auto& assembled = *scenario.vehicle_system;
     auto& accepted = *scenario.initial_context;
     if (assembled.model().num_generalized_positions() != 81 ||

@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
     const auto input = orvd::test::ContactAssemblyInput(
         vehicle, startup, orvd::test::ReferenceContact(argv[4], "gz18"),
         {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
-    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
 
     CheckInitialVerticalAcceleration(scenario, startup);
     auto& accepted = *scenario.initial_context;

@@ -78,7 +78,7 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
             track.external_irregularity = paths.project.parent_path() / imported->manifest_path;
     }
     if (const auto& contact = assembly.contact)
-        inputs.wheel_rail.emplace(contact->wheel.profile.profile_identifier, contact->rail_profile_identifier,
+        inputs.wheel_rail.emplace(contact->wheel.profile.identifier(), contact->rail_profile_identifier,
                                   contact->computation.contact_strategy_identifier);
     return inputs;
 }

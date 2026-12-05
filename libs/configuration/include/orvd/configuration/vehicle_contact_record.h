@@ -2,7 +2,6 @@
 
 #include <Eigen/Core>
 #include <cstddef>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,18 +38,9 @@ struct VehicleContactDeclaration {
     std::vector<VehicleContactInterfaceDeclaration> interfaces;
 };
 
-struct ContactProfileReference {
-    std::string profile_identifier;
-    // Resolved relative to the explicitly supplied asset root.
-    std::filesystem::path profile_path;
-
-    [[nodiscard]] wheel_rail_contact::ProfilePoints ReadFrom(
-        const std::filesystem::path& data_root) const;
-};
-
 // These quantities accompany the reusable wheel definition.
 struct VehicleWheelContactConfiguration {
-    ContactProfileReference profile;
+    wheel_rail_contact::ProfilePoints profile;
     double nominal_rolling_radius_meters{};
     double wheel_lateral_datum_magnitude_meters{};
 };

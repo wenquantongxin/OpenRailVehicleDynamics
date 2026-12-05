@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
     const auto input = orvd::test::ContactAssemblyInput(
         vehicle, startup, contact,
         {std::move(line), section, nullptr});
-    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
 
     const auto& assembled = *scenario.vehicle_system;
     const auto* contact_plan = assembled.contact_force_plan();
@@ -643,10 +643,10 @@ int main(int argc, char** argv) {
     auto yawed_input = orvd::test::ContactAssemblyInput(
         vehicle, yawed_startup, contact,
         {MakeCantedCurveWithGrade(kFixtureGrade), section, std::move(fixture_irregularity)});
-    const auto yawed_scenario = orvd::configuration::AssembleMechanicalSystem(yawed_input, argv[4]);
+    const auto yawed_scenario = orvd::configuration::AssembleMechanicalSystem(yawed_input);
     yawed_input.track->irregularity.reset();
     const auto yawed_zero_field_scenario =
-        orvd::configuration::AssembleMechanicalSystem(yawed_input, argv[4]);
+        orvd::configuration::AssembleMechanicalSystem(yawed_input);
     const auto* yawed_plan =
         yawed_scenario.vehicle_system->contact_force_plan();
     const auto* yawed_zero_field_plan =
@@ -999,7 +999,7 @@ int main(int argc, char** argv) {
     const auto boundary_input = orvd::test::ContactAssemblyInput(
         vehicle, boundary_startup, contact,
         {std::move(boundary_line), section, nullptr});
-    const auto boundary_scenario = orvd::configuration::AssembleMechanicalSystem(boundary_input, argv[4]);
+    const auto boundary_scenario = orvd::configuration::AssembleMechanicalSystem(boundary_input);
     const auto& boundary_system = *boundary_scenario.vehicle_system;
     auto& boundary_context = *boundary_scenario.initial_context;
     SystemContinuousStateAdvancer boundary_advancer(

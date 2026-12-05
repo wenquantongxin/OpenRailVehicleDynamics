@@ -37,7 +37,6 @@ add_library(orvd_configuration STATIC
     src/track_geometry_record_json_reading_and_writing.cc
     src/vehicle_contact_record.cc
     src/vehicle_contact_record_json_reading_and_writing.cc
-    src/vehicle_contact_record_validation.cc
     src/vehicle_contact_topology.cc
     src/vehicle_definition_invariants.cc
     src/vehicle_definition_inertia.cc

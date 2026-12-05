@@ -21,7 +21,6 @@ class VehicleInstanceAssembler {
   public:
     static std::unique_ptr<AssembledVehicleSystem> BuildMechanicalSystem(
         const MechanicalAssemblyInput& input, std::optional<track_geometry::TrackGeometry> line,
-        const std::filesystem::path& data_root,
         const std::unordered_map<std::string, const FreeBodyStartupState*>& track_bodies);
 
     static ResolvedInitialContext AssembleInitialContext(const AssembledVehicleSystem& system,

@@ -297,13 +297,11 @@ std::vector<bool> ExplicitComponents(const vehicle_project::SubsystemInstance& o
 }
 
 // The description of each kind of settings member, by what it holds: a
-// number, a number absent until stated and a count are numbers, and a text
-// and a path are texts.
+// number, a number absent until stated and a count are numbers.
 
 template <typename Value>
 constexpr PropertyValueKind SettingsValueKind() {
-    if constexpr (std::is_same_v<Value, std::string> ||
-                  std::is_same_v<Value, std::filesystem::path>) {
+    if constexpr (std::is_same_v<Value, std::string>) {
         return PropertyValueKind::kText;
     } else {
         static_assert(std::is_same_v<Value, double> ||
@@ -326,10 +324,10 @@ PropertyDescription DescribeSettingsMember(
     return {.name = name, .value_kind = PropertyValueKind::kText};
 }
 
-template <typename Record>
+template <typename Record, typename Value>
 PropertyDescription DescribeSettingsMember(
-    std::string_view name, const internal::DerivedSettingsMember<Record, std::string>&) {
-    return {.name = name, .value_kind = PropertyValueKind::kText};
+    std::string_view name, const internal::DerivedSettingsMember<Record, Value>&) {
+    return {.name = name, .value_kind = SettingsValueKind<Value>()};
 }
 
 template <typename Record>
@@ -389,9 +387,9 @@ std::optional<PropertyValue> ReadSettingsMember(
     return *stated;
 }
 
-template <typename Record>
+template <typename Record, template <typename, typename> class Access>
 std::optional<PropertyValue> ReadSettingsMember(
-    const Record& record, const SettingsRecordMember<Record, std::size_t>& member) {
+    const Record& record, const Access<Record, std::size_t>& member) {
     return static_cast<double>(member.in_const(record));
 }
 
@@ -405,12 +403,6 @@ template <typename Record, template <typename, typename> class Access>
 std::optional<PropertyValue> ReadSettingsMember(const Record& record,
                                                 const Access<Record, std::string>& member) {
     return PropertyText{member.in_const(record)};
-}
-
-template <typename Record>
-std::optional<PropertyValue> ReadSettingsMember(
-    const Record& record, const SettingsRecordMember<Record, std::filesystem::path>& member) {
-    return PropertyText{member.in_const(record).string()};
 }
 
 template <typename Record, typename Value, typename Access>

@@ -490,7 +490,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
             "Run assembly and initialization from the project's stated initial conditions.");
         try {
             checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
-                declaration->AssembleInitialState(line, data_root_, irregularity));
+                declaration->AssembleInitialState(line, irregularity));
         } catch (const std::exception& refusal) {
             startup_refusal = LocateRefusal(project_, refusal);
         }

@@ -64,7 +64,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     car.run->track->irregularity = vehicle_project::LibraryIrregularity{"aar5_irregularity"};
     const auto irregularity =
         vehicle_project::ResolveProjectIrregularity(car.run->track->irregularity, root, {});
-    auto single = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, irregularity), root);
+    auto single = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, irregularity));
     Require(single.vehicle_system->contact_force_plan()->track_irregularity_field() ==
                 irregularity.get(),
             "the assembled plan lost the root track irregularity");
@@ -73,7 +73,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
                 root_model.GetRigidBodyName(root_model.GetRigidBody(0)) == "carbody",
             "a standalone root acquired an instance prefix");
 
-    auto three = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr), root);
+    auto three = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr));
     const auto& system = *three.vehicle_system;
     const auto& contact = *system.contact_force_plan();
     Require(system.instance_bindings().size() == 3 && system.model().num_rigid_bodies() == 51 &&
@@ -83,7 +83,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
                 contact.carrier_count() == 12 && contact.interface_count() == 24,
             "three-car mechanical dimensions or contact counts");
     car.run->track->irregularity = std::monostate{};
-    const auto one = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr), root);
+    const auto one = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr));
     const auto& single_system = *one.vehicle_system;
     const auto& single_model = single_system.model();
     const auto single_rhs = InitialRhs(single_system, *one.initial_context);
@@ -181,7 +181,7 @@ void CheckBodyPose(const AssembledMechanicalSystem& assembled, const std::string
             "incorrect initial pose for " + name);
 }
 
-void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube, const fs::path& root) {
+void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube) {
     for (auto& body : car.model.initial_state->free_bodies)
         body.position_meters.x() += 300.0;
     const Eigen::Vector3d world_origin(303.75, 4.0, -1.5);
@@ -190,7 +190,7 @@ void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube, const
     world_body.position_meters = world_origin;
     world_body.rotation_reference_from_body = world_rotation;
     car.model.subsystems.push_back(Instance("cube", std::move(cube)));
-    auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr), root);
+    auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr));
     CheckBodyPose(assembled, "cube.body", world_origin, world_rotation);
     const auto& contact = *assembled.vehicle_system->contact_force_plan();
     const auto& bodies = car.model.initial_state->free_bodies;
@@ -226,7 +226,7 @@ void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube, const
     }
 }
 
-void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie, const fs::path& root) {
+void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     auto& body = bogie.initial_state->free_bodies.front();
     body.position_meters.setZero();
     bogie.initial_state->reference_frame = InitialStateReferenceFrame::kTrack;
@@ -241,7 +241,7 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie, cons
     parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
     parent.run->contact.reset();
     const auto assembled =
-        AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr), root);
+        AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto frame = configuration::BuildTrackGeometry(parent.run->track->geometry)
                            .EvaluateTrackFrame(307.85)
                            .pose();
@@ -252,10 +252,10 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie, cons
             "outer station override");
 }
 
-void RequireRefusal(const ProjectDocument& project, const fs::path& root,
+void RequireRefusal(const ProjectDocument& project,
                     std::initializer_list<std::string_view> messages) {
     try {
-        (void)AssembleMechanicalSystem(ResolveProjectAssemblyInput(project, nullptr), root);
+        (void)AssembleMechanicalSystem(ResolveProjectAssemblyInput(project, nullptr));
     } catch (const std::invalid_argument& error) {
         for (auto fragment : messages)
             Require(std::string_view(error.what()).contains(fragment), error.what());
@@ -277,8 +277,7 @@ void RequirePropertyRefusal(const ProjectDocument& document, const fs::path& roo
                 std::string(property));
 }
 
-void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
-                            const fs::path& root) {
+void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     parent.run->track.reset();
     parent.run->contact.reset();
     auto& model = parent.model;
@@ -291,7 +290,7 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
     auto& spring = springs.emplace_back(
         "link", "left/body", "right.x/body", "longitudinal", 2e4, 300.0);
     model.initial_state.emplace().series_spring_viscous_dampers = {{"first", 11.0}, {"link", 37.0}};
-    auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr), root);
+    auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto& system = *assembled.vehicle_system;
     const auto& mechanics = system.system();
     const auto force = mechanics.series_spring_damper_force_state_range(
@@ -315,7 +314,7 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube,
 
     // This address has the same dotted spelling as the real endpoint, but a different owner.
     spring.opposite_frame_name = "right/x.body";
-    RequireRefusal(parent, root, {"link", "right/x.body", "opposite_frame_name"});
+    RequireRefusal(parent, {"link", "right/x.body", "opposite_frame_name"});
 }
 
 void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemDefinition cube,
@@ -354,20 +353,20 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
 
     car.initial_state->reference_frame = InitialStateReferenceFrame::kWorld;
     parent.model.subsystems = {Instance("train", std::move(car))};
-    RequireRefusal(parent, root, {"train/front_leading_wheelset", "track"});
+    RequireRefusal(parent, {"train/front_leading_wheelset", "track"});
 
     parent.run->track.reset();
     parent.run->contact.reset();
     cube.initial_state->reference_frame = InitialStateReferenceFrame::kTrack;
     parent.model.subsystems = {Instance("platform", cube)};
-    RequireRefusal(parent, root, {"platform/body", "track"});
+    RequireRefusal(parent, {"platform/body", "track"});
 
     cube.initial_state->reference_frame = InitialStateReferenceFrame::kWorld;
     auto& stations = cube.vehicle_definition.mechanical_track_station_layout
                          .wheel_pair_station_reference_body_names;
     stations = {"body", "body"};
     parent.model.subsystems = {Instance("platform", cube)};
-    RequireRefusal(parent, root, {"platform/body", "repeats"});
+    RequireRefusal(parent, {"platform/body", "repeats"});
     stations.clear();
     cube.visual_definition.reset();
     cube.vehicle_definition.rigid_bodies.front().name = "y";
@@ -376,7 +375,7 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
     cube.vehicle_definition.rigid_bodies.front().name = "x.y";
     cube.initial_state->free_bodies.front().body_name = "x.y";
     parent.model.subsystems.push_back(Instance("car_1", std::move(cube)));
-    RequireRefusal(parent, root, {"car_1.x/y", "car_1/x.y"});
+    RequireRefusal(parent, {"car_1.x/y", "car_1/x.y"});
 }
 }  // namespace
 
@@ -395,9 +394,9 @@ int main(int argc, char** argv) {
                 "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json",
             root);
         VerifyEquivalentDocuments(car, train, root);
-        VerifyMixedCoordinates(car, cube.model, root);
-        VerifyNestedStation(train, cube.model, root);
-        VerifyParentForceState(train, cube.model, root);
+        VerifyMixedCoordinates(car, cube.model);
+        VerifyNestedStation(train, cube.model);
+        VerifyParentForceState(train, cube.model);
         VerifyLocations(train, car.model, cube.model, root);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

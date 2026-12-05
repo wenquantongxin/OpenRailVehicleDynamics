@@ -23,7 +23,6 @@
 #include "standard_gauge_fixture.h"
 #include "strict_json.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
-#include "vehicle_contact_record_validation.h"
 #include "vehicle_definition_json_reading_and_writing.h"
 
 namespace {
@@ -298,7 +297,7 @@ void VerifyReferenceAssemblyWithoutStartup(const std::filesystem::path& root) {
         const auto directory = root / "vehicle_library" / reference;
         const DeclaredVehicle declared{
             LoadVehicleDefinitionFromJsonFile(directory / "vehicle_definition.json"),
-            LoadVehicleContactRecordFromJsonFile(directory / "contact_record.json").declaration};
+            LoadVehicleContactRecordFromJsonFile(directory / "contact_record.json", root).declaration};
         RequireDeclarationAndAssembly(declared);
     }
     const auto mechanical_only = AssembleVehicleSystem(MakeThreeAxleBogie().vehicle, 9.81);
@@ -306,7 +305,7 @@ void VerifyReferenceAssemblyWithoutStartup(const std::filesystem::path& root) {
             "mechanical-only assembly reported a contact declaration");
 }
 
-void VerifyRecordLoading(const std::filesystem::path& record_path,
+void VerifyRecordLoading(const std::filesystem::path& record_path, const std::filesystem::path& root,
                          const std::filesystem::path& fixture_root) {
     std::ifstream source(record_path);
     const std::string document{std::istreambuf_iterator<char>(source), {}};
@@ -318,7 +317,7 @@ void VerifyRecordLoading(const std::filesystem::path& record_path,
             std::ofstream output(fixture);
             output << contents;
         }
-        RequireRefusal([&] { (void)LoadVehicleContactRecordFromJsonFile(fixture); }, field, "");
+        RequireRefusal([&] { (void)LoadVehicleContactRecordFromJsonFile(fixture, root); }, field, "");
     };
     std::string changed = document;
     changed.insert(changed.find('{') + 1, "\"unexpected_field\": 1,");
@@ -326,13 +325,19 @@ void VerifyRecordLoading(const std::filesystem::path& record_path,
     changed = document;
     changed.insert(changed.find('{') + 1, "\"declaration\": {},");
     reject_document(changed, "declaration");
-    changed = document;
-    const auto side = changed.find("\"right\"");
-    Require(side != std::string::npos, "the reference has no right-side interface");
-    changed.replace(side, 7, "\"up\"");
-    reject_document(changed, "side");
-
     const auto original = strict_json::ParseStrictJson(document);
+    auto wrong_side = original;
+    wrong_side["declaration"]["interfaces"][0]["side"] = "up";
+    reject_document(wrong_side.dump(), "vehicle contact record.declaration.interfaces[0].side");
+    auto missing_key = original;
+    missing_key["declaration"]["interfaces"][0].erase("wheel_body_name");
+    reject_document(missing_key.dump(),
+                    "vehicle contact record.declaration.interfaces[0].wheel_body_name");
+    auto wrong_type = original;
+    wrong_type["wheel"]["nominal_rolling_radius_meters"] = "unfinished";
+    reject_document(wrong_type.dump(), "vehicle contact record.wheel.nominal_rolling_radius_meters");
+    reject_document(R"({"wheel":{"profile":{"profile_identifier":"a","profile_identifier":"b"}}})",
+                    "$.wheel.profile.profile_identifier");
     for (const std::string_view field : {"wheel", "computation"}) {
         for (const std::string invalid_identifier : {"", "invalid identifier"}) {
             auto invalid = original;
@@ -353,14 +358,6 @@ void VerifyRecordLoading(const std::filesystem::path& record_path,
 void VerifyConfigurationRoundtrip(const std::filesystem::path& root) {
     using namespace orvd::configuration::internal;
     const std::string mechanical_path = "$.vehicle_definition";
-    const std::string contact_path = "$.contact_record";
-    const auto require_contact_roundtrip = [&](const VehicleContactRecord& original) {
-        const auto encoded = EncodeVehicleContactRecordToJson(original, contact_path);
-        const auto decoded = DecodeVehicleContactRecordFromJson(
-            strict_json::ParseStrictJson(encoded.dump()), contact_path);
-        Require(orvd::configuration_record_comparison::Same(original, decoded),
-                "contact JSON roundtrip changed a field or interface order");
-    };
     for (const std::string reference : {"gz18", "irw"}) {
         const auto directory = root / "vehicle_library" / reference;
         const auto vehicle =
@@ -370,59 +367,20 @@ void VerifyConfigurationRoundtrip(const std::filesystem::path& root) {
             strict_json::ParseStrictJson(encoded.dump()), mechanical_path);
         Require(orvd::configuration_record_comparison::Same(vehicle, decoded),
                 "reference mechanical record did not survive JSON roundtrip");
-        require_contact_roundtrip(
-            LoadVehicleContactRecordFromJsonFile(directory / "contact_record.json"));
     }
-    require_contact_roundtrip(VehicleContactRecord{});
 
-    const auto original =
-        LoadVehicleContactRecordFromJsonFile(root / "vehicle_library/gz18/contact_record.json");
-    auto unfinished = original;
-    unfinished.wheel.profile.profile_identifier.clear();
-    unfinished.wheel.profile.profile_path = "../profiles/待选型面.json";
-    unfinished.computation.contact_strategy_identifier.clear();
-    unfinished.wheel.nominal_rolling_radius_meters = 0.0;
-    unfinished.declaration.carriers.front().rotation_body_from_nonspinning_wheel_profile(0, 1) =
-        0.25;
-    unfinished.declaration.interfaces.front().independent_wheel_revolute_joint_name = "";
-    unfinished.declaration.interfaces.back().independent_wheel_revolute_joint_name = std::nullopt;
-    unfinished.computation.profile_origin_mode =
-        orvd::wheel_rail_contact::RailProfileOriginMode::kTrackStation;
-    unfinished.computation.creep_coefficients_outside_table =
-        orvd::wheel_rail_contact::OutsideTableRule::kRefuse;
-    require_contact_roundtrip(unfinished);
-    RequireRefusal([&] { RequireVehicleContactRecordInvariants(unfinished, contact_path); },
-                   "$.contact_record.wheel.profile.profile_identifier", "");
-
-    const auto encoded_original = EncodeVehicleContactRecordToJson(original, contact_path);
-    auto missing_key = encoded_original;
-    missing_key["declaration"]["interfaces"][0].erase("wheel_body_name");
-    RequireRefusal([&] { (void)DecodeVehicleContactRecordFromJson(missing_key, contact_path); },
-                   "$.contact_record.declaration.interfaces[0].wheel_body_name", "");
-    auto wrong_type = encoded_original;
-    wrong_type["wheel"]["nominal_rolling_radius_meters"] = "unfinished";
-    RequireRefusal([&] { (void)DecodeVehicleContactRecordFromJson(wrong_type, contact_path); },
-                   "$.contact_record.wheel.nominal_rolling_radius_meters", "");
-    auto wrong_enum = encoded_original;
-    wrong_enum["declaration"]["interfaces"][0]["side"] = "up";
-    RequireRefusal([&] { (void)DecodeVehicleContactRecordFromJson(wrong_enum, contact_path); },
-                   "$.contact_record.declaration.interfaces[0].side", "");
-    RequireRefusal(
-        [&] {
-            (void)strict_json::ParseStrictJson(
-                R"({"contact_record":{"wheel":{"profile":{"profile_identifier":"a",)"
-                R"("profile_identifier":"b"}}}})");
-        },
-        "$.contact_record.wheel.profile.profile_identifier", "");
-
+    const auto original = LoadVehicleContactRecordFromJsonFile(
+        root / "vehicle_library/gz18/contact_record.json", root);
     auto nonfinite = original;
     nonfinite.wheel.nominal_rolling_radius_meters = std::numeric_limits<double>::quiet_NaN();
-    RequireRefusal([&] { (void)EncodeVehicleContactRecordToJson(nonfinite, contact_path); },
-                   "$.contact_record.wheel.nominal_rolling_radius_meters", "");
+    RequireRefusal(
+        [&] { (void)EncodeContactParameters(nonfinite.wheel, nonfinite.computation, "$.parameters"); },
+        "$.parameters.wheel.nominal_rolling_radius_meters", "");
     auto unrepresentable = original;
     unrepresentable.declaration.interfaces.front().side = static_cast<WheelSide>(-1);
-    RequireRefusal([&] { (void)EncodeVehicleContactRecordToJson(unrepresentable, contact_path); },
-                   "$.contact_record.declaration.interfaces[0].side", "");
+    RequireRefusal(
+        [&] { (void)EncodeContactDeclaration(unrepresentable.declaration, "$.declaration"); },
+        "$.declaration.interfaces[0].side", "");
 }
 
 void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
@@ -434,7 +392,7 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
         body.track_station_meters += 15.0;
     }
     auto record =
-        LoadVehicleContactRecordFromJsonFile(root / "vehicle_library/gz18/contact_record.json");
+        LoadVehicleContactRecordFromJsonFile(root / "vehicle_library/gz18/contact_record.json", root);
     for (auto& carrier : record.declaration.carriers)
         carrier.carrier_name = "projection." + carrier.carrier_name;
     for (auto& interface : record.declaration.interfaces)
@@ -445,7 +403,7 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
     const auto input = orvd::test::ContactAssemblyInput(
         vehicle, startup, record,
         {line, orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
-    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, root);
+    const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
     const auto& plan = *scenario.vehicle_system->contact_force_plan();
     for (int carrier_index = 0; carrier_index < plan.carrier_count(); ++carrier_index) {
         const auto& carrier = plan.carrier_definition(carrier_index);
@@ -479,14 +437,14 @@ int main(int argc, char** argv) {
         const DeclaredVehicle three_axle = MakeThreeAxleBogie();
         RequireDeclarationAndAssembly(three_axle);
         const DeclaredVehicle irw{LoadVehicleDefinitionFromJsonFile(argv[1]),
-                                  LoadVehicleContactRecordFromJsonFile(argv[2]).declaration};
+                                  LoadVehicleContactRecordFromJsonFile(argv[2], argv[3]).declaration};
         const DeclaredVehicle renamed = RenameMechanicalObjects(irw);
         RequireDeclarationAndAssembly(renamed);
         VerifyIndependentWheelRefusals(renamed);
         VerifyProfileBasisControlsJointAxis(renamed);
         VerifyJointAndForceLoops();
         VerifyReferenceAssemblyWithoutStartup(argv[3]);
-        VerifyRecordLoading(argv[2], argv[4]);
+        VerifyRecordLoading(argv[2], argv[3], argv[4]);
         VerifyConfigurationRoundtrip(argv[3]);
         VerifyAliasedRuntimeCarriers(argv[3]);
         std::puts(

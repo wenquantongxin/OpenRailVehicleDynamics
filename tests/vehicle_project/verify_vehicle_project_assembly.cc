@@ -49,7 +49,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     body.rotation_reference_from_body = Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY());
     const Eigen::Vector3d angular(0.2, -0.3, 0.7);
     body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second = angular;
-    auto world = vehicle_project::AssembleVehicleProject(project, data_root, nullptr);
+    auto world = vehicle_project::AssembleVehicleProject(project, nullptr);
     auto& context = world.initial_context();
     Require(world.vehicle_system().contact_force_plan() == nullptr &&
                 context.generalized_positions().tail<3>() == position &&
@@ -79,7 +79,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     project.track = track;
     project.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kTrack;
     const auto tracked = vehicle_project::AssembleVehicleProject(
-        project, data_root,
+        project,
         vehicle_project::ResolveProjectIrregularity(track.irregularity, data_root, {}));
     const auto frame = configuration::BuildTrackGeometry(track.geometry)
                            .EvaluateTrackFrame(position.x()).pose();
@@ -163,7 +163,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     no_line.track.reset();
     no_line.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kWorld;
     try {
-        (void)vehicle_project::AssembleVehicleProject(no_line, data_root, nullptr);
+        (void)vehicle_project::AssembleVehicleProject(no_line, nullptr);
         throw std::runtime_error("run assembly accepted wheel-rail contact without a line");
     } catch (const std::invalid_argument& refusal) {
         Require(std::string_view(refusal.what()).contains("$.run.track"), refusal.what());
@@ -229,12 +229,8 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     require_refusal(draft, ProjectSettings::kInitialConditions, "load_condition_identifier",
                     "non-empty logical identity");
     draft = project;
-    draft.contact_record->definition.wheel.profile.profile_path = "missing_wheel.json";
-    require_refusal(draft, ProjectSettings::kWheel, "profile.profile_path", "missing_wheel.json");
-    draft = project;
-    draft.contact_record->definition.wheel.profile.profile_identifier = "different_profile";
-    require_refusal(draft, ProjectSettings::kWheel, "profile.profile_identifier",
-                    "different_profile");
+    draft.contact_record->definition.wheel.profile = draft.track->cross_section.rail_profile;
+    require_refusal(draft, ProjectSettings::kWheel, "profile.profile_identifier", "rail profile role");
     draft = project;
     auto& rail = draft.track->cross_section.rail_profile;
     const std::string invalid_identifier = "rail with spaces";
@@ -315,7 +311,7 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
     for (auto& body : startup.free_body_startup_states)
         body.track_station_meters += 300;
     const auto contact =
-        configuration::LoadVehicleContactRecordFromJsonFile(files / "contact_record.json");
+        configuration::LoadVehicleContactRecordFromJsonFile(files / "contact_record.json", root);
     auto project = vehicle_project::MakeVehicleProject(vehicle, testing::kSimulationSettingsExample,
                                                        contact);
     const std::string dataset = "aar5_irregularity";
@@ -323,7 +319,7 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
     project.track = track;
     vehicle_project::ImportInitialState(project, startup);
     const auto field = vehicle_project::ResolveProjectIrregularity(track.irregularity, root, {});
-    auto actual = vehicle_project::AssembleVehicleProject(project, root, field);
+    auto actual = vehicle_project::AssembleVehicleProject(project, field);
     VerifyCheckedStartup(project, root);
     auto& project_context = actual.initial_context();
     const auto observations = ContactObservations(actual.vehicle_system(), project_context);
@@ -342,7 +338,7 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
                                                 {track.geometry, track.cross_section, std::move(field)});
         if (actuated_reference)
             input.active_torque_couples = configuration::IrwActiveTorqueCouples();
-        auto reference = configuration::AssembleMechanicalSystem(input, root);
+        auto reference = configuration::AssembleMechanicalSystem(input);
         auto& context = *reference.initial_context;
         const auto& torques = context.held_independent_wheel_active_torques_newton_metres();
         Require(passive.vehicle_system().system().held_active_torque_count() == 0 &&
@@ -375,12 +371,12 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
     for (const auto& source : {track.irregularity, vehicle_project::ProjectIrregularity{}}) {
         departure.track->irregularity = source;
         auto departure_field = vehicle_project::ResolveProjectIrregularity(source, root, {});
-        auto passive = vehicle_project::AssembleVehicleProject(departure, root, departure_field);
+        auto passive = vehicle_project::AssembleVehicleProject(departure, departure_field);
         compare_records(passive, departure_startup, std::move(departure_field));
     }
     project.contact_record.reset();
     project.initial_state.contact_carriers.clear();
-    const auto without_contact = vehicle_project::AssembleVehicleProject(project, root, field);
+    const auto without_contact = vehicle_project::AssembleVehicleProject(project, field);
     CompareMechanicalState(without_contact.initial_context(), project_context);
     const auto line = configuration::BuildTrackGeometry(track.geometry);
     project.gravitational_acceleration_meters_per_second_squared.reset();

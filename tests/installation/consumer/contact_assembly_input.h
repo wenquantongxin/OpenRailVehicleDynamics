@@ -37,7 +37,7 @@ inline configuration::MechanicalAssemblyInput ContactAssemblyInput(
 inline configuration::VehicleContactRecord ReferenceContact(const std::filesystem::path& data_root,
                                                             const char* directory) {
     return configuration::LoadVehicleContactRecordFromJsonFile(
-        data_root / "vehicle_library" / directory / "contact_record.json");
+        data_root / "vehicle_library" / directory / "contact_record.json", data_root);
 }
 
 }  // namespace orvd::test

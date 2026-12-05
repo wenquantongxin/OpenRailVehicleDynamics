@@ -65,8 +65,7 @@ MechanicalInitialState PlaceMechanicalInitialState(
     return initial;
 }
 
-AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input,
-                                                  const std::filesystem::path& data_root) {
+AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input) {
     std::optional<track_geometry::TrackGeometry> line;
     if (input.track)
         line.emplace(BuildTrackGeometry(input.track->geometry));
@@ -81,7 +80,7 @@ AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput
         }
     }
     auto system = internal::VehicleInstanceAssembler::BuildMechanicalSystem(
-        input, std::move(line), data_root, track_bodies);
+        input, std::move(line), track_bodies);
     // The state vector covers joint and internal force coordinates. Preloads and
     // wheel loads live outside it, but each declared element needs its own value.
     std::vector<std::string> declared_preloads, stated_preloads, carriers, stated_loads;

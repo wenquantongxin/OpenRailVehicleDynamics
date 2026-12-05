@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         const auto input = orvd::test::ContactAssemblyInput(
             vehicle, startup, orvd::test::ReferenceContact(root, "gz18"),
             {std::move(line), orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
-        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, root);
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& assembled = *scenario.vehicle_system;
         const auto* plan = assembled.contact_force_plan();
         const auto topology = scene_observation::DescribeSceneTopology(assembled.model(), plan);

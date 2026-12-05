@@ -76,7 +76,7 @@ const auto kStartupBindingFields = std::to_array<StartupBindingField>({
 Binding WheelRailBinding(const configuration::VehicleWheelContactConfiguration& wheel,
                          const RailProfileVerticalDatum& rail,
                          const configuration::VehicleContactComputationSettings& computation) {
-    return {wheel.profile.profile_identifier, rail.rail_profile_identifier,
+    return {wheel.profile.identifier(), rail.rail_profile_identifier,
             computation.contact_strategy_identifier};
 }
 
@@ -144,8 +144,8 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
     if (type == typeid(configuration::ResolvedStartupState) ||
         type == typeid(RailProfileVerticalDatum))
         return {typeid(VehicleProject), {}, field};
-    if (type == typeid(configuration::ContactProfileReference))
-        return {typeid(configuration::VehicleWheelContactConfiguration), {}, "profile." + field};
+    if (type == typeid(wheel_rail_contact::ProfilePoints))
+        return {typeid(configuration::VehicleWheelContactConfiguration), {}, "profile.profile_identifier"};
     return location;
 }
 

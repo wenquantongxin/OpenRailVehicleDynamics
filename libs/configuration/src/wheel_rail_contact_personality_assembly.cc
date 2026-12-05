@@ -3,10 +3,10 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "configuration_identifier_validation.h"
-#include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "record_validation_error.h"
@@ -14,22 +14,9 @@
 
 namespace orvd::configuration {
 
-wheel_rail_contact::ProfilePoints ContactProfileReference::ReadFrom(
-    const std::filesystem::path& data_root) const {
-    try {
-        return internal::WithRecordLocation(
-            typeid(*this), {},
-            [&] { return LoadProfilePointsFromJsonFile(data_root / profile_path); },
-            "profile_path");
-    } catch (const std::runtime_error& error) {
-        throw internal::RecordValidationError<std::runtime_error>(typeid(*this), {}, error.what(),
-                                                                  "profile_path");
-    }
-}
-
 void VehicleContactRecord::RequireStartupBinding(const StartupWheelRailBinding& binding) const {
     internal::RequireMatchingLogicalIdentifier(
-        binding.wheel_profile_identifier, wheel.profile.profile_identifier,
+        binding.wheel_profile_identifier, wheel.profile.identifier(),
         "vehicle wheel-rail contact: wheel profile identifier", "contact record");
     internal::RequireMatchingLogicalIdentifier(
         binding.wheel_rail_contact_strategy_identifier, computation.contact_strategy_identifier,
@@ -68,17 +55,17 @@ WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum,
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const std::filesystem::path& data_root, const StartupWheelRailBinding& startup_binding,
+    const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
     record.RequireStartupBinding(startup_binding);
-    return AssembleWheelRailContact(data_root, record.wheel, record.computation,
+    return AssembleWheelRailContact(record.wheel, record.computation,
                                     startup_binding.rail_profile_identifier,
                                     rail_profile_reference_vertical_offset_meters, cross_section);
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
-    const std::filesystem::path& data_root, const VehicleWheelContactConfiguration& wheel,
+    const VehicleWheelContactConfiguration& wheel,
     const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
     constexpr std::string_view vehicle = "vehicle";
@@ -122,23 +109,12 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
     }
 
     const auto& rail_profile = cross_section.rail_profile;
-    const auto& profile = wheel.profile;
-    const auto wheel_profile = profile.ReadFrom(data_root);
-    if (wheel_profile.identifier() != profile.profile_identifier) {
-        WithRecordLocation(
-            typeid(profile), {},
-            [&] {
-                Reject(vehicle, "wheel profile asset declares profile_identifier '" +
-                                    wheel_profile.identifier() + "', but its binding names '" +
-                                    profile.profile_identifier + "'");
-            },
-            "profile_identifier");
-    }
+    const auto& wheel_profile = wheel.profile;
     if (wheel_profile.role() != ProfileRole::kWheel) {
-        WithRecordLocation(
-            typeid(profile), {},
-            [&] { Reject(vehicle, "wheel profile asset declares the other profile role"); },
-            "profile_path");
+        throw RecordValidationError<>(typeid(wheel_profile), {},
+                                     "wheel profile '" + wheel_profile.identifier() +
+                                         "' declares the rail profile role",
+                                     "profile_role");
     }
 
     const RailGaugeDatum right_rail_gauge_datum = cross_section.LayRail(WheelSide::kRight).datum;
@@ -162,7 +138,7 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
             left_pose_constants, settings.profile_origin_mode);
 
     return std::make_unique<BoundWheelRailContact>(BoundWheelRailContact{
-        .binding = {wheel.profile.profile_identifier, rail_profile_identifier,
+        .binding = {wheel_profile.identifier(), rail_profile_identifier,
                     settings.contact_strategy_identifier},
         .contact_configuration = contact_configuration,
         .wheel_profile_preprocessing_configuration = settings.wheel_profile_preprocessing,

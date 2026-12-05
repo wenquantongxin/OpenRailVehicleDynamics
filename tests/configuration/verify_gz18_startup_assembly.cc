@@ -270,7 +270,7 @@ int main(int argc, char** argv) {
         const auto input = orvd::test::ContactAssemblyInput(
             vehicle, startup, orvd::test::ReferenceContact(data_root, "gz18"),
             {geometry, orvd::test::LoadStandardGaugeCrossSection(data_root), nullptr});
-        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, data_root);
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         CheckIndependentBodyStart(*scenario.vehicle_system, startup);
 
         Eigen::VectorXd derivatives(system->system().continuous_state_size());

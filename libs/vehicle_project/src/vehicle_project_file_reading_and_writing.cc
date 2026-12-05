@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "orvd/configuration/load_resolved_startup_state.h"
+#include "orvd/configuration/load_vehicle_contact_record.h"
 #include "strict_json.h"
 #include "track_cross_section_json.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
@@ -233,13 +234,11 @@ class DocumentReader {
         return found->second;
     }
 
-    const Json& Contact(const fs::path& path) {
+    const configuration::VehicleContactRecord& Contact(const fs::path& path) {
         auto found = contacts_.find(path);
-        if (found == contacts_.end()) {
-            auto value = ReadJson(path);
-            (void)configuration::internal::DecodeVehicleContactRecordFromJson(value, "$");
-            found = contacts_.emplace(path, std::move(value)).first;
-        }
+        if (found == contacts_.end())
+            found = contacts_.emplace(path, configuration::LoadVehicleContactRecordFromJsonFile(
+                                               path, data_root_)).first;
         return found->second;
     }
 
@@ -274,8 +273,13 @@ class DocumentReader {
                ReadJson);
         Expand(model, "visual_definition", file, "/model/visual_definition", "", sources, ReadJson);
         Expand(model, "contact_declaration", file, "/model/contact_declaration",
-               "from_contact_record", sources,
-               [&](const auto& path) { return Contact(path).at("declaration"); });
+               "from_contact_record", sources, [](const auto& path) {
+                   auto record = ReadJson(path);
+                   auto declaration = record.find("declaration");
+                   if (declaration == record.end() || declaration->is_null())
+                       configuration::strict_json::ThrowExpected("$.declaration", "an object");
+                   return std::move(*declaration);
+               });
         const configuration::ResolvedStartupState* startup = nullptr;
         Expand(model, "initial_state", file, "/model/initial_state", "from_resolved_startup",
                sources, [&](const auto& path) {
@@ -316,8 +320,8 @@ class DocumentReader {
         Expand(contact, "parameters", file, "/run/contact/parameters",
                "from_contact_record", sources, [&](const auto& path) {
                    const auto& record = Contact(path);
-                   return Json{{"wheel", record.at("wheel")},
-                               {"computation", record.at("computation")}};
+                   return configuration::internal::EncodeContactParameters(
+                       record.wheel, record.computation, "$.run.contact.parameters");
                });
         Expand(contact, "rail_profile_vertical_datum", file,
                "/run/contact/rail_profile_vertical_datum", "from_resolved_startup", sources,
@@ -366,9 +370,7 @@ class DocumentReader {
                 if (source.import == "from_contact_record") {
                     const auto& record = Contact(Locate(source.reference, source.import));
                     local.parameters = SubsystemContactDefaults::Parameters{
-                        configuration::internal::DecodeContactWheel(record.at("wheel"), "$.wheel"),
-                        configuration::internal::DecodeContactComputation(record.at("computation"),
-                                                                          "$.computation")};
+                        record.wheel, record.computation};
                 } else if (source.import == "from_resolved_startup") {
                     const auto& startup = Startup(Locate(source.reference, source.import));
                     local.rail_datum = RailProfileVerticalDatum::FromResolvedStartup(startup);
@@ -415,7 +417,7 @@ class DocumentReader {
     std::set<fs::path> active_;
     std::map<fs::path, std::shared_ptr<const SubsystemDefinition>> definitions_;
     std::map<fs::path, configuration::ResolvedStartupState> startups_;
-    std::map<fs::path, Json> contacts_;
+    std::map<fs::path, configuration::VehicleContactRecord> contacts_;
     ProjectFileSources sources_{};
 };
 }  // namespace
@@ -485,8 +487,7 @@ void WriteResourceReference(Json& value, const ProjectFileSources::Source& sourc
                                                    : Json{{source.import, std::move(reference)}};
 }
 
-void WriteDocument(const ProjectDocument& document, const fs::path& path,
-                   bool keep_manifest_location) {
+void WriteDocument(const ProjectDocument& document, const fs::path& path, bool saving_definition) {
     auto value = EncodeDocument(document, path);
     if (const auto& sources = document.file_sources) {
         const bool startup_usable = StartupBindingMatches(document.model, *sources);
@@ -494,15 +495,17 @@ void WriteDocument(const ProjectDocument& document, const fs::path& path,
         const bool relocate_manifest =
             sources->manifest && target_directory != sources->manifest->project_directory;
         for (const auto& source : sources->resources) {
-            // Save As installs the imported package itself at the new project.
-            if (relocate_manifest && !keep_manifest_location &&
-                source.field == Json::json_pointer("/run"))
+            // A saved project owns the wheel points. Save As also installs its imported package.
+            if (!saving_definition &&
+                (source.field == Json::json_pointer("/run/contact/parameters") ||
+                 (source.field == Json::json_pointer("/run") &&
+                  (document.run->contact || relocate_manifest))))
                 continue;
             if (ResourceMatches(value, source, startup_usable))
                 WriteResourceReference(value, source, WriteReference(source.reference, path));
         }
         const Json::json_pointer manifest("/run/track/irregularity/manifest_path");
-        if (relocate_manifest && keep_manifest_location && value.contains(manifest) &&
+        if (relocate_manifest && saving_definition && value.contains(manifest) &&
             value.at(manifest) == sources->manifest->path_at_open.generic_string()) {
             const auto original =
                 sources->manifest->project_directory / sources->manifest->path_at_open;
@@ -521,7 +524,8 @@ class SnapshotWriter {
     SnapshotWriter(fs::path directory, const fs::path& data_root, const ProjectFileSources* sources)
         : directory_(std::move(directory)), data_root_(data_root), sources_(sources) {}
 
-    void Write(const SubsystemDefinition& model, ProjectRunSettings run, const fs::path& file) {
+    void Write(const SubsystemDefinition& model, const ProjectRunSettings& run,
+               const fs::path& file) {
         Json document{{"model", Model(model, file)}, {"run", nullptr}};
         if (sources_) {
             const bool startup_usable = StartupBindingMatches(model, *sources_);
@@ -529,10 +533,6 @@ class SnapshotWriter {
                 if (source.field.parent_pointer() == Json::json_pointer("/model") &&
                     ResourceMatches(document, source, startup_usable))
                     WriteResource(document, source, file);
-        }
-        if (run.contact) {
-            auto& path = run.contact->wheel.profile.profile_path;
-            path = CopyResource(data_root_ / path).lexically_relative(directory_);
         }
         document["run"] = internal::EncodeProjectRunSettings(run);
         configuration::strict_json::WriteJsonFile(file, document, 2);
@@ -683,9 +683,9 @@ void WriteFrozenVehicleProjectFile(const VehicleProject& project,
                                    const VehicleProjectFileLocation& location,
                                    const fs::path& data_root) {
     const auto file = fs::absolute(VehicleProjectFilePath(location));
-    auto run = ProjectRun(project, project.gravitational_acceleration_meters_per_second_squared.value());
+    const auto run = ProjectRun(project, project.gravitational_acceleration_meters_per_second_squared.value());
     SnapshotWriter(file.parent_path(), data_root, project.file_sources.get())
-        .Write(ProjectModel(project), std::move(run), file);
+        .Write(ProjectModel(project), run, file);
 }
 
 }  // namespace orvd::vehicle_project

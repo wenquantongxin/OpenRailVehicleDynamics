@@ -14,6 +14,8 @@
 // from_contact_record takes a file reference and imports local declarations or root wheel
 // and computation parameters. from_resolved_startup imports local track-frame initial values
 // or the root rail-profile vertical datum, according to where the reference appears.
+// A saved project stores the resolved wheel profile, including its original point arrays,
+// in run.contact.parameters.wheel.profile.
 //
 // Object addresses use '/' between segments. Element and instance names exclude '/'.
 // Force endpoints start at the definition owning the force. Each target in initial_values

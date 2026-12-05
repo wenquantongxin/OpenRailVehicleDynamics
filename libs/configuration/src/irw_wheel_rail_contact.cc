@@ -67,12 +67,11 @@ const wheel_rail_contact::WheelRailContactModel& IrwWheelRailContact::model(
 std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
+    const auto record = LoadVehicleContactRecordFromJsonFile(
+        orvd_data_root / "vehicle_library/irw/contact_record.json", orvd_data_root);
     return std::unique_ptr<IrwWheelRailContact>(
         new IrwWheelRailContact(internal::AssembleBoundWheelRailContact(
-            orvd_data_root, startup_binding, rail_profile_reference_vertical_offset_meters,
-            LoadVehicleContactRecordFromJsonFile(orvd_data_root /
-                                                 internal::kIrwContactRecordRelativePath),
-            cross_section)));
+            startup_binding, rail_profile_reference_vertical_offset_meters, record, cross_section)));
 }
 
 std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> IrwActiveTorqueCouples() {

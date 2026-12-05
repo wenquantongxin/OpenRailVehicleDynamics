@@ -396,7 +396,7 @@ run_installed_consumer(scene_stream_installation_smoke)
 set(installed_consumer_vehicle_projects "${WORK_ROOT}/vehicle-projects")
 file(MAKE_DIRECTORY "${installed_consumer_vehicle_projects}")
 run_installed_consumer(vehicle_project_installation_smoke
-    "${installed_consumer_vehicle_projects}")
+    "${installed_consumer_vehicle_projects}" "${installed_data_root}")
 run_installed_consumer(vehicle_project_editing_installation_smoke "${installed_data_root}")
 
 set(project_simulation_result "${WORK_ROOT}/free-fall")

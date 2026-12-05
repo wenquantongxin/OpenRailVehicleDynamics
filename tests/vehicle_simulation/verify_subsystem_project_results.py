@@ -205,6 +205,10 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
         pair["initial_values"] = {"free_bodies": [{"target": "far/body", "position_meters": {"x": 1_000_000}}]}
         write_json(project_file, document)
         assert open_project(source, "mixed") == normal_grid
+        contact_record = read_json(data / "vehicle_library/gz18/contact_record.json")
+        profile = data / contact_record["wheel"]["profile"]["profile_path"]
+        profile.rename(scratch / profile.name)
+        assert not profile.exists()
         request("save_vehicle_project_as", directory=str(saved), name="retained")
         assert open_project(saved, "retained") == normal_grid
         duration = dict(subject={"settings": "simulation_settings"}, property="duration_seconds")

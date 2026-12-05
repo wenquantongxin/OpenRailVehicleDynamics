@@ -163,7 +163,7 @@ int main(int argc, char** argv) {
             vehicle, startup, orvd::test::ReferenceContact(argv[4], "irw"),
             {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
         input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
-        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& assembled = *scenario.vehicle_system;
         const auto* contact_plan = assembled.contact_force_plan();
         const auto* active_torque_plan = assembled.active_torque_plan();

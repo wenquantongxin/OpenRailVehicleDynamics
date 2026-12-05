@@ -191,7 +191,7 @@ int main(int argc, char* argv[]) {
             irw_vehicle, irw_startup, orvd::test::ReferenceContact(argv[4], "irw"),
             {r300, section, std::move(irw_irregularity.field)});
         irw_input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
-        const auto irw_scenario = orvd::configuration::AssembleMechanicalSystem(irw_input, argv[4]);
+        const auto irw_scenario = orvd::configuration::AssembleMechanicalSystem(irw_input);
         const auto& irw_system = *irw_scenario.vehicle_system;
         auto& irw_resolved = *irw_scenario.initial_context;
         if (irw_system.model().num_rigid_bodies() != 25 ||
@@ -421,7 +421,7 @@ int main(int argc, char* argv[]) {
         const auto input = orvd::test::ContactAssemblyInput(
             vehicle, startup, orvd::test::ReferenceContact(argv[4], "gz18"),
             {r300, section, std::move(gz18_generated_irregularity.field)});
-        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input, argv[4]);
+        const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& system = *scenario.vehicle_system;
         auto& resolved = *scenario.initial_context;
         Eigen::VectorXd derivatives(system.system().continuous_state_size());

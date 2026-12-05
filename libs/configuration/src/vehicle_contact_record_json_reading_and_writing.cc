@@ -1,9 +1,13 @@
 #include "vehicle_contact_record_json_reading_and_writing.h"
 
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "configuration_identifier_validation.h"
+#include "orvd/configuration/load_profile_points.h"
+#include "profile_points_json.h"
 #include "strict_json.h"
 
 namespace orvd::configuration::internal {
@@ -69,13 +73,18 @@ VehicleContactInterfaceDeclaration ParseInterface(const Json& value, const std::
     return interface;
 }
 
-ContactProfileReference ParseProfile(const Json& value, const std::string& path) {
+wheel_rail_contact::ProfilePoints ReadReferencedProfile(const Json& value, const std::string& path,
+                                                        const std::filesystem::path& data_root) {
     RequireExactKeys(value, path, {"profile_identifier", "profile_path"});
-    return {
-        .profile_identifier =
-            RequireString(value.at("profile_identifier"), path + ".profile_identifier"),
-        .profile_path = RequireString(value.at("profile_path"), path + ".profile_path"),
-    };
+    const auto identifier = strict_json::RequireIdentifier(
+        value.at("profile_identifier"), path + ".profile_identifier", "profile identifier");
+    const auto file = data_root / RequireString(value.at("profile_path"), path + ".profile_path");
+    auto profile = LoadProfilePointsFromJsonFile(file);
+    if (profile.identifier() != identifier)
+        throw std::invalid_argument(path + ".profile_identifier: wheel profile asset declares "
+                                    "profile_identifier '" + profile.identifier() + "' in '" +
+                                    file.string() + "', but its binding names '" + identifier + "'");
+    return profile;
 }
 
 wheel_rail_contact::RailProfileOriginMode ParseOriginMode(const Json& value,
@@ -229,9 +238,19 @@ std::string EncodeOutsideTableRule(wheel_rail_contact::OutsideTableRule rule,
     ThrowExpected(path, "'refuse' or 'asymptotic'");
 }
 
-Json EncodeProfile(const ContactProfileReference& profile) {
-    return {{"profile_identifier", profile.profile_identifier},
-            {"profile_path", profile.profile_path.string()}};
+VehicleWheelContactConfiguration DecodeWheel(const Json& value, const std::string& path,
+                                             const auto& decode_profile) {
+    RequireExactKeys(
+        value, path,
+        {"profile", "nominal_rolling_radius_meters", "wheel_lateral_datum_magnitude_meters"});
+    return {
+        .profile = decode_profile(value.at("profile"), path + ".profile"),
+        .nominal_rolling_radius_meters = RequireFiniteNumber(
+            value.at("nominal_rolling_radius_meters"), path + ".nominal_rolling_radius_meters"),
+        .wheel_lateral_datum_magnitude_meters =
+            RequireFiniteNumber(value.at("wheel_lateral_datum_magnitude_meters"),
+                                path + ".wheel_lateral_datum_magnitude_meters"),
+    };
 }
 
 }  // namespace
@@ -256,18 +275,8 @@ VehicleContactDeclaration DecodeContactDeclaration(const Json& value, const std:
     return declaration;
 }
 
-VehicleWheelContactConfiguration DecodeContactWheel(const Json& value, const std::string& path) {
-    RequireExactKeys(
-        value, path,
-        {"profile", "nominal_rolling_radius_meters", "wheel_lateral_datum_magnitude_meters"});
-    return {
-        .profile = ParseProfile(value.at("profile"), path + ".profile"),
-        .nominal_rolling_radius_meters = RequireFiniteNumber(
-            value.at("nominal_rolling_radius_meters"), path + ".nominal_rolling_radius_meters"),
-        .wheel_lateral_datum_magnitude_meters =
-            RequireFiniteNumber(value.at("wheel_lateral_datum_magnitude_meters"),
-                                path + ".wheel_lateral_datum_magnitude_meters"),
-    };
+VehicleWheelContactConfiguration DecodeProjectWheel(const Json& value, const std::string& path) {
+    return DecodeWheel(value, path, DecodeProfilePoints);
 }
 
 VehicleContactComputationSettings DecodeContactComputation(const Json& value,
@@ -305,13 +314,21 @@ VehicleContactComputationSettings DecodeContactComputation(const Json& value,
 }
 
 VehicleContactRecord DecodeVehicleContactRecordFromJson(const Json& value,
-                                                        const std::string& path) {
+                                                        const std::string& path,
+                                                        const std::filesystem::path& data_root) {
     RequireExactKeys(value, path, {"declaration", "wheel", "computation"});
-    return {
+    VehicleContactRecord record{
         .declaration = DecodeContactDeclaration(value.at("declaration"), path + ".declaration"),
-        .wheel = DecodeContactWheel(value.at("wheel"), path + ".wheel"),
+        .wheel = DecodeWheel(value.at("wheel"), path + ".wheel",
+                             [&](const Json& profile, const std::string& at) {
+                                 return ReadReferencedProfile(profile, at, data_root);
+                             }),
         .computation = DecodeContactComputation(value.at("computation"), path + ".computation"),
     };
+    RequireConfigurationIdentifier(record.computation.contact_strategy_identifier,
+                                   path + ".computation.contact_strategy_identifier",
+                                   "contact strategy identifier");
+    return record;
 }
 
 Json EncodeContactDeclaration(const VehicleContactDeclaration& declaration,
@@ -354,7 +371,7 @@ Json EncodeContactParameters(const VehicleWheelContactConfiguration& wheel,
     const auto& preprocessing = computation.wheel_profile_preprocessing;
     Json value{
         {"wheel",
-         {{"profile", EncodeProfile(wheel.profile)},
+         {{"profile", EncodeProfilePoints(wheel.profile)},
           {"nominal_rolling_radius_meters", wheel.nominal_rolling_radius_meters},
           {"wheel_lateral_datum_magnitude_meters", wheel.wheel_lateral_datum_magnitude_meters}}},
         {"computation",
@@ -398,12 +415,6 @@ Json EncodeContactParameters(const VehicleWheelContactConfiguration& wheel,
            {{"equal_arc_length_rescan_step_meters",
              preprocessing.equal_arc_length_rescan_step_meters}}}}}};
     strict_json::RequireFiniteJsonNumbers(value, path);
-    return value;
-}
-
-Json EncodeVehicleContactRecordToJson(const VehicleContactRecord& record, const std::string& path) {
-    Json value = EncodeContactParameters(record.wheel, record.computation, path);
-    value["declaration"] = EncodeContactDeclaration(record.declaration, path + ".declaration");
     return value;
 }
 

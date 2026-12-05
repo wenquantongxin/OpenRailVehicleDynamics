@@ -278,14 +278,14 @@ VehicleProject MakePropertyProbeProject() {
          .hysteresis_ratio = 19.3,
          .hysteresis_transition_speed_meters_per_second = 19.4}};
 
-    configuration::VehicleContactRecord contact_record;
-    contact_record.declaration.carriers = {
+    configuration::VehicleContactDeclaration contact;
+    contact.carriers = {
         {.carrier_name = "probe_carrier",
          .body_name = "probe_body",
          .rotation_body_from_nonspinning_wheel_profile =
              Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX()).toRotationMatrix()},
         {.carrier_name = "probe_second_carrier", .body_name = "probe_second_body"}};
-    contact_record.declaration.interfaces = {
+    contact.interfaces = {
         {.interface_name = "probe_interface",
          .carrier_name = "probe_carrier",
          .wheel_body_name = "probe_jointed_body",
@@ -301,7 +301,6 @@ VehicleProject MakePropertyProbeProject() {
 
     return {
         .vehicle_definition = std::move(vehicle),
-        .contact_record = vehicle_project::ProjectContactRecord{std::move(contact_record)},
         .initial_state = {
             .free_bodies = {{"probe_body",
                              {5.0, 5.1, 5.2},
@@ -315,7 +314,8 @@ VehicleProject MakePropertyProbeProject() {
             .point_to_point_series_spring_bilinear_dampers = {{"probe_bilinear_damper", -32}},
             .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}}},
             .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}},
-        .simulation = orvd::testing::kSimulationSettingsExample};
+        .simulation = orvd::testing::kSimulationSettingsExample,
+        .unpaired_contact = std::move(contact)};
 }
 
 struct ExpectedProperty {
@@ -347,8 +347,7 @@ std::string WheelSideToken(wheel_rail_contact::WheelSide side) {
 
 std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& probe) {
     const configuration::VehicleDefinition& vehicle = probe.vehicle_definition;
-    const configuration::VehicleContactDeclaration& declaration =
-        probe.contact_record->definition.declaration;
+    const auto& declaration = *vehicle_project::RootContactDeclaration(probe);
     const auto& body = vehicle.rigid_bodies.front();
     const FreeBodyInitialState& pose = probe.initial_state.free_bodies.front();
     const auto& frame = vehicle.fixed_frames.front();
@@ -780,9 +779,9 @@ void VerifyElementLookup(const VehicleProject& probe) {
                 std::vector<std::string>{"probe_body", "probe_jointed_body", "probe_second_body"},
             "the probe's rigid bodies are not collected in declaration order");
 
-    // Without a contact record there are no contact elements to read.
+    // Without a contact declaration there are no contact elements to read.
     VehicleProject without_contact = probe;
-    without_contact.contact_record.reset();
+    without_contact.unpaired_contact = std::monostate{};
     Require(
         vehicle_project_editing::CollectElementNames(without_contact, ElementKind::kContactCarrier)
             .empty(),

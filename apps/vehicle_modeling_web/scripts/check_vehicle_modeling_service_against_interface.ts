@@ -876,7 +876,8 @@ async function checkEmptyRailProject(origin: string, startingPoint: ProjectStart
   const saved = await project();
   assert.deepEqual(saved.model.subsystems.map((instance: { name: string }) => instance.name), ['first']);
   const { wheel, computation } = JSON.parse(await readFile(library('gz18', 'contact_record.json'), 'utf8'));
-  assert.deepEqual(saved.run.contact.parameters, { wheel, computation });
+  const profile = JSON.parse(await readFile(resolve(repositoryRoot!, wheel.profile.profile_path), 'utf8'));
+  assert.deepEqual(saved.run.contact.parameters, { wheel: { ...wheel, profile }, computation });
   const startup = JSON.parse(await readFile(library('gz18', 'startup_states/moving_startup_60kmh.json'), 'utf8'));
   assert.deepEqual(saved.run.contact.rail_profile_vertical_datum, {
     rail_profile_identifier: startup.wheel_rail_binding.rail_profile_identifier,

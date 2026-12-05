@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -33,8 +32,8 @@
 // record it holds in that record's place, each under its own name, prefixed
 // for a held record's member with the holding member's name and a dot. A
 // member is read-only or editable, and states what it holds by its type: a
-// number, a number absent until it is stated, a count, a text, a path read as
-// text, or a token standing for an enumeration's value.
+// number, a number absent until it is stated, a count, a text, or a token
+// standing for an enumeration's value.
 //
 // Reading walks a table in its order; assigning finds one property in it.
 
@@ -110,7 +109,7 @@ template <typename Record>
 using ReadOnlySettingsMember = std::variant<
     SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
     SettingsRecordMember<Record, std::string>, DerivedSettingsMember<Record, std::string>,
-    SettingsRecordMember<Record, std::filesystem::path>,
+    DerivedSettingsMember<Record, std::size_t>,
     SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame,
                         DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>>,
     SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
@@ -282,16 +281,15 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::Vehi
 constexpr auto PropertiesOfSettingsRecord(
     std::type_identity<configuration::VehicleWheelContactConfiguration>) {
     using Record = configuration::VehicleWheelContactConfiguration;
-    using Profile = configuration::ContactProfileReference;
     return std::to_array<SettingsRecordProperty<Record>>({
         {"profile.profile_identifier",
          {"Profile identifier", "型面标识"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::profile, &Profile::profile_identifier>())},
-        {"profile.profile_path",
-         {"Profile file", "型面文件"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::profile, &Profile::profile_path>())},
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::string>{
+             [](const Record& wheel) { return wheel.profile.identifier(); }})},
+        {"profile.point_count",
+         {"Profile points", "型面点数"},
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::size_t>{
+             [](const Record& wheel) { return wheel.profile.size(); }})},
         {"nominal_rolling_radius_meters",
          {"Nominal rolling radius", "名义滚动半径"},
          EditableSettingsMember<Record>(SettingsMember<&Record::nominal_rolling_radius_meters>())},

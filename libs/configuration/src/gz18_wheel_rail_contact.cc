@@ -66,12 +66,11 @@ const wheel_rail_contact::WheelRailContactModel& Gz18WheelRailContact::model(
 std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
     double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
+    const auto record = LoadVehicleContactRecordFromJsonFile(
+        orvd_data_root / "vehicle_library/gz18/contact_record.json", orvd_data_root);
     return std::unique_ptr<Gz18WheelRailContact>(
         new Gz18WheelRailContact(internal::AssembleBoundWheelRailContact(
-            orvd_data_root, startup_binding, rail_profile_reference_vertical_offset_meters,
-            LoadVehicleContactRecordFromJsonFile(orvd_data_root /
-                                                 internal::kGz18ContactRecordRelativePath),
-            cross_section)));
+            startup_binding, rail_profile_reference_vertical_offset_meters, record, cross_section)));
 }
 
 }  // namespace orvd::configuration

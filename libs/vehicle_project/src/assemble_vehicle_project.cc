@@ -87,12 +87,9 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
 }
 
 AssembledVehicleProject::AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
-                                                 const std::filesystem::path& data_root,
                                                  const track_geometry::TrackGeometry* line)
     : input_(std::move(input)),
-      assembled_(WithProjectLocations(input_, [&](const auto& declarations) {
-          return configuration::AssembleMechanicalSystem(declarations, data_root);
-      })),
+      assembled_(WithProjectLocations(input_, configuration::AssembleMechanicalSystem)),
       track_range_(StationRange(line, body_placements())) {}
 
 std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext()
@@ -110,7 +107,6 @@ std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::
 
 AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
     const track_geometry::TrackGeometry* line,
-    const std::filesystem::path& data_root,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) const {
     if (project_.contact_record)
         RequireTrackForContactStartup(project_);
@@ -119,19 +115,18 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
         internal::RequireProjectContactRunIdentifiers(run);
     auto input = ResolveProjectAssemblyInput({ProjectModel(project_), std::move(run), {}},
                                              std::move(irregularity));
-    return AssembledVehicleProject(std::move(input), data_root, line);
+    return AssembledVehicleProject(std::move(input), line);
 }
 
 AssembledVehicleProject AssembleVehicleProject(
-    const VehicleProject& project, const std::filesystem::path& data_root,
+    const VehicleProject& project,
     std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     RequireVehicleProjectInvariants(project);
     const ProjectMechanicalDeclaration declaration(project);
     std::optional<track_geometry::TrackGeometry> line;
     if (project.track)
         line.emplace(configuration::BuildTrackGeometry(project.track->geometry));
-    return declaration.AssembleInitialState(line ? &*line : nullptr, data_root,
-                                            std::move(irregularity));
+    return declaration.AssembleInitialState(line ? &*line : nullptr, std::move(irregularity));
 }
 
 }  // namespace orvd::vehicle_project
