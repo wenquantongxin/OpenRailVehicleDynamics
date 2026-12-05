@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser } from './modeling_browser.ts';
-import { readJson } from './three_car_fixture.ts';
+import { pickMiddleBogie, readJson } from './three_car_fixture.ts';
 
-async function addFromLibrary(page: Page, name: string, library: string) {
-  await page.getByRole('button', { name: 'Add instance 添加实例' }).click();
+async function addFromLibrary(page: Page, name: string, library: string, row = 'subsystems') {
+  await page.locator(`[data-row="${row}"]`).getByRole('button', { name: 'Add instance 添加实例' }).click();
   const form = page.getByRole('dialog', { name: 'Add instance' });
   await form.getByLabel('Name 名称').fill(name);
   await form.getByLabel('Source 来源').selectOption('library');
@@ -33,8 +34,8 @@ async function setStation(page: Page, instance: string, target: string, meters: 
   assert.equal(Number(await input.inputValue()), meters);
 }
 
-async function addCoupler(page: Page, coupler: Record<string, number | string>) {
-  await page.locator('[data-row="force_elements"]').getByRole('button', { name: 'Create' }).click();
+async function addCoupler(page: Page, coupler: Record<string, number | string>, row = 'force_elements') {
+  await page.locator(`[data-row="${row}"]`).getByRole('button', { name: 'Create' }).click();
   await page.getByRole('button', { name: /^Point-to-point hysteretic spring/ }).click();
   const form = page.locator('form.creation-form');
   for (const [name, value] of Object.entries(coupler)) {
@@ -121,4 +122,94 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   await playback.locator('canvas').waitFor();
   await playback.getByRole('button', { name: 'Play 播放' }).click();
   await playback.getByLabel('Frame time (s) 帧时刻 (s)').filter({ hasText: /^1 s$/ }).waitFor();
+});
+
+test('create and attach objects in the middle car and connect descendant frames from the train', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const templates = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates');
+  const document = await readJson(join(templates, 'empty_rail.vehicle_project.json'));
+  document.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
+  const trainFile = 'vehicle_library/gz18/consists/three_car.json';
+  document.model.subsystems.push({ name: 'train', definition: { data_file: trainFile }, initial_values: {} });
+  const file = join(directory, 'nested.vehicle_project.json');
+  await writeFile(file, JSON.stringify(document));
+  await page.setViewportSize({ width: 1727, height: 880 });
+  await page.goto(origin);
+  const openProject = () => page.getByRole('button', { name: 'nested', exact: true }).click();
+  await openProject();
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+
+  const scope = 'train/car_2';
+  const row = (key: string) => page.locator(`[data-row="${key}"]`);
+  const selected = (address: string) => page.locator('.selection-name').filter({ hasText: address });
+  for (const key of ['subsystems', 'instance:train', 'subsystems:train', 'instance:' + scope])
+    await row(key).getByRole('button', { name: 'Open', exact: true }).click();
+  await row('bodies:' + scope).getByRole('button', { name: 'Create' }).click();
+  const form = page.locator('form.creation-form');
+  const create = form.getByRole('button', { name: 'Create 创建' });
+  await form.locator('[data-property="name"] input').fill('instrument');
+  await create.click();
+  await selected(scope + '/instrument').waitFor();
+  const body = row('rigid_body:' + scope + '/instrument');
+  await body.getByRole('button', { name: 'Open', exact: true }).click();
+  await row('markers:rigid_body:' + scope + '/instrument').getByRole('button', { name: 'Create' }).click();
+  await form.locator('[data-property="name"] input').fill('instrument_mount');
+  await create.click();
+  await selected(scope + '/instrument_mount').waitFor();
+
+  await body.locator('.row-label').click();
+  await page.getByRole('button', { name: /Change…/ }).click();
+  const change = page.locator('.attachment-change');
+  await change.getByRole('radio', { name: /Weld joint/ }).click();
+  await change.locator('[data-property="name"] input').fill('instrument_weld');
+  const parent = change.locator('[data-property="parent_frame_name"]');
+  await parent.getByRole('combobox').fill('front_bogie_frame');
+  await parent.locator('.choice-name').filter({ hasText: /^front_bogie_frame$/ }).click();
+  await change.getByRole('button', { name: /Apply/ }).click();
+  await page.locator('.attachment-section').getByRole('button', { name: /train\/car_2\/instrument_weld/ }).waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await page.locator('.attachment-summary').getByText('6 DOF', { exact: true }).waitFor();
+
+  const recipe = await readJson(join(bundledDataRoot, trainFile));
+  const extra = { ...recipe.model.vehicle_definition.point_to_point_hysteretic_springs[0],
+    name: 'instrument_spring', reference_frame_name: 'car_1/rear_coupler_mount',
+    opposite_frame_name: 'car_2/instrument_mount' };
+  await addCoupler(page, extra, 'force_elements:train');
+  await selected('train/instrument_spring').waitFor();
+
+  const instanceRow = 'subsystems:' + scope;
+  const refused = await addFromLibrary(page, 'different_wheels', 'irw', instanceRow);
+  const reason = await refused.getByRole('alert').innerText();
+  assert.match(reason, /train\/car_2\/different_wheels/);
+  assert.match(reason, /profile\.profile_identifier/);
+  await refused.getByRole('button', { name: /Cancel/ }).click();
+  await row(instanceRow).getByRole('button', { name: /Add instance/ }).click();
+  const add = page.getByRole('dialog', { name: 'Add instance' });
+  await add.getByLabel('Name 名称').fill('sensor');
+  await add.getByLabel('Source 来源').selectOption('file');
+  await add.getByLabel('Definition 定义').fill(join(templates, 'single_body.vehicle_project.json'));
+  await add.getByRole('button', { name: 'Add 添加' }).click();
+  await selected(scope + '/sensor').waitFor();
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+
+  const [train] = (await readJson(file)).model.subsystems;
+  assert.deepEqual(train.model.vehicle_definition.point_to_point_hysteretic_springs.at(-1), extra);
+  for (const car of train.model.subsystems) {
+    const middle = car.name === 'car_2';
+    const mechanics = car.model.vehicle_definition;
+    assert.equal(mechanics.rigid_bodies.some((b: { name: string }) => b.name === 'instrument'), middle);
+    assert.equal(mechanics.fixed_frames.some((m: { name: string; body_name: string }) =>
+      m.name === 'instrument_mount' && m.body_name === 'instrument'), middle);
+    assert.deepEqual(car.model.subsystems.map((i: { name: string }) => i.name), middle ? ['sensor'] : []);
+  }
+
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  await openProject();
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  await pickMiddleBogie(page, scope);
+  await row('rigid_body:' + scope + '/carbody').locator('.row-label').click();
+  await row('rigid_body:' + scope + '/front_bogie_frame').locator('.row-label').click();
+  await selected(scope + '/front_bogie_frame').waitFor();
 });

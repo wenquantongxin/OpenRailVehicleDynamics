@@ -11,18 +11,18 @@ namespace {
 
 using vehicle_project::VehicleProject;
 
-std::set<std::string> BodiesWithSolidShapes(const VehicleProject& project) {
+std::set<std::string> BodiesWithSolidShapes(
+    const std::optional<vehicle_project::VisualDefinition>& visual) {
     std::set<std::string> owners;
-    if (project.visual_definition) {
+    if (visual) {
         const auto collect = [&owners](const auto& parts) {
             for (const auto& part : parts) {
                 owners.insert(part.body_name);
             }
         };
-        const auto& visual = *project.visual_definition;
-        collect(visual.boxes);
-        collect(visual.cylinders);
-        collect(visual.spheres);
+        collect(visual->boxes);
+        collect(visual->cylinders);
+        collect(visual->spheres);
     }
     return owners;
 }
@@ -44,9 +44,10 @@ void AddDefaultCube(VehicleProject& project, const std::string& body_name) {
                             .part_order = NextVisualPartOrder(visual)});
 }
 
-bool RestoreDefaultCubes(const VehicleProject& before, VehicleProject& edited) {
+bool RestoreDefaultCubes(const std::optional<vehicle_project::VisualDefinition>& before,
+                         VehicleProject& edited) {
     const auto previous_owners = BodiesWithSolidShapes(before);
-    const auto current_owners = BodiesWithSolidShapes(edited);
+    const auto current_owners = BodiesWithSolidShapes(edited.visual_definition);
     bool restored = false;
     for (const auto& body : edited.vehicle_definition.rigid_bodies) {
         if (previous_owners.contains(body.name) && !current_owners.contains(body.name)) {

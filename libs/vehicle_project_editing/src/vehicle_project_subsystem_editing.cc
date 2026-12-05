@@ -55,13 +55,13 @@ std::filesystem::path VehicleProjectEditingSession::DocumentPath() const {
 }
 
 std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::AddSubsystem(
-    std::string name, ProjectFileReference definition) {
+    const std::string& name, ProjectFileReference definition, const std::string& owner) {
     auto edited = project_;
     const auto root = DocumentPath();
     if (!definition.data_file && definition.path.is_relative())
         definition.path = std::filesystem::absolute(root.parent_path() / definition.path);
     const auto defaults = AppendSubsystemFromFile(edited, name, std::move(definition), data_root_,
-                                                  !model_only_);
+                                                  !model_only_, owner);
     bool adopted = false;
     if (!RootWheelSettings(edited) && !defaults.empty()) {
         const auto first = std::ranges::find_if(defaults, [](const auto& source) {
@@ -92,7 +92,7 @@ std::expected<AddedSubsystem, SubjectEditRefusal> VehicleProjectEditingSession::
         }
     }
     AdoptEdit(std::move(edited));
-    return AddedSubsystem{{std::move(name)}, adopted};
+    return AddedSubsystem{{SubsystemObjectAddress(owner, name)}, adopted};
 }
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::RenameSubsystem(

@@ -281,37 +281,30 @@ RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& bod
     }
     const BodiesRelatedByJoints::Reading reading = bodies.Read(*body);
     RigidBodyAttachment attachment{.state = reading.state};
-    const bool editable = instance_path.empty();
     switch (reading.state) {
         case RigidBodyAttachmentState::kFree:
             attachment.summary = {.en = "6 DOF", .zh = "六自由度"};
-            attachment.can_take_joint = editable;
+            attachment.can_take_joint = true;
             break;
         case RigidBodyAttachmentState::kHangsOnJoint:
             attachment.summary = {.en = "Hangs on a joint", .zh = "由铰挂接"};
             attachment.joint = reading.hung_on->joint;
             attachment.held_at = reading.held_at;
-            attachment.joint->name =
-                vehicle_project::SubsystemObjectAddress(instance_path, attachment.joint->name);
-            attachment.held_at->name =
-                vehicle_project::SubsystemObjectAddress(instance_path, attachment.held_at->name);
-            attachment.can_become_free = editable;
-            attachment.can_take_joint = editable;
+            attachment.can_become_free = true;
+            attachment.can_take_joint = true;
             break;
         case RigidBodyAttachmentState::kUnattached:
             attachment.summary = {.en = "Not attached", .zh = "未接入"};
             attachment.note = Title{.en = "Neither free nor held by a joint",
                                     .zh = "既没有声明自由，也没有铰把它接到别的刚体上"};
-            attachment.can_become_free = editable;
-            attachment.can_take_joint = editable;
+            attachment.can_become_free = true;
+            attachment.can_take_joint = true;
             break;
         case RigidBodyAttachmentState::kConflicting:
             attachment.summary = {.en = "Attachment unclear", .zh = "挂接不明"};
             attachment.note = DescribeConflict(reading.closes_loop);
             break;
     }
-    if (!editable)
-        return attachment;
     attachment.frames_on_body = FramesOn(project, body_name);
     const std::vector<bool> reached = bodies.Reached(*body, attachment.joint);
     for (std::size_t other = 0; other < bodies.BodyCount(); ++other) {
@@ -319,6 +312,12 @@ RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& bod
             std::ranges::move(FramesOn(project, bodies.Body(other).name),
                               std::back_inserter(attachment.frames_it_can_be_held_at));
         }
+    }
+    if (attachment.joint) {
+        attachment.joint->name =
+            vehicle_project::SubsystemObjectAddress(instance_path, attachment.joint->name);
+        attachment.held_at->name =
+            vehicle_project::SubsystemObjectAddress(instance_path, attachment.held_at->name);
     }
     return attachment;
 }

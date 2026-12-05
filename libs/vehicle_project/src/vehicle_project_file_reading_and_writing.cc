@@ -127,17 +127,19 @@ class DocumentReader {
         return document;
     }
 
-    std::vector<SubsystemContactDefaults> Append(VehicleProject& project, std::string name,
+    std::vector<SubsystemContactDefaults> Append(std::vector<SubsystemInstance>& instances,
+                                                 std::string name, const std::string& owner,
                                                  ProjectFileReference ref, bool read_defaults) {
         std::set<std::string> names;
-        for (const auto& instance : project.subsystems)
+        for (const auto& instance : instances)
             names.insert(instance.name);
         RequireInstanceName(name, "subsystem", names);
-        const auto& source = ReadDefinition(ref, name, "definition");
+        const auto address = SubsystemObjectAddress(owner, name);
+        const auto& source = ReadDefinition(ref, address, "definition");
         std::vector<SubsystemContactDefaults> defaults;
         if (read_defaults)
-            CollectContactDefaults(source, Locate(ref, "definition"), name, defaults);
-        project.subsystems.push_back({std::move(name), source.model});
+            CollectContactDefaults(source, Locate(ref, "definition"), address, defaults);
+        instances.push_back({std::move(name), source.model});
         return defaults;
     }
 
@@ -450,8 +452,10 @@ void ApplyDeclaredInstanceInitialValues(const ProjectDocument& manifest, Subsyst
 
 std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
     VehicleProject& project, std::string name, ProjectFileReference definition,
-    const fs::path& data_root, bool read_contact_defaults) {
-    return DocumentReader(data_root).Append(project, std::move(name), std::move(definition),
+    const fs::path& data_root, bool read_contact_defaults, const std::string& owner) {
+    auto& instances = owner.empty() ? project.subsystems
+                                    : SubsystemInstanceAt(project.subsystems, owner).model.subsystems;
+    return DocumentReader(data_root).Append(instances, std::move(name), owner, std::move(definition),
                                             read_contact_defaults);
 }
 

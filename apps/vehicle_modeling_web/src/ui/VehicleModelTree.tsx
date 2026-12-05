@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { subjectKey, type CreationOffer, type ElementKindDescription, type ElementReference, type ModelTreeNode, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { subjectKey, type ElementKindDescription, type ElementReference, type ModelTreeNode, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { openRowsCarriedOver, rowsAboveSubject, rowsOpenWhenAVehicleOpens, rowsShownByFilter } from './model_tree_display_rules.ts';
@@ -27,8 +27,8 @@ export function VehicleModelTree(props: {
   /** The row whose "+" is in use. */
   creatingFromRow: string | null;
   onSelect: (subject: PropertySubject) => void;
-  onAddInstance: () => void;
-  onCreate: (rowKey: string, offers: CreationOffer[]) => void;
+  onAddInstance: ModelTreeRowSurroundings['onAddInstance'];
+  onCreate: ModelTreeRowSurroundings['onCreate'];
   onAttach: (rowKey: string, bodies: ElementReference[]) => void;
 }) {
   const { tree, selection } = props;

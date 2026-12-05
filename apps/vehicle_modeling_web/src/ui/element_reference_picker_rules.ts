@@ -7,6 +7,14 @@ import type { ElementReference, PropertyDescription } from '../service/vehicle_m
 
 export type ReferenceDescription = Extract<PropertyDescription, { valueKind: 'element_reference' }>;
 
+/** Names in a reference field are relative to the model that declares it. */
+export function elementsInModel(elements: readonly ElementReference[], owner: string): readonly ElementReference[] {
+  if (!owner) return elements;
+  const prefix = owner + '/';
+  return elements.filter((element) => element.name.startsWith(prefix))
+    .map((element) => ({ ...element, name: element.name.slice(prefix.length) }));
+}
+
 /**
  * The choices for a filter text, in outline order; null stands for naming
  * none. None comes first, and only while nothing is typed, so that what is

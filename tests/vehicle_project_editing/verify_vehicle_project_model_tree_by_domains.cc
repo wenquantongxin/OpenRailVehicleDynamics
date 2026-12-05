@@ -675,10 +675,16 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
             "scoped rows lose a kind or split a local name at a dot");
     Require(KeysOf(tree).size() == RowsOf(tree).size(), "two instance rows share a key");
-    for (const auto& entry : RowsOf(instances)) {
-        Require(entry.row->creates.empty() && entry.row->attaches.empty() && !SettingsOf(*entry.row),
-                "a child row offers structural editing or repeats root settings");
-    }
+    for (const auto& entry : RowsOf(instances))
+        Require(!SettingsOf(*entry.row), "a child row repeats root settings");
+    const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};
+    const auto& body_row = *RowOf(contents, body);
+    Require(OffersExactly(DomainTitled(contents, "Bodies"), std::array{ElementKind::kRigidBody}) &&
+                OffersOneOnOwner(*ChildTitled(body_row, "Markers"), ElementKind::kFixedFrame,
+                                 "body_name", "front_bogie_frame") &&
+                std::ranges::contains(DomainTitled(contents, "Joints").attaches, body) &&
+                OffersExactly(DomainTitled(contents, "Force elements"), kForceElementKinds),
+            "nested model actions must offer its body, local marker, attachment and forces");
 
     const auto attachment = vehicle_project_editing::ReadRigidBodyAttachment(
         root, "second/inner/front_leading_right_axlebox_carrier");
@@ -686,10 +692,9 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
                 "second/inner/front_leading_right_axlebox_carrier_pivot"} &&
             attachment.held_at == ElementReference{ElementKind::kFixedFrame,
                 "second/inner/front_leading_right_axlebox_carrier_pivot_wheelset_side_attachment"} &&
-            !attachment.can_become_free && !attachment.can_take_joint,
-            "attachment links do not select their instance, or offer a structural edit");
+            attachment.can_become_free && attachment.can_take_joint,
+            "attachment must identify its instance's endpoints and allow changing the joint");
 
-    const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};
     const auto properties = vehicle_project_editing::ReadSubjectProperties(root, body);
     const auto position = std::ranges::find_if(properties, [](const auto& reading) {
         return reading.description.name == "initial_state.position_meters";
@@ -700,9 +705,11 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(position->description.editable && !vehicle_project_editing::CanRemoveSubject(body) &&
                 vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first"}),
             "a nested body's station must be editable while its structure stays local");
+    const auto& leaf_instances = DomainTitled(contents, "Subsystems");
     Require(DomainTitled(tree, "Subsystems").adds_subsystem &&
-                !DomainTitled(instances.front().children, "Subsystems").adds_subsystem,
-            "instances are appended only to the current document");
+                DomainTitled(instances.front().children, "Subsystems").adds_subsystem &&
+                leaf_instances.adds_subsystem && leaf_instances.children.empty(),
+            "every model must allow appending an instance, even a leaf");
 }
 
 void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {

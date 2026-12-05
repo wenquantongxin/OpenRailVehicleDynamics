@@ -85,7 +85,7 @@ test('renaming an instance updates its endpoints and picked objects; a missing e
 
 test('adding a library instance, removing a connected instance and undoing restores both couplers', async (t) => {
   const { page, file } = await openTrain(t);
-  await page.getByRole('button', { name: 'Add instance 添加实例' }).click();
+  await page.locator('[data-row="subsystems"]').getByRole('button', { name: 'Add instance 添加实例' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name 名称').fill('spare');
   await dialog.getByLabel('Source 来源').selectOption('library');
@@ -159,7 +159,7 @@ test('editing a picked body changes the middle car alone, including after reopen
   revised.rigid_bodies.find((body: { name: string }) => body.name === 'front_bogie_frame').mass_kilograms = 8950;
   await writeFile(mechanics, JSON.stringify(revised));
   await page.getByRole('searchbox').fill('');
-  await page.getByRole('button', { name: 'Add instance 添加实例' }).click();
+  await page.locator('[data-row="subsystems"]').getByRole('button', { name: 'Add instance 添加实例' }).click();
   const add = page.getByRole('dialog', { name: 'Add instance' });
   await add.getByLabel('Name 名称').fill('fourth');
   await add.getByLabel('Source 来源').selectOption('file');

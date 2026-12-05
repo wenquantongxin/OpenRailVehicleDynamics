@@ -143,15 +143,10 @@ export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'cl
 
 /** A creation from a row's "+": the row, the kinds it offers, and the one chosen, whose form is shown. */
 export interface ElementCreation {
-  rowKey: string;
-  offers: CreationOffer[];
+  row: ModelTreeNode;
+  kinds: ElementKindDescription[];
   /** Null while several kinds are offered and none is chosen yet. */
   chosen: CreationOffer | null;
-}
-
-/** What a row's "+" starts: the creation form at once when it offers one kind, a choice of kinds first when it offers several. */
-export function creationFromOffers(rowKey: string, offers: readonly CreationOffer[]): ElementCreation {
-  return { rowKey, offers: [...offers], chosen: offers.length === 1 ? offers[0]! : null };
 }
 
 /** A removal waiting for the user to confirm it. */
@@ -217,7 +212,7 @@ export interface SessionState {
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
   canRemove: boolean;
-  definitions: DefinitionChoices | null;
+  definitions: (DefinitionChoices & { owner: string }) | null;
   sequenceTable: SequenceTable | null;
   plotSubject: PropertySubject | null;
   /** How the selected element is attached, read with its properties; null for every subject that is not attached. */
@@ -506,9 +501,13 @@ export class VehicleEditingSession {
   }
 
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
-  startCreation(rowKey: string, offers: readonly CreationOffer[]): Promise<void> {
+  startCreation(row: ModelTreeNode): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
+      const kinds = row.owner
+        ? readElementKinds((await this.accepted('describe_element_kinds', { owner: row.owner })).result)
+        : this.current.elementKinds;
+      const creation = { row, kinds, chosen: row.creates.length === 1 ? row.creates[0]! : null };
+      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation });
     });
   }
 
@@ -586,9 +585,10 @@ export class VehicleEditingSession {
    * is created (or when nothing was sent, because a vehicle is opening).
    */
   createElement(kind: string, name: string, properties: Readonly<Record<string, EditValue>>, attachment: AttachmentSetting | null): Promise<Refusal | null> {
+    const owner = this.current.creation?.row.owner;
     let refusal: Refusal | null = null;
     return this.enqueueOnShownProject(async () => {
-      const answer = await this.send('add_element', attachment === null ? { kind, name, properties } : { kind, name, properties, attachment });
+      const answer = await this.send('add_element', { kind, name, properties, ...(owner && { owner }), ...(attachment && { attachment }) });
       if (!answer.ok) {
         refusal = answer.refusal;
         return;
@@ -623,10 +623,10 @@ export class VehicleEditingSession {
     });
   }
 
-  startAddingInstance(): Promise<void> {
+  startAddingInstance(owner = ''): Promise<void> {
     return this.enqueueOnShownProject(async () => {
       const answer = await this.accepted('list_definitions', { directory: this.projectsDirectory() });
-      this.publish({ ...nothingPending, definitions: answer.result as DefinitionChoices });
+      this.publish({ ...nothingPending, definitions: { ...(answer.result as DefinitionChoices), owner } });
     });
   }
 
@@ -635,9 +635,10 @@ export class VehicleEditingSession {
   }
 
   addInstance(name: string, definition: DefinitionReference): Promise<Refusal | null> {
+    const owner = this.current.definitions!.owner;
     let refusal: Refusal | null = null;
     return this.enqueueOnShownProject(async () => {
-      const answer = await this.send('add_instance', { name, definition });
+      const answer = await this.send('add_instance', { name, definition, ...(owner && { owner }) });
       if (!answer.ok) {
         refusal = answer.refusal;
         return;

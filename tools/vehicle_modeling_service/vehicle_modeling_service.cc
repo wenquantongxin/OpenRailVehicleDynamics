@@ -235,7 +235,8 @@
 //            "choice_action": {"command": "<word>", "parameter": "<word>", "title": <title>,
 //                              "options": [{"label": "<text>", "value": "<value>"}, ...]} or null,
 //            "form_action": {"command": "<word>", "fields": [<field>, ...]} or null,
-//            "can_add_instance": true (on the current document's subsystem list),
+//            "can_add_instance": true (on a subsystem list),
+//            "owner": "<instance path>" (on nested rows offering creation),
 //            "children": [<node>, ...]}
 //     A choice_action starts without a selection and runs the command on confirmation.
 //     Import rows also describe a form_action with command and fields. Each field supplies its
@@ -274,7 +275,7 @@
 //     joint and the unattached ones, and creates nothing; every other node's
 //     attaches is empty. A node with neither has no "+".
 //
-//   describe_element_kinds
+//   describe_element_kinds  {"owner": "<instance path>"} (omit owner for the root)
 //     result: {"element_kinds": [{"kind": <element kind>, "title": <title>,
 //                                 "attachment": <attachment description>
 //                                               or null,
@@ -285,7 +286,7 @@
 //        "body_end_property": "<name>", "other_end_property": "<name>",
 //        "free_only_properties": ["<name>", ...]}
 //     Every element kind, in the order above, with the name people know it by
-//     and its properties described in the order get_properties returns them.
+//     and its properties in get_properties order, using the owner's reference frame.
 //     An optional link {"title": <title>, "subject": <subject>} leads from
 //     this element's properties to related settings.
 //     editable says whether the kind's property can be edited at all.
@@ -308,7 +309,7 @@
 //     in declaration order: the outline order.
 //
 //   list_definitions {"directory": "<project directory>"} lists projects as {name,file}
-//     and library definitions as {name,data_file}. add_instance takes name and definition,
+//     and library definitions as {name,data_file}. add_instance takes name, optional owner and definition,
 //     using a {file} or {data_file} source. It imports the model and returns the new
 //     subject, with a bilingual note when the instance supplied the root's shared settings.
 //   get_properties  {"subject": <subject>}
@@ -349,7 +350,8 @@
 //     joint's end on the body may name, the body and then its fixed frames,
 //     and frames_it_can_be_held_at what its other end may name: every frame on
 //     a body this body does not reach through joints once the joint it hangs
-//     on is taken away, body by body, each before its fixed frames.
+//     on is taken away, body by body, each before its fixed frames. Candidate names are
+//     relative to the body's model; joint and held_at carry their full selection addresses.
 //
 //   edit_sequence {sequence: {group, table, index: null}, operation, index, [to], [choice]}
 //     Insert, remove or move one row in declaration order as one undo step. Row indices
@@ -401,6 +403,8 @@
 //                 "properties": {"<property name>": <value>, ...},
 //                 "attachment": <attachment choice>}
 //     result: {"element": <element>}
+//     The optional owner names the instance receiving the element, or the root when omitted.
+//     Names in properties and the joint choice are relative to that model.
 //     Appends a new element to its kind's records: the record's default value
 //     with this name and the given properties, each read and checked as
 //     set_property reads and checks it. properties is required and may be
@@ -622,6 +626,7 @@ using Json = nlohmann::ordered_json;
 using orvd::vehicle_project::ElementGroup;
 using orvd::vehicle_project::ElementKind;
 using orvd::vehicle_project::ElementReference;
+using orvd::vehicle_project::SubsystemObjectAddress;
 using orvd::vehicle_project::VehicleProject;
 using orvd::vehicle_project::VehicleProjectFileLocation;
 using orvd::vehicle_project_editing::CurveRowField;
@@ -1096,14 +1101,15 @@ Json EncodeChoiceOptions(const std::vector<ModelTreeChoiceOption>& options) {
     return listed;
 }
 
-Json EncodeModelTreeNode(const ModelTreeNode& node) {
+Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {}) {
     Json creates = Json::array();
     for (const ModelTreeCreationOffer& offer : node.creates) {
         creates.push_back(EncodeCreationOffer(offer));
     }
+    const auto* instance = node.subject ? std::get_if<InstanceSubject>(&*node.subject) : nullptr;
     Json children = Json::array();
     for (const ModelTreeNode& child : node.children) {
-        children.push_back(EncodeModelTreeNode(child));
+        children.push_back(EncodeModelTreeNode(child, instance ? instance->path : owner));
     }
     Json encoded{
         {"key", node.key},
@@ -1123,6 +1129,8 @@ Json EncodeModelTreeNode(const ModelTreeNode& node) {
         {"children", std::move(children)}};
     if (node.adds_subsystem)
         encoded["can_add_instance"] = true;
+    if (!owner.empty() && (!node.creates.empty() || node.adds_subsystem))
+        encoded["owner"] = owner;
     if (node.form_action) {
         Json fields = Json::array();
         for (const auto& field : node.form_action->fields)
@@ -1630,21 +1638,25 @@ std::expected<RigidBodyAttachmentChoice, SubjectEditRefusal> DecodeAttachmentCho
         return FreeInWorldAttachment{};
     }
     const Json& joint = attachment.at("joint");
+    const auto joint_name = joint.at("name").get<std::string>();
+    const auto scope = body.name.substr(0, body.name.rfind('/') + 1);
     const ElementReference joint_element{ElementKindNamed(joint.at("kind").get<std::string>()),
-                                         joint.at("name").get<std::string>()};
+                                         scope + joint_name};
     std::expected<PropertyValuesByName, SubjectEditRefusal> properties =
         DecodeGivenProperties(joint_element, joint.at("properties"));
     if (!properties.has_value()) {
         return std::unexpected(properties.error());
     }
     return JointAttachment{.kind = joint_element.kind,
-                           .name = joint_element.name,
+                           .name = joint_name,
                            .properties = *std::move(properties)};
 }
 
 Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
+    const auto owner = request.value("owner", std::string{});
+    const auto name = request.at("name").get<std::string>();
     const ElementReference element{ElementKindNamed(request.at("kind").get<std::string>()),
-                                   request.at("name").get<std::string>()};
+                                   SubsystemObjectAddress(owner, name)};
     const std::expected<PropertyValuesByName, SubjectEditRefusal> properties =
         DecodeGivenProperties(element, request.at("properties"));
     if (!properties.has_value()) {
@@ -1655,7 +1667,7 @@ Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSessio
             return Refused(id, element, std::nullopt,
                            "only a rigid body is created with an attachment");
         }
-        const auto created = session.AddElement(element.kind, element.name, *properties);
+        const auto created = session.AddElement(element.kind, name, *properties, owner);
         if (!created.has_value()) {
             return RefusedEdit(id, created.error());
         }
@@ -1670,7 +1682,7 @@ Json AddElement(const Json& id, const Json& request, VehicleProjectEditingSessio
     if (!attachment.has_value()) {
         return RefusedEdit(id, attachment.error());
     }
-    const auto created = session.AddRigidBody(element.name, *properties, *attachment);
+    const auto created = session.AddRigidBody(name, *properties, *attachment, owner);
     if (!created.has_value()) {
         return RefusedEdit(id, created.error());
     }
@@ -1813,8 +1825,14 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "get_properties")
             return GetProperties(id, request, open_session);
         if (command == "describe_element_kinds") {
-            return Accepted(id, open_session,
-                            DescribeElementKinds(open_session.project().reference_frame(), open_session.model_only()));
+            const auto owner = request.value("owner", std::string{});
+            const auto& project = open_session.project();
+            auto frame = project.reference_frame();
+            if (!owner.empty()) {
+                const auto& state = orvd::vehicle_project::SubsystemInstanceAt(project.subsystems, owner).model.initial_state;
+                frame = state ? state->reference_frame : orvd::vehicle_project::InitialStateReferenceFrame::kWorld;
+            }
+            return Accepted(id, open_session, DescribeElementKinds(frame, open_session.model_only()));
         }
         if (command == "replace_track_geometry") {
             open_session.ReplaceTrackGeometry(
@@ -1869,7 +1887,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             const auto& ref = request.at("definition");
             const bool library = ref.contains("data_file");
             const auto added = open_session.AddSubsystem(request.at("name").get<std::string>(),
-                {library, ref.at(library ? "data_file" : "file").get<std::string>()});
+                {library, ref.at(library ? "data_file" : "file").get<std::string>()},
+                request.value("owner", std::string{}));
             if (!added)
                 return RefusedEdit(id, added.error());
             Json result{{"subject", EncodeSubject(added->subject)}};

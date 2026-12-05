@@ -6,7 +6,7 @@ import type { SendCommand } from '../src/service/modeling_server_command_channel
 import { rowPathOfSubject, rowWithKey } from '../src/service/find_model_tree_rows.ts';
 import type { ProjectJob } from '../src/service/project_job.ts';
 import { readProperties, rotationByAngles, type ElementReference, type PropertySubject, type RotationReading } from '../src/service/vehicle_modeling_service_protocol.ts';
-import { checkStatus, creationFromOffers, VehicleEditingSession, previewIsStale, type OpenChoice, type SessionState } from '../src/session/vehicle_editing_session.ts';
+import { checkStatus, VehicleEditingSession, previewIsStale, type OpenChoice, type SessionState } from '../src/session/vehicle_editing_session.ts';
 import { FakeVehicleModelingService, fakeVehicle, type FakeSavedProject } from './fake_vehicle_modeling_service.ts';
 
 // The session's sequencing against a service that follows the protocol: what
@@ -784,6 +784,7 @@ test('undo or redo drops a selection the project no longer has, and asks nothing
 test('instance actions retain the addressed selection and edit its own initial vector', async () => {
   const service = serviceWithTwoVehicles();
   const instance = { instance: 'pair.left' };
+  const nested = { instance: 'pair.left/another' };
   const note = { en: 'Settings copied from this instance.', zh: '已采用此实例的设置。' };
   const child = { element: { kind: body.kind, name: 'pair.left/member' } };
   const renamed = { element: { ...child.element, name: 'middle/member' } };
@@ -798,8 +799,12 @@ test('instance actions retain the addressed selection and edit its own initial v
     calls.push([command, args]);
     switch (command) {
       case 'list_definitions': return accepted(choices);
-      case 'add_instance': return accepted({ subject: instance, note });
-      case 'get_model_tree': return accepted({ nodes: [instance, child, renamed].map(row) });
+      case 'add_instance': return accepted({ subject: args.owner ? nested : instance, note });
+      case 'get_model_tree': return accepted({ nodes: [row(instance), row(child), row(renamed), row(nested), {
+        ...row(instance), key: 'members', subject: null, owner: instance.instance,
+        creates: [{ kind: body.kind, fixed_properties: {} }],
+      }] });
+      case 'add_element': return accepted({ element: child.element });
       case 'get_properties': return accepted({ properties: [], attachment: null, can_remove: 'instance' in (args.subject as PropertySubject) });
       case 'set_property': return accepted({ subject: args.subject });
       case 'undo': return accepted({ subject: renamed });
@@ -809,7 +814,7 @@ test('instance actions retain the addressed selection and edit its own initial v
   });
   await session.start(projectsDirectory, { open: startingAt(vehicle), select: null });
   await session.startAddingInstance();
-  assert.deepEqual(session.state.definitions, choices);
+  assert.deepEqual(session.state.definitions, { ...choices, owner: '' });
   await session.addInstance(instance.instance, { data_file: choices.library[0]!.data_file });
   assert.deepEqual(session.state.selection, instance);
   assert.deepEqual(session.state.selectionNote, note);
@@ -827,21 +832,28 @@ test('instance actions retain the addressed selection and edit its own initial v
   await session.undo();
   assert.deepEqual(calls.find(([command]) => command === 'undo')?.[1], { subject: child });
   assert.deepEqual(session.state.selection, renamed);
+
+  const members = rowWithKey(session.state.modelTree!, 'members')!;
+  await session.startCreation(members);
+  assert.deepEqual(calls.at(-1), ['describe_element_kinds', { owner: instance.instance }]);
+  assert.equal(session.state.creation?.chosen?.kind, body.kind);
+  await session.createElement(body.kind, 'member', {}, { free: true });
+  assert.deepEqual(calls.find(([command]) => command === 'add_element')?.[1],
+    { owner: instance.instance, kind: body.kind, name: 'member', properties: {}, attachment: { free: true } });
+  assert.deepEqual(session.state.selection, child);
+
+  await session.startAddingInstance(instance.instance);
+  await session.addInstance('another', { file: 'source.json' });
+  assert.deepEqual(calls.filter(([command]) => command === 'add_instance').at(-1)?.[1],
+    { owner: instance.instance, name: 'another', definition: { file: 'source.json' } });
+  assert.deepEqual(session.state.selection, nested);
 });
 
-test('a row offering one kind opens its form at once, with what the row fixes; a row offering several asks for a kind first', async () => {
-  const one = [{ kind: 'kind_a', fixedProperties: { owner_ref: 'a' } }];
-  const several = [
-    { kind: 'kind_a', fixedProperties: {} },
-    { kind: 'kind_b', fixedProperties: {} },
-  ];
-  assert.deepEqual(creationFromOffers('a row', one), { rowKey: 'a row', offers: one, chosen: one[0] });
-  assert.deepEqual(creationFromOffers('a row', several), { rowKey: 'a row', offers: several, chosen: null });
-
+test('a row offering several kinds asks for a kind first', async () => {
   const { service, session } = await openedSession();
   const forces = rowWithKey(session.state.modelTree!, 'domain/forces')!;
-  await session.startCreation(forces.key, forces.creates);
-  assert.deepEqual([session.state.creation?.rowKey, session.state.creation?.chosen], ['domain/forces', null]);
+  await session.startCreation(forces);
+  assert.deepEqual([session.state.creation?.row.key, session.state.creation?.chosen], ['domain/forces', null]);
   await session.chooseCreationOffer(forces.creates[1]!);
   assert.equal(session.state.creation?.chosen?.kind, 'kind_bar');
   await session.cancelCreation();
@@ -853,7 +865,7 @@ test('creating sends what is given beside what the row fixes, then selects the e
   const { service, session } = await openedSession();
   await session.select(subject(body));
   const framesOfB = rowWithKey(session.state.modelTree!, 'frames/body_b')!;
-  await session.startCreation(framesOfB.key, framesOfB.creates);
+  await session.startCreation(framesOfB);
   const offer = session.state.creation!.chosen!;
   assert.deepEqual(offer, { kind: 'kind_frame', fixedProperties: { body_ref: 'body_b' } });
   assert.equal(session.state.selection, null);
@@ -889,7 +901,7 @@ test('a marker is created with its orientation given by three angles, and aligne
 test('a refused creation changes nothing and names the property at fault, which the form shows', async () => {
   const { service, session } = await openedSession();
   const framesOfA = rowWithKey(session.state.modelTree!, 'frames/body_a')!;
-  await session.startCreation(framesOfA.key, framesOfA.creates);
+  await session.startCreation(framesOfA);
   const sent = service.log.length;
   const taken = await session.createElement('kind_frame', 'frame_a', { body_ref: 'body_a' }, null);
   assert.equal(taken?.property, 'name');
@@ -1031,7 +1043,7 @@ test('nothing asked for against the shown project while another vehicle opens is
   // The panels still show the first vehicle; everything asked for against it now must not reach the second.
   const edited = session.setProperty(subject(body), 'size_quantity', 99);
   const created = session.createElement('kind_frame', 'frame_b', { body_ref: 'body_a' }, null);
-  const others = [session.select(subject(spring)), session.undo(), session.redo(), session.requestRemoval({ element: spring }), session.startCreation('domain/bodies', [{ kind: 'kind_body', fixedProperties: {} }]), session.save(), session.startSaveAs()];
+  const others = [session.select(subject(spring)), session.undo(), session.redo(), session.requestRemoval({ element: spring }), session.startCreation(rowWithKey(session.state.modelTree!, 'domain/bodies')!), session.save(), session.startSaveAs()];
   releaseOpen();
   await opening;
   await Promise.all(others);
@@ -1180,7 +1192,7 @@ test('a selected body is read with its attachment, and every other subject with 
 test('a body is created free or hanging on a joint, each in one edit, and is then selected', async () => {
   const { service, session } = await openedSession();
   const bodies = rowWithKey(session.state.modelTree!, 'domain/bodies')!;
-  await session.startCreation(bodies.key, bodies.creates);
+  await session.startCreation(bodies);
   let sent = service.log.length;
   assert.equal(await session.createElement('kind_body', 'body_free', { size_quantity: 3, offset_quantity: [1, 0, 0] }, { free: true }), null);
   assert.deepEqual(service.log[sent]?.commandArguments, {
@@ -1192,7 +1204,7 @@ test('a body is created free or hanging on a joint, each in one edit, and is the
   assert.deepEqual(session.state.selection, subject({ kind: 'kind_body', name: 'body_free' }));
   assert.deepEqual([session.state.attachment?.joint, session.state.attachment?.canBecomeFree], [null, false]);
 
-  await session.startCreation(bodies.key, bodies.creates);
+  await session.startCreation(bodies);
   sent = service.log.length;
   assert.equal(await session.createElement('kind_body', 'body_held', { size_quantity: 2 }, jointSetting('kind_weld', 'weld_held', { end_parent: 'frame_a', gap_quantity: 2 })), null);
   assert.deepEqual(commandsSince(service, sent), ['add_element', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree', 'get_properties']);

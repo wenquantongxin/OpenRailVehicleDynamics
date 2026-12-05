@@ -3,11 +3,11 @@ import type { DefinitionChoices, DefinitionReference, Refusal } from '../service
 import { CenteredModalDialog } from './CenteredModalDialog.tsx';
 
 export function AddInstanceDialog(props: {
-  choices: DefinitionChoices;
+  choices: DefinitionChoices & { owner: string };
   onAdd: (name: string, definition: DefinitionReference) => Promise<Refusal | null>;
   onCancel: () => void;
 }) {
-  const { projects, library } = props.choices;
+  const { projects, library, owner } = props.choices;
   const [source, setSource] = useState(projects.length ? 'project' : library.length ? 'library' : 'file');
   const [pending, setPending] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
@@ -26,6 +26,7 @@ export function AddInstanceDialog(props: {
   return (
     <CenteredModalDialog en="Add instance" zh="添加实例" className="command-form-dialog" onDismiss={() => { if (!pending) props.onCancel(); }}>
       <form onSubmit={submit}>
+        {owner && <p className="form-note">In 所属层 · {owner}</p>}
         <label>Name 名称<input name="name" required autoFocus /></label>
         <label>Source 来源
           <select className="token-select" value={source} onChange={(e) => { setSource(e.target.value); setReason(null); }}>

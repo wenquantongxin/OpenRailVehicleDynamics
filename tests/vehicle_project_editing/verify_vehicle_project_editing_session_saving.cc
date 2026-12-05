@@ -386,6 +386,24 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     const vehicle_project::ProjectFileReference train{
         false, vehicle_project::VehicleProjectFilePath({folder, "two_cars"})};
 
+    auto assembly = empty;
+    assembly.subsystems.push_back({"assembly", {}});
+    VehicleProjectEditingSession nested(std::move(assembly), data_root);
+    const auto adopted = RequireAccepted(nested.AddSubsystem("first", car, "assembly"),
+                                         "add first contact model below a leaf");
+    Require(adopted.subject == InstanceSubject{"assembly/first"} && adopted.adopted_contact_settings &&
+                RootWheelSettings(nested.project())->profile == gz18.contact_record.wheel.profile,
+            "a nested import must adopt contact settings at the root and return its complete address");
+    const vehicle_project::ProjectFileReference irw{true, "vehicle_library/irw/subsystem.json"};
+    const auto conflict = nested.AddSubsystem("other", irw, "assembly");
+    Require(!conflict && conflict.error().subject == PropertySubject{InstanceSubject{"assembly/other"}} &&
+                conflict.error().property_name == "profile.profile_identifier" &&
+                nested.project().subsystems.front().model.subsystems.size() == 1,
+            "a conflicting nested import must identify its own instance and leave its owner intact");
+    nested.Undo();
+    Require(!RootWheelSettings(nested.project()) && nested.project().subsystems.front().model.subsystems.empty(),
+            "one undo must restore the empty instance and the root settings together");
+
     empty.initial_state.load_condition_identifier = "parent_load";
     VehicleProjectEditingSession parent(std::move(empty), data_root);
     const auto group = RequireAccepted(parent.AddSubsystem("train", train), "add the composed project");

@@ -334,7 +334,7 @@ async function checkStructuralEditing(origin: string, vehicle: ProjectStartingPo
   assert.ok(frameReferences.length > 0 && frameReferences.every((reference) => reference.referencedKinds.includes(bodyKind)));
   const bodyRow = rowPathOfSubject(session.state.modelTree!, { element: body })?.at(-1) ?? fail('the new body has no row in the model tree');
   const offering = treeRows(bodyRow.children).find((row) => row.creates.some((offer) => offer.kind === frameKind)) ?? fail('no row under the new body offers a frame');
-  await settled(session, session.startCreation(offering.key, offering.creates));
+  await settled(session, session.startCreation(offering));
   const frameOffer = session.state.creation?.chosen ?? fail('the row under the body offers more than a frame');
   assert.ok(Object.keys(frameOffer.fixedProperties).length > 0, 'the frame offered under the body fixes nothing');
   const frame = await created(frameKind, 'structural_check_frame', frameOffer.fixedProperties);
@@ -435,7 +435,7 @@ async function checkOrientationEditing(origin: string, vehicle: ProjectStartingP
   // A marker created with its orientation, through the offer of the first drawn body's row.
   const bodyRow = rowPathOfSubject(session.state.modelTree!, { element: preview.rigidBodies[0]!.element })?.at(-1) ?? fail('the first drawn body has no row');
   const offering = treeRows(bodyRow.children).find((row) => row.creates.some((offer) => offer.kind === marker.kind)) ?? fail('no row under the body offers a marker');
-  await settled(session, session.startCreation(offering.key, offering.creates));
+  await settled(session, session.startCreation(offering));
   const offer = session.state.creation?.chosen ?? fail('the row under the body offers more than a marker');
   const markerKind = state.elementKinds.find((kind) => kind.kind === marker.kind) ?? fail('the marker kind is not described');
   const rotationName = markerKind.properties.find((property) => property.valueKind === 'rotation' && property.editable)?.name ?? fail('a marker is created without its orientation');
@@ -987,6 +987,10 @@ async function checkOwnedInstances(origin: string, directory: string, simulate: 
   };
   await accepted('open_vehicle_project', { name: 'train', directory: sources });
   await accepted('set_property', { subject: subject('car_2'), property, value: 9000 });
+  const draftDirectory = join(directory, 'unsaved-train');
+  const draft = await accepted('freeze_project', { directory: draftDirectory }) as { file: string };
+  assert.ok((await run(draft.file, draftDirectory, 'unsaved-result')).equals(expected),
+    'freezing the unsaved edit must use the new mass of the middle bogie');
   await rm(sources, { recursive: true });
   await accepted('undo');
   assert.deepEqual(await masses(), [8900, 8900, 8900]);

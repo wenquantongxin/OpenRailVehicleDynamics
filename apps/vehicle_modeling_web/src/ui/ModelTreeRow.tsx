@@ -9,7 +9,6 @@ import {
   sameSubject,
   subjectElement,
   subjectKey,
-  type CreationOffer,
   type ElementKindDescription,
   type ElementReference,
   type ModelTreeNode,
@@ -44,8 +43,8 @@ export interface ModelTreeRowSurroundings {
   creatingFromRow: string | null;
   onToggle: (key: string) => void;
   onSelect: (subject: PropertySubject) => void;
-  onAddInstance: () => void;
-  onCreate: (rowKey: string, offers: CreationOffer[]) => void;
+  onAddInstance: (owner?: string) => void;
+  onCreate: (row: ModelTreeNode) => void;
   onAttach: (rowKey: string, bodies: ElementReference[]) => void;
 }
 
@@ -135,7 +134,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
           </span>
         )}
         {row.canAddInstance && (
-          <button type="button" className="create-button" aria-label="Add instance 添加实例" title="Add instance 添加实例" onClick={surroundings.onAddInstance}>+</button>
+          <button type="button" className="create-button" aria-label="Add instance 添加实例" title="Add instance 添加实例" onClick={() => surroundings.onAddInstance(row.owner)}>+</button>
         )}
         {hasCreateButton(row) && (
           <button
@@ -143,7 +142,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
             className="create-button"
             aria-label="Create"
             title="Create · 新建"
-            onClick={() => (row.creates.length > 0 ? surroundings.onCreate(row.key, row.creates) : surroundings.onAttach(row.key, row.attaches))}
+            onClick={() => (row.creates.length > 0 ? surroundings.onCreate(row) : surroundings.onAttach(row.key, row.attaches))}
           >
             <span aria-hidden="true">+</span>
           </button>

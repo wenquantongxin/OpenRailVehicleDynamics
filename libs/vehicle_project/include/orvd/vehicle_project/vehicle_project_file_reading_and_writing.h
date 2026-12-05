@@ -26,13 +26,12 @@ struct SubsystemContactDefaults {
     std::string load_condition_identifier;
 };
 
-// Import a fresh, independent model into the editable root. Pass an absolute file or a data-root
-// reference.
+// Import an independent model under the given owner. Pass an absolute file or a data-root reference.
 // When composing a runnable root, also read the incoming definition's wheel-rail defaults.
 std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
     VehicleProject& project, std::string name, ProjectFileReference definition,
     const std::filesystem::path& data_root,
-    bool read_contact_defaults = false);
+    bool read_contact_defaults = false, const std::string& owner = {});
 
 // Change the instance and its declaring source row together when editing a manifest.
 void RenameSubsystemInstance(VehicleProject& project, const std::string& name,

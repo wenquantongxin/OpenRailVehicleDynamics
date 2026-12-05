@@ -38,7 +38,8 @@
 //   A project without a line marks the domain unconfigured.
 // - Subsystems: instances in declaration order. Each instance lists its own bodies,
 //   joints, forces, contact declarations and nested instances. An instance and its
-//   elements are addressed from the root; only root rows offer editing actions.
+//   elements are addressed from the root. A row creates elements in its own model;
+//   fixed reference properties are relative to that model.
 // A row's offers say what its "+" creates and with which properties fixed: a
 // marker or shape on its body, a contact interface on its carrier. A row with neither
 // offers nor bodies to attach has no "+".

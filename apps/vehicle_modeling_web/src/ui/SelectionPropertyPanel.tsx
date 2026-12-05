@@ -11,6 +11,7 @@ import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { ElementCreationForm, type CreateElement } from './ElementCreationForm.tsx';
 import { ElementCreationHead } from './ElementCreationHead.tsx';
 import { ElementRemovalConfirmation } from './ElementRemovalConfirmation.tsx';
+import { elementsInModel } from './element_reference_picker_rules.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
@@ -45,13 +46,11 @@ export function SelectionPropertyPanel(props: {
   const { state } = props;
   const { selection, creation, attachmentChange } = state;
   const outline = state.outline?.elements ?? [];
-  const elements = outline.filter((element) => !element.name.includes('/'));
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
-  const address = selectedElement?.name ?? '';
-  const scope = address.slice(0, address.lastIndexOf('/') + 1);
-  const propertyElements = scope ? outline.filter((entry) => entry.name.startsWith(scope))
-    .map((entry) => ({ ...entry, name: entry.name.slice(scope.length) })) : outline;
+  const address = attachmentChange?.body?.element.name ?? selectedElement?.name ?? '';
+  const owner = creation ? creation.row.owner ?? '' : address.substring(0, address.lastIndexOf('/'));
+  const elements = elementsInModel(outline, owner);
   const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
   const attachmentOf = (kind: string) => state.elementKinds.find((each) => each.kind === kind)?.attachment ?? null;
@@ -60,7 +59,7 @@ export function SelectionPropertyPanel(props: {
       <SubjectPropertyList
         selection={selection}
         properties={state.properties}
-        elements={propertyElements}
+        elements={elements}
         kinds={state.elementKinds}
         editRefusal={state.editRefusal}
         checkRefusals={state.check?.report.refusals ?? []}
@@ -93,20 +92,19 @@ export function SelectionPropertyPanel(props: {
       onRemove={state.canRemove ? () => props.onRequestRemoval(subject) : null} />;
   let shown;
   if (creation !== null) {
-    const fromRow = rowWithKey(tree, creation.rowKey);
-    const chosen = creation.chosen;
+    const { row, kinds, chosen } = creation;
     shown = (
       <>
-        <ElementCreationHead fromRow={fromRow} kindTitle={chosen === null ? null : elementKindTitle(state.elementKinds, chosen.kind)} />
+        <ElementCreationHead fromRow={row} kindTitle={chosen === null ? null : elementKindTitle(kinds, chosen.kind)} />
         {chosen === null ? (
-          <CreationOfferChooser kinds={state.elementKinds} offers={creation.offers} onChoose={props.onChooseCreationOffer} onCancel={props.onCancelCreation} />
+          <CreationOfferChooser kinds={kinds} offers={row.creates} onChoose={props.onChooseCreationOffer} onCancel={props.onCancelCreation} />
         ) : (
           <ElementCreationForm
-            key={`${creation.rowKey}/${chosen.kind}`}
-            kind={state.elementKinds.find((kind) => kind.kind === chosen.kind)!}
+            key={`${row.key}/${chosen.kind}`}
+            kind={kinds.find((kind) => kind.kind === chosen.kind)!}
             fixedProperties={chosen.fixedProperties}
-            elements={outline}
-            kinds={state.elementKinds}
+            elements={elements}
+            kinds={kinds}
             onCreate={props.onCreate}
             onCancel={props.onCancelCreation}
           />

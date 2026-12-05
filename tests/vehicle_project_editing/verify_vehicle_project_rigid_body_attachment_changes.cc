@@ -376,6 +376,56 @@ void VerifyConflictingBodyChangesNothing(const ReferenceVehicle& gz18) {
 
 // --- Creating ----------------------------------------------------------------
 
+void VerifyNestedAttachment(const ReferenceVehicle& gz18) {
+    vehicle_project::SubsystemDefinition leaf;
+    leaf.vehicle_definition.rigid_bodies.push_back({.name = "base"});
+    vehicle_project::SubsystemDefinition group;
+    group.subsystems = {{"left", leaf}, {"right", leaf}};
+    auto project = PlacedProjectWithContact(gz18);
+    project.subsystems.push_back({"group", std::move(group)});
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
+    const std::string owner = "group/right";
+    const auto& instances = session.project().subsystems;
+    const auto model = [&]() -> const auto& { return SubsystemInstanceAt(instances, owner).model; };
+
+    const ElementReference marker{ElementKind::kFixedFrame, owner + "/mount"};
+    const auto made = session.AddElement(marker.kind, "mount",
+                                         {{"body_name", ReferencedElementName{"base"}}}, owner);
+    Require(RequireAccepted(made, "add a nested marker") == marker && !model().initial_state,
+            "a marker must keep its address and leave an absent initial state absent");
+
+    RequireAccepted(session.SetRigidBodyAttachment(owner + "/base", FreeInWorldAttachment{}),
+                    "free the base in its own model");
+    Require(model().initial_state->free_bodies.front().body_name == "base" &&
+                model().initial_state->reference_frame == vehicle_project::InitialStateReferenceFrame::kWorld,
+            "freeing a body in a layer without initial state must store its initial pose");
+    session.Undo();
+    Require(!model().initial_state, "undo must restore the absent state");
+    Require(RequireAccepted(session.AddRigidBody("payload", Box(), FreeInWorldAttachment{}, owner),
+                            "create a free body in a nested model") == RigidBody(owner + "/payload") &&
+                model().initial_state->free_bodies.front().body_name == "payload",
+            "creating a free body in a layer without initial state must store its initial pose");
+    const ElementReference weld{ElementKind::kWeldJoint, owner + "/weld"};
+    Require(RequireAccepted(session.SetRigidBodyAttachment(owner + "/base",
+                JointAttachment{weld.kind, "weld", Ends("payload", "mount")}), "add nested weld") == weld,
+            "the new weld must be selected by full address");
+    const auto attachment = ReadRigidBodyAttachment(session.project(), owner + "/base");
+    Require(attachment.joint == weld && attachment.held_at == RigidBody(owner + "/payload") &&
+                std::ranges::contains(attachment.frames_it_can_be_held_at, RigidBody("payload")),
+            "the current support must remain a legal local candidate for a replacement joint");
+    const auto& record = model().vehicle_definition.weld_joints.front();
+    Require(record.parent_frame_name == "payload" && record.child_frame_name == "mount" &&
+                SubsystemInstanceAt(instances, "group/left").model.vehicle_definition.fixed_frames.empty(),
+            "joint endpoints must be local and edits confined to the addressed model");
+    const auto bad = session.SetRigidBodyAttachment(owner + "/base",
+        JointAttachment{weld.kind, "weld", Ends("mount", "base")});
+    Require(!bad && bad.error().subject == vehicle_project_editing::PropertySubject{weld} &&
+                bad.error().property_name == "parent_frame_name",
+            "a refused nested attachment must name the joint's complete address and field");
+    session.Undo();
+    Require(model().vehicle_definition.weld_joints.empty(), "one undo must remove the nested weld");
+}
+
 // A new free rigid body takes the supplied initial position.
 void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
@@ -497,6 +547,7 @@ int main(int argc, char** argv) {
         VerifyIrwWheelPivot(irw);
         VerifyUnattachedBody(gz18);
         VerifyConflictingBodyChangesNothing(gz18);
+        VerifyNestedAttachment(gz18);
         VerifyCreatingAFreeBody(gz18);
         VerifyCreatingABodyWithAJoint(gz18);
         VerifyCreationRefusals(gz18);

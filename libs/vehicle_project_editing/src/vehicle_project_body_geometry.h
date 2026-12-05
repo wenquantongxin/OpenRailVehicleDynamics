@@ -9,7 +9,7 @@ namespace orvd::vehicle_project_editing::internal {
 void AddDefaultCube(vehicle_project::VehicleProject& project, const std::string& body_name);
 
 // Returns whether any surviving body received a replacement cube.
-bool RestoreDefaultCubes(const vehicle_project::VehicleProject& before,
+bool RestoreDefaultCubes(const std::optional<vehicle_project::VisualDefinition>& before,
                          vehicle_project::VehicleProject& edited);
 
 }  // namespace orvd::vehicle_project_editing::internal

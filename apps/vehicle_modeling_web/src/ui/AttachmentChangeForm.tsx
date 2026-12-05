@@ -61,7 +61,7 @@ export function AttachmentChangeForm(props: {
     if ('free' in choice) return;
     const kind = kinds.find((each) => each.kind === choice.jointKind)!;
     const start = Object.keys(entries).length > 0 ? entriesCarriedOver(kind, entries) : entriesStartingFrom(kind, body.jointProperties);
-    setEntries(withReferenceChosen(start, description.bodyEndProperty, body.element.name));
+    setEntries(withReferenceChosen(start, description.bodyEndProperty, attachment.framesOnBody[0]!.name));
   };
 
   const apply = async (): Promise<void> => {

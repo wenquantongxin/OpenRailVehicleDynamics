@@ -166,10 +166,10 @@ export function VehicleModelingInterface() {
           kinds={state.elementKinds}
           openedVehicle={state.vehicle}
           selection={state.selection}
-          creatingFromRow={state.creation?.rowKey ?? state.attachmentChange?.fromRow?.rowKey ?? null}
+          creatingFromRow={state.creation?.row.key ?? state.attachmentChange?.fromRow?.rowKey ?? null}
           onSelect={select}
-          onCreate={(rowKey, offers) => void session.startCreation(rowKey, offers)}
-          onAddInstance={() => void session.startAddingInstance()}
+          onCreate={(row) => void session.startCreation(row)}
+          onAddInstance={(owner) => void session.startAddingInstance(owner)}
           onAttach={(rowKey, bodies) => void session.startAttaching(rowKey, bodies)}
         />
         {(!state.modelOnly || showStartPage) && <VehicleModelView

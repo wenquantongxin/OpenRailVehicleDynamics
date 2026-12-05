@@ -43,7 +43,6 @@ class ElementRowKeys {
     [[nodiscard]] std::string Address(const std::string& name) const {
         return SubsystemObjectAddress(path_, name);
     }
-    [[nodiscard]] bool AtRoot() const { return path_.empty(); }
 
     std::string KeyOf(const ElementReference& element) {
         const std::size_t count = ++listed_[{element.kind, element.name}];
@@ -111,29 +110,28 @@ std::map<std::string, std::vector<ElementReference>> GeometryByBody(const auto& 
 // Every rigid body with its markers and geometry, then the markers whose body
 // the project does not have. A marker is listed under the first body of its
 // body's name.
-ModelTreeNode DescribeBodies(const auto& project, ElementRowKeys& keys) {
+ModelTreeNode DescribeBodies(const VehicleProject& root, const auto& project, ElementRowKeys& keys,
+                             ModelTreeNode& joints) {
     ModelTreeNode bodies{.key = keys.DomainKey("bodies"), .title = Title{.en = "Bodies", .zh = "刚体"}};
-    if (keys.AtRoot())
-        bodies.creates.push_back({.kind = ElementKind::kRigidBody});
+    bodies.creates.push_back({.kind = ElementKind::kRigidBody});
     const auto& frames = project.vehicle_definition.fixed_frames;
     std::vector<bool> listed(frames.size(), false);
     auto parts_by_body = GeometryByBody(project);
     for (const configuration::VehicleRigidBodyDefinition& body :
          project.vehicle_definition.rigid_bodies) {
         ModelTreeNode body_row = ElementRow(keys, {ElementKind::kRigidBody, body.name});
-        // An unattached or conflicting body's row says what is the matter.
-        if constexpr (std::same_as<std::remove_cvref_t<decltype(project)>, VehicleProject>) {
-            const RigidBodyAttachment attachment = ReadRigidBodyAttachment(project, body.name);
-            if (attachment.state == RigidBodyAttachmentState::kUnattached ||
-                attachment.state == RigidBodyAttachmentState::kConflicting)
-                body_row.note = attachment.note;
-        }
+        const ElementReference element{ElementKind::kRigidBody, keys.Address(body.name)};
+        const auto attachment = ReadRigidBodyAttachment(root, element.name);
+        if (attachment.state == RigidBodyAttachmentState::kUnattached ||
+            attachment.state == RigidBodyAttachmentState::kConflicting)
+            body_row.note = attachment.note;
+        if (attachment.can_take_joint && attachment.state != RigidBodyAttachmentState::kHangsOnJoint)
+            joints.attaches.push_back(element);
         ModelTreeNode markers{.key = "markers:" + body_row.key,
                               .title = Title{.en = "Markers", .zh = "标记点"}};
-        if (keys.AtRoot())
-            markers.creates.push_back(
-                {.kind = ElementKind::kFixedFrame,
-                 .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
+        markers.creates.push_back(
+            {.kind = ElementKind::kFixedFrame,
+             .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
         for (std::size_t index = 0; index < frames.size(); ++index) {
             if (!listed[index] && frames[index].body_name == body.name) {
                 markers.children.push_back(
@@ -144,13 +142,11 @@ ModelTreeNode DescribeBodies(const auto& project, ElementRowKeys& keys) {
         body_row.children.push_back(std::move(markers));
         ModelTreeNode geometry{.key = "geometry:" + body_row.key,
                                .title = Title{.en = "Geometry", .zh = "几何"}};
-        if (keys.AtRoot()) {
-            for (const ElementKind kind :
-                 {ElementKind::kVisualBox, ElementKind::kVisualCylinder, ElementKind::kVisualSphere})
-                geometry.creates.push_back(
-                    {.kind = kind,
-                     .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
-        }
+        for (const ElementKind kind :
+             {ElementKind::kVisualBox, ElementKind::kVisualCylinder, ElementKind::kVisualSphere})
+            geometry.creates.push_back(
+                {.kind = kind,
+                 .fixed_properties = {{"body_name", ReferencedElementName{body.name}}}});
         if (const auto found = parts_by_body.find(body.name); found != parts_by_body.end()) {
             for (const ElementReference& part : found->second) {
                 geometry.children.push_back(ElementRow(keys, part));
@@ -196,32 +192,17 @@ ModelTreeNode DescribeElementList(const auto& project, ElementRowKeys& keys,
     return list;
 }
 
-// The joints. The row's "+" creates no joint on its own: it attaches one of the
-// bodies hanging on no joint that can take one, the free bodies that can and
-// the unattached ones.
-ModelTreeNode DescribeJoints(const VehicleProject& project, ElementRowKeys& keys) {
-    ModelTreeNode joints = DescribeElementList(project, keys, "joints",
-                                               {.en = "Joints", .zh = "铰"}, internal::kJointKinds);
-    for (const configuration::VehicleRigidBodyDefinition& body :
-         project.vehicle_definition.rigid_bodies) {
-        const RigidBodyAttachment attachment = ReadRigidBodyAttachment(project, body.name);
-        if ((attachment.state == RigidBodyAttachmentState::kFree && attachment.can_take_joint) ||
-            attachment.state == RigidBodyAttachmentState::kUnattached) {
-            joints.attaches.push_back({ElementKind::kRigidBody, body.name});
-        }
-    }
-    return joints;
-}
-
-// The force elements, each kind of which the row creates.
-ModelTreeNode DescribeForceElements(const auto& project, ElementRowKeys& keys) {
-    ModelTreeNode force_elements =
-        DescribeElementList(project, keys, "force_elements", {.en = "Force elements", .zh = "力元"},
-                            internal::kForceElementKinds);
-    if (keys.AtRoot())
-        for (const ElementKind kind : internal::kForceElementKinds)
-            force_elements.creates.push_back({.kind = kind});
-    return force_elements;
+// The joints row attaches a body through the same choice as its property panel.
+void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject& root,
+                          const auto& model, ElementRowKeys& keys) {
+    auto joints = DescribeElementList(model, keys, "joints", {"Joints", "铰"}, internal::kJointKinds);
+    rows.push_back(DescribeBodies(root, model, keys, joints));
+    rows.push_back(std::move(joints));
+    auto forces = DescribeElementList(model, keys, "force_elements", {"Force elements", "力元"},
+                                      internal::kForceElementKinds);
+    for (const ElementKind kind : internal::kForceElementKinds)
+        forces.creates.push_back({.kind = kind});
+    rows.push_back(std::move(forces));
 }
 
 // The contact carriers, each with the interfaces naming it, then the
@@ -235,17 +216,15 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
         .note = Title{.en = "The bodies carrying the wheel-rail contacts: rigid wheelsets, or axle "
                             "bridges whose wheels turn independently.",
                       .zh = "承担轮轨接触的刚体：刚性轮对，或车轮独立旋转的轴桥。"}};
-    if (keys.AtRoot())
-        carriers.creates.push_back({.kind = ElementKind::kContactCarrier});
+    carriers.creates.push_back({.kind = ElementKind::kContactCarrier});
     const auto& interfaces = declaration.interfaces;
     std::vector<bool> listed(interfaces.size(), false);
     for (const configuration::VehicleContactCarrierDeclaration& carrier : declaration.carriers) {
         ModelTreeNode carrier_row =
             ElementRow(keys, {ElementKind::kContactCarrier, carrier.carrier_name});
-        if (keys.AtRoot())
-            carrier_row.creates.push_back(
-                {.kind = ElementKind::kContactInterface,
-                 .fixed_properties = {{"carrier_name", ReferencedElementName{carrier.carrier_name}}}});
+        carrier_row.creates.push_back(
+            {.kind = ElementKind::kContactInterface,
+             .fixed_properties = {{"carrier_name", ReferencedElementName{carrier.carrier_name}}}});
         for (std::size_t index = 0; index < interfaces.size(); ++index) {
             if (!listed[index] && interfaces[index].carrier_name == carrier.carrier_name) {
                 carrier_row.children.push_back(ElementRow(
@@ -289,28 +268,25 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
     return wheel_rail;
 }
 
-ModelTreeNode DescribeSubsystems(const std::vector<vehicle_project::SubsystemInstance>& instances,
+ModelTreeNode DescribeSubsystems(const VehicleProject& root,
+                                 const std::vector<vehicle_project::SubsystemInstance>& instances,
                                  const ElementRowKeys& parent) {
     ModelTreeNode subsystems{.key = parent.DomainKey("subsystems"),
                              .title = Title{"Subsystems", "子系统"},
-                             .adds_subsystem = parent.AtRoot()};
+                             .adds_subsystem = true};
     for (const auto& instance : instances) {
         const auto path = parent.Address(instance.name);
         ElementRowKeys keys(path);
         ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
         const auto& model = instance.model;
-        row.children.push_back(DescribeBodies(model, keys));
-        row.children.push_back(DescribeElementList(model, keys, "joints", {"Joints", "铰"},
-                                                   internal::kJointKinds));
-        row.children.push_back(DescribeForceElements(model, keys));
+        AppendMechanicalRows(row.children, root, model, keys);
         if (model.contact_declaration) {
             ModelTreeNode contact{.key = keys.DomainKey("wheel_rail"),
                                   .title = Title{"Wheel-rail", "轮轨"}};
             contact.children.push_back(DescribeContactCarriers(*model.contact_declaration, keys));
             row.children.push_back(std::move(contact));
         }
-        if (!model.subsystems.empty())
-            row.children.push_back(DescribeSubsystems(model.subsystems, keys));
+        row.children.push_back(DescribeSubsystems(root, model.subsystems, keys));
         subsystems.children.push_back(std::move(row));
     }
     return subsystems;
@@ -326,13 +302,11 @@ std::vector<ModelTreeNode> DescribeModelTree(
     std::vector<ModelTreeNode> domains;
     if (!definition)
         domains.push_back(DescribeGlobals());
-    domains.push_back(DescribeBodies(project, keys));
-    domains.push_back(DescribeJoints(project, keys));
-    domains.push_back(DescribeForceElements(project, keys));
+    AppendMechanicalRows(domains, project, project, keys);
     if (definition) {
         if (RootContactDeclaration(project))
             domains.push_back(DescribeWheelRail(project, keys, false));
-        domains.push_back(DescribeSubsystems(project.subsystems, keys));
+        domains.push_back(DescribeSubsystems(project, project.subsystems, keys));
         return domains;
     }
     domains.push_back(NotProvidedRow(
@@ -419,7 +393,7 @@ std::vector<ModelTreeNode> DescribeModelTree(
         track.note = kNotConfigured;
     }
     domains.push_back(std::move(track));
-    domains.push_back(DescribeSubsystems(project.subsystems, keys));
+    domains.push_back(DescribeSubsystems(project, project.subsystems, keys));
     return domains;
 }
 

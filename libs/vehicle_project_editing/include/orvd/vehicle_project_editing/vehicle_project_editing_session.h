@@ -146,7 +146,8 @@ class VehicleProjectEditingSession {
         const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
 
     [[nodiscard]] std::expected<AddedSubsystem, SubjectEditRefusal> AddSubsystem(
-        std::string name, vehicle_project::ProjectFileReference definition);
+        const std::string& name, vehicle_project::ProjectFileReference definition,
+        const std::string& owner = {});
     [[nodiscard]] RemovalConsequences CollectSubsystemRemovalConsequences(const InstanceSubject&) const;
     std::vector<vehicle_project::ElementReference> RemoveSubsystem(const InstanceSubject&);
 
@@ -163,9 +164,10 @@ class VehicleProjectEditingSession {
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
     void ReplaceTrackCrossSection(configuration::TrackCrossSection section);
 
-    // Appends a new element of `kind` named `name` to its kind's records and
-    // returns it. The element is its record type's default-constructed value
-    // with that name and the given properties, which are set as
+    // Creates in the model at `owner` (the root when empty). Names and
+    // references are relative to that model. Returned objects have full addresses.
+    // The element is its record type's default-constructed value with that name
+    // and the given properties, which are set as
     // SetSubjectProperty sets them, in the order DescribeElementProperties
     // lists them.
     //
@@ -179,7 +181,7 @@ class VehicleProjectEditingSession {
     // A property that is not editable cannot be given either.
     [[nodiscard]] std::expected<vehicle_project::ElementReference, SubjectEditRefusal> AddElement(
         vehicle_project::ElementKind kind, const std::string& name,
-        const PropertyValuesByName& properties);
+        const PropertyValuesByName& properties, const std::string& owner = {});
 
     // Appends a new rigid body named `name` with the given properties,
     // attached as `attachment` states: free in the world, or by a new joint
@@ -195,7 +197,7 @@ class VehicleProjectEditingSession {
     // properties give its end on the body.
     [[nodiscard]] std::expected<vehicle_project::ElementReference, SubjectEditRefusal> AddRigidBody(
         const std::string& name, const PropertyValuesByName& properties,
-        const RigidBodyAttachmentChoice& attachment);
+        const RigidBodyAttachmentChoice& attachment, const std::string& owner = {});
 
     // Changes how the rigid body named `body_name` is attached
     // (vehicle_project_rigid_body_attachments.h) and returns the joint it hangs
@@ -326,6 +328,9 @@ class VehicleProjectEditingSession {
     using ImportOrigin = std::variant<std::filesystem::path, std::shared_ptr<const ResolvedSamples>>;
     std::map<std::filesystem::path, ImportOrigin> import_origins_;
     std::shared_ptr<const configuration::SpatialField> file_field_;
+
+    template <class Edit>
+    auto EditModel(const std::string& owner, bool preserves_mechanics, Edit edit);
 
     // Makes an accepted edit's project the current one: one undo step, an
     // empty redo history and a new revision.

@@ -1271,7 +1271,20 @@ def verify_instance_preview(service, root, templates, projects):
         assert next(p for p in result["properties"] if p["name"] == property_name)["editable"]
         if kind == "rigid_body":
             assert result["attachment"]["summary"]["en"] == "6 DOF"
-            assert not result["attachment"]["can_become_free"] and not result["attachment"]["can_take_joint"]
+            assert not result["attachment"]["can_become_free"] and result["attachment"]["can_take_joint"]
+    for row, ancestors in rows:
+        if row["creates"] or row.get("can_add_instance"):
+            owners = [node["subject"]["instance"] for node in ancestors
+                      if node["subject"] and "instance" in node["subject"]]
+            assert row.get("owner", "") == (owners[-1] if owners else "")
+    assert any(row.get("owner") == "car_2/payload" and row.get("can_add_instance") and not row["children"]
+               for row, _ in rows)
+    def position_head(owner):
+        kinds = service.accepted("describe_element_kinds", owner=owner)["result"]["element_kinds"]
+        fields = next(kind["properties"] for kind in kinds if kind["kind"] == "rigid_body")
+        position = next(p for p in fields if p["name"] == POSITION)
+        return position["component_titles"][0]["en"]
+    assert [position_head(owner) for owner in ("car_2", "car_2/payload")] == ["Station", "X axis"]
     assert service.accepted("check")["result"]["passed"]
     preview = service.accepted("get_preview")["result"]["preview"]
     require_drawings_name_outline_elements(preview, vehicle)
@@ -1282,6 +1295,13 @@ def verify_instance_preview(service, root, templates, projects):
     for section, owners in ((standard, {"car_1", "car_3"}), (other, {"car_2"})):
         assert {name.split("/")[0] for name in section["interfaces"]} == owners
         assert len(section["interfaces"]) == 8 * len(owners)
+
+    sphere = service.accepted("add_element", owner="car_2/payload", kind="visual_sphere", name="sensor",
+                              properties={"body_name": "box.local", "radius_meters": 0.17})["result"]["element"]
+    assert sphere == {"kind": "visual_sphere", "name": "car_2/payload/sensor"}
+    drawing, = [part for part in service.accepted("get_visual_geometry")["result"]["parts"]
+                if part["element"] == sphere]
+    assert drawing["body"] == {"kind": "rigid_body", "name": "car_2/payload/box.local"}
 
     frame = {"element": {"kind": "rigid_body", "name": "car_2/front_bogie_frame"}}
     def value(subject, field):

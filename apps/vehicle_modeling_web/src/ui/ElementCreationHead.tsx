@@ -6,15 +6,16 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 // "+" was used, by its title or its element's name, and the kind being
 // created, or the request to choose one.
 
-export function ElementCreationHead(props: { fromRow: ModelTreeNode | null; kindTitle: BilingualTitle | null }) {
+export function ElementCreationHead(props: { fromRow: ModelTreeNode; kindTitle: BilingualTitle | null }) {
   const { fromRow } = props;
-  const fromElement = subjectElement(fromRow?.subject ?? null);
+  const fromElement = subjectElement(fromRow.subject);
   return (
     <div className="selection-head creation-head">
       <div className="selection-title">
         <span className="selection-kind">
           New element <span className="zh">新建元素</span>
-          {fromRow?.title != null && (
+          {fromRow.owner && <span className="creation-row element-name"><WrappableElementName name={fromRow.owner} /></span>}
+          {fromRow.title !== null && (
             <span className="creation-row">
               <BilingualTitleText title={fromRow.title} />
             </span>

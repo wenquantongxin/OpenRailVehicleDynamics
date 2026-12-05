@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { choicesShowKind, referenceChoices, type ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
+import { choicesShowKind, elementsInModel, referenceChoices, type ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
 
 // What a reference field offers: the outline's elements of the kinds it may
 // name, narrowed by what is typed, and none where the property is optional.
@@ -35,4 +35,14 @@ test('none is offered first where the property is optional, and only while nothi
 test('a choice shows its kind where the property may name more than one kind', () => {
   assert.equal(choicesShowKind(description(['kind_frame', 'kind_body'], false)), true);
   assert.equal(choicesShowKind(description(['kind_frame'], true)), false);
+});
+
+test('references start at the declaring instance and include descendants when the field allows them', () => {
+  const names = ['origin', 'pair.left/origin', 'pair.left/part/end', 'pair.left2/part/end'];
+  const outline = names.map((name) => ({ kind: 'frame', name }));
+  const local = elementsInModel(outline, 'pair.left');
+  const frame = description(['frame'], false);
+  assert.deepEqual(referenceChoices(local, frame, ''), [{ kind: 'frame', name: 'origin' }]);
+  assert.deepEqual(referenceChoices(local, { ...frame, includeDescendants: true }, 'end'),
+    [{ kind: 'frame', name: 'part/end' }]);
 });

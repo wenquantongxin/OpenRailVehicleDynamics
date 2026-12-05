@@ -119,6 +119,8 @@ export interface ModelTreeNode {
   provided: boolean;
   /** One line shown with the row. */
   note: BilingualTitle | null;
+  /** Instance owning the row’s creation actions, omitted at the root. */
+  owner?: string;
   creates: CreationOffer[];
   /** The bodies the row's "+" attaches, in outline order. */
   attaches: ElementReference[];
@@ -676,10 +678,12 @@ function readCommandForm(action: unknown, key: string): CommandForm {
 }
 
 function modelTreeNode(node: unknown): ModelTreeNode {
+  const { owner } = node as { owner?: string };
   const key = text(field(node, 'key', 'model tree row'), 'model tree row.key');
   const title = nullable(field(node, 'title', key), (label) => readTitle(label, `${key}.title`));
   return {
     key, title,
+    ...(owner && { owner }),
     ...('can_add_instance' in (node as object) && { canAddInstance: truth(field(node, 'can_add_instance', key), key) }),
     subject: nullable(field(node, 'subject', key), (subject) => readSubject(subject, `${key}.subject`)),
     provided: truth(field(node, 'provided', key), `${key}.provided`),
