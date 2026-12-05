@@ -132,6 +132,7 @@ export function VehicleModelingInterface() {
     <CheckMessageList level="refusals" messages={refusals} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />
   );
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
+  const showProperties = state.modelOnly || state.selection !== null || state.creation !== null || state.attachmentChange !== null;
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
   function showResults(directory?: string) {
@@ -140,8 +141,8 @@ export function VehicleModelingInterface() {
     if (directory) void resultSession.open(directory);
   }
   return (
-    <div className={['app', showingResults && 'viewing-results', state.modelOnly && !state.choosingWhatToOpen && 'model-only',
-      state.opening && 'opening'].filter(Boolean).join(' ')}>
+    <div className={['app', showProperties && 'with-properties', showingResults && 'viewing-results',
+      state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
       <VehicleModelingTopBar
         state={state}
         onShowResults={() => showResults()}
@@ -204,7 +205,7 @@ export function VehicleModelingInterface() {
             />
           )}
         </VehicleModelView>}
-        <SelectionPropertyPanel
+        {showProperties && <SelectionPropertyPanel
           state={state}
           focusRequest={focusRequest}
           onCommit={commit}
@@ -220,7 +221,7 @@ export function VehicleModelingInterface() {
           onRequestRemoval={(subject) => void session.requestRemoval(subject)}
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
-        />
+        />}
       </div>
       {state.definitions && <AddInstanceDialog choices={state.definitions} examples={examples} onAdd={(name, definition) => session.addInstance(name, definition)}
         onCancel={() => session.cancelAddingInstance()} />}

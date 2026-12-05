@@ -3,6 +3,30 @@ import { test } from 'node:test';
 
 import { modelingBrowser } from './modeling_browser.ts';
 
+test('the 3D view gives space to properties on picking or creating an object', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(`${origin}/?starting_point=single_body`);
+  await page.getByRole('button', { name: /Overview 全景/ }).waitFor();
+
+  const panel = page.locator('.properties-panel');
+  const canvas = page.locator('.viewport canvas');
+  const full = await canvas.boundingBox();
+  assert.ok(full);
+  assert.equal(await panel.count(), 0);
+  assert.equal(full.x + full.width, page.viewportSize()!.width);
+
+  await canvas.click();
+  await panel.locator('[data-property="mass_kilograms"] input').waitFor();
+  assert.ok((await canvas.boundingBox())!.width < full.width);
+
+  await canvas.click({ position: { x: 15, y: 80 } });
+  await panel.waitFor({ state: 'detached' });
+  assert.equal((await canvas.boundingBox())!.width, full.width);
+
+  await page.locator('[data-row="bodies"]').getByRole('button', { name: 'Create' }).click();
+  await panel.locator('form.creation-form').waitFor();
+});
+
 test('unavailable tree rows disclose their notes without changing the selection', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(`${origin}/?starting_point=single_body&select=rigid_body:body`);

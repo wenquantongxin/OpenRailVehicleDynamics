@@ -125,12 +125,7 @@ export function SelectionPropertyPanel(props: {
       </>
     );
   } else if (selection === null) {
-    shown = state.vehicle !== null && (
-      <p className="panel-empty">
-        {state.modelOnly ? <>Select a tree item. <span className="zh">选择模型树条目。</span></> :
-          <>Select a tree item or a 3D object. <span className="zh">选择模型树条目或三维对象。</span></>}
-      </p>
-    );
+    shown = <p className="panel-empty">Select a tree item. <span className="zh">选择模型树条目。</span></p>;
   } else if (selectedElement !== null) {
     const kind = state.elementKinds.find((each) => each.kind === selectedElement.kind);
     const description = kind?.attachment ?? null;

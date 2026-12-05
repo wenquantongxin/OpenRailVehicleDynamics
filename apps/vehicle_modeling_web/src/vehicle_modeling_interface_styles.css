@@ -92,11 +92,14 @@ input {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-columns: var(--tree-width) minmax(0, 1fr) var(--properties-width);
+  grid-template-columns: var(--tree-width) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas:
-    'top top top'
-    'tree view properties';
+  grid-template-areas: 'top top' 'tree view';
+}
+
+.with-properties {
+  grid-template-columns: var(--tree-width) minmax(0, 1fr) var(--properties-width);
+  grid-template-areas: 'top top top' 'tree view properties';
 }
 
 .top-bar {

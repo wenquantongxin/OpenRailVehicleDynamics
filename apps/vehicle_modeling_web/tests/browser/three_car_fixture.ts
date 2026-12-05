@@ -43,5 +43,8 @@ export async function pickMiddleBogie(page: Page, middleInstance: string) {
   await page.locator(`[data-element="rigid_body:${address}"] [aria-current="true"]`).waitFor();
   await page.locator('.selection-name').filter({ hasText: address }).waitFor();
   assert.equal(await selected.count(), 1);
-  return { address, canvas, bogie };
+  // The properties panel can move the centre of the view after the pick.
+  const selectedBox = await canvas.boundingBox();
+  assert.ok(selectedBox);
+  return { address, canvas, bogie: { ...bogie, x: bogie.x + (selectedBox.width - box.width) / 2 } };
 }

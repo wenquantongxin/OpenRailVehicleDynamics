@@ -22,13 +22,14 @@ test('both check lists navigate located refusals and show unlocated reasons as t
   await page.locator('[data-row="globals"] .row-label').click();
   for (const fromMenu of [true, false]) {
     const settings = page.locator('[data-subject="settings/gravity"] .row-label');
-    await settings.click();
+    if (!fromMenu) await settings.click();
     const list = fromMenu ? (await openMessages(page)).locator('.check-refusals') : emptyView;
     if (fromMenu) assert.deepEqual(await list.getByRole('listitem').allTextContents(), await emptyView.getByRole('listitem').allTextContents());
     const plain = list.getByRole('listitem').filter({ hasText: 'magnitude must be finite and positive' });
     assert.equal(await plain.getByRole('button').count(), 0);
     await plain.click();
-    assert.equal(await settings.getAttribute('aria-current'), 'true');
+    if (fromMenu) assert.equal(await page.locator('.properties-panel').count(), 0);
+    else assert.equal(await settings.getAttribute('aria-current'), 'true');
 
     const located = list.getByRole('button', { name: /must be a unit quaternion/ });
     assert.ok((await located.innerText()).includes(`Rigid body 刚体 ${body.body_name}`));
