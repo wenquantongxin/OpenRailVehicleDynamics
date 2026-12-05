@@ -76,8 +76,6 @@ MechanicalCheckMessage LocateRecord(const configuration::internal::RecordLocatio
 
 MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& project,
                                      const std::exception& error) {
-    if (const auto* issue = dynamic_cast<const vehicle_project::InitialOverrideBindingError*>(&error))
-        return {InstanceSubject{issue->instance_path}, "initial_values", issue->what()};
     if (const auto* gauge = dynamic_cast<const wheel_rail_contact::RailGaugeError*>(&error)) {
         using Field = wheel_rail_contact::RailGaugeField;
         const char* property = nullptr;
@@ -154,17 +152,14 @@ VehicleProjectEditingSession::VehicleProjectEditingSession(
 }
 
 std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession::SetSubjectProperty(
-    const PropertySubject& subject, std::string_view property_name, const PropertyValue& value,
-    std::optional<std::size_t> component) {
+    const PropertySubject& subject, std::string_view property_name, const PropertyValue& value) {
     const auto* element = std::get_if<ElementReference>(&subject);
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
         if (property_name == "name" && !instance->path.contains('/'))
             return RenameSubsystem(*instance, std::get<ElementOwnName>(value).name);
         return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
-                                                  "the referenced definition is read-only"});
+                                                  "only direct instances can be renamed"});
     }
-    if (element && element->name.contains('/'))
-        return SetInitialOverride(*element, property_name, value, component);
     vehicle_project::VehicleProject edited = project_;
     if (const auto* settings = std::get_if<ProjectSettings>(&subject)) {
         const auto changed =
@@ -175,13 +170,38 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
             AdoptEdit(std::move(edited), *settings == ProjectSettings::kSimulationSettings);
         return subject;
     }
-    const auto assigned =
-        element ? internal::AssignElementProperty(edited, *element, property_name, value)
-                      .and_then([&](const ElementReference& result) {
-                          return ValidateEditedElement(edited, result, std::string(property_name));
-                      })
-                : internal::AssignSequenceRowProperty(edited, std::get<SequenceSubject>(subject),
-                                                      property_name, value);
+    const auto assign = [&](auto& model, const ElementReference& local) {
+        return internal::AssignElementProperty(model, local, property_name, value)
+            .and_then([&](const ElementReference& result) {
+                return ValidateEditedElement(model, result, std::string(property_name));
+            });
+    };
+    if (element && element->name.contains('/')) {
+        if (std::holds_alternative<ElementOwnName>(value))
+            return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
+                                                      "only local elements can be renamed"});
+        const auto split = element->name.rfind('/');
+        const auto scope = element->name.substr(0, split);
+        auto& model = SubsystemInstanceAt(edited.subsystems, scope).model;
+        const bool has_initial = model.initial_state.has_value();
+        auto local = vehicle_project::EditableProject({std::move(model), {}, {}});
+        const auto assigned = assign(local, {element->kind, element->name.substr(split + 1)});
+        if (!assigned)
+            return std::unexpected(SubjectEditRefusal{subject, std::string(property_name),
+                                                      assigned.error().reason});
+        if (internal::IsVisualPart(element->kind) && property_name == "body_name") {
+            const auto& previous = SubsystemInstanceAt(project_.subsystems, scope).model;
+            internal::RestoreDefaultCubes(vehicle_project::EditableProject({previous, {}, {}}), local);
+        }
+        model = vehicle_project::ProjectModel(local);
+        if (!has_initial)
+            model.initial_state.reset();
+        AdoptEdit(std::move(edited), internal::IsVisualPart(element->kind));
+        return subject;
+    }
+    const auto assigned = element ? assign(edited, *element)
+                                  : internal::AssignSequenceRowProperty(
+                                        edited, std::get<SequenceSubject>(subject), property_name, value);
     if (assigned)
         AdoptEdit(std::move(edited), element && internal::IsVisualPart(element->kind));
     return assigned;
@@ -289,8 +309,6 @@ std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditin
         throw std::logic_error("vehicle project editing: there is no step to undo");
     }
     HistoryStep& step = undo_snapshots_.back();
-    if (step.reload_definitions)
-        vehicle_project::ReloadSubsystemDefinitions(step.project, DocumentPath(), data_root_);
     redo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
@@ -304,8 +322,6 @@ std::optional<VehicleProjectEditingSession::InstanceRename> VehicleProjectEditin
         throw std::logic_error("vehicle project editing: there is no step to redo");
     }
     HistoryStep& step = redo_snapshots_.back();
-    if (step.reload_definitions)
-        vehicle_project::ReloadSubsystemDefinitions(step.project, DocumentPath(), data_root_);
     undo_snapshots_.push_back({std::move(project_), step.preserves_mechanics, std::move(step.rename)});
     project_ = std::move(step.project);
     AdvanceRevision(step.preserves_mechanics);
@@ -345,18 +361,16 @@ void VehicleProjectEditingSession::ReplaceTrackCrossSection(
 }
 
 void VehicleProjectEditingSession::SaveVehicleProject() {
-    if (definition_file_) {
-        WriteDefinitionCopy(definition_file_->path);
-        saved_state_position_ = undo_snapshots_.size();
-        return;
-    }
-    if (!associated_file_.has_value()) {
+    if (!source_file_ && !associated_file_)
         throw std::logic_error(
             "vehicle project editing: the session has no vehicle project file to save to; save "
             "it as a named project first");
-    }
-    if (WriteProjectWithImports(project_, *associated_file_))
+    if (model_only_) {
+        vehicle_project::WriteProjectDocument({ProjectModel(project_), {}, project_.file_sources},
+                                               *source_file_);
+    } else if (WriteProjectWithImports(project_, DocumentPath())) {
         AdvanceRevision(false);
+    }
     saved_state_position_ = undo_snapshots_.size();
 }
 
@@ -364,7 +378,7 @@ void VehicleProjectEditingSession::SaveVehicleProjectAs(
     const vehicle_project::VehicleProjectFileLocation& file) {
     vehicle_project::VehicleProject renamed = project_;
     GiveProjectNames(renamed, file.name);
-    const bool reference_changed = WriteProjectWithImports(renamed, file);
+    const bool reference_changed = WriteProjectWithImports(renamed, VehicleProjectFilePath(file));
     // The names are the project's identity, not an edit: the whole history
     // takes them, and no step is added.
     if (reference_changed || project_.vehicle_definition.vehicle_name != file.name ||
@@ -378,6 +392,8 @@ void VehicleProjectEditingSession::SaveVehicleProjectAs(
     for (HistoryStep& snapshot : redo_snapshots_) {
         GiveProjectNames(snapshot.project, file.name);
     }
+    source_file_.reset();
+    model_only_ = false;
     associated_file_ = file;
     saved_state_position_ = undo_snapshots_.size();
 }

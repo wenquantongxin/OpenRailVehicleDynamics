@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
 import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
@@ -24,6 +25,8 @@ export function VehicleModelingStartPage(props: {
   onOpen: (choice: OpenChoice) => void;
   onLeave: () => void;
 }) {
+  const [file, setFile] = useState('');
+  const choice: OpenChoice = { source: 'file', name: file };
   const back = props.shownOver === null ? undefined : (
     <button type="button" className="chip back-button" onClick={props.onLeave}>
       <span className="en">Back to {props.shownOver}</span>
@@ -75,6 +78,17 @@ export function VehicleModelingStartPage(props: {
             <p className="open-column-note">
               Folder <span className="zh">文件夹</span> <span className="projects-folder">{props.vehicleProjectsDirectory ?? '—'}</span>
             </p>
+            <form className="project-file-form" onSubmit={(event) => {
+              event.preventDefault();
+              props.onOpen(choice);
+            }}>
+              <label className="dialog-field">
+                <span>File on server <span className="zh">服务端文件路径</span></span>
+                <span className="text-field"><input value={file} onChange={(event) => setFile(event.target.value)} /></span>
+              </label>
+              <button className="chip" type="submit" disabled={!file}>Open file <span className="zh">打开文件</span></button>
+              <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
+            </form>
             {props.vehicleProjects !== null && props.vehicleProjects.length === 0 && (
               <p className="open-empty">
                 No saved projects. <span className="zh">暂无已保存的工程。</span>

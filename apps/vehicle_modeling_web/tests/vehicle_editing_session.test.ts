@@ -117,53 +117,6 @@ function elementsAskedAbout(service: FakeVehicleModelingService, since: number):
 
 const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
 
-test('a definition switch waits for pending edits and restores the parent selection and history', async () => {
-  const parent = serviceWithTwoVehicles();
-  const child = serviceWithTwoVehicles();
-  await child.send('open_vehicle', vehicle.openArguments);
-  let active = parent;
-  const returned: unknown[] = [];
-  const session = new VehicleEditingSession(async (command, args) => {
-    if (command === 'open_definition' || command === 'return_from_definition') {
-      active = command === 'open_definition' ? child : parent;
-      if (active === parent) returned.push(args?.action);
-      return { ok: true, session: null, result: { subject: subject(active === parent ? body : otherBody) } };
-    }
-    if (command === 'get_session' && active === child) return {
-      ok: true, session: null, result: { open: true, vehicle_project_file: null,
-        definition: { name: 'shared', parents: ['parent'], read_only: false, can_copy: false, owner_name: null } },
-    };
-    return active.send(command, args);
-  });
-  await session.start(projectsDirectory, { open: startingAt(vehicle), select: body });
-  const edit = session.setProperty(subject(body), 'size_quantity', 20);
-  const entering = session.openDefinition(subject(body));
-  await session.undo();
-  await Promise.all([edit, entering]);
-  assert.equal(session.state.failure, null);
-  assert.equal(session.state.definition?.name, 'shared');
-  assert.deepEqual(session.state.selection, subject(otherBody));
-  assert.equal(session.state.canUndo, false);
-  assert.equal(session.state.check, null);
-  assert.equal(commands(child).includes('check'), false);
-
-  const editChild = session.setProperty(subject(otherBody), 'size_quantity', 8);
-  await session.returnFromDefinition();
-  await editChild;
-  assert.equal(session.state.confirmLeaveDefinition, true);
-  assert.deepEqual(returned, []);
-  session.keepEditingDefinition();
-  assert.equal(session.state.confirmLeaveDefinition, false);
-  assert.equal(valueOf(session.state, 'size_quantity'), 8);
-  await session.returnFromDefinition('discard');
-  assert.deepEqual(returned, ['discard']);
-  assert.equal(session.state.definition, null);
-  assert.deepEqual(session.state.selection, subject(body));
-  assert.equal(valueOf(session.state, 'size_quantity'), 20);
-  assert.equal(session.state.canUndo, true);
-  assert.equal(session.state.hasUnsavedChanges, true);
-});
-
 const runningJob: ProjectJob = {
   job_id: 12, project_name: 'Example', project_revision: 3, status: 'running', phase: null,
   time_seconds: null, end_time_seconds: null, result_directory: null, reason: null, failure_record: null,
@@ -828,7 +781,7 @@ test('undo or redo drops a selection the project no longer has, and asks nothing
   assert.deepEqual(elementsAskedAbout(service, sent), []);
 });
 
-test('instance actions retain the addressed selection and send only the edited vector component', async () => {
+test('instance actions retain the addressed selection and edit its own initial vector', async () => {
   const service = serviceWithTwoVehicles();
   const instance = { instance: 'pair.left' };
   const note = { en: 'Settings copied from this instance.', zh: '已采用此实例的设置。' };
@@ -869,8 +822,8 @@ test('instance actions retain the addressed selection and send only the edited v
   await session.select(child);
   assert.equal(session.state.selectionNote, null);
   assert.equal(session.state.canRemove, false);
-  await session.setProperty(child, 'initial_vector', -15, 0);
-  assert.deepEqual(calls.find(([command]) => command === 'set_property')?.[1], { subject: child, property: 'initial_vector', value: -15, component: 0 });
+  await session.setProperty(child, 'initial_vector', [-15, 0, 0]);
+  assert.deepEqual(calls.find(([command]) => command === 'set_property')?.[1], { subject: child, property: 'initial_vector', value: [-15, 0, 0] });
   await session.undo();
   assert.deepEqual(calls.find(([command]) => command === 'undo')?.[1], { subject: child });
   assert.deepEqual(session.state.selection, renamed);

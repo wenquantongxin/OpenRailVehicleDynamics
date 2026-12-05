@@ -63,6 +63,7 @@ import {
   type DefinitionChoices,
   elementKey,
   readCheckReport,
+  readProperties,
   readServiceSessionDescription,
   rotationByAngles,
   sameElement,
@@ -700,7 +701,7 @@ async function checkSingleBody(origin: string, startingPoint: ProjectStartingPoi
   const body = bodies[0]!;
   assert.equal(checkStatus(state), 'passed', `${startingPoint.name} does not pass its check: ${checkReasons(state)}`);
   assert.deepEqual([state.vehicleProjectFile, state.hasUnsavedChanges, state.revision, state.canUndo], [null, false, 0, false]);
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: null });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: null });
   const rawOutline = await (await fetch(`${origin}/api/command`, { method: 'POST', body: JSON.stringify({ id: 0, command: 'get_outline' }) })).json();
   assert.equal(rawOutline.result.contact_record_present, false, `${startingPoint.name} starts with a contact record`);
   state = await settled(session, session.select({ element: body }));
@@ -763,7 +764,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal((await serviceSession(send)).open, true);
 
   state = await openedDiscardingChanges(session, startingAt(gz18));
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: null });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: null });
   assert.equal(state.hasUnsavedChanges, false);
   const opened = state.outline ?? fail('no outline after opening');
   const numbers = await editableNumbers(session, opened.elements.filter((element, index) => opened.elements.findIndex((other) => other.kind === element.kind) === index));
@@ -788,7 +789,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal(state.hasUnsavedChanges, false);
   assert.equal(state.outline?.vehicleName, savedProjectName);
   assert.equal(state.revision, revisionBeforeSaving + 1);
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: { directory, name: savedProjectName } });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
   assert.equal((await readdir(directory)).length, 1, 'the folder holds more than the one project file');
   const savedOutline = state.outline!;
   const savedCheck = checkStatus(state);
@@ -810,7 +811,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   await session.open(startingAt(irw));
   state = await settled(session, Promise.resolve());
   assert.equal(state.pendingOpen, null, 'the session asked about unsaved changes right after saving');
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: null });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: null });
   assert.notEqual(state.outline?.vehicleName, savedProjectName);
 
   // The project again, as it was saved.
@@ -821,7 +822,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   assert.equal(checkStatus(state), savedCheck);
   state = await settled(session, session.select({ element: edited.element }));
   assert.equal(state.properties.find((property) => property.name === edited.property.name)?.value, doubled);
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: { directory, name: savedProjectName } });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
 
   // Unsaved changes follow undo; Save writes to the file and leaves nothing unsaved.
   const tripled = 3 * edited.property.value!;
@@ -833,7 +834,7 @@ async function checkProjectSaving(origin: string, gz18: ProjectStartingPoint, ir
   state = await settled(session, session.save());
   assert.equal(state.hasUnsavedChanges, false);
   assert.equal((await readdir(directory)).length, 1);
-  assert.deepEqual(await serviceSession(send), { open: true, vehicleProjectFile: { directory, name: savedProjectName } });
+  assert.deepEqual(await serviceSession(send), { open: true, modelOnly: false, sourceFile: null, vehicleProjectFile: { directory, name: savedProjectName } });
 
   return [
     `GZ18 saved as a project: ${edited.element.name}'s ${edited.property.name} doubled, a name with spaces refused at the dialog ('${refusal}'),`,
@@ -902,7 +903,9 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   await mkdir(sources);
   const cube = JSON.parse(await readFile(join(repositoryRoot!, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'), 'utf8'));
   cube.run = null;
-  await writeFile(join(sources, 'mechanics.json'), JSON.stringify(cube.model.vehicle_definition));
+  const mechanics = cube.model.vehicle_definition;
+  const mechanicsFile = join(sources, 'mechanics.json');
+  await writeFile(mechanicsFile, JSON.stringify(mechanics));
   cube.model.vehicle_definition = { file: 'mechanics.json' };
   await writeFile(join(sources, 'cube.json'), JSON.stringify(cube));
   cube.model.subsystems.push({ name: 'nested', definition: { file: 'cube.json' }, initial_values: {} });
@@ -911,7 +914,13 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   const choices = await accepted('list_definitions', { directory: sources }) as DefinitionChoices;
   assert.deepEqual(choices.projects, [{ name: 'pair', file }]);
   await accepted('add_instance', { name: 'left', definition: { file: choices.projects[0]!.file } });
+  mechanics.rigid_bodies[0].mass_kilograms = 2;
+  await writeFile(mechanicsFile, JSON.stringify(mechanics));
   await accepted('add_instance', { name: 'right', definition: { file } });
+  for (const [name, mass] of [['left/body', 1], ['left/nested/body', 1], ['right/body', 2], ['right/nested/body', 2]]) {
+    const fields = readProperties(await accepted('get_properties', { subject: { element: { kind: 'rigid_body', name } } }));
+    assert.equal(fields.find((field) => field.name === 'mass_kilograms')!.value, mass);
+  }
   const directoryOfSnapshot = join(directory, 'frozen');
   const frozen = await accepted('freeze_project', { directory: directoryOfSnapshot }) as { file: string };
   await rm(sources, { recursive: true });
@@ -919,10 +928,10 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   execFileSync(simulate, [frozen.file, '--data-root', directoryOfSnapshot, '--output', output]);
   const scene = await accepted('read_scene', { result_directory: output }) as { description: { bodies: { name: string }[] } };
   assert.deepEqual(scene.description.bodies.map((body) => body.name), ['body', 'left.body', 'left.nested.body', 'right.body', 'right.nested.body']);
-  return 'added shared nested definitions: the frozen unsaved project runs after removal of its source files and all five recorded bodies are readable';
+  return 'nested imports keep the masses read on each import; after removing the sources the frozen project runs and all five recorded bodies are readable';
 }
 
-async function checkSharedDefinition(origin: string, directory: string, simulate: string) {
+async function checkOwnedInstances(origin: string, directory: string, simulate: string) {
   const send = modelingServerCommandChannel(origin);
   const accepted = async (command: string, fields: Record<string, unknown> = {}) => {
     const answer = await send(command, fields);
@@ -930,57 +939,74 @@ async function checkSharedDefinition(origin: string, directory: string, simulate
     return answer.result;
   };
   const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
-  const working = join(directory, 'shared-definition');
-  await mkdir(working);
-  const project = await json(library('gz18', 'consists', 'three_car.json'));
-  project.run = await json(join(repositoryRoot!, 'tests/vehicle_project/subsystems/rail_run.json'));
-  project.run.simulation.duration_nanoseconds = 10_000_000;
-  for (const instance of project.model.subsystems) instance.definition = { file: 'car.json' };
-  const rootFile = join(working, 'train.vehicle_project.json');
-  await writeFile(rootFile, JSON.stringify(project));
-  const shared = await json(library('gz18', 'subsystem.json'));
-  for (const ref of [shared.model.initial_state.from_resolved_startup, shared.model.contact_declaration.from_contact_record,
-                     shared.model.visual_definition]) {
-    ref.data_file = 'vehicle_library/gz18/' + ref.file;
-    delete ref.file;
+  const sources = join(directory, 'train-sources');
+  await mkdir(sources);
+  const car = await json(library('gz18', 'subsystem.json'));
+  for (const ref of [car.model.initial_state.from_resolved_startup, car.model.contact_declaration.from_contact_record,
+                     car.model.visual_definition]) {
+    const local = basename(ref.file);
+    await copyFile(library('gz18', ref.file), join(sources, local));
+    ref.file = local;
   }
-  const mechanics = await json(library('gz18', shared.model.vehicle_definition.file));
+  const mechanics = await json(library('gz18', car.model.vehicle_definition.file));
   const bogie = mechanics.rigid_bodies.find((body: { name: string }) => body.name === 'front_bogie_frame');
   assert.equal(bogie.mass_kilograms, 8900);
-  const definitionFile = join(working, 'car.json');
-  shared.model.vehicle_definition = { file: 'mechanics.json' };
-  await writeFile(definitionFile, JSON.stringify(shared));
-  const mechanicsFile = join(working, 'mechanics.json');
-  const run = async (projectFile: string, dataRoot: string, name: string) => {
+  car.model.vehicle_definition = mechanics;
+  await writeFile(join(sources, 'car.json'), JSON.stringify(car));
+  bogie.mass_kilograms = 9000;
+  await writeFile(join(sources, 'heavier-car.json'), JSON.stringify(car));
+
+  const train = await json(library('gz18', 'consists', 'three_car.json'));
+  train.run = await json(join(repositoryRoot!, 'tests/vehicle_project/subsystems/rail_run.json'));
+  train.run.simulation.duration_nanoseconds = 10_000_000;
+  for (const instance of train.model.subsystems) instance.definition = { file: 'car.json' };
+  const original = join(sources, 'train.vehicle_project.json');
+  await writeFile(original, JSON.stringify(train));
+  train.model.subsystems[1].definition.file = 'heavier-car.json';
+  const reference = join(sources, 'reference.vehicle_project.json');
+  await writeFile(reference, JSON.stringify(train));
+
+  const run = async (file: string, dataRoot: string, name: string) => {
     const output = join(directory, name);
-    execFileSync(simulate, [projectFile, '--data-root', dataRoot, '--output', output]);
+    execFileSync(simulate, [file, '--data-root', dataRoot, '--output', output]);
     return readFile(join(output, 'continuous_states.tsv'));
   };
-  const control = async (mass: number) => {
-    bogie.mass_kilograms = mass;
-    await writeFile(mechanicsFile, JSON.stringify(mechanics));
-    return run(rootFile, repositoryRoot!, 'reference-' + mass);
-  };
-  const at9000 = await control(9000);
-  const at8900 = await control(8900);
-  assert.ok(!at9000.equals(at8900));
+  const unchanged = await run(original, repositoryRoot!, 'all-original');
+  const expected = await run(reference, repositoryRoot!, 'middle-heavier');
+  assert.ok(!unchanged.equals(expected), 'changing only the middle bogie must affect this run');
 
-  await accepted('open_vehicle_project', { name: 'train', directory: working });
-  const body = (name: string) => ({ element: { kind: 'rigid_body', name } });
-  const bogieSubject = body('car_2/front_bogie_frame');
-  await accepted('set_property', { subject: bogieSubject, property: 'initial_state.position_meters', component: 0, value: -15 });
-  await accepted('open_definition', { subject: bogieSubject });
-  await accepted('set_property', { subject: body('front_bogie_frame'), property: 'mass_kilograms', value: 9000 });
-  await accepted('return_from_definition', { action: 'save' });
+  const property = 'mass_kilograms';
+  const subject = (name: string) => ({ element: { kind: 'rigid_body', name: name + '/front_bogie_frame' } });
+  const masses = async () => {
+    const values = [];
+    for (const name of ['car_1', 'car_2', 'car_3']) {
+      const fields = readProperties(await accepted('get_properties', { subject: subject(name) }));
+      values.push(fields.find((field) => field.name === property)!.value);
+    }
+    return values;
+  };
+  await accepted('open_vehicle_project', { name: 'train', directory: sources });
+  await accepted('set_property', { subject: subject('car_2'), property, value: 9000 });
+  await rm(sources, { recursive: true });
   await accepted('undo');
-  const snapshot = join(directory, 'definition-snapshot');
+  assert.deepEqual(await masses(), [8900, 8900, 8900]);
+  await accepted('redo');
+  assert.deepEqual(await masses(), [8900, 9000, 8900]);
+  const saved = { directory, name: 'edited_train' };
+  await accepted('save_vehicle_project_as', saved);
+  await accepted('open_vehicle_project', saved);
+  assert.deepEqual(await masses(), [8900, 9000, 8900]);
+  const copy = { directory, name: 'other_train' };
+  await accepted('save_vehicle_project_as', copy);
+  await accepted('open_vehicle_project', copy);
+  assert.deepEqual(await masses(), [8900, 9000, 8900]);
+  const snapshot = join(directory, 'train-snapshot');
   const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };
-  await rm(working, { recursive: true });
-  const moved = join(directory, 'moved-definition-snapshot');
+  const moved = join(directory, 'relocated-train');
   await rename(snapshot, moved);
-  const actual = await run(join(moved, basename(frozen.file)), moved, 'frozen-after-undo');
-  assert.ok(actual.equals(at9000), 'the relocated snapshot must use the saved definition after undoing a parent edit');
-  return 'shared definition: after parent undo and relocation, the continuous states match 9000 kg byte for byte and differ from 8900 kg';
+  const actual = await run(join(moved, basename(frozen.file)), moved, 'owned-result');
+  assert.ok(actual.equals(expected), 'the frozen train must match the independently specified 8900/9000/8900 kg train');
+  return 'owned instances: undo, redo, reopen, Save As and relocation preserve the three masses; continuous states match a train with only the middle bogie changed';
 }
 
 async function checkBackgroundJob(origin: string, startingPoint: ProjectStartingPoint, directory: string): Promise<string> {
@@ -1137,7 +1163,7 @@ try {
     console.log(await checkEmptyRailProject(origin, named('empty_rail'), vehicleProjectsDirectory));
     if (jobCommand && resultCommand)
       console.log(await checkAddedSubsystem(origin, named('single_body'), vehicleProjectsDirectory, resolve(jobCommand)));
-    console.log(await checkSharedDefinition(origin, vehicleProjectsDirectory, resolve(jobCommand)));
+    console.log(await checkOwnedInstances(origin, vehicleProjectsDirectory, resolve(jobCommand)));
     console.log(await checkBackgroundJob(origin, named('GZ18'), vehicleProjectsDirectory));
     console.log('check-service: passed');
   } catch (error) {

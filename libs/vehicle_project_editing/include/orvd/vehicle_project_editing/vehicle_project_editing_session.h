@@ -89,14 +89,13 @@ class VehicleProjectEditingSession {
                                  vehicle_project::VehicleProjectFileLocation associated_file,
                                  std::filesystem::path data_root);
 
-    VehicleProjectEditingSession(vehicle_project::ProjectDocument definition,
-                                 std::filesystem::path definition_file,
+    VehicleProjectEditingSession(vehicle_project::ProjectDocument document,
+                                 std::filesystem::path source_file,
                                  std::filesystem::path data_root);
 
     [[nodiscard]] std::filesystem::path DocumentPath() const;
-    void WriteDefinitionCopy(const std::filesystem::path& file) const;
-    void RedirectDefinition(const std::filesystem::path& original, const std::filesystem::path& copy);
-    void RefreshDefinition(const std::filesystem::path& saved_file);
+    [[nodiscard]] const auto& source_file() const { return source_file_; }
+    [[nodiscard]] bool model_only() const { return model_only_; }
 
     [[nodiscard]] const vehicle_project::VehicleProject& project() const { return project_; }
 
@@ -144,14 +143,8 @@ class VehicleProjectEditingSession {
     // SetRigidBodyAttachment changes whether a body moves freely. Representable settings
     // are editable as drafts and their numerical validity is assessed by CheckMechanics.
     [[nodiscard]] std::expected<PropertySubject, SubjectEditRefusal> SetSubjectProperty(
-        const PropertySubject& subject, std::string_view property_name, const PropertyValue& value,
-        std::optional<std::size_t> component = {});
+        const PropertySubject& subject, std::string_view property_name, const PropertyValue& value);
 
-    // A vector override writes one component. Scalars and orientations are overridden as a whole.
-    void ClearInitialOverride(const vehicle_project::ElementReference& element,
-                              std::string_view property, std::optional<std::size_t> component = {});
-    void ClearOverrideTarget(const InstanceSubject& instance, vehicle_project::ElementKind kind,
-                             const std::string& target);
     [[nodiscard]] std::expected<AddedSubsystem, SubjectEditRefusal> AddSubsystem(
         std::string name, vehicle_project::ProjectFileReference definition);
     [[nodiscard]] RemovalConsequences CollectSubsystemRemovalConsequences(const InstanceSubject&) const;
@@ -319,7 +312,7 @@ class VehicleProjectEditingSession {
     std::optional<GeneratedField> generated_field_;
     // Returns whether publishing the package changed the stored manifest reference.
     bool WriteProjectWithImports(vehicle_project::VehicleProject& project,
-                                 const vehicle_project::VehicleProjectFileLocation& file);
+                                 const std::filesystem::path& file);
     void WriteImportedPackage(const std::filesystem::path& reference,
                               const std::filesystem::path& manifest) const;
     void SetIrregularity(vehicle_project::ProjectIrregularity source);
@@ -340,23 +333,16 @@ class VehicleProjectEditingSession {
                    std::optional<InstanceRename> rename = {});
     std::expected<PropertySubject, SubjectEditRefusal> RenameSubsystem(
         const InstanceSubject& subject, const std::string& name);
-    std::expected<PropertySubject, SubjectEditRefusal> SetInitialOverride(
-        const vehicle_project::ElementReference& element, std::string_view property,
-        const PropertyValue& value, std::optional<std::size_t> component);
     void AdvanceRevision(bool preserves_mechanics);
 
     struct HistoryStep {
         vehicle_project::VehicleProject project;
         bool preserves_mechanics;
         std::optional<InstanceRename> rename;
-        bool reload_definitions{false};
     };
 
-    struct DefinitionFile {
-        std::filesystem::path path;
-        std::optional<vehicle_project::ProjectRunSettings> run;
-    };
-    std::optional<DefinitionFile> definition_file_;
+    std::optional<std::filesystem::path> source_file_;
+    bool model_only_{false};
     vehicle_project::VehicleProject project_;
     std::optional<vehicle_project::VehicleProjectFileLocation> associated_file_;
     // Whole-project snapshots, the most recent last: the project before each

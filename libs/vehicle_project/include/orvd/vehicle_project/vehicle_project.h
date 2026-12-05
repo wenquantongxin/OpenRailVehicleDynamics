@@ -2,7 +2,6 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
-#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -23,7 +22,7 @@
 #include "orvd/vehicle_project/visual_definition.h"
 
 // A project document contains a reusable model and optional root run settings.
-// VehicleProject holds the editable root and its referenced definitions. Physical completeness is
+// VehicleProject holds the editable root and its instance-owned models. Physical completeness is
 // checked separately so that work in progress can be saved and reopened.
 
 namespace orvd::vehicle_project {
@@ -168,25 +167,7 @@ struct ProjectFileReference {
     std::filesystem::path path;
 };
 
-struct InitialPropertyOverride {
-    std::string property;
-    std::variant<double, std::array<std::optional<double>, 3>, Eigen::Quaterniond> value;
-};
-
-struct SubsystemInitialOverride {
-    ElementKind kind;
-    std::string target;
-    std::vector<InitialPropertyOverride> properties;
-};
-
-struct SubsystemDefinition;
-
-struct SubsystemInstance {
-    std::string name;
-    ProjectFileReference definition;
-    std::vector<SubsystemInitialOverride> initial_values;
-    std::shared_ptr<const SubsystemDefinition> model;
-};
+struct SubsystemInstance;
 
 struct SubsystemDefinition {
     configuration::VehicleDefinition vehicle_definition;
@@ -195,6 +176,11 @@ struct SubsystemDefinition {
     std::optional<ProjectInitialState> initial_state;
     std::vector<ElementGroup> element_groups;
     std::vector<SubsystemInstance> subsystems;
+};
+
+struct SubsystemInstance {
+    std::string name;
+    SubsystemDefinition model;
 };
 
 struct ProjectContactSettings {
@@ -225,30 +211,19 @@ struct ResolvedSubsystemInitialState {
     ProjectInitialState initial_state;
 };
 
-struct InitialOverrideBindingError : std::invalid_argument {
-    InitialOverrideBindingError(const std::string& instance, ElementKind kind,
-                                const std::string& target);
-    std::string instance_path;
-    ElementKind kind;
-    std::string target;
-};
-
-// A draft can collect unbound targets while reading its other values. Assembly
-// requires every target to bind and throws the first binding error.
 [[nodiscard]] std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
-    const SubsystemDefinition& model, std::vector<InitialOverrideBindingError>* unresolved = nullptr);
+    const SubsystemDefinition& model);
 [[nodiscard]] std::string SubsystemObjectAddress(const std::string& instance_path,
                                                  const std::string& relative_address);
-[[nodiscard]] inline const SubsystemInstance& SubsystemInstanceAt(
-    std::span<const SubsystemInstance> instances, std::string_view path) {
+template <class Instances>
+[[nodiscard]] auto& SubsystemInstanceAt(Instances& instances, std::string_view path) {
     const auto separator = path.find('/');
-    const auto found =
-        std::ranges::find(instances, path.substr(0, separator), &SubsystemInstance::name);
+    auto found = std::ranges::find(instances, path.substr(0, separator), &SubsystemInstance::name);
     if (found == instances.end())
         throw std::invalid_argument("unknown subsystem instance '" + std::string(path) + "'");
     if (separator == path.npos)
         return *found;
-    return SubsystemInstanceAt(found->model->subsystems, path.substr(separator + 1));
+    return SubsystemInstanceAt(found->model.subsystems, path.substr(separator + 1));
 }
 
 // The root owns its local records; each descendant has an address in declaration order.
@@ -258,12 +233,12 @@ void VisitSubsystemInstances(const Model& model, Visitor&& visit,
     for (const auto& instance : model.subsystems) {
         const auto path = SubsystemObjectAddress(parent_path, instance.name);
         visit(instance, path);
-        VisitSubsystemInstances(*instance.model, visit, path);
+        VisitSubsystemInstances(instance.model, visit, path);
     }
 }
 
-// Parts belong to each instance. Shared definitions contribute one wheel section
-// with all of its interface addresses. These views borrow the model they describe.
+// Parts belong to each instance. Identical wheel sections are stored once
+// with their interface addresses. These views borrow the model they describe.
 struct ProjectVisualInstance {
     std::string path;
     const SubsystemDefinition& model;
@@ -358,7 +333,7 @@ template <class Project>
     return internal::RootContactField(project, [](auto&, auto& datum) { return &datum; });
 }
 
-// The editor changes the root. Each instance retains its referenced definition and overrides.
+// Convert between the document model and the editor’s local records.
 [[nodiscard]] VehicleProject EditableProject(ProjectDocument document);
 [[nodiscard]] SubsystemDefinition ProjectModel(const VehicleProject& project);
 [[nodiscard]] std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& project);

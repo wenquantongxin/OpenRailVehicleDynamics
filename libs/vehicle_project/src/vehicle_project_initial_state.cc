@@ -88,7 +88,7 @@ std::string CarrierAddressForBody(const VehicleProject& project, const std::stri
     for (auto separator = local.find('/'); separator != local.npos; separator = local.find('/')) {
         const auto instance = std::ranges::find(instances, local.substr(0, separator),
                                                 &SubsystemInstance::name);
-        definition = instance->model.get();
+        definition = &instance->model;
         instances = definition->subsystems;
         local.remove_prefix(separator + 1);
     }

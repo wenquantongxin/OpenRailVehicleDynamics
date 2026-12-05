@@ -261,9 +261,9 @@ void VerifyNestedDraftInvariants(const std::filesystem::path& root) {
     using vehicle_project::ElementKind;
     auto document = vehicle_project::ReadProjectDocument(
         root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json", root);
-    auto child = std::make_shared<vehicle_project::SubsystemDefinition>(document.model);
-    document.model.subsystems.push_back({"sub", {}, {}, child});
-    auto& body = child->initial_state->free_bodies.front();
+    auto local = document.model;
+    auto& child = document.model.subsystems.emplace_back("sub", std::move(local)).model;
+    auto& body = child.initial_state->free_bodies.front();
     const auto check = [&] {
         VehicleProjectEditingSession session(vehicle_project::EditableProject(document), root);
         return session.CheckMechanics();
@@ -273,20 +273,17 @@ void VerifyNestedDraftInvariants(const std::filesystem::path& root) {
         check(), "must be a unit quaternion",
         vehicle_project::ElementReference{ElementKind::kRigidBody, "sub/" + body.body_name},
         "initial_state.rotation_reference_from_body");
-    document.model.subsystems.front().initial_values.push_back(
-        {ElementKind::kRigidBody, body.body_name,
-         {{"rotation_reference_from_body", Eigen::Quaterniond::Identity()}}});
-    Require(check().refusals.empty(), "an outer override restoring unit norm was ignored");
+    body.rotation_reference_from_body.setIdentity();
+    Require(check().refusals.empty(), "the corrected child orientation failed the check");
 
-    child->element_groups = {{"parts", {{ElementKind::kRigidBody, "missing"}}}};
+    child.element_groups = {{"parts", {{ElementKind::kRigidBody, "missing"}}}};
     const auto report = check();
     Require(report.refusals.size() == 1 && report.refusals.front().reason.contains("sub/element_groups") &&
                 report.refusals.front().reason.contains("missing"),
             "a child group member did not identify its declaring instance");
 
-    child->element_groups.clear();
-    child->initial_state.reset();
-    document.model.subsystems.front().initial_values.clear();
+    child.element_groups.clear();
+    child.initial_state.reset();
     const auto missing = check();
     Require(missing.refusals.size() == 1 && missing.refusals.front().reason.contains("omits 'sub/body'"),
             "a missing child initial state did not identify its owner");

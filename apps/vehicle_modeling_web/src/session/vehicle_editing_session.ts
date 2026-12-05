@@ -20,9 +20,7 @@ import {
   readProperties,
   readSelectionProperties,
   type DefinitionChoices,
-  type OpenDefinition,
   type DefinitionReference,
-  type InvalidOverride,
   type RemovableSubject,
   readRemovalConsequences,
   readRemovedElements,
@@ -97,7 +95,7 @@ export type OpenedVehicle = symbol;
  * What can be opened: a new project from a starting point, by the command the
  * server gives with it, or a project saved in the folder of projects.
  */
-export type OpenChoice = { source: 'starting_point'; startingPoint: ProjectStartingPoint } | { source: 'vehicle_project'; name: string };
+export type OpenChoice = { source: 'starting_point'; startingPoint: ProjectStartingPoint } | { source: 'vehicle_project' | 'file'; name: string };
 
 export function openChoiceSource(choice: OpenChoice): string {
   return `open:${choice.source}:${choice.source === 'starting_point' ? choice.startingPoint.name : choice.name}`;
@@ -135,12 +133,11 @@ export interface EditRefusal {
   subject: PropertySubject;
   property: string;
   value: EditValue;
-  component?: number;
   message: string;
 }
 
 /** Sets one property of a subject; resolves to whether the service accepted the edit. */
-export type SetProperty = (subject: PropertySubject, property: string, value: EditValue, component?: number) => Promise<boolean>;
+export type SetProperty = (subject: PropertySubject, property: string, value: EditValue) => Promise<boolean>;
 
 export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'clear_job'; job_id: number };
 
@@ -197,9 +194,8 @@ export interface SessionState {
   visualGeometry: VisualGeometry | null;
   /** The project file the session is associated with: the one it was opened from or last saved as. */
   vehicleProjectFile: VehicleProjectFile | null;
-  definition: OpenDefinition | null;
-  confirmLeaveDefinition: boolean;
-  changingDocument: boolean;
+  sourceFile: string | null;
+  modelOnly: boolean;
   /** The project differs from the state it was last saved in or, before any save, the state it was opened in. */
   hasUnsavedChanges: boolean;
   revision: number;
@@ -221,7 +217,6 @@ export interface SessionState {
   /** The selection's properties at the current revision; empty without a selection. */
   properties: PropertyReading[];
   canRemove: boolean;
-  invalidOverrides: InvalidOverride[];
   definitions: DefinitionChoices | null;
   sequenceTable: SequenceTable | null;
   plotSubject: PropertySubject | null;
@@ -261,9 +256,8 @@ const closedSession: SessionState = {
   vehicle: null,
   visualGeometry: null,
   vehicleProjectFile: null,
-  definition: null,
-  confirmLeaveDefinition: false,
-  changingDocument: false,
+  sourceFile: null,
+  modelOnly: false,
   hasUnsavedChanges: false,
   revision: 0,
   canUndo: false,
@@ -279,7 +273,6 @@ const closedSession: SessionState = {
   selectionNote: null,
   properties: [],
   canRemove: false,
-  invalidOverrides: [],
   definitions: null,
   sequenceTable: null, plotSubject: null,
   attachment: null,
@@ -366,7 +359,7 @@ export class VehicleEditingSession {
       const described = readServiceSessionDescription((await this.accepted('get_session')).result);
       await this.readCurrentJob();
       if (described.open) {
-        this.publish({ ...(await this.readOpenedProject(described.vehicleProjectFile, described.definition)), linkNotFollowed: link?.open ?? null });
+        this.publish({ ...(await this.readOpenedProject(described.vehicleProjectFile, described.sourceFile, described.modelOnly)), linkNotFollowed: link?.open ?? null });
         return;
       }
       await this.listVehicleProjects();
@@ -438,8 +431,8 @@ export class VehicleEditingSession {
   /** Writes the project to the file the session is associated with; without one, shows the Save as dialog. */
   save(): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      if (this.current.vehicle === null || this.current.definition?.read_only) return;
-      if (this.current.vehicleProjectFile === null && !this.current.definition) {
+      if (this.current.vehicle === null) return;
+      if (this.current.vehicleProjectFile === null && this.current.sourceFile === null) {
         this.publish({ saveAs: this.newSaveAsDialog() });
         return;
       }
@@ -484,12 +477,6 @@ export class VehicleEditingSession {
       const directory = this.projectsDirectory();
       const dialog = (changes: Partial<SaveAsDialog>): Partial<SessionState> => ({ saveAs: { name, replaceQuestion: false, refusal: null, saving: false, ...changes } });
       this.publish(dialog({ saving: true }));
-      if (this.current.definition) {
-        const copied = await this.send('save_definition_as', { directory, name });
-        if (!copied.ok) this.publish(dialog({ refusal: copied.refusal.message }));
-        else await this.showActiveDocument(this.current.selection);
-        return;
-      }
       if (!replacingAnotherProject) {
         const listed = await this.send('list_vehicle_projects', { directory });
         if (!listed.ok) {
@@ -508,7 +495,7 @@ export class VehicleEditingSession {
         return;
       }
       // Saving as renamed the vehicle, which is one more revision: check, draw and outline it again.
-      this.publish({ ...(await this.readProject(this.current.selection)), vehicleProjectFile: { directory, name }, saveAs: null, commandRefusal: null });
+      this.publish({ ...(await this.readProject(this.current.selection)), vehicleProjectFile: { directory, name }, sourceFile: null, saveAs: null, commandRefusal: null });
       await this.listVehicleProjects();
     });
   }
@@ -521,7 +508,7 @@ export class VehicleEditingSession {
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
   startCreation(rowKey: string, offers: readonly CreationOffer[]): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, invalidOverrides: [], sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
+      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation: creationFromOffers(rowKey, offers) });
     });
   }
 
@@ -615,16 +602,16 @@ export class VehicleEditingSession {
    * stays selected under its new name; until the rename is answered the
    * element is being renamed.
    */
-  setProperty(subject: PropertySubject, property: string, value: EditValue, component?: number): Promise<boolean> {
+  setProperty(subject: PropertySubject, property: string, value: EditValue): Promise<boolean> {
     let accepted = false;
     const element = subjectElement(subject);
     const renames = this.pendingOpens === 0 && element !== null && this.isOwnName(element.kind, property);
     if (renames) this.publish({ renaming: element });
     return this.enqueueOnShownProject(async () => {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
-      const answer = await this.send('set_property', { subject, property, value, ...(component !== undefined && { component }) });
+      const answer = await this.send('set_property', { subject, property, value });
       if (!answer.ok) {
-        this.publish({ editRefusal: { subject, property, value, ...(component !== undefined && { component }), message: answer.refusal.message }, commandRefusal: null });
+        this.publish({ editRefusal: { subject, property, value, message: answer.refusal.message }, commandRefusal: null });
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
@@ -721,7 +708,7 @@ export class VehicleEditingSession {
   }
 
   private newSaveAsDialog(): SaveAsDialog {
-    return { name: this.current.definition?.name ?? this.current.vehicleProjectFile?.name ?? '', replaceQuestion: false, refusal: null, saving: false };
+    return { name: this.current.vehicleProjectFile?.name ?? '', replaceQuestion: false, refusal: null, saving: false };
   }
 
   private openUnlessChangesAreUnsaved(choice: OpenChoice, discardingChanges: boolean): Promise<void> {
@@ -749,78 +736,26 @@ export class VehicleEditingSession {
   private async openNow(choice: OpenChoice): Promise<boolean> {
     const file = choice.source === 'vehicle_project' ? { directory: this.projectsDirectory(), name: choice.name } : null;
     // A starting point opens by the command the server gives with it, as given: a new project without a file.
+    const args = choice.source === 'file' ? { file: choice.name } : { ...file };
     const opened =
-      choice.source === 'starting_point' ? await this.send(choice.startingPoint.openCommand, choice.startingPoint.openArguments) : await this.send('open_vehicle_project', { ...file });
+      choice.source === 'starting_point' ? await this.send(choice.startingPoint.openCommand, choice.startingPoint.openArguments) : await this.send('open_vehicle_project', args);
     if (!opened.ok) {
       this.publish(refusedCommand(openChoiceSource(choice), opened.refusal));
       return false;
     }
-    this.publish(await this.readOpenedProject(file));
+    const document = opened.result as { source_file?: string; model_only?: boolean };
+    this.publish(await this.readOpenedProject(file, document.source_file, document.model_only));
     return true;
   }
 
-  private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null, definition: OpenDefinition | null = null,
-                                  selection: PropertySubject | null = null): Promise<SessionState> {
+  private async readOpenedProject(vehicleProjectFile: VehicleProjectFile | null, sourceFile: string | null = null, modelOnly = false): Promise<SessionState> {
     const elementKinds = readElementKinds((await this.accepted('describe_element_kinds')).result);
     const { vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending } = this.current;
     return {
-      ...closedSession, started: true, vehicle: Symbol(), elementKinds, definition, vehicleProjectFile,
+      ...closedSession, started: true, vehicle: Symbol(), elementKinds, sourceFile, modelOnly, vehicleProjectFile,
       vehicleProjectsDirectory, vehicleProjects, opening, job, jobActionPending,
-      ...(await this.readProject(selection, definition)),
+      ...(await this.readProject(null, modelOnly)),
     };
-  }
-
-  openDefinition(subject: PropertySubject): Promise<void> {
-    return this.changeDocument(() => this.navigate('open_definition', { subject }));
-  }
-
-  openOwnerDefinition(): Promise<void> {
-    return this.changeDocument(() => this.navigate('open_owner_definition', {}));
-  }
-
-  returnFromDefinition(action?: 'save' | 'discard'): Promise<void> {
-    return this.changeDocument(async () => {
-      if (!action && this.current.hasUnsavedChanges) {
-        this.publish({ confirmLeaveDefinition: true });
-        return;
-      }
-      this.publish({ confirmLeaveDefinition: false });
-      await this.navigate('return_from_definition', { action: action ?? 'return' });
-    });
-  }
-
-  keepEditingDefinition(): void {
-    this.publish({ confirmLeaveDefinition: false });
-  }
-
-  // Finish earlier field edits before changing documents. Later clicks still aimed at
-  // the old document must not land on the newly opened definition or its parent.
-  private changeDocument(action: () => Promise<void>): Promise<void> {
-    if (this.pendingOpens || this.current.failure) return Promise.resolve();
-    this.pendingOpens++;
-    this.publish({ changingDocument: true });
-    return this.enqueue(async () => {
-      try {
-        await action();
-      } finally {
-        this.pendingOpens--;
-        this.publish({ changingDocument: false });
-      }
-    });
-  }
-
-  private async navigate(command: string, args: Record<string, unknown>): Promise<void> {
-    const response = await this.send(command, args);
-    if (!response.ok) {
-      this.publish(refusedCommand(command, response.refusal));
-      return;
-    }
-    await this.showActiveDocument((response.result as { subject: PropertySubject | null }).subject);
-  }
-
-  private async showActiveDocument(selection: PropertySubject | null): Promise<void> {
-    const current = readServiceSessionDescription((await this.accepted('get_session')).result);
-    if (current.open) this.publish(await this.readOpenedProject(current.vehicleProjectFile, current.definition, selection));
   }
 
   private async listVehicleProjects(): Promise<void> {
@@ -835,7 +770,7 @@ export class VehicleEditingSession {
 
   private async selectNow(subject: PropertySubject | null): Promise<void> {
     if (subject === null || !treeHasSubject(this.current.modelTree, subject)) {
-      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, invalidOverrides: [], sequenceTable: null, plotSubject: null, attachment: null });
+      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null });
       return;
     }
     const answer = await this.accepted('get_properties', { subject });
@@ -897,8 +832,8 @@ export class VehicleEditingSession {
     return { visualGeometry, check: { revision: openSession(checked).revision, report }, preview };
   }
 
-  private async readProject(selection: PropertySubject | null, definition = this.current.definition): Promise<Partial<SessionState>> {
-    const assembly = definition ? {} : await this.readAssemblyView();
+  private async readProject(selection: PropertySubject | null, modelOnly = this.current.modelOnly): Promise<Partial<SessionState>> {
+    const assembly = modelOnly ? {} : await this.readAssemblyView();
     const outline = readOutline((await this.accepted('get_outline')).result);
     const treed = await this.accepted('get_model_tree');
     const modelTree = readModelTree(treed.result);
@@ -908,8 +843,8 @@ export class VehicleEditingSession {
       kept = table && treeHasSubject(modelTree, table) ? table : null;
     }
     let last = treed;
-    let details: Pick<SessionState, 'properties' | 'attachment' | 'canRemove' | 'invalidOverrides'> =
-      { properties: [], attachment: null, canRemove: false, invalidOverrides: [] };
+    let details: Pick<SessionState, 'properties' | 'attachment' | 'canRemove'> =
+      { properties: [], attachment: null, canRemove: false };
     if (kept !== null) {
       last = await this.accepted('get_properties', { subject: kept });
       details = readSelectionProperties(last.result);

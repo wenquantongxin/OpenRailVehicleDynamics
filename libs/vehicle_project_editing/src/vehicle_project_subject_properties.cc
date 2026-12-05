@@ -250,7 +250,7 @@ std::vector<PropertyReading> ReadProperties(const auto& model, const std::string
                                            vehicle_project::SubsystemDefinition>;
     const auto* frame = initial ? &initial->reference_frame : nullptr;
     std::vector<PropertyReading> readings;
-    internal::VisitPropertyRecords<KindRecords>(initial, element.name, *record, [&](const auto& owner) {
+    internal::VisitPropertyRecords<KindRecords>(initial, local_name, *record, [&](const auto& owner) {
         if constexpr (instance && std::same_as<std::remove_cvref_t<decltype(owner)>,
                                                 vehicle_project::FreeBodyInitialState>) {
             const auto& tokens = internal::kInitialFrameTokens;
@@ -265,35 +265,13 @@ std::vector<PropertyReading> ReadProperties(const auto& model, const std::string
         for (const auto& property : kRecordProperties<std::remove_cvref_t<decltype(owner)>>) {
             auto description = DescribeProperty(property, frame);
             if constexpr (instance)
-                description.editable = !std::same_as<std::remove_cvref_t<decltype(owner)>, Record>;
+                description.editable &= description.value_kind != PropertyValueKind::kElementName;
             readings.push_back({std::move(description),
                                 std::visit([&](const auto& member) { return ReadMember(owner, member); },
                                            property.member)});
         }
     });
     return readings;
-}
-
-std::vector<bool> ExplicitComponents(const vehicle_project::SubsystemInstance& owner,
-                                     const ElementReference& target,
-                                     const PropertyDescription& field) {
-    std::vector<bool> assigned(field.value_kind == PropertyValueKind::kVector3 ? 3 : 1);
-    const auto name = field.name.substr(std::string_view("initial_state.").size());
-    for (const auto& row : owner.initial_values) {
-        if (row.kind != target.kind || row.target != target.name)
-            continue;
-        const auto value = std::ranges::find(row.properties, name,
-                                             &vehicle_project::InitialPropertyOverride::property);
-        if (value == row.properties.end())
-            continue;
-        const auto* axes = std::get_if<std::array<std::optional<double>, 3>>(&value->value);
-        if (!axes)
-            return {true};
-        for (std::size_t i = 0; i < axes->size(); ++i)
-            if ((*axes)[i])
-                assigned[i] = true;
-    }
-    return assigned;
 }
 
 // The description of each kind of settings member, by what it holds: a
@@ -499,7 +477,7 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
         if (!instance->path.contains('/') && property_name == kInstanceName.name)
             return &kInstanceName;
-        return std::unexpected("the referenced definition is read-only");
+        return std::unexpected("only direct instances can be renamed");
     }
     const ProjectSettings settings = std::get<ProjectSettings>(subject);
     const std::span<const PropertyDescription> descriptions = DescribeSettingsProperties(settings);
@@ -530,7 +508,7 @@ std::vector<std::string> CollectElementNames(const VehicleProject& project, Elem
         };
         append(project, {});
         vehicle_project::VisitSubsystemInstances(project, [&](const auto& instance, const auto& path) {
-            append(*instance.model, path);
+            append(instance.model, path);
         });
         return names;
     });
@@ -543,11 +521,7 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
             vehicle_project::SubsystemInstanceAt(project.subsystems, instance->path);
         auto name = kInstanceName;
         name.editable = !instance->path.contains('/');
-        return {{name, ElementOwnName{record.name}},
-                {{.name = "definition",
-                  .title = {"Definition", "定义"},
-                  .value_kind = PropertyValueKind::kText},
-                 PropertyText{record.definition.path.generic_string()}}};
+        return {{name, ElementOwnName{record.name}}};
     }
     if (const auto* element = std::get_if<ElementReference>(&subject)) {
         const auto separator = element->name.rfind('/');
@@ -557,23 +531,11 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
             });
         const auto scope = element->name.substr(0, separator);
         const auto& instance = vehicle_project::SubsystemInstanceAt(project.subsystems, scope);
-        std::vector<vehicle_project::InitialOverrideBindingError> unresolved;
-        const auto states = ResolveSubsystemInitialStates(ProjectModel(project), &unresolved);
-        const auto block = std::ranges::find(states, scope, &vehicle_project::ResolvedSubsystemInitialState::instance_path);
-        const auto* initial = block == states.end() ? nullptr : &block->initial_state;
-        auto readings = VisitElementKind(element->kind, [&]<typename Kind>(Kind) {
-            return ReadProperties<Kind>(*instance.model, element->name.substr(separator + 1),
-                                        *element, initial);
+        const auto& model = instance.model;
+        return VisitElementKind(element->kind, [&]<typename Kind>(Kind) {
+            return ReadProperties<Kind>(model, element->name.substr(separator + 1), *element,
+                                        model.initial_state ? &*model.initial_state : nullptr);
         });
-        const auto first = element->name.find('/');
-        const auto& owner = vehicle_project::SubsystemInstanceAt(project.subsystems,
-                                                                 element->name.substr(0, first));
-        const ElementReference target{element->kind, element->name.substr(first + 1)};
-        for (auto& reading : readings) {
-            if (reading.description.editable)
-                reading.overridden = ExplicitComponents(owner, target, reading.description);
-        }
-        return readings;
     }
     if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
         return internal::OperationsFor(*sequence).read(project, *sequence);

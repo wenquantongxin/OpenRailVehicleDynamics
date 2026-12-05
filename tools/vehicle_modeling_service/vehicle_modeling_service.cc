@@ -181,14 +181,6 @@
 //     the session was opened from or last saved as; null for a vehicle opened
 //     from its own files or a project started from a template, not saved yet.
 //
-//   open_definition {subject}, open_owner_definition, return_from_definition {action},
-//   save_definition_as {directory, name}
-//     Switch the active document and return its selected subject, or null. In a
-//     definition get_session also reports its name, parents and read/copy permissions.
-//     Return accepts save, discard or return. A library copy is written under
-//     definitions in the project directory and replaces its direct references in
-//     the declaring draft. Saving edits just the active document.
-//
 //   list_vehicle_projects  {"directory": "<path>"}
 //     result: {"vehicle_projects": ["<name>", ...]}
 //     The names of the projects saved in the directory, sorted: one for each
@@ -210,9 +202,10 @@
 //     nothing unsaved. A refused open keeps the session that was open.
 //     result: {}
 //
-//   open_vehicle_project  {"directory": "<path>", "name": "<name>"}
-//     result: {}
-//     Reads the project file of that name in that directory. Reading refuses
+//   open_vehicle_project  {"directory": "<path>", "name": "<name>"} or {"file": "<path>"}
+//     Opens the named project or the file at the supplied path. A file opened by
+//     path or a model-only manifest returns source_file and model_only here and
+//     in get_session. A named runnable project returns {} here. Reading refuses
 //     only what is wrong with the document; whatever is wrong with the vehicle
 //     is reported by check once it is open. Opens a new session as
 //     open_vehicle does, associated with that file. A refused open keeps the
@@ -316,16 +309,11 @@
 //
 //   list_definitions {"directory": "<project directory>"} lists projects as {name,file}
 //     and library definitions as {name,data_file}. add_instance takes name and definition,
-//     using the same {file} or {data_file} reference as a saved project. It returns the new
+//     using a {file} or {data_file} source. It imports the model and returns the new
 //     subject, with a bilingual note when the instance supplied the root's shared settings.
 //   get_properties  {"subject": <subject>}
 //     result: {"properties": [<description> with "value": <value>, ...],
 //              "attachment": <attachment> or null, "can_remove": <bool>}
-//     For instance initial values, overridden gives one flag per vector component,
-//     or one for a scalar or the entire orientation. set_property with component sets
-//     that vector component to the given number. clear_override takes subject, property
-//     and the same optional component. Direct instances list invalid_overrides as
-//     {kind,target}; clear_invalid_override removes the selected target from the draft.
 //     References with include_descendants may name objects in child instances. An instance
 //     can be removed by passing its subject to get_removal_consequences and remove_element.
 //     Undo and redo can take the selected subject and return its new address after a rename.
@@ -605,7 +593,6 @@
 #include <variant>
 #include <vector>
 
-#include "modeling_documents.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -632,7 +619,6 @@
 namespace {
 
 using Json = nlohmann::ordered_json;
-using orvd::modeling_service::ModelingDocuments;
 using orvd::vehicle_project::ElementGroup;
 using orvd::vehicle_project::ElementKind;
 using orvd::vehicle_project::ElementReference;
@@ -1110,15 +1096,14 @@ Json EncodeChoiceOptions(const std::vector<ModelTreeChoiceOption>& options) {
     return listed;
 }
 
-Json EncodeModelTreeNode(const ModelTreeNode& node, bool read_only) {
+Json EncodeModelTreeNode(const ModelTreeNode& node) {
     Json creates = Json::array();
     for (const ModelTreeCreationOffer& offer : node.creates) {
-        if (!read_only)
-            creates.push_back(EncodeCreationOffer(offer));
+        creates.push_back(EncodeCreationOffer(offer));
     }
     Json children = Json::array();
     for (const ModelTreeNode& child : node.children) {
-        children.push_back(EncodeModelTreeNode(child, read_only));
+        children.push_back(EncodeModelTreeNode(child));
     }
     Json encoded{
         {"key", node.key},
@@ -1127,8 +1112,8 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, bool read_only) {
         {"provided", node.provided},
         {"note", EncodeOptionalTitle(node.note)},
         {"creates", std::move(creates)},
-        {"attaches", read_only ? Json::array() : EncodeElements(node.attaches)},
-        {"choice_action", !read_only && node.choice_action
+        {"attaches", EncodeElements(node.attaches)},
+        {"choice_action", node.choice_action
                               ? Json{{"command", node.choice_action->command},
                                      {"parameter", node.choice_action->parameter},
                                      {"title", EncodeTitle(node.choice_action->title)},
@@ -1136,9 +1121,9 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, bool read_only) {
                               : Json(nullptr)},
         {"form_action", nullptr},
         {"children", std::move(children)}};
-    if (!read_only && node.adds_subsystem)
+    if (node.adds_subsystem)
         encoded["can_add_instance"] = true;
-    if (!read_only && node.form_action) {
+    if (node.form_action) {
         Json fields = Json::array();
         for (const auto& field : node.form_action->fields)
             fields.push_back({{"name", field.name},
@@ -1180,11 +1165,11 @@ Json ListDefinitions(const Json& request, const AssetCatalogue& assets) {
 }
 
 Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets,
-                     const ModelingDocuments& documents) {
+                     bool model_only) {
     Json nodes = Json::array();
     for (const ModelTreeNode& node : orvd::vehicle_project_editing::DescribeModelTree(
-             project, assets.geometries, assets.cross_sections, assets.irregularities, documents.InDefinition())) {
-        nodes.push_back(EncodeModelTreeNode(node, documents.ReadOnly()));
+             project, assets.geometries, assets.cross_sections, assets.irregularities, model_only)) {
+        nodes.push_back(EncodeModelTreeNode(node));
     }
     return Json{{"nodes", std::move(nodes)}};
 }
@@ -1378,9 +1363,14 @@ VehicleProjectFileLocation DecodeVehicleProjectFileLocation(const Json& request)
 
 VehicleProjectEditingSession OpenVehicleProject(const Json& request,
                                                 const std::filesystem::path& data_root) {
-    const VehicleProjectFileLocation location = DecodeVehicleProjectFileLocation(request);
-    return VehicleProjectEditingSession(orvd::vehicle_project::ReadVehicleProjectFile(location, data_root),
-                                        location, data_root);
+    const auto location = request.contains("file") ? std::nullopt :
+        std::optional{DecodeVehicleProjectFileLocation(request)};
+    const auto file = location ? VehicleProjectFilePath(*location) :
+        std::filesystem::absolute(request.at("file").get<std::string>());
+    auto document = orvd::vehicle_project::ReadProjectDocument(file, data_root);
+    if (location && document.run)
+        return VehicleProjectEditingSession(EditableProject(std::move(document)), *location, data_root);
+    return VehicleProjectEditingSession(std::move(document), file, data_root);
 }
 
 // A new project: the template's, read as a project file is read, in a session
@@ -1391,20 +1381,20 @@ VehicleProjectEditingSession NewProjectFromTemplate(const Json& request,
                                                       data_root);
 }
 
-Json GetSession(const Json& id, ModelingDocuments& documents) {
-    const auto* session = documents.Current();
+Json SourceFile(const VehicleProjectEditingSession& session) {
+    if (session.source_file())
+        return {{"source_file", session.source_file()->string()}, {"model_only", session.model_only()}};
+    return Json::object();
+}
+
+Json GetSession(const Json& id, const VehicleProjectEditingSession* session) {
     if (!session)
         return AcceptedWithNothingOpen(id, Json{{"open", false}});
-    const auto& file = documents.RootFile();
-    Json result{{"open", true},
-                {"vehicle_project_file", file ? Json{{"directory", file->directory.string()}, {"name", file->name}}
-                                              : Json(nullptr)}};
-    if (documents.InDefinition()) {
-        const auto owner = documents.OwnerName();
-        result["definition"] = {{"name", documents.Name()}, {"parents", documents.Parents()},
-                                {"read_only", documents.ReadOnly()}, {"can_copy", documents.CanCopy()},
-                                {"owner_name", owner ? Json(*owner) : Json(nullptr)}};
-    }
+    const auto& file = session->associated_file();
+    auto result = SourceFile(*session);
+    result["open"] = true;
+    result["vehicle_project_file"] = file ? Json{{"directory", file->directory.string()},
+                                                  {"name", file->name}} : Json(nullptr);
     return Accepted(id, *session, std::move(result));
 }
 
@@ -1550,7 +1540,7 @@ Json GetPlot(const Json& id, const Json& request, VehicleProjectEditingSession& 
 }
 
 Json GetProperties(const Json& id, const Json& request,
-                   const VehicleProjectEditingSession& session, bool read_only) {
+                   const VehicleProjectEditingSession& session) {
     const PropertySubject subject = DecodeSubject(request.at("subject"));
     std::vector<PropertyReading> readings;
     try {
@@ -1562,32 +1552,16 @@ Json GetProperties(const Json& id, const Json& request,
     for (const PropertyReading& reading : readings) {
         Json property = EncodeDescription(reading.description);
         property["value"] = EncodePropertyValue(reading.value, reading.description);
-        if (read_only)
-            property["editable"] = false;
-        if (!read_only && !reading.overridden.empty())
-            property["overridden"] = reading.overridden;
         properties.push_back(std::move(property));
     }
     const auto* const element = std::get_if<ElementReference>(&subject);
     Json result{{"properties", std::move(properties)},
-                {"can_remove", !read_only && orvd::vehicle_project_editing::CanRemoveSubject(subject)},
+                {"can_remove", orvd::vehicle_project_editing::CanRemoveSubject(subject)},
                 {"attachment",
                  element && element->kind == ElementKind::kRigidBody
                      ? EncodeAttachment(orvd::vehicle_project_editing::ReadRigidBodyAttachment(
                            session.project(), element->name))
                      : Json(nullptr)}};
-    if (read_only && !result.at("attachment").is_null()) {
-        result["attachment"]["can_become_free"] = false;
-        result["attachment"]["can_take_joint"] = false;
-    }
-    if (const auto* instance = std::get_if<InstanceSubject>(&subject); !read_only && instance) {
-        std::vector<orvd::vehicle_project::InitialOverrideBindingError> issues;
-        (void)ResolveSubsystemInitialStates(ProjectModel(session.project()), &issues);
-        auto& invalid = result["invalid_overrides"] = Json::array();
-        for (const auto& issue : issues)
-            if (issue.instance_path == instance->path)
-                invalid.push_back({{"kind", NameOfElementKind(issue.kind)}, {"target", issue.target}});
-    }
     if (const auto plot = orvd::vehicle_project_editing::PlotSubjectFor(subject))
         result["plot_subject"] = EncodeSubject(*plot);
     if (const auto* row = std::get_if<SequenceSubject>(&subject))
@@ -1605,25 +1579,16 @@ std::expected<PropertyValue, std::string> DecodeGivenValue(
     return DecodePropertyValue(value, **described);
 }
 
-std::optional<std::size_t> ComponentOf(const Json& request) {
-    if (request.contains("component"))
-        return request.at("component").get<std::size_t>();
-    return std::nullopt;
-}
-
 Json SetProperty(const Json& id, const Json& request, VehicleProjectEditingSession& session) {
     const PropertySubject subject = DecodeSubject(request.at("subject"));
     const std::string property_name = request.at("property").get<std::string>();
-    const auto component = ComponentOf(request);
-    const std::expected<PropertyValue, std::string> value = component
-        ? PropertyValue{request.at("value").get<double>()}
-        : DecodeGivenValue(
-              orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
-              request.at("value"));
+    const auto value = DecodeGivenValue(
+        orvd::vehicle_project_editing::DescribeSubjectProperty(subject, property_name),
+        request.at("value"));
     if (!value.has_value()) {
         return Refused(id, subject, property_name, value.error());
     }
-    const auto edited = session.SetSubjectProperty(subject, property_name, *value, component);
+    const auto edited = session.SetSubjectProperty(subject, property_name, *value);
     if (!edited.has_value()) {
         return RefusedEdit(id, edited.error());
     }
@@ -1805,7 +1770,7 @@ orvd::configuration::TrackIrregularityData ImportColumns(const Json& request) {
 
 // The response to one request line. Whatever a command throws becomes a
 // refusal, so every line is answered.
-Json Respond(const std::string& line, ModelingDocuments& documents,
+Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession>& draft,
              const AssetCatalogue& assets) {
     Json id = nullptr;
     try {
@@ -1814,9 +1779,9 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
             id = request.at("id");
         }
         const std::string command = request.at("command").get<std::string>();
-        auto* session = documents.Current();
+        auto* session = draft ? &*draft : nullptr;
         if (command == "get_session") {
-            return GetSession(id, documents);
+            return GetSession(id, session);
         }
         if (command == "list_definitions")
             return AcceptedWhetherOrNotOpen(id, session, ListDefinitions(request, assets));
@@ -1824,16 +1789,16 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
             return ListVehicleProjects(id, request, session);
         }
         if (command == "open_vehicle") {
-            documents.OpenRoot(OpenVehicle(request, assets.data_root));
-            return Accepted(id, *documents.Current(), Json::object());
+            draft.emplace(OpenVehicle(request, assets.data_root));
+            return Accepted(id, *draft, Json::object());
         }
         if (command == "open_vehicle_project") {
-            documents.OpenRoot(OpenVehicleProject(request, assets.data_root));
-            return Accepted(id, *documents.Current(), Json::object());
+            draft.emplace(OpenVehicleProject(request, assets.data_root));
+            return Accepted(id, *draft, SourceFile(*draft));
         }
         if (command == "new_project_from_template") {
-            documents.OpenRoot(NewProjectFromTemplate(request, assets.data_root));
-            return Accepted(id, *documents.Current(), Json::object());
+            draft.emplace(NewProjectFromTemplate(request, assets.data_root));
+            return Accepted(id, *draft, Json::object());
         }
         if (!session) {
             throw std::invalid_argument(
@@ -1841,30 +1806,16 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
                 "new_project_from_template first");
         }
         VehicleProjectEditingSession& open_session = *session;
-        auto switched = [&](const std::optional<PropertySubject>& subject) {
-            return Accepted(id, *documents.Current(),
-                            {{"subject", subject ? EncodeSubject(*subject) : Json(nullptr)}});
-        };
-        if (command == "open_definition")
-            return switched(documents.OpenDefinition(DecodeSubject(request.at("subject"))));
-        if (command == "open_owner_definition")
-            return switched(documents.OpenOwner());
-        if (command == "return_from_definition")
-            return switched(documents.Return(request.at("action").get<std::string>()));
-        if (command == "save_definition_as")
-            return switched(documents.Copy(DecodeVehicleProjectFileLocation(request)));
         if (command == "get_model_tree")
-            return Accepted(id, open_session, EncodeModelTree(open_session.project(), assets, documents));
+            return Accepted(id, open_session, EncodeModelTree(open_session.project(), assets, open_session.model_only()));
         if (command == "get_outline")
             return Accepted(id, open_session, EncodeOutline(open_session.project()));
         if (command == "get_properties")
-            return GetProperties(id, request, open_session, documents.ReadOnly());
+            return GetProperties(id, request, open_session);
         if (command == "describe_element_kinds") {
             return Accepted(id, open_session,
-                            DescribeElementKinds(open_session.project().reference_frame(), documents.InDefinition()));
+                            DescribeElementKinds(open_session.project().reference_frame(), open_session.model_only()));
         }
-        if (documents.ReadOnly())
-            throw std::invalid_argument("Library definitions are read-only. 库定义只读。");
         if (command == "replace_track_geometry") {
             open_session.ReplaceTrackGeometry(
                 orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
@@ -1927,16 +1878,6 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
                                   {"zh", "工程已采用此实例的共用轮轨设置，可在根工程中修改。"}};
             return Accepted(id, open_session, std::move(result));
         }
-        if (command == "clear_override" || command == "clear_invalid_override") {
-            const auto subject = DecodeSubject(request.at("subject"));
-            if (command == "clear_override")
-                open_session.ClearInitialOverride(std::get<ElementReference>(subject),
-                    request.at("property").get<std::string>(), ComponentOf(request));
-            else
-                open_session.ClearOverrideTarget(std::get<InstanceSubject>(subject),
-                    ElementKindNamed(request.at("kind").get<std::string>()), request.at("target").get<std::string>());
-            return Accepted(id, open_session, {{"subject", EncodeSubject(subject)}});
-        }
         if (command == "add_element") {
             return AddElement(id, request, open_session);
         }
@@ -1965,7 +1906,7 @@ Json Respond(const std::string& line, ModelingDocuments& documents,
             return Accepted(id, open_session, std::move(result));
         }
         if (command == "save_vehicle_project") {
-            documents.Save();
+            open_session.SaveVehicleProject();
             return Accepted(id, open_session, Json::object());
         }
         if (command == "save_vehicle_project_as") {
@@ -2020,10 +1961,10 @@ int main(int argc, char** argv) {
             for (auto& option : assets.irregularities)
                 option.value = option.label;
         }
-        ModelingDocuments documents(assets.data_root);
+        std::optional<VehicleProjectEditingSession> draft;
         std::string line;
         while (std::getline(std::cin, line)) {
-            std::cout << Respond(line, documents, assets).dump() << '\n' << std::flush;
+            std::cout << Respond(line, draft, assets).dump() << '\n' << std::flush;
         }
         return 0;
     } catch (const std::filesystem::filesystem_error& error) {

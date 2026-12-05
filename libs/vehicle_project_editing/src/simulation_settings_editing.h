@@ -11,7 +11,7 @@ std::size_t SeriesForceElementCount(const Model& model) {
     auto count = definition.series_spring_viscous_dampers.size() +
                  definition.point_to_point_series_spring_bilinear_dampers.size();
     for (const auto& instance : model.subsystems)
-        count += SeriesForceElementCount(*instance.model);
+        count += SeriesForceElementCount(instance.model);
     return count;
 }
 

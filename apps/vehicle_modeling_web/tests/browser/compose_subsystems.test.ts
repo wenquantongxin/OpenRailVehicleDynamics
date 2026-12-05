@@ -22,11 +22,14 @@ async function setStation(page: Page, instance: string, target: string, meters: 
   await page.getByRole('searchbox').fill(target);
   await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
   await page.locator('.selection-name').filter({ hasText: address }).waitFor();
-  const station = page.locator('[data-property="initial_state.position_meters"] [data-component="0"]');
-  const input = station.getByRole('textbox');
-  await input.fill(String(meters));
-  await input.press('Enter');
-  await station.getByText('Overridden 本实例覆盖').waitFor();
+  const input = page.locator('[data-property="initial_state.position_meters"] input').first();
+  if (Number(await input.inputValue()) !== meters) {
+    const changed = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
+      response.request().postDataJSON().command === 'set_property');
+    await input.fill(String(meters));
+    await input.press('Enter');
+    assert.ok((await (await changed).json()).ok);
+  }
   assert.equal(Number(await input.inputValue()), meters);
 }
 
@@ -90,8 +93,14 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   await save.getByRole('button', { name: 'Save 保存' }).click();
   await save.waitFor({ state: 'detached' });
   const saved = await readJson(join(directory, 'composed_train.vehicle_project.json'));
-  assert.deepEqual(saved.model.subsystems.map((car: { initial_values: unknown }) => car.initial_values),
-    cars.map((car) => car.initial_values));
+  assert.equal(saved.model.subsystems.length, cars.length);
+  for (const [index, instance] of saved.model.subsystems.entries()) {
+    const car = cars[index]!;
+    assert.equal(instance.name, car.name);
+    const stations = Object.fromEntries(instance.model.initial_state.free_bodies.map(
+      (body: { body_name: string; position_meters: { x: number } }) => [body.body_name, body.position_meters.x]));
+    assert.deepEqual(stations, Object.fromEntries(car.initial_values.free_bodies.map((body) => [body.target, body.position_meters.x])));
+  }
   assert.deepEqual(saved.model.vehicle_definition.point_to_point_hysteretic_springs,
     recipe.vehicle_definition.point_to_point_hysteretic_springs);
   assert.ok(saved.run.contact);

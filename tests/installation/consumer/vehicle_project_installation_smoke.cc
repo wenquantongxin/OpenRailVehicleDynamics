@@ -53,6 +53,8 @@ int main(int argc, char** argv) {
             data_root / "vehicle_library/gz18/contact_record.json", data_root);
         project.unpaired_contact = vehicle_project::ProjectContactSettings{
             contact.wheel, contact.computation, {"uic60_rail_profile", 0.0}};
+        vehicle_project::AppendSubsystemFromFile(project, "car",
+            {true, "vehicle_library/gz18/subsystem.json"}, data_root);
         const vehicle_project::VehicleProjectFileLocation file{argv[1], "smoke_vehicle"};
         vehicle_project::WriteVehicleProjectFile(project, file);
         const vehicle_project::VehicleProject read = vehicle_project::ReadVehicleProjectFile(file);
@@ -60,6 +62,9 @@ int main(int argc, char** argv) {
             vehicle_project::ListVehicleProjectNames(file.directory) ==
                 std::vector<std::string>{file.name} &&
             read.vehicle_definition.rigid_bodies.size() == 1 &&
+            read.subsystems.at(0).name == "car" &&
+            read.subsystems.at(0).model.vehicle_definition.rigid_bodies.size() ==
+                project.subsystems[0].model.vehicle_definition.rigid_bodies.size() &&
             read.initial_state.free_bodies.size() == 1 &&
             read.initial_state.free_bodies[0].position_meters.z() == -1.0 &&
             read.element_groups.size() == 1 &&

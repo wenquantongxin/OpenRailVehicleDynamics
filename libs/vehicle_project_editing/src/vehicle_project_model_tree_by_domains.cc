@@ -298,7 +298,7 @@ ModelTreeNode DescribeSubsystems(const std::vector<vehicle_project::SubsystemIns
         const auto path = parent.Address(instance.name);
         ElementRowKeys keys(path);
         ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
-        const auto& model = *instance.model;
+        const auto& model = instance.model;
         row.children.push_back(DescribeBodies(model, keys));
         row.children.push_back(DescribeElementList(model, keys, "joints", {"Joints", "铰"},
                                                    internal::kJointKinds));

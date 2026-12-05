@@ -22,8 +22,9 @@ export function openChoiceInSentence(choice: OpenChoice): BilingualText {
 
 /** What the session edits, in a sentence: the project of its file, otherwise the new project by the outline's name. */
 export function editedProjectInSentence(state: SessionState): BilingualText {
-  if (state.vehicleProjectFile !== null) {
-    return { en: `the project ${state.vehicleProjectFile.name}`, zh: `工程 ${state.vehicleProjectFile.name}` };
+  const file = state.sourceFile ?? state.vehicleProjectFile?.name;
+  if (file) {
+    return { en: `the project ${file}`, zh: `工程 ${file}` };
   }
   const name = state.outline?.vehicleName ?? '';
   return { en: `the new project ${name}`, zh: `新工程 ${name}` };

@@ -85,14 +85,7 @@ export interface VehicleProjectFile {
 }
 
 /** What get_session says is open: nothing, or a vehicle with the project file the session is associated with, if any. */
-export type ServiceSessionDescription = { open: false } | { open: true; vehicleProjectFile: VehicleProjectFile | null; definition?: OpenDefinition };
-export interface OpenDefinition {
-  name: string;
-  read_only: boolean;
-  parents: string[];
-  can_copy: boolean;
-  owner_name: string | null;
-}
+export type ServiceSessionDescription = { open: false } | { open: true; vehicleProjectFile: VehicleProjectFile | null; sourceFile: string | null; modelOnly: boolean };
 
 export interface Outline {
   vehicleName: string;
@@ -169,7 +162,6 @@ export type PropertyValue =
   | { valueKind: 'text'; value: string | null };
 
 export type PropertyReading = {
-  overridden?: readonly boolean[];
   includeDescendants?: boolean;
   name: string;
   title: BilingualTitle;
@@ -440,11 +432,12 @@ export function readServiceSessionDescription(result: unknown): ServiceSessionDe
   }
   return {
     open: true,
-    ...('definition' in (result as object) && { definition: (result as { definition: OpenDefinition }).definition }),
     vehicleProjectFile: nullable(field(result, 'vehicle_project_file', 'get_session'), (file) => ({
       directory: text(field(file, 'directory', 'vehicle_project_file'), 'vehicle_project_file.directory'),
       name: text(field(file, 'name', 'vehicle_project_file'), 'vehicle_project_file.name'),
     })),
+    sourceFile: (result as { source_file?: string }).source_file ?? null,
+    modelOnly: (result as { model_only?: boolean }).model_only ?? false,
   };
 }
 
@@ -562,8 +555,6 @@ function propertyDescription(property: unknown): PropertyDescription {
 
 function propertyReading(property: unknown): PropertyReading {
   const description = propertyDescription(property);
-  const source = property as Record<string, unknown>;
-  if ('overridden' in source) description.overridden = source.overridden as boolean[];
   const value = field(property, 'value', description.name);
   const what = description.name;
   switch (description.valueKind) {
@@ -587,7 +578,6 @@ export function readProperties(result: unknown): PropertyReading[] {
   return list(field(result, 'properties', 'properties'), 'properties').map(propertyReading);
 }
 
-export interface InvalidOverride { kind: string; target: string }
 export type DefinitionReference = { file: string } | { data_file: string };
 export interface DefinitionChoices {
   projects: { name: string; file: string }[];
@@ -595,10 +585,10 @@ export interface DefinitionChoices {
 }
 
 export function readSelectionProperties(result: unknown) {
-  const reading = result as { can_remove: boolean; invalid_overrides?: InvalidOverride[] };
+  const reading = result as { can_remove: boolean };
   return {
     properties: readProperties(result), attachment: readAttachment(result),
-    canRemove: reading.can_remove, invalidOverrides: reading.invalid_overrides ?? [],
+    canRemove: reading.can_remove,
   };
 }
 

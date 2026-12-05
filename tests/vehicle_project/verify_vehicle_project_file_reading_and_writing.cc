@@ -715,8 +715,6 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
             document.run->contact->rail_profile_vertical_datum ==
                 vehicle.contact_record->rail_profile_vertical_datum,
         "child startup changed the parent's run, or its explicitly imported rail datum was lost");
-    Require(document.model.subsystems.at(0).model == document.model.subsystems.at(1).model,
-            "the two instances did not reference their common definition");
     const auto states = ResolveSubsystemInitialStates(document.model);
     const auto& first = states.at(2).initial_state;
     const auto& second = states.at(4).initial_state;
@@ -751,6 +749,32 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                     .initial_state == first,
             "relocated document no longer resolves its references");
 
+    // Direct editing keeps the three-car manifest live for its next import.
+    const auto examples = FreshDirectory(directory, "examples");
+    const auto consists = FreshDirectory(examples, "consists");
+    fs::create_symlink(data_root / "vehicle_library/gz18/subsystem.json", examples / "subsystem.json");
+    const auto train_path = consists / "three_car.json";
+    fs::copy_file(data_root / "vehicle_library/gz18/consists/three_car.json", train_path);
+    auto expected_train = Json::parse(ReadBytes(train_path));
+    auto train = ReadProjectDocument(train_path, data_root);
+    auto& middle = train.model.subsystems.at(1).model;
+    auto& bogies = middle.initial_state->free_bodies;
+    auto& station = std::ranges::find(bogies, "front_bogie_frame",
+                                      &vehicle_project::FreeBodyInitialState::body_name)->position_meters.x();
+    Require(station == -15.750000000000002, "the imported station lost precision");
+    station = -15.0;
+    WriteProjectDocument(train, train_path);
+    expected_train["model"]["subsystems"][1]["initial_values"]["free_bodies"][1]["position_meters"]["x"] = -15.0;
+    Require(Json::parse(ReadBytes(train_path)) == expected_train,
+            "a single station edit must preserve all three references, other stations and couplers");
+    ++middle.vehicle_definition.rigid_bodies.front().mass_kilograms;
+    WriteProjectDocument(train, train_path);
+    const auto train_rows = Json::parse(ReadBytes(train_path)).at("model").at("subsystems");
+    Require(train_rows[0] == expected_train["model"]["subsystems"][0] &&
+                train_rows[1].contains("model") &&
+                train_rows[2] == expected_train["model"]["subsystems"][2],
+            "a mechanical edit must embed only its own source-manifest instance");
+
     // Ordinary project saves retain the wheel points even when all run settings were borrowed.
     auto external_run = root;
     put(directory / "run.json", root.at("run"));
@@ -763,33 +787,33 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     const auto owned = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(standalone)));
     const auto binding = Json::parse(ReadBytes(files.contact_record)).at("wheel").at("profile");
     const auto expected_profile = Json::parse(ReadBytes(data_root / binding.at("profile_path").get<std::string>()));
-    Require(owned.at("run").at("contact").at("parameters").at("wheel").at("profile") == expected_profile,
-            "ordinary project save lost the profile from the referenced run settings");
+    const auto& owned_contact = owned.at("run").at("contact");
+    Require(owned_contact.at("parameters").at("wheel").at("profile") == expected_profile &&
+                owned_contact.at("rail_profile_vertical_datum").contains("offset_meters"),
+            "ordinary project save still borrows the wheel settings or rail datum from a vehicle source");
 
-    // Add a saved definition to a new draft. A second reference shares its model,
-    // including the definitions and typed resources read through the first one.
+    // Each import takes the current file contents, including nested models.
     auto draft = vehicle_project::EditableProject(ReadProjectDocument(cube_file, data_root));
     const auto add = [&](std::string name, const fs::path& source) {
-        vehicle_project::AppendSubsystemFromFile(draft, std::move(name), {false, source}, file,
-                                                 data_root);
+        vehicle_project::AppendSubsystemFromFile(draft, std::move(name), {false, source}, data_root);
     };
     add("lead", directory / "car.json");
     add("rear", directory / "car.json");
     add("bogie", child_dir / "bogie.json");
-    Require(draft.subsystems[0].model == draft.subsystems[1].model &&
-                draft.subsystems[2].model == draft.subsystems[0].model->subsystems[0].model,
-            "adding an instance lost the shared definition or its shared child");
-    RequireRefusal<std::invalid_argument>([&] { add("loop", file); },
-                                          {"cyclic", "loop"}, "adding the root as its child");
+    auto& lead_mass = draft.subsystems[0].model.vehicle_definition.rigid_bodies.front().mass_kilograms;
+    const double original_mass = lead_mass;
+    lead_mass += 100.0;
+    Require(draft.subsystems[1].model.vehicle_definition.rigid_bodies.front().mass_kilograms ==
+                original_mass, "editing a body changed a sibling instance");
     const VehicleProjectFileLocation snapshot{FreshDirectory(directory, "added_snapshot"), "parent"};
-    vehicle_project::WriteFrozenVehicleProjectFile(draft, snapshot, data_root);
+    vehicle_project::WriteFrozenVehicleProjectFile(draft, snapshot);
     const auto frozen = vehicle_project::ReadVehicleProjectFile(snapshot, snapshot.directory);
-    const auto stored_car = Json::parse(ReadBytes(frozen.subsystems[0].definition.path));
-    Require(frozen.subsystems[0].model == frozen.subsystems[1].model &&
-                frozen.subsystems[2].model == frozen.subsystems[0].model->subsystems[0].model &&
-                stored_car.at("model").at("initial_state").contains("from_resolved_startup") &&
-                stored_car.at("model").at("contact_declaration").contains("from_contact_record"),
-            "the frozen additions lost definition sharing or their typed resources");
+    const auto stored_root = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(snapshot)));
+    Require(stored_root.at("model").at("subsystems").at(0).at("model").at("subsystems")
+                .at(0).contains("model") &&
+                frozen.subsystems[0].model.vehicle_definition.rigid_bodies.front().mass_kilograms == lead_mass &&
+                frozen.subsystems[1].model.vehicle_definition.rigid_bodies.front().mass_kilograms == original_mass,
+            "freezing lost the independent nested models");
     Require(std::ranges::equal(ResolveSubsystemInitialStates(vehicle_project::ProjectModel(frozen)),
                                ResolveSubsystemInitialStates(vehicle_project::ProjectModel(draft)),
                                [](const auto& stored, const auto& start) {
@@ -808,11 +832,6 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     Require(vehicle_project::ElementKindRecords<ElementKind::kContactCarrier>::Records(editing)
                     ->size() == vehicle.initial_state.contact_carriers.size(),
             "the runless definition hid its contact carriers");
-    Require(vehicle_project::RedirectSubsystemDefinition(draft, source, copy, data_root) &&
-                draft.subsystems[0].definition.path == copy &&
-                draft.subsystems[1].definition.path == copy &&
-                draft.subsystems[2].definition.path == child_dir / "bogie.json",
-            "redirecting the two local instances changed a different definition");
     const auto mass = ++editing.vehicle_definition.rigid_bodies.front().mass_kilograms;
     WriteProjectDocument(
         {vehicle_project::ProjectModel(editing), component.run, editing.file_sources}, copy);
@@ -830,7 +849,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     put(child_dir / "standalone-run.json", Json::parse(ReadBytes(cube_file)).at("run"));
     const auto child = ReadProjectDocument(child_dir / "bogie.json", data_root);
     auto child_edit = vehicle_project::EditableProject(child);
-    const auto child_mass = ++child_edit.vehicle_definition.rigid_bodies.front().mass_kilograms;
+    ++child_edit.vehicle_definition.rigid_bodies.front().mass_kilograms;
     WriteProjectDocument(
         {vehicle_project::ProjectModel(child_edit), child.run, child_edit.file_sources},
         child_dir / "bogie.json");
@@ -838,23 +857,27 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                 local("standalone-run.json"),
             "saving the runnable definition replaced its run reference");
 
-    draft.initial_state.free_bodies.front().position_meters.z() = -10.0;
-    vehicle_project::ReloadSubsystemDefinitions(draft, {}, data_root);
-    const auto& lead = *draft.subsystems[0].model;
-    Require(draft.initial_state.free_bodies.front().position_meters.z() == -10.0 &&
-                draft.subsystems[0].model == draft.subsystems[1].model &&
-                lead.vehicle_definition.rigid_bodies.front().mass_kilograms == mass &&
-                lead.subsystems[0].model == draft.subsystems[2].model &&
-                draft.subsystems[2].model->vehicle_definition.rigid_bodies.front().mass_kilograms ==
-                    child_mass,
-            "refresh lost the unsaved parent or left an earlier definition on a nested path");
-    const VehicleProjectFileLocation refreshed{FreshDirectory(directory, "refreshed"), "parent"};
-    vehicle_project::WriteFrozenVehicleProjectFile(draft, refreshed, data_root);
-    const auto archived = vehicle_project::ReadVehicleProjectFile(refreshed, refreshed.directory);
-    Require(archived.subsystems[0].model->vehicle_definition.rigid_bodies.front().mass_kilograms ==
-                mass,
-            "the frozen definition still used its former mechanical resource");
-
+    // Replace the same source, then import it again. Existing cars keep their contents.
+    WriteProjectDocument({vehicle_project::ProjectModel(editing), component.run, editing.file_sources}, source);
+    add("new_car", source);
+    Require(draft.subsystems.back().model.vehicle_definition.rigid_bodies.front().mass_kilograms == mass &&
+                draft.subsystems[1].model.vehicle_definition.rigid_bodies.front().mass_kilograms == original_mass,
+            "a later import did not use the current source independently");
+    put(source, car);
+    // Saving an ordinary project or a snapshot does not need its imported vehicles.
+    fs::rename(source, source.string() + ".moved");
+    const VehicleProjectFileLocation detached{FreshDirectory(directory, "detached"), "parent"};
+    vehicle_project::WriteVehicleProjectFile(draft, detached);
+    const auto reopened = vehicle_project::ReadVehicleProjectFile(detached);
+    const VehicleProjectFileLocation relocated{FreshDirectory(directory, "relocated"), "copy"};
+    vehicle_project::WriteVehicleProjectFile(reopened, relocated);
+    const auto archived = vehicle_project::ReadVehicleProjectFile(relocated);
+    Require(archived.subsystems[0].model.vehicle_definition.rigid_bodies.front().mass_kilograms ==
+                original_mass + 100 &&
+                archived.subsystems[1].model.vehicle_definition.rigid_bodies.front().mass_kilograms == original_mass &&
+                archived.subsystems.back().model.vehicle_definition.rigid_bodies.front().mass_kilograms == mass,
+            "Save As reloaded a vehicle source");
+    fs::rename(source.string() + ".moved", source);
     children[0]["initial_values"] = Json::object();
     put(file, root);
     Require(ResolveSubsystemInitialStates(ReadProjectDocument(file, data_root).model)
@@ -875,16 +898,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     overrides.push_back({{"target", "front_bogie/absent"}, {"position_meters", {{"y", 5.0}}}});
     overrides.push_back(values["free_bodies"][0]);
     put(file, root);
-    const auto unfinished = ReadProjectDocument(file, data_root);
-    std::vector<vehicle_project::InitialOverrideBindingError> unresolved;
-    const auto partial = ResolveSubsystemInitialStates(unfinished.model, &unresolved);
-    Require(partial.at(2).initial_state == first && unresolved.size() == 1 &&
-                unresolved[0].instance_path == "a" && unresolved[0].target == "front_bogie/absent" &&
-                unresolved[0].kind == vehicle_project::ElementKind::kRigidBody,
-            "an unbound target hid another override or lost its owning instance");
-    RequireRefusal<vehicle_project::InitialOverrideBindingError>(
-        [&] { (void)ResolveSubsystemInitialStates(unfinished.model); },
-        {"'a'", "'front_bogie/absent'"}, "binding an unfinished subsystem");
+    refused({"'a'", "'front_bogie/absent'"});
     children[0]["initial_values"] = Json::object();
     car_model["subsystems"][0]["definition"] = local(file.filename());
     put(directory / "car.json", car);

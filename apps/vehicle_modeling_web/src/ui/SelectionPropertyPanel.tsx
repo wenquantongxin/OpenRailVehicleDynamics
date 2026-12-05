@@ -1,8 +1,7 @@
 import { rowPathOfSubject, rowWithKey } from '../service/find_model_tree_rows.ts';
-import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type InvalidOverride, type RemovableSubject, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { subjectElement, type AttachmentSetting, type CreationOffer, type ElementReference, type RemovableSubject, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { SessionState, SetProperty } from '../session/vehicle_editing_session.ts';
 import { AttachmentChangeForm } from './AttachmentChangeForm.tsx';
-import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { BodyAttachingHead } from './BodyAttachingHead.tsx';
 import { BodyAttachmentSummary } from './BodyAttachmentSummary.tsx';
@@ -32,7 +31,6 @@ export function SelectionPropertyPanel(props: {
   onCommit: SetProperty;
   onDismissRefusal: () => void;
   onSelect: (subject: PropertySubject) => void;
-  onOpenDefinition: (subject: PropertySubject) => void;
   onChooseCreationOffer: (offer: CreationOffer) => void;
   onCreate: CreateElement;
   onCancelCreation: () => void;
@@ -40,8 +38,6 @@ export function SelectionPropertyPanel(props: {
   onChooseBodyToAttach: (body: ElementReference) => void;
   onSetAttachment: (setting: AttachmentSetting) => Promise<boolean>;
   onCancelAttachmentChange: () => void;
-  onClearOverride: (subject: PropertySubject, property: string, component?: number) => void;
-  onClearInvalid: (subject: PropertySubject, target: InvalidOverride) => void;
   onRequestRemoval: (subject: RemovableSubject) => void;
   onConfirmRemoval: () => void;
   onCancelRemoval: () => void;
@@ -52,27 +48,19 @@ export function SelectionPropertyPanel(props: {
   const elements = outline.filter((element) => !element.name.includes('/'));
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
+  const address = selectedElement?.name ?? '';
+  const scope = address.slice(0, address.lastIndexOf('/') + 1);
+  const propertyElements = scope ? outline.filter((entry) => entry.name.startsWith(scope))
+    .map((entry) => ({ ...entry, name: entry.name.slice(scope.length) })) : outline;
   const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
-  const instance = selection && 'instance' in selection ? selection.instance : null;
-  const definitionActions = selection && (instance || selectedElement?.name.includes('/')) && (
-    <div className="definition-actions">
-      <button type="button" className="chip" onClick={() => props.onOpenDefinition(selection)}>
-        Open definition <span className="zh">打开定义</span>
-      </button>
-      <ActionRefusal refusal={state.commandRefusal} source="open_definition" />
-    </div>
-  );
   const attachmentOf = (kind: string) => state.elementKinds.find((each) => each.kind === kind)?.attachment ?? null;
   const properties =
     selection === null ? null : (
       <SubjectPropertyList
         selection={selection}
         properties={state.properties}
-        invalidOverrides={state.invalidOverrides}
-        onClearInvalid={(target) => props.onClearInvalid(selection, target)}
-        onClearOverride={props.onClearOverride}
-        elements={outline}
+        elements={propertyElements}
         kinds={state.elementKinds}
         editRefusal={state.editRefusal}
         checkRefusals={state.check?.report.refusals ?? []}
@@ -141,7 +129,7 @@ export function SelectionPropertyPanel(props: {
   } else if (selection === null) {
     shown = state.vehicle !== null && (
       <p className="panel-empty">
-        {state.definition ? <>Select a tree item. <span className="zh">选择模型树条目。</span></> :
+        {state.modelOnly ? <>Select a tree item. <span className="zh">选择模型树条目。</span></> :
           <>Select a tree item or a 3D object. <span className="zh">选择模型树条目或三维对象。</span></>}
       </p>
     );
@@ -178,14 +166,13 @@ export function SelectionPropertyPanel(props: {
     shown = (
       <>
         {head({ element: selectedElement }, selectedElement.name, elementKindTitle(state.elementKinds, selectedElement.kind))}
-        {definitionActions}
         {below}
       </>
     );
   } else if ('instance' in selection) {
     shown = <>{head(selection, selection.instance, selectedPath!.at(-2)!.title!)}
       {state.selectionNote && <p className="form-note" role="status"><BilingualTitleText title={state.selectionNote} /></p>}
-      {definitionActions}{removal ?? properties}</>;
+      {removal ?? properties}</>;
   } else {
     const row = selectedPath?.at(-1);
     shown = (

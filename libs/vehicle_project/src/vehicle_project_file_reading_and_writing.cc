@@ -13,6 +13,8 @@
 #include "track_cross_section_json.h"
 #include "vehicle_contact_record_json_reading_and_writing.h"
 #include "vehicle_project_json_reading_and_writing.h"
+#include "vehicle_project_initial_state_fields.h"
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 
 namespace orvd::vehicle_project {
 namespace fs = std::filesystem;
@@ -26,15 +28,16 @@ struct ProjectFileSources {
         Json value_at_open;
     };
     std::vector<Source> resources;
-    struct DefinitionSource {
-        std::vector<Source> resources;
-        bool has_run;
+    struct ManifestInstance {
+        ProjectFileReference reference;
+        Json initial_values;
+        Json model_at_open;
     };
-    std::map<fs::path, DefinitionSource> definitions;
+    std::map<std::string, ManifestInstance> instances;
     // A resolved startup also binds its vehicle identifiers and target carriers.
     std::optional<configuration::StartupVehicleBinding> startup_vehicle;
     std::vector<std::pair<std::string, std::string>> startup_carriers;
-    bool absent_initial;
+    bool absent_initial{};
     struct Manifest {
         fs::path project_directory;
         fs::path path_at_open;
@@ -83,29 +86,22 @@ void RequireInstanceName(const std::string& name, const std::string& at,
         throw std::invalid_argument(at + ".name: duplicate subsystem instance '" + name + "'");
 }
 
-Json EncodeModel(const SubsystemDefinition& definition, const auto& definition_reference) {
+Json EncodeModel(const SubsystemDefinition& definition) {
     auto model = internal::EncodeSubsystemDefinition(definition);
     internal::ValidateSubsystemNames(model, "$.model");
     auto& instances = model.at("subsystems");
     std::set<std::string> names;
     for (const auto& instance : definition.subsystems) {
-        RequireInstanceName(
-            instance.name,
+        RequireInstanceName(instance.name,
             configuration::strict_json::ElementPath("$.model.subsystems", instances.size()), names);
-        instances.push_back(
-            {{"name", instance.name},
-             {"definition", definition_reference(instance)},
-             {"initial_values", internal::EncodeSubsystemInitialValues(instance.initial_values)}});
+        instances.push_back({{"name", instance.name}, {"model", EncodeModel(instance.model)}});
     }
     return model;
 }
 
-Json EncodeDocument(const ProjectDocument& document, const fs::path& file) {
-    return {
-        {"model", EncodeModel(document.model, [&](const SubsystemInstance& instance) {
-             return WriteReference(instance.definition, file);
-         })},
-        {"run", document.run ? internal::EncodeProjectRunSettings(*document.run) : Json(nullptr)}};
+Json EncodeDocument(const ProjectDocument& document) {
+    return {{"model", EncodeModel(document.model)},
+            {"run", document.run ? internal::EncodeProjectRunSettings(*document.run) : Json(nullptr)}};
 }
 
 class DocumentReader {
@@ -121,9 +117,9 @@ class DocumentReader {
         if (!json.at("run").is_null())
             document.run = ReadRun(json, file);
         sources_.absent_initial = !document.model.initial_state;
-        if (!sources_.resources.empty() || !sources_.definitions.empty() ||
+        if (!sources_.resources.empty() || !sources_.instances.empty() ||
             sources_.absent_initial || sources_.manifest) {
-            const auto values = EncodeDocument(document, file);
+            const auto values = EncodeDocument(document);
             for (auto& source : sources_.resources)
                 source.value_at_open = values.at(source.field);
             document.file_sources = std::make_shared<ProjectFileSources>(std::move(sources_));
@@ -132,45 +128,26 @@ class DocumentReader {
     }
 
     std::vector<SubsystemContactDefaults> Append(VehicleProject& project, std::string name,
-                                                 ProjectFileReference ref, const fs::path& root_document,
-                                                 bool read_defaults) {
+                                                 ProjectFileReference ref, bool read_defaults) {
         std::set<std::string> names;
         for (const auto& instance : project.subsystems)
             names.insert(instance.name);
         RequireInstanceName(name, "subsystem", names);
-        if (!root_document.empty())
-            active_.insert(fs::weakly_canonical(root_document));
-        if (project.file_sources)
-            sources_ = *project.file_sources;
-        VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
-            definitions_.emplace(SubsystemDefinitionPath(instance.definition, data_root_),
-                                 instance.model);
-        });
-        SubsystemInstance added{name, ref, {}, ReadDefinition(ref, name, "definition")};
+        const auto& source = ReadDefinition(ref, name, "definition");
         std::vector<SubsystemContactDefaults> defaults;
         if (read_defaults)
-            CollectContactDefaults(added, name, defaults);
-        auto sources = std::make_shared<ProjectFileSources>(std::move(sources_));
-        project.subsystems.push_back(std::move(added));
-        project.file_sources = std::move(sources);
+            CollectContactDefaults(source, Locate(ref, "definition"), name, defaults);
+        project.subsystems.push_back({std::move(name), source.model});
         return defaults;
     }
 
-    void Reload(VehicleProject& project, const fs::path& document_file,
-                std::vector<SubsystemInstance> instances) {
-        if (instances.empty())
-            return;
-        if (!document_file.empty())
-            active_.insert(fs::weakly_canonical(document_file));
-        for (auto& instance : instances)
-            instance.model = ReadDefinition(instance.definition, instance.name, "definition");
-        auto sources = project.file_sources ? *project.file_sources : ProjectFileSources{};
-        sources.definitions = std::move(sources_.definitions);
-        project.file_sources = std::make_shared<ProjectFileSources>(std::move(sources));
-        project.subsystems = std::move(instances);
-    }
-
   private:
+    struct DefinitionInput {
+        SubsystemDefinition model;
+        ProjectFileSources sources;
+        bool has_run;
+    };
+
     fs::path Locate(const ProjectFileReference& ref, const std::string& at) const {
         if (!ref.data_file)
             return ref.path;
@@ -242,7 +219,7 @@ class DocumentReader {
         return found->second;
     }
 
-    std::shared_ptr<const SubsystemDefinition> ReadDefinition(const ProjectFileReference& ref,
+    const DefinitionInput& ReadDefinition(const ProjectFileReference& ref,
                                                               const std::string& address,
                                                               const std::string& at) {
         const auto path = fs::weakly_canonical(Locate(ref, at));
@@ -257,14 +234,11 @@ class DocumentReader {
             RequireExactKeys(json, "$", {"model", "run"});
             ProjectFileSources child_sources{};
             auto definition = ReadModel(json.at("model"), path, address, child_sources);
-            sources_.definitions.insert_or_assign(
-                path, ProjectFileSources::DefinitionSource{std::move(child_sources.resources),
-                                                          !json.at("run").is_null()});
-            return std::make_shared<const SubsystemDefinition>(std::move(definition));
+            return DefinitionInput{std::move(definition), std::move(child_sources),
+                                   !json.at("run").is_null()};
         });
         active_.erase(path);
-        definitions_.emplace(path, model);
-        return model;
+        return definitions_.emplace(path, std::move(model)).first->second;
     }
 
     SubsystemDefinition ReadModel(Json& model, const fs::path& file, const std::string& parent,
@@ -303,15 +277,27 @@ class DocumentReader {
         for (std::size_t i = 0; i < instances.size(); ++i) {
             const std::string at = configuration::strict_json::ElementPath("$.model.subsystems", i);
             const auto& item = instances.at(i);
-            RequireExactKeys(item, at, {"name", "definition", "initial_values"});
+            const bool embedded = item.contains("model");
+            if (embedded)
+                RequireExactKeys(item, at, {"name", "model"});
+            else
+                RequireExactKeys(item, at, {"name", "definition", "initial_values"});
             const auto name = RequireString(item.at("name"), at + ".name");
             RequireInstanceName(name, at, names);
-            auto ref = ReadReference(item.at("definition"), at + ".definition", file);
-            auto child = ReadDefinition(ref, SubsystemObjectAddress(parent, name), at + ".definition");
-            definition.subsystems.push_back({name, std::move(ref),
-                                             internal::DecodeSubsystemInitialValues(
-                                                 item.at("initial_values"), at + ".initial_values"),
-                                             std::move(child)});
+            const auto address = SubsystemObjectAddress(parent, name);
+            if (embedded) {
+                auto child = item.at("model");
+                ProjectFileSources child_sources;
+                definition.subsystems.push_back({name, ReadModel(child, file, address, child_sources)});
+            } else {
+                auto ref = ReadReference(item.at("definition"), at + ".definition", file);
+                auto child = ReadDefinition(ref, address, at + ".definition").model;
+                const auto& values = item.at("initial_values");
+                internal::ApplyManifestInitialValues(child, values, address, at + ".initial_values");
+                sources.instances.emplace(name, ProjectFileSources::ManifestInstance{
+                    std::move(ref), values, EncodeModel(child)});
+                definition.subsystems.push_back({name, std::move(child)});
+            }
         }
         return definition;
     }
@@ -335,18 +321,17 @@ class DocumentReader {
 
     // A composed, runnable definition supplies the wheel its whole assembly uses. A pure
     // definition borrows its defaults from the same typed records as its local declarations.
-    void CollectContactDefaults(const SubsystemInstance& instance, const std::string& address,
+    void CollectContactDefaults(const DefinitionInput& source, const fs::path& file,
+                                const std::string& address,
                                 std::vector<SubsystemContactDefaults>& defaults) {
-        const auto& model = *instance.model;
+        const auto& model = source.model;
         bool has_contact = model.contact_declaration.has_value();
         VisitSubsystemInstances(model, [&](const auto& child, const auto&) {
-            has_contact = has_contact || child.model->contact_declaration.has_value();
+            has_contact = has_contact || child.model.contact_declaration.has_value();
         });
         if (!has_contact)
             return;
-        const auto file = SubsystemDefinitionPath(instance.definition, data_root_);
-        const auto& definition = sources_.definitions.at(file);
-        if (definition.has_run) {
+        if (source.has_run) {
             auto document = ReadJson(file);
             ProjectFileSources sources{};
             const auto run_file =
@@ -366,21 +351,27 @@ class DocumentReader {
         }
         if (model.contact_declaration) {
             SubsystemContactDefaults local{address, {}, {}, {}};
-            for (const auto& source : definition.resources) {
-                if (source.import == "from_contact_record") {
-                    const auto& record = Contact(Locate(source.reference, source.import));
+            for (const auto& resource : source.sources.resources) {
+                if (resource.import == "from_contact_record") {
+                    const auto& record = Contact(Locate(resource.reference, resource.import));
                     local.parameters = SubsystemContactDefaults::Parameters{
                         record.wheel, record.computation};
-                } else if (source.import == "from_resolved_startup") {
-                    const auto& startup = Startup(Locate(source.reference, source.import));
+                } else if (resource.import == "from_resolved_startup") {
+                    const auto& startup = Startup(Locate(resource.reference, resource.import));
                     local.rail_datum = RailProfileVerticalDatum::FromResolvedStartup(startup);
                     local.load_condition_identifier = startup.load_condition_identifier;
                 }
             }
             defaults.push_back(std::move(local));
         }
-        for (const auto& child : model.subsystems)
-            CollectContactDefaults(child, SubsystemObjectAddress(address, child.name), defaults);
+        for (const auto& child : model.subsystems) {
+            auto origin = source.sources.instances.find(child.name);
+            if (origin == source.sources.instances.end())
+                continue;
+            const auto path = Locate(origin->second.reference, "definition");
+            CollectContactDefaults(definitions_.at(fs::weakly_canonical(path)), path,
+                                   SubsystemObjectAddress(address, child.name), defaults);
+        }
     }
 
     ProjectRunSettings ReadRun(Json& document, const fs::path& file) {
@@ -415,46 +406,53 @@ class DocumentReader {
 
     fs::path data_root_;
     std::set<fs::path> active_;
-    std::map<fs::path, std::shared_ptr<const SubsystemDefinition>> definitions_;
+    std::map<fs::path, DefinitionInput> definitions_;
     std::map<fs::path, configuration::ResolvedStartupState> startups_;
     std::map<fs::path, configuration::VehicleContactRecord> contacts_;
     ProjectFileSources sources_{};
 };
+
+void ChangeManifestInstance(std::shared_ptr<const ProjectFileSources>& sources,
+                            const std::string& name, const std::string* replacement) {
+    if (!sources || !sources->instances.contains(name))
+        return;
+    auto edited = std::make_shared<ProjectFileSources>(*sources);
+    auto row = edited->instances.extract(name);
+    if (replacement) {
+        row.key() = *replacement;
+        edited->instances.insert(std::move(row));
+    }
+    sources = std::move(edited);
+}
 }  // namespace
 
 ProjectDocument ReadProjectDocument(const fs::path& path, const fs::path& data_root) {
     return FromFile(path, [&] { return DocumentReader(data_root).Read(fs::absolute(path)); });
 }
 
-fs::path SubsystemDefinitionPath(const ProjectFileReference& reference, const fs::path& data_root) {
-    return fs::weakly_canonical(reference.data_file ? data_root / reference.path : reference.path);
+void RenameSubsystemInstance(VehicleProject& project, const std::string& name,
+                             const std::string& replacement) {
+    auto& instance = SubsystemInstanceAt(project.subsystems, name);
+    ChangeManifestInstance(project.file_sources, name, &replacement);
+    instance.name = replacement;
 }
 
-void ReloadSubsystemDefinitions(VehicleProject& project, const fs::path& document_file,
-                                const fs::path& data_root) {
-    DocumentReader(data_root).Reload(project, document_file, project.subsystems);
+void EraseSubsystemInstance(VehicleProject& project, const std::string& name) {
+    ChangeManifestInstance(project.file_sources, name, nullptr);
+    std::erase_if(project.subsystems, [&](const auto& instance) { return instance.name == name; });
 }
 
-bool RedirectSubsystemDefinition(VehicleProject& project, const fs::path& original,
-                                 const fs::path& copy, const fs::path& data_root) {
-    auto instances = project.subsystems;
-    bool changed = false;
-    for (auto& instance : instances) {
-        if (SubsystemDefinitionPath(instance.definition, data_root) == original) {
-            instance.definition = {false, copy};
-            changed = true;
-        }
-    }
-    if (changed)
-        DocumentReader(data_root).Reload(project, {}, std::move(instances));
-    return changed;
+void ApplyDeclaredInstanceInitialValues(const ProjectDocument& manifest, SubsystemInstance& instance) {
+    const auto& entry = manifest.file_sources->instances.at(instance.name);
+    internal::ApplyManifestInitialValues(instance.model, entry.initial_values, instance.name,
+                                        "$.model.subsystems.initial_values");
 }
 
 std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
     VehicleProject& project, std::string name, ProjectFileReference definition,
-    const fs::path& root_document, const fs::path& data_root, bool read_contact_defaults) {
+    const fs::path& data_root, bool read_contact_defaults) {
     return DocumentReader(data_root).Append(project, std::move(name), std::move(definition),
-                                            root_document, read_contact_defaults);
+                                            read_contact_defaults);
 }
 
 namespace {
@@ -487,19 +485,111 @@ void WriteResourceReference(Json& value, const ProjectFileSources::Source& sourc
                                                    : Json{{source.import, std::move(reference)}};
 }
 
+// Keep an existing assignment in its original row, including split vector assignments.
+void SetManifestValue(Json& rows, const std::string& target, const std::string& field,
+                      const std::string& axis, const Json& value) {
+    Json* row = nullptr;
+    for (auto& candidate : rows) {
+        if (candidate.at("target") != target)
+            continue;
+        if (!row)
+            row = &candidate;
+        if (candidate.contains(field) && (axis.empty() || candidate.at(field).contains(axis))) {
+            row = &candidate;
+            break;
+        }
+    }
+    if (!row) {
+        rows.push_back({{"target", target}});
+        row = &rows.back();
+    }
+    auto& property = (*row)[field];
+    if (axis.empty())
+        property = value;
+    else
+        property[axis] = value;
+}
+
+// Express initial-state edits in the source manifest's vocabulary. Other edits
+// leave a difference in the model and the caller embeds that instance instead.
+void UpdateManifestValues(Json& original, const Json& edited, const std::string& scope,
+                          Json& values) {
+    if (original == edited)
+        return;
+    auto& old_state = original.at("initial_state");
+    const auto& state = edited.at("initial_state");
+    if (!old_state.is_null() && !state.is_null()) {
+        VisitInitialRecordKinds([&]<class Kind>(Kind) {
+            const auto key = Kind::kInitialRecordsKey;
+            const auto& new_rows = state.at(key);
+            auto& rows = old_state.at(key);
+            if (rows.size() != new_rows.size())
+                return;
+            const auto fields = internal::InitialFields(std::type_identity<typename Kind::InitialRecord>{});
+            const auto name = std::get<0>(fields).key;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                auto& old_row = rows.at(i);
+                const auto& row = new_rows.at(i);
+                if (old_row == row || old_row.at(name) != row.at(name))
+                    continue;
+                const auto target = SubsystemObjectAddress(scope, row.at(name).template get<std::string>());
+                for (const auto& [field, current] : row.items()) {
+                    auto& previous = old_row.at(field);
+                    if (current == previous)
+                        continue;
+                    if (current.is_object() && !current.contains("w")) {
+                        for (const auto& [axis, number] : current.items())
+                            if (number != previous.at(axis))
+                                SetManifestValue(values[key], target, field, axis, number);
+                    } else {
+                        SetManifestValue(values[key], target, field, {}, current);
+                    }
+                    previous = current;
+                }
+            }
+        });
+    }
+    auto& children = original.at("subsystems");
+    const auto& edited_children = edited.at("subsystems");
+    if (children.size() == edited_children.size()) {
+        for (std::size_t i = 0; i < children.size(); ++i) {
+            if (children[i].at("name") == edited_children[i].at("name"))
+                UpdateManifestValues(children[i].at("model"), edited_children[i].at("model"),
+                                     SubsystemObjectAddress(scope, children[i].at("name")), values);
+        }
+    }
+}
+
+void RestoreManifestReferences(Json& model, const ProjectFileSources& sources,
+                               const fs::path& path) {
+    for (auto& instance : model.at("subsystems")) {
+        const auto& name = instance.at("name").get_ref<const std::string&>();
+        const auto found = sources.instances.find(name);
+        if (found == sources.instances.end())
+            continue;
+        const auto& source = found->second;
+        auto original = source.model_at_open;
+        auto values = source.initial_values;
+        const auto& edited = instance.at("model");
+        UpdateManifestValues(original, edited, {}, values);
+        if (original == edited)
+            instance = {{"name", name}, {"definition", WriteReference(source.reference, path)},
+                        {"initial_values", std::move(values)}};
+    }
+}
+
 void WriteDocument(const ProjectDocument& document, const fs::path& path, bool saving_definition) {
-    auto value = EncodeDocument(document, path);
+    auto value = EncodeDocument(document);
     if (const auto& sources = document.file_sources) {
+        if (saving_definition)
+            RestoreManifestReferences(value.at("model"), *sources, path);
         const bool startup_usable = StartupBindingMatches(document.model, *sources);
         const auto target_directory = fs::absolute(path).parent_path();
         const bool relocate_manifest =
             sources->manifest && target_directory != sources->manifest->project_directory;
         for (const auto& source : sources->resources) {
-            // A saved project owns the wheel points. Save As also installs its imported package.
-            if (!saving_definition &&
-                (source.field == Json::json_pointer("/run/contact/parameters") ||
-                 (source.field == Json::json_pointer("/run") &&
-                  (document.run->contact || relocate_manifest))))
+            // Keep shared track inputs. A runnable project carries its own vehicle and run settings.
+            if (!saving_definition && source.field.parent_pointer() != Json::json_pointer("/run/track"))
                 continue;
             if (ResourceMatches(value, source, startup_usable))
                 WriteResourceReference(value, source, WriteReference(source.reference, path));
@@ -519,81 +609,6 @@ void WriteDocument(const ProjectDocument& document, const fs::path& path, bool s
     fs::rename(pending, path);
 }
 
-class SnapshotWriter {
-  public:
-    SnapshotWriter(fs::path directory, const fs::path& data_root, const ProjectFileSources* sources)
-        : directory_(std::move(directory)), data_root_(data_root), sources_(sources) {}
-
-    void Write(const SubsystemDefinition& model, const ProjectRunSettings& run,
-               const fs::path& file) {
-        Json document{{"model", Model(model, file)}, {"run", nullptr}};
-        if (sources_) {
-            const bool startup_usable = StartupBindingMatches(model, *sources_);
-            for (const auto& source : sources_->resources)
-                if (source.field.parent_pointer() == Json::json_pointer("/model") &&
-                    ResourceMatches(document, source, startup_usable))
-                    WriteResource(document, source, file);
-        }
-        document["run"] = internal::EncodeProjectRunSettings(run);
-        configuration::strict_json::WriteJsonFile(file, document, 2);
-    }
-
-  private:
-    fs::path Source(const ProjectFileReference& ref) const {
-        return ref.data_file ? data_root_ / ref.path : ref.path;
-    }
-
-    // Each canonical source has one location, including when reached through a different base.
-    fs::path Bundle(const fs::path& source, const char* folder, std::map<fs::path, fs::path>& files,
-                    const auto& write) {
-        const auto [it, added] = files.try_emplace(source);
-        if (added) {
-            it->second = directory_ / folder /
-                         (std::to_string(files.size()) + "-" + source.filename().string());
-            fs::create_directories(it->second.parent_path());
-            write(it->second);
-        }
-        return it->second;
-    }
-
-    fs::path CopyResource(const fs::path& source) {
-        const auto canonical = fs::canonical(source);
-        return Bundle(canonical, "resources", resources_,
-                      [&](const auto& path) { fs::copy_file(canonical, path); });
-    }
-
-    Json Reference(bool data_file, const fs::path& target, const fs::path& file) const {
-        return WriteReference({data_file, data_file ? target.lexically_relative(directory_) : target},
-                              file);
-    }
-
-    void WriteResource(Json& document, const ProjectFileSources::Source& source,
-                       const fs::path& file) {
-        const auto& ref = source.reference;
-        const auto target = CopyResource(Source(ref));
-        WriteResourceReference(document, source, Reference(ref.data_file, target, file));
-    }
-
-    Json Model(const SubsystemDefinition& model, const fs::path& file) {
-        return EncodeModel(model, [&](const SubsystemInstance& instance) {
-            const auto source = fs::canonical(Source(instance.definition));
-            const auto target = Bundle(source, "definitions", definitions_, [&](const auto& child) {
-                Json document{{"model", Model(*instance.model, child)}, {"run", nullptr}};
-                if (sources_) {
-                    for (const auto& resource : sources_->definitions.at(source).resources)
-                        WriteResource(document, resource, child);
-                }
-                configuration::strict_json::WriteJsonFile(child, document, 2);
-            });
-            return Reference(instance.definition.data_file, target, file);
-        });
-    }
-
-    fs::path directory_;
-    const fs::path& data_root_;
-    const ProjectFileSources* sources_;
-    std::map<fs::path, fs::path> definitions_, resources_;
-};
 }  // namespace
 
 void WriteProjectDocument(const ProjectDocument& document, const fs::path& path) {
@@ -669,7 +684,10 @@ ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity) {
 
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location) {
-    const auto path = VehicleProjectFilePath(location);
+    WriteVehicleProjectFile(project, VehicleProjectFilePath(location));
+}
+
+void WriteVehicleProjectFile(const VehicleProject& project, const fs::path& path) {
     if (!project.gravitational_acceleration_meters_per_second_squared)
         throw std::invalid_argument(
             "$.run.gravitational_acceleration_meters_per_second_squared cannot be written: the "
@@ -680,12 +698,10 @@ void WriteVehicleProjectFile(const VehicleProject& project,
 }
 
 void WriteFrozenVehicleProjectFile(const VehicleProject& project,
-                                   const VehicleProjectFileLocation& location,
-                                   const fs::path& data_root) {
+                                   const VehicleProjectFileLocation& location) {
     const auto file = fs::absolute(VehicleProjectFilePath(location));
     const auto run = ProjectRun(project, project.gravitational_acceleration_meters_per_second_squared.value());
-    SnapshotWriter(file.parent_path(), data_root, project.file_sources.get())
-        .Write(ProjectModel(project), run, file);
+    configuration::strict_json::WriteJsonFile(file, EncodeDocument({ProjectModel(project), run, {}}), 2);
 }
 
 }  // namespace orvd::vehicle_project

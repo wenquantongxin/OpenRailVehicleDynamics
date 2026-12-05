@@ -7,9 +7,9 @@
 
 namespace orvd::vehicle_project {
 
-// A saved project and a reusable subsystem share one document. Reading an instance
-// resolves the referenced model against its declaring file and ignores its run.
-// data_file references are resolved against the caller's explicit data root.
+// Read embedded instance models or import them from a source manifest. A file
+// reference is relative to its declaring document, a data_file to the data root.
+// An imported document contributes only its model.
 // The file format is described in src/vehicle_project_json_reading_and_writing.h.
 [[nodiscard]] ProjectDocument ReadProjectDocument(const std::filesystem::path& path,
                                                   const std::filesystem::path& data_root);
@@ -26,39 +26,32 @@ struct SubsystemContactDefaults {
     std::string load_condition_identifier;
 };
 
-// Append a model to the editable root, retaining shared definitions and their
-// imported resources for freezing. Pass an absolute file reference or a data-root
-// reference. root_document is the current project file, or empty for a new draft.
+// Import a fresh, independent model into the editable root. Pass an absolute file or a data-root
+// reference.
 // When composing a runnable root, also read the incoming definition's wheel-rail defaults.
 std::vector<SubsystemContactDefaults> AppendSubsystemFromFile(
     VehicleProject& project, std::string name, ProjectFileReference definition,
-    const std::filesystem::path& root_document, const std::filesystem::path& data_root,
+    const std::filesystem::path& data_root,
     bool read_contact_defaults = false);
 
-[[nodiscard]] std::filesystem::path SubsystemDefinitionPath(
-    const ProjectFileReference& reference, const std::filesystem::path& data_root);
+// Change the instance and its declaring source row together when editing a manifest.
+void RenameSubsystemInstance(VehicleProject& project, const std::string& name,
+                             const std::string& replacement);
+void EraseSubsystemInstance(VehicleProject& project, const std::string& name);
 
-// Reload the referenced models and their resource sources, leaving local draft edits intact.
-void ReloadSubsystemDefinitions(VehicleProject& project, const std::filesystem::path& document_file,
-                                const std::filesystem::path& data_root);
+// Reapply the manifest's declared values after a caller supplies its own startup conditions.
+void ApplyDeclaredInstanceInitialValues(const ProjectDocument& manifest, SubsystemInstance& instance);
 
-// Redirect every local instance of the original definition to the saved copy.
-// Both paths are canonical. The references written for the copy are file-relative.
-bool RedirectSubsystemDefinition(VehicleProject& project, const std::filesystem::path& original,
-                                 const std::filesystem::path& copy,
-                                 const std::filesystem::path& data_root);
-
-// The editable root retains its read-only subsystem definitions. A self-contained project
-// can be opened without supplying a data root. A save writes a pending file next to the
+// A saved project owns its instance models. A save writes a pending file next to the
 // destination, closes it, then renames it into place.
 [[nodiscard]] VehicleProject ReadVehicleProjectFile(const VehicleProjectFileLocation& location,
                                                     const std::filesystem::path& data_root = {});
+void WriteVehicleProjectFile(const VehicleProject& project, const std::filesystem::path& path);
 void WriteVehicleProjectFile(const VehicleProject& project,
                              const VehicleProjectFileLocation& location);
 
-// Write the checked root and its referenced models and resources into the snapshot data root.
+// Write the checked root and its owned models to the snapshot.
 void WriteFrozenVehicleProjectFile(const VehicleProject& project,
-                                   const VehicleProjectFileLocation& location,
-                                   const std::filesystem::path& data_root);
+                                   const VehicleProjectFileLocation& location);
 
 }  // namespace orvd::vehicle_project

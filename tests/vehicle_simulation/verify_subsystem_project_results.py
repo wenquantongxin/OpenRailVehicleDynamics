@@ -1,4 +1,4 @@
-"""Run referenced models through the editing service, simulator and result reader."""
+"""Import, edit, freeze and run subsystem models through the product commands."""
 from contextlib import contextmanager
 import filecmp
 import json
@@ -104,7 +104,7 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
     write_json(scratch / "curve.vehicle_project.json", project)
     radius, origin = "nominal_rolling_radius_meters", "profile_origin_mode"
     datum = "rail_profile_reference_vertical_offset_meters"
-    child_contact = (root / "vehicle_library/gz18/contact_record.json").read_bytes()
+    declaration = read_json(root / "vehicle_library/gz18/contact_record.json")["declaration"]
     delta = 0.00005
     startup = read_json(root / "vehicle_library/gz18/startup_states/moving_startup_60kmh.json")
     edits = [("wheel", radius, 0.42, 0.4201),
@@ -137,8 +137,7 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
     assert contact["parameters"]["computation"][origin] == "track_station"
     assert contact["rail_profile_vertical_datum"]["offset_meters"] == startup[datum] + delta
     assert contact["rail_profile_vertical_datum"]["rail_profile_identifier"] == startup["wheel_rail_binding"]["rail_profile_identifier"]
-    (shared_contact,) = (snapshot / "resources").glob("*-contact_record.json")
-    assert shared_contact.read_bytes() == child_contact
+    assert all(instance["model"]["contact_declaration"] == declaration for instance in frozen["model"]["subsystems"])
     result = scratch / "edited-contact-result"
     simulate(command, edited, snapshot, result)
     with result_reader(reader, result) as query:
@@ -229,11 +228,12 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
     for directory in (source, saved, data):
         directory.rename(directory.with_suffix(".moved"))
     moved = snapshot.rename(scratch / "relocated")
-    definitions = list((moved / "definitions").glob("*.json"))
-    assert len(definitions) == 3 and all(read_json(path)["run"] is None for path in definitions)
-    resources = [p for p in (moved / "resources").iterdir() if p.is_file()]
-    for basename in ("vehicle_definition.json", "contact_record.json", "moving_startup_60kmh.json"):
-        assert sum(p.name.endswith(basename) for p in resources) == 1, basename
+    train, boxes = read_json(moved / name)["model"]["subsystems"]
+    assert train["name"] == "car_1" and boxes["name"] == "pair"
+    near, far = boxes["model"]["subsystems"]
+    assert [near["name"], far["name"]] == ["near", "far"]
+    assert [box["model"]["initial_state"]["free_bodies"][0]["position_meters"]["x"]
+            for box in (near, far)] == [0, 1_000_000]
     result = scratch / "mixed-result"
     simulate(command, moved / name, moved, result)
     outputs = [*before_move.glob("*.tsv"), before_move / "COMPLETE", *(

@@ -24,11 +24,6 @@ std::filesystem::path VehicleProjectFilePath(const VehicleProjectFileLocation& l
     return location.directory / (location.name + std::string(kVehicleProjectFileSuffix));
 }
 
-std::filesystem::path DefinitionCopyFilePath(const VehicleProjectFileLocation& location) {
-    RequireVehicleProjectName(location.name);
-    return location.directory / "definitions" / (location.name + ".json");
-}
-
 std::vector<std::string> ListVehicleProjectNames(const std::filesystem::path& directory) {
     std::vector<std::string> names;
     for (const std::filesystem::directory_entry& entry :

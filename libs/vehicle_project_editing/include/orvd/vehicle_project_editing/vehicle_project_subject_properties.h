@@ -179,8 +179,6 @@ struct PropertyReading {
     PropertyDescription description;
     // An unset setting, such as gravity, has no value.
     std::optional<PropertyValue> value;
-    // One entry per overridable value or vector component, in the current document.
-    std::vector<bool> overridden{};
 };
 
 [[nodiscard]] bool CanRemoveSubject(const PropertySubject& subject);

@@ -332,7 +332,7 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
         return ReadAttachmentIn(project, body_name, {});
     const auto path = body_name.substr(0, separator);
     const auto& instance = vehicle_project::SubsystemInstanceAt(project.subsystems, path);
-    return ReadAttachmentIn(*instance.model, body_name.substr(separator + 1), path);
+    return ReadAttachmentIn(instance.model, body_name.substr(separator + 1), path);
 }
 
 RigidBodyAttachmentDescription DescribeRigidBodyAttachment() {

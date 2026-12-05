@@ -157,16 +157,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
 
 // In-memory edits below exercise assembly of the same document types as the saved fixtures.
 SubsystemInstance Instance(std::string name, SubsystemDefinition definition) {
-    return {std::move(name),
-            {},
-            {},
-            std::make_shared<const SubsystemDefinition>(std::move(definition))};
-}
-
-vehicle_project::SubsystemInitialOverride Station(std::string target, double meters) {
-    return {vehicle_project::ElementKind::kRigidBody,
-            std::move(target),
-            {{"position_meters", std::array<std::optional<double>, 3>{meters, {}, {}}}}};
+    return {std::move(name), std::move(definition)};
 }
 
 void CheckBodyPose(const AssembledMechanicalSystem& assembled, const std::string& name,
@@ -231,12 +222,12 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     body.position_meters.setZero();
     bogie.initial_state->reference_frame = InitialStateReferenceFrame::kTrack;
     auto inner = Instance("front_bogie", std::move(bogie));
-    inner.initial_values.push_back(Station("body", 7.85));
+    inner.model.initial_state->free_bodies.at(0).position_meters.x() = 7.85;
     auto car = parent.model;
     car.subsystems = {std::move(inner)};
     car.vehicle_definition.point_to_point_hysteretic_springs.clear();
     auto outer = Instance("car", std::move(car));
-    outer.initial_values.push_back(Station("front_bogie/body", 307.85));
+    outer.model.subsystems.at(0).model.initial_state->free_bodies.at(0).position_meters.x() = 307.85;
     parent.model.subsystems = {std::move(outer)};
     parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
     parent.run->contact.reset();

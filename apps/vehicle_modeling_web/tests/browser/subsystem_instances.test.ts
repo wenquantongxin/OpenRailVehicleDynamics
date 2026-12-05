@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Page } from 'playwright-core';
@@ -23,7 +23,7 @@ async function openTrain(t: TestContext) {
   await writeFile(join(directory, 'shared.json'), JSON.stringify(shared));
   const file = await openThreeCarProject({ page, origin, directory }, { file: 'shared.json' });
   await page.locator('[data-row="subsystems"] .row-label').click();
-  return { page, file };
+  return { page, file, directory };
 }
 
 async function save(page: Page) {
@@ -31,7 +31,7 @@ async function save(page: Page) {
   await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
 }
 
-test('renaming an instance moves its endpoints and picked objects; a renamed shared marker can be rebound', async (t) => {
+test('renaming an instance updates its endpoints and picked objects; a missing endpoint can be repaired', async (t) => {
   const { page, file } = await openTrain(t);
   await page.locator('[data-subject="instance/car_2"] .row-label').click();
   const name = page.locator('[data-property="name"] input');
@@ -52,42 +52,35 @@ test('renaming an instance moves its endpoints and picked objects; a renamed sha
   assert.equal(restored[0].opposite_frame_name, 'car_2/front_coupler_mount');
   assert.equal(restored[1].reference_frame_name, 'car_2/rear_coupler_mount');
 
-  await page.getByRole('searchbox').fill('front_coupler_mount');
-  await page.locator('[data-element="fixed_frame:car_2/front_coupler_mount"] .row-label').click();
-  await page.getByRole('button', { name: /Open definition/ }).click();
-  const markerName = page.locator('[data-property="name"] input');
-  await markerName.fill('new_front_mount');
-  await markerName.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
-  await page.getByRole('button', { name: /Back to parent/ }).click();
-  await page.getByRole('button', { name: /Save and return/ }).click();
-  for (const [force, car] of [['coupler_12', 'car_2'], ['coupler_23', 'car_3']]) {
-    await page.getByRole('button', { name: /Check failed/ }).waitFor();
-    const messages = await openMessages(page);
-    const missing = messages.getByRole('listitem').filter({ hasText: force });
-    assert.ok((await missing.innerText()).includes(car + '/front_coupler_mount'));
-    await missing.getByRole('button').click();
-    await page.locator('.selection-name').filter({ hasText: force }).waitFor();
-    const endpoint = page.locator('[data-property="opposite_frame_name"]');
-    const field = endpoint.locator('input:focus');
-    await field.fill(car + '/new_front_mount');
-    await endpoint.getByRole('option').filter({ hasText: car + '/new_front_mount' }).click();
-  }
-  await page.getByRole('button', { name: /Check passed/ }).waitFor();
-  await save(page);
-
   const draft = await readJson(file);
-  draft.model.subsystems[1].initial_values.free_bodies.push({ target: 'old.bogie', position_meters: { x: 12 } });
+  draft.model.vehicle_definition.point_to_point_hysteretic_springs[0].opposite_frame_name = 'car_2/missing_mount';
   await writeFile(file, JSON.stringify(draft));
   await page.getByRole('button', { name: /New \/ Open/ }).click();
   await page.getByRole('button', { name: 'three_car', exact: true }).click();
   await page.getByRole('button', { name: /Check failed/ }).waitFor();
-  const missing = (await openMessages(page)).getByRole('listitem').filter({ hasText: 'old.bogie' });
+  const missing = (await openMessages(page)).getByRole('listitem').filter({ hasText: 'coupler_12' });
+  assert.ok((await missing.innerText()).includes('car_2/missing_mount'));
   await missing.getByRole('button').click();
-  const overrides = page.locator('[data-property="initial_values"]:focus');
-  await overrides.getByText('old.bogie', { exact: false }).first().waitFor();
-  await overrides.getByRole('button', { name: /Clear override/ }).click();
+  const endpoint = page.locator('[data-property="opposite_frame_name"]');
+  await endpoint.locator('input:focus').fill('car_2/front_coupler_mount');
+  await endpoint.getByRole('option').filter({ hasText: 'car_2/front_coupler_mount' }).click();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
+
+  await page.getByRole('searchbox').fill('front_left_air_spring');
+  await page.locator('[data-element="translational_spring_damper:car_2/front_left_air_spring"] .row-label').click();
+  await page.locator('.selection-name').filter({ hasText: 'car_2/front_left_air_spring' }).waitFor();
+  const local = page.locator('[data-property="reference_frame_name"]');
+  const attachment = 'rear_left_air_spring_bogie_side_attachment';
+  await local.locator('input').fill(attachment);
+  const candidates = local.getByRole('option');
+  await candidates.filter({ hasText: attachment }).waitFor();
+  assert.equal(await candidates.count(), 1);
+  await candidates.click();
+  await save(page);
+  const attachments = (await readJson(file)).model.subsystems.map((instance: { model: {
+    vehicle_definition: { translational_spring_dampers: { name: string; reference_frame_name: string }[] } } }) =>
+    instance.model.vehicle_definition.translational_spring_dampers.find((spring) => spring.name === 'front_left_air_spring')!.reference_frame_name);
+  assert.deepEqual(attachments, ['front_left_air_spring_bogie_side_attachment', attachment, 'front_left_air_spring_bogie_side_attachment']);
 });
 
 test('adding a library instance, removing a connected instance and undoing restores both couplers', async (t) => {
@@ -102,7 +95,9 @@ test('adding a library instance, removing a connected instance and undoing resto
   await page.locator('[data-subject="instance/spare"] [aria-current="true"]').waitFor();
   await save(page);
   const added = (await readJson(file)).model;
-  assert.deepEqual(added.subsystems.at(-1), { name: 'spare', definition: { data_file: definition }, initial_values: {} });
+  assert.deepEqual(Object.keys(added.subsystems.at(-1)).sort(), ['model', 'name']);
+  assert.equal(added.subsystems.at(-1).name, 'spare');
+  assert.deepEqual(added.subsystems.at(-1).model.vehicle_definition, added.subsystems[0].model.vehicle_definition);
 
   await page.locator('[data-subject="instance/car_2"] .row-label').click();
   await page.getByRole('button', { name: /Remove 删除/ }).click();
@@ -122,148 +117,94 @@ test('adding a library instance, removing a connected instance and undoing resto
   assert.deepEqual((await readJson(file)).model, added);
 });
 
-test('a shared definition keeps its own edits and history while the parent keeps its draft and station overrides', async (t) => {
-  const { page } = await openTrain(t);
-  const selectBogie = async (car: string) => {
-    await page.getByRole('searchbox').fill('front_bogie_frame');
-    await page.locator(`[data-element="rigid_body:${car}/front_bogie_frame"] .row-label`).click();
-    await page.locator('.selection-name').filter({ hasText: car + '/front_bogie_frame' }).waitFor();
-  };
-  await selectBogie('car_2');
-  const station = page.locator('[data-property="initial_state.position_meters"] [data-component="0"] input');
-  await station.fill('-15');
-  await station.press('Enter');
-  const dirty = page.getByText('Unsaved changes', { exact: true });
-  await dirty.waitFor();
-  const open = page.getByRole('button', { name: /Open definition/ });
-  const back = page.getByRole('button', { name: /Back to parent/ });
-  const undo = page.getByRole('button', { name: /Undo 撤销/ });
-  const mass = page.locator('[data-property="mass_kilograms"] input');
-  const leave = page.getByRole('dialog', { name: /Leave definition/ });
-  await open.click();
-  await mass.waitFor();
-  assert.equal(await mass.inputValue(), '8900');
-  assert.ok(await undo.isDisabled());
-  await mass.fill('9000');
-  await mass.press('Enter');
-  await dirty.waitFor();
-  await back.click();
-  const keep = leave.getByRole('button', { name: /Keep editing/ });
-  await leave.waitFor();
-  for (const width of [1727, 480]) {
-    await page.setViewportSize({ width, height: 880 });
-    const dialogBox = await leave.boundingBox();
-    const keepBox = await keep.boundingBox();
-    assert.ok(dialogBox && keepBox && keepBox.x + keepBox.width <= dialogBox.x + dialogBox.width);
-  }
-  await page.setViewportSize({ width: 1727, height: 880 });
-  await keep.click();
-  assert.equal(await mass.inputValue(), '9000');
-  await undo.click();
-  await dirty.waitFor({ state: 'hidden' });
-  assert.equal(await mass.inputValue(), '8900');
-  await page.getByRole('button', { name: /Redo 重做/ }).click();
-  await dirty.waitFor();
-  await back.click();
-  await leave.getByRole('button', { name: /Save and return/ }).click();
-  await page.locator('.selection-name').filter({ hasText: 'car_2/front_bogie_frame' }).waitFor();
-  await dirty.waitFor();
-  for (const [car, expected] of [['car_1', 7.85], ['car_2', -15], ['car_3', -47.2 + 7.85]] as const) {
-    await selectBogie(car);
-    await page.locator('[data-property="mass_kilograms"]').getByText('9000', { exact: true }).waitFor();
-    assert.equal(Number(await station.inputValue()), expected);
-  }
-
-  await open.click();
-  await mass.fill('9100');
-  await mass.press('Enter');
-  await dirty.waitFor();
-  await back.click();
-  await leave.getByRole('button', { name: /Discard and return/ }).click();
-  await page.locator('[data-property="mass_kilograms"]').getByText('9000', { exact: true }).waitFor();
-  await undo.click();
-  await dirty.waitFor({ state: 'hidden' });
-  await selectBogie('car_2');
-  assert.equal(Number(await station.inputValue()), -15.750000000000002);
-});
-
-test('a library definition can be copied once for all three direct instances and then edited', async (t) => {
-  const browser = await modelingBrowser(t);
-  const { page, directory } = browser;
-  const library = join(bundledDataRoot, 'vehicle_library/gz18/subsystem.json');
-  const original = await readFile(library);
-  const file = await openThreeCarProject(browser);
+test('editing a picked body changes the middle car alone, including after reopening without its source', async (t) => {
+  const { page, file, directory } = await openTrain(t);
   await pickMiddleBogie(page, 'car_2');
-  await page.getByRole('button', { name: /Open definition/ }).click();
-  await page.getByRole('button', { name: /Save as my definition/ }).waitFor();
-  await page.locator('.read-only[data-property="mass_kilograms"]').waitFor();
-  assert.equal(await page.locator('[data-property="mass_kilograms"] input').count(), 0);
-  await page.getByRole('button', { name: /Save as my definition/ }).click();
-  const dialog = page.getByRole('dialog', { name: /Save as my definition/ });
-  await dialog.getByRole('textbox').fill('my-car');
-  await dialog.getByRole('button', { name: 'Save 保存', exact: true }).click();
   const mass = page.locator('[data-property="mass_kilograms"] input');
+  assert.equal(await mass.inputValue(), '8900');
   await mass.fill('9000');
   await mass.press('Enter');
   await page.getByText('Unsaved changes', { exact: true }).waitFor();
-  await page.getByRole('button', { name: /Back to parent/ }).click();
-  await page.getByRole('button', { name: /Save and return/ }).click();
-  await page.locator('.selection-name').filter({ hasText: 'car_2/front_bogie_frame' }).waitFor();
+  await rename(join(directory, 'shared.json'), join(directory, 'moved.json'));
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await page.locator('[data-property="mass_kilograms"] input[value="8900"]').waitFor();
+  await page.getByRole('button', { name: /Redo 重做/ }).click();
+  await page.locator('[data-property="mass_kilograms"] input[value="9000"]').waitFor();
   await save(page);
-  const root = await readJson(file);
-  assert.deepEqual(root.model.subsystems.map((instance: { definition: unknown }) => instance.definition),
-    Array(3).fill({ file: 'definitions/my-car.json' }));
-  const copy = await readJson(join(directory, 'definitions/my-car.json'));
-  const mechanics = await readJson(join(bundledDataRoot, 'vehicle_library/gz18/vehicle_definition.json'));
-  assert.equal(copy.model.vehicle_definition.mechanical_definition_identifier, mechanics.mechanical_definition_identifier);
-  assert.equal(copy.run, null);
-  assert.deepEqual(await readFile(library), original);
-});
-
-test('copying an indirectly referenced library definition changes the document declaring that reference', async (t) => {
-  const browser = await modelingBrowser(t);
-  const { page, directory } = browser;
-  const trainFile = await openThreeCarProject(browser);
-  const train = await readJson(trainFile);
-  await writeFile(join(directory, 'rail.json'), JSON.stringify(train.run));
-  const ownerFile = join(directory, 'owner.json');
-  await writeFile(ownerFile, JSON.stringify({ model: train.model, run: { file: 'rail.json' } }));
-  const nested = structuredClone(train);
-  nested.model.subsystems = [{ name: 'train', definition: { file: 'owner.json' }, initial_values: {} }];
-  nested.model.vehicle_definition.point_to_point_hysteretic_springs = [];
-  const rootFile = join(directory, 'nested.vehicle_project.json');
-  await writeFile(rootFile, JSON.stringify(nested));
-  const rootBytes = await readFile(rootFile);
-  const library = join(bundledDataRoot, 'vehicle_library/gz18/subsystem.json');
-  const libraryBytes = await readFile(library);
+  const saved = await readJson(file);
+  const bogieMasses = (model: typeof saved.model) => model.subsystems.map((car: { model: {
+    vehicle_definition: { rigid_bodies: { name: string; mass_kilograms: number }[] } } }) =>
+    car.model.vehicle_definition.rigid_bodies.find((body) => body.name === 'front_bogie_frame')!.mass_kilograms);
+  assert.deepEqual(bogieMasses(saved.model), [8900, 9000, 8900]);
   await page.getByRole('button', { name: /New \/ Open/ }).click();
-  await page.getByRole('button', { name: 'nested', exact: true }).click();
+  await page.getByRole('button', { name: 'three_car', exact: true }).click();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   await page.getByRole('searchbox').fill('front_bogie_frame');
-  await page.locator('[data-element="rigid_body:train/car_2/front_bogie_frame"] .row-label').click();
-  const open = page.getByRole('button', { name: /Open definition/ });
-  const copy = page.getByRole('button', { name: /Save as my definition/ });
-  await open.click();
-  const owner = page.getByRole('button', { name: /Open .*owner|Open declaring/i });
-  await owner.waitFor();
-  assert.equal(await copy.count(), 0);
-  await owner.click();
-  await open.click();
-  await copy.click();
-  const dialog = page.getByRole('dialog', { name: /Save as my definition/ });
-  await dialog.getByRole('textbox').fill('car-for-owner');
-  await dialog.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  const back = page.getByRole('button', { name: /Back to parent/ });
-  await copy.waitFor({ state: 'hidden' });
-  await back.click();
+  for (const [car, kg] of [['car_1', '8900'], ['car_2', '9000'], ['car_3', '8900']]) {
+    await page.locator(`[data-element="rigid_body:${car}/front_bogie_frame"] .row-label`).click();
+    await page.locator('.selection-name').filter({ hasText: car + '/front_bogie_frame' }).waitFor();
+    assert.equal(await mass.inputValue(), kg);
+  }
+  await page.getByRole('button', { name: /Save as/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('train_copy');
+  await dialog.getByRole('button', { name: 'Save 保存' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.vehicle_project.json'))).model), [8900, 9000, 8900]);
+
+  const source = join(directory, 'shared.json');
+  await rename(join(directory, 'moved.json'), source);
+  const mechanics = join(directory, 'mechanics.json');
+  const revised = await readJson(mechanics);
+  revised.rigid_bodies.find((body: { name: string }) => body.name === 'front_bogie_frame').mass_kilograms = 8950;
+  await writeFile(mechanics, JSON.stringify(revised));
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('button', { name: 'Add instance 添加实例' }).click();
+  const add = page.getByRole('dialog', { name: 'Add instance' });
+  await add.getByLabel('Name 名称').fill('fourth');
+  await add.getByLabel('Source 来源').selectOption('file');
+  await add.getByLabel('Definition 定义').fill(source);
+  await add.getByRole('button', { name: 'Add 添加' }).click();
+  await add.waitFor({ state: 'detached' });
+  await save(page);
+  assert.deepEqual(bogieMasses((await readJson(join(directory, 'train_copy.vehicle_project.json'))).model), [8900, 9000, 8900, 8950]);
+});
+
+test('opening a source manifest and changing one station retains its three references', async (t) => {
+  const { page, directory, origin } = await modelingBrowser(t);
+  const example = join(directory, 'gz18');
+  await cp(join(bundledDataRoot, 'vehicle_library/gz18'), example, {
+    recursive: true, filter: (entry) => !entry.endsWith('/reference_models'),
+  });
+  const file = join(example, 'consists/three_car.json');
+  const manifest = await readJson(file);
+  await page.goto(origin);
+  await page.getByLabel(/File on server/).fill(file);
+  await page.getByRole('button', { name: 'Open file 打开文件' }).click();
+  await page.getByRole('searchbox').fill('front_bogie_frame');
+  await page.locator('[data-element="rigid_body:car_2/front_bogie_frame"] .row-label').click();
+  const station = page.locator('[data-property="initial_state.position_meters"] input').first();
+  assert.equal(await station.inputValue(), '-15.750000000000002');
+  await station.fill('-15');
+  await station.press('Enter');
   await page.getByText('Unsaved changes', { exact: true }).waitFor();
-  await back.click();
-  await page.getByRole('button', { name: /Save and return/ }).click();
-  await page.getByRole('button', { name: /Check passed/ }).waitFor();
-  const saved = await readJson(ownerFile);
-  assert.deepEqual(saved.run, { file: 'rail.json' });
-  assert.deepEqual(saved.model.subsystems.map((instance: { definition: unknown }) => instance.definition),
-    Array(3).fill({ file: 'definitions/car-for-owner.json' }));
-  assert.deepEqual(await readFile(rootFile), rootBytes);
-  assert.deepEqual(await readFile(library), libraryBytes);
+  await save(page);
+  const expected = structuredClone(manifest);
+  const bogie = expected.model.subsystems[1].initial_values.free_bodies.find((body: { target: string }) => body.target === 'front_bogie_frame');
+  bogie.position_meters.x = -15;
+  assert.deepEqual(await readJson(file), expected);
+
+  const listed = join(directory, 'my_train.vehicle_project.json');
+  for (const car of expected.model.subsystems) car.definition.file = 'gz18/subsystem.json';
+  await writeFile(listed, JSON.stringify(expected));
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  await page.getByRole('button', { name: 'my_train', exact: true }).click();
+  await page.getByRole('searchbox').fill('front_bogie_frame');
+  await page.locator('[data-element="rigid_body:car_2/front_bogie_frame"] .row-label').click();
+  await station.fill('-14');
+  await station.press('Enter');
+  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await save(page);
+  bogie.position_meters.x = -14;
+  assert.deepEqual(await readJson(listed), expected);
 });

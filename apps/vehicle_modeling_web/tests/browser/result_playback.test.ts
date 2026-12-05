@@ -159,45 +159,35 @@ async function openThreeCarAndPickBogie(t: TestContext) {
   const { page, origin, directory } = await modelingBrowser(t);
   await openThreeCarProject({ page, origin, directory });
   const { address, canvas, bogie } = await pickMiddleBogie(page, 'car_2');
-  await page.locator('.read-only[data-property="mass_kilograms"]').waitFor();
+  await page.locator('[data-property="mass_kilograms"] input').waitFor();
   assert.equal(await page.getByRole('button', { name: /Remove 删除/ }).count(), 0);
 
   return { page, origin, canvas, bogie, address };
 }
 
-test('only the edited station overrides its definition and its source survives save as and reopen', async (t) => {
+test('the second car retains its own station through undo, redo and save as', async (t) => {
   const { page, origin, address } = await openThreeCarAndPickBogie(t);
-  const name = 'initial_state.position_meters';
-  const property = page.locator(`[data-property="${name}"]`);
-  const station = property.locator('[data-component="0"]');
-  const input = station.getByRole('textbox');
+  const property = 'initial_state.position_meters';
+  const station = page.locator(`[data-property="${property}"] input`).first();
   const send = modelingServerCommandChannel(origin);
   async function position(car: string) {
     const answer = await send('get_properties', { subject: { element: { kind: 'rigid_body', name: `${car}/front_bogie_frame` } } });
     assert.ok(answer.ok);
-    return readProperties(answer.result).find((row) => row.name === name)!;
+    return readProperties(answer.result).find((row) => row.name === property)!.value;
   }
   const peers = async () => Promise.all(['car_1', 'car_3'].map(position));
   const originalPeers = await peers();
   const original = await position('car_2');
-  assert.deepEqual(original.overridden, [true, false, false]);
-  await input.fill('-15');
-  await input.press('Enter');
+  assert.ok(Array.isArray(original));
+  await station.fill('-15');
+  await station.press('Enter');
   await page.getByText('Unsaved changes', { exact: true }).waitFor();
-  const edited = await position('car_2');
-  assert.deepEqual(edited.overridden, original.overridden);
-  assert.equal(original.valueKind, 'vector3');
-  assert.ok(Array.isArray(original.value));
-  assert.deepEqual(edited.value, [-15, ...original.value.slice(1)]);
+  assert.deepEqual(await position('car_2'), [-15, ...original.slice(1)]);
   assert.deepEqual(await peers(), originalPeers);
-  await station.getByRole('button', { name: /Use inherited value/ }).click();
-  await station.getByText('Inherited 继承', { exact: true }).waitFor();
-  await station.locator('input[value="7.85"]').waitFor();
-  const undo = page.getByRole('button', { name: /Undo 撤销/ });
-  await undo.click();
-  await station.locator('input[value="-15"]').waitFor();
-  await undo.click();
-  await station.locator('input[value="-15.750000000000002"]').waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await page.locator(`[data-property="${property}"] input[value="-15.750000000000002"]`).waitFor();
+  await page.getByRole('button', { name: /Redo 重做/ }).click();
+  await page.locator(`[data-property="${property}"] input[value="-15"]`).waitFor();
   await page.getByRole('button', { name: /Save as/ }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill('train_copy');
@@ -206,18 +196,10 @@ test('only the edited station overrides its definition and its source survives s
   await page.getByRole('button', { name: /New \/ Open/ }).click();
   await page.getByRole('button', { name: 'train_copy', exact: true }).click();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
-  const filter = page.getByRole('searchbox');
-  await filter.fill('front_bogie_frame');
+  await page.getByRole('searchbox').fill('front_bogie_frame');
   await page.locator(`[data-element="rigid_body:${address}"] .row-label`).click();
-  await station.getByText('Overridden 本实例覆盖', { exact: true }).waitFor();
-  assert.equal(await input.inputValue(), '-15.750000000000002');
-  assert.equal(await property.getByText('Inherited 继承', { exact: true }).count(), 2);
-  const lateral = property.locator('[data-component="1"]');
-  await lateral.getByRole('textbox').press('Enter');
-  await lateral.getByText('Overridden 本实例覆盖', { exact: true }).waitFor();
-  assert.equal(await lateral.getByRole('textbox').inputValue(), '0');
-  await lateral.getByRole('button', { name: /Use inherited value/ }).click();
-  await lateral.getByText('Inherited 继承', { exact: true }).waitFor();
+  await page.locator(`[data-property="${property}"] input[value="-15"]`).waitFor();
+  assert.deepEqual(await peers(), originalPeers);
 });
 
 test('opening the three-car project checks and runs the train, then plays it on the wheelset timeline', async (t) => {
@@ -262,7 +244,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
   assert.ok(!first.equals(await sceneImage(page)), 'the archived three-car train moves during playback');
 });
 
-test('a child mass refusal selects its body and focuses its read-only mass', async (t) => {
+test('a child mass refusal selects its body and focuses its editable mass', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   const template = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json');
   const root = JSON.parse(await readFile(template, 'utf8'));
@@ -281,7 +263,8 @@ test('a child mass refusal selects its body and focuses its read-only mass', asy
   assert.match(await item.innerText(), /finite positive mass/);
   await item.getByRole('button').click();
   await page.locator('.selection-name').filter({ hasText: 'payload/body' }).waitFor();
-  const mass = page.locator('.read-only[data-property="mass_kilograms"]:focus');
-  await mass.waitFor();
-  assert.equal(await mass.evaluate((row) => getComputedStyle(row).outlineStyle), 'solid');
+  const mass = page.locator('[data-property="mass_kilograms"] input:focus');
+  await mass.fill('8');
+  await mass.press('Enter');
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
 });

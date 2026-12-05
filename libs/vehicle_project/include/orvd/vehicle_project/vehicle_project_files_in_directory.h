@@ -28,10 +28,6 @@ struct VehicleProjectFileLocation {
 [[nodiscard]] std::filesystem::path VehicleProjectFilePath(
     const VehicleProjectFileLocation& location);
 
-// A personal definition is saved as definitions/N.json under the project directory.
-[[nodiscard]] std::filesystem::path DefinitionCopyFilePath(
-    const VehicleProjectFileLocation& location);
-
 // The names of the projects saved in `directory`, sorted: every regular file
 // named N.vehicle_project.json with N a project name. Nothing else in the
 // directory is a project.

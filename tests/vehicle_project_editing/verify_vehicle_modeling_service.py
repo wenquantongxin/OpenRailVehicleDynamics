@@ -23,6 +23,7 @@ the reference vehicles' files unchanged.
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -157,7 +158,7 @@ def require_description(description, kind=None):
     if value_kind == "vector3":
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
-    assert set(description) - {"value", "include_descendants", "overridden"} == ({"name", "title", "value_kind", "editable", "section"} |
+    assert set(description) - {"value", "include_descendants"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
@@ -1267,8 +1268,7 @@ def verify_instance_preview(service, root, templates, projects):
         result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]
         assert property_name in {field["name"] for field in result["properties"]}
         assert not result["can_remove"]
-        for field in result["properties"]:
-            assert field["editable"] == ("overridden" in field), field
+        assert next(p for p in result["properties"] if p["name"] == property_name)["editable"]
         if kind == "rigid_body":
             assert result["attachment"]["summary"]["en"] == "6 DOF"
             assert not result["attachment"]["can_become_free"] and not result["attachment"]["can_take_joint"]
@@ -1284,42 +1284,74 @@ def verify_instance_preview(service, root, templates, projects):
         assert len(section["interfaces"]) == 8 * len(owners)
 
     frame = {"element": {"kind": "rigid_body", "name": "car_2/front_bogie_frame"}}
-    def position():
-        return next(p for p in service.accepted("get_properties", subject=frame)["result"]["properties"]
-                    if p["name"] == POSITION)
-    assert position()["value"][0] == -15.750000000000002
-    assert position()["overridden"] == [True, False, False]
-    # An explicit y equal to its inherited value must survive a round trip.
-    inherited_y = position()["value"][1]
-    service.accepted("set_property", subject=frame, property=POSITION, component=1, value=inherited_y)
-    assert position()["overridden"] == [True, True, False]
-    service.accepted("clear_override", subject=frame, property=POSITION, component=0)
-    assert position()["value"][:2] == [7.85, inherited_y]
-    assert position()["overridden"] == [False, True, False]
-    service.accepted("save_vehicle_project_as", directory=str(projects), name="overrides")
-    service.accepted("open_vehicle_project", directory=str(projects), name="overrides")
-    assert position()["value"][:2] == [7.85, inherited_y]
-    assert position()["overridden"] == [False, True, False]
+    def value(subject, field):
+        properties = service.accepted("get_properties", subject=subject)["result"]["properties"]
+        return next(p["value"] for p in properties if p["name"] == field)
 
-    # A stale target stays in its owning instance's draft until the user clears it.
-    first["initial_values"]["free_bodies"].append({"target": "retired.frame", "position_meters": {"z": 0.0}})
-    (projects / "three_car.vehicle_project.json").write_text(json.dumps(document))
-    service.accepted("open_vehicle_project", directory=str(projects), name="three_car")
-    owning = {"instance": "car_1"}
-    issue = {"kind": "rigid_body", "target": "retired.frame"}
-    instance = service.accepted("get_properties", subject=owning)["result"]
-    assert instance["can_remove"] and instance["invalid_overrides"] == [issue]
-    assert position()["value"][0] == -15.750000000000002
-    require_check_refusal(service, owning, "retired.frame", "initial_values")
-    refused = service.refused("freeze_project", directory=str(projects / "frozen"))
-    assert refused["subject"] == owning and refused["property"] == "initial_values"
-    assert "retired.frame" in refused["message"]
-    service.accepted("clear_invalid_override", subject=owning, **issue)
-    assert service.accepted("check")["result"]["passed"]
+    position = value(frame, POSITION)
+    assert position[0] == -15.750000000000002
+    service.accepted("set_property", subject=frame, property=POSITION, value=[-15, *position[1:]])
+    service.accepted("set_property", subject=frame, property="mass_kilograms", value=9000)
+    def masses(names):
+        return [value({"element": {"kind": "rigid_body", "name": f"{name}/front_bogie_frame"}},
+                      "mass_kilograms") for name in names]
+    cars = ["car_1", "car_2", "car_3"]
+    assert masses(cars) == [8900, 9000, 8900]
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="owned")
+    (projects / "alternate.json").unlink()
+    (projects / "box.json").unlink()
+    service.accepted("undo")
+    assert masses(cars) == [8900, 8900, 8900]
+    service.accepted("redo")
+    assert masses(cars) == [8900, 9000, 8900]
+    service.accepted("open_vehicle_project", directory=str(projects), name="owned")
+    assert masses(cars) == [8900, 9000, 8900] and value(frame, POSITION) == [-15, *position[1:]]
+    service.accepted("save_vehicle_project_as", directory=str(projects), name="owned_again")
+    service.accepted("open_vehicle_project", file=str(projects / "owned_again.vehicle_project.json"))
+    assert masses(cars) == [8900, 9000, 8900]
 
+    # Directly editing a source manifest preserves the three links and all other inputs.
+    source = projects / "source_train.vehicle_project.json"
+    manifest = json.loads((library / "consists/three_car.json").read_text())
+    for car in manifest["model"]["subsystems"]:
+        car["definition"]["file"] = os.path.relpath(library / "subsystem.json", source.parent)
+    source.write_text(json.dumps(manifest))
+    service.accepted("open_vehicle_project", directory=str(projects), name="source_train")
+    assert service.accepted("get_session")["result"]["source_file"] == str(source)
+    assert service.accepted("get_session")["result"]["model_only"]
+    station = value(frame, POSITION)
+    service.accepted("set_property", subject=frame, property=POSITION, value=[-15, *station[1:]])
+    service.accepted("save_vehicle_project")
+    manifest["model"]["subsystems"][1]["initial_values"]["free_bodies"][1]["position_meters"]["x"] = -15
+    assert json.loads(source.read_text()) == manifest
 
-    # The declaration belongs to the model even when the definition has no run settings.
-    service.accepted("open_definition", subject=owning)
+    service.accepted("set_property", subject={"instance": "car_2"}, property="name", value="middle")
+    service.accepted("save_vehicle_project")
+    renamed = json.loads(source.read_text())["model"]["subsystems"][1]
+    assert renamed == {**manifest["model"]["subsystems"][1], "name": "middle"}
+    service.accepted("undo")
+    service.accepted("save_vehicle_project")
+    assert json.loads(source.read_text()) == manifest
+
+    # A new import can have the same name and identical values as a removed source row.
+    replacement = projects / "replacement.json"
+    first_model = json.loads((projects / "owned_again.vehicle_project.json").read_text())["model"]["subsystems"][0]["model"]
+    replacement.write_text(json.dumps({"model": first_model, "run": None}))
+    service.accepted("remove_element", subject={"instance": "car_1"})
+    service.accepted("add_instance", name="car_1", definition={"file": str(replacement)})
+    service.accepted("save_vehicle_project")
+    assert json.loads(source.read_text())["model"]["subsystems"][-1] == {"name": "car_1", "model": first_model}
+    service.accepted("undo")
+    service.accepted("undo")
+    service.accepted("save_vehicle_project")
+    assert json.loads(source.read_text()) == manifest
+
+    # A model-only document has its own editable contact declaration.
+    copy = projects / "editable-car.json"
+    source_car = json.loads((root / "tests/vehicle_project/subsystems/car.json").read_text())
+    source_car["run"] = None
+    copy.write_text(json.dumps(source_car))
+    service.accepted("open_vehicle_project", file=str(copy))
     def contact_rows():
         return [element for row, _ in rows_of(service.accepted("get_model_tree")["result"]["nodes"])
                 if (element := element_of(row)) and element["kind"] in ("contact_carrier", "contact_interface")]
@@ -1328,16 +1360,11 @@ def verify_instance_preview(service, root, templates, projects):
     assert {e["name"] for e in original if e["kind"] == "contact_interface"} == {
         item["interface_name"] for item in declaration["interfaces"]}
     carrier = next(e for e in original if e["kind"] == "contact_carrier")
-    reading = service.accepted("get_properties", subject={"element": carrier})["result"]
-    assert not reading["can_remove"] and all(not prop["editable"] for prop in reading["properties"])
-    service.refused("remove_element", element=carrier)
-    service.refused("return_from_definition", action="save")
-    service.accepted("save_definition_as", directory=str(projects), name="editable-car")
     service.accepted("remove_element", element=carrier)
     assert carrier not in contact_rows()
     service.accepted("undo")
     assert contact_rows() == original
-    service.accepted("return_from_definition", action="return")
+
 
 def verify_visual_assets(service, arguments, projects, expected_count):
     """Check drawing data, lossless storage and the scope of a visual edit."""

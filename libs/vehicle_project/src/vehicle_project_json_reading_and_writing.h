@@ -8,7 +8,8 @@
 // contact_declaration lists carriers and interfaces. initial_state gives local defaults
 // with reference_frame set to "world" or "track". Each may be inline, a typed import or null.
 // element_groups is an array of display groups. subsystems is an ordered array of instances.
-// Each instance has a local name, a definition file reference and an initial_values object.
+// A saved instance contains name and model. Source manifests may instead declare a
+// definition file and initial_values, applied once when importing the model.
 //
 // {"file": "..."} is relative to the declaring file, {"data_file": "..."} to the data root.
 // from_contact_record takes a file reference and imports local declarations or root wheel
@@ -40,10 +41,9 @@ namespace orvd::vehicle_project::internal {
 [[nodiscard]] configuration::strict_json::Json EncodeProjectRunSettings(
     const ProjectRunSettings& run);
 
-std::vector<SubsystemInitialOverride> DecodeSubsystemInitialValues(
-    const configuration::strict_json::Json& value, const std::string& path);
-configuration::strict_json::Json EncodeSubsystemInitialValues(
-    const std::vector<SubsystemInitialOverride>& overrides);
+void ApplyManifestInitialValues(SubsystemDefinition& model,
+                                const configuration::strict_json::Json& values,
+                                const std::string& address, const std::string& path);
 void ValidateSubsystemNames(const configuration::strict_json::Json& model, const std::string& path);
 
 }  // namespace orvd::vehicle_project::internal

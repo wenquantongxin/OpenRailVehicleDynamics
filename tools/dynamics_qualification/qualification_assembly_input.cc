@@ -19,8 +19,9 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
     const std::filesystem::path& track_geometry_path, const std::filesystem::path& data_root,
     const std::optional<std::string>& irregularity_identifier,
     const std::optional<std::filesystem::path>& consist_path) {
-    auto root = consist_path ? vehicle_project::ReadProjectDocument(*consist_path, data_root).model
-                             : vehicle_project::SubsystemDefinition{};
+    auto document = consist_path ? vehicle_project::ReadProjectDocument(*consist_path, data_root)
+                                 : vehicle_project::ProjectDocument{};
+    auto& root = document.model;
     const auto vehicle_directory = vehicle == QualificationVehicle::kGz18 ? "gz18" : "irw";
     auto record = configuration::LoadVehicleContactRecordFromJsonFile(
         data_root / "vehicle_library" / vehicle_directory / "contact_record.json", data_root);
@@ -29,7 +30,7 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
 
     vehicle_project::SubsystemDefinition vehicle_model;
     if (consist_path)
-        vehicle_model = *root.subsystems.at(0).model;
+        vehicle_model = root.subsystems.at(0).model;
     else
         vehicle_model.contact_declaration = std::move(record.declaration);
     vehicle_model.vehicle_definition =
@@ -37,9 +38,10 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
     vehicle_model.initial_state = vehicle_project::ProjectInitialState::FromResolvedStartup(
         vehicle_model.vehicle_definition, vehicle_model.contact_declaration.value().carriers, startup);
     if (consist_path) {
-        auto shared = std::make_shared<vehicle_project::SubsystemDefinition>(std::move(vehicle_model));
-        for (auto& instance : root.subsystems)
-            instance.model = shared;
+        for (auto& instance : root.subsystems) {
+            instance.model = vehicle_model;
+            vehicle_project::ApplyDeclaredInstanceInitialValues(document, instance);
+        }
     } else {
         root = std::move(vehicle_model);
     }

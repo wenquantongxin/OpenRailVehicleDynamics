@@ -648,18 +648,16 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
 void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     using vehicle_project::SubsystemDefinition;
     using vehicle_project_editing::InstanceSubject;
-    auto leaf = std::make_shared<SubsystemDefinition>(ProjectModel(PlacedProjectWithContact(vehicle)));
-    leaf->vehicle_definition.fixed_frames.push_back(
+    auto leaf = ProjectModel(PlacedProjectWithContact(vehicle));
+    leaf.vehicle_definition.fixed_frames.push_back(
         {.name = "marker.with.dots", .body_name = "front_bogie_frame"});
-    auto assembly = std::make_shared<SubsystemDefinition>();
-    assembly->subsystems.push_back({"inner", {false, "inner.json"}, {}, leaf});
+    auto& bogie = *std::ranges::find(leaf.initial_state->free_bodies, "front_bogie_frame",
+                                    &vehicle_project::FreeBodyInitialState::body_name);
+    bogie.position_meters.x() = 307.85;
+    SubsystemDefinition assembly;
+    assembly.subsystems.push_back({"inner", leaf});
     VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
-    const std::array<std::optional<double>, 3> station{307.85, {}, {}};
-    root.subsystems.push_back({"first", {false, "outer.json"},
-                               {{ElementKind::kRigidBody, "inner/front_bogie_frame",
-                                 {{"position_meters", station}}}},
-                               assembly});
-    root.subsystems.push_back({"second", {false, "outer.json"}, {}, assembly});
+    root.subsystems = {{"first", assembly}, {"second", assembly}};
 
     const auto tree = vehicle_project_editing::DescribeModelTree(root);
     const auto& instances = DomainTitled(tree, "Subsystems").children;
@@ -671,7 +669,7 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(nested.size() == 1 && nested.front().subject == PropertySubject{InstanceSubject{"first/inner"}},
             "the nested instance is missing or has the wrong address");
     const auto& contents = nested.front().children;
-    const auto name = leaf->contact_declaration->carriers.front().carrier_name;
+    const auto name = leaf.contact_declaration->carriers.front().carrier_name;
     Require(RowOf(contents, {ElementKind::kRigidBody, "first/inner/" + name}) &&
                 RowOf(contents, {ElementKind::kContactCarrier, "first/inner/" + name}) &&
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
@@ -699,13 +697,9 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(position != properties.end() && std::get<Eigen::Vector3d>(*position->value).x() == 307.85 &&
                 position->description.component_titles[0].en == "Station",
             "the instance panel must show its effective track station");
-    Require(position->overridden == std::vector<bool>{true, false, false} &&
-                !vehicle_project_editing::CanRemoveSubject(body) &&
-                vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first"}) &&
-                std::ranges::all_of(
-                    properties,
-                    [](const auto& p) { return !p.description.editable || !p.overridden.empty(); }),
-            "only the initial values of a referenced body can be overridden");
+    Require(position->description.editable && !vehicle_project_editing::CanRemoveSubject(body) &&
+                vehicle_project_editing::CanRemoveSubject(InstanceSubject{"first"}),
+            "a nested body's station must be editable while its structure stays local");
     Require(DomainTitled(tree, "Subsystems").adds_subsystem &&
                 !DomainTitled(instances.front().children, "Subsystems").adds_subsystem,
             "instances are appended only to the current document");
@@ -713,30 +707,16 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
 
 void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
     using namespace vehicle_project_editing;
-    using VectorOverride = std::array<std::optional<double>, 3>;
-    auto leaf = std::make_shared<vehicle_project::SubsystemDefinition>(
-        ProjectModel(PlacedProjectWithContact(vehicle)));
     const ElementReference body{ElementKind::kRigidBody, "car_1/bogie/front_bogie_frame"};
-    const std::string target = "bogie/front_bogie_frame";
     constexpr std::string_view position = "initial_state.position_meters";
-    constexpr std::string_view orientation = "initial_state.rotation_reference_from_body";
-    auto parent = std::make_shared<vehicle_project::SubsystemDefinition>();
-    parent->subsystems.push_back(
-        {"bogie",
-         {false, "bogie.json"},
-         {{body.kind, "front_bogie_frame", {{"position_meters", VectorOverride{8.75, 0.25, {}}}}}},
-         leaf});
+    vehicle_project::SubsystemDefinition parent;
+    auto bogie = ProjectModel(PlacedProjectWithContact(vehicle));
+    bogie.visual_definition = vehicle_project::VisualDefinition{};
+    bogie.visual_definition->boxes.push_back({.name = "box", .body_name = "front_bogie_frame"});
+    parent.subsystems.push_back({"bogie", std::move(bogie)});
     VehicleProject root{.vehicle_definition = {},
                         .simulation = testing::kSimulationSettingsExample};
-    root.subsystems.push_back(
-        {"car_1",
-         {false, "car.json"},
-         {{body.kind, target, {{"position_meters", VectorOverride{307.85, {}, {}}}}},
-          {body.kind,
-           target,
-           {{"position_meters", VectorOverride{std::nullopt, 0.25, std::nullopt}}}}},
-         parent});
-    root.subsystems.push_back({"car_10", {false, "car.json"}, {}, parent});
+    root.subsystems = {{"car_1", parent}, {"car_10", parent}};
     root.vehicle_definition.point_to_point_hysteretic_springs.push_back(
         {.name = "connection",
          .reference_frame_name = "car_1/bogie/front_bogie_frame",
@@ -747,27 +727,30 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
         return *std::ranges::find_if(
             values, [&](const auto& value) { return value.description.name == field; });
     };
-    Require(read(position).overridden == std::vector<bool>{true, true, false},
-            "an explicitly equal component in a separate assignment must be visible");
-    Require(session.SetSubjectProperty(body, position, -15.0, 0).has_value(), "set nested station");
-    session.ClearInitialOverride(body, position, 0);
-    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == 8.75 &&
-                read(position).overridden == std::vector<bool>{false, true, false} &&
-                session.project().subsystems.front().initial_values.size() == 1,
-            "clearing one component must restore the inner override and prune only the empty row");
+    const auto initial_position = std::get<Eigen::Vector3d>(*read(position).value);
+    auto moved = initial_position;
+    moved.x() = -15.0;
+    Require(session.SetSubjectProperty(body, position, moved).has_value() &&
+                std::get<Eigen::Vector3d>(*read(position).value) == moved,
+            "set the position in the nested model");
     session.Undo();
-    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == -15, "undo clear station");
-    session.Undo();
-    Require(std::get<Eigen::Vector3d>(*read(position).value).x() == 307.85, "undo station edit");
-    Require(session.SetSubjectProperty(body, orientation,
-                                       PropertyOrientation{.roll_pitch_yaw_radians =
-                                                               Eigen::Vector3d{0.1, 0.2, 0.3}})
-                    .has_value() &&
-                read(orientation).overridden == std::vector<bool>{true},
-            "override whole orientation");
-    session.ClearInitialOverride(body, orientation);
-    Require(read(orientation).overridden == std::vector<bool>{false},
-            "the whole orientation must return to the inherited one");
+    Require(std::get<Eigen::Vector3d>(*read(position).value) == initial_position,
+            "undo must restore the owned initial position");
+    session.Redo();
+    Require(std::get<Eigen::Vector3d>(*read(position).value) == moved,
+            "redo must restore the edited position");
+    Require(session.SetSubjectProperty(body, "mass_kilograms", 9000.0).has_value() &&
+                std::get<double>(*read("mass_kilograms").value) == 9000.0,
+            "set the nested body's mass");
+
+    const ElementReference box{ElementKind::kVisualBox, "car_1/bogie/box"};
+    Require(session.SetSubjectProperty(box, "body_name", ReferencedElementName{"rear_bogie_frame"}).has_value(),
+            "move an instance's shape to another local body");
+    const auto& boxes = SubsystemInstanceAt(session.project().subsystems, "car_1/bogie").model
+                            .visual_definition->boxes;
+    Require(boxes.size() == 2 && boxes[0].body_name == "rear_bogie_frame" &&
+                boxes[1].body_name == "front_bogie_frame",
+            "a nested body that gives up its last solid must receive its default cube");
 
     const ElementReference connection{ElementKind::kPointToPointHystereticSpring, "connection"};
     const auto renamed =
@@ -777,8 +760,7 @@ void VerifyInstanceEdits(const ReferenceVehicle& vehicle) {
     Require(
         renamed == PropertySubject{InstanceSubject{"car.one"}} &&
             force.reference_frame_name == "car.one/bogie/front_bogie_frame" &&
-            force.opposite_frame_name == "car_10/bogie/front_bogie_frame" &&
-            session.project().subsystems.front().initial_values.front().target == target,
+            force.opposite_frame_name == "car_10/bogie/front_bogie_frame",
         "renaming an instance updates exactly one address segment, preserving relative targets");
     Require(session.Undo() == VehicleProjectEditingSession::InstanceRename{"car.one", "car_1"} &&
                 session.Redo() == VehicleProjectEditingSession::InstanceRename{"car_1", "car.one"},

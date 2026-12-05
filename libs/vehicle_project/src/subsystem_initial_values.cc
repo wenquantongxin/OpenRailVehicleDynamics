@@ -19,8 +19,6 @@ using configuration::strict_json::RequireObject;
 using configuration::strict_json::RequireString;
 
 constexpr std::array kAxes{"x", "y", "z"};
-using PartialVector = std::array<std::optional<double>, 3>;
-
 void RequireObjectAddress(std::string_view address, const std::string& path) {
     if (address.empty() || address.front() == '/' || address.back() == '/' ||
         address.contains("//"))
@@ -36,78 +34,33 @@ void VisitProperties(Action action) {
                internal::InitialFields(std::type_identity<Row>{}));
 }
 
-template <typename Row, typename Value>
-InitialPropertyOverride ReadProperty(const Json& value, const std::string& path,
-                                     internal::InitialField<Row, Value> field, auto mark) {
+template <typename Value>
+void ReadProperty(const Json& input, const std::string& path, Value& result, auto mark) {
     if constexpr (std::same_as<Value, Eigen::Vector3d>) {
-        RequireObject(value, path);
-        PartialVector components;
-        for (const auto& [axis, number] : value.items()) {
+        RequireObject(input, path);
+        for (const auto& [axis, number] : input.items()) {
             const auto found = std::ranges::find(kAxes, axis);
             if (found == kAxes.end())
                 throw std::invalid_argument(path + "." + axis + " is an unknown axis");
             mark("." + axis);
-            components[found - kAxes.begin()] = RequireFiniteNumber(number, path + "." + axis);
+            result[found - kAxes.begin()] = RequireFiniteNumber(number, path + "." + axis);
         }
-        return {field.key, components};
     } else {
         mark("");
-        if constexpr (std::same_as<Value, double>)
-            return {field.key, RequireFiniteNumber(value, path)};
-        else {
-            RequireExactKeys(value, path, {"w", "x", "y", "z"});
+        if constexpr (std::same_as<Value, double>) {
+            result = RequireFiniteNumber(input, path);
+        } else {
+            RequireExactKeys(input, path, {"w", "x", "y", "z"});
             const auto number = [&](const char* key) {
-                return RequireFiniteNumber(value.at(key), path + "." + key);
+                return RequireFiniteNumber(input.at(key), path + "." + key);
             };
-            return {field.key,
-                    Eigen::Quaterniond(number("w"), number("x"), number("y"), number("z"))};
+            result = Eigen::Quaterniond(number("w"), number("x"), number("y"), number("z"));
         }
     }
-}
-
-Json EncodeProperty(const InitialPropertyOverride& property) {
-    if (const auto* number = std::get_if<double>(&property.value))
-        return *number;
-    if (const auto* components = std::get_if<PartialVector>(&property.value)) {
-        Json object = Json::object();
-        for (std::size_t i = 0; i < components->size(); ++i)
-            if ((*components)[i])
-                object[kAxes[i]] = *(*components)[i];
-        return object;
-    }
-    const auto& q = std::get<Eigen::Quaterniond>(property.value);
-    return {{"w", q.w()}, {"x", q.x()}, {"y", q.y()}, {"z", q.z()}};
-}
-
-template <typename Kind>
-bool ApplyInitialValues(const SubsystemInitialOverride& assignment, const std::string& address,
-                        ResolvedSubsystemInitialState& block) {
-    auto& rows = block.initial_state.*Kind::kInitialRecords;
-    auto row = std::ranges::find(rows, address, Kind::kInitialName);
-    if (row == rows.end())
-        return false;
-    for (const auto& property : assignment.properties) {
-        VisitProperties<typename Kind::InitialRecord>([&](auto field) {
-            if (property.property != field.key)
-                return;
-            auto& value = (*row).*field.member;
-            using Value = std::remove_cvref_t<decltype(value)>;
-            if constexpr (std::same_as<Value, Eigen::Vector3d>) {
-                const auto& components = std::get<PartialVector>(property.value);
-                for (std::size_t i = 0; i < components.size(); ++i)
-                    if (components[i])
-                        value[i] = *components[i];
-            } else {
-                value = std::get<Value>(property.value);
-            }
-        });
-    }
-    return true;
 }
 
 void CollectInitialStates(const SubsystemDefinition& model, const std::string& path,
-                          std::vector<ResolvedSubsystemInitialState>& states,
-                          std::vector<InitialOverrideBindingError>* unresolved) {
+                          std::vector<ResolvedSubsystemInitialState>& states) {
     if (model.initial_state) {
         auto& local = states.emplace_back(path, *model.initial_state).initial_state;
         VisitInitialRecordKinds([&]<typename Kind>(Kind) {
@@ -115,30 +68,8 @@ void CollectInitialStates(const SubsystemDefinition& model, const std::string& p
                 row.*Kind::kInitialName = SubsystemObjectAddress(path, row.*Kind::kInitialName);
         });
     }
-    for (const auto& instance : model.subsystems) {
-        const auto child = SubsystemObjectAddress(path, instance.name);
-        CollectInitialStates(*instance.model, child, states, unresolved);
-        for (const auto& assignment : instance.initial_values) {
-            const auto address = SubsystemObjectAddress(child, assignment.target);
-            const auto owner = address.substr(0, address.rfind('/'));
-            const auto block =
-                std::ranges::find(states, owner, &ResolvedSubsystemInitialState::instance_path);
-            VisitElementKind(assignment.kind, [&]<typename Kind>(Kind) {
-                if constexpr (KindWithInitialRecord<Kind>) {
-                    if (block != states.end() && ApplyInitialValues<Kind>(assignment, address, *block))
-                        return;
-                    if (!unresolved)
-                        throw InitialOverrideBindingError(child, assignment.kind, assignment.target);
-                    // Separate rows may assign different components of the same target.
-                    if (std::ranges::none_of(*unresolved, [&](const auto& issue) {
-                            return issue.instance_path == child && issue.kind == assignment.kind &&
-                                   issue.target == assignment.target;
-                        }))
-                        unresolved->emplace_back(child, assignment.kind, assignment.target);
-                }
-            });
-        }
-    }
+    for (const auto& instance : model.subsystems)
+        CollectInitialStates(instance.model, SubsystemObjectAddress(path, instance.name), states);
 }
 
 }  // namespace
@@ -156,17 +87,9 @@ std::optional<std::string_view> ProjectLocalNameError(std::string_view name) {
     return {};
 }
 
-InitialOverrideBindingError::InitialOverrideBindingError(const std::string& instance,
-                                                         ElementKind element_kind,
-                                                         const std::string& object)
-    : std::invalid_argument("subsystem instance '" + instance + "' initial_values target '" + object +
-                            "' has no initial record for " + std::string(ElementKindWord(element_kind))),
-      instance_path(instance), kind(element_kind), target(object) {}
-
-std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(
-    const SubsystemDefinition& model, std::vector<InitialOverrideBindingError>* unresolved) {
+std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(const SubsystemDefinition& model) {
     std::vector<ResolvedSubsystemInitialState> result;
-    CollectInitialStates(model, "", result, unresolved);
+    CollectInitialStates(model, "", result);
     return result;
 }
 
@@ -214,42 +137,64 @@ namespace {
 using AssignedProperties = std::set<std::pair<std::string, std::string>>;
 
 template <typename Kind>
-SubsystemInitialOverride ReadOverride(ElementKind kind, const Json& row, const std::string& path,
-                                      AssignedProperties& assigned) {
-    RequireObject(row, path);
-    if (!row.contains("target"))
-        throw std::invalid_argument(path + ".target is required");
-    auto target = RequireString(row.at("target"), path + ".target");
-    RequireObjectAddress(target, path + ".target");
-    SubsystemInitialOverride result{kind, std::move(target), {}};
-    for (const auto& [key, data] : row.items()) {
-        if (key == "target")
-            continue;
-        const auto property_path = path + "." + key;
-        std::optional<InitialPropertyOverride> property;
-        VisitProperties<typename Kind::InitialRecord>([&](auto field) {
-            if (key != field.key)
-                return;
-            const auto mark = [&](const std::string& suffix) {
-                if (!assigned.emplace(result.target, key + suffix).second)
-                    throw std::invalid_argument(property_path + suffix + " assigns '" +
-                                                result.target + "' twice");
-            };
-            property = ReadProperty(data, property_path, field, mark);
-        });
-        if (!property)
-            throw std::invalid_argument(property_path + " is an unknown initial property");
-        result.properties.push_back(std::move(*property));
+auto* FindInitialRecord(SubsystemDefinition& model, std::string_view target) {
+    auto* owner = &model;
+    for (auto slash = target.find('/'); slash != target.npos; slash = target.find('/')) {
+        auto& children = owner->subsystems;
+        const auto child = std::ranges::find(children, target.substr(0, slash), &SubsystemInstance::name);
+        if (child == children.end()) {
+            owner = nullptr;
+            break;
+        }
+        owner = &child->model;
+        target.remove_prefix(slash + 1);
+    }
+    typename Kind::InitialRecord* result = nullptr;
+    if (owner && owner->initial_state) {
+        auto& records = (*owner->initial_state).*Kind::kInitialRecords;
+        const auto found = std::ranges::find(records, target, Kind::kInitialName);
+        if (found != records.end())
+            result = &*found;
     }
     return result;
 }
 
+template <typename Kind>
+void ApplyRow(SubsystemDefinition& model, const std::string& address, const Json& row,
+              const std::string& path, AssignedProperties& assigned) {
+    RequireObject(row, path);
+    if (!row.contains("target"))
+        throw std::invalid_argument(path + ".target is required");
+    const auto target = RequireString(row.at("target"), path + ".target");
+    RequireObjectAddress(target, path + ".target");
+    auto* record = FindInitialRecord<Kind>(model, target);
+    if (!record)
+        throw std::invalid_argument(path + ".target: instance '" + address +
+                                    "' has no initial record for '" + target + "'");
+    for (const auto& [key, data] : row.items()) {
+        if (key == "target")
+            continue;
+        const auto property_path = path + "." + key;
+        bool matched = false;
+        VisitProperties<typename Kind::InitialRecord>([&](auto field) {
+            if (key != field.key)
+                return;
+            matched = true;
+            ReadProperty(data, property_path, (*record).*field.member, [&](const std::string& suffix) {
+                if (!assigned.emplace(target, key + suffix).second)
+                    throw std::invalid_argument(property_path + suffix + " assigns '" + target + "' twice");
+            });
+        });
+        if (!matched)
+            throw std::invalid_argument(property_path + " is an unknown initial property");
+    }
+}
+
 }  // namespace
 
-std::vector<SubsystemInitialOverride> DecodeSubsystemInitialValues(const Json& value,
-                                                                   const std::string& path) {
+void ApplyManifestInitialValues(SubsystemDefinition& model, const Json& value,
+                                const std::string& address, const std::string& path) {
     RequireObject(value, path);
-    std::vector<SubsystemInitialOverride> assignments;
     std::vector<std::string_view> families;
     for (auto kind : kElementKinds) {
         VisitElementKind(kind, [&]<typename Kind>(Kind) {
@@ -262,29 +207,11 @@ std::vector<SubsystemInitialOverride> DecodeSubsystemInitialValues(const Json& v
                 RequireArray(*rows, at);
                 AssignedProperties assigned;
                 for (std::size_t i = 0; i < rows->size(); ++i)
-                    assignments.push_back(
-                        ReadOverride<Kind>(kind, rows->at(i), ElementPath(at, i), assigned));
+                    ApplyRow<Kind>(model, address, rows->at(i), ElementPath(at, i), assigned);
             }
         });
     }
     configuration::strict_json::RequireObjectKeys(value, path, families, {});
-    return assignments;
-}
-
-Json EncodeSubsystemInitialValues(const std::vector<SubsystemInitialOverride>& overrides) {
-    Json result = Json::object();
-    for (const auto& row : overrides) {
-        VisitElementKind(row.kind, [&]<typename Kind>(Kind) {
-            if constexpr (KindWithInitialRecord<Kind>) {
-                Json item{{"target", row.target}};
-                for (const auto& property : row.properties)
-                    item[property.property] = EncodeProperty(property);
-                result[Kind::kInitialRecordsKey].push_back(std::move(item));
-            }
-        });
-    }
-    configuration::strict_json::RequireFiniteJsonNumbers(result, "initial_values");
-    return result;
 }
 
 }  // namespace internal

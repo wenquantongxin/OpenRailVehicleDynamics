@@ -1,7 +1,7 @@
 #include "visual_definition_json.h"
 
 #include <array>
-#include <map>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -242,17 +242,21 @@ std::string SerializeVisualDefinition(const VisualDefinition& visual) {
 
 ProjectVisuals CollectProjectVisuals(const SubsystemDefinition& model) {
     ProjectVisuals visuals;
-    std::map<const SubsystemDefinition*, std::size_t> section_indices;
     const auto collect = [&](const SubsystemDefinition& definition, const std::string& path) {
         if (!definition.visual_definition)
             return;
         visuals.instances.emplace_back(path, definition);
         if (definition.visual_definition->wheel_section) {
-            const auto [index, first] = section_indices.emplace(&definition, visuals.wheel_sections.size());
-            if (first)
+            auto section = std::ranges::find_if(visuals.wheel_sections, [&](const auto& group) {
+                return group.definition.visual_definition->wheel_section ==
+                       definition.visual_definition->wheel_section;
+            });
+            if (section == visuals.wheel_sections.end()) {
                 visuals.wheel_sections.push_back({definition, {}});
+                section = std::prev(visuals.wheel_sections.end());
+            }
             if (definition.contact_declaration) {
-                auto& interfaces = visuals.wheel_sections[index->second].interfaces;
+                auto& interfaces = section->interfaces;
                 for (const auto& interface : definition.contact_declaration->interfaces)
                     interfaces.push_back(SubsystemObjectAddress(path, interface.interface_name));
             }
@@ -260,7 +264,7 @@ ProjectVisuals CollectProjectVisuals(const SubsystemDefinition& model) {
     };
     collect(model, {});
     VisitSubsystemInstances(model, [&](const SubsystemInstance& instance, const std::string& path) {
-        collect(*instance.model, path);
+        collect(instance.model, path);
     });
     return visuals;
 }
@@ -278,7 +282,7 @@ std::string SerializeProjectVisuals(const ProjectVisuals& visuals) {
     }
     Json wheels = Json::array();
     for (const auto& [definition, interfaces] : visuals.wheel_sections) {
-        if (!definition.contact_declaration)
+        if (interfaces.empty())
             continue;
         const auto& section = *definition.visual_definition->wheel_section;
         Json names = Json::array();

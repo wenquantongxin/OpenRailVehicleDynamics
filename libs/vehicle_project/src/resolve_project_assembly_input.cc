@@ -113,7 +113,7 @@ void CollectDefinitions(const SubsystemDefinition& model, const std::string& pat
     names.Declare(model, path);
     ordered.push_back({path, model});
     for (const auto& instance : model.subsystems)
-        CollectDefinitions(*instance.model, SubsystemObjectAddress(path, instance.name), names,
+        CollectDefinitions(instance.model, SubsystemObjectAddress(path, instance.name), names,
                            ordered);
 }
 

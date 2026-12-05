@@ -161,20 +161,19 @@ VehicleProjectEditingSession::FreezeProject(const fs::path& directory) {
                 configuration::ReadLibraryIrregularity(data_root_, library->identifier), manifest);
         }
     }
-    vehicle_project::WriteFrozenVehicleProjectFile(frozen, file, data_root_);
+    vehicle_project::WriteFrozenVehicleProjectFile(frozen, file);
     return file;
 }
 
 bool VehicleProjectEditingSession::WriteProjectWithImports(
     vehicle_project::VehicleProject& project,
-    const vehicle_project::VehicleProjectFileLocation& file) {
+    const fs::path& file) {
     const auto* ref = ImportOf(project);
     if (!ref) {
         vehicle_project::WriteVehicleProjectFile(project, file);
         return false;
     }
-    (void)vehicle_project::VehicleProjectFilePath(file);
-    const auto directory = fs::canonical(file.directory);
+    const auto directory = fs::canonical(file.parent_path());
     const auto previous = ref->manifest_path;
     const auto* old_directory = std::get_if<fs::path>(&import_origins_.at(previous));
     if (old_directory && *old_directory == directory) {
