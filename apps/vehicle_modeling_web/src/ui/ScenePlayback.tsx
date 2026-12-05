@@ -23,9 +23,10 @@ export function CursorTimeInput({ session }: { session: ResultCurvesSession }) {
   </label>;
 }
 
-export function ScenePlayback({ session }: { session: ResultCurvesSession }) {
+export function ScenePlayback({ session, expanded, onToggle }: {
+  session: ResultCurvesSession; expanded: boolean; onToggle: () => void;
+}) {
   const { playing, speed, scene, frame } = session.state;
-  const [expanded, setExpanded] = useState(true);
   useEffect(() => () => session.pause(), [session]);
   useEffect(() => {
     if (!playing) return;
@@ -43,7 +44,7 @@ export function ScenePlayback({ session }: { session: ResultCurvesSession }) {
   return <section className="scene-playback" aria-label="Playback 回放">
     <header>
       <button type="button" className="playback-disclosure" aria-expanded={expanded} aria-controls="playback-view"
-        onClick={() => setExpanded(!expanded)}>Playback <span className="zh">回放</span></button>
+        onClick={onToggle}>Playback <span className="zh">回放</span></button>
       <button type="button" className="chip primary" disabled={!scene}
         onClick={() => playing ? session.pause() : session.play()}>
         {playing ? <>Pause <span className="zh">暂停</span></> : <>Play <span className="zh">播放</span></>}

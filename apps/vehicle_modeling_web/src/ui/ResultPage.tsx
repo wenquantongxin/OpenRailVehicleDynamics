@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { ResultChannel, ResultCurvesSession } from '../session/result_curves_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
@@ -47,6 +47,48 @@ const ChannelSelector = memo(function ChannelSelector({ session, tables, table, 
     </section>
   );
 });
+
+const minimumPlaybackPercent = 20;
+const maximumPlaybackPercent = 80;
+
+function ResultPanes({ session, hasScene, hasCurves, children }: {
+  session: ResultCurvesSession; hasScene: boolean; hasCurves: boolean; children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const [playbackPercent, setPlaybackPercent] = useState(60);
+  const grabOffset = useRef(0);
+  const showScene = hasScene && expanded;
+  const playbackRow = showScene ? `${playbackPercent}fr` : 'auto';
+  const curvesRow = showScene && !hasCurves ? 'auto' : `minmax(0, ${100 - playbackPercent}fr)`;
+  const resize = (percent: number) => setPlaybackPercent(Math.max(minimumPlaybackPercent, Math.min(maximumPlaybackPercent, percent)));
+
+  return (
+    <div className="result-panes" style={{ gridTemplateRows: `${playbackRow} auto ${curvesRow}` }}>
+      {hasScene && <ScenePlayback session={session} expanded={expanded} onToggle={() => setExpanded(!expanded)} />}
+      {showScene && hasCurves && <div className="result-divider" role="separator" tabIndex={0}
+        aria-label="Resize playback and curves 调整回放与曲线区域" aria-orientation="horizontal" aria-controls="playback-view"
+        aria-valuemin={minimumPlaybackPercent} aria-valuemax={maximumPlaybackPercent} aria-valuenow={Math.round(playbackPercent)}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          grabOffset.current = event.clientY - event.currentTarget.getBoundingClientRect().top;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const divider = event.currentTarget;
+          if (!divider.hasPointerCapture(event.pointerId)) return;
+          const panes = divider.parentElement!.getBoundingClientRect();
+          resize(100 * (event.clientY - panes.top - grabOffset.current) / (panes.height - divider.offsetHeight));
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          resize(playbackPercent + (event.key === 'ArrowUp' ? -5 : 5));
+        }}
+      />}
+      <div className="result-curve-area">{children}</div>
+    </div>
+  );
+}
 
 export function ResultPage({ session }: { session: ResultCurvesSession }) {
   const state = useSyncExternalStore(session.subscribe, () => session.state);
@@ -114,34 +156,35 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
               ? missingValue : formatResultTime(sampleTime, 'nanoseconds')}</output> s
           </span>}
         </div>}
-        {state.hasScene && <ScenePlayback key={directory} session={session} />}
-        {state.error && <p role="alert" className="result-error">{state.error}</p>}
-        {state.sampleError && <p role="alert" className="result-error">{state.sampleError}</p>}
-        {!directory && <p className="result-prompt">Choose a run or open a result directory. <span className="zh">请选择运行记录或打开结果目录。</span></p>}
-        {directory && !state.error && !state.loading && selected.length === 0 && (
-          <p className="result-prompt">{channels.length
-            ? <>Select quantities to plot. <span className="zh">勾选物理量以显示曲线。</span></>
-            : <>No channels available. <span className="zh">暂无可用通道。</span></>}</p>
-        )}
-        {state.loading && <p className="result-prompt" role="status">Loading… <span className="zh">读取中…</span></p>}
-        {selected.length > 0 && <p className="result-gesture">Drag the cursor to scrub · Drag the plot to zoom <span className="zh">拖动游标定位 · 拖选绘图区放大</span></p>}
-        <div className="result-plots" ref={plotContainer}>
-          {selected.map((index, position) => {
-            const channel = channels[index]!;
-            const name = quantityName(channel);
-            const series = plottedSeries.get(index);
-            const value = sample?.values[position];
-            return <figure className="result-plot" key={index}>
-              <figcaption><strong>{name}</strong><span>
-                <output aria-label="Cursor value 游标数值" aria-live="off">{value == null ? missingValue : formatResultValue(value)}</output>{' '}{channel.unit}
-              </span></figcaption>
-              {series && pixelWidth > 0 && <CurvePlot label={`${name} (${channel.unit})`}
-                horizontalLabel="Time 时间 (s)" verticalLabel={`(${channel.unit})`} pixelWidth={pixelWidth}
-                series={series} interaction={{ range: state.window, cursor: state.cursor,
-                  onCursor: (time) => session.setCursor(time), onZoom: (range) => void session.setWindow(range) }} />}
-            </figure>;
-          })}
-        </div>
+        <ResultPanes key={directory} session={session} hasScene={state.hasScene} hasCurves={selected.length > 0}>
+          {state.error && <p role="alert" className="result-error">{state.error}</p>}
+          {state.sampleError && <p role="alert" className="result-error">{state.sampleError}</p>}
+          {!directory && <p className="result-prompt">Choose a run or open a result directory. <span className="zh">请选择运行记录或打开结果目录。</span></p>}
+          {directory && !state.error && !state.loading && selected.length === 0 && (
+            <p className="result-prompt">{channels.length
+              ? <>Select quantities to plot. <span className="zh">勾选物理量以显示曲线。</span></>
+              : <>No channels available. <span className="zh">暂无可用通道。</span></>}</p>
+          )}
+          {state.loading && <p className="result-prompt" role="status">Loading… <span className="zh">读取中…</span></p>}
+          {selected.length > 0 && <p className="result-gesture">Drag the cursor to scrub · Drag the plot to zoom <span className="zh">拖动游标定位 · 拖选绘图区放大</span></p>}
+          <div className="result-plots" ref={plotContainer}>
+            {selected.map((index, position) => {
+              const channel = channels[index]!;
+              const name = quantityName(channel);
+              const series = plottedSeries.get(index);
+              const value = sample?.values[position];
+              return <figure className="result-plot" key={index}>
+                <figcaption><strong>{name}</strong><span>
+                  <output aria-label="Cursor value 游标数值" aria-live="off">{value == null ? missingValue : formatResultValue(value)}</output>{' '}{channel.unit}
+                </span></figcaption>
+                {series && pixelWidth > 0 && <CurvePlot label={`${name} (${channel.unit})`}
+                  horizontalLabel="Time 时间 (s)" verticalLabel={`(${channel.unit})`} pixelWidth={pixelWidth}
+                  series={series} interaction={{ range: state.window, cursor: state.cursor,
+                    onCursor: (time) => session.setCursor(time), onZoom: (range) => void session.setWindow(range) }} />}
+              </figure>;
+            })}
+          </div>
+        </ResultPanes>
       </section>
     </main>
   );
