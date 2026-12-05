@@ -75,7 +75,6 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kSimulationSettings, "generalized_position_absolute_tolerance"},
     {ProjectSettings::kSimulationSettings, "generalized_velocity_absolute_tolerance"},
     {ProjectSettings::kSimulationSettings, "series_force_absolute_tolerance_newtons"},
-    {ProjectSettings::kTrackGeometry, "start_track_station_meters"},
     {ProjectSettings::kTrackGeometry, "station_node_spacing_meters"},
     {ProjectSettings::kTrackGeometry, "superelevation_reference_baselength_meters"},
     {ProjectSettings::kInitialConditions, "load_condition_identifier"},
@@ -557,8 +556,8 @@ void VerifyLineRefusalLocations(const ReferenceVehicle& reference) {
     };
     const auto settings = ProjectSettings::kTrackGeometry;
     const auto nan = std::numeric_limits<double>::quiet_NaN();
-    check([&](auto& g) { g.start_track_station_meters = nan; }, settings,
-          "start_track_station_meters", "start track station");
+    check([&](auto& g) { g.start_track_station_meters = nan; }, settings, std::nullopt,
+          "the start track station must be finite");
     check([](auto& g) { g.station_node_spacing_meters = 0; }, settings,
           "station_node_spacing_meters", "station node spacing");
     check([](auto& g) { g.superelevation_reference_baselength_meters = 0; }, settings,

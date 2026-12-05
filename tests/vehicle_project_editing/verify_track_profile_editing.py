@@ -34,10 +34,12 @@ def side(value):
 
 
 def build(service, geometry):
-    for profile, definition in geometry.items():
-        if not isinstance(definition, dict):
-            assign(service, {"settings": "track_geometry"}, profile, definition)
-            continue
+    settings = {"settings": "track_geometry"}
+    for field in service.accepted("get_properties", subject=settings)["result"]["properties"]:
+        if field["editable"]:
+            assign(service, settings, field["name"], geometry[field["name"]])
+    for profile in (PLAN, VERTICAL, CANT):
+        definition = geometry[profile]
         edit(service, profile, SEGMENTS, "remove", 0)
         for i, segment in enumerate(definition[SEGMENTS]):
             fields = dict(segment)
@@ -180,6 +182,13 @@ def verify_vertical_insertion(service):
 
 
 def verify_refused_requests(service):
+    settings = {"settings": "track_geometry"}
+    station = "start_track_station_meters"
+    fields = service.accepted("get_properties", subject=settings)["result"]["properties"]
+    assert station not in [field["name"] for field in fields]
+    error = service.refused("set_property", subject=settings, property=station, value=-300)
+    assert f"no property named '{station}'" in error["message"], error
+
     table = subject(PLAN)["sequence"]
     original = service.accepted("get_properties", subject=subject(PLAN))
     for position, operation in [(2, {"operation": "remove"}), (0, {"operation": "move", "to": 1}),

@@ -642,7 +642,7 @@ MechanicalCheckMessage internal::LocateTrackGeometryRefusal(
     };
     switch (at.field) {
         case Field::kStartTrackStation:
-            return setting("start_track_station_meters");
+            return setting(std::nullopt);
         case Field::kStationNodeSpacing:
             return setting("station_node_spacing_meters");
         case Field::kSuperelevationReferenceBaselength:

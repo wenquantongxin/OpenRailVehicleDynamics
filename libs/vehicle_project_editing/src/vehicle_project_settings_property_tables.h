@@ -252,9 +252,6 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Pr
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::TrackGeometryRecord>) {
     using Record = configuration::TrackGeometryRecord;
     return std::to_array<SettingsRecordProperty<Record>>({
-        {"start_track_station_meters",
-         {"Start station", "起点里程"},
-         EditableSettingsMember<Record>(SettingsMember<&Record::start_track_station_meters>())},
         {"station_node_spacing_meters",
          {"Station node spacing", "站位节点间距"},
          EditableSettingsMember<Record>(SettingsMember<&Record::station_node_spacing_meters>())},

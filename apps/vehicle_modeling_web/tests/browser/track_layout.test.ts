@@ -2,10 +2,18 @@ import assert from 'node:assert/strict';
 import { cp, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
+
+async function copyTrackLibrary(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'orvd-track-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await cp(join(bundledDataRoot, 'track_library'), join(root, 'track_library'), { recursive: true });
+  await symlink(join(bundledDataRoot, 'vehicle_library'), join(root, 'vehicle_library'));
+  return root;
+}
 
 test('the last template can be reached at both window sizes and opens with the default line and section', async (t) => {
   const { page, origin } = await modelingBrowser(t);
@@ -31,15 +39,11 @@ test('the last template can be reached at both window sizes and opens with the d
 });
 
 test('replacing the section with another rail reports the datum and accepts the value for that rail', async (t) => {
-  const files = await mkdtemp(join(tmpdir(), 'orvd-datum-'));
-  t.after(() => rm(files, { recursive: true, force: true }));
-  const trackLibrary = 'track_library';
-  await cp(join(bundledDataRoot, trackLibrary), join(files, trackLibrary), { recursive: true });
-  await symlink(join(bundledDataRoot, 'vehicle_library'), join(files, 'vehicle_library'));
-  const sections = join(files, trackLibrary, 'cross_sections');
+  const files = await copyTrackLibrary(t);
+  const sections = join(files, 'track_library/cross_sections');
   const section = JSON.parse(await readFile(join(sections, 'standard_gauge.json'), 'utf8'));
   const profile = JSON.parse(await readFile(resolve(sections, section.rail_profile_path), 'utf8'));
-  await writeFile(join(files, trackLibrary, 'rail_profiles', 'other.json'), JSON.stringify({ ...profile, profile_identifier: 'other_rail' }));
+  await writeFile(join(files, 'track_library/rail_profiles/other.json'), JSON.stringify({ ...profile, profile_identifier: 'other_rail' }));
   await writeFile(join(sections, 'other.json'), JSON.stringify({ ...section, rail_profile_path: '../rail_profiles/other.json' }));
 
   const { page, origin } = await modelingBrowser(t, files);
@@ -67,7 +71,14 @@ test('replacing the section with another rail reports the datum and accepts the 
 });
 
 test('choosing a curve places the vehicle on it and a confirmed replacement takes one undo', async (t) => {
-  const { page, origin } = await modelingBrowser(t);
+  const root = await copyTrackLibrary(t);
+  const geometries = join(root, 'track_library/geometries');
+  const curve = 'r300_centerline_superelevation_1100m';
+  const curveFile = join(geometries, curve + '.json');
+  const geometry = JSON.parse(await readFile(curveFile, 'utf8'));
+  // Start the line at -300 m so the bodies near station zero occupy its canted curve.
+  await writeFile(curveFile, JSON.stringify({ ...geometry, start_track_station_meters: -300 }));
+  const { page, origin } = await modelingBrowser(t, root);
   await page.goto(origin);
   const nextPreview = () => page.waitForResponse((response) =>
     response.url().endsWith('/api/command') && response.request().postDataJSON()?.command === 'get_preview')
@@ -81,15 +92,15 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const replace = page.locator('[data-row="replace_track_geometry"]');
   const replacement = replace.getByRole('combobox');
   const apply = replace.getByRole('button', { name: /Apply/ });
-  const files = await readdir(join(bundledDataRoot, 'track_library/geometries'), { withFileTypes: true });
+  const files = await readdir(geometries, { withFileTypes: true });
   await replacement.waitFor();
   assert.deepEqual(await replacement.locator('option:not(:disabled)').allTextContents(),
     files.filter((file) => file.isFile() && file.name.endsWith('.json')).map((file) => basename(file.name, '.json')).sort());
-  await replacement.selectOption({ label: 'r300_centerline_superelevation_1100m' });
+  await replacement.selectOption({ label: curve });
   const placed = nextPreview();
   await apply.click();
-  const initial = await placed;
-  assert.ok(initial.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
+  const beforeEdit = await placed;
+  assert.ok(beforeEdit.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
   const canvas = page.locator('canvas');
   const pointAtVehicle = async (revision: number) => {
     await page.locator('header .meta').getByText(String(revision), { exact: true }).waitFor();
@@ -100,14 +111,10 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
     await page.locator('.hover-label:visible').filter({ hasText: 'Rigid body · carbody' }).waitFor();
   };
   await page.getByRole('button', { name: /Side 侧视/ }).click();
-  await pointAtVehicle(initial.project_revision);
-  // Start the line at -300 m so the bodies near station zero occupy its canted curve.
+  await pointAtVehicle(beforeEdit.project_revision);
   await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
-  const lineStart = page.locator('[data-property="start_track_station_meters"] input');
-  await lineStart.fill('-300');
-  const tilted = nextPreview();
-  await lineStart.press('Enter');
-  const beforeEdit = await tilted;
+  await page.locator('[data-property="station_node_spacing_meters"] input').waitFor();
+  assert.equal(await page.locator('[data-property="start_track_station_meters"]').count(), 0);
   await page.locator('[data-element="rigid_body:carbody"] .row-label').click();
   const station = page.getByRole('textbox', { name: /Station 里程/ });
   const stationMeters = 1;
