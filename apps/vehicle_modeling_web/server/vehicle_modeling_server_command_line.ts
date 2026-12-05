@@ -60,7 +60,7 @@
 //     "arguments"}}, ...] in catalogue order, each text {"en", "zh"}. "open" is
 //     the service command that starts a new project from the starting point,
 //     new_project_from_template or new_project_from_example, with absolute paths.
-//     An editable example also names its example_file for opening the source itself.
+//     An example supplies its example_file for importing a subsystem instance.
 //   GET /api/vehicle_projects_directory
 //     {"directory": "<absolute path>"}: the folder of projects, which the
 //     interface passes to the service's commands that take a folder.

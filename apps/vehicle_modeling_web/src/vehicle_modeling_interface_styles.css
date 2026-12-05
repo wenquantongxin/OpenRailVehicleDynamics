@@ -2364,13 +2364,6 @@ button.check-warning:hover {
   border-top: 1px solid var(--line);
 }
 
-.edit-examples summary {
-  padding-block: 6px;
-  font-size: 12px;
-  color: var(--accent);
-  cursor: pointer;
-}
-
 .project-choice {
   display: block;
   width: 100%;

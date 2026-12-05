@@ -15,7 +15,8 @@ async function selectFrontBogie(page: Page, prefix: string) {
 test('edits to the example files are used for both new and imported trains', async (t) => {
   const { directory, page, origin } = await modelingBrowser(t);
   const start = page.getByRole('region', { name: 'New or open' });
-  const editExamples = start.locator('details');
+  const exampleDirectory = join(directory, 'examples/vehicle_library/gz18');
+  const singleCar = join(exampleDirectory, 'subsystem.json');
   const showStart = page.getByRole('button', { name: /New \/ Open/ });
   const mass = page.locator('[data-property="mass_kilograms"] input');
   const station = page.locator('[data-property="initial_state.position_meters"] input').first();
@@ -38,14 +39,13 @@ test('edits to the example files are used for both new and imported trains', asy
   await page.goto(origin);
   await start.locator('.open-choice').last().waitFor();
   assert.equal(await start.locator('.open-choice').count(), 5);
-  await editExamples.locator('summary').click();
   const gz18 = 'Bogie vehicle with rigid wheelsets 刚性轮对转向架车辆';
   const train = 'Three-car train 三车编组';
   const titles = [gz18, train, 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆'];
   const cards = start.locator('.open-choice .choice-title');
   assert.deepEqual((await cards.allTextContents()).slice(-3), titles);
-  assert.deepEqual(await editExamples.getByRole('button').allTextContents(), titles);
-  await editExamples.getByRole('button', { name: train, exact: true }).click();
+  await start.getByLabel(/File on server/).fill(join(exampleDirectory, 'consists/three_car.json'));
+  await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, 'car_2/');
   assert.equal(await station.inputValue(), '-15.750000000000002');
   await station.fill('-15');
@@ -53,11 +53,10 @@ test('edits to the example files are used for both new and imported trains', asy
   await saveExample();
 
   await showStart.click();
-  await editExamples.locator('summary').click();
-  await editExamples.getByRole('button', { name: gz18, exact: true }).click();
+  await start.getByLabel(/File on server/).fill(singleCar);
+  await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, '');
-  assert.equal(await page.getByRole('banner').locator('.edited-name').innerText(),
-    join(directory, 'examples/vehicle_library/gz18/subsystem.json'));
+  assert.equal(await page.getByRole('banner').locator('.edited-name').innerText(), singleCar);
   assert.equal(await page.locator('canvas, .check-chip').count(), 0);
   assert.ok(await save.isEnabled());
   assert.equal(await mass.inputValue(), '8900');

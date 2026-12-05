@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { ProjectStartingPoint } from '../service/fetch_project_starting_points.ts';
-import type { NamedFile } from '../service/vehicle_modeling_service_protocol.ts';
 import { openChoiceSource, type OpenChoice, type SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -9,13 +8,12 @@ import { startingPointsByCategory } from './group_project_starting_points_by_cat
 
 // What can be started or opened, as two different things side by side: the
 // starting points a new project starts from, under their categories, and
-// the projects and examples one can open for editing. Shown when nothing is
-// open, and over the open session when New / Open is asked for; then it can
-// be left back to the session without opening anything.
+// the projects one can open for editing. Shown when nothing is open, and
+// over the open session when New / Open is asked for; then it can be left
+// back to the session without opening anything.
 
 export function VehicleModelingStartPage(props: {
   startingPoints: ProjectStartingPoint[] | null;
-  examples: NamedFile[];
   /** The projects of the folder, sorted by the service; null until listed. */
   vehicleProjects: string[] | null;
   vehicleProjectsDirectory: string | null;
@@ -107,22 +105,6 @@ export function VehicleModelingStartPage(props: {
                   </li>
                 ))}
               </ul>
-            )}
-            {props.examples.length > 0 && (
-              <details className="edit-examples">
-                <summary>Open an example for editing <span className="zh">打开示例本身来改</span></summary>
-                <ul className="project-choices">
-                  {props.examples.map(({ name, file }) => {
-                    const choice: OpenChoice = { source: 'file', name: file };
-                    return (
-                      <li key={file}>
-                        <button type="button" className="project-choice" onClick={() => props.onOpen(choice)}>{name}</button>
-                        <ActionRefusal refusal={props.refusal} source={openChoiceSource(choice)} />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </details>
             )}
           </section>
         </div>

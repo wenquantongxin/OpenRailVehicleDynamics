@@ -194,7 +194,6 @@ export function VehicleModelingInterface() {
           {showStartPage && (
             <VehicleModelingStartPage
               startingPoints={startingPoints}
-              examples={examples}
               vehicleProjects={state.vehicleProjects}
               vehicleProjectsDirectory={state.vehicleProjectsDirectory}
               problem={startupProblem ?? (state.commandRefusal?.source === 'list_vehicle_projects' ? state.commandRefusal.message : null)}
