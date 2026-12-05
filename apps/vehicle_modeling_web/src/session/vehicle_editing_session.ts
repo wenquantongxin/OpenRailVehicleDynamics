@@ -682,12 +682,12 @@ export class VehicleEditingSession {
     });
   }
 
-  undo(): Promise<void> {
-    return this.applyCommand('undo');
+  async undo(): Promise<void> {
+    await this.applyCommand('undo');
   }
 
-  redo(): Promise<void> {
-    return this.applyCommand('redo');
+  async redo(): Promise<void> {
+    await this.applyCommand('redo');
   }
 
   /** Forgets the latest refused edit, once its field is reverted. */
@@ -807,19 +807,22 @@ export class VehicleEditingSession {
     });
   }
 
-  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}, source = command): Promise<void> {
+  /** Returns the revision the command applied to the draft, or null if it was not applied. */
+  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<number | null> {
+    let applied: number | null = null;
     return this.enqueueOnShownProject(async () => {
       const history = command === 'undo' || command === 'redo';
       const selected = this.current.selection;
       const answer = await this.send(command, history && selected ? { subject: selected } : args);
       if (!answer.ok) {
-        this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
+        this.publish({ ...nothingPending, ...refusedCommand(command, answer.refusal) });
         return;
       }
       const result = answer.result as { subject?: PropertySubject | null };
       const selection = history && result.subject !== undefined ? result.subject : selected;
       this.publish({ ...nothingPending, ...(await this.readProject(selection)) });
-    });
+      applied = openSession(answer).revision;
+    }).then(() => applied);
   }
 
   /**

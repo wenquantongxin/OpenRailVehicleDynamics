@@ -15,6 +15,7 @@ import { elementsInModel } from './element_reference_picker_rules.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
+import { SettingsActions, type ApplySettingsAction } from './SettingsActions.tsx';
 import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropertyList.tsx';
 
 // The property panel. For a selected element: its properties, the control that
@@ -28,6 +29,7 @@ import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropert
 
 export function SelectionPropertyPanel(props: {
   state: SessionState;
+  onAction: ApplySettingsAction;
   focusRequest: PropertyFocusRequest | null;
   onCommit: SetProperty;
   onDismissRefusal: () => void;
@@ -171,7 +173,11 @@ export function SelectionPropertyPanel(props: {
     shown = (
       <>
         {row?.title != null && <SelectedSettingsHead title={row.title} within={selectedPath !== null && selectedPath.length > 1 ? selectedPath[0]!.title : null} />}
-        {properties}
+        {row && row.actions.length > 0 ? <div className="settings-content">
+          {properties}
+          <SettingsActions key={row.key} actions={row.actions} revision={state.revision}
+            refusal={state.commandRefusal} onApply={props.onAction} />
+        </div> : properties}
       </>
     );
   }

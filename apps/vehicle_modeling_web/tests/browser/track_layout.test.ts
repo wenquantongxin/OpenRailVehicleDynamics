@@ -50,10 +50,12 @@ test('replacing the section with another rail reports the datum and accepts the 
   await page.goto(origin);
   await page.getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
-  await page.locator('[data-subject="settings/track_cross_section"] .row-toggle').click();
-  const replace = page.locator('[data-row="replace_track_cross_section"]');
+  await page.locator('[data-subject="settings/track_cross_section"] .row-label').click();
+  const replace = page.locator('form[data-command="replace_track_cross_section"]');
   await replace.getByRole('combobox').selectOption({ label: 'other' });
   await replace.getByRole('button', { name: /Apply/ }).click();
+  await replace.getByRole('status').filter({ hasText: 'other' }).waitFor();
+  await page.getByRole('button', { name: /Check failed/ }).waitFor();
   const refusal = (await openMessages(page)).getByRole('button', { name: /rail vertical datum/ });
   await refusal.click();
   const datumProfile = page.locator('[data-property="rail_profile_identifier"]');
@@ -89,7 +91,10 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const [x, y, z] = defaultPreview.path_frames.at(-1).origin;
   assert.ok(x === 2000 && y === 0 && z === 0);
   await page.locator('[data-row="track"] .row-label').click();
-  const replace = page.locator('[data-row="replace_track_geometry"]');
+  await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
+  const replace = page.locator('form[data-command="replace_track_geometry"]');
+  const length = page.locator('[data-property="length_meters"]');
+  await length.getByText('2000', { exact: true }).waitFor();
   const replacement = replace.getByRole('combobox');
   const apply = replace.getByRole('button', { name: /Apply/ });
   const files = await readdir(geometries, { withFileTypes: true });
@@ -100,6 +105,8 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const placed = nextPreview();
   await apply.click();
   const beforeEdit = await placed;
+  await replace.getByRole('status').filter({ hasText: curve }).waitFor();
+  await length.getByText('1100', { exact: true }).waitFor();
   assert.ok(beforeEdit.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
   const canvas = page.locator('canvas');
   const pointAtVehicle = async () => {
@@ -158,6 +165,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const onStraight = await straight;
   const level = body(onStraight, 'carbody');
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[0]! - stationMeters) < 1e-9);
+  await length.getByText('2000', { exact: true }).waitFor();
   assert.equal(sent.filter((command) => command === 'replace_track_geometry').length, 1);
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[1]!) < 0.01);
   await pointAtVehicle();
@@ -165,6 +173,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   await page.getByRole('button', { name: /Undo/ }).click();
   const restored = await undone;
   assert.deepEqual(body(restored, 'carbody'), curved);
+  await length.getByText('1100', { exact: true }).waitFor();
   await pointAtVehicle();
 });
 
@@ -195,8 +204,7 @@ test('the gauge plot follows a cross-section edit, library replacement and undo'
   await gauge.press('Enter');
   await plotted('1.5');
 
-  await row.locator('.row-toggle[aria-expanded="false"]').click();
-  const replace = page.locator('[data-row="replace_track_cross_section"]');
+  const replace = page.locator('form[data-command="replace_track_cross_section"]');
   const apply = replace.getByRole('button', { name: /Apply/ });
   assert.equal(await apply.isDisabled(), true);
   await replace.getByRole('combobox').selectOption({ label: 'standard_gauge' });

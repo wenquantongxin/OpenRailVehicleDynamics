@@ -9,6 +9,7 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
+  await page.locator('[data-subject="settings/track_geometry"] .row-toggle').click();
   await page.locator('[data-row="curvature_profile"] .row-label').click();
   const table = (name: string) => page.locator(`[data-subject="sequence/curvature_profile/${name}/"] .row-label`);
   await table('segments').click();
@@ -96,9 +97,11 @@ test('deleting a seam from a library curve and undoing restores its table', asyn
   await page.goto(origin);
   await page.getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
-  const replacement = page.locator('[data-row="replace_track_geometry"]');
+  await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
+  const replacement = page.locator('form[data-command="replace_track_geometry"]');
   await replacement.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
   await replacement.getByRole('button', { name: /Apply/ }).click();
+  await page.locator('[data-subject="settings/track_geometry"] .row-toggle').click();
   await page.locator('[data-row="curvature_profile"] .row-label').click();
   await page.locator('[data-subject="sequence/curvature_profile/seam_transitions/"] .row-label').click();
 

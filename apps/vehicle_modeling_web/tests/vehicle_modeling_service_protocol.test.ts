@@ -306,7 +306,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: { en: 'A note', zh: '注' },
         creates: [{ kind: 'kind_a', fixed_properties: {} }],
-        choice_action: null, form_action: null, attaches: [],
+        actions: [], attaches: [],
         children: [
           {
             key: 'an element',
@@ -315,12 +315,12 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
             provided: true,
             note: null,
             creates: [{ kind: 'kind_b', fixed_properties: { owner_ref: 'a' } }],
-            choice_action: null, form_action: null, attaches: [],
+            actions: [], attaches: [],
             children: [],
           },
-          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [], children: [] },
-          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choice_action: null, form_action: null, attaches: [], children: [] },
-          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+          { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], actions: [], attaches: [], children: [] },
+          { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], actions: [], attaches: [], children: [] },
+          { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], actions: [], attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
         ],
       },
     ],
@@ -332,7 +332,7 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
     provided: true,
     note: { en: 'A note', zh: '注' },
     creates: [{ kind: 'kind_a', fixedProperties: {} }],
-    choiceAction: null, formAction: null, attaches: [],
+    actions: [], attaches: [],
     children: [
       {
         key: 'an element',
@@ -341,26 +341,30 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
         provided: true,
         note: null,
         creates: [{ kind: 'kind_b', fixedProperties: { owner_ref: 'a' } }],
-        choiceAction: null, formAction: null, attaches: [],
+        actions: [], attaches: [],
         children: [],
       },
-      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], choiceAction: null, formAction: null, attaches: [], children: [] },
-      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], choiceAction: null, formAction: null, attaches: [], children: [] },
-      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], choiceAction: null, formAction: null, attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
+      { key: 'settings', title: { en: 'Settings', zh: '设置' }, subject: { settings: 'made_up_word' }, provided: true, note: null, creates: [], actions: [], attaches: [], children: [] },
+      { key: 'later', title: { en: 'Later', zh: '以后' }, subject: null, provided: false, note: { en: 'Comes later.', zh: '以后提供。' }, creates: [], actions: [], attaches: [], children: [] },
+      { key: 'links', title: { en: 'Links', zh: '连接' }, subject: null, provided: true, note: null, creates: [], actions: [], attaches: [{ kind: 'kind_a', name: 'a' }], children: [] },
     ],
   });
-  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], choice_action: null, form_action: null, attaches: [], children: [] };
+  const row = { key: 'k', title: null, subject: null, provided: true, note: null, creates: [], actions: [], attaches: [], children: [] };
   assert.throws(() => readModelTree({ nodes: [without(row, 'children')] }), /k.children is missing/);
   assert.throws(() => readModelTree({ nodes: [without(row, 'provided')] }), /k.provided is missing/);
   assert.throws(() => readModelTree({ nodes: [{ ...row, subject: { neither: 1 } }] }), /settings is missing/);
   assert.throws(() => readModelTree({ nodes: [{ ...row, creates: [{ kind: 'kind_a' }] }] }), /fixed_properties is missing/);
   assert.throws(() => readModelTree({ nodes: [without(row, 'attaches')] }), /k.attaches is missing/);
-  const action = { command: 'set_fixture', parameter: 'file', title: { en: 'Fixture', zh: '示例' }, options: [{ label: 'Example', value: 'example.json' }] };
-  const withAction = (choice_action: unknown) => readModelTree({ nodes: [{ ...row, choice_action }] })[0]?.choiceAction;
-  assert.deepEqual(withAction(action), action);
-  assert.throws(() => withAction(without(action, 'options')), /choice_action.options is missing/);
-  assert.throws(() => withAction({ ...action, title: { en: 'Fixture' } }), /title.zh is missing/);
-  assert.throws(() => withAction({ ...action, options: [{ label: 'Example' }] }), /value is missing/);
+  assert.throws(() => readModelTree({ nodes: [without(row, 'actions')] }), /k.actions is missing/);
+  const title = { en: 'Fixture', zh: '示例' };
+  const choice = { command: 'set_fixture', parameter: 'file', title, options: [{ label: 'Example', value: 'example.json' }] };
+  const upload = { command: 'load_fixture', title, fields: [{ name: 'file', title, kind: 'file', required: true, accept: '.json' }] };
+  const readActions = (...actions: unknown[]) => readModelTree({ nodes: [{ ...row, subject: { settings: 'made_up_word' }, actions }] })[0]!.actions;
+  assert.deepEqual(readActions(choice, upload), [choice, upload]);
+  assert.throws(() => readActions(without(choice, 'options')), /set_fixture.options is missing/);
+  assert.throws(() => readActions({ ...choice, title: { en: 'Fixture' } }), /title.zh is missing/);
+  assert.throws(() => readActions({ ...choice, options: [{ label: 'Example' }] }), /value is missing/);
+  assert.throws(() => readActions({ ...upload, fields: [without(upload.fields[0]!, 'required')] }), /file.required is missing/);
 });
 
 test('a creation names the element it made, an edit the subject it leaves, and a removal everything it takes', () => {

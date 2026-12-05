@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "orvd/vehicle_project/vehicle_project.h"
@@ -34,7 +35,9 @@
 //   naming it; interfaces naming a carrier the project does not have are
 //   listed under "Owner not found". Without a contact record the domain has no
 //   rows and a note saying so.
-// - Track: line parameters, each profile's segment and seam tables, the cross section and their replacement actions.
+// - Track: line geometry with its profile tables, the track cross section, and
+//   track irregularity with its spectrum parameters and channels. Each settings
+//   row offers its own commands in the property panel.
 //   A project without a line marks the domain unconfigured.
 // - Subsystems: instances in declaration order. Each instance lists its own bodies,
 //   joints, forces, contact declarations and nested instances. An instance and its
@@ -88,6 +91,7 @@ struct CommandFormField {
 };
 struct ModelTreeFormAction {
     std::string command;
+    Title title;
     std::vector<CommandFormField> fields;
 };
 
@@ -110,9 +114,8 @@ struct ModelTreeNode {
     // The rigid bodies the row's "+" attaches, in outline order: empty but for
     // the joints row.
     std::vector<vehicle_project::ElementReference> attaches{};
-    // A command offered after the user chooses a value for its parameter.
-    std::optional<ModelTreeChoiceAction> choice_action{};
-    std::optional<ModelTreeFormAction> form_action{};
+    // Commands offered in the settings panel when this row is selected.
+    std::vector<std::variant<ModelTreeChoiceAction, ModelTreeFormAction>> actions{};
     std::vector<ModelTreeNode> children{};
 };
 

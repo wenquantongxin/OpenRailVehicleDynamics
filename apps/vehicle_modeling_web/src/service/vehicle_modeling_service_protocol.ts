@@ -99,10 +99,17 @@ export interface CreationOffer {
   fixedProperties: Readonly<Record<string, unknown>>;
 }
 
-export interface CommandForm {
-  command: string;
-  fields: { name: string; title: BilingualTitle; kind: 'text' | 'file' | 'files'; required: boolean; accept: string }[];
+export interface CommandFormField {
+  name: string;
+  title: BilingualTitle;
+  kind: 'text' | 'file' | 'files';
+  required: boolean;
+  accept: string;
 }
+
+export type CommandAction = { command: string; title: BilingualTitle } & (
+  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[] }
+);
 
 /**
  * A row of the model tree, as the service describes it: the interface draws
@@ -124,8 +131,8 @@ export interface ModelTreeNode {
   creates: CreationOffer[];
   /** The bodies the row's "+" attaches, in outline order. */
   attaches: ElementReference[];
-  choiceAction: (ChoiceDescription & { command: string; parameter: string }) | null;
-  formAction: CommandForm | null;
+  /** Actions available in the properties panel when this row is selected. */
+  actions: CommandAction[];
   canAddInstance?: boolean;
   children: ModelTreeNode[];
 }
@@ -646,38 +653,33 @@ export function readElementKinds(result: unknown): ElementKindDescription[] {
   });
 }
 
-export interface ChoiceDescription {
-  title: BilingualTitle;
-  options: { label: string; value: string }[];
-}
-
 function choiceText(value: unknown, what: string): string {
   const result = text(value, what);
   if (!result.trim()) throw new Error(`modelling service answer: ${what} is empty`);
   return result;
 }
 
-function readChoiceOptions(result: unknown, what: string): ChoiceDescription['options'] {
-  return list(field(result, 'options', what), `${what}.options`).map((option) => ({
-    label: choiceText(field(option, 'label', what), `${what}.option.label`),
-    value: choiceText(field(option, 'value', what), `${what}.option.value`),
+function readCommandField(item: unknown): CommandFormField {
+  const name = text(field(item, 'name', 'command field'), 'command field.name');
+  const kind = field(item, 'kind', name);
+  if (kind !== 'text' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
+  const title = readTitle(field(item, 'title', name), name);
+  return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
+}
+
+function readCommandAction(action: unknown, key: string): CommandAction {
+  const command = choiceText(field(action, 'command', key), `${key}.command`);
+  const title = readTitle(field(action, 'title', command), `${command}.title`);
+  if ('fields' in (action as object)) {
+    const fields = list(field(action, 'fields', command), `${command}.fields`).map(readCommandField);
+    return { command, title, fields };
+  }
+  const parameter = choiceText(field(action, 'parameter', command), `${command}.parameter`);
+  const options = list(field(action, 'options', command), `${command}.options`).map((option) => ({
+    label: choiceText(field(option, 'label', command), `${command}.option.label`),
+    value: choiceText(field(option, 'value', command), `${command}.option.value`),
   }));
-}
-
-function readChoiceDescription(value: unknown, what: string): ChoiceDescription {
-  const title = readTitle(field(value, 'title', what), `${what}.title`);
-  return { title, options: readChoiceOptions(value, what) };
-}
-
-function readCommandForm(action: unknown, key: string): CommandForm {
-  const fields = list(field(action, 'fields', key), key).map((item): CommandForm['fields'][number] => {
-    const name = text(field(item, 'name', key), key);
-    const kind = field(item, 'kind', name);
-    if (kind !== 'text' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
-    const title = readTitle(field(item, 'title', name), name);
-    return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
-  });
-  return { command: text(field(action, 'command', key), key), fields };
+  return { command, title, parameter, options };
 }
 
 function modelTreeNode(node: unknown): ModelTreeNode {
@@ -695,12 +697,7 @@ function modelTreeNode(node: unknown): ModelTreeNode {
       kind: text(field(offer, 'kind', `${key} offer`), `${key} offer.kind`),
       fixedProperties: field(offer, 'fixed_properties', `${key} offer`) as Readonly<Record<string, unknown>>,
     })),
-    choiceAction: nullable(field(node, 'choice_action', key), (action) => ({
-      ...readChoiceDescription(action, `${key}.choice_action`),
-      command: choiceText(field(action, 'command', key), `${key}.choice_action.command`),
-      parameter: choiceText(field(action, 'parameter', key), `${key}.choice_action.parameter`),
-    })),
-    formAction: nullable(field(node, 'form_action', key), (action) => readCommandForm(action, key)),
+    actions: list(field(node, 'actions', key), `${key}.actions`).map((action) => readCommandAction(action, key)),
     attaches: elementList(field(node, 'attaches', key), `${key}.attaches`),
     children: list(field(node, 'children', key), `${key}.children`).map(modelTreeNode),
   };

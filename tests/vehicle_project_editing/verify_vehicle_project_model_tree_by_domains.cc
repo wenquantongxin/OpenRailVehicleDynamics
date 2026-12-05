@@ -323,9 +323,17 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
             vehicle_name +
                 ": globals must list gravity, model identity, initial conditions, "
                 "views and simulation settings");
-    Require(std::ranges::any_of(DomainTitled(tree, "Track").children,
-                                    [](const auto& row) { return row.choice_action.has_value(); }),
-            vehicle_name + ": the tree must offer line replacement");
+    const auto& track = DomainTitled(tree, "Track").children;
+    Require(track.size() == 3 && SettingsOf(track[0]) == ProjectSettings::kTrackGeometry &&
+                SettingsOf(track[1]) == ProjectSettings::kTrackCrossSection &&
+                SettingsOf(track[2]) == ProjectSettings::kIrregularity,
+            vehicle_name + ": track navigation must list the line, cross section and irregularity");
+    Require(track[0].children.size() == 3 && ChildTitled(track[0], "Horizontal alignment") &&
+                ChildTitled(track[0], "Longitudinal profile") && ChildTitled(track[0], "Superelevation"),
+            vehicle_name + ": the three profile tables must be under line geometry");
+    Require(track[0].actions.size() == 1 && track[1].actions.size() == 1 &&
+                track[1].children.empty() && track[2].actions.size() == 4,
+            vehicle_name + ": each track settings page must own its operations");
 
     // Bodies with their markers; each marker under the body it names.
     const ModelTreeNode& bodies = DomainTitled(tree, "Bodies");

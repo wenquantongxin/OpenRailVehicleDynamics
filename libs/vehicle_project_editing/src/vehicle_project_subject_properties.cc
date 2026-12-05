@@ -346,9 +346,9 @@ std::span<const PropertyDescription> SettingsDescriptions() {
 // The value each kind of settings member holds, as a property value: a
 // count as a number, a path as its text.
 
-template <typename Record>
+template <typename Record, template <typename, typename> class Access>
 std::optional<PropertyValue> ReadSettingsMember(
-    const Record& record, const SettingsRecordMember<Record, double>& member) {
+    const Record& record, const Access<Record, double>& member) {
     return member.in_const(record);
 }
 

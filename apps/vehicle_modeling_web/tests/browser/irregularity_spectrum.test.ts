@@ -10,11 +10,15 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="track"] .row-label').click();
-  await page.locator('[data-subject="settings/track_irregularity"] .row-toggle').click();
-  const choose = page.locator('[data-row="generate_track_irregularity"]');
+  const irregularity = page.locator('[data-subject="settings/track_irregularity"]');
+  await irregularity.locator('.row-label').click();
+  await page.getByRole('combobox', { name: /Action 操作/ }).selectOption('generate_track_irregularity');
+  const choose = page.locator('form[data-command="generate_track_irregularity"]');
   await choose.getByRole('combobox').selectOption('erri_b176_low');
   await choose.getByRole('button', { name: /Apply/ }).click();
 
+  await choose.getByRole('status').filter({ hasText: /ERRI/i }).waitFor();
+  await irregularity.locator('.row-toggle').click();
   const parameters = page.locator('[data-subject="settings/spectrum_parameters"]');
   const alignment = page.locator('[data-subject="settings/alignment"] .row-label');
   const curve = page.locator('figure polyline');

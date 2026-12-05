@@ -235,16 +235,14 @@
 //                         "fixed_properties": {"<property name>": <value>,
 //                                              ...}}, ...],
 //            "attaches": [<element>, ...],
-//            "choice_action": {"command": "<word>", "parameter": "<word>", "title": <title>,
-//                              "options": [{"label": "<text>", "value": "<value>"}, ...]} or null,
-//            "form_action": {"command": "<word>", "fields": [<field>, ...]} or null,
+//            "actions": [<panel action>, ...],
 //            "can_add_instance": true (on a subsystem list),
 //            "owner": "<instance path>" (on nested rows offering creation),
 //            "children": [<node>, ...]}
-//     A choice_action starts without a selection and runs the command on confirmation.
-//     Import rows also describe a form_action with command and fields. Each field supplies its
-//     name, bilingual title, kind (text, file, files), required flag and accepted filename
-//     extensions. The project as a model tree divided into domains, made from its records whatever
+//     Selecting a settings row offers its actions. Each has a command and bilingual title.
+//     A choice action has a parameter and options [{label, value}, ...]. An upload action
+//     has fields with name, bilingual title, kind (text, file, files), required flag and
+//     accepted filename extensions. The project as a model tree is made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
 //     are the domains, in this order:
 //       Globals         gravity, model identity, initial conditions and simulation settings;
@@ -259,14 +257,14 @@
 //                       naming it; interfaces naming a carrier the project does
 //                       not have are under "Owner not found". Without a contact
 //                       record it has no children and a note saying so.
-//       Track           line parameters, profile tables, cross section, irregularity sources and
-//                       channel plots, or unconfigured
+//       Track           line geometry with its profile tables, cross section and irregularity
+//                       with its spectrum parameters and channels, or unconfigured
 //       Subsystems      instance rows in declaration order, each with its local domains and instances
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
 //     Element and instance rows have no title and show their local name; a list of several kinds shows
 //     the element kind's title as a tag. subject is what selecting the node selects,
-//     null for grouping, informational and action rows. provided is false for what is not provided
+//     null for grouping and informational rows. provided is false for what is not provided
 //     yet: such a node has no subject, no offers and no children, and its note
 //     says what will be there. note is one line shown with the node:
 //     a rigid body's node carries its attachment's note while the body is
@@ -1106,6 +1104,20 @@ Json EncodeChoiceOptions(const std::vector<ModelTreeChoiceOption>& options) {
     return listed;
 }
 
+Json EncodePanelAction(const orvd::vehicle_project_editing::ModelTreeChoiceAction& action) {
+    return {{"command", action.command}, {"title", EncodeTitle(action.title)},
+            {"parameter", action.parameter}, {"options", EncodeChoiceOptions(action.options)}};
+}
+
+Json EncodePanelAction(const orvd::vehicle_project_editing::ModelTreeFormAction& action) {
+    Json fields = Json::array();
+    for (const auto& field : action.fields)
+        fields.push_back({{"name", field.name}, {"title", EncodeTitle(field.title)},
+                          {"kind", field.kind}, {"required", field.required}, {"accept", field.accept}});
+    return {{"command", action.command}, {"title", EncodeTitle(action.title)},
+            {"fields", std::move(fields)}};
+}
+
 Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {}) {
     Json creates = Json::array();
     for (const ModelTreeCreationOffer& offer : node.creates) {
@@ -1116,6 +1128,9 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {
     for (const ModelTreeNode& child : node.children) {
         children.push_back(EncodeModelTreeNode(child, instance ? instance->path : owner));
     }
+    Json actions = Json::array();
+    for (const auto& action : node.actions)
+        actions.push_back(std::visit([](const auto& held) { return EncodePanelAction(held); }, action));
     Json encoded{
         {"key", node.key},
         {"title", EncodeOptionalTitle(node.title)},
@@ -1124,29 +1139,12 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {
         {"note", EncodeOptionalTitle(node.note)},
         {"creates", std::move(creates)},
         {"attaches", EncodeElements(node.attaches)},
-        {"choice_action", node.choice_action
-                              ? Json{{"command", node.choice_action->command},
-                                     {"parameter", node.choice_action->parameter},
-                                     {"title", EncodeTitle(node.choice_action->title)},
-                                     {"options", EncodeChoiceOptions(node.choice_action->options)}}
-                              : Json(nullptr)},
-        {"form_action", nullptr},
+        {"actions", std::move(actions)},
         {"children", std::move(children)}};
     if (node.adds_subsystem)
         encoded["can_add_instance"] = true;
     if (!owner.empty() && (!node.creates.empty() || node.adds_subsystem))
         encoded["owner"] = owner;
-    if (node.form_action) {
-        Json fields = Json::array();
-        for (const auto& field : node.form_action->fields)
-            fields.push_back({{"name", field.name},
-                              {"title", EncodeTitle(field.title)},
-                              {"kind", field.kind},
-                              {"required", field.required},
-                              {"accept", field.accept}});
-        encoded["form_action"] = {{"command", node.form_action->command},
-                                  {"fields", std::move(fields)}};
-    }
     return encoded;
 }
 

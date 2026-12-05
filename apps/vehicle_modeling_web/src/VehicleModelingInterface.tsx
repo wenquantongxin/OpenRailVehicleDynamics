@@ -163,8 +163,6 @@ export function VehicleModelingInterface() {
       {showingResults && <ResultPage session={resultSession} />}
       <div className="workspace" hidden={showingResults} inert={state.opening !== null}>
         <VehicleModelTree
-          onAction={(command, args, rowKey) => void session.applyCommand(command, args, rowKey)}
-          refusal={state.commandRefusal}
           tree={state.modelTree}
           elementCount={state.outline?.elements.length ?? null}
           kinds={state.elementKinds}
@@ -206,6 +204,7 @@ export function VehicleModelingInterface() {
         </VehicleModelView>}
         {showProperties && <SelectionPropertyPanel
           state={state}
+          onAction={(command, args) => session.applyCommand(command, args)}
           focusRequest={focusRequest}
           onCommit={commit}
           onDismissRefusal={() => session.dismissEditRefusal()}

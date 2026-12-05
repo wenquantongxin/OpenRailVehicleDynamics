@@ -1,8 +1,4 @@
-import { CommandFormButton } from './CommandFormButton.tsx';
-import { ChoiceActionForm } from './CommandParameterInput.tsx';
-import { ActionRefusal } from './ActionRefusal.tsx';
 import type { CSSProperties } from 'react';
-import type { SessionState } from '../session/vehicle_editing_session.ts';
 
 import {
   elementKey,
@@ -30,8 +26,6 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 
 /** What every row of one tree is drawn with. */
 export interface ModelTreeRowSurroundings {
-  onAction: (command: string, args: Record<string, unknown>, rowKey: string) => void;
-  refusal: SessionState['commandRefusal'];
   kinds: readonly ElementKindDescription[];
   /** The kinds bodies are attached by. */
   attachingKinds: readonly string[];
@@ -51,7 +45,6 @@ export interface ModelTreeRowSurroundings {
 export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode | null; depth: number; surroundings: ModelTreeRowSurroundings }) {
   const { row, depth, surroundings } = props;
   const { filtered } = surroundings;
-  const action = row.choiceAction;
   if (filtered !== null && !filtered.shown.has(row.key)) return null;
   const element = subjectElement(row.subject);
   const address = row.subject && 'instance' in row.subject ? row.subject.instance : element?.name;
@@ -112,12 +105,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
             {opens && chevron}
           </span>
         )}
-        {row.formAction && row.title ? (
-          <CommandFormButton title={row.title} form={row.formAction} onAction={(command, args) => surroundings.onAction(command, args, row.key)} />
-        ) : action ? (
-          <ChoiceActionForm choice={action}
-            onConfirm={(value) => surroundings.onAction(action.command, { [action.parameter]: value }, row.key)} />
-        ) : row.provided && row.subject !== null ? (
+        {row.provided && row.subject !== null ? (
           <button type="button" className="row-label" aria-current={selected || undefined} onClick={() => surroundings.onSelect(row.subject!)}>
             {label}
           </button>
@@ -148,7 +136,6 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
           </button>
         )}
       </div>
-      {(action || row.formAction) && <ActionRefusal refusal={surroundings.refusal} source={row.key} />}
       {open && row.children.map((child) => <ModelTreeRow key={child.key} row={child} parent={row} depth={depth + 1} surroundings={surroundings} />)}
     </div>
   );

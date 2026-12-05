@@ -135,8 +135,7 @@ interface FakeTreeNode {
   provided: boolean;
   note: FakeTitle | null;
   creates: { kind: string; fixed_properties: Record<string, unknown> }[];
-  choice_action: null;
-  form_action: null;
+  actions: [];
   attaches: Element[];
   children: FakeTreeNode[];
 }
@@ -876,7 +875,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null, form_action: null,
+      actions: [],
       attaches: [],
       children,
       ...more,
@@ -888,7 +887,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null, form_action: null,
+      actions: [],
       attaches: [],
       children,
       ...more,
@@ -900,7 +899,7 @@ export class FakeVehicleModelingService {
       provided: true,
       note: null,
       creates: [],
-      choice_action: null, form_action: null,
+      actions: [],
       attaches: [],
       children: [],
     });
@@ -911,7 +910,7 @@ export class FakeVehicleModelingService {
       provided: false,
       note: { en: 'Comes later.', zh: '以后提供。' },
       creates: [],
-      choice_action: null, form_action: null,
+      actions: [],
       attaches: [],
       children: [],
     });

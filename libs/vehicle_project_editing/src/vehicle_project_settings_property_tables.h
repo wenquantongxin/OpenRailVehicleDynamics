@@ -20,6 +20,7 @@
 #include "orvd/wheel_rail_contact/kalker_coefficient_table.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 #include "vehicle_project_element_property_tables.h"
+#include "vehicle_project_track_profile_stations.h"
 
 // What every member of every settings record is: the settings' counterpart of
 // the element tables (vehicle_project_element_property_tables.h), and the one
@@ -109,7 +110,7 @@ template <typename Record>
 using ReadOnlySettingsMember = std::variant<
     SettingsRecordMember<Record, double>, SettingsRecordMember<Record, std::size_t>,
     SettingsRecordMember<Record, std::string>, DerivedSettingsMember<Record, std::string>,
-    DerivedSettingsMember<Record, std::size_t>,
+    DerivedSettingsMember<Record, std::size_t>, DerivedSettingsMember<Record, double>,
     SettingsTokenMember<Record, vehicle_project::InitialStateReferenceFrame,
                         DerivedSettingsMember<Record, vehicle_project::InitialStateReferenceFrame>>,
     SettingsTokenMember<Record, wheel_rail_contact::OutsideTableRule>>;
@@ -212,7 +213,7 @@ constexpr auto PropertiesOfSettingsRecord(
                       return file->manifest_path.generic_string();
                   if (std::holds_alternative<vehicle_project::ProjectSpectrum>(source))
                       return "Spectrum · 按谱生成";
-                  return {};
+                  return "None · 无";
               }})}});
 }
 
@@ -252,6 +253,14 @@ constexpr auto PropertiesOfSettingsRecord(std::type_identity<vehicle_project::Pr
 constexpr auto PropertiesOfSettingsRecord(std::type_identity<configuration::TrackGeometryRecord>) {
     using Record = configuration::TrackGeometryRecord;
     return std::to_array<SettingsRecordProperty<Record>>({
+        {"length_meters",
+         {"Line length (m)", "线路长度 (m)"},
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, double>{[](const Record& line) {
+             double length = 0.0;
+             for (const auto& segment : line.curvature_profile.segments)
+                 length += TrackSegmentLength(segment);
+             return length;
+         }})},
         {"station_node_spacing_meters",
          {"Station node spacing", "站位节点间距"},
          EditableSettingsMember<Record>(SettingsMember<&Record::station_node_spacing_meters>())},

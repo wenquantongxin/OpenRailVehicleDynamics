@@ -151,7 +151,8 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await page.getByText('Unsaved changes', { exact: true }).waitFor();
   await search.fill('');
   await page.locator('[data-row="track"] .row-label').click();
-  const replace = page.locator('[data-row="replace_track_geometry"]');
+  await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
+  const replace = page.locator('form[data-command="replace_track_geometry"]');
   await replace.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
   const changed = page.waitForResponse((response) => response.url().endsWith('/api/command') &&
     response.request().postDataJSON().command === 'replace_track_geometry');

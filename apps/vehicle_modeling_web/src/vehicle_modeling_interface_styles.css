@@ -928,6 +928,45 @@ button.row-label {
   scrollbar-width: thin;
 }
 
+.settings-content {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.settings-content .property-list {
+  padding-bottom: 0;
+}
+
+.settings-actions {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-actions,
+.settings-actions form,
+.settings-actions label {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.settings-actions label {
+  gap: 4px;
+}
+
+.settings-actions button {
+  justify-self: start;
+}
+
+.action-receipt {
+  margin: 0;
+  color: var(--ok);
+  overflow-wrap: anywhere;
+}
+
 .property-link {
   align-self: flex-start;
   margin: 6px 12px;
@@ -2281,26 +2320,9 @@ button.check-warning:hover {
   gap: 6px;
 }
 
-.template-choice,
-.command-parameter {
+.template-choice {
   display: grid;
   gap: 4px;
-  min-width: 0;
-}
-
-.command-parameter {
-  padding: 3px 8px;
-  font-size: 12px;
-}
-
-.command-parameter select {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.choice-action {
-  display: flex;
-  align-items: end;
   min-width: 0;
 }
 

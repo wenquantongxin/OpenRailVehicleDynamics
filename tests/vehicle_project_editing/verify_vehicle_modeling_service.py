@@ -67,7 +67,7 @@ DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elemen
 SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
-NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "choice_action", "form_action", "children"}
+NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "actions", "children"}
 JOINT_KINDS = ELEMENT_KINDS[2:5]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"
@@ -256,6 +256,17 @@ def require_model_tree(service, vehicle_name):
     assert all(set(row) == (NODE_FIELDS | {"can_add_instance"} if row["key"] == "subsystems" else NODE_FIELDS)
                for row, _ in rows)
     assert nodes[-1]["can_add_instance"]
+    actions = {row["subject"]["settings"]: [action["command"] for action in row["actions"]]
+               for row, _ in rows if row["actions"]}
+    assert actions == {"track_geometry": ["replace_track_geometry"],
+                       "track_cross_section": ["replace_track_cross_section"],
+                       "track_irregularity": ["select_track_irregularity", "generate_track_irregularity",
+                                              "import_irregularity_manifest", "import_irregularity_columns"]}
+    for row, _ in rows:
+        for action in row["actions"]:
+            assert is_title(action["title"])
+            assert set(action) == ({"command", "title", "fields"} if "fields" in action else
+                                   {"command", "title", "parameter", "options"}), action
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
@@ -709,6 +720,11 @@ def verify_attachments(service_command, gz18, irw):
 def verify_project_track(service_command, vehicle, work_directory):
     service = Service(service_command)
     service.accepted("open_vehicle", **vehicle)
+    def line_length():
+        fields = service.accepted("get_properties", subject={"settings": "track_geometry"})["result"]["properties"]
+        length = fields[0]
+        assert length["name"] == "length_meters" and not length["editable"]
+        return length["value"]
     def preview():
         return service.accepted("get_preview")["result"]["preview"]
     def checked():
@@ -725,6 +741,7 @@ def verify_project_track(service_command, vehicle, work_directory):
     def drawn(scene, name):
         return next(body for body in scene["rigid_bodies"] if body["element"]["name"] == name)
     original = checked()
+    original_length = line_length()
     set_station("carbody", 300)
     moved = checked()
     assert drawn(moved, "carbody") != drawn(original, "carbody")
@@ -740,10 +757,13 @@ def verify_project_track(service_command, vehicle, work_directory):
     curve = Path(vehicle["track_geometry_path"]).with_name("r300_centerline_superelevation_1100m.json")
     service.accepted("replace_track_geometry", track_geometry_path=str(curve))
     curved = checked()
+    assert line_length() == sum(segment["length_meters"] for segment in
+                                json.loads(curve.read_text())["curvature_profile"]["segments"])
     assert curved["rigid_bodies"] != straight["rigid_bodies"]
     assert curved["path_frames"] != straight["path_frames"]
     service.accepted("undo")
     restored = checked()
+    assert line_length() == original_length
     assert restored["rigid_bodies"] == straight["rigid_bodies"]
     assert restored["path_frames"] == straight["path_frames"]
     service.accepted("redo")
@@ -775,6 +795,15 @@ def verify_project_track(service_command, vehicle, work_directory):
     assert (position_of("carbody")[0], position_of("front_bogie_frame")[0]) == (300, 307.85)
     assert service.accepted("check")["result"]["refusals"] == report["result"]["refusals"]
     assert preview() is None
+    # A hand edit changes the line summary even on an unfinished draft and survives reopening.
+    length = line_length()
+    first_segment = {"sequence": {"group": "curvature_profile", "table": "segments", "index": 0}}
+    service.accepted("set_property", subject=first_segment, property="length_meters",
+                     value=invalid["curvature_profile"]["segments"][0]["length_meters"] + 7.5)
+    assert line_length() == length + 7.5
+    service.accepted("save_vehicle_project")
+    service.accepted("open_vehicle_project", **location)
+    assert line_length() == length + 7.5
 
     datum = saved["run"]["contact"]["rail_profile_vertical_datum"]
     assert datum["rail_profile_identifier"] == section["rail_profile"]["profile_identifier"]

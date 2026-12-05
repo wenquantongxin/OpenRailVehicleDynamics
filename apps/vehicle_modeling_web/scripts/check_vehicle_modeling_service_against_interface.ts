@@ -202,11 +202,18 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   assert.equal(kinds.length, outline.elements.filter((element, index) => outline.elements[index - 1]?.kind !== element.kind).length);
   // The model tree holds every element of the outline exactly once, whatever it nests under what.
   const rows = treeRows(state.modelTree ?? fail('no model tree after opening'));
-  const actions = rows.flatMap((row) => row.choiceAction ? [row.choiceAction] : []);
-  assert.ok(actions.length, `${vehicle.name} offers no choice action`);
-  for (const action of actions) {
-    assert.ok(action.command && action.parameter && action.title.en && action.title.zh);
-    assert.ok(action.options.length && action.options.every(({ label, value }) => label && value));
+  const settingsWithActions = rows.filter((row) => row.actions.length > 0);
+  assert.ok(settingsWithActions.length, `${vehicle.name} offers no settings actions`);
+  for (const row of settingsWithActions) {
+    assert.ok(row.subject && 'settings' in row.subject);
+    for (const action of row.actions) {
+      assert.ok(action.command && action.title.en && action.title.zh);
+      if ('fields' in action) {
+        assert.ok(action.fields.length && action.fields.every(({ name, title }) => name && title.en && title.zh));
+      } else {
+        assert.ok(action.parameter && action.options.length && action.options.every(({ label, value }) => label && value));
+      }
+    }
   }
   const inTree = rows.flatMap((row) => {
     const element = subjectElement(row.subject);

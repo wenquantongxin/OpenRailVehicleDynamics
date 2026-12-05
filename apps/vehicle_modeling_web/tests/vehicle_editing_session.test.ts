@@ -793,7 +793,7 @@ test('instance actions retain the addressed selection and edit its own initial v
     revision: 0, canUndo: true, canRedo: true, hasUnsavedChanges: true,
   }, result });
   const row = (subject: PropertySubject) => ({ subject, key: JSON.stringify(subject), title: null, note: null,
-    provided: true, creates: [], attaches: [], choice_action: null, form_action: null, children: [] });
+    provided: true, creates: [], attaches: [], actions: [], children: [] });
   const session = new VehicleEditingSession(async (command, args = {}) => {
     calls.push([command, args]);
     switch (command) {
