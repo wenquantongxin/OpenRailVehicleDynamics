@@ -7,7 +7,7 @@ import { modelingServerCommandChannel } from './service/modeling_server_command_
 import { subjectElement, subjectKey, type AttachmentSetting, type ElementReference, type PropertySubject } from './service/vehicle_modeling_service_protocol.ts';
 import { readStartLinkFromPageAddress } from './session/read_start_link_from_page_address.ts';
 import { ResultCurvesSession } from './session/result_curves_session.ts';
-import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type StartLink } from './session/vehicle_editing_session.ts';
+import { previewIsStale, VehicleEditingSession, type EditValue, type OpenChoice, type OpenedVehicle, type StartLink } from './session/vehicle_editing_session.ts';
 import { CheckMessageList } from './ui/CheckMessageList.tsx';
 import { titleText } from './ui/BilingualTitleText.tsx';
 import { DiscardUnsavedChangesDialog } from './ui/DiscardUnsavedChangesDialog.tsx';
@@ -47,6 +47,12 @@ export function VehicleModelingInterface() {
     exampleFile === undefined ? [] : [{ name: titleText(title), file: exampleFile }]);
   const [startupProblem, setStartupProblem] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<PropertyFocusRequest | null>(null);
+  const [expandedFor, setExpandedFor] = useState<OpenedVehicle | null>(null);
+  const propertiesExpanded = state.modelOnly || (state.vehicle !== null && expandedFor === state.vehicle);
+  const showInProperties = useCallback((action: () => void) => {
+    setExpandedFor(session.state.vehicle);
+    action();
+  }, [session]);
 
   useEffect(() => {
     let superseded = false;
@@ -61,6 +67,7 @@ export function VehicleModelingInterface() {
         setStartupProblem(error instanceof Error ? error.message : String(error));
       }
       await session.start(directory, link);
+      if (!superseded && session.state.selection !== null) setExpandedFor(session.state.vehicle);
       if (window.location.search !== '') window.history.replaceState(null, '', window.location.pathname);
     };
     start().catch((error: unknown) => {
@@ -113,26 +120,29 @@ export function VehicleModelingInterface() {
     [state.visualGeometry, state.preview],
   );
   const open = useCallback((choice: OpenChoice) => void session.open(choice), [session]);
-  const select = useCallback((subject: PropertySubject | null) => void session.select(subject), [session]);
-  const selectElement = useCallback((element: ElementReference | null) => void session.select(element === null ? null : { element }), [session]);
+  const select = useCallback((subject: PropertySubject | null) => {
+    if (subject === null) void session.select(null);
+    else showInProperties(() => session.select(subject));
+  }, [session, showInProperties]);
+  const selectElement = useCallback((element: ElementReference | null) => select(element === null ? null : { element }), [select]);
   const commit = useCallback((subject: PropertySubject, property: string, value: EditValue) => session.setProperty(subject, property, value), [session]);
   const create = useCallback(
     (kind: string, name: string, properties: Readonly<Record<string, EditValue>>, attachment: AttachmentSetting | null) => session.createElement(kind, name, properties, attachment),
     [session],
   );
+  const cancelForm = () => void session.cancelForm();
   const showLocation = useCallback(
     (subject: PropertySubject, property: string | null) => {
-      void session.select(subject);
+      showInProperties(() => session.select(subject, 'check'));
       setFocusRequest((previous) => ({ subject, property, serial: (previous?.serial ?? 0) + 1 }));
     },
-    [session],
+    [session, showInProperties],
   );
   const refusals = state.check?.report.refusals;
   const checkRefusals = refusals && refusals.length > 0 && (
     <CheckMessageList level="refusals" messages={refusals} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />
   );
   const showStartPage = state.choosingWhatToOpen || (state.vehicle === null && (state.started || startupProblem !== null));
-  const showProperties = state.modelOnly || state.selection !== null || state.creation !== null || state.attachmentChange !== null;
 
   const plot = state.plotSubject && <SequencePlotView key={subjectKey(state.plotSubject)} session={session} subject={state.plotSubject} revision={state.revision} />;
   function showResults(directory?: string) {
@@ -141,7 +151,7 @@ export function VehicleModelingInterface() {
     if (directory) void resultSession.open(directory);
   }
   return (
-    <div className={['app', showProperties && 'with-properties', showingResults && 'viewing-results',
+    <div className={['app', state.vehicle !== null && 'with-properties', !propertiesExpanded && 'properties-collapsed', showingResults && 'viewing-results',
       state.modelOnly && !state.choosingWhatToOpen && 'model-only', state.opening && 'opening'].filter(Boolean).join(' ')}>
       <VehicleModelingTopBar
         state={state}
@@ -170,9 +180,9 @@ export function VehicleModelingInterface() {
           selection={state.selection}
           creatingFromRow={state.creation?.row.key ?? state.attachmentChange?.fromRow?.rowKey ?? null}
           onSelect={select}
-          onCreate={(row) => void session.startCreation(row)}
-          onAddInstance={(owner) => void session.startAddingInstance(owner)}
-          onAttach={(rowKey, bodies) => void session.startAttaching(rowKey, bodies)}
+          onCreate={(row) => showInProperties(() => session.startCreation(row))}
+          onAddInstance={(owner) => showInProperties(() => session.startAddingInstance(owner))}
+          onAttach={(rowKey, bodies) => showInProperties(() => session.startAttaching(rowKey, bodies))}
         />
         {(!state.modelOnly || showStartPage) && <VehicleModelView
           vehicle={state.vehicle}
@@ -202,8 +212,10 @@ export function VehicleModelingInterface() {
             />
           )}
         </VehicleModelView>}
-        {showProperties && <SelectionPropertyPanel
+        {state.vehicle !== null && <SelectionPropertyPanel
           state={state}
+          expanded={propertiesExpanded}
+          onToggle={() => setExpandedFor(propertiesExpanded ? null : state.vehicle)}
           onAction={(command, args) => session.applyCommand(command, args)}
           focusRequest={focusRequest}
           onCommit={commit}
@@ -211,18 +223,17 @@ export function VehicleModelingInterface() {
           onSelect={select}
           onChooseCreationOffer={(offer) => void session.chooseCreationOffer(offer)}
           onCreate={create}
-          onCancelCreation={() => void session.cancelCreation()}
+          onCancelForm={cancelForm}
           onStartChangingAttachment={() => void session.startChangingAttachment()}
           onChooseBodyToAttach={(body) => void session.chooseBodyToAttach(body)}
           onSetAttachment={(setting) => session.setAttachment(setting)}
-          onCancelAttachmentChange={() => void session.cancelAttachmentChange()}
           onRequestRemoval={(subject) => void session.requestRemoval(subject)}
           onConfirmRemoval={() => void session.confirmRemoval()}
           onCancelRemoval={() => void session.cancelRemoval()}
         />}
       </div>
       {state.definitions && <AddInstanceDialog choices={state.definitions} examples={examples} onAdd={(name, definition) => session.addInstance(name, definition)}
-        onCancel={() => session.cancelAddingInstance()} />}
+        onCancel={cancelForm} />}
       {state.saveAs !== null && state.vehicleProjectsDirectory !== null && (
         <ProjectSaveAsDialog
           dialog={state.saveAs}

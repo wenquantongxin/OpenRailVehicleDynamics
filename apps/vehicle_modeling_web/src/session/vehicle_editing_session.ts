@@ -143,13 +143,14 @@ export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'cl
 
 /** A creation from a row's "+": the row, the kinds it offers, and the one chosen, whose form is shown. */
 export interface ElementCreation {
+  /** A fresh form each time "+" is pressed, even for the same row and kind. */
+  id: number;
   row: ModelTreeNode;
   kinds: ElementKindDescription[];
   /** Null while several kinds are offered and none is chosen yet. */
   chosen: CreationOffer | null;
 }
 
-/** A removal waiting for the user to confirm it. */
 /** A body whose attachment is being changed: its attachment as read then, and the properties of the joint it hangs on, if any. */
 export interface BodyToAttach {
   element: ElementReference;
@@ -157,20 +158,18 @@ export interface BodyToAttach {
   jointProperties: PropertyReading[];
 }
 
-/**
- * A change of how a body is attached, while it is being asked for: started
- * from the selected body, or from a row's "+", whose bodies are then chosen
- * from.
- */
-export interface AttachmentChange {
-  /** The row whose "+" started it, with the bodies it attaches; null when the selected body started it. */
-  fromRow: { rowKey: string; bodies: ElementReference[] } | null;
-  /** Null while a body is still to be chosen. */
-  body: BodyToAttach | null;
-  /** The service's refusal of the change last asked for. */
-  refusal: Refusal | null;
-}
+type AttachingRow = { rowKey: string; bodies: ElementReference[] };
 
+/**
+ * A body's properties start with that body. A tree row first asks which of
+ * its bodies to attach, then keeps that body for the rest of the edit.
+ */
+export type AttachmentChange = (
+  | { body: null; fromRow: AttachingRow }
+  | { body: BodyToAttach; fromRow: AttachingRow | null }
+) & { refusal: Refusal | null };
+
+/** A removal waiting for the user to confirm it. */
 export type PendingRemoval = RemovableSubject & {
   /** Elements removed in outline order, including the subject when it is an element. */
   removedElements: ElementReference[];
@@ -217,7 +216,7 @@ export interface SessionState {
   plotSubject: PropertySubject | null;
   /** How the selected element is attached, read with its properties; null for every subject that is not attached. */
   attachment: Attachment | null;
-  /** The creation the property panel shows; nothing is selected meanwhile. */
+  /** The creation the property panel shows independently of the current selection. */
   creation: ElementCreation | null;
   /** A change of how a body is attached, while it is being asked for. */
   attachmentChange: AttachmentChange | null;
@@ -286,16 +285,16 @@ const closedSession: SessionState = {
   linkNotFollowed: null,
 };
 
-/** What the panel shows once an action has changed what it is about. */
-const nothingPending: Pick<SessionState, 'creation' | 'attachmentChange' | 'pendingRemoval' | 'removedElements' | 'commandRefusal' | 'definitions' | 'selectionNote'> = {
+// Browsing clears transient selection feedback. An edit form ends only on
+// success, cancellation, a new form or navigation to a check message.
+const noEditForm = { creation: null, attachmentChange: null, definitions: null };
+const clearedFeedback: Pick<SessionState, 'pendingRemoval' | 'removedElements' | 'commandRefusal' | 'selectionNote'> = {
   selectionNote: null,
-  definitions: null,
-  creation: null,
-  attachmentChange: null,
   pendingRemoval: null,
   removedElements: null,
   commandRefusal: null,
 };
+const clearedPanel = { ...clearedFeedback, ...noEditForm };
 
 function refusedCommand(source: string, refusal: Refusal) {
   return { commandRefusal: { ...refusal, source }, editRefusal: null };
@@ -320,6 +319,7 @@ export class VehicleEditingSession {
   private current: SessionState = closedSession;
   private readonly listeners = new Set<() => void>();
   private actions: Promise<void> = Promise.resolve();
+  private nextCreationId = 0;
   /** Opens asked for and not yet finished. */
   private pendingOpens = 0;
   private startAsked = false;
@@ -496,8 +496,8 @@ export class VehicleEditingSession {
   }
 
   /** Selects a subject and reads its properties; a subject the tree does not have leaves nothing selected. */
-  select(subject: PropertySubject | null): Promise<void> {
-    return this.enqueueOnShownProject(() => this.selectNow(subject));
+  select(subject: PropertySubject | null, source: 'browse' | 'check' = 'browse'): Promise<void> {
+    return this.enqueueOnShownProject(() => this.selectNow(subject, source));
   }
 
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
@@ -506,8 +506,8 @@ export class VehicleEditingSession {
       const kinds = row.owner
         ? readElementKinds((await this.accepted('describe_element_kinds', { owner: row.owner })).result)
         : this.current.elementKinds;
-      const creation = { row, kinds, chosen: row.creates.length === 1 ? row.creates[0]! : null };
-      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation });
+      const creation = { id: this.nextCreationId++, row, kinds, chosen: row.creates.length === 1 ? row.creates[0]! : null };
+      this.publish({ ...clearedPanel, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation });
     });
   }
 
@@ -517,14 +517,14 @@ export class VehicleEditingSession {
       const element = subjectElement(this.current.selection);
       const attachment = this.current.attachment;
       if (element === null || attachment === null) return;
-      this.publish({ ...nothingPending, attachmentChange: { fromRow: null, body: await this.bodyToAttach(element, attachment), refusal: null } });
+      this.publish({ ...clearedPanel, attachmentChange: { fromRow: null, body: await this.bodyToAttach(element, attachment), refusal: null } });
     });
   }
 
   /** Shows a row's "+" that attaches one of the bodies it lists, which is chosen first; the selection stays. */
   startAttaching(rowKey: string, bodies: readonly ElementReference[]): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ ...nothingPending, attachmentChange: { fromRow: { rowKey, bodies: [...bodies] }, body: null, refusal: null } });
+      this.publish({ ...clearedPanel, attachmentChange: { fromRow: { rowKey, bodies: [...bodies] }, body: null, refusal: null } });
     });
   }
 
@@ -539,9 +539,9 @@ export class VehicleEditingSession {
     });
   }
 
-  cancelAttachmentChange(): Promise<void> {
+  cancelForm(): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      this.publish({ attachmentChange: null });
+      this.publish(noEditForm);
     });
   }
 
@@ -560,7 +560,7 @@ export class VehicleEditingSession {
         this.publish({ attachmentChange: { ...change, refusal: answer.refusal } });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(this.current.selection)) });
+      this.publish({ ...clearedPanel, ...(await this.readProject(this.current.selection)) });
       accepted = true;
     }).then(() => accepted);
   }
@@ -570,12 +570,6 @@ export class VehicleEditingSession {
     return this.enqueueOnShownProject(async () => {
       const creation = this.current.creation;
       if (creation !== null) this.publish({ creation: { ...creation, chosen: offer } });
-    });
-  }
-
-  cancelCreation(): Promise<void> {
-    return this.enqueueOnShownProject(async () => {
-      this.publish({ creation: null });
     });
   }
 
@@ -593,7 +587,7 @@ export class VehicleEditingSession {
         refusal = answer.refusal;
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject({ element: readCreatedElement(answer.result) })) });
+      this.publish({ ...clearedPanel, ...(await this.readProject({ element: readCreatedElement(answer.result) })) });
     }).then(() => refusal);
   }
 
@@ -615,7 +609,7 @@ export class VehicleEditingSession {
         return;
       }
       const selection = sameSubject(this.current.selection, subject) ? readEditedSubject(answer.result) : this.current.selection;
-      this.publish({ ...nothingPending, ...(await this.readProject(selection)), editRefusal: null });
+      this.publish({ ...clearedFeedback, ...(await this.readProject(selection)), editRefusal: null });
       accepted = true;
     }).then(() => {
       if (renames) this.publish({ renaming: null });
@@ -626,12 +620,8 @@ export class VehicleEditingSession {
   startAddingInstance(owner = ''): Promise<void> {
     return this.enqueueOnShownProject(async () => {
       const answer = await this.accepted('list_definitions', { directory: this.projectsDirectory() });
-      this.publish({ ...nothingPending, definitions: { ...(answer.result as DefinitionChoices), owner } });
+      this.publish({ ...clearedPanel, definitions: { ...(answer.result as DefinitionChoices), owner } });
     });
-  }
-
-  cancelAddingInstance(): void {
-    this.publish({ definitions: null });
   }
 
   addInstance(name: string, definition: DefinitionReference): Promise<Refusal | null> {
@@ -644,7 +634,7 @@ export class VehicleEditingSession {
         return;
       }
       const { note } = answer.result as { note?: BilingualTitle };
-      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))), selectionNote: note ?? null });
+      this.publish({ ...clearedPanel, ...(await this.readProject(readEditedSubject(answer.result))), selectionNote: note ?? null });
     }).then(() => refusal);
   }
 
@@ -654,10 +644,10 @@ export class VehicleEditingSession {
       if (!treeHasSubject(this.current.modelTree, subject)) return;
       const answer = await this.send('get_removal_consequences', 'instance' in subject ? { subject } : subject);
       if (!answer.ok) {
-        this.publish({ ...nothingPending, ...refusedCommand('get_removal_consequences', answer.refusal) });
+        this.publish({ ...clearedFeedback, ...refusedCommand('get_removal_consequences', answer.refusal) });
         return;
       }
-      this.publish({ ...nothingPending, pendingRemoval: { ...subject, ...readRemovalConsequences(answer.result) } });
+      this.publish({ ...clearedFeedback, pendingRemoval: { ...subject, ...readRemovalConsequences(answer.result) } });
     });
   }
 
@@ -667,12 +657,12 @@ export class VehicleEditingSession {
       if (pending === null) return;
       const answer = await this.send('remove_element', 'instance' in pending ? { subject: { instance: pending.instance } } : { element: pending.element });
       if (!answer.ok) {
-        this.publish({ ...nothingPending, ...refusedCommand('remove_element', answer.refusal) });
+        this.publish({ ...clearedFeedback, ...refusedCommand('remove_element', answer.refusal) });
         return;
       }
       const removedElements = readRemovedElements(answer.result);
       const selection = sameSubject(this.current.selection, pending) ? null : this.current.selection;
-      this.publish({ ...nothingPending, ...(await this.readProject(selection)), removedElements });
+      this.publish({ ...clearedFeedback, ...(await this.readProject(selection)), removedElements });
     });
   }
 
@@ -770,14 +760,15 @@ export class VehicleEditingSession {
     return sameSubject(this.current.plotSubject, plot) ? this.current.plotSubject : plot;
   }
 
-  private async selectNow(subject: PropertySubject | null): Promise<void> {
+  private async selectNow(subject: PropertySubject | null, source: 'browse' | 'check' = 'browse'): Promise<void> {
+    const cleared = source === 'check' ? clearedPanel : clearedFeedback;
     if (subject === null || !treeHasSubject(this.current.modelTree, subject)) {
-      this.publish({ ...nothingPending, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null });
+      this.publish({ ...cleared, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null });
       return;
     }
     const answer = await this.accepted('get_properties', { subject });
     this.publish({
-      ...nothingPending, ...envelope(answer), selection: subject, ...readSelectionProperties(answer.result),
+      ...cleared, ...envelope(answer), selection: subject, ...readSelectionProperties(answer.result),
       plotSubject: this.plotSubjectFrom(answer.result),
       sequenceTable: 'sequence' in subject ? readSequenceTable(answer.result) : null,
     });
@@ -800,10 +791,10 @@ export class VehicleEditingSession {
     return this.enqueueOnShownProject(async () => {
       const answer = await this.send('edit_sequence', { sequence, index, ...edit });
       if (!answer.ok) {
-        this.publish({ ...nothingPending, ...refusedCommand(source, answer.refusal) });
+        this.publish({ ...clearedFeedback, ...refusedCommand(source, answer.refusal) });
         return;
       }
-      this.publish({ ...nothingPending, ...(await this.readProject(readEditedSubject(answer.result))) });
+      this.publish({ ...clearedFeedback, ...(await this.readProject(readEditedSubject(answer.result))) });
     });
   }
 
@@ -815,12 +806,12 @@ export class VehicleEditingSession {
       const selected = this.current.selection;
       const answer = await this.send(command, history && selected ? { subject: selected } : args);
       if (!answer.ok) {
-        this.publish({ ...nothingPending, ...refusedCommand(command, answer.refusal) });
+        this.publish({ ...clearedFeedback, ...refusedCommand(command, answer.refusal) });
         return;
       }
       const result = answer.result as { subject?: PropertySubject | null };
       const selection = history && result.subject !== undefined ? result.subject : selected;
-      this.publish({ ...nothingPending, ...(await this.readProject(selection)) });
+      this.publish({ ...clearedFeedback, ...(await this.readProject(selection)) });
       applied = openSession(answer).revision;
     }).then(() => applied);
   }

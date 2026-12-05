@@ -29,6 +29,8 @@ import { SubjectPropertyList, type PropertyFocusRequest } from './SubjectPropert
 
 export function SelectionPropertyPanel(props: {
   state: SessionState;
+  expanded: boolean;
+  onToggle: () => void;
   onAction: ApplySettingsAction;
   focusRequest: PropertyFocusRequest | null;
   onCommit: SetProperty;
@@ -36,11 +38,10 @@ export function SelectionPropertyPanel(props: {
   onSelect: (subject: PropertySubject) => void;
   onChooseCreationOffer: (offer: CreationOffer) => void;
   onCreate: CreateElement;
-  onCancelCreation: () => void;
+  onCancelForm: () => void;
   onStartChangingAttachment: () => void;
   onChooseBodyToAttach: (body: ElementReference) => void;
   onSetAttachment: (setting: AttachmentSetting) => Promise<boolean>;
-  onCancelAttachmentChange: () => void;
   onRequestRemoval: (subject: RemovableSubject) => void;
   onConfirmRemoval: () => void;
   onCancelRemoval: () => void;
@@ -71,22 +72,6 @@ export function SelectionPropertyPanel(props: {
         onDismissRefusal={props.onDismissRefusal}
       />
     );
-  const changeForm = (description: NonNullable<ReturnType<typeof attachmentOf>>, offersFree: boolean) =>
-    attachmentChange?.body != null && (
-      <AttachmentChangeForm
-        key={attachmentChange.body.element.name}
-        description={description}
-        kinds={state.elementKinds}
-        body={attachmentChange.body}
-        offersFree={offersFree}
-        elements={elements}
-        refusal={attachmentChange.refusal}
-        onSelectElement={selectElement}
-        onApply={props.onSetAttachment}
-        onCancel={props.onCancelAttachmentChange}
-      />
-    );
-
   const removal = state.pendingRemoval && <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
   const head = (subject: RemovableSubject, name: string, kindTitle: { en: string; zh: string }) =>
     <SelectedElementHead name={name} kindTitle={kindTitle} removalPending={removal !== null}
@@ -99,30 +84,32 @@ export function SelectionPropertyPanel(props: {
       <>
         <ElementCreationHead fromRow={row} kindTitle={chosen === null ? null : elementKindTitle(kinds, chosen.kind)} />
         {chosen === null ? (
-          <CreationOfferChooser kinds={kinds} offers={row.creates} onChoose={props.onChooseCreationOffer} onCancel={props.onCancelCreation} />
+          <CreationOfferChooser kinds={kinds} offers={row.creates} onChoose={props.onChooseCreationOffer} onCancel={props.onCancelForm} />
         ) : (
           <ElementCreationForm
-            key={`${row.key}/${chosen.kind}`}
+            key={creation.id}
             kind={kinds.find((kind) => kind.kind === chosen.kind)!}
             fixedProperties={chosen.fixedProperties}
             elements={elements}
             kinds={kinds}
             onCreate={props.onCreate}
-            onCancel={props.onCancelCreation}
+            onCancel={props.onCancelForm}
           />
         )}
       </>
     );
-  } else if (attachmentChange !== null && attachmentChange.fromRow !== null) {
-    const fromRow = attachmentChange.fromRow;
-    const description = attachmentOf(attachmentChange.body?.element.kind ?? fromRow.bodies[0]!.kind)!;
+  } else if (attachmentChange !== null) {
+    const { body, fromRow, refusal } = attachmentChange;
+    const description = attachmentOf(body === null ? fromRow.bodies[0]!.kind : body.element.kind)!;
     shown = (
       <>
-        <BodyAttachingHead description={description} fromRow={rowWithKey(tree, fromRow.rowKey)} body={attachmentChange.body?.element ?? null} />
-        {attachmentChange.body === null ? (
-          <BodyToAttachChooser bodies={fromRow.bodies} onChoose={props.onChooseBodyToAttach} onCancel={props.onCancelAttachmentChange} />
+        <BodyAttachingHead description={description} fromRow={fromRow && rowWithKey(tree, fromRow.rowKey)} body={body?.element ?? null} />
+        {body === null ? (
+          <BodyToAttachChooser bodies={fromRow.bodies} onChoose={props.onChooseBodyToAttach} onCancel={props.onCancelForm} />
         ) : (
-          changeForm(description, false)
+          <AttachmentChangeForm key={body.element.name} description={description} kinds={state.elementKinds}
+            body={body} offersFree={fromRow === null} elements={elements} refusal={refusal}
+            onSelectElement={selectElement} onApply={props.onSetAttachment} onCancel={props.onCancelForm} />
         )}
       </>
     );
@@ -135,8 +122,6 @@ export function SelectionPropertyPanel(props: {
     let below;
     if (removal) {
       below = removal;
-    } else if (description !== null && attachmentChange?.body != null) {
-      below = changeForm(description, true);
     } else {
       below = (
         <>
@@ -182,10 +167,19 @@ export function SelectionPropertyPanel(props: {
     );
   }
 
+  const count = selection !== null && !creation && !attachmentChange ? String(state.properties.length) : undefined;
+  const toggleLabel = props.expanded ? 'Collapse properties 收起属性' : 'Expand properties 展开属性';
   return (
     <aside className="panel properties-panel">
-      <DockedPanelTitleStrip en="Properties" zh="属性" detail={selection === null || attachmentChange?.fromRow != null ? undefined : `${state.properties.length}`} />
-      {shown}
+      {state.modelOnly ? <DockedPanelTitleStrip en="Properties" zh="属性" detail={count} /> : (
+        <button type="button" className="panel-head properties-toggle" aria-expanded={props.expanded}
+          aria-controls="properties-content" aria-label={toggleLabel} title={toggleLabel} onClick={props.onToggle}>
+          <span className="properties-title"><BilingualTitleText title={{ en: 'Properties', zh: '属性' }} /></span>
+          {props.expanded && <span className="detail">{count}</span>}
+          <span className="chevron" aria-hidden="true" />
+        </button>
+      )}
+      <div id="properties-content" className="properties-content" hidden={!props.expanded}>{shown}</div>
     </aside>
   );
 }

@@ -2,9 +2,8 @@ import type { AttachmentDescription, ElementReference, ModelTreeNode } from '../
 import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { WrappableElementName } from './WrappableElementName.tsx';
 
-// The head of the property panel while a row's "+" attaches a body: the
-// attachment's title and the row's, then the body chosen, or the request to
-// choose one.
+// The attachment being edited and its body. A tree row also gives its title
+// and asks which body to attach before one is chosen.
 
 export function BodyAttachingHead(props: { description: AttachmentDescription; fromRow: ModelTreeNode | null; body: ElementReference | null }) {
   return (

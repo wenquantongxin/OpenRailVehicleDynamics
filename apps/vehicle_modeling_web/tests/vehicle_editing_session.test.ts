@@ -858,9 +858,35 @@ test('a row offering several kinds asks for a kind first', async () => {
   assert.deepEqual([session.state.creation?.row.key, session.state.creation?.chosen], ['domain/forces', null]);
   await session.chooseCreationOffer(forces.creates[1]!);
   assert.equal(session.state.creation?.chosen?.kind, 'kind_bar');
-  await session.cancelCreation();
+  await session.cancelForm();
   assert.equal(session.state.creation, null);
   assert.equal(service.log.filter((entry) => entry.command === 'add_element').length, 0, 'nothing is created by choosing');
+});
+
+test('selection keeps the active form and target until a new form or a check location takes its place', async () => {
+  const { session } = await openedSession();
+  const frames = rowWithKey(session.state.modelTree!, 'frames/body_b')!;
+  await session.select(subject(body));
+  await session.startChangingAttachment();
+  const change = session.state.attachmentChange;
+  await session.select(null);
+  await session.select(subject(spring));
+  assert.equal(session.state.attachmentChange, change);
+  assert.deepEqual(change?.body?.element, body);
+  assert.deepEqual(session.state.selection, subject(spring));
+
+  await session.startCreation(frames);
+  assert.equal(session.state.attachmentChange, null);
+  const creation = session.state.creation;
+  assert.equal(creation?.row.key, frames.key);
+  await session.select(null);
+  await session.select(subject(body));
+  assert.equal(session.state.creation, creation);
+  await session.startCreation(frames);
+  assert.notEqual(session.state.creation?.id, creation?.id);
+  await session.select(subject(body), 'check');
+  assert.equal(session.state.creation, null);
+  assert.deepEqual(session.state.selection, subject(body));
 });
 
 test('creating sends what is given beside what the row fixes, then selects the element, read under the row it was created from', async () => {
@@ -1300,7 +1326,7 @@ test('a refusal about the joint names the joint and the field at fault; one abou
   const weld = jointSetting('kind_weld', 'weld_b', { end_parent: 'frame_a', end_child: 'body_b' });
   assert.equal(await session.setAttachment(weld), false, 'body_b.left names the hinge it hangs on, and may name no weld');
   assert.deepEqual([session.state.attachmentChange?.refusal?.subject, session.state.attachmentChange?.refusal?.property], [subject(otherBody), null]);
-  await session.cancelAttachmentChange();
+  await session.cancelForm();
   assert.equal(session.state.attachmentChange, null);
 });
 
@@ -1335,7 +1361,7 @@ test('the joints row’s "+" attaches one of the bodies it lists, read once chos
   await session.startAttaching(joints.key, joints.attaches);
   assert.deepEqual(session.state.attachmentChange, { fromRow: { rowKey: 'domain/joints', bodies: [body, freeBody] }, body: null, refusal: null });
   assert.deepEqual(session.state.selection, subject(spring));
-  await session.cancelAttachmentChange();
+  await session.cancelForm();
   assert.equal(session.state.attachmentChange, null);
 
   await session.startAttaching(joints.key, joints.attaches);

@@ -102,6 +102,8 @@ input {
   grid-template-areas: 'top top top' 'tree view properties';
 }
 
+.properties-collapsed { --properties-width: 28px; }
+
 .top-bar {
   grid-area: top;
 }
@@ -110,7 +112,7 @@ input {
   grid-template-columns: var(--tree-width) minmax(0, 1fr);
   grid-template-areas: 'top top' 'tree properties';
 }
-.model-only .properties-panel > :not(.panel-head) { max-width: 54rem; }
+.model-only .properties-content { max-width: 54rem; }
 
 .project-file-form {
   display: flex;
@@ -856,6 +858,30 @@ button.row-label {
 }
 
 /* ---------- property panel ---------- */
+
+.properties-content:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.properties-toggle {
+  align-items: center;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.properties-toggle:hover { background: var(--accent-tint); }
+.properties-toggle:focus-visible { outline-offset: -2px; }
+.properties-toggle[aria-expanded="false"] {
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+}
+.properties-toggle[aria-expanded="false"] .properties-title { writing-mode: vertical-rl; }
+.properties-toggle[aria-expanded="false"] .chevron { order: -1; transform: rotate(135deg); }
 
 .selection-head {
   display: flex;
