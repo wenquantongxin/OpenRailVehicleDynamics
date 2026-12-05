@@ -21,14 +21,14 @@ nlohmann::json IntegrationStatisticsToJson(const integrators::ContinuousStateInt
 
 nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
     nlohmann::json result{
-        {"availability", work.epoch_count() == 0 ? "unavailable" : "complete"},
+        {"availability", "unavailable"},
         {"epoch_count", work.epoch_count()},
         {"integration_statistics", nullptr},
         {"total_right_hand_side_evaluation_count", nullptr}};
-    if (work.epoch_count() != 0) {
-        result["integration_statistics"] = IntegrationStatisticsToJson(work.total_statistics());
-        result["total_right_hand_side_evaluation_count"] = work.total_right_hand_side_evaluation_count();
-    }
+    if (work.integration_required() && work.epoch_count() == 0) return result;
+    result["availability"] = work.integration_required() ? "complete" : "not_required";
+    result["integration_statistics"] = IntegrationStatisticsToJson(work.total_statistics());
+    result["total_right_hand_side_evaluation_count"] = work.total_right_hand_side_evaluation_count();
     return result;
 }
 

@@ -16,7 +16,7 @@ struct PlaybackFrameSample {
     std::size_t column;
 };
 
-// Each column of the dense state trajectory belongs to one or both clocks.
+// Each state column belongs to one or both clocks.
 struct PlaybackSamplingTimes {
     std::vector<double> times_seconds;
     std::vector<std::size_t> output_columns;
@@ -32,7 +32,8 @@ struct PlaybackSamplingTimes {
 class PlaybackSceneSampler {
    public:
     PlaybackSceneSampler(const multibody_model::MultibodyModel& model,
-                         const scene_observation::SceneTopology& topology);
+                         const scene_observation::SceneTopology& topology,
+                         bool dense_intermediate_samples = true);
 
     [[nodiscard]] bool has_wheel_spin_angles() const noexcept {
         return wheel_spin_sampler_.available();
@@ -43,6 +44,7 @@ class PlaybackSceneSampler {
         std::uint64_t time_nanoseconds) const;
 
    private:
+    bool dense_intermediate_samples_;
     scene_observation::BodyStateSampler body_sampler_;
     scene_observation::WheelSpinAngleSampler wheel_spin_sampler_;
 };

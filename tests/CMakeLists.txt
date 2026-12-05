@@ -1246,6 +1246,13 @@ add_test(NAME verify_qualification_integration_configuration
 add_test(NAME verify_integration_work_accounting
     COMMAND verify_integration_work_accounting
         ${CMAKE_CURRENT_BINARY_DIR}/simulation-run-accounting-fixtures)
+add_executable(verify_world_attached_simulation vehicle_simulation/verify_world_attached_simulation.cc)
+orvd_configure_first_party_target(verify_world_attached_simulation)
+target_include_directories(verify_world_attached_simulation PRIVATE ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal)
+target_link_libraries(verify_world_attached_simulation PRIVATE orvd_vehicle_simulation orvd_scene_record
+    nlohmann_json::nlohmann_json)
+add_test(NAME verify_world_attached_simulation COMMAND verify_world_attached_simulation
+    ${CMAKE_CURRENT_BINARY_DIR}/world-attached-simulation-fixtures)
 add_executable(verify_simulation_result_curves vehicle_simulation/verify_simulation_result_curves.cc)
 orvd_configure_first_party_target(verify_simulation_result_curves)
 target_link_libraries(verify_simulation_result_curves PRIVATE orvd_vehicle_simulation)

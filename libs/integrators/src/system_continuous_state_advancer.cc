@@ -27,6 +27,16 @@ bool SameDoubleBits(double left, double right) {
            std::bit_cast<std::uint64_t>(right);
 }
 
+void RequireValidTargetTime(double accepted_time_seconds, double target_time_seconds) {
+    if (!std::isfinite(target_time_seconds)) {
+        throw std::invalid_argument("system continuous-state advancer: target time must be finite");
+    }
+    if (target_time_seconds < accepted_time_seconds) {
+        throw std::invalid_argument(
+            "system continuous-state advancer: target time precedes the accepted time");
+    }
+}
+
 std::size_t ValidateWorkBudget(std::size_t value) {
     if (value == 0) {
         throw std::invalid_argument(
@@ -77,7 +87,9 @@ void ValidateConfiguration(
             }
         } else {
             if (q.size() <= 0) {
-                throw std::invalid_argument("system integration: mechanical coordinates must be nonempty");
+                constexpr auto name = std::is_same_v<Method, NewmarkConfiguration>
+                    ? method_words::kNewmark : method_words::kZhai;
+                throw std::invalid_argument(std::string(name) + " requires mechanical coordinates");
             }
         }
         // Validate quaternion storage before numerical resources are created.
@@ -102,6 +114,31 @@ void ValidateConfiguration(
 }
 
 }  // namespace
+
+void RequireValidStateSampleTimes(double accepted_time_seconds, double target_time_seconds,
+                                  std::span<const double> sample_times_seconds) {
+    RequireValidTargetTime(accepted_time_seconds, target_time_seconds);
+    if (sample_times_seconds.empty()) {
+        throw std::invalid_argument("system continuous-state advancer: dense sample times must be non-empty");
+    }
+    for (std::size_t i = 0; i < sample_times_seconds.size(); ++i) {
+        if (!std::isfinite(sample_times_seconds[i])) {
+            throw std::invalid_argument("system continuous-state advancer: a dense sample time is not finite");
+        }
+        if (i != 0 && sample_times_seconds[i] <= sample_times_seconds[i - 1]) {
+            throw std::invalid_argument(
+                "system continuous-state advancer: dense sample times must be strictly increasing");
+        }
+    }
+    if (!SameDoubleBits(sample_times_seconds.front(), accepted_time_seconds)) {
+        throw std::invalid_argument(
+            "system continuous-state advancer: the first dense sample time must equal the accepted time");
+    }
+    if (!SameDoubleBits(sample_times_seconds.back(), target_time_seconds)) {
+        throw std::invalid_argument(
+            "system continuous-state advancer: the last dense sample time must equal the target time");
+    }
+}
 
 class SystemContinuousStateAdvancer::Implementation final {
    public:
@@ -155,55 +192,11 @@ class SystemContinuousStateAdvancer::Implementation final {
                        std::span<const double> sample_times_seconds,
                        Eigen::MatrixXd* samples,
                        const std::function<void(double)>& on_accepted_step) {
-        if (!std::isfinite(target_time_seconds)) {
-            throw std::invalid_argument(
-                "system continuous-state advancer: target time must be "
-                "finite");
-        }
-        if (target_time_seconds < accepted_context_->time_seconds()) {
-            throw std::invalid_argument(
-                "system continuous-state advancer: target time precedes the "
-                "accepted time");
-        }
-        if (samples != nullptr) {
-            if (sample_times_seconds.empty()) {
-                throw std::invalid_argument(
-                    "system continuous-state advancer: dense sample times "
-                    "must be non-empty");
-            }
-            for (std::size_t index = 0; index < sample_times_seconds.size();
-                 ++index) {
-                if (!std::isfinite(sample_times_seconds[index])) {
-                    throw std::invalid_argument(
-                        "system continuous-state advancer: a dense sample "
-                        "time is not finite");
-                }
-                if (index != 0 &&
-                    !(sample_times_seconds[index] >
-                      sample_times_seconds[index - 1])) {
-                    throw std::invalid_argument(
-                        "system continuous-state advancer: dense sample "
-                        "times must be strictly increasing");
-                }
-            }
-            if (!SameDoubleBits(sample_times_seconds.front(),
-                                accepted_context_->time_seconds())) {
-                throw std::invalid_argument(
-                    "system continuous-state advancer: the first dense "
-                    "sample time must equal the accepted time");
-            }
-            if (!SameDoubleBits(sample_times_seconds.back(),
-                                target_time_seconds)) {
-                throw std::invalid_argument(
-                    "system continuous-state advancer: the last dense "
-                    "sample time must equal the target time");
-            }
-            if (target_time_seconds == accepted_context_->time_seconds() &&
-                sample_times_seconds.size() != 1) {
-                throw std::invalid_argument(
-                    "system continuous-state advancer: a same-time dense "
-                    "request must contain exactly one sample");
-            }
+        if (samples) {
+            RequireValidStateSampleTimes(accepted_context_->time_seconds(), target_time_seconds,
+                                         sample_times_seconds);
+        } else {
+            RequireValidTargetTime(accepted_context_->time_seconds(), target_time_seconds);
         }
         if (requires_synchronization_) {
             throw std::logic_error(

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <filesystem>
+#include <span>
+
 #include <Eigen/Core>
 #include <nlohmann/json_fwd.hpp>
 
@@ -10,6 +13,10 @@ class SimulationSampleClock;
 
 namespace orvd::forces {
 class WheelRailContactForcePlan;
+}
+
+namespace orvd::system_assembly {
+class SystemInstance;
 }
 
 namespace orvd::vehicle_simulation {
@@ -25,5 +32,9 @@ struct PassiveSimulationInputs;
     const Eigen::Ref<const Eigen::VectorXd>& initial_state);
 [[nodiscard]] nlohmann::json ContinuousStateObservationContract(
     const configuration::SimulationSampleClock& clock);
+[[nodiscard]] nlohmann::json WriteWorldBodyObservations(
+    const std::filesystem::path& path, const system_assembly::SystemInstance& system,
+    const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
+    const Eigen::Ref<const Eigen::MatrixXd>& states);
 
 }  // namespace orvd::vehicle_simulation

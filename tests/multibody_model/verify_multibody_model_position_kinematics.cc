@@ -155,6 +155,53 @@ void PlaceJointPosition(const MultibodyModel& model, JointHandle joint,
     (*positions)[model.GetJointPositionRange(joint).start()] = value;
 }
 
+void CheckJointsAtAWorldFixedFrame() {
+    MultibodyModel model;
+    FixedFramePoseParameters pose;
+    pose.R_PF = RotationAboutY(0.61) * RotationAboutX(-0.27);
+    pose.p_PoFo_P = Eigen::Vector3d(1.2, -0.7, 2.5);
+    const auto support = model.AddFixedFrame(
+        "support", orvd::multibody_model::WorldFrameOwner{}, pose);
+    const auto fixed = model.AddRigidBody("fixed", SolidishBody(1.0));
+    const auto arm = model.AddRigidBody("arm", SolidishBody(1.0));
+    const auto ball = model.AddRigidBody("ball", SolidishBody(1.0));
+    model.AddWeldJoint("weld", support, model.body_frame(fixed));
+    const auto hinge = model.AddRevoluteJoint("hinge", support, model.body_frame(arm), kZAxis, 0.0);
+    const auto socket = model.AddBallRpyJoint("socket", support, model.body_frame(ball),
+                                              Eigen::Vector3d::Zero());
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const Eigen::Vector3d rpy(0.21, -0.36, 0.48);
+    const Eigen::Vector3d omega(-0.9, 0.4, 0.7);
+    Eigen::VectorXd q(model.num_generalized_positions());
+    PlaceJointPosition(model, hinge, 0.5, &q);
+    q.segment<3>(model.GetJointPositionRange(socket).start()) = rpy;
+    model.SetGeneralizedPositions(context.get(), q);
+    Eigen::VectorXd v(model.num_generalized_velocities());
+    v[model.GetJointVelocityRange(hinge).start()] = 2.0;
+    v.segment<3>(model.GetJointVelocityRange(socket).start()) = omega;
+    model.SetGeneralizedVelocities(context.get(), v);
+
+    ExpectTrue(model.num_rigid_bodies() == 3, "the world mount adds no body");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, support), pose.R_PF, pose.p_PoFo_P, "world mount");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, fixed), pose.R_PF, pose.p_PoFo_P, "weld at mount");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, arm), pose.R_PF * RotationAboutZ(0.5),
+                 pose.p_PoFo_P, "hinge at mount");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, ball),
+                 pose.R_PF * RotationAboutZ(rpy.z()) * RotationAboutY(rpy.y()) * RotationAboutX(rpy.x()),
+                 pose.p_PoFo_P, "ball joint at mount");
+    const auto angular_velocity = [&](RigidBodyHandle body) {
+        return model.CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(*context, body)
+            .angular_velocity_radians_per_second();
+    };
+    ExpectTrue(angular_velocity(arm).isApprox(pose.R_PF * (2.0 * kZAxis), kFewUlps),
+               "the hinge rotates about the mount's z axis");
+    ExpectTrue(angular_velocity(ball).isApprox(pose.R_PF * omega, kFewUlps),
+               "ball-joint angular velocity is expressed in the mount axes");
+    ExpectTrue(RefusalMentions([&] { (void)model.CalcFrameOriginAsBodyFixedPoint(*context, support); },
+                               "world frame"), "a world mount cannot receive a body wrench");
+}
+
 // --- An analytic chain -------------------------------------------------------
 
 void CheckAChainOfStatedRelations() {
@@ -649,6 +696,7 @@ void CheckACoordinateVectorOfTheWrongSizeIsRefused() {
 }  // namespace
 
 int main() {
+    CheckJointsAtAWorldFixedFrame();
     CheckAChainOfStatedRelations();
     CheckANonIdentityFixedFrameRotationEntersTheChain();
     CheckWhichFrameIsTheParentFixesTheSign();

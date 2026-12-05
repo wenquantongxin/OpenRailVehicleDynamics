@@ -41,13 +41,16 @@ Json WorldBodyObservationContract(const std::vector<std::string>& names) {
             {"orientation", "world_from_body_wxyz"}};
 }
 
+}  // namespace
+
 Json WriteWorldBodyObservations(const std::filesystem::path& path,
-                                const configuration::AssembledVehicleSystem& assembled,
+                                const system_assembly::SystemInstance& system,
                                 const configuration::SimulationSampleClock& clock,
                                 std::span<const double> sample_times,
                                 const Eigen::Ref<const Eigen::MatrixXd>& states) {
-    const scene_observation::BodyStateSampler sampler(assembled.model());
-    auto context = assembled.system().CreateDefaultRuntimeContext(0.0);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
+    const scene_observation::BodyStateSampler sampler(component.model());
     auto output = OpenSimulationResultFile(path);
     output << std::setprecision(std::numeric_limits<double>::max_digits10);
     WriteSampleColumns(output);
@@ -55,10 +58,8 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
         WriteQuantityColumns(output, kWorldBodyColumns, name);
     output << '\n';
     for (std::size_t sample = 0; sample < sample_times.size(); ++sample) {
-        assembled.system().SetTimeAndContinuousState(*context, sample_times[sample],
-                                                     states.col(static_cast<Eigen::Index>(sample)));
-        const auto component = assembled.system().GetMultibodyComponentView(
-            *context, assembled.system().multibody_component());
+        system.SetTimeAndContinuousState(*context, sample_times[sample],
+                                         states.col(static_cast<Eigen::Index>(sample)));
         output << sample << '\t' << clock.TargetTimeNanoseconds(sample) << '\t'
                << sample_times[sample];
         for (const auto& body : sampler.Sample(component.context()))
@@ -68,8 +69,6 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
     output.close();
     return WorldBodyObservationContract(sampler.names());
 }
-
-}  // namespace
 
 void PublishPassiveSimulationResult(
     SimulationResultDirectory& directory, const configuration::AssembledVehicleSystem& assembled,
@@ -120,7 +119,7 @@ void PublishPassiveSimulationResult(
     } else {
         ScopedIntegrationTimer timer(observation_seconds);
         metadata["physical_observation_contract"] = WriteWorldBodyObservations(
-            working / kObservationsFile, assembled, clock, sample_times, sampled_states);
+            working / kObservationsFile, assembled.system(), clock, sample_times, sampled_states);
     }
     {
         ScopedIntegrationTimer timer(write_seconds);

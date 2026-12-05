@@ -19,6 +19,11 @@ class IntegrationWorkLedger final {
    public:
     using Statistics = integrators::ContinuousStateIntegrationStatistics;
 
+    IntegrationWorkLedger() = default;
+    explicit IntegrationWorkLedger(bool integration_required)
+        : integration_required_(integration_required) {}
+    [[nodiscard]] bool integration_required() const noexcept { return integration_required_; }
+
     void BeginEpoch(const Statistics& current);
     void Capture(const Statistics& current);
 
@@ -29,6 +34,7 @@ class IntegrationWorkLedger final {
     [[nodiscard]] std::uint64_t epoch_count() const noexcept { return epoch_count_; }
 
    private:
+    bool integration_required_{true};
     Statistics total_{};
     Statistics accounted_{};
     std::uint64_t epoch_count_{};
@@ -66,9 +72,16 @@ class VehicleIntegration final {
         system_assembly::SystemRuntimeContext& accepted,
         double requested_terminal_time_seconds,
         std::function<void(const IntegrationFailure&)> record_failure);
+    VehicleIntegration(
+        integrators::SystemIntegrationConfiguration configuration,
+        const system_assembly::SystemInstance& system, const system_assembly::CompiledSystemPlan& plan,
+        system_assembly::SystemRuntimeContext& accepted, double requested_terminal_time_seconds,
+        std::function<void(const IntegrationFailure&)> record_failure);
     VehicleIntegration(const VehicleIntegration&) = delete;
     VehicleIntegration& operator=(const VehicleIntegration&) = delete;
 
+    /// Returns one column per sample time. With an empty state, progress follows
+    /// those times and the accepted context reaches stop without numerical work.
     Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times,
                             const std::function<void(double)>& on_accepted_step = {});
     void Synchronize();
@@ -80,6 +93,7 @@ class VehicleIntegration final {
     void Capture();
     void RecordFailure(const char* phase, double target, std::exception_ptr error);
     std::function<void(const IntegrationFailure&)> record_failure_;
+    const system_assembly::SystemInstance& system_;
     system_assembly::SystemRuntimeContext& accepted_;
     double requested_terminal_time_seconds_;
     IntegrationWorkLedger ledger_;

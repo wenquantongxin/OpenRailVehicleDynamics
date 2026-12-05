@@ -53,13 +53,22 @@ VehicleIntegration::VehicleIntegration(
     const configuration::AssembledVehicleSystem& assembled,
     system_assembly::SystemRuntimeContext& accepted, double terminal,
     std::function<void(const IntegrationFailure&)> record_failure)
-    : record_failure_(std::move(record_failure)),
-      accepted_(accepted), requested_terminal_time_seconds_(terminal) {
+    : VehicleIntegration(std::move(config), assembled.system(), assembled.compiled_plan(),
+                         accepted, terminal, std::move(record_failure)) {}
+
+VehicleIntegration::VehicleIntegration(
+    integrators::SystemIntegrationConfiguration config,
+    const system_assembly::SystemInstance& system, const system_assembly::CompiledSystemPlan& plan,
+    system_assembly::SystemRuntimeContext& accepted, double terminal,
+    std::function<void(const IntegrationFailure&)> record_failure)
+    : record_failure_(std::move(record_failure)), system_(system), accepted_(accepted),
+      requested_terminal_time_seconds_(terminal), ledger_(system.continuous_state_size() != 0) {
+    if (!ledger_.integration_required()) return;
     try {
         {
             ScopedIntegrationTimer timer(timings_.backend_construction_wall_seconds);
             advancer_ = std::make_unique<integrators::SystemContinuousStateAdvancer>(
-                assembled.system(), assembled.compiled_plan(), accepted,
+                system, plan, accepted,
                 std::move(config), integrators::NoCallTimeAppliedForces{});
         }
         ledger_.BeginEpoch(advancer_->integration_statistics());
@@ -70,7 +79,7 @@ VehicleIntegration::VehicleIntegration(
 }
 
 std::string_view VehicleIntegration::method_identifier() const noexcept {
-    return advancer_->method_identifier();
+    return advancer_ ? advancer_->method_identifier() : "none";
 }
 
 void VehicleIntegration::Capture() {
@@ -81,6 +90,14 @@ Eigen::MatrixXd VehicleIntegration::Advance(
     double stop, std::span<const double> sample_times,
     const std::function<void(double)>& on_accepted_step) {
     try {
+        if (!advancer_) {
+            integrators::RequireValidStateSampleTimes(accepted_.time_seconds(), stop, sample_times);
+            if (on_accepted_step) {
+                for (double time : sample_times.subspan(1)) on_accepted_step(time);
+            }
+            system_.SetTimeAndContinuousState(accepted_, stop, Eigen::VectorXd{});
+            return Eigen::MatrixXd(0, static_cast<Eigen::Index>(sample_times.size()));
+        }
         Eigen::MatrixXd states;
         {
             ScopedIntegrationTimer timer(timings_.advance_wall_seconds);
@@ -95,6 +112,7 @@ Eigen::MatrixXd VehicleIntegration::Advance(
 }
 
 void VehicleIntegration::Synchronize() {
+    if (!advancer_) return;
     try {
         Capture();
         {

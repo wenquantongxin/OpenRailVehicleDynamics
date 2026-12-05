@@ -35,8 +35,9 @@ PlaybackSamplingTimes MakePlaybackSamplingTimes(
 
 PlaybackSceneSampler::PlaybackSceneSampler(
     const multibody_model::MultibodyModel& model,
-    const scene_observation::SceneTopology& topology)
-    : body_sampler_(model), wheel_spin_sampler_(model, topology) {}
+    const scene_observation::SceneTopology& topology, bool dense_intermediate_samples)
+    : dense_intermediate_samples_(dense_intermediate_samples),
+      body_sampler_(model), wheel_spin_sampler_(model, topology) {}
 
 scene_observation::SceneFrame PlaybackSceneSampler::Sample(
     const multibody_model::MultibodyEvaluationContext& context,
@@ -49,7 +50,7 @@ scene_observation::SceneFrame PlaybackSceneSampler::Sample(
     frame.identity.sample_index = static_cast<std::int64_t>(index);
     if (index == 0) {
         frame.identity.phase = SamplePhase::kInitialAcceptedState;
-    } else if (index + 1 == frame_count) {
+    } else if (!dense_intermediate_samples_ || index + 1 == frame_count) {
         frame.identity.phase = SamplePhase::kAcceptedEndpoint;
     } else {
         frame.identity.phase = SamplePhase::kDenseIntermediateSample;

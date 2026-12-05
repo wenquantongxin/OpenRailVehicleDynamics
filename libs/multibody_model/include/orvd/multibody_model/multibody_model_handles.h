@@ -76,8 +76,8 @@ struct JointTag {};
 /// One rigid body of one model.
 using RigidBodyHandle = internal::ElementHandle<internal::RigidBodyTag>;
 
-/// One frame of one model: the world frame, a body's own frame, or a fixed frame
-/// somebody added to a body.
+/// One frame of one model: the world frame, a body's own frame, or a frame
+/// fixed to the world or a body.
 ///
 /// One type for all three rather than a variant of endpoint kinds. A joint
 /// attaches to a frame; which of the three that frame happens to be is not a

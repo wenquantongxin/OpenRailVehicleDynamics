@@ -143,9 +143,10 @@ vehicle_simulation::PassiveContactObservationPlan ProjectContactObservations(
 void WriteProjectScene(
     const fs::path& directory, const vehicle_project_editing::VehicleProjectEditingSession& session,
     const configuration::AssembledVehicleSystem& assembled, scene_observation::SceneTopology topology,
-    const vehicle_simulation::PlaybackSamplingTimes& samples, const Eigen::MatrixXd& states) {
+    const vehicle_simulation::PlaybackSamplingTimes& samples, const Eigen::MatrixXd& states,
+    bool dense_intermediate_samples) {
     const auto& project = session.project();
-    const vehicle_simulation::PlaybackSceneSampler sampler(assembled.model(), topology);
+    const vehicle_simulation::PlaybackSceneSampler sampler(assembled.model(), topology, dense_intermediate_samples);
     scene_record::SceneRecordWriter writer(
         directory, {.topology = std::move(topology), .scalar_definitions = {},
                     .nominal_sample_period_seconds =
@@ -244,7 +245,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()
                                        : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),
-                      samples, sampled_states);
+                      samples, sampled_states, integration.ledger().integration_required());
     // Both clocks are ordered, so table columns can be compacted in place after recording.
     if (samples.output_columns.size() != samples.times_seconds.size()) {
         for (std::size_t index = 0; index < samples.output_columns.size(); ++index)

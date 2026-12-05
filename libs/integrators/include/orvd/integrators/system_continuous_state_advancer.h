@@ -22,6 +22,10 @@ class SystemRuntimeContext;
 
 namespace orvd::integrators {
 
+/// The ordered sample times must span the complete accepted-to-target interval.
+void RequireValidStateSampleTimes(double accepted_time_seconds, double target_time_seconds,
+                                  std::span<const double> sample_times_seconds);
+
 /// Advances one compiled system while keeping trial state out of its accepted
 /// runtime context.
 ///

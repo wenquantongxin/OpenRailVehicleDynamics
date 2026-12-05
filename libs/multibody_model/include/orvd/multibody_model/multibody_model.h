@@ -9,9 +9,9 @@
 /// writing against the arrangement rather than against the model.
 ///
 /// What the model accepts is the set of things something actually builds today:
-/// rigid bodies, fixed frames on them, revolute, prismatic, Ball-RPY and weld
-/// joints, and a declaration that a body is free in the world. The rigid tree
-/// can express more — planar, screw, universal, curvilinear, roll-pitch-yaw
+/// rigid bodies, frames fixed to a body or the world, revolute, prismatic,
+/// Ball-RPY and weld joints, and a declaration that a body is free in the world.
+/// The rigid tree can express more — planar, screw, universal, curvilinear, roll-pitch-yaw
 /// floating — and none of those has a consumer. An entry point for one would be
 /// an untested path with an interface nobody had yet had a reason to shape.
 ///
@@ -44,6 +44,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <variant>
 
 #include <Eigen/Dense>
 
@@ -61,6 +62,9 @@ namespace orvd::multibody_model {
 /// Semantic joint family exposed by the model construction interface. Free
 /// bodies are identified separately by IsFreeBody().
 enum class JointType { kRevolute, kPrismatic, kBallRpy, kWeld };
+
+struct WorldFrameOwner {};
+using FixedFrameOwner = std::variant<RigidBodyHandle, WorldFrameOwner>;
 
 class MultibodyModel {
    public:
@@ -97,18 +101,14 @@ class MultibodyModel {
     /// another model.
     [[nodiscard]] FrameHandle body_frame(RigidBodyHandle body) const;
 
-    /// Adds a frame fixed to `body` at the given pose in the body's own frame.
-    ///
-    /// Fixed to a body, not to another frame. A frame on a frame on a frame is
-    /// expressible and nothing needs it; the chain would have to be walked at
-    /// every use, and the first consumer that wanted one could say so.
+    /// Adds a frame at the given pose in world or body coordinates.
     ///
     /// @throws std::invalid_argument if the name is empty or already names a
     /// frame, if the handle is invalid or foreign, or if the pose contains a
     /// non-finite translation or a matrix that is not a rotation.
     FrameHandle AddFixedFrame(
-        std::string_view name, RigidBodyHandle body,
-        const multibody_runtime::FixedFramePoseParameters& pose_in_body);
+        std::string_view name, FixedFrameOwner owner,
+        const multibody_runtime::FixedFramePoseParameters& pose_in_parent);
 
     // --- Joints -------------------------------------------------------------
 
@@ -432,8 +432,8 @@ class MultibodyModel {
     /// endpoint's named-body identity.
     ///
     /// @throws std::invalid_argument if the frame handle is invalid, the frame
-    /// or context is foreign, or `frame` is the world frame, which has no rigid
-    /// body that can receive a wrench.
+    /// or context is foreign, or the frame belongs to the world, which has no
+    /// rigid body that can receive a wrench.
     /// @throws std::logic_error if the model is not finalized.
     [[nodiscard]] BodyFixedPoint CalcFrameOriginAsBodyFixedPoint(
         const MultibodyEvaluationContext& context, FrameHandle frame) const;

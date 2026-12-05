@@ -337,8 +337,8 @@ FrameHandle MultibodyModel::body_frame(RigidBodyHandle body) const {
 }
 
 FrameHandle MultibodyModel::AddFixedFrame(
-    std::string_view name, RigidBodyHandle body,
-    const multibody_runtime::FixedFramePoseParameters& pose_in_body) {
+    std::string_view name, FixedFrameOwner owner,
+    const multibody_runtime::FixedFramePoseParameters& pose_in_parent) {
     Implementation& model = *implementation_;
     model.ThrowIfNotBuildable("add a fixed frame");
     const std::string frame_name(name);
@@ -348,23 +348,23 @@ FrameHandle MultibodyModel::AddFixedFrame(
     if (model.frame_by_name_.contains(frame_name)) {
         Reject("there is already a frame named '" + frame_name + "'");
     }
-    const int body_ordinal = model.Resolve(
-        body, static_cast<int>(model.body_names_.size()), "rigid body");
+    const auto* body = std::get_if<RigidBodyHandle>(&owner);
+    const int parent = HandleOrdinal(body ? body_frame(*body) : world_frame());
 
     // The whole pose is validated and never repaired. The same first-party
     // validator guards context writes, so Debug and Release accept exactly the
     // same finite translations and rotations.
     multibody_runtime::ThrowIfNotAValidFixedFramePose(
-        pose_in_body, "frame '" + frame_name + "'");
+        pose_in_parent, "frame '" + frame_name + "'");
     const auto& tree_frame =
         model.tree_.AddFrame<drake::multibody::FixedOffsetFrame>(
-            frame_name, model.tree_.get_link(model.tree_body_[body_ordinal]),
-            ToRigidTransform(pose_in_body));
+            frame_name, model.tree_.get_frame(model.tree_frame_[parent]),
+            ToRigidTransform(pose_in_parent));
 
     const int ordinal = static_cast<int>(model.frame_names_.size());
     model.frame_names_.push_back(frame_name);
     model.frame_by_name_.emplace(frame_name, ordinal);
-    model.frame_body_.push_back(body_ordinal);
+    model.frame_body_.push_back(model.frame_body_[parent]);
     model.tree_frame_.push_back(tree_frame.index());
     return model.MakeHandle<FrameHandle>(ordinal);
 }
@@ -1048,7 +1048,8 @@ BodyFixedPoint MultibodyModel::CalcFrameOriginAsBodyFixedPoint(
         frame, static_cast<int>(model.frame_names_.size()), "frame");
     const int body_ordinal = model.frame_body_[frame_ordinal];
     if (body_ordinal == 0) {
-        Reject("the world frame has no rigid body that can receive a wrench");
+        Reject("world frame '" + model.frame_names_[frame_ordinal] +
+               "' has no rigid body that can receive a wrench");
     }
 
     const auto& tree_context = context.implementation_->tree_context();
