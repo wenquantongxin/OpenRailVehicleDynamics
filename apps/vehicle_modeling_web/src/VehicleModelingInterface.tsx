@@ -181,7 +181,6 @@ export function VehicleModelingInterface() {
           visualGeometry={state.visualGeometry}
           preview={state.preview}
           stale={previewIsStale(state)}
-          revision={state.revision}
           selection={subjectElement(state.selection)}
           checkRefusals={checkRefusals}
           kinds={state.elementKinds}

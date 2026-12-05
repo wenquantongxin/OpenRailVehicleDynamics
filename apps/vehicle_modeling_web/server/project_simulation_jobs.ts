@@ -107,7 +107,7 @@ export class ProjectSimulationJobs {
       const jobId = ++this.sequence;
       const output = join(parent, jobResultDirectoryName(jobId));
       const report: ProjectJob = {
-        job_id: jobId, project_name: name, project_revision: frozen.revision,
+        job_id: jobId, project_name: name,
         status: 'running', phase: null, time_seconds: null, end_time_seconds: null,
         result_directory: null, failure_record: null, reason: null,
       };

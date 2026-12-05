@@ -31,13 +31,12 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   const seed = page.locator('[data-property="realization_seed"] input');
   const decimal = '18446744073709551615';
   await seed.fill(decimal);
-  const revision = page.locator('header .meta').getByText(/^\d+$/);
-  const next = Number(await revision.innerText()) + 1;
   await seed.press('Enter');
-  await page.locator('header .meta').getByText(String(next), { exact: true }).waitFor();
   await alignment.click();
-  await curve.waitFor();
-  assert.notEqual(await curve.getAttribute('points'), before);
+  await page.waitForFunction((old) => {
+    const points = document.querySelector('figure polyline')?.getAttribute('points');
+    return points && points !== old;
+  }, before);
   await page.locator('header button[title="Ctrl+S"]').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill('spectrum_example');

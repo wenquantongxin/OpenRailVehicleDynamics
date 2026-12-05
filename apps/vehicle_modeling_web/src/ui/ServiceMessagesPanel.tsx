@@ -50,7 +50,8 @@ export function ServiceMessagesPanel(props: {
   const status = checkStatus(state);
   const panel = open && (
     <section className="panel messages-panel" id="service-messages" aria-label="Messages 消息">
-      <DockedPanelTitleStrip en="Messages" zh="消息" detail={state.check && state.check.revision !== state.revision ? `Checked revision · 检查修订 ${state.check.revision}` : undefined} />
+      <DockedPanelTitleStrip en="Messages" zh="消息"
+        detail={report && status === 'not_checked' ? 'Current draft not checked · 当前草稿尚未检查' : undefined} />
       <div className="messages">
         {state.failure !== null && (
           <div className="message failure" role="alert">

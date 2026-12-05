@@ -68,7 +68,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   assert.equal(job.result_directory, null);
   assert.equal(dirname(child.output), join(projects, 'simulation_results', 'Specimen'));
   assert.match(basename(child.output), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-1$/);
-  assert.equal(job.project_revision, 0);
+  assert.equal(job.project_name, 'Specimen');
   assert.equal((await command('cancel_job', { job_id: job.job_id + 1 })).ok, false);
   await child.instruct('advance');
   await t.waitFor(async () => {
@@ -84,7 +84,8 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
   const ended = (await command('cancel_job', { job_id: job.job_id })).result.job;
   assert.equal(ended.result_directory, child.output);
   assert.equal(ended.reason, null);
-  assert.deepEqual([ended.status, ended.project_revision, ended.failure_record], ['completed', 0, null]);
+  assert.deepEqual([ended.status, ended.failure_record], ['completed', null]);
+  assert.ok(!Object.hasOwn(ended, 'project_revision'));
   assert.deepEqual((await command('get_job')).result.job, ended);
   assert.equal((await command('clear_job', { job_id: job.job_id })).result.job, null);
   assert.equal((await command('get_job')).result.job, null);
@@ -94,7 +95,7 @@ test('a frozen job survives edits, undo, Save As and new HTTP requests; publicat
 
   const next = (await command('start_job')).result.job;
   assert.equal(next.result_directory, null);
-  assert.equal(next.project_revision, 4);
+  assert.equal(next.project_name, 'Renamed');
   const second = await worker();
   assert.equal((await command('cancel_job', { job_id: next.job_id })).result.job.status, 'cancelled');
   assert.equal(existsSync(dirname(second.file)), false);

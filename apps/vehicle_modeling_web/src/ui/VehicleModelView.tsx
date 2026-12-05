@@ -31,7 +31,6 @@ export function VehicleModelView(props: {
   vehicle: OpenedVehicle | null;
   visualGeometry: VisualGeometry | null;
   preview: Preview | null;
-  revision: number;
   stale: boolean;
   selection: ElementReference | null;
   /** The latest check's refusals, shown while there is no drawing. */
@@ -146,11 +145,8 @@ export function VehicleModelView(props: {
           </div>
           {props.stale && (
             <div className="stale-badge" role="status">
-              <span className="en">Stale</span>
+              <span className="en">Stale preview</span>
               <span className="zh">预览已过期</span>
-              <span className="detail">
-                Preview {preview.projectRevision} · Model {props.revision}
-              </span>
             </div>
           )}
           <div className="legend">

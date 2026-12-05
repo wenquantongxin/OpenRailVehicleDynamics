@@ -41,7 +41,7 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
       </div>
       {job && <div className="job-summary">
         <strong role="status"><BilingualTitleText title={statusTitles[job.status]} /></strong>
-        <span>{job.project_name} · Revision <span className="zh">修订</span> {job.project_revision}</span>
+        <span>{job.project_name}</span>
         {running && job.phase && <span>Stage <span className="zh">阶段</span> · {job.phase}</span>}
         {job.result_directory && <div className="job-detail">Result directory <span className="zh">结果目录</span> · <code>{job.result_directory}</code>{' '}
           <button type="button" className="chip" onClick={() => onViewResults(job.result_directory!)}>View results <span className="zh">查看结果</span></button>

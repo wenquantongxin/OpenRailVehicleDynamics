@@ -113,14 +113,6 @@ export function VehicleModelingTopBar(props: {
           <ActionRefusal refusal={state.commandRefusal} source="redo" />
         </div>
         {(!state.modelOnly || state.failure) && props.messages}
-        {opened && (
-          <span className="meta">
-            <span className="k">
-              Revision <span className="zh">修订</span>
-            </span>
-            <span className="v">{state.revision}</span>
-          </span>
-        )}
       </div>
     </header>
   );

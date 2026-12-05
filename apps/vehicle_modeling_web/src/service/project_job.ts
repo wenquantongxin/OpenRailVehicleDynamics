@@ -2,7 +2,6 @@
 export interface ProjectJob {
   job_id: number;
   project_name: string;
-  project_revision: number;
   status: 'running' | 'completed' | 'cancelled' | 'failed';
   phase: string | null;
   time_seconds: number | null;

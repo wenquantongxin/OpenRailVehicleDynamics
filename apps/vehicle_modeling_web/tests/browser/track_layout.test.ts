@@ -102,8 +102,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   const beforeEdit = await placed;
   assert.ok(beforeEdit.path_frames.some((p: { origin: number[] }) => Math.abs(p.origin[1]!) > 1));
   const canvas = page.locator('canvas');
-  const pointAtVehicle = async (revision: number) => {
-    await page.locator('header .meta').getByText(String(revision), { exact: true }).waitFor();
+  const pointAtVehicle = async () => {
     const box = await canvas.boundingBox();
     assert.ok(box);
     // In the side view the carbody shell lies above the gap over the running gear.
@@ -111,7 +110,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
     await page.locator('.hover-label:visible').filter({ hasText: 'Rigid body · carbody' }).waitFor();
   };
   await page.getByRole('button', { name: /Side 侧视/ }).click();
-  await pointAtVehicle(beforeEdit.project_revision);
+  await pointAtVehicle();
   await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
   await page.locator('[data-property="station_node_spacing_meters"] input').waitFor();
   assert.equal(await page.locator('[data-property="start_track_station_meters"]').count(), 0);
@@ -130,7 +129,7 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   assert.ok(Math.abs(curved.origin_in_drawing_frame_meters[1]!) > 1);
   assert.ok(Math.abs(curved.rotation_drawing_from_body[2]![1]!) > 0.05);
   await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
-  await pointAtVehicle(onCurve.project_revision);
+  await pointAtVehicle();
   await page.locator('.legend').getByText('网格：线路坐标系', { exact: true }).waitFor();
   await page.getByRole('img', { name: 'World axes 世界坐标轴' }).waitFor();
   for (const preset of ['Plan 俯视', 'Side 侧视']) {
@@ -161,12 +160,12 @@ test('choosing a curve places the vehicle on it and a confirmed replacement take
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[0]! - stationMeters) < 1e-9);
   assert.equal(sent.filter((command) => command === 'replace_track_geometry').length, 1);
   assert.ok(Math.abs(level.origin_in_drawing_frame_meters[1]!) < 0.01);
-  await pointAtVehicle(onStraight.project_revision);
+  await pointAtVehicle();
   const undone = nextPreview();
   await page.getByRole('button', { name: /Undo/ }).click();
   const restored = await undone;
   assert.deepEqual(body(restored, 'carbody'), curved);
-  await pointAtVehicle(restored.project_revision);
+  await pointAtVehicle();
 });
 
 test('the gauge plot follows a cross-section edit, library replacement and undo', async (t) => {

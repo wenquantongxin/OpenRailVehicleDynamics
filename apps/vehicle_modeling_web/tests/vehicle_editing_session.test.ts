@@ -118,7 +118,7 @@ function elementsAskedAbout(service: FakeVehicleModelingService, since: number):
 const openingCommands = ['describe_element_kinds', 'get_visual_geometry', 'check', 'get_preview', 'get_outline', 'get_model_tree'];
 
 const runningJob: ProjectJob = {
-  job_id: 12, project_name: 'Example', project_revision: 3, status: 'running', phase: null,
+  job_id: 12, project_name: 'Example', status: 'running', phase: null,
   time_seconds: null, end_time_seconds: null, result_directory: null, reason: null, failure_record: null,
 };
 const jobAnswer = (job: ProjectJob | null) => ({ ok: true as const, session: null, result: { job } });

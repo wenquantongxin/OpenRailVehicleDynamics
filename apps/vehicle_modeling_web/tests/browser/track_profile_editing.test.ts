@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
 test('a line built from segments can be plotted, edited by radius and repaired from its refusal', async (t) => {
@@ -13,20 +14,17 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   await table('segments').click();
   const panel = page.locator('.sequence-editor');
   const form = (name: string) => page.locator(`[data-property="${name}"] input`);
-  const currentRevision = page.locator('header .meta').getByText(/^\d+$/);
-  const change = async (act: () => Promise<unknown>) => {
-    const next = Number(await currentRevision.innerText()) + 1;
-    await act();
-    await page.locator('header .meta').getByText(String(next), { exact: true }).waitFor();
-  };
   const setNumber = async (name: string, value: number) => {
     const input = form(name);
     await input.fill(String(value));
-    await change(() => input.press('Enter'));
+    await input.press('Enter');
+    await panel.locator('tr.selected').getByRole('cell', { name: String(value), exact: true }).waitFor();
   };
   const append = async (shape: string) => {
+    const index = await panel.locator('tbody tr').count();
     await panel.getByRole('combobox').selectOption(shape);
-    await change(() => panel.getByRole('button', { name: /Append/ }).click());
+    await panel.getByRole('button', { name: /Append/ }).click();
+    await panel.locator('tr.selected').getByRole('button', { name: String(index), exact: true }).waitFor();
   };
 
   const selectRow = (index: number) => panel.getByRole('button', { name: String(index), exact: true }).click();
@@ -34,7 +32,7 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   await setNumber('length_meters', 1000);
   await append('hermite_cubic_blend');
   await setNumber('length_meters', 200);
-  await change(() => page.locator('[data-property="end_side"] select').selectOption('right_arc'));
+  await page.locator('[data-property="end_side"] select').selectOption('right_arc');
   await setNumber('end_radius_meters', 600);
   await append('right_arc');
   await setNumber('length_meters', 800);
@@ -61,7 +59,9 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   assert.equal(await form('radius_meters').inputValue(), '500');
 
   const rangeForm = panel.locator('.sequence-range');
-  const revision = await currentRevision.innerText();
+  const send = modelingServerCommandChannel(origin);
+  const draft = await send('get_outline');
+  assert.ok(draft.ok);
   await rangeForm.getByRole('spinbutton', { name: /From/ }).fill('1000');
   await rangeForm.getByRole('spinbutton', { name: /To/ }).fill('1200');
   const sampling = (start: number | null) => page.waitForResponse((response) => {
@@ -76,7 +76,7 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   const full = sampling(null);
   await rangeForm.getByRole('button', { name: /Full range/ }).click();
   assert.deepEqual(await full, [0, 2000]);
-  assert.equal(await currentRevision.innerText(), revision);
+  assert.deepEqual(await send('get_outline'), draft, 'zoom and full range leave the draft and its undo state untouched');
 
   await setNumber('length_meters', -2);
   await selectRow(0);
@@ -86,9 +86,9 @@ test('a line built from segments can be plotted, edited by radius and repaired f
   await setNumber('length_meters', 800);
   await curve.waitFor();
   await append('straight');
-  await change(() => page.getByRole('button', { name: /Undo 撤销/ }).click());
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await panel.getByRole('button', { name: '3', exact: true }).waitFor({ state: 'detached' });
   await panel.getByRole('button', { name: '2', exact: true }).waitFor();
-  assert.equal(await panel.getByRole('button', { name: '3', exact: true }).count(), 0);
 });
 
 test('deleting a seam from a library curve and undoing restores its table', async (t) => {
@@ -99,7 +99,6 @@ test('deleting a seam from a library curve and undoing restores its table', asyn
   const replacement = page.locator('[data-row="replace_track_geometry"]');
   await replacement.getByRole('combobox').selectOption({ label: 'r300_centerline_superelevation_1100m' });
   await replacement.getByRole('button', { name: /Apply/ }).click();
-  await page.locator('header .meta').getByText('1', { exact: true }).waitFor();
   await page.locator('[data-row="curvature_profile"] .row-label').click();
   await page.locator('[data-subject="sequence/curvature_profile/seam_transitions/"] .row-label').click();
 
