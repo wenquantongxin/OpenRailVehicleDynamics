@@ -7,6 +7,7 @@ import type { Page } from 'playwright-core';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingServerCommandChannel } from '../../src/service/modeling_server_command_channel.ts';
 import { readProperties } from '../../src/service/vehicle_modeling_service_protocol.ts';
+import { formatResultTime, formatResultValue } from '../../src/ui/result_display_format.ts';
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
 import { openThreeCarProject, pickMiddleBogie } from './three_car_fixture.ts';
 
@@ -38,8 +39,11 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   await jobs.getByRole('button', { name: 'Run 运行' }).click();
   const reads: string[] = [];
   page.on('request', (request) => {
-    if (request.url().endsWith('/api/command')) reads.push(request.postDataJSON().command);
+    if (!request.url().endsWith('/api/command')) return;
+    const { command } = request.postDataJSON();
+    if (command !== 'read_sample') reads.push(command);
   });
+  const published = await jobs.locator('code').innerText();
   await jobs.getByRole('button', { name: 'View results 查看结果' }).click();
   await page.getByRole('checkbox', { name: /Position Z.*位置 Z/ }).check();
   const plot = page.getByRole('img', { name: /Position Z/ });
@@ -58,6 +62,16 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   assert.equal(await jump.inputValue(), '0.0005');
   await frameAt(page, 0.926963453);
   assert.equal(await jump.inputValue(), '0.927');
+  const [header, ...rows] = (await readFile(join(published, 'observations.tsv'), 'utf8')).trimEnd().split('\n');
+  const columns = header!.split('\t');
+  const timeColumn = columns.indexOf('time_nanoseconds');
+  const recorded = rows.map(row => row.split('\t')).find(fields => Number(fields[timeColumn]) === 926500000)!;
+  const sampleTime = formatResultTime(Number(recorded[timeColumn]), 'nanoseconds');
+  const sampleLabel = page.getByLabel('Sample time (s) 采样时刻 (s)');
+  await sampleLabel.filter({ hasText: sampleTime }).waitFor();
+  assert.equal(await sampleLabel.innerText(), sampleTime);
+  assert.equal(await page.getByLabel('Cursor value 游标数值').innerText(),
+    formatResultValue(Number(recorded[columns.indexOf('body.position_z_meters')])));
   await frameAt(page, 0.6);
   await frame.filter({ hasText: '0.6 s' }).waitFor();
   const playback = page.getByRole('region', { name: 'Playback 回放' });

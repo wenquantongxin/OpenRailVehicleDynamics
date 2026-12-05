@@ -35,8 +35,14 @@ class ResultTableIndex {
     std::vector<SampledResultCurve> ReadWindow(std::span<const ResultColumnSelection> selections,
                                                std::int64_t start_nanoseconds, std::int64_t end_nanoseconds,
                                                std::size_t pixel_width) const;
+    std::vector<std::optional<double>> ReadSample(std::span<const ResultColumnSelection> selections,
+                                                  std::int64_t time_nanoseconds) const;
 
   private:
+    template <typename Visitor>
+    void VisitValues(std::span<const ResultColumnSelection> selections, std::int64_t start_nanoseconds,
+                     std::int64_t end_nanoseconds, Visitor visit) const;
+
     struct FrameAnchor {
         std::int64_t time_nanoseconds;
         std::streamoff offset;

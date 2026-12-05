@@ -31,6 +31,11 @@ struct SampledResultCurve {
     std::vector<std::vector<ResultCurvePoint>> segments;
 };
 
+struct ResultCurveSample {
+    std::optional<std::int64_t> time_nanoseconds;
+    std::vector<std::optional<double>> values;
+};
+
 // Reads one published simulation result independently of its source project.
 // Tables are identified by filename and indexed in memory on first use.
 class SimulationResultCurves final {
@@ -49,6 +54,12 @@ class SimulationResultCurves final {
     [[nodiscard]] std::vector<SampledResultCurve> ReadWindow(
         std::string_view table, std::span<const std::size_t> channel_indices,
         std::int64_t start_nanoseconds, std::int64_t end_nanoseconds, std::size_t pixel_width);
+
+    // Read the latest output sample at or before the requested time. Before
+    // the first output its time is empty. Missing channel values (such as
+    // absent contact patches) are empty at the selected output time.
+    [[nodiscard]] ResultCurveSample ReadSample(std::string_view table,
+        std::span<const std::size_t> channel_indices, std::int64_t time_nanoseconds);
 
   private:
     class Catalogue;

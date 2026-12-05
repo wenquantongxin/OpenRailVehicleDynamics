@@ -1120,7 +1120,7 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   assert.equal(scene.frame_count, 3);
   assert.ok(scene.description.wheel_placements.length && scene.assets.visual_definition && scene.assets.track_drawing);
   const { channels } = (await accepted('list_channels', first)).result as {
-    channels: { quantity: string; title: { en: string; zh: string }; unit: string }[];
+    channels: { quantity: string; title: { en: string; zh: string }; unit: string; column_name: string }[];
   };
   const lateral = channels.findIndex((channel) => channel.quantity === 'lateral_meters');
   assert.ok(lateral >= 0);
@@ -1152,6 +1152,13 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
   const window = { table, channel_indices: [lateral], start_nanoseconds: 0, end_nanoseconds: 2000000, pixel_width: 100 };
   assert.deepEqual((await accepted('read_curves', { result_directory: tablesOnly, ...window })).result,
                    (await accepted('read_curves', { ...first, ...window })).result);
+  const [columns, ...rows] = (await readFile(join(tablesOnly, table), 'utf8')).trimEnd().split('\n').map(line => line.split('\t'));
+  const timeColumn = columns!.indexOf('time_nanoseconds');
+  const valueColumn = columns!.indexOf(channels[lateral]!.column_name);
+  const row = rows.find(fields => fields[timeColumn] === '1500000')!;
+  assert.deepEqual((await accepted('read_sample', {
+    result_directory: tablesOnly, table, channel_indices: [lateral], time_nanoseconds: 1750000,
+  })).result, { time_nanoseconds: 1500000, values: [Number(row[valueColumn])] });
 
   await accepted('set_property', { ...duration, value: '20' });
   await requestJob('start_job');

@@ -2,6 +2,8 @@
 // result_directory. open_result gives the time bounds, tables and scene availability.
 // list_channels gives the channel order for a table. read_curves returns each
 // selected channel in request order, with [time_nanoseconds, value] per point.
+// read_sample returns the preceding or coincident output time and selected
+// values at that time, using null for missing data.
 // read_scene gives the static scene. read_scene_frames returns recorded frames
 // in body slot order, starting with the frame current at the window's left edge.
 #include <algorithm>
@@ -108,6 +110,12 @@ Json QueryResult(const Json& request, std::optional<OpenResult>& opened) {
             channels.push_back(DescribeChannel(channel));
         }
         return {{"channels", std::move(channels)}};
+    }
+    if (command == "read_sample") {
+        const auto sample = curves.ReadSample(request.at("table").get_ref<const std::string&>(),
+            request.at("channel_indices").get<std::vector<std::size_t>>(),
+            request.at("time_nanoseconds").get<std::int64_t>());
+        return {{"time_nanoseconds", sample.time_nanoseconds}, {"values", sample.values}};
     }
     if (command == "read_curves") {
         const auto sampled = curves.ReadWindow(request.at("table").get_ref<const std::string&>(),

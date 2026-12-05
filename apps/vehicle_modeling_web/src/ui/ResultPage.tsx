@@ -4,6 +4,7 @@ import type { ResultChannel, ResultCurvesSession } from '../session/result_curve
 import { titleText } from './BilingualTitleText.tsx';
 import { CurvePlot, PlotRangeForm, usePlotPixelWidth } from './CurvePlot.tsx';
 import { CursorTimeInput, ScenePlayback } from './ScenePlayback.tsx';
+import { formatResultTime, formatResultValue } from './result_display_format.ts';
 import './result_page.css';
 
 function directoryName(directory: string) {
@@ -56,6 +57,9 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
   const { results, directory, object, table, channels, selected } = state;
   const run = results.find((entry) => entry.result_directory === directory);
   const haveTable = table !== '';
+  const sample = state.cursorSample;
+  const sampleTime = sample?.time_nanoseconds;
+  const missingValue = sample || state.sampleError ? '—' : '…';
   const plottedSeries = useMemo(
     () => new Map(Array.from(state.curves, ([index, segments]) => [index, [{ segments }]])), [state.curves],
   );
@@ -104,9 +108,15 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
               aria-label="Cursor (s) 游标 (s)" onChange={(event) => session.setCursor(event.target.valueAsNumber)} />
             <CursorTimeInput key={directory} session={session} />
           </div>
+          {selected.length > 0 && <span className="result-sample-time">
+            Sample time <span className="zh">采样时刻</span>{' '}
+            <output aria-label="Sample time (s) 采样时刻 (s)" aria-live="off">{sampleTime == null
+              ? missingValue : formatResultTime(sampleTime, 'nanoseconds')}</output> s
+          </span>}
         </div>}
         {state.hasScene && <ScenePlayback key={directory} session={session} />}
         {state.error && <p role="alert" className="result-error">{state.error}</p>}
+        {state.sampleError && <p role="alert" className="result-error">{state.sampleError}</p>}
         {!directory && <p className="result-prompt">Choose a run or open a result directory. <span className="zh">请选择运行记录或打开结果目录。</span></p>}
         {directory && !state.error && !state.loading && selected.length === 0 && (
           <p className="result-prompt">{channels.length
@@ -116,12 +126,15 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
         {state.loading && <p className="result-prompt" role="status">Loading… <span className="zh">读取中…</span></p>}
         {selected.length > 0 && <p className="result-gesture">Drag the cursor to scrub · Drag the plot to zoom <span className="zh">拖动游标定位 · 拖选绘图区放大</span></p>}
         <div className="result-plots" ref={plotContainer}>
-          {selected.map((index) => {
+          {selected.map((index, position) => {
             const channel = channels[index]!;
             const name = quantityName(channel);
             const series = plottedSeries.get(index);
+            const value = sample?.values[position];
             return <figure className="result-plot" key={index}>
-              <figcaption><strong>{name}</strong><span>{channel.unit}</span></figcaption>
+              <figcaption><strong>{name}</strong><span>
+                <output aria-label="Cursor value 游标数值" aria-live="off">{value == null ? missingValue : formatResultValue(value)}</output>{' '}{channel.unit}
+              </span></figcaption>
               {series && pixelWidth > 0 && <CurvePlot label={`${name} (${channel.unit})`}
                 horizontalLabel="Time 时间 (s)" verticalLabel={`(${channel.unit})`} pixelWidth={pixelWidth}
                 series={series} interaction={{ range: state.window, cursor: state.cursor,

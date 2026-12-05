@@ -170,12 +170,12 @@ ResultTableIndex::ResultTableIndex(std::filesystem::path path) : path_(std::move
     }
 }
 
-std::vector<SampledResultCurve> ResultTableIndex::ReadWindow(
+template <typename Visitor>
+void ResultTableIndex::VisitValues(
     std::span<const ResultColumnSelection> selections, std::int64_t start_nanoseconds,
-    std::int64_t end_nanoseconds, std::size_t pixel_width) const {
-    std::vector<WindowCurve> curves(selections.size());
+    std::int64_t end_nanoseconds, Visitor visit) const {
     if (anchors_.empty() || selections.empty())
-        return std::vector<SampledResultCurve>(selections.size());
+        return;
 
     std::multimap<RowIdentity, std::size_t> by_object;
     auto last_column = std::max({sample_column_, time_column_, object_column_.value_or(0),
@@ -188,28 +188,46 @@ std::vector<SampledResultCurve> ResultTableIndex::ReadWindow(
     const auto after = std::ranges::upper_bound(anchors_, start_nanoseconds, {}, &FrameAnchor::time_nanoseconds);
     auto input = OpenTable(path_);
     input.seekg((after == anchors_.begin() ? after : std::prev(after))->offset);
-    const auto start = static_cast<std::uint64_t>(start_nanoseconds);
-    const auto duration = static_cast<std::uint64_t>(end_nanoseconds) - start;
     std::string line;
     std::vector<std::string_view> fields;
     while (std::getline(input, line)) {
-        SplitColumns(line, last_column + 1, fields);
+        SplitColumns(line, time_column_ + 1, fields);
         const auto time = ReadNumber<std::int64_t>(fields.at(time_column_));
         if (time < start_nanoseconds)
             continue;
         if (time > end_nanoseconds)
             break;
-        const auto elapsed = static_cast<std::uint64_t>(time) - start;
-        const auto pixel = time == end_nanoseconds ? pixel_width - 1 :
-            static_cast<std::size_t>(static_cast<long double>(elapsed) * pixel_width / duration);
+        SplitColumns(line, last_column + 1, fields);
         const auto sample = ReadNumber<std::uint64_t>(fields.at(sample_column_));
         const auto [begin, end] = by_object.equal_range(IdentifyRow(fields, object_column_, ordinal_column_));
         for (auto match = begin; match != end; ++match) {
             const auto index = match->second;
-            curves[index].Append(sample, {time, ReadNumber<double>(fields.at(selections[index].column))},
-                                 pixel, pixel_width);
+            visit(index, sample, ResultCurvePoint{time, ReadNumber<double>(fields.at(selections[index].column))});
         }
     }
+}
+
+std::vector<std::optional<double>> ResultTableIndex::ReadSample(
+    std::span<const ResultColumnSelection> selections, std::int64_t time_nanoseconds) const {
+    std::vector<std::optional<double>> values(selections.size());
+    VisitValues(selections, time_nanoseconds, time_nanoseconds,
+        [&](std::size_t index, std::uint64_t, ResultCurvePoint point) { values[index] = point.value; });
+    return values;
+}
+
+std::vector<SampledResultCurve> ResultTableIndex::ReadWindow(
+    std::span<const ResultColumnSelection> selections, std::int64_t start_nanoseconds,
+    std::int64_t end_nanoseconds, std::size_t pixel_width) const {
+    std::vector<WindowCurve> curves(selections.size());
+    const auto start = static_cast<std::uint64_t>(start_nanoseconds);
+    const auto duration = static_cast<std::uint64_t>(end_nanoseconds) - start;
+    VisitValues(selections, start_nanoseconds, end_nanoseconds,
+        [&](std::size_t index, std::uint64_t sample, ResultCurvePoint point) {
+            const auto elapsed = static_cast<std::uint64_t>(point.time_nanoseconds) - start;
+            const auto pixel = point.time_nanoseconds == end_nanoseconds ? pixel_width - 1 :
+                static_cast<std::size_t>(static_cast<long double>(elapsed) * pixel_width / duration);
+            curves[index].Append(sample, point, pixel, pixel_width);
+        });
     std::vector<SampledResultCurve> result;
     for (auto& curve : curves)
         result.push_back(curve.Finish());

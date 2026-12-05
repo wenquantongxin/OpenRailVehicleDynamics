@@ -82,8 +82,10 @@ void WriteFixture(const fs::path& directory) {
                           '\t' + std::to_string(sample * 0.001) + '\t';
         const auto value = pattern[sample % pattern.size()];
         observations << keys << value << '\t' << -value << "\t0\t42\n";
-        patches << keys << "car.1.left\t0\t" << 2 * sample << '\n' << keys << "car.1.right\t0\t" << sample << '\n';
-        if (sample != 2048) patches << keys << "car.1.right\t1\t" << kLastSample + sample << '\n';
+        if (sample != 2050) {
+            patches << keys << "car.1.left\t0\t" << 2 * sample << '\n' << keys << "car.1.right\t0\t" << sample << '\n';
+            if (sample != 2048) patches << keys << "car.1.right\t1\t" << kLastSample + sample << '\n';
+        }
         states << keys << "1\t0\t0\t0\t0\t0\t2\t3\t0\t8\t0\t0\t0\t4\t0\t0\t5\t6\t0\t9\t0\t7\n";
         linear << keys << "member.A\t1\n" << keys << "member.B\t2\n";
         hysteresis << keys << "member.A\t9\n";
@@ -126,6 +128,18 @@ void VerifyCurves(const fs::path& directory) {
     CheckSegment(peaks.at(1).segments.at(0), {{0, 0}, {kPeriod, 19}, {3 * kPeriod, -7}, {5 * kPeriod, 3}});
     const auto raw = result.ReadWindow("observations.tsv", selection, kPeriod + 1, 4 * kPeriod, 8);
     CheckSegment(raw.at(1).segments.at(0), {{2 * kPeriod, 4}, {3 * kPeriod, -7}, {4 * kPeriod, 8}});
+    using Values = std::vector<std::optional<double>>;
+    for (const auto time : {2 * kPeriod, 3 * kPeriod - 1}) {
+        const auto sample = result.ReadSample("observations.tsv", selection, time);
+        Require(sample.time_nanoseconds == 2 * kPeriod && sample.values == Values{-4, 4},
+                "cursor must select the original sample even when the plot omitted it");
+    }
+    const auto before = result.ReadSample("observations.tsv", selection, -1);
+    Require(!before.time_nanoseconds && before.values == Values{std::nullopt, std::nullopt},
+            "there is no cursor sample before the first output");
+    const auto after = result.ReadSample("observations.tsv", selection, kLastSample * kPeriod + 1);
+    Require(after.time_nanoseconds == kLastSample * kPeriod && after.values == Values{-8, 8},
+            "cursor after the last output must keep its time and values");
 
     const auto& state = result.channels("continuous_states.tsv");
     const std::array indices{
@@ -151,6 +165,12 @@ void VerifyCurves(const fs::path& directory) {
     CheckSegment(intermittent.at(0), {{2046 * kPeriod, 6142}, {2047 * kPeriod, 6143}});
     CheckSegment(intermittent.at(1), {{2049 * kPeriod, 6145}});
     CheckSegment(contacts.at(1).segments.at(0), {{2046 * kPeriod, 4092}, {2049 * kPeriod, 4098}});
+    const auto one_patch_missing = result.ReadSample("contact_patches.tsv", patch_indices, 2048 * kPeriod + 1);
+    Require(one_patch_missing.time_nanoseconds == 2048 * kPeriod &&
+            one_patch_missing.values == Values{std::nullopt, 4096}, "a missing patch has no cursor value");
+    const auto no_patches = result.ReadSample("contact_patches.tsv", patch_indices, 2050 * kPeriod);
+    Require(no_patches.time_nanoseconds == 2050 * kPeriod &&
+            no_patches.values == Values{std::nullopt, std::nullopt}, "an output may have no patch rows at all");
 
     const auto check_element = [&](const char* table, const char* column, const char* name, double value) {
         const std::array index{Channel(result.channels(table), column, name, "N")};

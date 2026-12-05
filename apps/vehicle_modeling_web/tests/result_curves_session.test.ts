@@ -22,6 +22,8 @@ function reader() {
       case 'list_results': return accepted({ results: [location] });
       case 'open_result': return accepted(bounds);
       case 'list_channels': return accepted({ channels: fields.table === 'samples' ? channels : [{ ...channels[1], patch_ordinal: 0 }] });
+      case 'read_sample':
+        return accepted({ time_nanoseconds: fields.time_nanoseconds, values: fields.channel_indices });
       case 'read_curves':
         return accepted({ curves: (fields.channel_indices as number[]).map(index => ({
           segments: [[[fields.start_nanoseconds, index]], [[fields.end_nanoseconds, 2 * index]]],
@@ -144,27 +146,32 @@ test('the displayed frame holds while the next block loads and late frames canno
   assert.deepEqual([session.state.hasScene, session.state.frame, session.state.scene], [false, null, null]);
 });
 
-test('selected quantities share a window, read by actual width; the shared cursor moves without another read', async () => {
+test('selected quantities share a window and cursor; moving the cursor reads one row without rereading curves', async () => {
   const { send, requests } = reader();
   const session = new ResultCurvesSession(send);
   await session.open(location.result_directory);
   session.selectObject('B');
   await session.toggleChannel(2);
-  assert.equal(requests.at(-1)!.command, 'list_channels', 'wait for plot width');
+  const curveReads = () => requests.filter(({ command }) => command === 'read_curves');
+  assert.equal(curveReads().length, 0, 'wait for plot width');
   await session.setPixelWidth(320);
   await session.toggleChannel(1);
   await session.setWindow([2.001, 4.2]);
-  assert.deepEqual(requests.at(-1)!.fields, {
+  assert.deepEqual(curveReads().at(-1)!.fields, {
     result_directory: location.result_directory, table: 'samples', channel_indices: [2, 1], pixel_width: 320,
     start_nanoseconds: 2_001_000_000, end_nanoseconds: 4_200_000_000,
   });
   assert.deepEqual(session.state.curves.get(2), [[[2.001, 2]], [[4.2, 4]]], 'preserve gaps and original sample times');
   assert.deepEqual(session.state.curves.get(1), [[[2.001, 1]], [[4.2, 2]]]);
   assert.equal(session.state.cursor, 2.001);
-  const beforeCursor = requests.length;
-  session.setCursor(3.1);
+  const beforeCursor = curveReads().length;
+  await session.setCursor(3.1);
   assert.equal(session.state.cursor, 3.1);
-  assert.equal(requests.length, beforeCursor);
+  assert.equal(curveReads().length, beforeCursor);
+  assert.deepEqual(requests.at(-1), { command: 'read_sample', fields: {
+    result_directory: location.result_directory, table: 'samples', channel_indices: [2, 1], time_nanoseconds: 3_100_000_000,
+  } });
+  assert.deepEqual(session.state.cursorSample, { time_nanoseconds: 3_100_000_000, values: [2, 1] });
   await session.resetWindow();
   assert.deepEqual(session.state.window, [1, 6]);
   assert.equal(session.state.cursor, 3.1);
@@ -173,6 +180,47 @@ test('selected quantities share a window, read by actual width; the shared curso
   session.selectObject('A');
   assert.deepEqual(session.state.selected, []);
   assert.equal(session.state.curves.size, 0);
+});
+
+test('a pending cursor read skips intermediate positions and cannot overwrite a new selection', async () => {
+  const { send, requests } = reader();
+  let release!: (answer: ServiceAnswer) => void;
+  let hold = false;
+  const session = new ResultCurvesSession((command, fields) => {
+    const answer = send(command, fields);
+    if (hold && command === 'read_sample') return new Promise(resolve => { release = resolve; });
+    return answer;
+  });
+  await session.open(location.result_directory);
+  session.selectObject('B');
+  await session.toggleChannel(1);
+  const publishedTimes: (number | null)[] = [];
+  const unsubscribe = session.subscribe(() => {
+    if (session.state.cursorSample) publishedTimes.push(session.state.cursorSample.time_nanoseconds);
+  });
+  hold = true;
+  const first = session.setCursor(2);
+  const skipped = session.setCursor(3);
+  const last = session.setCursor(4);
+  const selection = session.toggleChannel(2);
+  const ticks = () => requests.filter(({ command }) => command === 'read_sample').map(({ fields }) => fields.time_nanoseconds);
+  assert.deepEqual(ticks(), [1e9, 2e9]);
+  assert.equal(session.state.cursorSample, null);
+  hold = false;
+  release(accepted({ time_nanoseconds: 2e9, values: [900] }));
+  await Promise.all([first, skipped, last, selection]);
+  unsubscribe();
+  assert.deepEqual(ticks(), [1e9, 2e9, 4e9]);
+  assert.deepEqual(publishedTimes, [4e9]);
+  assert.deepEqual(session.state.cursorSample, { time_nanoseconds: 4e9, values: [1, 2] });
+
+  hold = true;
+  const late = session.setCursor(5);
+  await session.selectTable('patches');
+  release({ ok: false, refusal: { subject: null, property: null, message: 'late refusal' } });
+  await late;
+  assert.equal(session.state.cursorSample, null);
+  assert.equal(session.state.sampleError, null);
 });
 
 test('late curve and catalogue replies cannot replace the latest directory, selection or error', async () => {

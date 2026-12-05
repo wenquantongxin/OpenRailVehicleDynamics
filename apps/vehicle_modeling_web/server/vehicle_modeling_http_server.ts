@@ -96,6 +96,7 @@ export async function startVehicleModelingHttpServer(options: VehicleModelingHtt
       case 'open_result':
       case 'list_channels':
       case 'read_curves':
+      case 'read_sample':
       case 'read_scene':
       case 'read_scene_frames': {
         reader ??= new JsonLineCommandProcess(options.resultCommand ?? 'orvd_read_simulation_results', [],

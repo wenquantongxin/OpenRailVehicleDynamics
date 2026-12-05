@@ -12,6 +12,11 @@ export interface ResultChannel {
   patch_ordinal: number | null;
 }
 
+interface CursorSample {
+  time_nanoseconds: number | null;
+  values: (number | null)[];
+}
+
 export interface ResultCurvesState {
   results: { project_name: string; result_directory: string }[];
   listing: boolean;
@@ -27,6 +32,8 @@ export interface ResultCurvesState {
   extent: PlotRange;
   window: PlotRange;
   cursor: number;
+  cursorSample: CursorSample | null;
+  sampleError: string | null;
   hasScene: boolean;
   scene: RecordedScene | null;
   frame: RecordedSceneFrame | null;
@@ -36,7 +43,9 @@ export interface ResultCurvesState {
   error: string | null;
 }
 
+const emptySample = { cursorSample: null, sampleError: null };
 const emptySelection = {
+  ...emptySample,
   channels: [], object: '', selected: [], curves: new Map<number, PlotRange[][]>(),
 };
 const nanosecondsPerSecond = 1e9;
@@ -63,6 +72,7 @@ export class ResultCurvesSession {
   private readonly send: SendCommand;
   private readonly listeners = new Set<() => void>();
   private pixelWidth = 0;
+  private cursorRead: Promise<void> | null = null;
   private frameBlock: FrameBlock | null = null;
   private readonly latest = { list: 0, view: 0, scene: 0, frames: 0 };
   private current: ResultCurvesState = {
@@ -144,12 +154,13 @@ export class ResultCurvesSession {
   selectObject(object: string) {
     if (object === this.current.object) return;
     ++this.latest.view;
-    this.publish({ object, selected: [], curves: new Map(), loading: null, error: null });
+    this.publish({ object, selected: [], curves: new Map(), ...emptySample, loading: null, error: null });
   }
 
-  toggleChannel(index: number): Promise<void> {
+  async toggleChannel(index: number): Promise<void> {
     const { selected } = this.current;
-    return this.sample({ selected: selected.includes(index) ? selected.filter((chosen) => chosen !== index) : [...selected, index] });
+    const next = selected.includes(index) ? selected.filter((chosen) => chosen !== index) : [...selected, index];
+    await Promise.all([this.sample({ selected: next, ...emptySample }), this.readCursorSample()]);
   }
 
   async setWindow(seconds: PlotRange): Promise<void> {
@@ -193,25 +204,52 @@ export class ResultCurvesSession {
   private async placeCursor(seconds: number, playing: boolean, window = this.current.window) {
     const tick = nanoseconds(Math.max(window[0], Math.min(window[1], seconds)));
     const cursor = tick / nanosecondsPerSecond;
-    const { directory, scene, extent } = this.current;
+    const { directory, scene, extent, frame } = this.current;
+    const moved = cursor !== this.current.cursor;
     const block = this.frameBlock;
-    if (!scene || (block && block.start <= tick && tick <= block.end)) {
-      this.publish({ cursor, window, playing, frame: block?.frames ? frameAt(block.frames, tick) : this.current.frame });
-      return;
-    }
+    const inBlock = block && block.start <= tick && tick <= block.end;
+    this.publish({ cursor, window, playing, frame: inBlock && block.frames ? frameAt(block.frames, tick) : frame,
+      ...(moved && emptySample) });
+    const sample = moved ? this.readCursorSample() : undefined;
+    if (!scene || inBlock) return sample;
     const origin = nanoseconds(extent[0]);
     const width = nanoseconds(scene.description.nominal_sample_period_seconds) * intervalsPerFrameBlock;
     const start = origin + Math.floor((tick - origin) / width) * width;
     const end = Math.min(start + width, nanoseconds(extent[1]));
     const requested: FrameBlock = { start, end, frames: null };
     this.frameBlock = requested;
-    this.publish({ cursor, window, playing });
-    await this.query<{ frames: RecordedSceneFrame[] }>('frames', 'read_scene_frames', {
+    await Promise.all([sample, this.query<{ frames: RecordedSceneFrame[] }>('frames', 'read_scene_frames', {
       result_directory: directory, start_nanoseconds: start, end_nanoseconds: end,
     }, ({ frames }) => {
       requested.frames = frames;
       this.publish({ frame: frameAt(frames, nanoseconds(this.current.cursor)) });
-    });
+    })]);
+  }
+
+  private readCursorSample() {
+    if (this.current.selected.length) return this.cursorRead ??= this.readLatestSample();
+  }
+
+  private async readLatestSample() {
+    // Keep at most one row read in flight. If the cursor or selection moves,
+    // discard that reply and read only the latest position and channels.
+    while (this.current.selected.length) {
+      const { directory, table, selected, cursor } = this.current;
+      const stillCurrent = () => this.current.selected === selected && this.current.cursor === cursor;
+      try {
+        const answer = await this.send('read_sample', {
+          result_directory: directory, table, channel_indices: selected, time_nanoseconds: nanoseconds(cursor),
+        });
+        if (!stillCurrent()) continue;
+        if (!answer.ok) throw new Error(answer.refusal.message);
+        this.publish({ cursorSample: answer.result as CursorSample });
+      } catch (problem) {
+        if (!stillCurrent()) continue;
+        this.publish({ sampleError: problem instanceof Error ? problem.message : String(problem) });
+      }
+      break;
+    }
+    this.cursorRead = null;
   }
 
   async setPixelWidth(width: number): Promise<void> {

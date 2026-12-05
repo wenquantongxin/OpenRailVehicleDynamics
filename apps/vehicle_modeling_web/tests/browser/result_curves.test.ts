@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { rename } from 'node:fs/promises';
+import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { formatResultTime, formatResultValue } from '../../src/ui/result_display_format.ts';
 import { modelingBrowser } from './modeling_browser.ts';
 
 test('a completed cube run opens its height curve and leaves the modelling draft in place', async (t) => {
@@ -97,4 +98,40 @@ test('a previous wheelset run shares a time window and cursor across displacemen
   await surface.click({ position: { x: bounds.width * 0.4, y: bounds.height / 2 } });
   await page.waitForFunction(() => Math.abs(Number(document.querySelector<HTMLInputElement>('[aria-label="Cursor (s) 游标 (s)"]')!.value) - 0.4) < 0.005);
   assert.equal(await lateral.locator('.plot-cursor').getAttribute('x1'), await yaw.locator('.plot-cursor').getAttribute('x1'));
+
+  const slider = page.getByRole('slider', { name: 'Cursor (s) 游标 (s)' });
+  const dragArea = await surface.boundingBox();
+  assert.ok(dragArea);
+  const dragY = dragArea.y + dragArea.height / 2;
+  const chartReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/command')) chartReads.push(request.postDataJSON().command);
+  });
+  await page.mouse.move(dragArea.x + Number(await slider.inputValue()) * dragArea.width, dragY);
+  await page.mouse.down();
+  await page.mouse.move(dragArea.x + 0.71327 * dragArea.width, dragY, { steps: 6 });
+  await page.mouse.up();
+  const cursor = Number(await slider.inputValue());
+  assert.ok(Math.abs(cursor - 0.71327) < 0.005);
+
+  const observations = await readFile(join(published, 'observations.tsv'), 'utf8');
+  const [header, ...rows] = observations.trimEnd().split('\n');
+  const columns = header!.split('\t');
+  const time = columns.indexOf('time_nanoseconds');
+  const samples = rows.map((row) => row.split('\t'));
+  const next = samples.findIndex((row) => Number(row[time]) > Math.round(cursor * 1e9));
+  assert.ok(next > 0);
+  const sample = samples[next - 1]!;
+  const sampleTick = Number(sample[time]);
+  assert.ok(sampleTick < Math.round(cursor * 1e9), 'the dragged cursor falls between recorded samples');
+  const sampleTime = formatResultTime(sampleTick, 'nanoseconds');
+  const sampleLabel = page.getByLabel('Sample time (s) 采样时刻 (s)');
+  await sampleLabel.filter({ hasText: sampleTime }).waitFor();
+  assert.equal(await sampleLabel.innerText(), sampleTime);
+  for (const [plot, column] of [[lateral, 'lateral_meters'], [yaw, 'yaw_radians']] as const) {
+    const value = page.locator('figure').filter({ has: plot }).getByLabel('Cursor value 游标数值');
+    assert.equal(await value.innerText(), formatResultValue(Number(sample[columns.indexOf(`front_leading_wheelset.${column}`)])));
+  }
+  assert.ok(chartReads.includes('read_sample'));
+  assert.ok(!chartReads.includes('read_curves'), 'dragging the cursor keeps the plotted curves');
 });

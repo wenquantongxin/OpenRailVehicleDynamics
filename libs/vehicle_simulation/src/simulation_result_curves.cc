@@ -156,6 +156,12 @@ class IndexedCurveTable {
         }
     }
 
+    std::vector<internal::ResultColumnSelection> Select(std::span<const std::size_t> indices) const {
+        std::vector<internal::ResultColumnSelection> selected;
+        for (const auto channel : indices) selected.push_back(selections.at(channel));
+        return selected;
+    }
+
     internal::ResultTableIndex index;
     std::vector<ResultCurveChannel> channels;
     std::vector<internal::ResultColumnSelection> selections;
@@ -218,9 +224,25 @@ std::vector<SampledResultCurve> SimulationResultCurves::ReadWindow(
     if (start_nanoseconds > end_nanoseconds || pixel_width == 0)
         throw std::invalid_argument("result curve window requires ordered times and a positive pixel width");
     const auto& opened = catalogue_->Open(table);
-    std::vector<internal::ResultColumnSelection> selections;
-    for (const auto channel : channel_indices) selections.push_back(opened.selections.at(channel));
-    return opened.index.ReadWindow(selections, start_nanoseconds, end_nanoseconds, pixel_width);
+    return opened.index.ReadWindow(opened.Select(channel_indices), start_nanoseconds, end_nanoseconds, pixel_width);
+}
+
+ResultCurveSample SimulationResultCurves::ReadSample(std::string_view table,
+    std::span<const std::size_t> channel_indices, std::int64_t time_nanoseconds) {
+    const auto& opened = catalogue_->Open(table);
+    const auto selections = opened.Select(channel_indices);
+    const auto start = start_time_nanoseconds();
+    if (time_nanoseconds < start)
+        return {std::nullopt, std::vector<std::optional<double>>(selections.size())};
+
+    // All tables share the published integer clock, including output times at
+    // which no contact patch produced a row.
+    const auto period = catalogue_->metadata.at("continuous_state_observation_contract")
+        .at("sample_period_nanoseconds").get<std::int64_t>();
+    if (period <= 0) throw std::invalid_argument("result sample period must be positive");
+    const auto time = std::min(time_nanoseconds, terminal_time_nanoseconds());
+    const auto sample_time = time - (time - start) % period;
+    return {sample_time, opened.index.ReadSample(selections, sample_time)};
 }
 
 }  // namespace orvd::vehicle_simulation
