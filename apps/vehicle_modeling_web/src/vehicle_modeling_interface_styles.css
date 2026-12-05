@@ -1124,6 +1124,11 @@ table.value.curve {
 
 .number-fields.count-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+}
+
+.number-fields.count-3 .coordinate-field .zh {
+  white-space: nowrap;
 }
 
 /* Names and numbers are typed in the monospace face, as they are shown. */
