@@ -24,8 +24,8 @@ import { WrappableElementName } from './WrappableElementName.tsx';
 // in a list of types, its kind as a quiet tag; another row shows its title. A
 // row that selects something selects it; a row that only groups opens and
 // closes, except under a filter, which opens what it shows; a row not provided
-// yet is greyed and takes no input. Indentation carries the level, and a
-// titled row says how many element rows stand directly under it. A row's "+"
+// yet is greyed, and its arrow or title toggles its note. Indentation carries
+// the level, and a titled row counts its direct element children. A row's "+"
 // creates what it offers, or attaches one of the bodies it lists.
 
 /** What every row of one tree is drawn with. */
@@ -55,7 +55,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
   if (filtered !== null && !filtered.shown.has(row.key)) return null;
   const element = subjectElement(row.subject);
   const address = row.subject && 'instance' in row.subject ? row.subject.instance : element?.name;
-  const opens = row.provided && row.children.length > 0;
+  const opens = row.provided ? row.children.length > 0 : row.note !== null;
   const open = opens && (filtered !== null ? filtered.open.has(row.key) : surroundings.openRows.has(row.key));
   // Under a filter the filter opens the rows, so a row shows whether it is open but is not opened or closed by hand.
   const toggles = opens && filtered === null;
@@ -86,7 +86,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
           </span>
         )
       )}
-      {row.note !== null && (
+      {row.note !== null && (row.provided || open) && (
         <span className="row-note">
           <BilingualTitleText title={row.note} />
         </span>
