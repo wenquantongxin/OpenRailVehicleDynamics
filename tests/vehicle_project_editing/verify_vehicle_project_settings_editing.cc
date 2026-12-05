@@ -68,7 +68,6 @@ constexpr std::string_view kGravity = "gravitational_acceleration_meters_per_sec
 const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsProperties = {
     {ProjectSettings::kGravity, std::string(kGravity)},
     {ProjectSettings::kSimulationSettings, "duration_seconds"},
-    {ProjectSettings::kSimulationSettings, "sample_period_seconds"},
     {ProjectSettings::kSimulationSettings, "frame_period_seconds"},
     {ProjectSettings::kSimulationSettings, "method"},
     {ProjectSettings::kSimulationSettings, "maximum_internal_steps_per_advance"},

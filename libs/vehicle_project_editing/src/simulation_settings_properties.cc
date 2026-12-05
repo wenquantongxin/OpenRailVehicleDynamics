@@ -197,10 +197,9 @@ SimulationSettingsProperties() {
                 [](auto& settings) -> auto& { return settings.duration_nanoseconds; }, true>())},
         {SimulationPropertyForField("sample_period_nanoseconds"),
          {"Output interval (s)", "输出间隔 (s)"},
-         Member(IntegerProperty<[](auto& settings) -> auto& {
-             return settings.sample_period_nanoseconds;
-         },
-                                true>())},
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::string>{[](const Record& settings) {
+             return SecondsText(std::to_string(settings.sample_period_nanoseconds));
+         }})},
         {SimulationPropertyForField("frame_period_nanoseconds"),
          {"Playback frame interval (s)", "回放帧间隔 (s)"},
          Member(IntegerProperty<

@@ -337,13 +337,16 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         current = values()
         assert set(current) == set(original) and [current[name] for name in tolerances] == changed
         assert edit("method", method)["revision"] == revision
-    edit(period, "0.00025")
+    rows = service.accepted("get_properties", subject=subject)["result"]["properties"]
+    assert not next(row for row in rows if row["name"] == period)["editable"]
+    refusal = service.refused("set_property", subject=subject, property=period, value="0.00025")
+    assert refusal["property"] == period and "read-only" in refusal["message"], refusal
     edit(frame_period, "1.000000001")
     check()  # May exceed the duration and need not be a multiple of the output interval.
     before_switch = values()
     edit("method", "newmark")
     initial = values()
-    assert initial[period] == before_switch[period] == "0.00025"
+    assert initial[period] == before_switch[period] == "0.0005"
     assert initial[step] == "0.0000125" and initial["newton.maximum_iterations"] == "12"
     assert not set(tolerances).intersection(initial)
     for family in ("translation", "angle", "quaternion"):
@@ -393,9 +396,6 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     edit(step, "0")
     check(step)
     edit(step, "1.25e-5")
-    edit(period, "0")
-    check(period)
-    edit(period, "0.0005")
     edit(duration, "-0.000000001")
     check(duration)
     edit(duration, "0.000500001")
