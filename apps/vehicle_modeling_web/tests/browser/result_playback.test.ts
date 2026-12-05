@@ -30,7 +30,7 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
   const interval = page.locator('[data-property="frame_period_seconds"] input');
-  await interval.fill('0.01');
+  await interval.fill('0.009999999');
   await interval.press('Enter');
   await page.getByText('Unsaved changes', { exact: true }).waitFor();
 
@@ -46,6 +46,18 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   await plot.locator('polyline').waitFor({ state: 'attached' });
   const frame = page.getByLabel('Frame time (s) 帧时刻 (s)');
   const cursor = page.getByRole('slider', { name: 'Cursor (s) 游标 (s)' });
+  const jump = page.getByRole('spinbutton', { name: 'Jump to time (s) 跳到时刻 (s)' });
+  // One nanosecond before the frame at 0.599999940 s, the jump field already reads 0.6.
+  await frameAt(page, 0.599999939);
+  assert.equal(await jump.inputValue(), '0.6');
+  await jump.focus();
+  await jump.press('Tab');
+  assert.equal(await cursor.getAttribute('value'), '0.599999939');
+  await frame.filter({ hasText: /^0\.59 s$/ }).waitFor();
+  await frameAt(page, 0.0005);
+  assert.equal(await jump.inputValue(), '0.0005');
+  await frameAt(page, 0.926963453);
+  assert.equal(await jump.inputValue(), '0.927');
   await frameAt(page, 0.6);
   await frame.filter({ hasText: '0.6 s' }).waitFor();
   const playback = page.getByRole('region', { name: 'Playback 回放' });

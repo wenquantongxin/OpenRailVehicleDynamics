@@ -178,7 +178,17 @@ test('the gauge plot follows a cross-section edit, library replacement and undo'
   await row.locator('.row-label').click();
   const gauge = page.locator('[data-property="track_gauge_meters"] input');
   const figure = page.getByRole('img', { name: /Nominal gauge/ });
-  const plotted = (value: string) => figure.getByText(value, { exact: true }).waitFor();
+  const svg = await figure.elementHandle();
+  // Read the gauge from the plotted line using two labelled heights on the vertical axis.
+  const plotted = (value: string) => page.waitForFunction(({ svg, value }) => {
+    const trace = svg!.querySelector('polyline');
+    const [a, b] = svg!.querySelectorAll<SVGTextElement>('.plot-grid text[dominant-baseline]');
+    if (!trace || !a || !b) return false;
+    const fraction = (trace.points.getItem(0).y - Number(a.getAttribute('y'))) /
+      (Number(b.getAttribute('y')) - Number(a.getAttribute('y')));
+    const gauge = Number(a.textContent) + fraction * (Number(b.textContent) - Number(a.textContent));
+    return Math.abs(gauge - Number(value)) < 1e-6;
+  }, { svg, value });
   const original = await gauge.inputValue();
   assert.equal(original, '1.435');
   await plotted(original);

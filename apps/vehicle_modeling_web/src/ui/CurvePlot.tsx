@@ -1,11 +1,11 @@
 import { memo, useEffect, useId, useState, type PointerEvent } from 'react';
 
 import type { PlotRange } from '../service/vehicle_modeling_service_protocol.ts';
+import { curvePlotAxes } from './curve_plot_axes.ts';
 
 const frame = { width: 680, left: 92, right: 20, top: 15, bottom: 42, height: 250 };
 const axisMargin = frame.left + frame.right;
 const plotHeight = frame.height - frame.top - frame.bottom;
-const ticks = [0, 0.25, 0.5, 0.75, 1];
 
 export function usePlotPixelWidth(fixedFrame = false) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -29,11 +29,6 @@ interface PlotInteraction {
   cursor: number;
   onCursor: (position: number) => void;
   onZoom: (range: PlotRange) => void;
-}
-
-function tickLabel(value: number, span: number): string {
-  const precision = Math.max(5, Math.ceil(Math.log10(Math.abs(value) / span)) + 2);
-  return Number(value.toPrecision(Math.min(precision, 16))).toString();
 }
 
 /** Drag the cursor to scrub, or drag the plot to select an interval. */
@@ -101,32 +96,21 @@ const PlotContent = memo(function PlotContent({ horizontalLabel, verticalLabel, 
   const hasPoints = yMin !== Infinity;
   if (!hasPoints) { xMin = yMin = 0; xMax = yMax = 1; }
   if (range) [xMin, xMax] = range;
-  let dx = xMax - xMin, dy = yMax - yMin;
-  if (equalScale) {
-    const unitsPerPixel = Math.max(dx / width, dy / plotHeight) || 1;
-    dx = width * unitsPerPixel;
-    dy = plotHeight * unitsPerPixel;
-  } else {
-    dx ||= 1;
-    dy ||= 1;
-  }
-  xMin += (xMax - xMin - dx) / 2;
-  yMin += (yMax - yMin - dy) / 2;
-  const pixelX = (x: number) => frame.left + (x - xMin) / dx * width;
-  const pixelY = (y: number) => frame.top + plotHeight - (y - yMin) / dy * plotHeight;
+  const { horizontal, vertical } = curvePlotAxes([xMin, xMax], [yMin, yMax], width, plotHeight, equalScale);
+  const pixelX = (x: number) => frame.left + (x - horizontal.min) / (horizontal.max - horizontal.min || 1) * width;
+  const pixelY = (y: number) => frame.top + plotHeight - (y - vertical.min) / (vertical.max - vertical.min) * plotHeight;
   return <>
     <defs><clipPath id={clip}><rect x={frame.left - 2} y={frame.top - 2} width={width + 4} height={plotHeight + 4} /></clipPath></defs>
-    {ticks.map((fraction) => {
-      const x = frame.left + width * fraction, y = frame.top + plotHeight * (1 - fraction);
-      return <g className="plot-grid" key={fraction}>
-        <line x1={x} x2={x} y1={frame.top} y2={frame.top + plotHeight} />
-        <text x={x} y={frame.top + plotHeight + 15} textAnchor={fraction === 1 ? 'end' : 'middle'}>{tickLabel(xMin + dx * fraction, dx)}</text>
-        {hasPoints && <>
-          <line x1={frame.left} x2={frame.left + width} y1={y} y2={y} />
-          <text x={frame.left - 6} y={y} textAnchor="end" dominantBaseline="middle">{tickLabel(yMin + dy * fraction, dy)}</text>
-        </>}
-      </g>;
-    })}
+    <g className="plot-grid">
+      {horizontal.ticks.map((tick) => <g key={tick}>
+        <line x1={pixelX(tick)} x2={pixelX(tick)} y1={frame.top} y2={frame.top + plotHeight} />
+        <text x={pixelX(tick)} y={frame.top + plotHeight + 15} textAnchor={tick === horizontal.max ? 'end' : 'middle'}>{tick}</text>
+      </g>)}
+      {hasPoints && vertical.ticks.map((tick) => <g key={tick}>
+        <line x1={frame.left} x2={frame.left + width} y1={pixelY(tick)} y2={pixelY(tick)} />
+        <text x={frame.left - 6} y={pixelY(tick)} textAnchor="end" dominantBaseline="middle">{tick}</text>
+      </g>)}
+    </g>
     <g clipPath={`url(#${clip})`}>
       {series.map((curve, index) => <g className="plot-series" key={index}>
         {curve.segments.map((segment, part) => segment.length === 1

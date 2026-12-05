@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ResultCurvesSession } from '../session/result_curves_session.ts';
 import { RecordedSceneViewport } from './RecordedSceneViewport.tsx';
 
-const seconds = new Intl.NumberFormat('en', { maximumFractionDigits: 9, useGrouping: false });
+const seconds = new Intl.NumberFormat('en', { maximumFractionDigits: 4, useGrouping: false });
 
 export function CursorTimeInput({ session }: { session: ResultCurvesSession }) {
   const [draft, setDraft] = useState<string | null>(null);
