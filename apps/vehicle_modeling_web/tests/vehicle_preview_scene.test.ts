@@ -257,6 +257,12 @@ test('a click picks what it hits; through x-ray parts, a mark comes before the b
   assert.deepEqual(scene.pick(raycaster), turnedBody);
   scene.setDisplay({ parts: 'xray', frames: true });
   assert.deepEqual(scene.pick(raycaster), frameNamedLikeBody);
+  // The exposed part of the frame's x axis also follows the shell's occlusion.
+  raycaster.params.Line.threshold = 0.005;
+  raycaster.set(world(4.2, 1, -10), new THREE.Vector3(0, -1, 0));
+  assert.deepEqual(scene.pick(raycaster), frameNamedLikeBody);
+  scene.setDisplay({ parts: 'solid', frames: true });
+  assert.deepEqual(scene.pick(raycaster), turnedBody);
 });
 
 test('with a body or one of its solids selected, another solid on that body is picked directly', () => {

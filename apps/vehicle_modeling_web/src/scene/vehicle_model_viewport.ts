@@ -19,6 +19,8 @@ import { WorldAxesIndicator } from './world_axes_indicator.ts';
 
 /** A press and release closer than this, in pixels, is a click; anything longer moved the camera. */
 const clickTolerancePixels = 4;
+/** Picking allowance on either side of an axis line, in screen pixels at the orbit target. */
+const axisPickTolerancePixels = 3;
 
 function allBodiesMovedOnTrack(before: Preview, after: Preview): boolean {
   return before.gridFrame !== null && after.gridFrame !== null &&
@@ -234,10 +236,10 @@ export class VehicleModelViewport {
     // With damping the camera keeps gliding for a while after a drag; each step is a change.
     this.controls.update();
     if (this.needsRender) {
-      this.preview?.fitMarksToScreen(this.camera, this.renderer.domElement.clientHeight);
+      const drawing = this.preview ?? this.recording;
+      drawing?.fitMarksToScreen(this.camera, this.renderer.domElement.height / this.renderer.getPixelRatio());
       this.renderer.render(this.scene, this.camera);
-      const root = this.preview?.root ?? this.recording?.root;
-      if (root) this.worldAxes.orient(this.camera.matrixWorldInverse, root.matrixWorld);
+      if (drawing) this.worldAxes.orient(this.camera.matrixWorldInverse, drawing.root.matrixWorld);
     }
     if (this.hoverAt !== null && (this.needsRender || this.hoverMoved)) this.showHover(this.hoverAt);
     this.needsRender = false;
@@ -249,6 +251,8 @@ export class VehicleModelViewport {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(pointer, this.camera);
+    const viewHeight = this.camera.getViewSize(this.controls.getDistance(), new THREE.Vector2()).y;
+    this.raycaster.params.Line.threshold = axisPickTolerancePixels * viewHeight / rect.height;
     return this.preview.pick(this.raycaster);
   }
 

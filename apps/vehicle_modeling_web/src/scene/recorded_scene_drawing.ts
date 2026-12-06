@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 
-import type { RecordedPart, RecordedPathFrame, RecordedScene, RecordedSceneFrame, RecordedWheelSection } from '../service/recorded_scene.ts';
+import type { RecordedFramePose, RecordedPart, RecordedScene, RecordedSceneFrame, RecordedWheelSection } from '../service/recorded_scene.ts';
 import type { MatrixRows } from '../service/vehicle_modeling_service_protocol.ts';
+import { frameMarker, markScaleForView, minimumMarkRadiusPixels } from './frame_marker_drawing.ts';
 import { buildWheelSection, standardWheelSectionSizes } from './schematic_wheel_section_geometry.ts';
 import { SweptPathDrawing } from './swept_profile_meshes.ts';
 import { viewColors, type ModelPalette } from './vehicle_model_view_colors_and_materials.ts';
 import { axesLines, roundedBoxOutline, solidPartMesh, type SolidPart } from './visual_definition_part_meshes.ts';
 
-function sectionFrame({ origin_meters: origin, rotation_wxyz: [w, x, y, z] }: RecordedPathFrame) {
+function sectionFrame({ origin_meters: origin, rotation_wxyz: [w, x, y, z] }: RecordedFramePose) {
   const m = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion(x, y, z, w)).elements;
   const rotation: MatrixRows = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]];
   return { origin, rotation };
@@ -28,15 +29,27 @@ export class RecordedSceneDrawing {
   readonly root = new THREE.Group();
   readonly bodies = new THREE.Group();
   private readonly path: SweptPathDrawing;
+  private readonly markerDots: THREE.Mesh<THREE.SphereGeometry>[] = [];
 
   constructor({ description, assets }: RecordedScene, palette: ModelPalette) {
     this.root.rotation.x = Math.PI / 2;
     this.root.add(this.bodies);
     const byName = new Map(description.bodies.map(({ name }) => {
       const body = new THREE.Group();
+      body.name = name;
       this.bodies.add(body);
       return [name, body];
     }));
+    for (const { name, origin_meters, rotation_wxyz: [w, x, y, z] } of assets.world_markers ?? []) {
+      const marker = new THREE.Group();
+      marker.name = name;
+      marker.position.set(...origin_meters);
+      marker.quaternion.set(x, y, z, w);
+      const { dot, axes } = frameMarker(palette);
+      marker.add(dot, axes);
+      this.root.add(marker);
+      this.markerDots.push(dot);
+    }
     for (const part of assets.visual_definition?.parts ?? []) {
       const body = byName.get(part.body_name)!;
       if (part.shape === 'axes') {
@@ -91,6 +104,11 @@ export class RecordedSceneDrawing {
       });
       this.root.add(this.path.root);
     }
+  }
+
+  fitMarksToScreen(camera: THREE.PerspectiveCamera, heightPixels: number): void {
+    const scale = markScaleForView(camera, heightPixels);
+    for (const dot of this.markerDots) dot.scale.setScalar(scale(dot, dot.geometry.parameters.radius, minimumMarkRadiusPixels));
   }
 
   /** The camera follows the centroid of the recorded body origins, including seeks. */

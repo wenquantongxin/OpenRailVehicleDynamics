@@ -22,7 +22,7 @@ export type RecordedPart = { body_name: string; name: string } & (
   | { shape: 'axes'; origin_in_body_frame_meters: Vector3; length_meters: number }
 );
 
-export interface RecordedPathFrame {
+export interface RecordedFramePose {
   origin_meters: Vector3;
   rotation_wxyz: Quaternion;
 }
@@ -48,16 +48,17 @@ export interface RecordedScene {
     }[];
   };
   assets: {
+    world_markers?: (RecordedFramePose & { name: string })[];
     visual_definition: {
       parts: RecordedPart[];
       wheel_visual?: RecordedWheelSection;
       wheel_sections?: { interfaces: string[]; section: RecordedWheelSection }[];
     } | null;
     track_drawing?: {
-      path_frames: RecordedPathFrame[];
+      path_frames: RecordedFramePose[];
       path_extension_lengths_meters: [number, number];
       swept_sections: [number, number][][];
-      section_frames: RecordedPathFrame[][];
+      section_frames: RecordedFramePose[][];
     };
   };
 }

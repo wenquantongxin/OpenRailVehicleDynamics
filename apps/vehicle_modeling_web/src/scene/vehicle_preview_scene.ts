@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import { elementKey, sameElement, type ElementReference, type MatrixRows, type Preview, type Vector3 } from '../service/vehicle_modeling_service_protocol.ts';
 import type { VisualGeometry, VisualPart, WheelSectionSizes } from '../service/vehicle_modeling_service_protocol.ts';
+import { frameAxisLengthMeters, frameMarker, markScaleForView, minimumMarkRadiusPixels } from './frame_marker_drawing.ts';
 import { buildWheelSection, standardWheelSectionSizes, type WheelSection } from './schematic_wheel_section_geometry.ts';
 import { viewColors, type ModelPalette } from './vehicle_model_view_colors_and_materials.ts';
 import { axesLines, cylinderBetween, roundedBoxOutline, solidPartMesh } from './visual_definition_part_meshes.ts';
@@ -39,12 +40,10 @@ const markSizes = {
   revoluteRadius: 0.018,
   ballRadius: 0.05,
   weldHalfEdge: 0.04,
-  frameAxisLength: 0.25,
-  frameDotRadius: 0.025,
 };
 
-/** The least radius a mark is drawn with, in pixels. */
-const markPixels = { usual: 3.5, selected: 7 };
+/** The least radius a selected mark is drawn with, in pixels. */
+const selectedMarkRadiusPixels = 7;
 
 /** The least length a selected frame's axes are drawn with, in pixels. */
 const selectedFrameAxisPixels = 64;
@@ -92,6 +91,8 @@ interface PickTarget {
   overEverything: boolean;
   /** A part drawn see-through while the parts are not shown solid: the ray goes on to what is drawn behind it. */
   letsRayThrough: boolean;
+  /** Where an axis projects onto its own dot, keep the ordinary centre hit. */
+  centreProxy?: THREE.Mesh;
 }
 
 export function drawingPoseMatrix(rotation: MatrixRows, origin: Vector3): THREE.Matrix4 {
@@ -118,8 +119,6 @@ function mark(mesh: THREE.Mesh, shape: Mark['shape'], radiusMeters: number, usua
   return { mesh, proxy, shape, radiusMeters, usual };
 }
 
-const markWorldPosition = new THREE.Vector3();
-
 /** Groups parts by their current owner and reports those whose body has no drawing. */
 export function assignPartsToDrawnBodies(visualGeometry: VisualGeometry | null, preview: Preview): { byBody: Map<string, VisualPart[]>; withoutBody: VisualPart[] } {
   const byBody = new Map<string, VisualPart[]>(preview.rigidBodies.map((body) => [elementKey(body.element), []]));
@@ -137,7 +136,7 @@ export class VehiclePreviewScene {
   readonly root = new THREE.Group();
   private readonly vehicle = new THREE.Group();
   readonly drawings: Drawing[] = [];
-  /** Exactly the shapes drawn now, by the object a ray hits for each: a part's mesh, a mark's proxy. */
+  /** Pickable part meshes, mark proxies and the visible marker axes. */
   private readonly pickTargets = new Map<THREE.Object3D, PickTarget>();
   private readonly bodyDrawings = new Map<string, Drawing>();
   /** The visual definition's own axes parts, shown with the frames. */
@@ -238,13 +237,12 @@ export class VehiclePreviewScene {
     for (const frame of preview.fixedFrames) {
       const group = posedGroup(frame.rotationDrawingFromLocal, frame.originInDrawingFrameMeters);
       this.vehicle.add(group);
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(markSizes.frameDotRadius, 12, 8), this.palette.frameDot);
-      const axes = axesLines(markSizes.frameAxisLength, [viewColors.axisX, viewColors.axisY, viewColors.axisZ], this.palette.frameAxes);
+      const { dot, axes } = frameMarker(this.palette);
       const drawing: Drawing = {
         element: frame.element,
         layer: 'frames',
         parts: [],
-        marks: [mark(dot, 'point', markSizes.frameDotRadius, this.palette.frameDot)],
+        marks: [mark(dot, 'point', dot.geometry.parameters.radius, dot.material)],
         companions: [axes],
       };
       this.add(drawing, group);
@@ -321,24 +319,24 @@ export class VehiclePreviewScene {
    * drawn see-through lets the ray on to what is drawn behind it, and is picked only where nothing is.
    */
   pick(raycaster: THREE.Raycaster): ElementReference | null {
-    const hits = raycaster.intersectObjects([...this.pickTargets.keys()], false).map((hit) => this.pickTargets.get(hit.object)!);
+    const objects = new Set(raycaster.intersectObjects([...this.pickTargets.keys()], false).map((hit) => hit.object));
+    const hits = [...objects].map((object) => this.pickTargets.get(object)!)
+      .filter((hit) => !hit.centreProxy || !objects.has(hit.centreProxy));
     const picked = hits.find((hit) => hit.overEverything) ?? hits.find((hit) => !hit.letsRayThrough) ?? hits[0];
     return picked?.element ?? null;
   }
 
   /** Grows every mark, and a selected frame's axes, to its least size on screen for this camera; call before rendering. */
   fitMarksToScreen(camera: THREE.PerspectiveCamera, heightPixels: number): void {
-    const metersPerPixelPerMeter = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / heightPixels;
+    const scale = markScaleForView(camera, heightPixels);
     for (const [drawing, axes] of this.frameAxes) {
-      const metersPerPixel = axes.getWorldPosition(markWorldPosition).distanceTo(camera.position) * metersPerPixelPerMeter;
       const selected = sameElement(drawing.element, this.highlighted);
-      axes.scale.setScalar(selected ? Math.max(1, (selectedFrameAxisPixels * metersPerPixel) / markSizes.frameAxisLength) : 1);
+      axes.scale.setScalar(selected ? scale(axes, frameAxisLengthMeters, selectedFrameAxisPixels) : 1);
     }
     for (const drawing of this.drawings) {
-      const pixels = sameElement(drawing.element, this.highlighted) ? markPixels.selected : markPixels.usual;
+      const pixels = sameElement(drawing.element, this.highlighted) ? selectedMarkRadiusPixels : minimumMarkRadiusPixels;
       for (const each of drawing.marks) {
-        const metersPerPixel = each.mesh.getWorldPosition(markWorldPosition).distanceTo(camera.position) * metersPerPixelPerMeter;
-        const factor = Math.max(1, (pixels * metersPerPixel) / each.radiusMeters);
+        const factor = scale(each.mesh, each.radiusMeters, pixels);
         for (const object of [each.mesh, each.proxy]) {
           if (each.shape === 'point') object.scale.setScalar(factor);
           else object.scale.set(factor, 1, factor);
@@ -380,6 +378,9 @@ export class VehiclePreviewScene {
       if (axes !== undefined) {
         axes.material = selected ? palette.selectedFrameAxes : palette.frameAxes;
         axes.renderOrder = selected ? 10 : 0;
+        if (visible) this.pickTargets.set(axes, {
+          element: drawing.element, overEverything: selected, letsRayThrough: false, centreProxy: drawing.marks[0]!.proxy,
+        });
       }
     }
     for (const { lines, element } of this.bodyAxes) {
