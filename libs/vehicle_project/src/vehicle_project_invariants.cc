@@ -45,6 +45,10 @@ template <KindWithInitialRecord Kind>
 void CheckInitialRecords(const auto& model, const ProjectInitialState& state,
                          const std::string& instance_path) {
     const std::string path = std::string("initial_state.") + Kind::kInitialRecordsKey;
+    const auto reject = [&](const std::string& name, const std::string& detail) {
+        throw configuration::internal::RecordValidationError(
+            typeid(typename Kind::Record), name, "vehicle project." + detail, path);
+    };
     std::map<std::string, bool> has_initial_record;
     if (const auto* records = Kind::Records(model)) {
         for (const auto& record : *records) {
@@ -59,11 +63,11 @@ void CheckInitialRecords(const auto& model, const ProjectInitialState& state,
         const std::string entry = path + "['" + name + "']";
         const auto found = has_initial_record.find(name);
         if (found == has_initial_record.end()) {
-            Reject(entry + " names no " + std::string(Kind::kKindDescription) +
+            reject(name, entry + " names no " + std::string(Kind::kKindDescription) +
                    " with an independent initial record");
         }
         if (found->second) {
-            Reject(path + " repeats '" + name + "'");
+            reject(name, path + " repeats '" + name + "'");
         }
         found->second = true;
         const auto check = [&](auto field) {
@@ -80,7 +84,7 @@ void CheckInitialRecords(const auto& model, const ProjectInitialState& state,
     }
     for (const auto& [name, present] : has_initial_record) {
         if (!present) {
-            Reject(path + " omits '" + name + "'");
+            reject(name, path + " omits '" + name + "'");
         }
     }
 }

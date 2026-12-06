@@ -263,10 +263,115 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
         assert extension == query("read_scene")["assets"]["track_drawing"]["path_extension_lengths_meters"]
 
 
+def verify_world_joints(root, command, service, reader, scratch):
+    template = root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json"
+    tilt = [0, -math.pi / 2, 0]  # Local x is vertical in the world.
+    end = 1_000_000_000
+    models = {}
+    for case in ("origin", "offset", "turn"):
+        document = read_json(template)
+        source = scratch / (case + ".vehicle_project.json")
+        snapshot = scratch / (case + "-snapshot")
+        result = scratch / (case + "-result")
+        document["run"]["simulation"].update(sample_period_nanoseconds=end // 2,
+                                              frame_period_nanoseconds=end // 2)
+        write_json(source, document)
+        with editing_session(service, root) as request:
+            request("open_vehicle_project", directory=str(scratch), name=case)
+            parent = "world" if case == "origin" else "ceiling"
+            body = {"kind": "rigid_body", "name": "body"}
+            ends = {"parent_frame_name": parent, "child_frame_name": "body"}
+            if case != "origin":
+                marker = {"body_name": "world", "position_in_body_frame_meters": [0, 0, -0.5]}
+                if case == "turn":
+                    marker["rotation_in_body_frame"] = {"roll_pitch_yaw_radians": tilt}
+                request("add_element", kind="fixed_frame", name=parent, properties=marker)
+            if case == "turn":
+                request("add_element", kind="fixed_frame", name="pivot", properties={
+                    "body_name": "body", "position_in_body_frame_meters": [0, 0.25, 0]})
+                ends.update(child_frame_name="pivot", axis_in_parent_frame=[1, 0, 0])
+            kind = "revolute_joint" if case == "turn" else "weld_joint"
+            request("set_attachment", body=body, attachment={"joint": {
+                "kind": kind, "name": "support", "properties": ends}})
+            if case == "turn":
+                request("set_property", subject={"element": {"kind": kind, "name": "support"}},
+                        property="initial_state.angular_rate_radians_per_second", value=1.0)
+            report = request("check")["result"]
+            assert report["passed"], report
+            frozen = Path(request("freeze_project", directory=str(snapshot))["result"]["file"])
+        models[case] = read_json(frozen)["model"]
+        saved_mechanics = models[case]["vehicle_definition"]
+        assert saved_mechanics[kind + "s"][0]["parent_frame_name"] == parent
+        if case != "origin":
+            assert next(f for f in saved_mechanics["fixed_frames"] if f["name"] == parent)["body_name"] == "world"
+        source.unlink()
+        simulate(command, frozen, snapshot, result)
+        with result_reader(reader, result) as query:
+            scene = query("read_scene")
+            assert [b["name"] for b in scene["description"]["bodies"]] == ["body"]
+            if case == "origin":
+                assert "world_markers" not in scene["assets"]
+            else:
+                marker, = scene["assets"]["world_markers"]
+                assert (marker["name"], marker["origin_meters"]) == ("ceiling", [0, 0, -0.5])
+                expected = [1, 0, 0, 0] if case == "offset" else [math.sqrt(0.5), 0, -math.sqrt(0.5), 0]
+                assert abs(sum(a*b for a, b in zip(marker["rotation_wxyz"], expected))) > 1 - 1e-12
+            columns = [c["column_name"] for c in query("list_channels", table="observations.tsv")["channels"]]
+            indices = [columns.index("body.position_" + axis + "_meters") for axis in "xyz"]
+            window = dict(start_nanoseconds=0, end_nanoseconds=end)
+            curves = query("read_curves", table="observations.tsv", channel_indices=indices,
+                           pixel_width=100, **window)["curves"]
+            frames = query("read_scene_frames", **window)["frames"]
+            times = [0, end // 2, end]
+            assert [frame["time_nanoseconds"] for frame in frames] == times
+            for i, time in enumerate(times):
+                angle = time / end if case == "turn" else 0
+                expected = ([0.25*math.sin(angle), -0.25*math.cos(angle), -0.5] if case == "turn"
+                            else [0, 0, -0.5 if case == "offset" else 0])
+                body_frame, = frames[i]["bodies"]
+                for j, curve in enumerate(curves):
+                    sample_time, value = curve["segments"][0][i]
+                    assert sample_time == time and abs(value - expected[j]) < 1e-6, (case, time, value)
+                    assert abs(body_frame["position_meters"][j] - expected[j]) < 1e-6
+                if case == "turn":
+                    c, v = [math.sqrt(0.5)*f(angle/2) for f in (math.cos, math.sin)]
+                    assert abs(sum(a*b for a, b in zip(body_frame["orientation_wxyz"], [c, v, -c, v]))) > 1 - 1e-8
+
+
+    # Each instance owns the same local marker name; its pose is relative to the world.
+    unit = read_json(template)["model"]
+    unit["vehicle_definition"]["rigid_bodies"].clear()
+    unit["visual_definition"] = None
+    unit["initial_state"]["free_bodies"].clear()
+    unit["subsystems"] = [{"name": "still", "model": models["offset"]}, {"name": "rotor", "model": models["turn"]}]
+    unit["subsystems"][0]["model"]["vehicle_definition"]["fixed_frames"][0]["position_in_body_frame_meters"]["z"] = -2
+    document["model"] = models["origin"]
+    document["model"]["subsystems"] = [{"name": "pair", "model": unit}]
+    source = scratch / "pair.vehicle_project.json"
+    write_json(source, document)
+    snapshot = scratch / "pair-snapshot"
+    with editing_session(service, root) as request:
+        request("open_vehicle_project", directory=str(scratch), name="pair")
+        frozen = Path(request("freeze_project", directory=str(snapshot))["result"]["file"])
+    source.unlink()
+    result = scratch / "pair-result"
+    simulate(command, frozen, snapshot, result)
+    with result_reader(reader, result) as query:
+        scene = query("read_scene")
+        assert {m["name"]: m["origin_meters"] for m in scene["assets"]["world_markers"]} == {
+            "pair/still/ceiling": [0, 0, -2], "pair/rotor/ceiling": [0, 0, -0.5]}
+        names = [body["name"] for body in scene["description"]["bodies"]]
+        assert set(names) == {"body", "pair.still.body", "pair.rotor.body"}
+        for frame in query("read_scene_frames", start_nanoseconds=0, end_nanoseconds=end)["frames"]:
+            assert len(frame["bodies"]) == len(names)
+            assert frame["bodies"][names.index("pair.still.body")]["position_meters"] == [0, 0, -2]
+
+
 if __name__ == "__main__":
     root, command, service, benchmark, reader = map(Path, sys.argv[1:])
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
+        verify_world_joints(root, command, service, reader, scratch)
         verify_three_car(root, command, service, benchmark, reader, scratch)
         verify_root_contact_settings(root, command, service, reader, scratch)
         verify_mixed_snapshot(root, command, service, reader, scratch)

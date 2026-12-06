@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
 #include "vehicle_project_sequence_operations.h"
@@ -77,6 +78,7 @@ PropertyDescription DescribeMember(std::string_view name,
     PropertyDescription description = Described(name, PropertyValueKind::kElementReference);
     description.referenced_kinds = reference.referenced_kinds;
     description.references_subsystems = reference.ReferencesSubsystems();
+    description.frame_use = reference.frame_use;
     description.may_name_none = std::is_same_v<Name, std::optional<std::string>>;
     return description;
 }
@@ -466,6 +468,8 @@ std::expected<const PropertyDescription*, std::string> DescribeElementProperty(
 std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
     const PropertySubject& subject, std::string_view property_name) {
     if (const auto* const element = std::get_if<ElementReference>(&subject)) {
+        if (IsWorldOrigin(*element))
+            return std::unexpected("the world origin is read-only");
         return DescribeElementProperty(element->kind, property_name);
     }
     if (const auto* sequence = std::get_if<SequenceSubject>(&subject)) {
@@ -489,7 +493,7 @@ std::expected<const PropertyDescription*, std::string> DescribeSubjectProperty(
 
 bool CanRemoveSubject(const PropertySubject& subject) {
     if (const auto* element = std::get_if<ElementReference>(&subject))
-        return element->kind != ElementKind::kVisualAxes;
+        return element->kind != ElementKind::kVisualAxes && !IsWorldOrigin(*element);
     return std::holds_alternative<InstanceSubject>(subject);
 }
 
@@ -517,6 +521,8 @@ std::vector<PropertyReading> ReadSubjectProperties(const VehicleProject& project
         return {{kInstanceName, ElementOwnName{record.name}}};
     }
     if (const auto* element = std::get_if<ElementReference>(&subject)) {
+        if (IsWorldOrigin(*element))
+            return {};
         const auto separator = element->name.rfind('/');
         if (separator == std::string::npos)
             return VisitElementKind(element->kind, [&]<typename Kind>(Kind) {

@@ -25,8 +25,7 @@
 // same body as hanging; a lone body that is not free is unattached; a group
 // without a free body is unattached, body by body; a loop, and a group with
 // two free bodies, are conflicting, every body of them, and change nothing;
-// and a joint with an end naming no frame, or with both ends on one body,
-// relates nothing.
+// and a joint with an end naming no frame relates nothing. A joint returning to its own body closes a loop.
 
 namespace {
 
@@ -47,16 +46,14 @@ struct ContractTexts {
     Title free{.en = "6 DOF", .zh = "六自由度"};
     Title hanging{.en = "Hangs on a joint", .zh = "由铰挂接"};
     Title not_attached{.en = "Not attached", .zh = "未接入"};
-    Title not_attached_note{.en = "Neither free nor held by a joint",
-                            .zh = "既没有声明自由，也没有铰把它接到别的刚体上"};
+    Title not_attached_note{.en = "Neither declared free nor connected to the world through joints",
+                            .zh = "既没有声明自由，也没有经由铰接入世界"};
     Title unclear{.en = "Attachment unclear", .zh = "挂接不明"};
     Title loop_note{.en = "The joints around it close a loop; remove one of them",
                     .zh = "它周围的铰连成了环，请删除其中一个"};
     Title several_free_bodies_note{
-        .en =
-            "It is joined through joints to more than one free body; remove one of the joints "
-            "between them",
-        .zh = "它经由铰连到了不止一个自由刚体，请删除其间的一个铰"};
+        .en = "This group of bodies has more than one connection to the world. Keep only one.",
+        .zh = "这组刚体有多条通往世界的连接，请只保留一条"};
 };
 
 // A joint record's name and ends, whatever its kind.
@@ -120,7 +117,7 @@ std::vector<ElementReference> FramesOn(const VehicleProject& project, const std:
 // Every frame on a body not in `left_out`, body by body in declaration order.
 std::vector<ElementReference> FramesOutside(const VehicleProject& project,
                                             const std::set<std::string>& left_out) {
-    std::vector<ElementReference> frames;
+    std::vector<ElementReference> frames{{ElementKind::kFixedFrame, "world"}};
     for (const configuration::VehicleRigidBodyDefinition& body :
          project.vehicle_definition.rigid_bodies) {
         if (!left_out.contains(body.name)) {
@@ -196,7 +193,7 @@ configuration::VehicleRigidBodyDefinition Body(const std::string& name, bool mov
 //   child end is on chain_middle; chain_end hangs on reversed_weld below
 //   chain_middle, whose parent end is on chain_end;
 // - lone is not free and related to nothing: dangling_ball names a frame the
-//   project does not have, and self_weld has both ends on lone;
+//   project does not have, and self_weld has both ends on self;
 // - pair_first and pair_second, neither free, are welded together;
 // - loop_root is free, and loop_first and loop_second close a loop with it;
 // - first_free and second_free are free, and between hangs between them.
@@ -209,7 +206,7 @@ VehicleProject ProjectOfSeveralGroups() {
         Body("chain_root", true), Body("chain_middle", false), Body("chain_end", false),
         Body("lone", false),      Body("pair_first", false),   Body("pair_second", false),
         Body("loop_root", true),  Body("loop_first", false),   Body("loop_second", false),
-        Body("first_free", true), Body("between", false),      Body("second_free", true)};
+        Body("first_free", true), Body("between", false),      Body("second_free", true), Body("self", false)};
     vehicle.fixed_frames = {{.name = "chain_root_mount", .body_name = "chain_root"},
                             {.name = "chain_middle_mount", .body_name = "chain_middle"},
                             {.name = "lone_mount", .body_name = "lone"}};
@@ -227,7 +224,7 @@ VehicleProject ProjectOfSeveralGroups() {
         {.name = "reversed_weld",
          .parent_frame_name = "chain_end",
          .child_frame_name = "chain_middle_mount"},
-        {.name = "self_weld", .parent_frame_name = "lone", .child_frame_name = "lone_mount"},
+        {.name = "self_weld", .parent_frame_name = "self", .child_frame_name = "self"},
         {.name = "pair_weld", .parent_frame_name = "pair_first", .child_frame_name = "pair_second"},
         {.name = "first_weld", .parent_frame_name = "first_free", .child_frame_name = "between"},
         {.name = "second_weld", .parent_frame_name = "second_free", .child_frame_name = "between"}};
@@ -276,14 +273,14 @@ void VerifyRecordsAProjectFileCanHold() {
             "a body on the parent end of the joint it hangs on does not read as hanging on it, "
             "held at the joint's child end");
 
-    // A joint naming no frame, and a joint with both ends on one body, relate
+    // A joint naming no frame relates
     // nothing.
     const RigidBodyAttachment lone = read("lone");
     Require(lone.state == RigidBodyAttachmentState::kUnattached &&
                 lone.summary == texts.not_attached && lone.note == texts.not_attached_note &&
                 !lone.joint.has_value() && !lone.held_at.has_value() && lone.can_become_free &&
                 lone.can_take_joint && lone.frames_it_can_be_held_at == frames_outside({"lone"}),
-            "a lone body not stated free, with a joint naming no frame and one on itself, does "
+            "a lone body not stated free, with a joint naming no frame, does "
             "not read unattached");
 
     for (const std::string body : {"pair_first", "pair_second"}) {
@@ -307,12 +304,38 @@ void VerifyRecordsAProjectFileCanHold() {
                 "rigid body '" + body +
                     "' does not read as conflicting, saying why and able to change nothing");
     };
-    for (const std::string body : {"loop_root", "loop_first", "loop_second"}) {
+    for (const std::string body : {"loop_root", "loop_first", "loop_second", "self"}) {
         require_conflicting(body, texts.loop_note);
     }
     for (const std::string body : {"first_free", "between", "second_free"}) {
         require_conflicting(body, texts.several_free_bodies_note);
     }
+}
+
+void VerifyWorldAnchors() {
+    VehicleProject project{.vehicle_definition = {},
+                           .simulation = orvd::testing::kSimulationSettingsExample};
+    auto& model = project.vehicle_definition;
+    model.rigid_bodies = {Body("left", false), Body("right", false), Body("tip", false)};
+    model.fixed_frames = {{.name = "ceiling", .body_name = "world"}};
+    model.weld_joints = {{.name = "hold_left", .parent_frame_name = "world", .child_frame_name = "left"},
+                         {.name = "hold_right", .parent_frame_name = "ceiling", .child_frame_name = "right"},
+                         {.name = "branch", .parent_frame_name = "left", .child_frame_name = "tip"}};
+    const auto read = [&](const std::string& name) { return ReadRigidBodyAttachment(project, name); };
+    Require(read("left").held_at == ElementReference{ElementKind::kFixedFrame, "world"} &&
+                read("right").held_at == ElementReference{ElementKind::kFixedFrame, "ceiling"} &&
+                read("tip").held_at == ElementReference{ElementKind::kRigidBody, "left"},
+            "independent world anchors and the branch joint must each hold their own body");
+    const auto candidates = read("left").frames_it_can_be_held_at;
+    Require(std::ranges::contains(candidates, ElementReference{ElementKind::kRigidBody, "right"}) &&
+                !std::ranges::contains(candidates, ElementReference{ElementKind::kRigidBody, "tip"}),
+            "replacing the world joint must leave precisely the moving branch out of the candidates");
+    model.weld_joints.push_back({.name = "second_anchor", .parent_frame_name = "ceiling",
+                                 .child_frame_name = "tip"});
+    Require(read("tip").state == RigidBodyAttachmentState::kConflicting &&
+                read("left").state == RigidBodyAttachmentState::kConflicting &&
+                read("right").state == RigidBodyAttachmentState::kHangsOnJoint,
+            "a second anchor conflicts only within the branch it reaches");
 }
 
 }  // namespace
@@ -333,6 +356,7 @@ int main(int argc, char** argv) {
         VerifyBundledVehicle(PlacedProjectWithContact(gz18));
         VerifyBundledVehicle(PlacedProjectWithContact(irw));
         VerifyRecordsAProjectFileCanHold();
+        VerifyWorldAnchors();
         std::puts(
             "vehicle project rigid body attachment reading passed for GZ18, IRW and records "
             "a project file can hold");

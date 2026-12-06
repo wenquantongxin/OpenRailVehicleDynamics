@@ -14,20 +14,10 @@
 // How a project's rigid bodies are attached, and how a change of attachment
 // is stated.
 //
-// The kernel takes a loop-free tree of rigid bodies: a body moves freely in
-// the world, which its record states, or hangs on one joint relating it to
-// another body. Here the attachment is read from the records alone, whatever
-// a check would say of them. A joint relates two bodies when its two ends name
-// frames on two different bodies of the project: a body's own name is its
-// frame, and a fixed frame is on the body it names. A joint with an end naming
-// no such frame, or with both ends on one body, relates nothing. Bodies
-// related directly or through others form a group, read as a whole:
-// - joints of the group close a loop: every body of it is conflicting;
-// - no loop and exactly one free body: that body is free, and every other
-//   body hangs on the one joint on its way to the free body, whichever end of
-//   the record is on it;
-// - no loop and no free body: every body of it is unattached;
-// - no loop and more than one free body: every body of it is conflicting.
+// A group of bodies connected by joints must be loop-free and reach the world
+// exactly once, through either a free body or a joint to a world frame. Each
+// body hangs on the joint on its path to that anchor, whichever end it names.
+// Groups with no connection are unattached. Loops and multiple anchors conflict.
 //
 // A free body can take a joint. A body hanging on a joint can become free, or
 // take another joint in place of the one it hangs on. An unattached body can
@@ -39,6 +29,16 @@
 // and AddRigidBody).
 
 namespace orvd::vehicle_project_editing {
+
+inline bool IsWorldOrigin(const vehicle_project::ElementReference& frame) {
+    return frame.kind == vehicle_project::ElementKind::kFixedFrame &&
+           configuration::IsWorldFrameName(frame.name);
+}
+
+// Names are relative to the declaring model. Only force endpoints may name descendants.
+[[nodiscard]] std::vector<vehicle_project::ElementReference> FrameCandidates(
+    const vehicle_project::VehicleProject& project, const std::string& owner,
+    configuration::FrameUse use);
 
 enum class RigidBodyAttachmentState {
     kFree,
@@ -54,7 +54,7 @@ struct RigidBodyAttachment {
     // One line more: what is the matter, or why something cannot be changed.
     std::optional<Title> note{};
     // The joint the body hangs on, and the frame it is held at, at that
-    // joint's other end: a rigid body or a fixed frame.
+    // joint's other end, including the built-in world origin.
     std::optional<vehicle_project::ElementReference> joint{};
     std::optional<vehicle_project::ElementReference> held_at{};
     bool can_become_free{false};
@@ -62,7 +62,7 @@ struct RigidBodyAttachment {
     // What a new joint's end on the body may name: the body, then its fixed
     // frames.
     std::vector<vehicle_project::ElementReference> frames_on_body{};
-    // What a new joint's other end may name: every frame on a body this body
+    // World frames, then every frame on a body this body
     // does not reach through joints once the joint it hangs on is taken away,
     // body by body in declaration order, each body before its fixed frames.
     std::vector<vehicle_project::ElementReference> frames_it_can_be_held_at{};

@@ -23,11 +23,6 @@ constexpr std::array<std::span<const ElementKind>, 6> kNameSpaces{
     kBodyAndFrameNameSpace,     kJointKinds,     kForceElementKinds, kContactCarrierNameSpace,
     kContactInterfaceNameSpace, kVisualPartKinds};
 
-// The name the multibody model gives the world's own body and frame
-// (libs/multibody_model/src/multibody_model.cc), which it exports no constant
-// for. No rigid body or fixed frame may take it.
-constexpr std::string_view kWorldName = "world";
-
 std::span<const ElementKind> NameSpaceOf(ElementKind kind) {
     for (const std::span<const ElementKind> name_space : kNameSpaces) {
         if (std::ranges::find(name_space, kind) != name_space.end()) {
@@ -52,10 +47,9 @@ std::expected<void, std::string> RequireNameAvailable(
     if (const auto error = vehicle_project::ProjectLocalNameError(name))
         return std::unexpected(std::string(*error));
     const std::span<const ElementKind> name_space = NameSpaceOf(kind);
-    if (name == kWorldName && name_space.data() == kBodyAndFrameNameSpace.data()) {
-        return std::unexpected(
-            "'world' is the name of the world's own body and frame, which no rigid body or fixed "
-            "frame can take");
+    if (name_space.data() == kBodyAndFrameNameSpace.data()) {
+        if (const auto error = configuration::FrameNameError(name))
+            return std::unexpected(std::string(*error));
     }
     for (const ElementKind sharing_kind : name_space) {
         if (vehicle_project::ContainsElement(project, {sharing_kind, name})) {

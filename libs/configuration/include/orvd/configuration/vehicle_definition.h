@@ -1,25 +1,26 @@
 #pragma once
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
 #include "orvd/configuration/point_to_point_spring_definitions.h"
+#include "orvd/multibody_model/multibody_model_handles.h"
 
 // The mechanical description of one rail vehicle: the rigid bodies, the frames
-// fixed to them, and the relations that hold them together.
+// fixed to them or the world, and the relations that hold them together.
 //
 // This is a description, not a model. It says what exists and where; it does not
 // say how the assembled model stores coordinates, which body the rigid tree will
 // treat as inboard, or what the vehicle is standing on. A vehicle assembler
 // turns one of these into a multibody model; nothing else is allowed to.
 //
-// Every vector field names the frame it is expressed in. That frame is always
-// one the record itself defines, never an ambient convention: a position in a
-// body frame means the body this record declared, and an axis in a parent frame
-// means the frame this record named as the joint's parent.
+// Each pose and axis names its reference: a marker is expressed in its owner's
+// coordinates, and a joint axis in the coordinates of its parent end.
 //
 // The inertia convention here is the single authoritative one: mass, the offset
 // of the centre of mass from the body origin, and the inertia about the centre
@@ -36,6 +37,12 @@
 // explicit C++ modelling.
 
 namespace orvd::configuration {
+
+using multibody_model::kWorldFrameName;
+
+inline bool IsWorldFrameName(std::string_view name) {
+    return name == kWorldFrameName;
+}
 
 // One rigid body of the vehicle.
 //
@@ -69,8 +76,8 @@ struct VehicleRigidBodyDefinition {
         Eigen::Vector3d::Zero()};
 };
 
-// A frame fixed to a body: an attachment point, a measurement point, or the
-// mounting frame a weld needs because a weld itself carries no relative pose.
+// A marker fixed to a body or the world. The pose is expressed in its
+// owner's coordinates; a world marker uses the world origin and axes.
 struct VehicleFixedFrameDefinition {
     std::string name;
     std::string body_name;
@@ -78,11 +85,8 @@ struct VehicleFixedFrameDefinition {
     Eigen::Matrix3d rotation_in_body_frame{Eigen::Matrix3d::Identity()};
 };
 
-// Bodies and frames share one namespace, so a frame reference below is either
-// the name of a fixed frame this record declared, or the name of a body — which
-// means that body's own frame, at its origin. There is no third possibility and
-// no ambiguity: a name belongs to exactly one of the two.
-
+// Joint ends name coordinates in a single namespace. A parent can name the
+// world origin, a body origin or a marker. The child is carried by a body.
 struct VehicleRevoluteJointDefinition {
     std::string name;
     std::string parent_frame_name;
@@ -231,5 +235,24 @@ struct VehicleDefinition {
     std::vector<PointToPointLinearSpringDamperDefinition> point_to_point_linear_spring_dampers;
     std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
 };
+
+enum class FrameUse { kMarkerOwner, kJointParent, kJointChild, kForceEnd, kBodyOrigin };
+
+constexpr bool AllowsDescendantFrames(FrameUse use) {
+    return use == FrameUse::kForceEnd;
+}
+
+// A null body denotes the world. A marker and its owner share a body, but
+// only an origin can itself own a marker.
+struct FrameDeclaration {
+    const VehicleRigidBodyDefinition* body;
+    bool is_origin;
+    [[nodiscard]] bool Allows(FrameUse use) const;
+};
+
+[[nodiscard]] std::string FrameReferenceError(FrameUse use, const std::string& name);
+[[nodiscard]] std::optional<FrameDeclaration> ResolveFrameDeclaration(
+    const VehicleDefinition& model, std::string_view name);
+[[nodiscard]] std::optional<std::string_view> FrameNameError(std::string_view name);
 
 }  // namespace orvd::configuration

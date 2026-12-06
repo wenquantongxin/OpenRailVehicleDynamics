@@ -61,8 +61,8 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 }
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
-DOMAINS = [("Globals", True), ("Bodies", True), ("Joints", True), ("Force elements", True),
-           ("Constraints", False), ("Wheel-rail", True), ("Track", True),
+DOMAINS = [("Globals", True), ("Bodies", True), ("World markers", True), ("Joints", True),
+           ("Force elements", True), ("Constraints", False), ("Wheel-rail", True), ("Track", True),
            ("Subsystems", True)]
 SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
@@ -158,7 +158,7 @@ def require_description(description, kind=None):
     if value_kind == "vector3":
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
-    assert set(description) - {"value", "include_descendants"} == ({"name", "title", "value_kind", "editable", "section"} |
+    assert set(description) - {"value", "include_descendants", "candidates"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
@@ -270,18 +270,19 @@ def require_model_tree(service, vehicle_name):
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
-    assert sorted(map(json.dumps, elements)) == sorted(map(json.dumps, outline)), vehicle_name
+    origin = {"kind": "fixed_frame", "name": "world", "builtin": True}
+    assert sorted(map(json.dumps, elements)) == sorted(map(json.dumps, [*outline, origin])), vehicle_name
     settings = [row["subject"]["settings"] for row, _ in rows
                 if row["subject"] and "settings" in row["subject"]]
     assert sorted(settings) == sorted(SETTINGS_WORDS), vehicle_name
     for row, _ in rows:
-        assert (row["title"] is None) == (element_of(row) is not None), row
+        assert (row["title"] is None) == (element_of(row) is not None and element_of(row) != origin), row
         assert row["title"] is None or is_title(row["title"]), row
         assert row["note"] is None or is_title(row["note"]), row
         assert all(set(offer) == {"kind", "fixed_properties"} and offer["kind"] in ELEMENT_KINDS
                    for offer in row["creates"]), row
         # Only the joints row attaches, rigid bodies, and creates nothing.
-        if row is nodes[2]:
+        if row["key"] == "joints":
             assert row["creates"] == [] and all(body["kind"] == "rigid_body"
                                                 for body in row["attaches"]), row
         else:
@@ -293,6 +294,9 @@ def require_model_tree(service, vehicle_name):
     # carrier they name.
     for row, above in rows:
         element = element_of(row)
+        if element == origin:
+            assert above[-1]["key"] == "world_markers"
+            continue
         if element and element["kind"] == "fixed_frame":
             body = service.accepted("get_properties", subject={"element": element})
             body_name = next(prop["value"] for prop in body["result"]["properties"]
@@ -557,7 +561,9 @@ def verify_attachments(service_command, gz18, irw):
     attachment_kinds = [kind["kind"] for kind in kinds if kind["attachment"] is not None]
     assert attachment_kinds == ["rigid_body"], attachment_kinds
     description = kinds[0]["attachment"]
+    assert {"kind": "fixed_frame", "name": "world", "builtin": True} in description["frames_it_can_be_held_at"]
     assert description == {
+        "frames_it_can_be_held_at": description["frames_it_can_be_held_at"],
         "title": {"en": "Attachment", "zh": "挂接"},
         "free_title": {"en": "6 DOF", "zh": "六自由度"},
         "joint_title": {"en": "Joint", "zh": "铰"},
@@ -621,8 +627,9 @@ def verify_attachments(service_command, gz18, irw):
     # The joints row attaches every body the file states free.
     nodes = require_model_tree(service, "GZ18")
     vehicle_file = json.loads(Path(gz18["vehicle_definition_path"]).read_text())
-    assert nodes[2]["attaches"] == [body(stated["name"]) for stated in vehicle_file["rigid_bodies"]
-                                    if stated["moves_freely_in_world"]], nodes[2]["attaches"]
+    attaches = next(row["attaches"] for row in nodes if row["key"] == "joints")
+    assert attaches == [body(stated["name"]) for stated in vehicle_file["rigid_bodies"]
+                        if stated["moves_freely_in_world"]], attaches
 
     # The front bogie frame hung on the car body by a weld: one edit, after
     # which its joint determines its pose and the check passes.
@@ -1289,9 +1296,11 @@ def verify_instance_preview(service, root, templates, projects):
     rows = list(rows_of(tree))
     assert len({row["key"] for row, _ in rows}) == len(rows)
     assert {(ref["kind"], ref["name"]) for ref in vehicle["elements"]} == {
-        (ref["kind"], ref["name"]) for row, _ in rows if (ref := element_of(row))}
-    assert [row["subject"]["instance"] for row, _ in rows if row["subject"] and "instance" in row["subject"]] == [
-        "car_1", "car_2", "car_2/payload", "car_3"]
+        (ref["kind"], ref["name"]) for row, _ in rows if (ref := element_of(row)) and not ref.get("builtin")}
+    instances = [row for row, _ in rows if row["subject"] and "instance" in row["subject"]]
+    assert [row["subject"]["instance"] for row in instances] == ["car_1", "car_2", "car_2/payload", "car_3"]
+    for row in instances:
+        assert [child["title"]["en"] for child in row["children"][:3]] == ["Bodies", "World markers", "Joints"]
     address = "car_2/front_leading_wheelset"
     for kind, property_name in [("rigid_body", "mass_kilograms"), ("contact_carrier", "body_name")]:
         result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]
@@ -1618,6 +1627,12 @@ def verify_visual_references(service, gz18, projects):
     declaration = json.loads(Path(gz18["contact_record_path"]).read_text())["declaration"]
     carrier = declaration["carriers"][0]
     old = carrier["carrier_name"]
+    service.accepted("add_element", kind="fixed_frame", name="ceiling", properties={"body_name": "world"})
+    carrier_subject = {"element": {"kind": "contact_carrier", "name": old}}
+    for owner in ("world", "ceiling"):
+        error = service.refused("set_property", subject=carrier_subject, property="body_name", value=owner)
+        assert error["subject"] == carrier_subject and error["property"] == "body_name" and owner in error["message"]
+    service.accepted("undo")
     service.accepted("set_property", subject={"element": {"kind": "contact_carrier", "name": old}},
                      property="carrier_name", value="renamed_carrier")
     assert saved_visual() == expected  # The display binding refers to its body, not the carrier name.
@@ -1739,7 +1754,9 @@ def main():
                                       subject={"element": element})["result"]["properties"]
         kind_properties = {prop["name"]: prop for prop in described[element["kind"]]}
         for reading in properties:
-            assert {key: value for key, value in reading.items() if key != "value"} == kind_properties[reading["name"]]
+            static_fields = {key: value for key, value in reading.items() if key not in ("value", "candidates")}
+            assert static_fields == {key: value for key, value in kind_properties[reading["name"]].items()
+                                     if key != "candidates"}
         return {prop["name"]: prop for prop in properties}
 
     def properties_of(element):

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <iterator>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -41,7 +40,7 @@ constexpr auto kFreeOnlyProperties = [] {
 // among the project's bodies, and the frames the ends name.
 struct RelatingJoint {
     ElementReference joint;
-    std::size_t parent_body;
+    std::optional<std::size_t> parent_body;
     std::size_t child_body;
     std::string parent_frame_name;
     std::string child_frame_name;
@@ -82,18 +81,19 @@ class BodiesRelatedByJoints {
         ForEachJointRecord(project, [this](const ElementReference& joint,
                                            const std::string& parent_frame_name,
                                            const std::string& child_frame_name) {
-            const std::optional<std::size_t> parent_body = BodyOfFrame(parent_frame_name);
-            const std::optional<std::size_t> child_body = BodyOfFrame(child_frame_name);
-            if (parent_body.has_value() && child_body.has_value() && *parent_body != *child_body) {
-                joints_.push_back(
-                    {joint, *parent_body, *child_body, parent_frame_name, child_frame_name});
+            const auto parent = configuration::ResolveFrameDeclaration(mechanical_, parent_frame_name);
+            const auto child = configuration::ResolveFrameDeclaration(mechanical_, child_frame_name);
+            if (parent && child && child->body) {
+                const auto child_body = *PlaceOfBody(child->body->name);
+                const auto parent_body = parent->body ? PlaceOfBody(parent->body->name) : std::nullopt;
+                joints_.push_back({joint, parent_body, child_body, parent_frame_name, child_frame_name});
             }
         });
         group_.resize(bodies_.size());
         std::iota(group_.begin(), group_.end(), std::size_t{0});
         for (const RelatingJoint& joint : joints_) {
-            const std::size_t parent_group = GroupOf(joint.parent_body);
-            group_[parent_group] = GroupOf(joint.child_body);
+            if (joint.parent_body)
+                group_[GroupOf(*joint.parent_body)] = GroupOf(joint.child_body);
         }
         for (std::size_t body = 0; body < bodies_.size(); ++body) {
             group_[body] = GroupOf(body);
@@ -104,12 +104,6 @@ class BodiesRelatedByJoints {
         const auto found = place_of_body_.find(name);
         return found == place_of_body_.end() ? std::nullopt : std::optional(found->second);
     }
-
-    [[nodiscard]] const configuration::VehicleRigidBodyDefinition& Body(std::size_t body) const {
-        return *bodies_[body];
-    }
-
-    [[nodiscard]] std::size_t BodyCount() const { return bodies_.size(); }
 
     // The bodies `from` reaches through relating joints, itself included,
     // without passing `left_out`.
@@ -149,36 +143,44 @@ class BodiesRelatedByJoints {
         const std::size_t group = group_[body];
         std::size_t body_count = 0;
         std::size_t joint_count = 0;
-        std::vector<std::size_t> free_bodies;
+        std::vector<std::size_t> anchors;
+        const RelatingJoint* world_joint = nullptr;
         for (std::size_t member = 0; member < bodies_.size(); ++member) {
             if (group_[member] == group) {
                 ++body_count;
                 if (bodies_[member]->moves_freely_in_world) {
-                    free_bodies.push_back(member);
+                    anchors.push_back(member);
                 }
             }
         }
         for (const RelatingJoint& joint : joints_) {
-            joint_count += group_[joint.parent_body] == group ? 1 : 0;
+            if (group_[joint.child_body] != group)
+                continue;
+            if (joint.parent_body) {
+                ++joint_count;
+            } else {
+                anchors.push_back(joint.child_body);
+                world_joint = &joint;
+            }
         }
         if (joint_count >= body_count) {
             return {.state = RigidBodyAttachmentState::kConflicting, .closes_loop = true};
         }
-        if (free_bodies.size() > 1) {
+        if (anchors.size() > 1) {
             return {.state = RigidBodyAttachmentState::kConflicting};
         }
-        if (free_bodies.empty()) {
+        if (anchors.empty()) {
             return {.state = RigidBodyAttachmentState::kUnattached};
         }
-        if (free_bodies.front() == body) {
+        if (!world_joint && anchors.front() == body) {
             return {.state = RigidBodyAttachmentState::kFree};
         }
-        // The path from the free body to `body` is the group's only one, the
-        // group having no loop; its last joint is the one `body` hangs on.
+        // Trace the unique path from the anchor to each body.
         std::vector<const RelatingJoint*> reached_by(bodies_.size(), nullptr);
         std::vector<bool> reached(bodies_.size(), false);
-        std::vector<std::size_t> pending{free_bodies.front()};
-        reached[free_bodies.front()] = true;
+        std::vector<std::size_t> pending{anchors.front()};
+        reached[anchors.front()] = true;
+        reached_by[anchors.front()] = world_joint;
         while (!pending.empty()) {
             const std::size_t from = pending.back();
             pending.pop_back();
@@ -199,18 +201,6 @@ class BodiesRelatedByJoints {
     }
 
   private:
-    // The body a frame is on: the body of that name, or the body a fixed frame
-    // of that name names; none when that is not a body of the project.
-    [[nodiscard]] std::optional<std::size_t> BodyOfFrame(const std::string& frame_name) const {
-        if (const std::optional<std::size_t> body = PlaceOfBody(frame_name)) {
-            return body;
-        }
-        const auto& frames = mechanical_.fixed_frames;
-        const auto frame = std::ranges::find(frames, frame_name,
-                                             &configuration::VehicleFixedFrameDefinition::name);
-        return frame == frames.end() ? std::nullopt : PlaceOfBody(frame->body_name);
-    }
-
     // The frame a relating joint's end names: the body of that name, or else
     // the fixed frame of that name.
     [[nodiscard]] ElementReference FrameNamed(const std::string& frame_name) const {
@@ -247,7 +237,8 @@ class BodiesRelatedByJoints {
 
 // `body`'s own frame and its fixed frames.
 std::vector<ElementReference> FramesOn(const auto& project, const std::string& body) {
-    std::vector<ElementReference> frames{{ElementKind::kRigidBody, body}};
+    std::vector<ElementReference> frames{{configuration::IsWorldFrameName(body)
+                                              ? ElementKind::kFixedFrame : ElementKind::kRigidBody, body}};
     for (const configuration::VehicleFixedFrameDefinition& frame :
          project.vehicle_definition.fixed_frames) {
         if (frame.body_name == body) {
@@ -257,16 +248,32 @@ std::vector<ElementReference> FramesOn(const auto& project, const std::string& b
     return frames;
 }
 
+// World and each local body supply an origin and their markers, in declaration order.
+template <typename Model, typename IncludeBody>
+std::vector<ElementReference> LocalFrameCandidates(const Model& model, configuration::FrameUse use,
+                                                   IncludeBody include_body) {
+    std::vector<ElementReference> frames;
+    const auto append = [&](const std::string& owner, const configuration::VehicleRigidBodyDefinition* body) {
+        for (auto frame : FramesOn(model, owner)) {
+            if (configuration::FrameDeclaration{body, frame.name == owner}.Allows(use))
+                frames.push_back(std::move(frame));
+        }
+    };
+    append(configuration::kWorldFrameName, nullptr);
+    for (const auto& body : model.vehicle_definition.rigid_bodies)
+        if (include_body(body.name))
+            append(body.name, &body);
+    return frames;
+}
+
 // What is the matter with a conflicting body.
 Title DescribeConflict(bool closes_loop) {
     if (closes_loop) {
         return {.en = "The joints around it close a loop; remove one of them",
                 .zh = "它周围的铰连成了环，请删除其中一个"};
     }
-    return {.en =
-                "It is joined through joints to more than one free body; remove one of the "
-                "joints between them",
-            .zh = "它经由铰连到了不止一个自由刚体，请删除其间的一个铰"};
+    return {.en = "This group of bodies has more than one connection to the world. Keep only one.",
+            .zh = "这组刚体有多条通往世界的连接，请只保留一条"};
 }
 
 RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& body_name,
@@ -295,8 +302,8 @@ RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& bod
             break;
         case RigidBodyAttachmentState::kUnattached:
             attachment.summary = {.en = "Not attached", .zh = "未接入"};
-            attachment.note = Title{.en = "Neither free nor held by a joint",
-                                    .zh = "既没有声明自由，也没有铰把它接到别的刚体上"};
+            attachment.note = Title{.en = "Neither declared free nor connected to the world through joints",
+                                    .zh = "既没有声明自由，也没有经由铰接入世界"};
             attachment.can_become_free = true;
             attachment.can_take_joint = true;
             break;
@@ -307,22 +314,42 @@ RigidBodyAttachment ReadAttachmentIn(const auto& project, const std::string& bod
     }
     attachment.frames_on_body = FramesOn(project, body_name);
     const std::vector<bool> reached = bodies.Reached(*body, attachment.joint);
-    for (std::size_t other = 0; other < bodies.BodyCount(); ++other) {
-        if (!reached[other]) {
-            std::ranges::move(FramesOn(project, bodies.Body(other).name),
-                              std::back_inserter(attachment.frames_it_can_be_held_at));
-        }
-    }
+    if (attachment.can_take_joint)
+        attachment.frames_it_can_be_held_at = LocalFrameCandidates(
+            project, configuration::FrameUse::kJointParent,
+            [&](const std::string& name) { return !reached[*bodies.PlaceOfBody(name)]; });
     if (attachment.joint) {
         attachment.joint->name =
             vehicle_project::SubsystemObjectAddress(instance_path, attachment.joint->name);
-        attachment.held_at->name =
-            vehicle_project::SubsystemObjectAddress(instance_path, attachment.held_at->name);
+        if (!IsWorldOrigin(*attachment.held_at))
+            attachment.held_at->name =
+                vehicle_project::SubsystemObjectAddress(instance_path, attachment.held_at->name);
     }
     return attachment;
 }
 
 }  // namespace
+
+std::vector<ElementReference> FrameCandidates(const VehicleProject& project, const std::string& owner,
+                                               configuration::FrameUse use) {
+    const auto collect = [&](const auto& model) {
+        const auto local = [&](const auto& level) {
+            return LocalFrameCandidates(level, use, [](const std::string&) { return true; });
+        };
+        auto frames = local(model);
+        if (configuration::AllowsDescendantFrames(use))
+            vehicle_project::VisitSubsystemInstances(model, [&](const auto& instance, const auto& path) {
+                for (auto frame : local(instance.model)) {
+                    frame.name = vehicle_project::SubsystemObjectAddress(path, frame.name);
+                    frames.push_back(std::move(frame));
+                }
+            });
+        return frames;
+    };
+    if (owner.empty())
+        return collect(project);
+    return collect(vehicle_project::SubsystemInstanceAt(project.subsystems, owner).model);
+}
 
 RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
                                             const std::string& body_name) {

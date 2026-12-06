@@ -34,6 +34,21 @@ scene_record::SceneAssets MakeProjectSceneAssets(const vehicle_project::VehicleP
         assets.visual_definition_json =
             vehicle_project::SerializeProjectVisuals(vehicle_project::CollectProjectVisuals(model));
     }
+    const auto add_markers = [&](const auto& model, const std::string& scope) {
+        for (const auto& marker : model.vehicle_definition.fixed_frames) {
+            if (configuration::IsWorldFrameName(marker.body_name)) {
+                const auto pose = RecordFrame(marker.position_in_body_frame_meters,
+                                              marker.rotation_in_body_frame);
+                assets.world_markers.push_back({
+                    vehicle_project::SubsystemObjectAddress(scope, marker.name), pose.origin_meters,
+                    pose.rotation_wxyz});
+            }
+        }
+    };
+    add_markers(project, {});
+    vehicle_project::VisitSubsystemInstances(project, [&](const auto& instance, const auto& path) {
+        add_markers(instance.model, path);
+    });
     return assets;
 }
 

@@ -1331,7 +1331,7 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
                 record.body_name = name;
                 project.initial_state.free_bodies.push_back(std::move(record));
             },
-            std::nullopt);
+            ElementReference{ElementKind::kRigidBody, name}, "initial_state.free_bodies");
     }
     check(
         "free_bodies repeats '" + free_body.name + "'",
@@ -1339,11 +1339,11 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
             auto& records = project.initial_state.free_bodies;
             records.push_back(records.back());
         },
-        std::nullopt);
+        free_body, "initial_state.free_bodies");
     check(
         "free_bodies omits '" + free_body.name + "'",
         [](VehicleProject& project) { project.initial_state.free_bodies.pop_back(); },
-        std::nullopt);
+        free_body, "initial_state.free_bodies");
     check(
         "rail_profile_vertical_datum.offset_meters must be finite",
         [](VehicleProject& project) {
@@ -1369,8 +1369,7 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
 // gravity, are refused by the check before any assembly: the refusal names
 // the place, the check does not throw and leaves no preview, and the
 // assembly is not attempted, so a negative stiffness it would refuse as well
-// goes unreported. A force element ending at `world` is one such project: the
-// assembly accepts it, and the preview could not draw it.
+// goes unreported. A force element ending at the world has no receiving body.
 void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
     const auto require_refused_before_assembly = [](VehicleProject project,
                                                     const std::string& reason_fragment,
@@ -1390,7 +1389,8 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
         "world";
     require_refused_before_assembly(
         ending_at_world,
-        "$.model.vehicle_definition.translational_spring_dampers[0].opposite_frame_name names 'world'",
+        "$.model.vehicle_definition.translational_spring_dampers[0].opposite_frame_name "
+        "cannot reference 'world'. Use a frame on a rigid body.",
         ElementReference{
             ElementKind::kTranslationalSpringDamper,
             ending_at_world.vehicle_definition.translational_spring_dampers.front().name},

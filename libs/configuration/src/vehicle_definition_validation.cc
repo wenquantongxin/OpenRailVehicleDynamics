@@ -1,18 +1,75 @@
 #include "vehicle_definition_validation.h"
 
 #include <Eigen/LU>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
+#include <utility>
 
 #include "configuration_identifier_validation.h"
 #include "point_to_point_spring_definition_validation.h"
 #include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_definition_invariants.h"
+
+namespace orvd::configuration {
+
+std::optional<std::string_view> FrameNameError(std::string_view name) {
+    if (IsWorldFrameName(name))
+        return "'world' is the name of the world's own body and frame, which no rigid body or "
+               "fixed frame can take";
+    return {};
+}
+
+bool FrameDeclaration::Allows(FrameUse use) const {
+    switch (use) {
+        case FrameUse::kMarkerOwner: return is_origin;
+        case FrameUse::kJointParent: return true;
+        case FrameUse::kJointChild:
+        case FrameUse::kForceEnd: return body != nullptr;
+        case FrameUse::kBodyOrigin: return body != nullptr && is_origin;
+    }
+    std::unreachable();
+}
+
+std::string FrameReferenceError(FrameUse use, const std::string& name) {
+    const std::string message = "cannot reference '" + name + "'. Use ";
+    switch (use) {
+        case FrameUse::kMarkerOwner: return message + "the world origin or a rigid body at this level.";
+        case FrameUse::kJointParent: return message + "the world origin or a frame at this level.";
+        case FrameUse::kJointChild: return message + "a frame on a rigid body at this level.";
+        case FrameUse::kForceEnd: return message + "a frame on a rigid body.";
+        case FrameUse::kBodyOrigin: return message + "a rigid body at this level.";
+    }
+    std::unreachable();
+}
+
+std::optional<FrameDeclaration> ResolveFrameDeclaration(const VehicleDefinition& model,
+                                                         std::string_view name) {
+    const auto resolve_origin = [&](std::string_view owner) -> std::optional<FrameDeclaration> {
+        if (IsWorldFrameName(owner))
+            return FrameDeclaration{nullptr, true};
+        const auto body = std::ranges::find(model.rigid_bodies, owner,
+                                            &VehicleRigidBodyDefinition::name);
+        if (body == model.rigid_bodies.end())
+            return {};
+        return FrameDeclaration{&*body, true};
+    };
+    if (auto origin = resolve_origin(name))
+        return origin;
+    const auto marker = std::ranges::find(model.fixed_frames, name,
+                                          &VehicleFixedFrameDefinition::name);
+    if (marker != model.fixed_frames.end()) {
+        if (auto owner = resolve_origin(marker->body_name))
+            return FrameDeclaration{owner->body, false};
+    }
+    return {};
+}
+
+}  // namespace orvd::configuration
 
 namespace orvd::configuration::internal {
 namespace {
@@ -21,9 +78,13 @@ std::string ElementPath(const std::string& path, std::size_t index) {
     return path + "[" + std::to_string(index) + "]";
 }
 
-void RequireDeclared(const std::unordered_set<std::string>& declared, const std::string& name,
-                     const auto& record, const std::string& path, const char* field) {
-    if (!declared.contains(name)) {
+void RequireFrame(const VehicleDefinition& model, FrameUse use, const std::string& name,
+                  const auto& record, const std::string& path, const char* field) {
+    const auto frame = ResolveFrameDeclaration(model, name);
+    if (frame && !frame->Allows(use))
+        throw RecordValidationError(typeid(record), record.name,
+                                    path + "." + field + " " + FrameReferenceError(use, name), field);
+    if (!frame) {
         throw RecordValidationError(
             typeid(record), record.name,
             path + "." + field + " names '" + name + "', which this description never declares",
@@ -62,27 +123,19 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
 
     RequireVehicleMechanicalTrackStationLayoutInvariants(vehicle, path);
 
-    // Each body also declares its body frame.
-    std::unordered_set<std::string> body_names;
-    std::unordered_set<std::string> frame_names;
-    for (const auto& body : vehicle.rigid_bodies) {
-        body_names.insert(body.name);
-        frame_names.insert(body.name);
-    }
     for (std::size_t index = 0; index < vehicle.fixed_frames.size(); ++index) {
         const auto& frame = vehicle.fixed_frames[index];
-        RequireDeclared(body_names, frame.body_name, frame,
-                        ElementPath(path + ".fixed_frames", index), "body_name");
-        frame_names.insert(frame.name);
+        RequireFrame(vehicle, FrameUse::kMarkerOwner, frame.body_name, frame,
+                     ElementPath(path + ".fixed_frames", index), "body_name");
     }
     const auto require_joint_ends = [&](const char* key, const auto& joints) {
         for (std::size_t index = 0; index < joints.size(); ++index) {
             const auto& joint = joints[index];
             const std::string joint_path = ElementPath(path + "." + key, index);
-            RequireDeclared(frame_names, joint.parent_frame_name, joint, joint_path,
-                            "parent_frame_name");
-            RequireDeclared(frame_names, joint.child_frame_name, joint, joint_path,
-                            "child_frame_name");
+            RequireFrame(vehicle, FrameUse::kJointParent, joint.parent_frame_name, joint, joint_path,
+                         "parent_frame_name");
+            RequireFrame(vehicle, FrameUse::kJointChild, joint.child_frame_name, joint, joint_path,
+                         "child_frame_name");
         }
     };
     require_joint_ends("revolute_joints", vehicle.revolute_joints);
@@ -108,10 +161,10 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                                                 first->second,
                                             "name");
             }
-            RequireDeclared(frame_names, element.reference_frame_name, element, element_path,
-                            "reference_frame_name");
-            RequireDeclared(frame_names, element.opposite_frame_name, element, element_path,
-                            "opposite_frame_name");
+            RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
+                         element_path, "reference_frame_name");
+            RequireFrame(vehicle, FrameUse::kForceEnd, element.opposite_frame_name, element,
+                         element_path, "opposite_frame_name");
         }
     };
     require_force_declarations("translational_spring_dampers",

@@ -135,6 +135,8 @@ std::vector<ElementReference> OutlineElements(const VehicleProject& project,
                                               std::span<const ElementKind> kinds) {
     std::vector<ElementReference> elements;
     for (const ElementKind kind : kinds) {
+        if (kind == ElementKind::kFixedFrame)
+            elements.push_back({kind, "world"});
         for (const std::string& name :
              vehicle_project_editing::CollectElementNames(project, kind)) {
             elements.push_back({kind, name});
@@ -278,12 +280,13 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
 
     // The domains, in the contract's order and titles, provided or not.
     const std::vector<Title> domain_titles = {
-        {.en = "Globals", .zh = "全局"},     {.en = "Bodies", .zh = "刚体"},
-        {.en = "Joints", .zh = "铰"},        {.en = "Force elements", .zh = "力元"},
-        {.en = "Constraints", .zh = "约束"}, {.en = "Wheel-rail", .zh = "轮轨"},
-        {.en = "Track", .zh = "线路"},       {.en = "Subsystems", .zh = "子系统"}};
-    const std::vector<bool> domains_provided = {true, true, true, true, false, true, true, true};
-    Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has not eight domains");
+        {.en = "Globals", .zh = "全局"},       {.en = "Bodies", .zh = "刚体"},
+        {.en = "World markers", .zh = "世界标记点"}, {.en = "Joints", .zh = "铰"},
+        {.en = "Force elements", .zh = "力元"}, {.en = "Constraints", .zh = "约束"},
+        {.en = "Wheel-rail", .zh = "轮轨"},    {.en = "Track", .zh = "线路"},
+        {.en = "Subsystems", .zh = "子系统"}};
+    const std::vector<bool> domains_provided = {true, true, true, true, true, false, true, true, true};
+    Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has an unexpected domain count");
     for (std::size_t index = 0; index < tree.size(); ++index) {
         Require(tree[index].title == domain_titles[index] &&
                     tree[index].provided == domains_provided[index],
@@ -439,7 +442,10 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
     // joints row attaches anything.
     for (const VisitedRow& visited : RowsOf(tree)) {
         const ElementReference* const element = ElementOf(*visited.row);
-        if (element != nullptr && element->kind != ElementKind::kContactCarrier) {
+        if (element && vehicle_project_editing::IsWorldOrigin(*element)) {
+            Require(visited.row->title == Title{"World origin", "世界原点"} && visited.row->creates.empty(),
+                    "the built-in origin must have a title and no creation offer");
+        } else if (element != nullptr && element->kind != ElementKind::kContactCarrier) {
             Require(visited.row->creates.empty() && !visited.row->title.has_value(),
                     vehicle_name + ": the row of " + Describe(*element) +
                         " has a title or offers to create");
@@ -545,8 +551,8 @@ void VerifyBodyRowsCarryAttachmentNotes(const ReferenceVehicle& gz18) {
     Require(BodiesWithNotes(unattached) ==
                     std::vector<ElementReference>{{ElementKind::kRigidBody, carrier}} &&
                 RowOf(unattached, {ElementKind::kRigidBody, carrier})->note ==
-                    Title{.en = "Neither free nor held by a joint",
-                          .zh = "既没有声明自由，也没有铰把它接到别的刚体上"},
+                    Title{.en = "Neither declared free nor connected to the world through joints",
+                          .zh = "既没有声明自由，也没有经由铰接入世界"},
             "the row of a body left without its joint does not alone carry the note of an "
             "unattached body");
     const std::array also_attached{carrier};
@@ -572,9 +578,8 @@ void VerifyBodyRowsCarryAttachmentNotes(const ReferenceVehicle& gz18) {
             "the rows carrying a note are not those of the bodies joined to two free bodies");
     for (const ElementReference& body : joined_bodies) {
         Require(RowOf(conflicting, body)->note ==
-                    Title{.en = "It is joined through joints to more than one free body; remove "
-                                "one of the joints between them",
-                          .zh = "它经由铰连到了不止一个自由刚体，请删除其间的一个铰"},
+                    Title{.en = "This group of bodies has more than one connection to the world. Keep only one.",
+                          .zh = "这组刚体有多条通往世界的连接，请只保留一条"},
                 "the row of " + Describe(body) +
                     ", joined to two free bodies, does not carry that note");
     }

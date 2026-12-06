@@ -67,6 +67,8 @@ VehicleRigidBodyDefinition ParseRigidBody(const Json& value, const std::string& 
 
     VehicleRigidBodyDefinition body;
     body.name = RequireString(value.at("name"), path + ".name");
+    if (const auto error = FrameNameError(body.name))
+        throw std::invalid_argument(path + ".name: " + std::string(*error));
     body.moves_freely_in_world =
         RequireBool(value.at("moves_freely_in_world"), path + ".moves_freely_in_world");
     body.mass_kilograms = RequireFiniteNumber(value.at("mass_kilograms"), path + ".mass_kilograms");
@@ -88,6 +90,8 @@ VehicleFixedFrameDefinition ParseFixedFrame(const Json& value, const std::string
         {"name", "body_name", "position_in_body_frame_meters", "rotation_in_body_frame"});
     VehicleFixedFrameDefinition frame;
     frame.name = RequireString(value.at("name"), path + ".name");
+    if (const auto error = FrameNameError(frame.name))
+        throw std::invalid_argument(path + ".name: " + std::string(*error));
     frame.body_name = RequireString(value.at("body_name"), path + ".body_name");
     frame.position_in_body_frame_meters = RequireVector(value.at("position_in_body_frame_meters"),
                                                         path + ".position_in_body_frame_meters");

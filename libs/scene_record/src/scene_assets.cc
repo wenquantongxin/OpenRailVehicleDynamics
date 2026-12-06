@@ -10,6 +10,7 @@
 #include "scene_record_layout.h"
 
 namespace orvd::scene_record {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SceneWorldMarker, name, origin_meters, rotation_wxyz)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SceneTrackFrame, origin_meters, rotation_wxyz)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SceneTrackDrawing, path_frames, path_extension_lengths_meters,
                                    swept_sections, section_frames)
@@ -170,6 +171,8 @@ static nlohmann::json EncodeSceneGeometry(const SceneAssets& assets) {
                             {"length_unit", scene_observation::kSceneLengthUnit},
                             {"angle_unit", scene_observation::kSceneAngleUnit},
                             {"track", std::move(track)}};
+    if (!assets.world_markers.empty())
+        document["world_markers"] = assets.world_markers;
     if (assets.track_drawing)
         document["track_drawing"] = *assets.track_drawing;
     return document;
@@ -191,6 +194,8 @@ SceneAssets DecodeSceneAssets(const nlohmann::json& value,
         value.at("angle_unit") != scene_observation::kSceneAngleUnit) {
         Reject("unsupported scene asset units");
     }
+    if (const auto markers = value.find("world_markers"); markers != value.end())
+        markers->get_to(assets.world_markers);
     if (const auto drawing = value.find("track_drawing"); drawing != value.end())
         assets.track_drawing = drawing->get<SceneTrackDrawing>();
     const auto& track = value.at("track");
@@ -322,6 +327,8 @@ SceneAssets ComposeSceneAssets(const SceneAssets& base,
         Reject("cannot compose assets from different world frames");
     }
     SceneAssets result = base;
+    if (!selected.world_markers.empty())
+        result.world_markers = selected.world_markers;
     if (selected.track || selected.track_drawing) {
         result.track = selected.track;
         result.track_drawing = selected.track_drawing;

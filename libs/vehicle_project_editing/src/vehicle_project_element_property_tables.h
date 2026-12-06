@@ -120,10 +120,10 @@ struct ReferenceMember {
     Name Record::* member;
     std::span<const ElementKind> referenced_kinds;
 
+    std::optional<configuration::FrameUse> frame_use{};
+
     constexpr bool ReferencesSubsystems() const {
-        if constexpr (requires { member == &Record::reference_frame_name; member == &Record::opposite_frame_name; })
-            return member == &Record::reference_frame_name || member == &Record::opposite_frame_name;
-        return false;
+        return frame_use && configuration::AllowsDescendantFrames(*frame_use);
     }
 };
 
@@ -175,8 +175,9 @@ struct RecordProperty {
 
 template <typename Record, typename Name, std::size_t count>
 constexpr ReferenceMember<Record, Name> Reference(
-    Name Record::* member, const std::array<ElementKind, count>& referenced_kinds) {
-    return {member, referenced_kinds};
+    Name Record::* member, const std::array<ElementKind, count>& referenced_kinds,
+    std::optional<configuration::FrameUse> use = {}) {
+    return {member, referenced_kinds, use};
 }
 
 template <typename Record, std::size_t count>
@@ -228,12 +229,13 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleFixed
     using Record = configuration::VehicleFixedFrameDefinition;
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
-        {"body_name", kBodyTitle, Reference(&Record::body_name, kReferencedRigidBody)},
+        {"body_name", {"Owner frame", "所属坐标系"},
+         Reference(&Record::body_name, kReferencedRigidBody, configuration::FrameUse::kMarkerOwner)},
         {"position_in_body_frame_meters",
-         {"Position in body frame", "在刚体中的位置"},
+         {"Position in owner frame", "在所属坐标系中的位置"},
          &Record::position_in_body_frame_meters},
         {"rotation_in_body_frame",
-         {"Orientation in body frame", "相对刚体的朝向"},
+         {"Orientation in owner frame", "相对所属坐标系的朝向"},
          &Record::rotation_in_body_frame},
     });
 }
@@ -244,9 +246,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"parent_frame_name", kParentFrameTitle,
-         Reference(&Record::parent_frame_name, kReferencedFrame)},
+         Reference(&Record::parent_frame_name, kReferencedFrame, configuration::FrameUse::kJointParent)},
         {"child_frame_name", kChildFrameTitle,
-         Reference(&Record::child_frame_name, kReferencedFrame)},
+         Reference(&Record::child_frame_name, kReferencedFrame, configuration::FrameUse::kJointChild)},
         {"axis_in_parent_frame",
          {"Axis in parent frame", "转轴在父坐标系中的方向"},
          &Record::axis_in_parent_frame},
@@ -264,9 +266,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"parent_frame_name", kParentFrameTitle,
-         Reference(&Record::parent_frame_name, kReferencedFrame)},
+         Reference(&Record::parent_frame_name, kReferencedFrame, configuration::FrameUse::kJointParent)},
         {"child_frame_name", kChildFrameTitle,
-         Reference(&Record::child_frame_name, kReferencedFrame)},
+         Reference(&Record::child_frame_name, kReferencedFrame, configuration::FrameUse::kJointChild)},
         {"default_roll_pitch_yaw_angles_radians",
          {"Default roll, pitch and yaw", "默认滚转、俯仰和偏航角"},
          &Record::default_roll_pitch_yaw_angles_radians,
@@ -280,9 +282,9 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleWeldJ
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"parent_frame_name", kParentFrameTitle,
-         Reference(&Record::parent_frame_name, kReferencedFrame)},
+         Reference(&Record::parent_frame_name, kReferencedFrame, configuration::FrameUse::kJointParent)},
         {"child_frame_name", kChildFrameTitle,
-         Reference(&Record::child_frame_name, kReferencedFrame)},
+         Reference(&Record::child_frame_name, kReferencedFrame, configuration::FrameUse::kJointChild)},
     });
 }
 
@@ -292,9 +294,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},
          &Record::stiffness_newtons_per_meter},
@@ -310,9 +312,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"stiffness_newton_meters_per_radian",
          {"Torsional stiffness", "扭转刚度"},
          &Record::stiffness_newton_meters_per_radian},
@@ -328,9 +330,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"axis", {"Force direction", "作用方向"}, Token(&Record::axis, kForceElementAxisTokens)},
         {"series_stiffness_newtons_per_meter",
          {"Spring stiffness", "弹簧刚度"},
@@ -347,9 +349,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"series_stiffness_newtons_per_meter",
          {"Spring stiffness", "弹簧刚度"},
          &Record::series_stiffness_newtons_per_meter},
@@ -369,9 +371,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"axis", {"Force direction", "作用方向"}, Token(&Record::axis, kForceElementAxisTokens)},
         {"curve", {"Force–velocity curve", "力–速度曲线"}, &Record::curve},
     });
@@ -383,9 +385,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"translational_stiffness_newtons_per_meter",
          {"Translational stiffness", "平动刚度"},
          &Record::translational_stiffness_newtons_per_meter},
@@ -404,9 +406,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"nominal_length_meters", {"Nominal length", "名义长度"}, &Record::nominal_length_meters},
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},
@@ -423,9 +425,9 @@ constexpr auto PropertiesOfRecord(
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame)},
+         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"nominal_length_meters", {"Nominal length", "名义长度"}, &Record::nominal_length_meters},
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},

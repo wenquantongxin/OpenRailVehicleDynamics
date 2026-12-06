@@ -22,6 +22,9 @@
 #include <cstdint>
 
 namespace orvd::multibody_model {
+
+inline constexpr char kWorldFrameName[] = "world";
+
 class MultibodyModel;
 
 namespace internal {

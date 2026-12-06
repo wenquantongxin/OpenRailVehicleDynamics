@@ -29,12 +29,19 @@ struct SceneTrackDrawing {
     std::vector<std::vector<SceneTrackFrame>> section_frames;
 };
 
+struct SceneWorldMarker {
+    std::string name;
+    std::array<double, 3> origin_meters;
+    std::array<double, 4> rotation_wxyz;
+};
+
 struct SceneAssets {
     std::optional<scene_observation::TrackSampleTable> track{};
     /// One JSON object, preserved verbatim; empty means absent.
     std::string visual_definition_json;
     std::string world_frame{scene_observation::kSceneWorldFrame};
     std::optional<SceneTrackDrawing> track_drawing{};
+    std::vector<SceneWorldMarker> world_markers{};
 };
 
 /// Creates a new directory. scene.json is published after all other assets.

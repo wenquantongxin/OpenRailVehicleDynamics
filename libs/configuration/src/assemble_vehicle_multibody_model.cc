@@ -63,18 +63,6 @@ multibody_runtime::RigidBodyInertiaParameters UnitInertiaAboutBodyOrigin(
     return parameters;
 }
 
-FrameHandle ResolveFrame(
-    const std::unordered_map<std::string, FrameHandle>& frames,
-    const std::string& name, const std::string& what) {
-    const auto found = frames.find(name);
-    if (found == frames.end()) {
-        throw std::invalid_argument("the " + what + " names frame '" + name +
-                                    "', which the vehicle description does not "
-                                    "declare");
-    }
-    return found->second;
-}
-
 forces::ForceElementAxis ParseAxis(const auto& element, const std::string& what) {
     const auto& axis = element.axis;
     if (axis == "longitudinal") {
@@ -270,14 +258,15 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
     // Name lookups on the model itself only answer after finalization, and by
     // then every element is already added, so the assembler keeps its own map
     // of the handles it just created.
-    std::unordered_map<std::string, RigidBodyHandle> bodies;
-    std::unordered_map<std::string, FrameHandle> frames;
+    std::unordered_map<std::string, multibody_model::FixedFrameOwner> owners{
+        {kWorldFrameName, multibody_model::WorldFrameOwner{}}};
+    std::unordered_map<std::string, FrameHandle> frames{{kWorldFrameName, model.world_frame()}};
     for (const VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
         RequireValidRigidBodyInertia(body);
         const RigidBodyHandle handle = WithRecordLocation(typeid(body), body.name, [&] {
             return model.AddRigidBody(qualified(body.name), UnitInertiaAboutBodyOrigin(body));
         });
-        bodies.emplace(body.name, handle);
+        owners.emplace(body.name, handle);
         frames.emplace(body.name, model.body_frame(handle));
     }
 
@@ -285,12 +274,12 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
         multibody_runtime::FixedFramePoseParameters pose;
         pose.R_PF = frame.rotation_in_body_frame;
         pose.p_PoFo_P = frame.position_in_body_frame_meters;
-        const auto carrier = bodies.find(frame.body_name);
-        if (carrier == bodies.end()) {
+        const auto carrier = owners.find(frame.body_name);
+        if (carrier == owners.end()) {
             throw RecordValidationError(typeid(frame), frame.name,
                                         "fixed frame '" + frame.name + "' names body '" +
                                             frame.body_name +
-                                            "', which the vehicle description does not declare");
+                                            "', which the vehicle description does not declare", "body_name");
         }
         const FrameHandle handle = WithRecordLocation(typeid(frame), frame.name, [&] {
             return model.AddFixedFrame(qualified(frame.name), carrier->second, pose);
@@ -298,47 +287,41 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
         frames.emplace(frame.name, handle);
     }
 
-    for (const VehicleWeldJointDefinition& joint : vehicle.weld_joints) {
-        WithRecordLocation(typeid(joint), joint.name, [&] {
-            model.AddWeldJoint(qualified(joint.name),
-                               ResolveFrame(frames, joint.parent_frame_name,
-                                            "weld joint '" + joint.name + "' parent"),
-                               ResolveFrame(frames, joint.child_frame_name,
-                                            "weld joint '" + joint.name + "' child"));
+    const auto add_joint = [&](const auto& joint, auto add) {
+        const auto end = [&](const std::string& name, FrameUse use, const char* field) {
+            const auto frame = ResolveFrameDeclaration(vehicle, name);
+            if (!frame || !frame->Allows(use))
+                throw RecordValidationError(typeid(joint), joint.name,
+                                            "joint '" + joint.name + "' " + field + " " +
+                                                FrameReferenceError(use, name), field);
+            return frames.at(name);
+        };
+        const auto parent = end(joint.parent_frame_name, FrameUse::kJointParent, "parent_frame_name");
+        const auto child = end(joint.child_frame_name, FrameUse::kJointChild, "child_frame_name");
+        WithRecordLocation(typeid(joint), joint.name, [&] { add(qualified(joint.name), parent, child); });
+    };
+    for (const auto& joint : vehicle.weld_joints)
+        add_joint(joint, [&](const auto& name, FrameHandle parent, FrameHandle child) {
+            model.AddWeldJoint(name, parent, child);
         });
-    }
-
-    for (const VehicleRevoluteJointDefinition& joint : vehicle.revolute_joints) {
-        WithRecordLocation(typeid(joint), joint.name, [&] {
-            model.AddRevoluteJoint(qualified(joint.name),
-                                   ResolveFrame(frames, joint.parent_frame_name,
-                                                "revolute joint '" + joint.name + "' parent"),
-                                   ResolveFrame(frames, joint.child_frame_name,
-                                                "revolute joint '" + joint.name + "' child"),
-                                   joint.axis_in_parent_frame,
+    for (const auto& joint : vehicle.revolute_joints)
+        add_joint(joint, [&](const auto& name, FrameHandle parent, FrameHandle child) {
+            model.AddRevoluteJoint(name, parent, child, joint.axis_in_parent_frame,
                                    joint.damping_newton_metre_seconds_per_radian);
         });
-    }
-
-    for (const VehicleBallRpyJointDefinition& joint :
-         vehicle.ball_rpy_joints) {
-        WithRecordLocation(typeid(joint), joint.name, [&] {
-            model.AddBallRpyJoint(qualified(joint.name),
-                                  ResolveFrame(frames, joint.parent_frame_name,
-                                               "Ball-RPY joint '" + joint.name + "' parent"),
-                                  ResolveFrame(frames, joint.child_frame_name,
-                                               "Ball-RPY joint '" + joint.name + "' child"),
-                                  joint.default_roll_pitch_yaw_angles_radians);
+    for (const auto& joint : vehicle.ball_rpy_joints)
+        add_joint(joint, [&](const auto& name, FrameHandle parent, FrameHandle child) {
+            model.AddBallRpyJoint(name, parent, child, joint.default_roll_pitch_yaw_angles_radians);
         });
-    }
 
     // Last, so that a description whose joints are wrong fails on the joint
     // rather than on a free-body declaration that would merely be the first
     // statement to notice the tree already closed.
     for (const VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
         if (body.moves_freely_in_world) {
-            WithRecordLocation(typeid(body), body.name,
-                               [&] { model.DeclareFreeBody(bodies.at(body.name)); });
+            WithRecordLocation(typeid(body), body.name, [&] {
+                model.DeclareFreeBody(std::get<RigidBodyHandle>(owners.at(body.name)));
+            }, "initial_state.free_bodies");
         }
     }
 }

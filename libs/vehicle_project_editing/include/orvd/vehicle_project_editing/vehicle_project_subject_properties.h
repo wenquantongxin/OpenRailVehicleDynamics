@@ -163,6 +163,7 @@ struct PropertyDescription {
     std::span<const vehicle_project::ElementKind> referenced_kinds{};
     bool may_name_none{false};
     bool references_subsystems{false};
+    std::optional<configuration::FrameUse> frame_use{};
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};

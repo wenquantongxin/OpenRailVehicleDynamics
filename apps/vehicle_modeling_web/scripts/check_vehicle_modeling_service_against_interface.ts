@@ -219,7 +219,9 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
     const element = subjectElement(row.subject);
     return element === null ? [] : [elementKey(element)];
   });
-  assert.deepEqual([...inTree].sort(), outline.elements.map(elementKey).sort(), `${vehicle.name}'s model tree does not hold each element of the outline once`);
+  const worldOrigin = elementKey({ kind: 'fixed_frame', name: 'world' });
+  assert.deepEqual(inTree.sort(), [...outline.elements.map(elementKey), worldOrigin].sort(),
+    `${vehicle.name}'s tree must contain the world origin and each declared element once`);
   const firstLevel = (state.modelTree ?? []).length;
   // The interface does not read contact_record_present; it is reported to tell which service was checked.
   const rawOutline = await (await fetch(`${origin}/api/command`, { method: 'POST', body: JSON.stringify({ id: 0, command: 'get_outline' }) })).json();

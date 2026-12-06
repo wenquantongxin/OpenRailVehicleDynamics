@@ -111,7 +111,7 @@ std::map<std::string, std::vector<ElementReference>> GeometryByBody(const auto& 
 // the project does not have. A marker is listed under the first body of its
 // body's name.
 ModelTreeNode DescribeBodies(const VehicleProject& root, const auto& project, ElementRowKeys& keys,
-                             ModelTreeNode& joints) {
+                             ModelTreeNode& joints, ModelTreeNode& world_markers) {
     ModelTreeNode bodies{.key = keys.DomainKey("bodies"), .title = Title{.en = "Bodies", .zh = "刚体"}};
     bodies.creates.push_back({.kind = ElementKind::kRigidBody});
     const auto& frames = project.vehicle_definition.fixed_frames;
@@ -163,8 +163,9 @@ ModelTreeNode DescribeBodies(const VehicleProject& root, const auto& project, El
                       .zh = "所指刚体不在本工程中的标记点和外形。"}};
     for (std::size_t index = 0; index < frames.size(); ++index) {
         if (!listed[index]) {
-            owner_not_found.children.push_back(
-                ElementRow(keys, {ElementKind::kFixedFrame, frames[index].name}));
+            auto& owner = configuration::IsWorldFrameName(frames[index].body_name)
+                              ? world_markers : owner_not_found;
+            owner.children.push_back(ElementRow(keys, {ElementKind::kFixedFrame, frames[index].name}));
         }
     }
     for (const auto& [owner, parts] : parts_by_body) {
@@ -196,7 +197,17 @@ ModelTreeNode DescribeElementList(const auto& project, ElementRowKeys& keys,
 void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject& root,
                           const auto& model, ElementRowKeys& keys) {
     auto joints = DescribeElementList(model, keys, "joints", {"Joints", "铰"}, internal::kJointKinds);
-    rows.push_back(DescribeBodies(root, model, keys, joints));
+    ModelTreeNode markers{.key = keys.DomainKey("world_markers"),
+                          .title = Title{"World markers", "世界标记点"}};
+    markers.creates.push_back({.kind = ElementKind::kFixedFrame,
+        .fixed_properties = {{"body_name", ReferencedElementName{configuration::kWorldFrameName}}}});
+    if constexpr (std::same_as<std::remove_cvref_t<decltype(model)>, VehicleProject>) {
+        auto origin = ElementRow(keys, {ElementKind::kFixedFrame, configuration::kWorldFrameName});
+        origin.title = Title{"World origin", "世界原点"};
+        markers.children.push_back(std::move(origin));
+    }
+    rows.push_back(DescribeBodies(root, model, keys, joints, markers));
+    rows.push_back(std::move(markers));
     rows.push_back(std::move(joints));
     auto forces = DescribeElementList(model, keys, "force_elements", {"Force elements", "力元"},
                                       internal::kForceElementKinds);

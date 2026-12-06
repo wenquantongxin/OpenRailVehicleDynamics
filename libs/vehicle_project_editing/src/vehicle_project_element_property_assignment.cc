@@ -11,6 +11,7 @@
 #include <variant>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
@@ -128,12 +129,12 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                    "; it cannot name none");
         }
     }
-    const bool exists = reference.ReferencesSubsystems() && named->contains('/')
-        ? std::ranges::any_of(reference.referenced_kinds, [&](ElementKind kind) {
-              return std::ranges::contains(CollectElementNames(edit.project, kind), *named);
-          })
-        : ContainsElementOfKinds(edit.project, reference.referenced_kinds, *named);
-    if (!exists) {
+    if (reference.frame_use) {
+        const auto candidates = FrameCandidates(edit.project, {}, *reference.frame_use);
+        if (!std::ranges::contains(candidates, *named, &ElementReference::name))
+            return std::unexpected(edit.quoted_property_name + " " +
+                                   configuration::FrameReferenceError(*reference.frame_use, *named));
+    } else if (!ContainsElementOfKinds(edit.project, reference.referenced_kinds, *named)) {
         return std::unexpected(
             edit.quoted_property_name + " names '" + *named + "', and this project has no " +
             DescribeReferencedKinds(reference.referenced_kinds) + " of that name");

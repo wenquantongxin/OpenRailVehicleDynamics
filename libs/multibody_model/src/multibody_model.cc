@@ -68,10 +68,10 @@ class MultibodyModel::Implementation {
         // The world is body zero and frame zero. It is the root every other body
         // has to reach, it is not something a caller adds, and it has no mass
         // properties to state: nothing accelerates it.
-        body_names_.emplace_back("world");
-        body_by_name_.emplace("world", 0);
-        frame_names_.emplace_back("world");
-        frame_by_name_.emplace("world", 0);
+        body_names_.emplace_back(kWorldFrameName);
+        body_by_name_.emplace(kWorldFrameName, 0);
+        frame_names_.emplace_back(kWorldFrameName);
+        frame_by_name_.emplace(kWorldFrameName, 0);
         frame_body_.push_back(0);
         tree_frame_.push_back(tree_.world_frame().index());
         body_frame_.push_back(0);

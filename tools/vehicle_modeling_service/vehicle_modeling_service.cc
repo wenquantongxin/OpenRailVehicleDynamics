@@ -713,7 +713,10 @@ Json EncodeRotation(const Eigen::Matrix3d& rotation) {
 }
 
 Json EncodeElement(const ElementReference& element) {
-    return Json{{"kind", NameOfElementKind(element.kind)}, {"name", element.name}};
+    Json encoded{{"kind", NameOfElementKind(element.kind)}, {"name", element.name}};
+    if (orvd::vehicle_project_editing::IsWorldOrigin(element))
+        encoded["builtin"] = true;
+    return encoded;
 }
 
 Json EncodeElements(const std::vector<ElementReference>& elements) {
@@ -1017,13 +1020,23 @@ Json EncodeAttachmentDescription(const RigidBodyAttachmentDescription& descripti
                 {"free_only_properties", std::move(free_only_properties)}};
 }
 
-Json DescribeElementKinds(orvd::vehicle_project::InitialStateReferenceFrame frame, bool definition) {
+Json DescribeModelProperty(const PropertyDescription& property, const VehicleProject& project,
+                           const std::string& owner) {
+    auto encoded = EncodeDescription(property);
+    if (property.frame_use)
+        encoded["candidates"] = EncodeElements(orvd::vehicle_project_editing::FrameCandidates(
+            project, owner, *property.frame_use));
+    return encoded;
+}
+
+Json DescribeElementKinds(orvd::vehicle_project::InitialStateReferenceFrame frame, bool definition,
+                          const VehicleProject& project, const std::string& owner) {
     Json kinds = Json::array();
     for (const ElementKind kind : orvd::vehicle_project::kElementKinds) {
         Json properties = Json::array();
         for (const PropertyDescription& description :
              orvd::vehicle_project_editing::DescribeElementProperties(kind, frame)) {
-            properties.push_back(EncodeDescription(description));
+            properties.push_back(DescribeModelProperty(description, project, owner));
         }
         Json description{
             {"kind", NameOfElementKind(kind)},
@@ -1033,6 +1046,10 @@ Json DescribeElementKinds(orvd::vehicle_project::InitialStateReferenceFrame fram
                                      orvd::vehicle_project_editing::DescribeRigidBodyAttachment())
                                : Json(nullptr)},
             {"properties", std::move(properties)}};
+        if (kind == ElementKind::kRigidBody)
+            description["attachment"]["frames_it_can_be_held_at"] =
+                EncodeElements(orvd::vehicle_project_editing::FrameCandidates(
+                    project, owner, orvd::configuration::FrameUse::kJointParent));
         if (const auto link = orvd::vehicle_project_editing::ElementPropertyLink(kind);
             !definition && link) {
             description["link"] =
@@ -1547,12 +1564,14 @@ Json GetProperties(const Json& id, const Json& request,
         return Refused(id, subject, std::nullopt, refusal.what());
     }
     Json properties = Json::array();
+    const auto* const element = std::get_if<ElementReference>(&subject);
+    const auto scope = element && element->name.contains('/') ?
+        element->name.substr(0, element->name.rfind('/')) : std::string{};
     for (const PropertyReading& reading : readings) {
-        Json property = EncodeDescription(reading.description);
+        Json property = DescribeModelProperty(reading.description, session.project(), scope);
         property["value"] = EncodePropertyValue(reading.value, reading.description);
         properties.push_back(std::move(property));
     }
-    const auto* const element = std::get_if<ElementReference>(&subject);
     Json result{{"properties", std::move(properties)},
                 {"can_remove", orvd::vehicle_project_editing::CanRemoveSubject(subject)},
                 {"attachment",
@@ -1822,7 +1841,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 const auto& state = orvd::vehicle_project::SubsystemInstanceAt(project.subsystems, owner).model.initial_state;
                 frame = state ? state->reference_frame : orvd::vehicle_project::InitialStateReferenceFrame::kWorld;
             }
-            return Accepted(id, open_session, DescribeElementKinds(frame, open_session.model_only()));
+            return Accepted(id, open_session,
+                            DescribeElementKinds(frame, open_session.model_only(), project, owner));
         }
         if (command == "replace_track_geometry") {
             open_session.ReplaceTrackGeometry(

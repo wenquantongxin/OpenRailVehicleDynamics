@@ -1901,6 +1901,10 @@ add_test(NAME verify_vehicle_modeling_service
         ${PROJECT_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/vehicle-modeling-service-projects)
 
+add_test(NAME verify_world_marker_editing
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_project_editing/verify_world_marker_editing.py
+        $<TARGET_FILE:orvd_vehicle_modeling_service> ${PROJECT_SOURCE_DIR})
+
 add_executable(compare_edited_track_geometry vehicle_project_editing/compare_edited_track_geometry.cc)
 orvd_configure_first_party_target(compare_edited_track_geometry)
 target_link_libraries(compare_edited_track_geometry PRIVATE orvd_vehicle_project)
