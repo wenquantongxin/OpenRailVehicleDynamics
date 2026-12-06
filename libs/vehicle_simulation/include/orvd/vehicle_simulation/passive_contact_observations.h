@@ -13,6 +13,7 @@
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/scene_observation/body_state.h"
 #include "orvd/scene_observation/scene_topology.h"
+#include "orvd/vehicle_simulation/spring_observations.h"
 
 namespace orvd::vehicle_simulation {
 
@@ -67,7 +68,7 @@ class PassiveContactSamples {
 
   private:
     friend class PassiveContactObservationPlan;
-    PassiveContactSamples(const configuration::AssembledVehicleSystem& system,
+    PassiveContactSamples(const configuration::AssembledVehicleSystem& system, std::size_t sample_count,
                           std::span<const std::string> representative_body_names,
                           std::span<const std::string> world_body_names);
     struct ContactPatchSample final {
@@ -85,8 +86,7 @@ class PassiveContactSamples {
     std::vector<std::string> world_body_names_;
     std::vector<VehicleContactSample> observations_;
     std::vector<ContactPatchSample> patch_observations_;
-    std::vector<forces::PointToPointLinearSpringDamperObservation> linear_observations_;
-    std::vector<forces::PointToPointHystereticSpringObservation> hysteretic_observations_;
+    SpringObservationSamples springs_;
 };
 
 // Resolves the model bindings and initial projection seeds once. Each replay has its

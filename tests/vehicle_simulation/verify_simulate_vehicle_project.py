@@ -35,6 +35,20 @@ def editing_session(service, root):
         assert child.wait() == 0
 
 
+@contextmanager
+def result_reader(executable, directory):
+    with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        def query(command, **arguments):
+            child.stdin.write(json.dumps(dict(id=1, command=command, result_directory=str(directory), **arguments)) + "\n")
+            child.stdin.flush()
+            answer = json.loads(child.stdout.readline())
+            assert answer["ok"], answer
+            return answer["result"]
+        yield query
+        child.stdin.close()
+        assert child.wait() == 0
+
+
 def progress(result):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
@@ -55,6 +69,8 @@ def check_free_fall_result(result, project):
     gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
     start_z = project["model"]["initial_state"]["free_bodies"][0]["position_meters"]["z"]
     assert not (result / "contact_patches.tsv").exists()
+    assert not (result / "point_to_point_linear_spring_dampers.tsv").exists()
+    assert not (result / "point_to_point_hysteretic_springs.tsv").exists()
     metadata = read_json(result / "metadata.json")
     assert metadata["physical_observation_contract"]["body_names"] == ["body"]
     with (result / "observations.tsv").open() as bodies, (result / "continuous_states.tsv").open() as states:
@@ -73,23 +89,26 @@ def check_free_fall_result(result, project):
     assert metadata["gravitational_acceleration_meters_per_second_squared"] == gravity
 
 
-def verify_hanging_spring(command, template, root, scratch):
+def verify_hanging_spring(command, reader, template, root, scratch):
     # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
     equilibrium = 1.0 + 9.81 / 100.0
-    for displacement in (0.0, 0.01):
+    linear = "point_to_point_linear_spring_dampers"
+    hysteretic = "point_to_point_hysteretic_springs"
+    for family, displacement in ((linear, 0.0), (linear, 0.01), (hysteretic, 0.0)):
         observations = []
         for reference, opposite in (("world", "body"), ("body", "world")):
             project = read_json(template)
             model = project["model"]
             model["initial_state"]["free_bodies"][0]["position_meters"]["z"] = equilibrium + displacement
-            model["vehicle_definition"]["point_to_point_linear_spring_dampers"] = [
+            parameters = ({"damping_newton_seconds_per_meter": 0.0} if family == linear else
+                          {"hysteresis_ratio": 0.2, "hysteresis_transition_speed_meters_per_second": 0.001})
+            model["vehicle_definition"][family] = [
                 {"name": "spring", "reference_frame_name": reference, "opposite_frame_name": opposite,
-                 "nominal_length_meters": 1.0, "stiffness_newtons_per_meter": 100.0,
-                 "damping_newton_seconds_per_meter": 0.0}]
+                 "nominal_length_meters": 1.0, "stiffness_newtons_per_meter": 100.0, **parameters}]
             project["run"]["simulation"]["integration"].update(
                 relative_tolerance=1e-10, generalized_position_absolute_tolerance=1e-11,
                 generalized_velocity_absolute_tolerance=1e-11)
-            result = scratch / f"spring-{reference}-{displacement}"
+            result = scratch / f"{family}-{reference}-{displacement}"
             source = scratch / (result.name + ".vehicle_project.json")
             write_json(source, project)
             simulate(command, source, root, result)
@@ -97,12 +116,24 @@ def verify_hanging_spring(command, template, root, scratch):
             assert layout["vehicle_body_wrench_count"] == 1
             table = result / "observations.tsv"
             observations.append(table)
+            with result_reader(reader, result) as query:
+                spring_table = family + ".tsv"
+                channels = query("list_channels", table=spring_table)["channels"]
+                columns = [channel["column_name"] for channel in channels]
+                indices = [columns.index(name) for name in ("length_meters", "force_newtons")]
+                curves = query("read_curves", table=spring_table, channel_indices=indices, start_nanoseconds=0,
+                               end_nanoseconds=1_000_000_000, pixel_width=2001)["curves"]
+                (lengths,), (forces,) = [curve["segments"] for curve in curves]
             with table.open() as stream:
-                for index, row in enumerate(csv.DictReader(stream, delimiter="\t")):
+                samples = zip(csv.DictReader(stream, delimiter="\t"), lengths, forces, strict=True)
+                for index, (row, (length_time, length), (force_time, force)) in enumerate(samples):
                     time = float(row["time_seconds"])
                     height = float(row["body.position_z_meters"])
                     speed = float(row["body.linear_velocity_z_meters_per_second"])
-                    assert abs(height - (equilibrium + displacement * math.cos(10 * time))) < 2e-7
+                    expected = equilibrium + displacement * math.cos(10 * time)
+                    assert length_time == force_time == int(row["time_nanoseconds"])
+                    assert abs(height - expected) < 2e-7 and abs(length - expected) < 2e-7
+                    assert abs(force - 100 * (expected - 1.0)) < 2e-5
                     assert abs(speed + 10 * displacement * math.sin(10 * time)) < 2e-6
                     if index == 1 and displacement:
                         assert abs(speed / time + 1.0) < 1e-5
@@ -500,14 +531,14 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
 
 
 def main():
-    root, command, service, gz18, irw = map(Path, sys.argv[1:])
+    root, command, service, gz18, irw, reader = map(Path, sys.argv[1:])
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
         templates = root / "tools/vehicle_modeling_service/project_templates"
         template = templates / "single_body.vehicle_project.json"
         simulate(command, template, root, scratch / "free-fall")
         check_free_fall_result(scratch / "free-fall", read_json(template))
-        verify_hanging_spring(command, template, root, scratch)
+        verify_hanging_spring(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"

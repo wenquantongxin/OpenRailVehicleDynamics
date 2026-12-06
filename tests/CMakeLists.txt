@@ -1230,7 +1230,7 @@ orvd_configure_first_party_target(verify_vehicle_simulation_headers)
 target_link_libraries(verify_vehicle_simulation_headers PRIVATE orvd_vehicle_simulation)
 foreach(header IN ITEMS continuous_state_writer passive_contact_observations passive_simulation_archive
                         playback_scene_sampling simulation_failure_archive simulation_result_curves
-                        simulation_result_directory simulation_result_metadata vehicle_integration)
+                        simulation_result_directory simulation_result_metadata spring_observations vehicle_integration)
     set(header_test "${CMAKE_CURRENT_BINARY_DIR}/vehicle_simulation/${header}_header_self_containment.cc")
     file(GENERATE OUTPUT "${header_test}" CONTENT "#include \"orvd/vehicle_simulation/${header}.h\"\n")
     target_sources(verify_vehicle_simulation_headers PRIVATE "${header_test}")
@@ -1588,7 +1588,8 @@ add_test(NAME verify_vehicle_project
 add_test(NAME verify_simulate_vehicle_project
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_simulate_vehicle_project.py
         ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_project> $<TARGET_FILE:orvd_vehicle_modeling_service>
-        $<TARGET_FILE:orvd_gz18_dynamics_qualification> $<TARGET_FILE:orvd_irw_passive_scenario>)
+        $<TARGET_FILE:orvd_gz18_dynamics_qualification> $<TARGET_FILE:orvd_irw_passive_scenario>
+        $<TARGET_FILE:orvd_read_simulation_results>)
 add_test(NAME verify_subsystem_project_results
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_subsystem_project_results.py
         ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_project> $<TARGET_FILE:orvd_vehicle_modeling_service>

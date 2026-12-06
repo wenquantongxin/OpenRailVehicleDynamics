@@ -32,8 +32,8 @@ struct PassiveSimulationInputs;
     const Eigen::Ref<const Eigen::VectorXd>& initial_state);
 [[nodiscard]] nlohmann::json ContinuousStateObservationContract(
     const configuration::SimulationSampleClock& clock);
-[[nodiscard]] nlohmann::json WriteWorldBodyObservations(
-    const std::filesystem::path& path, const system_assembly::SystemInstance& system,
+[[nodiscard]] nlohmann::json WriteMechanicalObservations(
+    const std::filesystem::path& directory, const system_assembly::SystemInstance& system,
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& states);
 

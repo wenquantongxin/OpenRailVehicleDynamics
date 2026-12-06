@@ -182,11 +182,13 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
 }
 
 PassiveContactSamples::PassiveContactSamples(const configuration::AssembledVehicleSystem& system,
+                                             std::size_t sample_count,
                                              std::span<const std::string> representative_body_names,
                                              std::span<const std::string> world_body_names)
     : assembled_(system),
       representative_body_names_(representative_body_names.begin(), representative_body_names.end()),
-      world_body_names_(world_body_names.begin(), world_body_names.end()) {}
+      world_body_names_(world_body_names.begin(), world_body_names.end()),
+      springs_(&system.force_plan(), sample_count) {}
 
 PassiveContactSamples PassiveContactObservationPlan::Replay(
     const system_assembly::SystemRuntimeContext& accepted,
@@ -195,13 +197,9 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const std::function<void(const VehicleContactSample&,
                              const multibody_model::MultibodyEvaluationContext&)>& consume_sample) const {
     const auto& assembled = assembled_;
-    PassiveContactSamples samples(assembled, representative_names_, world_bodies_.names());
+    PassiveContactSamples samples(assembled, sample_clock.sample_count(), representative_names_, world_bodies_.names());
     const auto carrier_count = carriers_.size();
     const auto interface_count = static_cast<std::size_t>(assembled.contact_force_plan()->interface_count());
-    const auto linear_count = static_cast<std::size_t>(
-        assembled.force_plan().point_to_point_linear_spring_damper_count());
-    const auto hysteretic_count =
-        static_cast<std::size_t>(assembled.force_plan().point_to_point_hysteretic_spring_count());
     auto observation_context = assembled.system().CreateDefaultRuntimeContext(0.0);
     assembled.system().CopyContextLocalData(
         accepted, *observation_context);
@@ -229,10 +227,6 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         observation.interfaces.resize(interface_count);
         observation.representative_bodies.resize(representative_bodies_.size());
     }
-    samples.linear_observations_.resize(
-        sample_clock.sample_count() * linear_count);
-    samples.hysteretic_observations_.resize(
-        sample_clock.sample_count() * hysteretic_count);
     samples.patch_observations_.reserve(sample_clock.sample_count() * interface_count);
     std::vector<std::size_t> current_zero_contact_runs(interface_count);
     samples.longest_zero_contact_runs.resize(interface_count);
@@ -276,21 +270,12 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
             contact_wrenches, interface_observations);
 
         auto& observation = samples.observations_[sample];
-        if (linear_count != 0) {
-            assembled.force_plan().CalcPointToPointLinearSpringDamperObservations(
-                component.context(),
-                std::span(samples.linear_observations_).subspan(sample * linear_count, linear_count));
-        }
-        if (hysteretic_count != 0) {
-            assembled.force_plan().CalcPointToPointHystereticSpringObservations(
-                component.context(), std::span(samples.hysteretic_observations_)
-                                         .subspan(sample * hysteretic_count, hysteretic_count));
-        }
-        observation.world_bodies = world_bodies_.Sample(component.context());
         observation.sample_index = static_cast<std::uint64_t>(sample);
         observation.time_nanoseconds = sample_clock.TargetTimeNanoseconds(
             static_cast<std::uint64_t>(sample));
         observation.time_seconds = time_seconds;
+        samples.springs_.Sample(sample, observation.time_nanoseconds, time_seconds, component.context());
+        observation.world_bodies = world_bodies_.Sample(component.context());
         for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
             observation.carriers[carrier] = ObserveCarrier(
                 assembled, component.context(), carriers_[carrier].body,

@@ -74,17 +74,6 @@ void WriteObservation(std::ofstream* output,
     *output << '\n';
 }
 
-std::ofstream OpenForceElementTable(const std::filesystem::path& file,
-                                    std::span<const ResultColumn> columns) {
-    auto output = OpenSimulationResultFile(file);
-    output << std::setprecision(17);
-    WriteSampleColumns(output);
-    output << '\t' << kElementNameColumn;
-    WriteQuantityColumns(output, columns);
-    output << '\n';
-    return output;
-}
-
 }  // namespace
 
 void PassiveContactSamples::WritePatchObservation(
@@ -110,10 +99,6 @@ void PassiveContactSamples::WritePatchObservation(
 
 void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) const {
     const auto& assembled = assembled_;
-    const auto linear_count = static_cast<std::size_t>(
-        assembled.force_plan().point_to_point_linear_spring_damper_count());
-    const auto hysteretic_count =
-        static_cast<std::size_t>(assembled.force_plan().point_to_point_hysteretic_spring_count());
     auto observation_output = OpenSimulationResultFile(directory / kObservationsFile);
     observation_output << std::setprecision(17);
     WriteObservationHeader(&observation_output, assembled, representative_body_names_, world_body_names_);
@@ -134,39 +119,7 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     }
     patch_observation_output.close();
 
-    if (linear_count != 0) {
-        auto output = OpenForceElementTable(directory / kLinearDampersFile, kLinearDamperColumns);
-        for (std::size_t sample = 0; sample < observations_.size(); ++sample) {
-            for (std::size_t element = 0; element < linear_count; ++element) {
-                const auto& value = linear_observations_[sample * linear_count + element];
-                output << sample << '\t' << observations_[sample].time_nanoseconds << '\t'
-                       << observations_[sample].time_seconds << '\t'
-                       << assembled.force_plan().point_to_point_linear_spring_damper_name(
-                              static_cast<int>(element))
-                       << '\t' << value.length_meters << '\t' << value.length_rate_meters_per_second
-                       << '\t' << value.spring_force_newtons << '\t' << value.damping_force_newtons
-                       << '\t' << value.force_newtons << '\n';
-            }
-        }
-        output.close();
-    }
-
-    if (hysteretic_count != 0) {
-        auto output = OpenForceElementTable(directory / kHystereticSpringsFile, kHystereticSpringColumns);
-        for (std::size_t sample = 0; sample < observations_.size(); ++sample) {
-            for (std::size_t element = 0; element < hysteretic_count; ++element) {
-                const auto& value = hysteretic_observations_[sample * hysteretic_count + element];
-                output << sample << '\t' << observations_[sample].time_nanoseconds << '\t'
-                       << observations_[sample].time_seconds << '\t'
-                       << assembled.force_plan().point_to_point_hysteretic_spring_name(
-                              static_cast<int>(element))
-                       << '\t' << value.length_meters << '\t' << value.length_rate_meters_per_second
-                       << '\t' << value.spring_force_newtons << '\t'
-                       << value.hysteresis_force_newtons << '\t' << value.force_newtons << '\n';
-            }
-        }
-        output.close();
-    }
+    springs_.WriteTables(directory);
 }
 
 }  // namespace orvd::vehicle_simulation

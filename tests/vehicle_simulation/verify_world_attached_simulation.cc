@@ -107,8 +107,8 @@ void CheckRunWithNoContinuousState(const fs::path& directory) {
     const Eigen::MatrixXd output_states = states(Eigen::all, samples.output_columns);
     vehicle_simulation::WriteContinuousStates(
         directory / "continuous_states.tsv", output, output_times, output_states, 0, 0, 0);
-    const auto observations = vehicle_simulation::WriteWorldBodyObservations(
-        directory / "observations.tsv", system, output, output_times, output_states);
+    const auto observations = vehicle_simulation::WriteMechanicalObservations(
+        directory, system, output, output_times, output_states);
     Require(observations.at("body_names") == nlohmann::json::array({"block"}), "only the welded body is observed");
     std::ifstream state_file(directory / "continuous_states.tsv"), body_file(directory / "observations.tsv");
     std::string line;

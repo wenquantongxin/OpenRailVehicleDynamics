@@ -1,7 +1,5 @@
 """Import, edit, freeze and run subsystem models through the product commands."""
-from contextlib import contextmanager
 import filecmp
-import json
 import math
 from pathlib import Path
 import shutil
@@ -9,21 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from verify_simulate_vehicle_project import editing_session, read_json, simulate, write_json
-
-
-@contextmanager
-def result_reader(executable, directory):
-    with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
-        def query(command, **arguments):
-            child.stdin.write(json.dumps(dict(id=1, command=command, result_directory=str(directory), **arguments)) + "\n")
-            child.stdin.flush()
-            answer = json.loads(child.stdout.readline())
-            assert answer["ok"], answer
-            return answer["result"]
-        yield query
-        child.stdin.close()
-        assert child.wait() == 0
+from verify_simulate_vehicle_project import editing_session, read_json, result_reader, simulate, write_json
 
 
 def three_car(root):

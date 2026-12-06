@@ -14,6 +14,7 @@ add_library(orvd_vehicle_simulation STATIC
     src/simulation_result_curves.cc
     src/simulation_result_directory.cc
     src/simulation_state_layout.cc
+    src/spring_observations.cc
     src/vehicle_integration.cc)
 
 orvd_configure_first_party_target(orvd_vehicle_simulation)

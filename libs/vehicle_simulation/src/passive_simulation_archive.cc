@@ -10,6 +10,7 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "orvd/vehicle_simulation/spring_observations.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "passive_simulation_metadata.h"
 #include "simulation_result_columns.h"
@@ -43,15 +44,16 @@ Json WorldBodyObservationContract(const std::vector<std::string>& names) {
 
 }  // namespace
 
-Json WriteWorldBodyObservations(const std::filesystem::path& path,
-                                const system_assembly::SystemInstance& system,
-                                const configuration::SimulationSampleClock& clock,
-                                std::span<const double> sample_times,
-                                const Eigen::Ref<const Eigen::MatrixXd>& states) {
+Json WriteMechanicalObservations(const std::filesystem::path& directory,
+                                 const system_assembly::SystemInstance& system,
+                                 const configuration::SimulationSampleClock& clock,
+                                 std::span<const double> sample_times,
+                                 const Eigen::Ref<const Eigen::MatrixXd>& states) {
     auto context = system.CreateDefaultRuntimeContext(0.0);
     const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
     const scene_observation::BodyStateSampler sampler(component.model());
-    auto output = OpenSimulationResultFile(path);
+    SpringObservationSamples springs(system.force_plan(), sample_times.size());
+    auto output = OpenSimulationResultFile(directory / kObservationsFile);
     output << std::setprecision(std::numeric_limits<double>::max_digits10);
     WriteSampleColumns(output);
     for (const auto& name : sampler.names())
@@ -60,13 +62,15 @@ Json WriteWorldBodyObservations(const std::filesystem::path& path,
     for (std::size_t sample = 0; sample < sample_times.size(); ++sample) {
         system.SetTimeAndContinuousState(*context, sample_times[sample],
                                          states.col(static_cast<Eigen::Index>(sample)));
-        output << sample << '\t' << clock.TargetTimeNanoseconds(sample) << '\t'
-               << sample_times[sample];
+        const auto nanoseconds = clock.TargetTimeNanoseconds(sample);
+        springs.Sample(sample, nanoseconds, sample_times[sample], component.context());
+        output << sample << '\t' << nanoseconds << '\t' << sample_times[sample];
         for (const auto& body : sampler.Sample(component.context()))
             WriteWorldBodyState(output, body);
         output << '\n';
     }
     output.close();
+    springs.WriteTables(directory);
     return WorldBodyObservationContract(sampler.names());
 }
 
@@ -118,8 +122,8 @@ void PublishPassiveSimulationResult(
         contact_samples->WriteTables(working);
     } else {
         ScopedIntegrationTimer timer(observation_seconds);
-        metadata["physical_observation_contract"] = WriteWorldBodyObservations(
-            working / kObservationsFile, assembled.system(), clock, sample_times, sampled_states);
+        metadata["physical_observation_contract"] = WriteMechanicalObservations(
+            working, assembled.system(), clock, sample_times, sampled_states);
     }
     {
         ScopedIntegrationTimer timer(write_seconds);
