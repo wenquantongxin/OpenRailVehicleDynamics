@@ -7,6 +7,8 @@
 export interface ElementReference {
   kind: string;
   name: string;
+  builtin?: boolean;
+  title?: BilingualTitle;
 }
 
 /** A name for people, in English and Chinese, as the service gives it. */
@@ -164,14 +166,13 @@ export type PropertyValue =
   | { valueKind: 'rotation'; value: RotationReading | null }
   /** The element's own name; setting it renames the element. */
   | { valueKind: 'element_name'; value: string | null }
-  | { valueKind: 'element_reference'; referencedKinds: string[]; optional: boolean; value: string | null }
+  | { valueKind: 'element_reference'; referencedKinds: string[]; candidates: ElementReference[]; optional: boolean; value: string | null }
   | { valueKind: 'token'; choices: string[]; choiceTitles: ItemTitles; value: string | null }
   | { valueKind: typeof curveValueKind; rowFields: string[]; rowFieldTitles: ItemTitles; value: CurvePoint[] | null }
   /** A text shown as it is: never an element's own name and never a reference. */
   | { valueKind: 'text'; value: string | null };
 
 export type PropertyReading = {
-  includeDescendants?: boolean;
   name: string;
   title: BilingualTitle;
   editable: boolean;
@@ -202,6 +203,8 @@ export interface AttachmentDescription {
   bodyEndProperty: string;
   /** The joint's property naming the frame the element is held at. */
   otherEndProperty: string;
+  /** Parent frames available when creating an element in this model. */
+  framesItCanBeHeldAt: ElementReference[];
   /** The element's properties only one that moves freely has. */
   freeOnlyProperties: string[];
 }
@@ -367,7 +370,13 @@ function texts(value: unknown, what: string): string[] {
 }
 
 export function readElement(value: unknown, what: string): ElementReference {
-  return { kind: text(field(value, 'kind', what), `${what}.kind`), name: text(field(value, 'name', what), `${what}.name`) };
+  const element = value as { builtin?: unknown; title?: unknown };
+  return {
+    kind: text(field(value, 'kind', what), `${what}.kind`),
+    name: text(field(value, 'name', what), `${what}.name`),
+    ...(element.builtin !== undefined && { builtin: truth(element.builtin, `${what}.builtin`) }),
+    ...(element.title !== undefined && { title: readTitle(element.title, `${what}.title`) }),
+  };
 }
 
 function nullable<T>(value: unknown, read: (present: unknown) => T): T | null {
@@ -545,8 +554,8 @@ function propertyDescription(property: unknown): PropertyDescription {
       return {
         ...described,
         valueKind,
-        ...('include_descendants' in (property as object) && { includeDescendants: truth(field(property, 'include_descendants', name), name) }),
         referencedKinds: texts(field(property, 'referenced_kinds', name), `${name}.referenced_kinds`),
+        candidates: elementList(field(property, 'candidates', name), `${name}.candidates`),
         optional: truth(field(property, 'optional', name), `${name}.optional`),
       };
     case 'token': {
@@ -632,6 +641,7 @@ function attachmentDescription(value: unknown, kind: string): AttachmentDescript
     jointKinds: texts(field(value, 'joint_kinds', what), `${what}.joint_kinds`),
     bodyEndProperty: text(field(value, 'body_end_property', what), `${what}.body_end_property`),
     otherEndProperty: text(field(value, 'other_end_property', what), `${what}.other_end_property`),
+    framesItCanBeHeldAt: elementList(field(value, 'frames_it_can_be_held_at', what), `${what}.frames_it_can_be_held_at`),
     freeOnlyProperties: texts(field(value, 'free_only_properties', what), `${what}.free_only_properties`),
   };
 }

@@ -503,9 +503,7 @@ export class VehicleEditingSession {
   /** Shows what a row's "+" offers instead of the selection: its one kind's form, or a choice between its kinds. */
   startCreation(row: ModelTreeNode): Promise<void> {
     return this.enqueueOnShownProject(async () => {
-      const kinds = row.owner
-        ? readElementKinds((await this.accepted('describe_element_kinds', { owner: row.owner })).result)
-        : this.current.elementKinds;
+      const kinds = readElementKinds((await this.accepted('describe_element_kinds', { owner: row.owner })).result);
       const creation = { id: this.nextCreationId++, row, kinds, chosen: row.creates.length === 1 ? row.creates[0]! : null };
       this.publish({ ...clearedPanel, selection: null, properties: [], canRemove: false, sequenceTable: null, plotSubject: null, attachment: null, creation });
     });

@@ -83,6 +83,7 @@ export interface FakeAttachmentDescription {
   joint_kinds: string[];
   body_end_property: string;
   other_end_property: string;
+  frames_it_can_be_held_at: Element[];
   free_only_properties: string[];
 }
 
@@ -219,16 +220,22 @@ export function fakeTitle(name: string): FakeTitle {
   return { en: `Label for ${name}`, zh: `标签（${name}）` };
 }
 
-export function described(property: FakePropertyDescription) {
-  const titles = (names: string[]) => Object.fromEntries(names.map((name) => [name, fakeTitle(name)]));
-  return {
-    ...property,
-    title: fakeTitle(property.name),
-    section: property.section ?? null,
-    ...(property.choices && { choice_titles: titles(property.choices) }),
-    ...(property.row_fields && { row_field_titles: titles(property.row_fields) }),
+function propertyDescriber(elements: Element[]) {
+  return (property: FakePropertyDescription) => {
+    const titles = (names: string[]) => Object.fromEntries(names.map((name) => [name, fakeTitle(name)]));
+    const kinds = property.referenced_kinds;
+    return {
+      ...property,
+      title: fakeTitle(property.name),
+      section: property.section ?? null,
+      ...(kinds && { candidates: elements.filter((element) => kinds.includes(element.kind)).map(({ kind, name }) => ({ kind, name })) }),
+      ...(property.choices && { choice_titles: titles(property.choices) }),
+      ...(property.row_fields && { row_field_titles: titles(property.row_fields) }),
+    };
   };
 }
+
+export const described = propertyDescriber([]);
 
 export class FakeVehicleModelingService {
   readonly log: { command: string; commandArguments: Record<string, unknown> }[] = [];
@@ -498,10 +505,18 @@ export class FakeVehicleModelingService {
       }
       case 'get_visual_geometry':
         return this.accepted(this.visualGeometry ?? { parts: [], wheel_sections: [], problems: [] });
-      case 'describe_element_kinds':
+      case 'describe_element_kinds': {
+        const elements = this.outline();
+        const describe = propertyDescriber(elements);
+        const parents = elements.filter((each) => this.isBody(each)).flatMap((body) => this.framesOn(body))
+          .map(({ kind, name }) => ({ kind, name }));
         return this.accepted({
-          element_kinds: this.vehicle.kinds.map((kind) => ({ ...kind, properties: kind.properties.map(described), attachment: kind.attachment ?? null })),
+          element_kinds: this.vehicle.kinds.map((kind) => ({
+            ...kind, properties: kind.properties.map(describe),
+            attachment: kind.attachment ? { ...kind.attachment, frames_it_can_be_held_at: parents } : null,
+          })),
         });
+      }
       case 'get_outline':
         return this.accepted({
           vehicle_name: this.vehicleName,
@@ -561,12 +576,13 @@ export class FakeVehicleModelingService {
   }
 
   private properties(subject: Subject | undefined): unknown {
+    const describe = propertyDescriber(this.elements);
     if (subject !== undefined && 'settings' in subject) {
       const settings = this.settings.find((each) => each.word === subject.settings);
       if (settings === undefined) return this.refused(`there are no settings '${subject.settings}'`, subject);
       return this.accepted({
         can_remove: false,
-        properties: settings.properties.map((property) => ({ ...described(property), value: this.settingsValue(settings, property.name) })),
+        properties: settings.properties.map((property) => ({ ...describe(property), value: this.settingsValue(settings, property.name) })),
         attachment: null,
       });
     }
@@ -574,7 +590,7 @@ export class FakeVehicleModelingService {
     if (element === undefined) return this.refused(`no element named '${subject?.element.name}'`, subject ?? null);
     const properties = this.kindOf(element.kind)!.properties.map((property) => {
       const value = property.value_kind === 'element_name' ? element.name : (element.values[property.name] ?? null);
-      return { ...described(property), editable: property.editable && (value !== null || property.value_kind === 'element_reference'), value };
+      return { ...describe(property), editable: property.editable && (value !== null || property.value_kind === 'element_reference'), value };
     });
     return this.accepted({ properties, can_remove: true, attachment: this.isBody(element) ? this.attachmentOf(element) : null });
   }
@@ -1054,6 +1070,7 @@ export function fakeVehicle(): FakeVehicle {
           joint_kinds: ['kind_hinge', 'kind_weld'],
           body_end_property: 'end_child',
           other_end_property: 'end_parent',
+          frames_it_can_be_held_at: [],
           free_only_properties: ['offset_quantity', 'turn_quantity'],
         },
       },

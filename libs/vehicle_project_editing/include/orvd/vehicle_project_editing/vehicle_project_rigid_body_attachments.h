@@ -30,6 +30,8 @@
 
 namespace orvd::vehicle_project_editing {
 
+inline const Title kWorldOriginTitle{"World origin", "世界原点"};
+
 inline bool IsWorldOrigin(const vehicle_project::ElementReference& frame) {
     return frame.kind == vehicle_project::ElementKind::kFixedFrame &&
            configuration::IsWorldFrameName(frame.name);

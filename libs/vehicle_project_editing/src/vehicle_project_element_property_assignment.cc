@@ -11,7 +11,7 @@
 #include <variant>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
-#include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
+#include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
@@ -129,12 +129,11 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                    "; it cannot name none");
         }
     }
-    if (reference.frame_use) {
-        const auto candidates = FrameCandidates(edit.project, {}, *reference.frame_use);
-        if (!std::ranges::contains(candidates, *named, &ElementReference::name))
+    const auto candidates = ReferenceCandidates(edit.project, {}, reference.referenced_kinds, reference.frame_use);
+    if (!std::ranges::contains(candidates, *named, &ElementReference::name)) {
+        if (reference.frame_use)
             return std::unexpected(edit.quoted_property_name + " " +
                                    configuration::FrameReferenceError(*reference.frame_use, *named));
-    } else if (!ContainsElementOfKinds(edit.project, reference.referenced_kinds, *named)) {
         return std::unexpected(
             edit.quoted_property_name + " names '" + *named + "', and this project has no " +
             DescribeReferencedKinds(reference.referenced_kinds) + " of that name");

@@ -7,19 +7,16 @@ import { UnreadableNumberMessage } from './UnreadableNumberMessage.tsx';
 
 // The fields of the joint a body is to hang on, as its kind asks for them: its
 // name, its ends and its other properties, empty where nothing is carried
-// over. An end that may name only some frames lists only those; any other
-// reference lists every element of the outline it may name.
+// over. The attachment supplies the choices for its two ends.
 
 export function JointFormFields(props: {
   /** The joint kind as its fields ask for it. */
   jointKind: ElementKindDescription;
   description: AttachmentDescription;
   entries: FormEntries;
-  /** What the end on the body may name; null where any element it may name will do. */
-  bodyEndChoices: readonly ElementReference[] | null;
-  /** What the other end may name; null where any element it may name will do. */
-  otherEndChoices: readonly ElementReference[] | null;
-  elements: readonly ElementReference[];
+  /** A new body's own end is implicit. */
+  bodyEndChoices?: readonly ElementReference[];
+  otherEndChoices: readonly ElementReference[];
   kinds: readonly ElementKindDescription[];
   disabled: boolean;
   unreadable: { property: string; at: number } | null;
@@ -27,8 +24,10 @@ export function JointFormFields(props: {
   refusal: { property: string; message: string } | null;
   onEntry: (property: string, entry: FormEntry) => void;
 }) {
-  const choicesFor = (property: string): readonly ElementReference[] =>
-    (property === props.description.bodyEndProperty ? props.bodyEndChoices : property === props.description.otherEndProperty ? props.otherEndChoices : null) ?? props.elements;
+  const ends = {
+    [props.description.bodyEndProperty]: props.bodyEndChoices,
+    [props.description.otherEndProperty]: props.otherEndChoices,
+  };
   return (
     <div className="joint-fields">
       {formProperties(props.jointKind).map((property) => (
@@ -37,7 +36,7 @@ export function JointFormFields(props: {
           <ElementCreationPropertyInput
             property={property}
             entry={props.entries[property.name]!}
-            elements={choicesFor(property.name)}
+            candidates={ends[property.name]}
             kinds={props.kinds}
             disabled={props.disabled}
             unreadableAt={props.unreadable?.property === property.name ? props.unreadable.at : null}

@@ -90,6 +90,7 @@ test('visual geometry gives the drawable parts, their current owners and any pro
 });
 
 const title = { en: 'Quantity', zh: '量' };
+const origin = { kind: 'frame', name: 'world', builtin: true, title: { en: 'World origin', zh: '世界原点' } };
 
 test('instance addresses preserve their segments and remain distinct from element addresses', () => {
   const instance = { instance: 'assembly/part.with.dots' };
@@ -103,11 +104,13 @@ test('instance addresses preserve their segments and remain distinct from elemen
 test('a child can have editable properties while its removal belongs to the parent', () => {
   const selection = readSelectionProperties({ can_remove: false, attachment: null, properties: [
     { name: 'end', title, value_kind: 'element_reference', referenced_kinds: ['frame'], optional: false,
-      section: null, editable: true, value: 'nested/frame', include_descendants: true },
+      section: null, editable: true, value: 'nested/frame', candidates: [{ kind: 'frame', name: 'nested/frame' }] },
   ] });
   assert.equal(selection.canRemove, false);
   assert.equal(selection.properties[0]?.editable, true);
-  assert.equal(selection.properties[0]?.includeDescendants, true);
+  const end = selection.properties[0]!;
+  assert.ok(end.valueKind === 'element_reference');
+  assert.deepEqual(end.candidates, [{ kind: 'frame', name: 'nested/frame' }]);
 });
 const sideTitles = { left: { en: 'Left', zh: '左侧' }, right: { en: 'Right', zh: '右侧' } };
 const curveTitles = { speed: { en: 'Speed', zh: '速度' }, push: { en: 'Force', zh: '力' } };
@@ -122,8 +125,8 @@ test('every value kind is read with its shape and what its description says, and
       { name: 'v', title, value_kind: 'vector3', editable: true, section: null, component_titles: axes, value: [1, 2, 3] },
       { name: 'r', title, value_kind: 'rotation', editable: true, section: null, value: { matrix_rows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], roll_pitch_yaw_radians: [0, 0, 1.5] } },
       { name: 'own', title, value_kind: 'element_name', editable: true, section: null, value: 'frame_a' },
-      { name: 'to', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
-      { name: 'maybe', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_c'], optional: true, value: null },
+      { name: 'to', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_a', 'kind_b'], candidates: [origin], optional: false, value: 'world' },
+      { name: 'maybe', title, value_kind: 'element_reference', editable: true, section: null, referenced_kinds: ['kind_c'], candidates: [], optional: true, value: null },
       { name: 't', title, value_kind: 'token', editable: true, section: null, choices: ['left', 'right'], choice_titles: sideTitles, value: 'right' },
       { name: 'c', title, value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], row_field_titles: curveTitles, value: [{ push: 30, speed: 0.1, extra: 1 }] },
       { name: 'empty', title, value_kind: 'saturated_piecewise_linear_damper_curve', editable: true, section: null, row_fields: ['speed', 'push'], row_field_titles: curveTitles, value: [] },
@@ -147,8 +150,8 @@ test('every value kind is read with its shape and what its description says, and
       { valueKind: 'vector3', componentTitles: axes, value: [1, 2, 3] },
       { valueKind: 'rotation', value: { matrixRows: [[0, -1, 0], [1, 0, 0], [0, 0, 1]], rollPitchYawRadians: [0, 0, 1.5] } },
       { valueKind: 'element_name', value: 'frame_a' },
-      { valueKind: 'element_reference', referencedKinds: ['kind_a', 'kind_b'], optional: false, value: 'body_a' },
-      { valueKind: 'element_reference', referencedKinds: ['kind_c'], optional: true, value: null },
+      { valueKind: 'element_reference', referencedKinds: ['kind_a', 'kind_b'], candidates: [origin], optional: false, value: 'world' },
+      { valueKind: 'element_reference', referencedKinds: ['kind_c'], candidates: [], optional: true, value: null },
       { valueKind: 'token', choices: ['left', 'right'], choiceTitles: sideTitles, value: 'right' },
       { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rowFieldTitles: curveTitles, value: [{ speed: 0.1, push: 30 }] },
       { valueKind: 'saturated_piecewise_linear_damper_curve', rowFields: ['speed', 'push'], rowFieldTitles: curveTitles, value: [] },
@@ -235,6 +238,7 @@ test('the element kinds are read with their titles and property descriptions, in
     section: null,
     valueKind: 'element_reference',
     referencedKinds: ['kind_hinge'],
+    candidates: [],
     optional: true,
   });
   assert.deepEqual(kinds.find((kind) => kind.kind === 'kind_body')!.properties[1]!.section, { en: 'Size', zh: '大小' });
@@ -250,6 +254,7 @@ test('the element kinds are read with their titles and property descriptions, in
     jointKinds: ['kind_hinge', 'kind_weld'],
     bodyEndProperty: 'end_child',
     otherEndProperty: 'end_parent',
+    framesItCanBeHeldAt: [],
     freeOnlyProperties: ['offset_quantity', 'turn_quantity'],
   });
   assert.deepEqual(
@@ -272,7 +277,7 @@ test('a body’s properties come with its attachment, every other subject’s wi
     summary: { en: 'Hanging', zh: '挂着' },
     note: null,
     joint: { kind: 'kind_hinge', name: 'hinge_b' },
-    held_at: frame,
+    held_at: origin,
     can_become_free: true,
     can_take_joint: true,
     frames_on_body: [{ kind: 'kind_body', name: 'body_b' }],
@@ -282,7 +287,7 @@ test('a body’s properties come with its attachment, every other subject’s wi
     summary: { en: 'Hanging', zh: '挂着' },
     note: null,
     joint: { kind: 'kind_hinge', name: 'hinge_b' },
-    heldAt: frame,
+    heldAt: origin,
     canBecomeFree: true,
     canTakeJoint: true,
     framesOnBody: [{ kind: 'kind_body', name: 'body_b' }],

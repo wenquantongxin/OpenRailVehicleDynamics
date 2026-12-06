@@ -27,12 +27,15 @@ export function ReadOnlyPropertyValue({ property }: { property: PropertyReading 
         </span>
       );
     case 'element_name':
-    case 'element_reference':
       return (
         <span className="value">
           <WrappableElementName name={property.value} />
         </span>
       );
+    case 'element_reference': {
+      const title = property.candidates.find((element) => element.name === property.value)?.title;
+      return <span className="value">{title ? <BilingualTitleText title={title} /> : <WrappableElementName name={property.value} />}</span>;
+    }
     case 'token': {
       const title = property.choiceTitles[property.value];
       return <span className="value">{title ? <BilingualTitleText title={title} /> : property.value}</span>;

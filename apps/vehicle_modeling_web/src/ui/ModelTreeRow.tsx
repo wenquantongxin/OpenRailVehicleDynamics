@@ -60,7 +60,7 @@ export function ModelTreeRow(props: { row: ModelTreeNode; parent: ModelTreeNode 
     <>
       {address !== undefined ? (
         <span className="row-name">
-          <WrappableElementName name={address.slice(address.lastIndexOf('/') + 1)} />
+          {element?.title ? <BilingualTitleText title={element.title} /> : <WrappableElementName name={address.slice(address.lastIndexOf('/') + 1)} />}
           {element && showsKindTag(props.parent, element, surroundings.attachingKinds) && (
             <span className="kind-tag">
               <BilingualTitleText title={elementKindTitle(surroundings.kinds, element.kind)} />

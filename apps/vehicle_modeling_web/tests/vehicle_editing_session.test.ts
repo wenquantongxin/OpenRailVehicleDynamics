@@ -863,6 +863,25 @@ test('a row offering several kinds asks for a kind first', async () => {
   assert.equal(service.log.filter((entry) => entry.command === 'add_element').length, 0, 'nothing is created by choosing');
 });
 
+test('each new root form gets the current parent frames after creation, rename and undo', async () => {
+  const { session } = await openedSession();
+  const marker = { kind: frame.kind, name: 'eye' };
+  const parents = async () => {
+    await session.startCreation(rowWithKey(session.state.modelTree!, 'domain/bodies')!);
+    const kind = session.state.creation!.kinds.find((kind) => kind.kind === body.kind)!;
+    await session.cancelForm();
+    return kind.attachment!.framesItCanBeHeldAt.map((frame) => frame.name);
+  };
+  const before = await parents();
+  assert.equal(await session.createElement(marker.kind, marker.name, { body_ref: body.name }, null), null);
+  const added = await parents();
+  assert.ok(added.includes(marker.name) && !before.includes(marker.name));
+  assert.equal(await session.setProperty(subject(marker), 'name', 'mount'), true);
+  assert.deepEqual(await parents(), added.map((name) => name === marker.name ? 'mount' : name));
+  await session.undo();
+  assert.deepEqual(await parents(), added);
+});
+
 test('selection keeps the active form and target until a new form or a check location takes its place', async () => {
   const { session } = await openedSession();
   const frames = rowWithKey(session.state.modelTree!, 'frames/body_b')!;

@@ -21,8 +21,6 @@ export interface PropertyFocusRequest {
 export function SubjectPropertyList(props: {
   selection: PropertySubject;
   properties: PropertyReading[];
-  /** The outline's elements, which a reference may name. */
-  elements: readonly ElementReference[];
   /** The kinds' descriptions, whose titles name the kinds a reference may name. */
   kinds: readonly ElementKindDescription[];
   editRefusal: EditRefusal | null;
@@ -61,7 +59,6 @@ export function SubjectPropertyList(props: {
             subject={selection}
             property={property}
             allowReentry={readOnlyFieldRefused || refusedFields.has(property.name)}
-            elements={props.elements}
             kinds={props.kinds}
             refusal={editRefusal !== null && sameSubject(editRefusal.subject, selection) && editRefusal.property === property.name ? editRefusal : null}
             frozen={beingRenamed && property.valueKind !== 'element_name'}

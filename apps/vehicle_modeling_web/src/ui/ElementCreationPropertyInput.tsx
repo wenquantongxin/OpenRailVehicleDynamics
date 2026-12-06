@@ -12,7 +12,8 @@ import { TokenChoiceSelect } from './TokenChoiceSelect.tsx';
 export function ElementCreationPropertyInput(props: {
   property: PropertyDescription;
   entry: FormEntry;
-  elements: readonly ElementReference[];
+  /** Body-specific choices when this field is a joint endpoint. */
+  candidates?: readonly ElementReference[];
   kinds: readonly ElementKindDescription[];
   disabled: boolean;
   unreadableAt: number | null;
@@ -69,7 +70,7 @@ export function ElementCreationPropertyInput(props: {
       return (
         <ElementReferencePicker
           description={entry.description}
-          elements={props.elements}
+          elements={props.candidates ?? entry.description.candidates}
           kinds={props.kinds}
           value={entry.chosen}
           disabled={disabled}

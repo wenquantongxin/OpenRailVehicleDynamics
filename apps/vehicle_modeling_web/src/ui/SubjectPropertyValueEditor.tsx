@@ -1,4 +1,4 @@
-import { curveValueKind, type ElementKindDescription, type ElementReference, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
+import { curveValueKind, type ElementKindDescription, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
 import { CurvePropertyEditor } from './CurvePropertyEditor.tsx';
@@ -14,8 +14,6 @@ export interface SubjectPropertyRowProps {
   subject: PropertySubject;
   property: PropertyReading;
   allowReentry: boolean;
-  /** The outline's elements, which a reference may name. */
-  elements: readonly ElementReference[];
   /** The kinds' descriptions, whose titles name the kinds a reference may name. */
   kinds: readonly ElementKindDescription[];
   refusal: EditRefusal | null;
@@ -46,7 +44,7 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case 'text':
       return <TextPropertyEditor {...typing} frozen={frozen} current={property.value ?? ''} />;
     case 'element_reference':
-      return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={props.elements} kinds={props.kinds} />;
+      return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={property.candidates} kinds={props.kinds} />;
     case 'token':
       return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} label={titleText(property.title)} choices={property.choices} titles={property.choiceTitles} value={property.value} />;
     case curveValueKind:

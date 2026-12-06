@@ -34,8 +34,6 @@ export function AttachmentChangeForm(props: {
   body: BodyToAttach;
   /** Whether becoming free is offered, where the attachment allows it. */
   offersFree: boolean;
-  /** The outline's elements, which a reference other than the joint's ends may name. */
-  elements: readonly ElementReference[];
   refusal: Refusal | null;
   onSelectElement: (element: ElementReference) => void;
   onApply: (setting: AttachmentSetting) => Promise<boolean>;
@@ -124,7 +122,6 @@ export function AttachmentChangeForm(props: {
               entries={entries}
               bodyEndChoices={attachment.framesOnBody}
               otherEndChoices={attachment.framesItCanBeHeldAt}
-              elements={props.elements}
               kinds={kinds}
               disabled={sending}
               unreadable={unreadable}

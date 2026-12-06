@@ -203,7 +203,7 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
         .fixed_properties = {{"body_name", ReferencedElementName{configuration::kWorldFrameName}}}});
     if constexpr (std::same_as<std::remove_cvref_t<decltype(model)>, VehicleProject>) {
         auto origin = ElementRow(keys, {ElementKind::kFixedFrame, configuration::kWorldFrameName});
-        origin.title = Title{"World origin", "世界原点"};
+        origin.title = kWorldOriginTitle;
         markers.children.push_back(std::move(origin));
     }
     rows.push_back(DescribeBodies(root, model, keys, joints, markers));

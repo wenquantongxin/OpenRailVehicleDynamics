@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from verify_vehicle_modeling_service import Service, element_of, rows_of
+from verify_vehicle_modeling_service import WORLD_ORIGIN, Service, element_of, rows_of
 
 
 def element(kind, name):
@@ -44,12 +44,13 @@ def verify(service, template, directory):
                    and message_part in r["message"] for r in report["refusals"]), report
 
     assert open_file(template)["ok"]
-    origin = {**element("fixed_frame", "world"), "builtin": True}
+    origin = WORLD_ORIGIN
     assert not reading(origin)["can_remove"]
     service.refused("remove_element", element=origin)
     service.refused("set_property", subject={"element": origin}, property="name", value="renamed")
     rows = list(rows_of(service.accepted("get_model_tree")["result"]["nodes"]))
-    assert [row["key"] for row, _ in rows if element_of(row) == origin] == ["fixed_frame:world"]
+    assert [(row["key"], row["title"]) for row, _ in rows if element_of(row) == origin] == [
+        ("fixed_frame:world", origin["title"])]
     world_rows = [row for row, _ in rows if row["title"] == {"en": "World markers", "zh": "世界标记点"}]
     assert len(world_rows) == 4
     assert all(row["creates"] == [{"kind": "fixed_frame", "fixed_properties": {"body_name": "world"}}]
@@ -66,7 +67,11 @@ def verify(service, template, directory):
         new_body = next(k for k in choices if k["kind"] == "rigid_body")
         expected = [origin, local, element("rigid_body", "body")]
         assert new_body["attachment"]["frames_it_can_be_held_at"] == expected
-        assert reading(body)["attachment"]["frames_it_can_be_held_at"] == [origin, local]
+        attachment = reading(body)["attachment"]
+        assert attachment["frames_it_can_be_held_at"] == [origin, local]
+        assert attachment["frames_on_body"] == [element("rigid_body", "body")]
+        assert fields(element("visual_box", car + "/body_cube"))["body_name"]["candidates"] == [
+            element("rigid_body", "body")]
         joint = {"kind": "revolute_joint", "name": "support",
                  "properties": {"parent_frame_name": "world", "child_frame_name": "body"}}
         service.accepted("set_attachment", body=body, attachment={"joint": joint})
@@ -75,6 +80,15 @@ def verify(service, template, directory):
         service.accepted("set_attachment", body=body, attachment={"joint": joint})
         assert reading(body)["attachment"]["held_at"] == marker
         assert check()["passed"]
+
+    # The parent can use descendant body frames as force endpoints, never their world markers.
+    train_kinds = service.accepted("describe_element_kinds", owner="train")["result"]["element_kinds"]
+    spring = next(k for k in train_kinds if k["kind"] == "point_to_point_linear_spring_damper")
+    for prop in spring["properties"]:
+        if prop["value_kind"] == "element_reference":
+            assert prop["candidates"] == [element("rigid_body", "car_1/body"), element("rigid_body", "car_2/body")]
+    interface = next(k for k in train_kinds if k["kind"] == "contact_interface")
+    assert all(prop["candidates"] == [] for prop in interface["properties"] if prop["value_kind"] == "element_reference")
 
     car = "train/car_2"
     # The creation command and changing an existing attachment use the same parent choices.

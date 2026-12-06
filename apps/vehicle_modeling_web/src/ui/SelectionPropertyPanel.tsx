@@ -11,8 +11,8 @@ import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
 import { ElementCreationForm, type CreateElement } from './ElementCreationForm.tsx';
 import { ElementCreationHead } from './ElementCreationHead.tsx';
 import { ElementRemovalConfirmation } from './ElementRemovalConfirmation.tsx';
-import { elementsInModel } from './element_reference_picker_rules.ts';
 import { elementKindTitle } from './find_element_kind_title.ts';
+import { PropertyHeading } from './PropertyHeading.tsx';
 import { SelectedElementHead } from './SelectedElementHead.tsx';
 import { SelectedSettingsHead } from './SelectedSettingsHead.tsx';
 import { SettingsActions, type ApplySettingsAction } from './SettingsActions.tsx';
@@ -48,12 +48,9 @@ export function SelectionPropertyPanel(props: {
 }) {
   const { state } = props;
   const { selection, creation, attachmentChange } = state;
-  const outline = state.outline?.elements ?? [];
   const tree = state.modelTree ?? [];
   const selectedElement = subjectElement(selection);
-  const address = attachmentChange?.body?.element.name ?? selectedElement?.name ?? '';
-  const owner = creation ? creation.row.owner ?? '' : address.substring(0, address.lastIndexOf('/'));
-  const elements = elementsInModel(outline, owner);
+  const builtinTitle = selectedElement?.builtin ? selectedElement.title : undefined;
   const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
   const attachmentOf = (kind: string) => state.elementKinds.find((each) => each.kind === kind)?.attachment ?? null;
@@ -62,7 +59,6 @@ export function SelectionPropertyPanel(props: {
       <SubjectPropertyList
         selection={selection}
         properties={state.properties}
-        elements={elements}
         kinds={state.elementKinds}
         editRefusal={state.editRefusal}
         checkRefusals={state.check?.report.refusals ?? []}
@@ -90,7 +86,6 @@ export function SelectionPropertyPanel(props: {
             key={creation.id}
             kind={kinds.find((kind) => kind.kind === chosen.kind)!}
             fixedProperties={chosen.fixedProperties}
-            elements={elements}
             kinds={kinds}
             onCreate={props.onCreate}
             onCancel={props.onCancelForm}
@@ -108,13 +103,15 @@ export function SelectionPropertyPanel(props: {
           <BodyToAttachChooser bodies={fromRow.bodies} onChoose={props.onChooseBodyToAttach} onCancel={props.onCancelForm} />
         ) : (
           <AttachmentChangeForm key={body.element.name} description={description} kinds={state.elementKinds}
-            body={body} offersFree={fromRow === null} elements={elements} refusal={refusal}
+            body={body} offersFree={fromRow === null} refusal={refusal}
             onSelectElement={selectElement} onApply={props.onSetAttachment} onCancel={props.onCancelForm} />
         )}
       </>
     );
   } else if (selection === null) {
     shown = <p className="panel-empty">Select a tree item. <span className="zh">选择模型树条目。</span></p>;
+  } else if (builtinTitle) {
+    shown = <div className="selection-head"><PropertyHeading title={builtinTitle} readOnly /></div>;
   } else if (selectedElement !== null) {
     const kind = state.elementKinds.find((each) => each.kind === selectedElement.kind);
     const description = kind?.attachment ?? null;
@@ -167,7 +164,7 @@ export function SelectionPropertyPanel(props: {
     );
   }
 
-  const count = selection !== null && !creation && !attachmentChange ? String(state.properties.length) : undefined;
+  const count = selection !== null && !builtinTitle && !creation && !attachmentChange ? String(state.properties.length) : undefined;
   const toggleLabel = props.expanded ? 'Collapse properties 收起属性' : 'Expand properties 展开属性';
   return (
     <aside className="panel properties-panel">

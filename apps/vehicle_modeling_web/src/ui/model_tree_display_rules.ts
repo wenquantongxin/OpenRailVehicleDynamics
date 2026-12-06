@@ -1,4 +1,5 @@
 import { rowPathOfSubject } from '../service/find_model_tree_rows.ts';
+import { referenceMatches } from './element_reference_picker_rules.ts';
 import { sameSubject, subjectElement, type ElementReference, type ModelTreeNode, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 
 // The model tree's display rules, apart from its components so that they can
@@ -115,7 +116,7 @@ export function rowsShownByFilter(tree: readonly ModelTreeNode[], filter: string
   const visit = (rows: readonly ModelTreeNode[], above: readonly ModelTreeNode[]): void => {
     for (const row of rows) {
       const element = subjectElement(row.subject);
-      const matches = element !== null && element.name.toLowerCase().includes(needle);
+      const matches = element !== null && referenceMatches(element, needle);
       if (matches) matching.add(row.key);
       if (matches || sameSubject(row.subject, selection)) {
         shown.add(row.key);

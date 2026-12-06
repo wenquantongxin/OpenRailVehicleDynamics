@@ -38,6 +38,8 @@ ELEMENT_KINDS = [
     "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
 CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
+WORLD_ORIGIN = {"kind": "fixed_frame", "name": "world", "builtin": True,
+                "title": {"en": "World origin", "zh": "世界原点"}}
 FORCE_ELEMENT_KINDS = set(ELEMENT_KINDS[5:13])
 # The preview lists, each with the element kinds its drawings show.
 DRAWING_LIST_KINDS = {
@@ -56,7 +58,7 @@ CURVE = "saturated_piecewise_linear_damper_curve"
 # and section.
 DESCRIPTION_FIELDS_OF_VALUE_KIND = {
     "number": set(), "vector3": {"component_titles"}, "rotation": set(), "text": set(),
-    "element_name": set(), "element_reference": {"referenced_kinds", "optional"},
+    "element_name": set(), "element_reference": {"referenced_kinds", "optional", "candidates"},
     "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
 }
 # The model tree's domains, in the contract's order, and whether each is
@@ -158,7 +160,7 @@ def require_description(description, kind=None):
     if value_kind == "vector3":
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
-    assert set(description) - {"value", "include_descendants", "candidates"} == ({"name", "title", "value_kind", "editable", "section"} |
+    assert set(description) - {"value"} == ({"name", "title", "value_kind", "editable", "section"} |
                                              DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
@@ -168,6 +170,7 @@ def require_description(description, kind=None):
     elif kind is not None and not kind.startswith("visual_"):
         assert description["editable"], description
     if value_kind == "element_reference":
+        assert isinstance(description["candidates"], list), description
         assert description["referenced_kinds"], description
         assert all(kind in ELEMENT_KINDS for kind in description["referenced_kinds"]), description
         assert isinstance(description["optional"], bool), description
@@ -270,13 +273,12 @@ def require_model_tree(service, vehicle_name):
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
-    origin = {"kind": "fixed_frame", "name": "world", "builtin": True}
-    assert sorted(map(json.dumps, elements)) == sorted(map(json.dumps, [*outline, origin])), vehicle_name
+    assert sorted(map(json.dumps, elements)) == sorted(map(json.dumps, [*outline, WORLD_ORIGIN])), vehicle_name
     settings = [row["subject"]["settings"] for row, _ in rows
                 if row["subject"] and "settings" in row["subject"]]
     assert sorted(settings) == sorted(SETTINGS_WORDS), vehicle_name
     for row, _ in rows:
-        assert (row["title"] is None) == (element_of(row) is not None and element_of(row) != origin), row
+        assert (row["title"] is None) == (element_of(row) is not None and element_of(row) != WORLD_ORIGIN), row
         assert row["title"] is None or is_title(row["title"]), row
         assert row["note"] is None or is_title(row["note"]), row
         assert all(set(offer) == {"kind", "fixed_properties"} and offer["kind"] in ELEMENT_KINDS
@@ -294,7 +296,7 @@ def require_model_tree(service, vehicle_name):
     # carrier they name.
     for row, above in rows:
         element = element_of(row)
-        if element == origin:
+        if element == WORLD_ORIGIN:
             assert above[-1]["key"] == "world_markers"
             continue
         if element and element["kind"] == "fixed_frame":
@@ -561,7 +563,7 @@ def verify_attachments(service_command, gz18, irw):
     attachment_kinds = [kind["kind"] for kind in kinds if kind["attachment"] is not None]
     assert attachment_kinds == ["rigid_body"], attachment_kinds
     description = kinds[0]["attachment"]
-    assert {"kind": "fixed_frame", "name": "world", "builtin": True} in description["frames_it_can_be_held_at"]
+    assert WORLD_ORIGIN in description["frames_it_can_be_held_at"]
     assert description == {
         "frames_it_can_be_held_at": description["frames_it_can_be_held_at"],
         "title": {"en": "Attachment", "zh": "挂接"},
@@ -1748,6 +1750,11 @@ def main():
                   "name": "front_leading_left_primary_suspension"}
     assert suspension in outline["elements"]
     assert all(element["kind"] in ELEMENT_KINDS for element in outline["elements"])
+    for props, field, kind in (
+            (interface_kind, "carrier_name", "contact_carrier"),
+            (interface_kind, "wheel_body_name", "rigid_body"),
+            (interface_kind, "independent_wheel_revolute_joint_name", "revolute_joint")):
+        assert props[field]["candidates"] == [e for e in outline["elements"] if e["kind"] == kind]
 
     def readings_of(element):
         properties = service.accepted("get_properties",

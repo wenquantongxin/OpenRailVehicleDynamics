@@ -1,48 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { choicesShowKind, elementsInModel, referenceChoices, type ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
+import { choicesShowKind, referenceChoices, referenceText, type ReferenceDescription } from '../src/ui/element_reference_picker_rules.ts';
 
-// What a reference field offers: the outline's elements of the kinds it may
-// name, narrowed by what is typed, and none where the property is optional.
+const body = { kind: 'kind_body', name: 'body_a' };
+const origin = { kind: 'kind_frame', name: 'world', builtin: true, title: { en: 'World origin', zh: '世界原点' } };
+const frame = { kind: 'kind_frame', name: 'pair.left/part/end' };
+const candidates = [origin, frame, body];
+const field: ReferenceDescription = {
+  name: 'to', title: { en: 'To', zh: '对端' }, editable: true, section: null,
+  valueKind: 'element_reference', referencedKinds: ['kind_body'], candidates, optional: false,
+};
 
-const bodyA = { kind: 'kind_body', name: 'body_a' };
-const frameA = { kind: 'kind_frame', name: 'front_frame' };
-const frameB = { kind: 'kind_frame', name: 'rear_frame' };
-const carrier = { kind: 'kind_carrier', name: 'body_a' };
-const elements = [bodyA, frameA, frameB, carrier];
-
-function description(referencedKinds: string[], optional: boolean): ReferenceDescription {
-  return { name: 'to', title: { en: 'To', zh: '对端' }, editable: true, section: null, valueKind: 'element_reference', referencedKinds, optional };
-}
-
-test('only the elements of the kinds the property may name are offered, in outline order', () => {
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame', 'kind_body'], false), ''), [bodyA, frameA, frameB]);
-  assert.deepEqual(referenceChoices(elements, description(['kind_carrier'], false), ''), [carrier], 'an element of another kind with the same name is not offered');
+test('the choices are exactly the candidates in service order, including an empty list', () => {
+  assert.deepEqual(referenceChoices(candidates, field, ''), candidates);
+  assert.deepEqual(referenceChoices([], field, ''), []);
 });
 
-test('typing narrows the choices by name, whatever the case', () => {
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame', 'kind_body'], false), ' REAR '), [frameB]);
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame'], false), 'body'), []);
+test('the picker searches both the stored name and the displayed title', () => {
+  assert.equal(referenceText(origin), 'World origin 世界原点');
+  for (const filter of [' world ', 'ORIGIN', '世界原点'])
+    assert.deepEqual(referenceChoices(candidates, field, filter), [origin]);
+  assert.equal(referenceText(frame), frame.name);
+  assert.deepEqual(referenceChoices(candidates, field, 'PART/END'), [frame]);
 });
 
-test('none is offered first where the property is optional, and only while nothing is typed', () => {
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame'], true), ''), [null, frameA, frameB]);
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame'], true), 'front'), [frameA]);
-  assert.deepEqual(referenceChoices(elements, description(['kind_frame'], false), ''), [frameA, frameB]);
+test('none is offered first only for an optional field with no search text', () => {
+  const optional = { ...field, optional: true };
+  assert.deepEqual(referenceChoices(candidates, optional, ''), [null, ...candidates]);
+  assert.deepEqual(referenceChoices(candidates, optional, 'body'), [body]);
+  assert.deepEqual(referenceChoices([], optional, ''), [null]);
 });
 
 test('a choice shows its kind where the property may name more than one kind', () => {
-  assert.equal(choicesShowKind(description(['kind_frame', 'kind_body'], false)), true);
-  assert.equal(choicesShowKind(description(['kind_frame'], true)), false);
-});
-
-test('references start at the declaring instance and include descendants when the field allows them', () => {
-  const names = ['origin', 'pair.left/origin', 'pair.left/part/end', 'pair.left2/part/end'];
-  const outline = names.map((name) => ({ kind: 'frame', name }));
-  const local = elementsInModel(outline, 'pair.left');
-  const frame = description(['frame'], false);
-  assert.deepEqual(referenceChoices(local, frame, ''), [{ kind: 'frame', name: 'origin' }]);
-  assert.deepEqual(referenceChoices(local, { ...frame, includeDescendants: true }, 'end'),
-    [{ kind: 'frame', name: 'part/end' }]);
+  assert.equal(choicesShowKind({ ...field, referencedKinds: ['kind_frame', 'kind_body'] }), true);
+  assert.equal(choicesShowKind(field), false);
 });

@@ -162,7 +162,6 @@ struct PropertyDescription {
     // and whether it may name none. Empty and false for any other property.
     std::span<const vehicle_project::ElementKind> referenced_kinds{};
     bool may_name_none{false};
-    bool references_subsystems{false};
     std::optional<configuration::FrameUse> frame_use{};
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
@@ -222,6 +221,11 @@ struct SubjectLink {
 // record.
 [[nodiscard]] std::vector<std::string> CollectElementNames(
     const vehicle_project::VehicleProject& project, vehicle_project::ElementKind kind);
+
+// The choices of one reference field, relative to the model that declares it.
+[[nodiscard]] std::vector<vehicle_project::ElementReference> ReferenceCandidates(
+    const vehicle_project::VehicleProject& project, const std::string& owner,
+    std::span<const vehicle_project::ElementKind> kinds, std::optional<configuration::FrameUse> frame_use);
 
 // Every property of one subject with its current value and whether it can be
 // edited now, in the order described above.

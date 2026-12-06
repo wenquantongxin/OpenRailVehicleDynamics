@@ -58,6 +58,7 @@
 //
 // Values
 //   element        {"kind": "<element kind>", "name": "<slash-separated object address>"}
+//                  The world origin also carries "builtin": true and its bilingual title.
 //   element kind   one of, in this order: rigid_body, fixed_frame,
 //                  revolute_joint, ball_rpy_joint, weld_joint,
 //                  translational_spring_damper, roll_spring_damper_couple,
@@ -115,10 +116,10 @@
 //   A property is described as
 //     {"name": "<name>", "title": <title>, "value_kind": "<value kind>", "editable": <bool>,
 //      "section": <title> or null,
-//      "referenced_kinds": [<element kind>, ...], "optional": <bool>,
+//      "referenced_kinds": [<element kind>, ...], "optional": <bool>, "candidates": [<element>, ...],
 //      "choices": ["<token>", ...], "choice_titles": {"<token>": <title>, ...},
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
-//   where referenced_kinds and optional are given only for an
+//   where referenced_kinds, optional and candidates are given only for an
 //   element_reference, choices only for a token and row_fields only for a
 //   saturated_piecewise_linear_damper_curve, and holds a value of its value
 //   kind:
@@ -285,7 +286,7 @@
 //       {"title": <title>, "free_title": <title>, "joint_title": <title>,
 //        "held_at_title": <title>, "joint_kinds": [<element kind>, ...],
 //        "body_end_property": "<name>", "other_end_property": "<name>",
-//        "free_only_properties": ["<name>", ...]}
+//        "free_only_properties": ["<name>", ...], "frames_it_can_be_held_at": [<element>, ...]}
 //     Every element kind, in the order above, with the name people know it by
 //     and its properties in get_properties order, using the owner's reference frame.
 //     An optional link {"title": <title>, "subject": <subject>} leads from
@@ -316,8 +317,7 @@
 //   get_properties  {"subject": <subject>}
 //     result: {"properties": [<description> with "value": <value>, ...],
 //              "attachment": <attachment> or null, "can_remove": <bool>}
-//     References with include_descendants may name objects in child instances. An instance
-//     can be removed by passing its subject to get_removal_consequences and remove_element.
+//     An instance can be removed by passing its subject to get_removal_consequences and remove_element.
 //     attachment: {"summary": <title>, "note": <title> or null,
 //                  "joint": <element> or null, "held_at": <element> or null,
 //                  "can_become_free": <bool>, "can_take_joint": <bool>,
@@ -348,9 +348,9 @@
 //     can become free and can take a joint; a conflicting one neither:
 //     removing one of its joints repairs it. frames_on_body is what a new
 //     joint's end on the body may name, the body and then its fixed frames,
-//     and frames_it_can_be_held_at what its other end may name: every frame on
-//     a body this body does not reach through joints once the joint it hangs
-//     on is taken away, body by body, each before its fixed frames. Candidate names are
+//     and frames_it_can_be_held_at what its other end may name: the world origin,
+//     this level's world markers and frames on bodies outside its joint-connected
+//     group after its old attachment is removed. Candidate names are
 //     relative to the body's model; joint and held_at carry their full selection addresses.
 //
 //   edit_sequence {sequence: {group, table, index: null}, operation, index, [to], [choice]}
@@ -712,10 +712,16 @@ Json EncodeRotation(const Eigen::Matrix3d& rotation) {
     return rows;
 }
 
+Json EncodeTitle(const auto& title) {
+    return Json{{"en", title.en}, {"zh", title.zh}};
+}
+
 Json EncodeElement(const ElementReference& element) {
     Json encoded{{"kind", NameOfElementKind(element.kind)}, {"name", element.name}};
-    if (orvd::vehicle_project_editing::IsWorldOrigin(element))
+    if (orvd::vehicle_project_editing::IsWorldOrigin(element)) {
         encoded["builtin"] = true;
+        encoded["title"] = EncodeTitle(orvd::vehicle_project_editing::kWorldOriginTitle);
+    }
     return encoded;
 }
 
@@ -751,10 +757,6 @@ Json EncodeSubject(const PropertySubject& subject) {
     }
     return Json{{"settings", std::string(orvd::vehicle_project_editing::ProjectSettingsWord(
                                  std::get<ProjectSettings>(subject)))}};
-}
-
-Json EncodeTitle(const auto& title) {
-    return Json{{"en", title.en}, {"zh", title.zh}};
 }
 
 Json EncodeOptionalTitle(const std::optional<Title>& title) {
@@ -964,8 +966,6 @@ Json EncodeDescription(const PropertyDescription& description) {
         }
         encoded["referenced_kinds"] = std::move(referenced_kinds);
         encoded["optional"] = description.may_name_none;
-        if (description.references_subsystems)
-            encoded["include_descendants"] = true;
     }
     if (description.value_kind == PropertyValueKind::kToken) {
         Json choices = Json::array();
@@ -1023,9 +1023,9 @@ Json EncodeAttachmentDescription(const RigidBodyAttachmentDescription& descripti
 Json DescribeModelProperty(const PropertyDescription& property, const VehicleProject& project,
                            const std::string& owner) {
     auto encoded = EncodeDescription(property);
-    if (property.frame_use)
-        encoded["candidates"] = EncodeElements(orvd::vehicle_project_editing::FrameCandidates(
-            project, owner, *property.frame_use));
+    if (property.value_kind == PropertyValueKind::kElementReference)
+        encoded["candidates"] = EncodeElements(orvd::vehicle_project_editing::ReferenceCandidates(
+            project, owner, property.referenced_kinds, property.frame_use));
     return encoded;
 }
 

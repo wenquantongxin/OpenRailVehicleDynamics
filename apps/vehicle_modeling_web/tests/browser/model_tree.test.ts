@@ -1,8 +1,133 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import type { Page } from 'playwright-core';
 
+import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import { modelingBrowser } from './modeling_browser.ts';
 import { openThreeCarProject, readJson } from './three_car_fixture.ts';
+
+const originTitle = 'World origin 世界原点';
+
+async function createWorldMarker(page: Page, name: string, owner = '') {
+  const group = owner ? `world_markers:${owner}` : 'world_markers';
+  await page.locator(`[data-row="${group}"]`).getByRole('button', { name: 'Create' }).click();
+  const form = page.locator('form.creation-form');
+  assert.equal(await form.locator('[data-property="body_name"] .value').innerText(), originTitle);
+  await form.locator('[data-property="name"] input').fill(name);
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await page.locator('.selection-name').getByText(owner ? `${owner}/${name}` : name, { exact: true }).waitFor();
+}
+
+test('a cube and a newly created body can choose the world origin or a named world marker', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(`${origin}/?starting_point=single_body`);
+  const search = page.getByRole('searchbox');
+  const originRow = page.getByRole('button', { name: originTitle, exact: true });
+  for (const query of ['world', '世界原点']) {
+    await search.fill(query);
+    await originRow.waitFor();
+  }
+  await originRow.click();
+  const panel = page.locator('.properties-panel');
+  await panel.getByText('只读', { exact: true }).waitFor();
+  assert.ok((await panel.locator('.selection-head').innerText()).includes(originTitle));
+  assert.equal(await panel.locator('.property-list, .remove-button').count(), 0);
+  await search.fill('');
+  await createWorldMarker(page, 'ceiling');
+
+  await page.locator('[data-row="rigid_body:body"] .row-label').click();
+  await panel.getByRole('button', { name: /Change…/ }).click();
+  const change = panel.locator('.attachment-change');
+  await change.getByRole('radio', { name: /Weld joint/ }).click();
+  await change.locator('[data-property="name"] input').fill('hold_cube');
+  const child = change.locator('[data-property="child_frame_name"]');
+  await child.getByRole('combobox').click();
+  assert.deepEqual(await child.locator('.choice-name').allTextContents(), ['body']);
+  await child.getByRole('combobox').press('Escape');
+  const parent = change.locator('[data-property="parent_frame_name"]');
+  await parent.getByRole('combobox').click();
+  assert.deepEqual(await parent.locator('.choice-name').allTextContents(), [originTitle, 'ceiling']);
+  await parent.getByRole('combobox').fill('世界原点');
+  await parent.getByRole('combobox').press('Enter');
+  assert.equal(await parent.getByRole('combobox').inputValue(), originTitle);
+  await change.getByRole('button', { name: 'Apply 应用' }).click();
+  await panel.getByRole('button', { name: /World origin 世界原点/ }).click();
+  await panel.getByText('只读', { exact: true }).waitFor();
+
+  await page.locator('[data-row="bodies"]').getByRole('button', { name: 'Create' }).click();
+  const create = panel.locator('.creation-form');
+  await create.locator('[data-property="name"] input').fill('second');
+  await create.getByRole('radio', { name: /Weld joint/ }).click();
+  await create.locator('.joint-fields [data-property="name"] input').fill('hold_second');
+  const newParent = create.locator('[data-property="parent_frame_name"]');
+  await newParent.getByRole('combobox').click();
+  assert.deepEqual(await newParent.locator('.choice-name').allTextContents(), [originTitle, 'ceiling', 'body']);
+  await newParent.getByRole('option').filter({ hasText: 'ceiling' }).click();
+  await create.getByRole('button', { name: 'Create 创建' }).click();
+  await panel.locator('.attachment-links').getByRole('button', { name: /ceiling/ }).waitFor();
+});
+
+test('a nested joint stores the global world name and follows a local marker through rename, removal and undo', async (t) => {
+  const { page, origin, directory } = await modelingBrowser(t);
+  const cube = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'));
+  cube.model.subsystems = [{ name: 'unit', model: structuredClone(cube.model) }];
+  const file = join(directory, 'cubes.vehicle_project.json');
+  await writeFile(file, JSON.stringify(cube));
+  await page.goto(`${origin}/?project=cubes`);
+  for (const key of ['subsystems', 'instance:unit'])
+    await page.locator(`[data-row="${key}"]`).getByRole('button', { name: 'Open', exact: true }).click();
+  await createWorldMarker(page, 'eye', 'unit');
+  const panel = page.locator('.properties-panel');
+  await page.locator('[data-row="joints:unit"]').getByRole('button', { name: 'Create' }).click();
+  await panel.getByRole('button', { name: 'unit/body', exact: true }).click();
+  const change = panel.locator('.attachment-change');
+  await change.getByRole('radio', { name: /Weld joint/ }).click();
+  await change.locator('[data-property="name"] input').fill('support');
+  const parent = change.locator('[data-property="parent_frame_name"]');
+  await parent.getByRole('combobox').click();
+  assert.deepEqual(await parent.locator('.choice-name').allTextContents(), [originTitle, 'eye']);
+  await parent.getByRole('combobox').fill('world');
+  await parent.getByRole('option', { name: originTitle }).click();
+  await change.getByRole('button', { name: 'Apply 应用' }).click();
+  await change.waitFor({ state: 'hidden' });
+
+  const savedJoints = async () => {
+    await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
+    await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+    return (await readJson(file)).model.subsystems[0].model.vehicle_definition.weld_joints;
+  };
+  assert.equal((await savedJoints())[0].parent_frame_name, 'world');
+  const search = page.getByRole('searchbox');
+  const select = async (kind: string, name: string) => {
+    await search.fill(name);
+    await page.locator(`[data-element="${kind}:unit/${name}"] .row-label`).click();
+    await panel.locator('.selection-name').getByText(`unit/${name}`, { exact: true }).waitFor();
+    await search.fill('');
+  };
+  await select('weld_joint', 'support');
+  const field = panel.locator('[data-property="parent_frame_name"]');
+  await field.getByRole('combobox').fill('eye');
+  await field.getByRole('option').filter({ hasText: 'eye' }).click();
+  await field.locator('input[value="eye"]').waitFor();
+  await select('fixed_frame', 'eye');
+  const name = panel.locator('[data-property="name"] input');
+  await name.fill('beam');
+  await name.press('Enter');
+  await page.locator('[data-element="fixed_frame:unit/beam"] [aria-current="true"]').waitFor();
+  assert.equal((await savedJoints())[0].parent_frame_name, 'beam');
+  await panel.getByRole('button', { name: 'Remove 删除' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.locator('.removed-name').allTextContents(), ['unit/beam', 'unit/support']);
+  await dialog.getByRole('button', { name: /Remove all 2/ }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await savedJoints(), []);
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await page.locator('[data-element="fixed_frame:unit/beam"] [aria-current="true"]').waitFor();
+  assert.equal((await savedJoints())[0].parent_frame_name, 'beam');
+});
 
 test('picking or creating opens properties and only the panel button collapses them', async (t) => {
   const { page, origin } = await modelingBrowser(t);

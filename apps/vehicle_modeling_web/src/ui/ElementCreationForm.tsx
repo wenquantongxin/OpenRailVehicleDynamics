@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 
-import type { AttachmentSetting, ElementKindDescription, ElementReference, Refusal } from '../service/vehicle_modeling_service_protocol.ts';
+import type { AttachmentSetting, ElementKindDescription, Refusal } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditValue } from '../session/vehicle_editing_session.ts';
 import { AttachmentChoiceButtons } from './AttachmentChoiceButtons.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -32,7 +32,6 @@ export type CreateElement = (kind: string, name: string, properties: Readonly<Re
 export function ElementCreationForm(props: {
   kind: ElementKindDescription;
   fixedProperties: FixedProperties;
-  elements: readonly ElementReference[];
   /** The kinds' descriptions, whose titles name the kinds a reference may name and the joint kinds. */
   kinds: readonly ElementKindDescription[];
   onCreate: CreateElement;
@@ -97,9 +96,7 @@ export function ElementCreationForm(props: {
           jointKind={jointKind}
           description={description}
           entries={jointEntries}
-          bodyEndChoices={null}
-          otherEndChoices={null}
-          elements={props.elements}
+          otherEndChoices={description.framesItCanBeHeldAt}
           kinds={kinds}
           disabled={sending}
           unreadable={unreadable?.ofJoint === true ? unreadable : null}
@@ -136,7 +133,6 @@ export function ElementCreationForm(props: {
                     <ElementCreationPropertyInput
                       property={property}
                       entry={entries[property.name]!}
-                      elements={props.elements}
                       kinds={kinds}
                       disabled={sending}
                       unreadableAt={unreadable?.ofJoint === false && unreadable.property === property.name ? unreadable.at : null}
