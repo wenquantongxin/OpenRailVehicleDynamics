@@ -1,6 +1,7 @@
 import './model_tree.test.ts';
 import './toolbar.test.ts';
 import './world_markers.test.ts';
+import './center_of_mass.test.ts';
 import './visual_part_colors.test.ts';
 import './check_refusal_navigation.test.ts';
 import './track_layout.test.ts';

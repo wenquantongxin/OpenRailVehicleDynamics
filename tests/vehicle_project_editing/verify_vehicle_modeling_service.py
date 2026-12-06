@@ -199,9 +199,10 @@ def require_drawings_name_outline_elements(preview, outline):
     with; no element is drawn twice; and the drawn elements with those not
     drawable are exactly the outline's elements of the kinds with drawings."""
     assert all(set(body) == {"element", "rotation_drawing_from_body",
-                             "origin_in_drawing_frame_meters"}
+                             "origin_in_drawing_frame_meters", "center_of_mass_in_drawing_frame_meters"}
                and is_rotation(body["rotation_drawing_from_body"])
                and is_vector(body["origin_in_drawing_frame_meters"])
+               and is_vector(body["center_of_mass_in_drawing_frame_meters"])
                for body in preview["rigid_bodies"])
     assert all(set(frame) == {"element", "rotation_drawing_from_frame",
                               "origin_in_drawing_frame_meters"}
@@ -1287,8 +1288,11 @@ def verify_instance_preview(service, root, templates, projects):
     visual["wheel_visual"]["width_meters"] += 0.01
     alternate["model"]["visual_definition"] = visual
     cube = json.loads((templates / "single_body.vehicle_project.json").read_text())
-    cube["model"]["vehicle_definition"]["rigid_bodies"][0]["name"] = "box.local"
-    cube["model"]["initial_state"]["free_bodies"][0]["body_name"] = "box.local"
+    cube_body, = cube["model"]["vehicle_definition"]["rigid_bodies"]
+    cube_start, = cube["model"]["initial_state"]["free_bodies"]
+    cube_body["name"] = cube_start["body_name"] = "box.local"
+    cube_body["center_of_mass_in_body_frame_meters"]["x"] = 1.0
+    cube_start["rotation_reference_from_body"] = {"w": math.sqrt(0.5), "x": 0, "y": 0, "z": math.sqrt(0.5)}
     for part in cube["model"]["visual_definition"]["parts"]:
         part["body_name"] = "box.local"
     (projects / "box.json").write_text(json.dumps(cube))
@@ -1332,11 +1336,22 @@ def verify_instance_preview(service, root, templates, projects):
         position = next(p for p in fields if p["name"] == POSITION)
         return position["component_titles"][0]["en"]
     assert [position_head(owner) for owner in ("car_2", "car_2/payload")] == ["Station", "X axis"]
+    offsets = {"car_2/front_bogie_frame": [0.2, -0.05, 0.13],
+               "car_3/front_bogie_frame": [-0.17, 0.04, 0.09]}
+    for body, offset in offsets.items():
+        service.accepted("set_property", subject={"element": {"kind": "rigid_body", "name": body}},
+                         property="center_of_mass_in_body_frame_meters", value=offset)
     assert service.accepted("check")["result"]["passed"]
     preview = service.accepted("get_preview")["result"]["preview"]
     require_drawings_name_outline_elements(preview, vehicle)
-    assert {"kind": "rigid_body", "name": "car_2/payload/box.local"} in [
-        item["element"] for item in preview["rigid_bodies"]]
+    drawn = {body["element"]["name"]: body for body in preview["rigid_bodies"]}
+    for name, offset in offsets.items():
+        body = drawn[name]
+        expected = [origin + sum(a * b for a, b in zip(row, offset))
+                    for origin, row in zip(body["origin_in_drawing_frame_meters"], body["rotation_drawing_from_body"])]
+        assert near(body["center_of_mass_in_drawing_frame_meters"], expected), body
+    # A quarter turn about +Z takes the cube's 1 m body +X offset to drawing +Y.
+    assert near(drawn["car_2/payload/box.local"]["center_of_mass_in_drawing_frame_meters"], [0, 1, -0.5])
     standard, other = service.accepted("get_visual_geometry")["result"]["wheel_sections"]
     assert other["section"]["width_meters"] == standard["section"]["width_meters"] + 0.01
     for section, owners in ((standard, {"car_1", "car_3"}), (other, {"car_2"})):

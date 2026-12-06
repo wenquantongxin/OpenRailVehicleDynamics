@@ -10,7 +10,7 @@ import { SweptPathDrawing } from './swept_profile_meshes.ts';
 import { buildGroundGrid, disposeGroundGrid } from './track_plane_grid_with_forward_arrow.ts';
 import { viewPlacement, type ViewPreset } from './vehicle_model_view_camera_presets.ts';
 import { createModelPalette, viewColors } from './vehicle_model_view_colors_and_materials.ts';
-import { VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
+import { defaultSceneDisplay, VehiclePreviewScene, type SceneDisplay } from './vehicle_preview_scene.ts';
 import { WorldAxesIndicator } from './world_axes_indicator.ts';
 
 // The 3D view: renderer, orbit camera, lights, the ground grid and the drawn
@@ -58,7 +58,7 @@ export class VehicleModelViewport {
   private recording: RecordedSceneDrawing | null = null;
   private grid: THREE.Group | null = null;
   private lastPreview: Preview | null = null;
-  private display: SceneDisplay = { parts: 'solid', frames: false };
+  private display: SceneDisplay = defaultSceneDisplay;
   private highlighted: ElementReference | null = null;
   private needsRender = true;
   private animationFrame = 0;
@@ -154,6 +154,7 @@ export class VehicleModelViewport {
         this.frameView(this.camera, bounds);
       }
     } else {
+      if (this.preview) this.preview.root.visible = false;
       this.worldAxes.element.remove();
     }
     this.needsRender = true;

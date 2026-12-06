@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 import { RecordedSceneDrawing } from '../src/scene/recorded_scene_drawing.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
-import { VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
+import { defaultSceneDisplay, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
 import type { Preview, Vector3 } from '../src/service/vehicle_modeling_service_protocol.ts';
 
 const marker = { kind: 'fixed_frame', name: 'rotor/pivot' };
@@ -56,7 +56,7 @@ test('editing draws a tilted world marker and picks its exposed axes while keepi
     return scene.pick(ray);
   };
   assert.equal(pick([-0.2, 0, -0.5]), null);
-  scene.setDisplay({ parts: 'solid', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, frames: true });
   const drawing = scene.drawings.find((item) => item.element === marker)!;
   checkTiltedAxes(scene.root, drawing.marks[0]!.mesh, drawing.companions[0] as THREE.LineSegments);
   assert.deepEqual(pick([0, 0, -0.3]), marker);

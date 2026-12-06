@@ -528,8 +528,8 @@
 //       "section_frames": [] for a shared path, otherwise one full frame path per swept section,
 //       "rigid_bodies": [{"element": <element>,
 //                         "rotation_drawing_from_body": <rotation>,
-//                         "origin_in_drawing_frame_meters": <vector>},
-//                        ...],
+//                         "origin_in_drawing_frame_meters": <vector>,
+//                         "center_of_mass_in_drawing_frame_meters": <vector>}, ...],
 //       "fixed_frames": [{"element": <element>,
 //                         "rotation_drawing_from_frame": <rotation>,
 //                         "origin_in_drawing_frame_meters": <vector>}, ...],
@@ -1248,7 +1248,8 @@ Json EncodePreview(const std::optional<VehicleProjectPreview>& preview) {
         rigid_bodies.push_back(Json{
             {"element", EncodeElement({ElementKind::kRigidBody, body.body_name})},
             {"rotation_drawing_from_body", EncodeRotation(body.rotation_drawing_from_body)},
-            {"origin_in_drawing_frame_meters", EncodeVector(body.origin_in_drawing_frame_meters)}});
+            {"origin_in_drawing_frame_meters", EncodeVector(body.origin_in_drawing_frame_meters)},
+            {"center_of_mass_in_drawing_frame_meters", EncodeVector(body.center_of_mass_in_drawing_frame_meters)}});
     }
     Json fixed_frames = Json::array();
     for (const auto& frame : preview->fixed_frames) {

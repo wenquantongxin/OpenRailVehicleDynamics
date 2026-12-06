@@ -35,6 +35,7 @@ const symbols = {
   frames: <><path d="M12 10 3 5m1 4L3 5h4" stroke="var(--axis-x)" />
     <path d="m12 10 9-5m-4 0h4l-1 4" stroke="var(--axis-y)" />
     <path d="M12 10v11m-3-3 3 3 3-3" stroke="var(--axis-z)" /></>,
+  centerOfMass: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3v18" /></>,
 };
 
 export type ToolbarIconName = keyof typeof symbols;

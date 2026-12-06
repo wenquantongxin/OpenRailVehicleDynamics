@@ -1181,9 +1181,9 @@ export function fakeVehicle(): FakeVehicle {
     ],
     drawings: {
       rigid_bodies: [
-        { element: { kind: 'kind_body', name: 'body_a' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1] },
-        { element: { kind: 'kind_body', name: 'body_b' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [5, 0, -0.5] },
-        { element: { kind: 'kind_body', name: 'body_c' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-5, 0, -1] },
+        { element: { kind: 'kind_body', name: 'body_a' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [0, 0, -1], center_of_mass_in_drawing_frame_meters: [0, 0, -1] },
+        { element: { kind: 'kind_body', name: 'body_b' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [5, 0, -0.5], center_of_mass_in_drawing_frame_meters: [5, 0, -0.5] },
+        { element: { kind: 'kind_body', name: 'body_c' }, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [-5, 0, -1], center_of_mass_in_drawing_frame_meters: [-5, 0, -1] },
       ],
       fixed_frames: [{ element: { kind: 'kind_frame', name: 'frame_a' }, rotation_drawing_from_frame: identity, origin_in_drawing_frame_meters: [0, 0, -1] }],
       revolute_joints: [{ element: { kind: 'kind_hinge', name: 'hinge_b' }, location_in_drawing_frame_meters: [5, 0, -0.5], axis_in_drawing_frame: [0, 1, 0] }],

@@ -329,7 +329,7 @@ export interface Preview {
   pathExtensionLengths: [number, number];
   sweptSections: [number, number][][];
   sectionFrames: Preview['pathFrames'][];
-  rigidBodies: PosedDrawing[];
+  rigidBodies: (PosedDrawing & { centerOfMassInDrawingFrameMeters: Vector3 })[];
   fixedFrames: PosedDrawing[];
   revoluteJoints: RevoluteJointDrawing[];
   ballRpyJoints: JointDrawing[];
@@ -793,7 +793,11 @@ export function readPreview(result: unknown): Preview | null {
     pathExtensionLengths: numericPair(field(preview, 'path_extension_lengths_meters', 'preview'), 'path extensions'),
     sweptSections: drawings('swept_sections').map((section) => polyline(section, 'swept section')),
     sectionFrames: drawings('section_frames').map((path) => list(path, 'section frames').map(pose)),
-    rigidBodies: drawings('rigid_bodies').map((body) => posed(body, 'rotation_drawing_from_body', 'rigid body drawing')),
+    rigidBodies: drawings('rigid_bodies').map((body) => ({
+      ...posed(body, 'rotation_drawing_from_body', 'rigid body drawing'),
+      centerOfMassInDrawingFrameMeters: vector(field(body, 'center_of_mass_in_drawing_frame_meters', 'rigid body drawing'),
+        'rigid body drawing.center_of_mass_in_drawing_frame_meters'),
+    })),
     fixedFrames: drawings('fixed_frames').map((frame) => posed(frame, 'rotation_drawing_from_frame', 'fixed frame drawing')),
     revoluteJoints: drawings('revolute_joints').map((revolute) => ({
       ...joint(revolute, 'revolute joint drawing'),

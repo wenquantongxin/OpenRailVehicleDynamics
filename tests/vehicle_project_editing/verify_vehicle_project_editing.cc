@@ -1763,6 +1763,9 @@ void VerifyInitialPoseAgainstRailwayStartup(const ReferenceVehicle& reference,
         Require(drawn.origin_in_drawing_frame_meters == pose.translation() &&
                     drawn.rotation_drawing_from_body == pose.rotation(),
                 body.name + ": the project pose differs from the railway start");
+        Require(drawn.center_of_mass_in_drawing_frame_meters ==
+                    pose.translation() + pose.rotation() * body.center_of_mass_in_body_frame_meters,
+                body.name + ": the preview centre of mass differs from the railway start");
     }
 }
 

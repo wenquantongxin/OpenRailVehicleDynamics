@@ -22,6 +22,7 @@ struct RigidBodyDrawing {
     std::string body_name;
     Eigen::Matrix3d rotation_drawing_from_body{Eigen::Matrix3d::Identity()};
     Eigen::Vector3d origin_in_drawing_frame_meters{Eigen::Vector3d::Zero()};
+    Eigen::Vector3d center_of_mass_in_drawing_frame_meters{Eigen::Vector3d::Zero()};
 };
 
 struct FixedFrameDrawing {

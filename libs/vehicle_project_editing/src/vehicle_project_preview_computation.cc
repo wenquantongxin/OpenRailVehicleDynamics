@@ -59,7 +59,9 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
     const auto draw_mechanics = [&](const configuration::VehicleDefinition& vehicle) {
         for (const configuration::VehicleRigidBodyDefinition& body : vehicle.rigid_bodies) {
             const multibody_model::RigidPose pose = pose_of_body(body.name);
-            preview.rigid_bodies.push_back({body.name, pose.rotation(), pose.translation()});
+            preview.rigid_bodies.push_back(
+                {body.name, pose.rotation(), pose.translation(),
+                 pose.translation() + pose.rotation() * body.center_of_mass_in_body_frame_meters});
         }
         for (const configuration::VehicleFixedFrameDefinition& frame : vehicle.fixed_frames) {
             const multibody_model::RigidPose pose = pose_of_frame(frame.name);

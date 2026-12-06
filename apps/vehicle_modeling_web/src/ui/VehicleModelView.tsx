@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { viewPresets, type ViewPreset } from '../scene/vehicle_model_view_camera_presets.ts';
 import { VehicleModelViewport } from '../scene/vehicle_model_viewport.ts';
-import type { PartsDisplay, SceneDisplay } from '../scene/vehicle_preview_scene.ts';
+import { defaultSceneDisplay, type PartsDisplay } from '../scene/vehicle_preview_scene.ts';
 import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
@@ -10,7 +10,7 @@ import { IconButton } from './IconButton.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 
 // The 3D view with its controls: view presets, how body parts are shown, the
-// fixed frames switch, a legend, and a badge when the drawing is older than
+// frame and center of mass switches, a legend, and a badge when the drawing is older than
 // the project. The camera frames the vehicle when opened and refits the current
 // direction on an edit that moves the whole vehicle. Without WebGL the view says so, and the panels around it
 // work as before.
@@ -50,7 +50,7 @@ export function VehicleModelView(props: {
   onPick.current = props.onPick;
   const kinds = useRef(props.kinds);
   kinds.current = props.kinds;
-  const [display, setDisplay] = useState<SceneDisplay>({ parts: 'solid', frames: false });
+  const [display, setDisplay] = useState(defaultSceneDisplay);
   const [viewFailure, setViewFailure] = useState<string | null>(null);
   const [hasDrawing, setHasDrawing] = useState(false);
   const [drawingFailure, setDrawingFailure] = useState<string | null>(null);
@@ -121,6 +121,8 @@ export function VehicleModelView(props: {
               </div>
               <IconButton icon="frames" en="Frames" zh="坐标系" aria-pressed={display.frames}
                 onClick={() => setDisplay({ ...display, frames: !display.frames })} />
+              <IconButton icon="centerOfMass" en="Center of mass" zh="质心" aria-pressed={display.centerOfMass}
+                onClick={() => setDisplay({ ...display, centerOfMass: !display.centerOfMass })} />
             </div>
           </div>
           {props.stale && (

@@ -30,7 +30,10 @@ export type PartsDisplay = 'solid' | 'xray' | 'hidden';
 export interface SceneDisplay {
   parts: PartsDisplay;
   frames: boolean;
+  centerOfMass: boolean;
 }
+
+export const defaultSceneDisplay: SceneDisplay = { parts: 'solid', frames: false, centerOfMass: false };
 
 /** Schematic sizes of the marks, in metres. */
 const markSizes = {
@@ -84,6 +87,10 @@ export interface Drawing {
   companions: THREE.Object3D[];
 }
 
+interface BodyDrawing extends Drawing {
+  centerOfMass: Vector3;
+}
+
 /** A shape drawn now, which a ray can therefore pick, and how it meets the ray. */
 interface PickTarget {
   element: ElementReference;
@@ -104,6 +111,34 @@ function posedGroup(rotation: MatrixRows, origin: Vector3): THREE.Group {
   const group = new THREE.Group();
   group.applyMatrix4(drawingPoseMatrix(rotation, origin));
   return group;
+}
+
+/** A screen-facing quartered ring for the selected body's center of mass. */
+function centerOfMassMarker() {
+  const side = 32;
+  const pixels = new Uint8Array(side * side * 4);
+  for (let y = 0; y < side; ++y) {
+    for (let x = 0; x < side; ++x) {
+      const dx = x + 0.5 - side / 2;
+      const dy = y + 0.5 - side / 2;
+      const radius = Math.hypot(dx, dy);
+      if (radius < side / 8 || radius > side / 2) continue;
+      pixels.set(dx * dy > 0 ? [255, 216, 0, 255] : [24, 24, 24, 255], (y * side + x) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, side, side);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+  geometry.boundingBox = new THREE.Box3(); // A screen annotation contributes nothing to the framing bounds.
+  const marker = new THREE.Points(geometry, new THREE.PointsMaterial({
+    map: texture, size: 16, sizeAttenuation: false, toneMapped: false,
+    transparent: true, depthWrite: false, depthTest: false,
+  }));
+  marker.name = 'center-of-mass';
+  marker.renderOrder = 11;
+  return marker;
 }
 
 function mark(mesh: THREE.Mesh, shape: Mark['shape'], radiusMeters: number, usual: THREE.Material): Mark {
@@ -138,19 +173,20 @@ export class VehiclePreviewScene {
   readonly drawings: Drawing[] = [];
   /** Pickable part meshes, mark proxies and the visible marker axes. */
   private readonly pickTargets = new Map<THREE.Object3D, PickTarget>();
-  private readonly bodyDrawings = new Map<string, Drawing>();
+  private readonly bodyDrawings = new Map<string, BodyDrawing>();
+  private readonly centerOfMass = centerOfMassMarker();
   /** The visual definition's own axes parts, shown with the frames. */
   private readonly bodyAxes: { lines: THREE.LineSegments; element: ElementReference }[] = [];
   /** Each fixed frame's axis lines, by its drawing. */
   private readonly frameAxes = new Map<Drawing, THREE.LineSegments>();
   private readonly palette: ModelPalette;
-  private display: SceneDisplay = { parts: 'solid', frames: false };
+  private display = defaultSceneDisplay;
   private highlighted: ElementReference | null = null;
 
   constructor(preview: Preview, visualGeometry: VisualGeometry | null, palette: ModelPalette) {
     this.palette = palette;
     this.root.rotation.x = Math.PI / 2;
-    this.root.add(this.vehicle);
+    this.root.add(this.vehicle, this.centerOfMass);
     this.drawBodies(preview, assignPartsToDrawnBodies(visualGeometry, preview).byBody);
     this.drawWheels(preview, visualGeometry?.wheelSections);
     this.drawFrames(preview);
@@ -172,7 +208,10 @@ export class VehiclePreviewScene {
     for (const body of preview.rigidBodies) {
       const group = posedGroup(body.rotationDrawingFromLocal, body.originInDrawingFrameMeters);
       this.vehicle.add(group);
-      const drawing: Drawing = { element: body.element, layer: 'parts', parts: [], marks: [], companions: [] };
+      const drawing: BodyDrawing = {
+        element: body.element, layer: 'parts', parts: [], marks: [], companions: [],
+        centerOfMass: body.centerOfMassInDrawingFrameMeters,
+      };
       for (const part of partsByBody.get(elementKey(body.element))!) {
         if (part.kind === 'axes') {
           const axes = axesLines(part.lengthMeters, [viewColors.axisX, viewColors.axisY, viewColors.axisZ], this.palette.frameAxes);
@@ -351,6 +390,9 @@ export class VehiclePreviewScene {
     const xray = this.display.parts === 'xray';
     const partsSolid = this.display.parts === 'solid';
     this.pickTargets.clear();
+    const body = this.display.centerOfMass && this.highlighted ? this.bodyDrawings.get(elementKey(this.highlighted)) : undefined;
+    this.centerOfMass.visible = body !== undefined;
+    if (body) this.centerOfMass.position.set(...body.centerOfMass);
     for (const drawing of this.drawings) {
       const visible = this.shown(drawing);
       const selected = sameElement(drawing.element, this.highlighted);
@@ -400,6 +442,9 @@ export class VehiclePreviewScene {
   }
 
   dispose(): void {
+    this.centerOfMass.material.map!.dispose();
+    this.centerOfMass.material.dispose();
+    this.centerOfMass.geometry.dispose();
     this.vehicle.traverse((object) => {
       if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
         (object.geometry as THREE.BufferGeometry).dispose();

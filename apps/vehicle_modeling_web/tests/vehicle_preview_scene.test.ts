@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 import { SweptPathDrawing } from '../src/scene/swept_profile_meshes.ts';
 import { createModelPalette } from '../src/scene/vehicle_model_view_colors_and_materials.ts';
-import { assignPartsToDrawnBodies, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
+import { assignPartsToDrawnBodies, defaultSceneDisplay, VehiclePreviewScene } from '../src/scene/vehicle_preview_scene.ts';
 import { readPreview, readVisualGeometry, sameElement, type ElementReference } from '../src/service/vehicle_modeling_service_protocol.ts';
 
 // The drawing is built from the preview alone: poses, parts in their body's
@@ -41,9 +41,9 @@ const previewJson = {
   path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [],
   project_revision: 2,
   rigid_bodies: [
-    { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2] },
-    { element: wheelset, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [8, 0, -0.43] },
-    { element: ownWheelBody, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [12, 0.75, -0.43] },
+    { element: turnedBody, rotation_drawing_from_body: quarterTurn, origin_in_drawing_frame_meters: [4, 1, -2], center_of_mass_in_drawing_frame_meters: [4, 2, -2] },
+    { element: wheelset, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [8, 0, -0.43], center_of_mass_in_drawing_frame_meters: [8, 0, -0.43] },
+    { element: ownWheelBody, rotation_drawing_from_body: identity, origin_in_drawing_frame_meters: [12, 0.75, -0.43], center_of_mass_in_drawing_frame_meters: [12, 0.75, -0.43] },
   ],
   fixed_frames: [{ element: frameNamedLikeBody, rotation_drawing_from_frame: identity, origin_in_drawing_frame_meters: [4, 1, -1] }],
   revolute_joints: [
@@ -207,7 +207,7 @@ test('selection temporarily takes precedence over a tinted part and its shell ou
   const [nose, skin] = drawingOf(scene, turnedBody).parts;
   const outline = skin!.outline!.lines;
   for (const mode of ['solid', 'xray'] as const) {
-    scene.setDisplay({ parts: mode, frames: false });
+    scene.setDisplay({ ...defaultSceneDisplay, parts: mode });
     scene.setHighlight(nose!.ownElement);
     assert.equal(nose!.mesh.material, mode === 'solid' ? palette.selectedPart : palette.selectedTranslucentPart);
     scene.setHighlight(skin!.ownElement);
@@ -283,11 +283,54 @@ test('frames are hidden until asked for, and a selected frame shows anyway', () 
   const scene = build();
   const frame = drawingOf(scene, frameNamedLikeBody);
   assert.equal(scene.shown(frame), false);
-  scene.setDisplay({ parts: 'solid', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, frames: true });
   assert.equal(scene.shown(frame), true);
-  scene.setDisplay({ parts: 'solid', frames: false });
+  scene.setDisplay(defaultSceneDisplay);
   scene.setHighlight(frameNamedLikeBody);
   assert.equal(scene.shown(frame), true);
+});
+
+test('only a selected body shows its center of mass, in every parts mode, without changing what can be picked', () => {
+  const scene = build();
+  const point = scene.root.getObjectByName('center-of-mass');
+  assert.ok(point instanceof THREE.Points && point.material instanceof THREE.PointsMaterial);
+  const pickedAtCenter = new THREE.Raycaster(world(4, 5, -2), new THREE.Vector3(0, 0, -1));
+  const nose = { kind: 'part_sphere', name: 'nose' };
+  scene.setHighlight(turnedBody);
+  assert.equal(point.visible, false, 'off by default');
+  assert.deepEqual(scene.pick(pickedAtCenter), nose);
+  for (const parts of ['solid', 'xray', 'hidden'] as const) {
+    scene.setDisplay({ ...defaultSceneDisplay, parts, centerOfMass: true });
+    assert.ok(point.visible);
+    near(point.getWorldPosition(new THREE.Vector3()), world(4, 2, -2), 'the position supplied in the drawing frame');
+    assert.equal(point.material.depthTest, false);
+    assert.equal(point.material.depthWrite, false);
+    assert.deepEqual(scene.pick(pickedAtCenter), nose);
+  }
+  for (const selection of [nose, frameNamedLikeBody, null]) {
+    scene.setHighlight(selection);
+    assert.equal(point.visible, false);
+  }
+});
+
+test('a body without shapes still has a 16-pixel center of mass at every zoom, outside its framing bounds', () => {
+  const scene = new VehiclePreviewScene(preview, null, createModelPalette());
+  const bounds = scene.bounds();
+  assert.ok(bounds && !bounds.containsPoint(world(4, 2, -2)));
+  scene.setDisplay({ ...defaultSceneDisplay, centerOfMass: true });
+  scene.setHighlight(turnedBody);
+  assert.equal(drawingOf(scene, turnedBody).parts.length, 0);
+  const point = scene.root.getObjectByName('center-of-mass');
+  assert.ok(point instanceof THREE.Points && point.visible && point.material instanceof THREE.PointsMaterial);
+  assert.deepEqual(scene.bounds(), bounds);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+  for (const distance of [1, 200]) {
+    camera.position.copy(world(4, 2, -2)).add(new THREE.Vector3(0, 0, distance));
+    scene.fitMarksToScreen(camera, 800);
+    assert.equal(point.material.size, 16);
+    assert.equal(point.material.sizeAttenuation, false);
+  }
+  assert.equal(scene.pick(new THREE.Raycaster(world(4, 5, -2), new THREE.Vector3(0, 0, -1))), null);
 });
 
 test('selecting a body recolours all its parts and nothing else, not even a frame of the same name', () => {
@@ -306,16 +349,16 @@ test('a click picks what it hits; through x-ray parts, a mark comes before the b
   const scene = build();
   const raycaster = new THREE.Raycaster();
   // Through the shell of the turned body (drawing x 3.5..4.5, y 0.5..1.5, z -3.5..-2.5) onto the frame inside it.
-  scene.setDisplay({ parts: 'solid', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, frames: true });
   raycaster.set(world(4, 1, -10), new THREE.Vector3(0, -1, 0));
   assert.deepEqual(scene.pick(raycaster), turnedBody);
-  scene.setDisplay({ parts: 'xray', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, parts: 'xray', frames: true });
   assert.deepEqual(scene.pick(raycaster), frameNamedLikeBody);
   // The exposed part of the frame's x axis also follows the shell's occlusion.
   raycaster.params.Line.threshold = 0.005;
   raycaster.set(world(4.2, 1, -10), new THREE.Vector3(0, -1, 0));
   assert.deepEqual(scene.pick(raycaster), frameNamedLikeBody);
-  scene.setDisplay({ parts: 'solid', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, frames: true });
   assert.deepEqual(scene.pick(raycaster), turnedBody);
 });
 
@@ -364,7 +407,7 @@ test('a selected frame’s axes are drawn over everything and grown to be read f
   const axes = drawingOf(scene, frameNamedLikeBody).companions[0] as THREE.LineSegments;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
   camera.position.copy(world(4, 1, -1)).add(new THREE.Vector3(0, 0, 200));
-  scene.setDisplay({ parts: 'solid', frames: true });
+  scene.setDisplay({ ...defaultSceneDisplay, frames: true });
   scene.fitMarksToScreen(camera, 800);
   assert.deepEqual([axes.scale.x, axes.material, axes.renderOrder], [1, palette.frameAxes, 0]);
   scene.setHighlight(frameNamedLikeBody);
@@ -447,7 +490,7 @@ test('what is drawn is what a ray can pick: a wheel highlighted while parts are 
   const raycaster = new THREE.Raycaster();
   // Straight down onto the top of the independently rotating wheel, with its bearing behind it.
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
-  scene.setDisplay({ parts: 'hidden', frames: false });
+  scene.setDisplay({ ...defaultSceneDisplay, parts: 'hidden' });
   assert.deepEqual(scene.pick(raycaster), bearing, 'the hidden wheel is passed through');
   scene.setHighlight(ownWheel);
   assert.deepEqual(scene.pick(raycaster), ownWheelBody, 'the highlighted wheel is drawn, solid, in front of the bearing');
@@ -455,7 +498,7 @@ test('what is drawn is what a ray can pick: a wheel highlighted while parts are 
   raycaster.set(world(8, -0.75, -2), new THREE.Vector3(0, -1, 0));
   assert.equal(scene.pick(raycaster), null);
   // A selected mark is drawn over everything, so it is picked even through the solid wheel in front of it.
-  scene.setDisplay({ parts: 'solid', frames: false });
+  scene.setDisplay(defaultSceneDisplay);
   scene.setHighlight(bearing);
   raycaster.set(world(12, 0.75, -2), new THREE.Vector3(0, -1, 0));
   assert.deepEqual(scene.pick(raycaster), bearing);
@@ -466,12 +509,12 @@ test('selecting a contact interface highlights its wheel alone, also while parts
   const scene = build(palette);
   const highlightedMeshes = (): THREE.Mesh[] =>
     scene.drawings.flatMap((drawing) => drawing.parts.map((part) => part.mesh)).filter((mesh) => mesh.material === palette.selectedPart);
-  scene.setDisplay({ parts: 'hidden', frames: false });
+  scene.setDisplay({ ...defaultSceneDisplay, parts: 'hidden' });
   scene.setHighlight(rightWheel);
   assert.deepEqual(new Set(highlightedMeshes()), new Set(wheelMeshes(scene, rightWheel)));
   assert.ok(wheelMeshes(scene, rightWheel).every((mesh) => mesh.visible));
   assert.ok(wheelMeshes(scene, leftWheel).every((mesh) => !mesh.visible));
-  scene.setDisplay({ parts: 'solid', frames: false });
+  scene.setDisplay(defaultSceneDisplay);
   scene.setHighlight(wheelset);
   assert.deepEqual(new Set(highlightedMeshes()), new Set(drawingOf(scene, wheelset).parts.map((part) => part.mesh)));
 });

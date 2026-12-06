@@ -91,6 +91,7 @@ test('an empty body gains camera bounds with its first solid shape', () => {
         element: body,
         rotation_drawing_from_body: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
         origin_in_drawing_frame_meters: [10, 0, 0],
+        center_of_mass_in_drawing_frame_meters: [11, 0, 0],
       }],
       fixed_frames: [], revolute_joints: [], ball_rpy_joints: [], weld_joints: [],
       force_elements: [], wheels: [],
