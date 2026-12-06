@@ -7,7 +7,6 @@
 #include <string>
 #include <unordered_set>
 
-#include "body_wrench_pair.h"
 #include "orvd/multibody_model/multibody_frame_spatial_velocity.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
 
@@ -15,7 +14,6 @@ namespace orvd::forces {
 namespace {
 
 using multibody_model::AppliedBodyWrench;
-using multibody_model::BodyFixedPoint;
 using multibody_model::FrameHandle;
 using multibody_model::MultibodyEvaluationContext;
 using multibody_model::MultibodyModel;
@@ -42,8 +40,6 @@ int AxisIndex(ForceElementAxis axis) {
 // reference frame, because that is the frame the constitutive constants are
 // stated in.
 struct RelativeMotion {
-    BodyFixedPoint reference_point;
-    BodyFixedPoint opposite_point;
     Eigen::Vector3d displacement_in_reference_frame_meters;
     Eigen::Matrix3d rotation_of_opposite_in_reference;
     Eigen::Vector3d velocity_in_reference_frame_meters_per_second;
@@ -66,10 +62,6 @@ RelativeMotion CalcRelativeMotion(const MultibodyModel& model,
             context, opposite.frame, reference.frame, reference.frame);
 
     RelativeMotion motion;
-    motion.reference_point =
-        model.CalcFrameOriginAsBodyFixedPoint(context, reference.frame);
-    motion.opposite_point =
-        model.CalcFrameOriginAsBodyFixedPoint(context, opposite.frame);
     motion.rotation_of_reference_in_world = reference_pose.rotation();
     motion.displacement_in_world_meters =
         opposite_pose.translation() - reference_pose.translation();
@@ -85,53 +77,13 @@ RelativeMotion CalcRelativeMotion(const MultibodyModel& model,
     return motion;
 }
 
-// The one place the full wrench of a two-point element is written.
-//
-// The forces act at the two frame origins, which are body-fixed points, and are
-// equal and opposite. That pair alone is not balanced: a constitutive force that
-// is not parallel to the line joining the two points leaves a residual couple
-// (p_reference - p_opposite) x force. The reference end therefore also carries
-//
-//     support moment = (p_opposite - p_reference) x force
-//
-// which cancels it exactly, so the pair contributes no net force and no net
-// moment about any point. Moving both forces to a midpoint would also balance,
-// and would be wrong for a different reason: the two bodies would then receive
-// forces at points that are not the ones the element attaches to, and the
-// endpoint virtual power would no longer equal the constitutive power.
-void EmitTranslationalWrenchPair(
-    const MultibodyModel& model, const BodyFixedPoint& reference,
-    const BodyFixedPoint& opposite,
-    const Eigen::Vector3d& force_on_reference_in_world,
-    const Eigen::Vector3d& displacement_in_world,
-    std::span<AppliedBodyWrench> destination) {
-    const FrameHandle world = model.world_frame();
-    destination[0] = AppliedBodyWrench{
-        reference.body, reference.position_in_body_frame_meters, world,
-        displacement_in_world.cross(force_on_reference_in_world),
-        force_on_reference_in_world};
-    destination[1] = AppliedBodyWrench{
-        opposite.body, opposite.position_in_body_frame_meters, world,
-        Eigen::Vector3d::Zero(), -force_on_reference_in_world};
-}
-
-void RequireDistinctLiveEnds(const MultibodyModel& model,
-                             const MultibodyEvaluationContext& context,
-                             const ForceElementEnd& reference,
-                             const ForceElementEnd& opposite,
-                             const std::string& what) {
-    if (reference.frame == opposite.frame) {
-        Reject(what + " names one frame as both of its ends");
-    }
-    const BodyFixedPoint reference_point =
+int CountBodyEnds(const MultibodyModel& model, const MultibodyEvaluationContext& context,
+                  const ForceElementEnd& reference, const ForceElementEnd& opposite) {
+    const auto reference_point =
         model.CalcFrameOriginAsBodyFixedPoint(context, reference.frame);
-    const BodyFixedPoint opposite_point =
+    const auto opposite_point =
         model.CalcFrameOriginAsBodyFixedPoint(context, opposite.frame);
-    if (reference_point.body == opposite_point.body) {
-        Reject(what +
-               " has both ends on one body, so it could exert no relative "
-               "force");
-    }
+    return reference_point.has_value() + opposite_point.has_value();
 }
 
 void RequireFinite(const Eigen::Vector3d& value, const std::string& what) {
@@ -388,9 +340,12 @@ VehicleForcePlan::VehicleForcePlan(
             const std::string what = ElementDescription(description, index, element.name);
             try {
                 RequireUniqueName(element.name, what, &names);
-                RequireDistinctLiveEnds(model, *validation_context, element.reference_end,
-                                        element.opposite_end, what);
+                if (element.reference_end.frame == element.opposite_end.frame) {
+                    Reject(what + " names one frame as both of its ends");
+                }
                 RequireValidParameters(element, what);
+                body_wrench_count_ += CountBodyEnds(
+                    model, *validation_context, element.reference_end, element.opposite_end);
             } catch (const std::invalid_argument& error) {
                 throw ForceElementValidationError(element.name, error.what());
             }
@@ -524,6 +479,35 @@ void VehicleForcePlan::CalcAppliedForces(
     }
 
     std::size_t slot = 0;
+    const FrameHandle world = model_->world_frame();
+    const Eigen::Vector3d zero = Eigen::Vector3d::Zero();
+    const auto apply_at = [&](const ForceElementEnd& end, const Eigen::Vector3d& force,
+                              const Eigen::Vector3d& moment) {
+        if (const auto point = model_->CalcFrameOriginAsBodyFixedPoint(context, end.frame)) {
+            body_wrenches[slot++] = AppliedBodyWrench{
+                point->body, point->position_in_body_frame_meters, world, moment, force};
+        }
+    };
+    const auto apply_line_force = [&](const auto& element, const Eigen::Vector3d& force) {
+        apply_at(element.reference_end, force, zero);
+        apply_at(element.opposite_end, -force, zero);
+    };
+    // A force acting along the reference axes may be oblique to the line
+    // between the ends. Its support moment belongs at the reference end.
+    const auto apply_reference_force = [&](const auto& element, const RelativeMotion& motion,
+                                           const Eigen::Vector3d& force_in_reference,
+                                           const Eigen::Vector3d* couple = nullptr) {
+        const Eigen::Vector3d force = motion.rotation_of_reference_in_world * force_in_reference;
+        Eigen::Vector3d reference_moment = motion.displacement_in_world_meters.cross(force);
+        Eigen::Vector3d opposite_moment = zero;
+        if (couple) {
+            reference_moment += *couple;
+            opposite_moment -= *couple;
+        }
+        apply_at(element.reference_end, force, reference_moment);
+        apply_at(element.opposite_end, -force, opposite_moment);
+    };
+
     for (std::size_t index = 0;
          index < elements_.translational_spring_dampers.size(); ++index) {
         const auto& element = elements_.translational_spring_dampers[index];
@@ -539,11 +523,7 @@ void VehicleForcePlan::CalcAppliedForces(
             element.damping_newton_seconds_per_meter.cwiseProduct(
                 motion.velocity_in_reference_frame_meters_per_second) +
             nominal_forces.segment<3>(3 * static_cast<Eigen::Index>(index));
-        EmitTranslationalWrenchPair(
-            *model_, motion.reference_point, motion.opposite_point,
-            motion.rotation_of_reference_in_world * force_in_reference,
-            motion.displacement_in_world_meters, body_wrenches.subspan(slot, 2));
-        slot += 2;
+        apply_reference_force(element, motion, force_in_reference);
     }
 
     for (const auto& element : elements_.roll_spring_damper_couples) {
@@ -564,10 +544,8 @@ void VehicleForcePlan::CalcAppliedForces(
         // involved.
         const Eigen::Vector3d moment_in_world =
             motion.rotation_of_reference_in_world * Eigen::Vector3d(moment, 0.0, 0.0);
-        internal::EmitCoupleWrenchPair(
-            *model_, motion.reference_point, motion.opposite_point,
-            moment_in_world, body_wrenches.subspan(slot, 2));
-        slot += 2;
+        apply_at(element.reference_end, zero, moment_in_world);
+        apply_at(element.opposite_end, zero, -moment_in_world);
     }
 
     for (std::size_t index = 0;
@@ -588,11 +566,7 @@ void VehicleForcePlan::CalcAppliedForces(
                 force;
         Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
         force_in_reference[axis] = force;
-        EmitTranslationalWrenchPair(
-            *model_, motion.reference_point, motion.opposite_point,
-            motion.rotation_of_reference_in_world * force_in_reference,
-            motion.displacement_in_world_meters, body_wrenches.subspan(slot, 2));
-        slot += 2;
+        apply_reference_force(element, motion, force_in_reference);
     }
 
     for (std::size_t index = 0;
@@ -621,16 +595,7 @@ void VehicleForcePlan::CalcAppliedForces(
             element.series_stiffness_newtons_per_meter *
             (length_rate - InverseBilinearDamping(element, force));
         const Eigen::Vector3d force_in_world = force * direction_in_world;
-        const FrameHandle world = model_->world_frame();
-        body_wrenches[slot] = AppliedBodyWrench{
-            motion.reference_point.body,
-            motion.reference_point.position_in_body_frame_meters, world,
-            Eigen::Vector3d::Zero(), force_in_world};
-        body_wrenches[slot + 1] = AppliedBodyWrench{
-            motion.opposite_point.body,
-            motion.opposite_point.position_in_body_frame_meters, world,
-            Eigen::Vector3d::Zero(), -force_in_world};
-        slot += 2;
+        apply_line_force(element, force_in_world);
     }
 
     for (const auto& element : elements_.point_to_point_linear_spring_dampers) {
@@ -640,14 +605,7 @@ void VehicleForcePlan::CalcAppliedForces(
         const Eigen::Vector3d force_in_world =
             observation.force_newtons *
             (motion.displacement_in_world_meters / observation.length_meters);
-        const FrameHandle world = model_->world_frame();
-        body_wrenches[slot] = AppliedBodyWrench{
-            motion.reference_point.body, motion.reference_point.position_in_body_frame_meters,
-            world, Eigen::Vector3d::Zero(), force_in_world};
-        body_wrenches[slot + 1] = AppliedBodyWrench{
-            motion.opposite_point.body, motion.opposite_point.position_in_body_frame_meters, world,
-            Eigen::Vector3d::Zero(), -force_in_world};
-        slot += 2;
+        apply_line_force(element, force_in_world);
     }
 
     for (const auto& element : elements_.point_to_point_hysteretic_springs) {
@@ -657,14 +615,7 @@ void VehicleForcePlan::CalcAppliedForces(
         const Eigen::Vector3d force_in_world =
             observation.force_newtons *
             (motion.displacement_in_world_meters / observation.length_meters);
-        const FrameHandle world = model_->world_frame();
-        body_wrenches[slot] = AppliedBodyWrench{
-            motion.reference_point.body, motion.reference_point.position_in_body_frame_meters,
-            world, Eigen::Vector3d::Zero(), force_in_world};
-        body_wrenches[slot + 1] = AppliedBodyWrench{
-            motion.opposite_point.body, motion.opposite_point.position_in_body_frame_meters, world,
-            Eigen::Vector3d::Zero(), -force_in_world};
-        slot += 2;
+        apply_line_force(element, force_in_world);
     }
 
     for (const auto& element :
@@ -675,11 +626,7 @@ void VehicleForcePlan::CalcAppliedForces(
         Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
         force_in_reference[axis] = EvaluateValidatedSaturatedDamperCurve(
             element, motion.velocity_in_reference_frame_meters_per_second[axis]);
-        EmitTranslationalWrenchPair(
-            *model_, motion.reference_point, motion.opposite_point,
-            motion.rotation_of_reference_in_world * force_in_reference,
-            motion.displacement_in_world_meters, body_wrenches.subspan(slot, 2));
-        slot += 2;
+        apply_reference_force(element, motion, force_in_reference);
     }
 
     for (const auto& element : elements_.reference_frame_linear_bushings) {
@@ -695,13 +642,7 @@ void VehicleForcePlan::CalcAppliedForces(
             element.rotational_damping_newton_meter_seconds_per_radian
                 .cwiseProduct(
                     motion.angular_velocity_in_reference_frame_radians_per_second);
-        EmitTranslationalWrenchPair(
-            *model_, motion.reference_point, motion.opposite_point,
-            motion.rotation_of_reference_in_world * force_in_reference,
-            motion.displacement_in_world_meters, body_wrenches.subspan(slot, 2));
-        body_wrenches[slot].torque_about_point_newton_metres += moment_in_world;
-        body_wrenches[slot + 1].torque_about_point_newton_metres -= moment_in_world;
-        slot += 2;
+        apply_reference_force(element, motion, force_in_reference, &moment_in_world);
     }
 }
 

@@ -92,7 +92,7 @@ struct AssemblyNames {
                                   ? std::nullopt : cfg::ResolveFrameDeclaration(*model->second, local);
         const bool intrinsic = resolved && resolved->is_origin && !resolved->body;
         if (!resolved || !resolved->Allows(use) ||
-            (!local_reference && !cfg::AllowsDescendantFrames(use))) {
+            (!local_reference && (intrinsic || !cfg::AllowsDescendantFrames(use)))) {
             const auto reason = resolved ? cfg::FrameReferenceError(use, relative)
                                          : "refers to undeclared object '" + relative + "'";
             throw cfg::internal::RecordValidationError(

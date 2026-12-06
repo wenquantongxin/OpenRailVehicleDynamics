@@ -42,6 +42,7 @@
 /// moment the model exists and only stops being settable.
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -423,7 +424,8 @@ class MultibodyModel {
         const MultibodyEvaluationContext& context, FrameHandle frame) const;
 
     /// Resolves a frame origin to the rigid body and body-fixed point where a
-    /// wrench at that origin must be applied.
+    /// wrench at that origin must be applied. A frame fixed to the world,
+    /// including the world origin, has no such point.
     ///
     /// The answer comes from the finalized model and the frame parameters in
     /// `context`; it is not reconstructed from an external model record.  A
@@ -432,10 +434,9 @@ class MultibodyModel {
     /// endpoint's named-body identity.
     ///
     /// @throws std::invalid_argument if the frame handle is invalid, the frame
-    /// or context is foreign, or the frame belongs to the world, which has no
-    /// rigid body that can receive a wrench.
+    /// or context is foreign.
     /// @throws std::logic_error if the model is not finalized.
-    [[nodiscard]] BodyFixedPoint CalcFrameOriginAsBodyFixedPoint(
+    [[nodiscard]] std::optional<BodyFixedPoint> CalcFrameOriginAsBodyFixedPoint(
         const MultibodyEvaluationContext& context, FrameHandle frame) const;
 
     // --- Velocity and spatial kinematics -----------------------------------

@@ -27,9 +27,9 @@ std::optional<std::string_view> FrameNameError(std::string_view name) {
 bool FrameDeclaration::Allows(FrameUse use) const {
     switch (use) {
         case FrameUse::kMarkerOwner: return is_origin;
-        case FrameUse::kJointParent: return true;
-        case FrameUse::kJointChild:
-        case FrameUse::kForceEnd: return body != nullptr;
+        case FrameUse::kJointParent:
+        case FrameUse::kForceEnd: return true;
+        case FrameUse::kJointChild: return body != nullptr;
         case FrameUse::kBodyOrigin: return body != nullptr && is_origin;
     }
     std::unreachable();
@@ -41,7 +41,7 @@ std::string FrameReferenceError(FrameUse use, const std::string& name) {
         case FrameUse::kMarkerOwner: return message + "the world origin or a rigid body at this level.";
         case FrameUse::kJointParent: return message + "the world origin or a frame at this level.";
         case FrameUse::kJointChild: return message + "a frame on a rigid body at this level.";
-        case FrameUse::kForceEnd: return message + "a frame on a rigid body.";
+        case FrameUse::kForceEnd: return message + "the world origin or a frame declared at this level or below.";
         case FrameUse::kBodyOrigin: return message + "a rigid body at this level.";
     }
     std::unreachable();

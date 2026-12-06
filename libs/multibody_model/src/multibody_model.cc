@@ -1038,7 +1038,7 @@ RigidPose MultibodyModel::CalcPoseInWorld(
     return MakePose(X_WF.rotation().matrix(), X_WF.translation());
 }
 
-BodyFixedPoint MultibodyModel::CalcFrameOriginAsBodyFixedPoint(
+std::optional<BodyFixedPoint> MultibodyModel::CalcFrameOriginAsBodyFixedPoint(
     const MultibodyEvaluationContext& context, FrameHandle frame) const {
     const Implementation& model = *implementation_;
     model.ThrowIfNotFinalized("resolve a frame origin as a body-fixed point");
@@ -1048,8 +1048,7 @@ BodyFixedPoint MultibodyModel::CalcFrameOriginAsBodyFixedPoint(
         frame, static_cast<int>(model.frame_names_.size()), "frame");
     const int body_ordinal = model.frame_body_[frame_ordinal];
     if (body_ordinal == 0) {
-        Reject("world frame '" + model.frame_names_[frame_ordinal] +
-               "' has no rigid body that can receive a wrench");
+        return std::nullopt;
     }
 
     const auto& tree_context = context.implementation_->tree_context();

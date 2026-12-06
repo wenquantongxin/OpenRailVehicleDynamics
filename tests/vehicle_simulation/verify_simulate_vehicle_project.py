@@ -73,6 +73,43 @@ def check_free_fall_result(result, project):
     assert metadata["gravitational_acceleration_meters_per_second_squared"] == gravity
 
 
+def verify_hanging_spring(command, template, root, scratch):
+    # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
+    equilibrium = 1.0 + 9.81 / 100.0
+    for displacement in (0.0, 0.01):
+        observations = []
+        for reference, opposite in (("world", "body"), ("body", "world")):
+            project = read_json(template)
+            model = project["model"]
+            model["initial_state"]["free_bodies"][0]["position_meters"]["z"] = equilibrium + displacement
+            model["vehicle_definition"]["point_to_point_linear_spring_dampers"] = [
+                {"name": "spring", "reference_frame_name": reference, "opposite_frame_name": opposite,
+                 "nominal_length_meters": 1.0, "stiffness_newtons_per_meter": 100.0,
+                 "damping_newton_seconds_per_meter": 0.0}]
+            project["run"]["simulation"]["integration"].update(
+                relative_tolerance=1e-10, generalized_position_absolute_tolerance=1e-11,
+                generalized_velocity_absolute_tolerance=1e-11)
+            result = scratch / f"spring-{reference}-{displacement}"
+            source = scratch / (result.name + ".vehicle_project.json")
+            write_json(source, project)
+            simulate(command, source, root, result)
+            layout = read_json(result / "metadata.json")["assembled_state_and_force_layout"]
+            assert layout["vehicle_body_wrench_count"] == 1
+            table = result / "observations.tsv"
+            observations.append(table)
+            with table.open() as stream:
+                for index, row in enumerate(csv.DictReader(stream, delimiter="\t")):
+                    time = float(row["time_seconds"])
+                    height = float(row["body.position_z_meters"])
+                    speed = float(row["body.linear_velocity_z_meters_per_second"])
+                    assert abs(height - (equilibrium + displacement * math.cos(10 * time))) < 2e-7
+                    assert abs(speed + 10 * displacement * math.sin(10 * time)) < 2e-6
+                    if index == 1 and displacement:
+                        assert abs(speed / time + 1.0) < 1e-5
+                assert index == 2000 and time == 1.0
+        assert filecmp.cmp(*observations, shallow=False), "exchanging the ends changed the body motion"
+
+
 def check_event(output):
     return {"phase": "check", "working_directories": [
         str(output) + ".partial", str(output) + ".failure_result.json.partial"]}
@@ -470,6 +507,7 @@ def main():
         template = templates / "single_body.vehicle_project.json"
         simulate(command, template, root, scratch / "free-fall")
         check_free_fall_result(scratch / "free-fall", read_json(template))
+        verify_hanging_spring(command, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"

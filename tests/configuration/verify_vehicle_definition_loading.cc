@@ -596,13 +596,15 @@ void CheckMechanicalRecordRoundtrip() {
             RequireVehicleDefinitionDeclarationInvariants(invalid_declaration, std::string(path));
         },
         "$.vehicle_definition.mechanical_definition_identifier");
-    invalid_declaration = fixture;
-    invalid_declaration.translational_spring_dampers.front().opposite_frame_name = "world";
-    RequireRefusalAt(
-        [&] {
-            RequireVehicleDefinitionDeclarationInvariants(invalid_declaration, std::string(path));
-        },
-        "$.vehicle_definition.translational_spring_dampers[0].opposite_frame_name");
+    auto world_ends = fixture;
+    auto& anchor = world_ends.fixed_frames.emplace_back();
+    anchor.name = "anchor";
+    anchor.body_name = "world";
+    auto& spring = world_ends.translational_spring_dampers.front();
+    spring.reference_frame_name = "world";
+    spring.opposite_frame_name = anchor.name;
+    RequireVehicleDefinitionDeclarationInvariants(world_ends, std::string(path));
+    require_roundtrip(world_ends);
 
     const auto encoded_fixture = EncodeVehicleDefinitionToJson(fixture, std::string(path));
     auto missing_key = encoded_fixture;

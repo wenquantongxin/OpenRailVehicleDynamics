@@ -603,9 +603,9 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
         series_derivatives);
     const auto model_attachment = model.CalcFrameOriginAsBodyFixedPoint(
         *evaluation_context, model.GetFrameByName(reference_name));
-    Expect(edited_wrenches.front().body == model_attachment.body &&
+    Expect(model_attachment && edited_wrenches.front().body == model_attachment->body &&
                edited_wrenches.front().point_position_in_body_frame_meters ==
-                   model_attachment.position_in_body_frame_meters,
+                   model_attachment->position_in_body_frame_meters,
            "editing a record after model assembly cannot tear a force end's "
            "frame away from its model-owned body and application point");
 

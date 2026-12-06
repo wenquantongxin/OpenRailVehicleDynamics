@@ -24,10 +24,9 @@ namespace orvd::forces {
 // components a property of the family instead of a property of the data.
 enum class ForceElementAxis { kLongitudinal, kLateral, kVertical };
 
-// One end of a force element.  The frame is its sole identity.  The multibody
-// model resolves the frame origin's carrier body and body-fixed position from
-// its current context when the wrench is emitted, so there is no second copy of
-// that identity for a mutable vehicle record to contradict.
+// Each end is a frame on the world or a rigid body. For a body end, the
+// model resolves the carrier and the point of application in its current
+// context when the wrench is emitted.
 struct ForceElementEnd {
     multibody_model::FrameHandle frame;
 };

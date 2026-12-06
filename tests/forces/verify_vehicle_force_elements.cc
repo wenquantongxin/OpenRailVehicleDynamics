@@ -322,9 +322,9 @@ void CheckFullWrenchAndPower() {
                Eigen::Vector3d::Zero(),
            "the opposite end receives no free moment");
     const auto reference_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.reference_end.frame);
+        *fixture.context, fixture.reference_end.frame).value();
     const auto opposite_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.opposite_end.frame);
+        *fixture.context, fixture.opposite_end.frame).value();
     Expect(wrenches[0].body == reference_point.body &&
                wrenches[1].body == opposite_point.body &&
                wrenches[0].point_position_in_body_frame_meters ==
@@ -460,9 +460,9 @@ void CheckReferenceFrameBushing() {
            "only the reference end carries support torque; rotational damping "
            "uses physical angular velocity and opposite pure moments");
     const auto reference_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.reference_end.frame);
+        *fixture.context, fixture.reference_end.frame).value();
     const auto opposite_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.opposite_end.frame);
+        *fixture.context, fixture.opposite_end.frame).value();
     Expect(wrenches[0].body == reference_point.body &&
                wrenches[1].body == opposite_point.body &&
                wrenches[0].point_position_in_body_frame_meters ==
@@ -768,9 +768,9 @@ void CheckPointToPointSeriesLawAndWrenches() {
     Expect(std::abs(length_rate) > 1.0e-3,
            "the rotating attachment fixture has a nonzero length rate");
     const auto reference_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.reference_end.frame);
+        *fixture.context, fixture.reference_end.frame).value();
     const auto opposite_point = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-        *fixture.context, fixture.opposite_end.frame);
+        *fixture.context, fixture.opposite_end.frame).value();
     const Eigen::Vector3d moment_centre(0.83, -1.27, 0.44);
     Eigen::VectorXd state(1);
     Eigen::VectorXd derivative(1);
@@ -885,9 +885,9 @@ void CheckPointToPointLinearLawAndWrenches() {
                        wrenches[1].torque_about_point_newton_metres.isZero(0.0),
                    "parallel law applies tensile or compressive central forces without couples");
             const auto reference = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-                *fixture.context, fixture.reference_end.frame);
+                *fixture.context, fixture.reference_end.frame).value();
             const auto opposite = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-                *fixture.context, fixture.opposite_end.frame);
+                *fixture.context, fixture.opposite_end.frame).value();
             Expect(wrenches[0].body == reference.body && wrenches[1].body == opposite.body &&
                        wrenches[0].point_position_in_body_frame_meters ==
                            reference.position_in_body_frame_meters &&
@@ -964,9 +964,9 @@ void CheckPointToPointHystereticLawAndWrenches() {
                            wrenches[1].torque_about_point_newton_metres.isZero(0.0),
                        "hysteretic spring emits central tensile and compressive forces");
                 const auto reference = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-                    *fixture.context, fixture.reference_end.frame);
+                    *fixture.context, fixture.reference_end.frame).value();
                 const auto opposite = fixture.model->CalcFrameOriginAsBodyFixedPoint(
-                    *fixture.context, fixture.opposite_end.frame);
+                    *fixture.context, fixture.opposite_end.frame).value();
                 Expect(wrenches[0].body == reference.body && wrenches[1].body == opposite.body &&
                            wrenches[0].point_position_in_body_frame_meters ==
                                reference.position_in_body_frame_meters &&
@@ -1018,9 +1018,9 @@ void CheckPointToPointHystereticLawAndWrenches() {
     invalid = valid;
     invalid.nominal_length_meters = 0.0;
     Expect(rejected(invalid), "hysteretic nominal length is positive");
-    invalid = valid;
-    invalid.opposite_end = fixture.same_body_end;
-    Expect(rejected(invalid), "hysteretic spring requires distinct carrier bodies");
+    auto same_body = valid;
+    same_body.opposite_end = fixture.same_body_end;
+    Expect(!rejected(same_body), "hysteretic spring accepts different frames on one body");
 }
 
 void CheckPointToPointLinearRefusals() {
@@ -1054,7 +1054,7 @@ void CheckPointToPointLinearRefusals() {
     Expect(!rejects(element), "parallel law allows zero stiffness and damping");
     element = valid;
     element.opposite_end = fixture.same_body_end;
-    Expect(rejects(element), "parallel law requires two carrier bodies");
+    Expect(!rejects(element), "parallel law accepts different frames on one body");
     element = valid;
     element.reference_end.frame =
         fixture.model->body_frame(fixture.model->GetRigidBodyByName("first"));
@@ -1122,9 +1122,10 @@ void CheckPointToPointSeriesRefusals() {
     invalid.damping_below_knee_newton_seconds_per_meter = 1.0e-300;
     invalid.knee_force_newtons = 1.0e9;
     Expect(rejects(invalid), "overflowing knee velocity is rejected");
-    invalid = valid;
-    invalid.opposite_end = fixture.same_body_end;
-    Expect(rejects(invalid), "point-to-point ends must lie on distinct bodies");
+    auto same_body = valid;
+    same_body.opposite_end = fixture.same_body_end;
+    const VehicleForcePlan same_body_plan(*fixture.model, WithPointToPointSeriesElements({same_body}));
+    Expect(same_body_plan.body_wrench_count() == 2, "bilinear damper accepts different frames on one body");
 
     auto coincident = valid;
     coincident.reference_end.frame = fixture.model->body_frame(
@@ -1148,6 +1149,149 @@ void CheckPointToPointSeriesRefusals() {
     }
     Expect(rejected_coincidence,
            "coincident endpoints reject evaluation without a fabricated direction");
+}
+
+// The welded support carries a marker at exactly the same pose as the world marker.
+// Each law must deliver the same wrench to the moving body whichever support it uses.
+void CheckWorldEnds() {
+    MultibodyModel model;
+    orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
+    inertia.mass_kilograms = 1.0;
+    inertia.unit_inertia_moments.setOnes();
+    const auto body = model.AddRigidBody("moving", inertia);
+    const auto support = model.AddRigidBody("support", inertia);
+    model.AddWeldJoint("weld", model.world_frame(), model.body_frame(support));
+    model.DeclareFreeBody(body);
+    orvd::multibody_runtime::FixedFramePoseParameters pose;
+    pose.p_PoFo_P = Eigen::Vector3d(0, 0, 1);
+    const ForceElementEnd tip{model.AddFixedFrame("tip", body, pose)};
+    pose.p_PoFo_P.y() = 1.0;
+    pose.R_PF << 0, -1, 0, 1, 0, 0, 0, 0, 1;
+    const ForceElementEnd fixed{model.AddFixedFrame("fixed", support, pose)};
+    const ForceElementEnd anchor{
+        model.AddFixedFrame("anchor", orvd::multibody_model::WorldFrameOwner{}, pose)};
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    Eigen::VectorXd velocity(6);
+    velocity << 1, 2, 3, 4, 5, 6;
+    model.SetGeneralizedVelocities(context.get(), velocity);
+
+    const auto all_families = [](ForceElementEnd reference, ForceElementEnd opposite) {
+        VehicleForceElementCollection elements;
+        const Eigen::Vector3d coefficients(1, 2, 3);
+        elements.translational_spring_dampers.push_back(
+            {"translation", reference, opposite, coefficients, coefficients});
+        elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, 2, 3});
+        elements.series_spring_viscous_dampers.push_back(
+            {"series", reference, opposite, ForceElementAxis::kLongitudinal, 8, 2});
+        elements.point_to_point_series_spring_bilinear_dampers.push_back(
+            {"bilinear", reference, opposite, 8, 2, 1, 4});
+        elements.point_to_point_linear_spring_dampers.push_back(
+            {"linear", reference, opposite, 0.5, 100, 2});
+        elements.point_to_point_hysteretic_springs.push_back(
+            {"hysteretic", reference, opposite, 0.5, 100, 0.2, 1});
+        elements.saturated_piecewise_linear_dampers.push_back(
+            {"damper", reference, opposite, ForceElementAxis::kLateral, {{0, 0}, {2, 5}}});
+        elements.reference_frame_linear_bushings.push_back(
+            {"bushing", reference, opposite, coefficients, coefficients, coefficients});
+        return elements;
+    };
+    const auto evaluate = [&](const VehicleForcePlan& plan, Eigen::VectorXd& derivatives) {
+        const Eigen::Vector2d states(2, 3);
+        std::vector<AppliedBodyWrench> loads(plan.body_wrench_count());
+        plan.CalcAppliedForces(*context, states, Eigen::Vector3d(4, 5, 6), loads, derivatives);
+        return loads;
+    };
+    for (bool reference_is_world : {false, true}) {
+        const auto connected_to = [&](ForceElementEnd end) {
+            return reference_is_world ? all_families(end, tip) : all_families(tip, end);
+        };
+        VehicleForcePlan world_plan(model, connected_to(anchor));
+        VehicleForcePlan body_plan(model, connected_to(fixed));
+        Eigen::VectorXd world_rates(2), body_rates(2);
+        const auto loads = evaluate(world_plan, world_rates);
+        const auto both = evaluate(body_plan, body_rates);
+        Expect(loads.size() == 8 && both.size() == 16 && world_rates.isApprox(body_rates),
+               "each world connection writes one load and retains its internal force derivative");
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const auto& expected = both.at(2 * i + (reference_is_world ? 1 : 0));
+            const auto& actual = loads[i];
+            Expect(actual.body == body && expected.body == body &&
+                       actual.point_position_in_body_frame_meters == Eigen::Vector3d::UnitZ() &&
+                       actual.force_newtons.isApprox(expected.force_newtons) &&
+                       actual.torque_about_point_newton_metres.isApprox(expected.torque_about_point_newton_metres),
+                   "a moving offset point receives the same force and couple from a fixed world or body frame");
+        }
+        // The moving tip travels at (6, 4, 6), and the support is one metre along +Y.
+        PointToPointLinearSpringDamperObservation linear;
+        PointToPointHystereticSpringObservation hysteretic;
+        world_plan.CalcPointToPointLinearSpringDamperObservations(*context, {&linear, 1});
+        world_plan.CalcPointToPointHystereticSpringObservations(*context, {&hysteretic, 1});
+        Expect(linear.length_meters == 1 && linear.length_rate_meters_per_second == -4 &&
+                   linear.force_newtons == 42 && hysteretic.length_meters == 1 &&
+                   hysteretic.length_rate_meters_per_second == -4 && hysteretic.force_newtons == 40,
+               "length, rate and tensile force observations use both frames in either order");
+    }
+
+    const ForceElementEnd origin{model.world_frame()};
+    VehicleForcePlan stationary(model, all_families(origin, anchor));
+    Eigen::VectorXd rates(2);
+    const auto loads = evaluate(stationary, rates);
+    Expect(loads.empty() && rates[0] == -8 && rates[1] == -8,
+           "world-to-world elements have zero load slots and still evaluate both series laws");
+
+    // All four combinations in one family, with the zero-slot entry between live entries.
+    const auto constant_force = [](std::string name, ForceElementEnd reference, ForceElementEnd opposite) {
+        return TranslationalSpringDamper{std::move(name), reference, opposite};
+    };
+    VehicleForcePlan mixed(model, WithTranslationalElements({
+        constant_force("both", tip, fixed), constant_force("neither", origin, anchor),
+        constant_force("opposite", anchor, tip), constant_force("reference", tip, anchor)}));
+    Eigen::VectorXd nominal(12);
+    nominal << 1, 0, 0, 2, 0, 0, 10, 0, 0, 10, 0, 0;
+    const Eigen::VectorXd empty(0);
+    Eigen::VectorXd no_rates(0);
+    std::vector<AppliedBodyWrench> mixed_loads(mixed.body_wrench_count());
+    mixed.CalcAppliedForces(*context, empty, nominal, mixed_loads, no_rates);
+    Expect(mixed_loads.size() == 4 && mixed_loads.at(0).force_newtons == Eigen::Vector3d::UnitX() &&
+               mixed_loads.at(1).force_newtons == -Eigen::Vector3d::UnitX() &&
+               mixed_loads.at(2).force_newtons == Eigen::Vector3d(0, -10, 0) &&
+               mixed_loads.at(2).torque_about_point_newton_metres.isZero(0),
+           "a rotated world reference gives the opposite body minus its local X force in world axes");
+    const auto& load = mixed_loads.at(3);
+    const Eigen::Vector3d moment_at_origin =
+        load.torque_about_point_newton_metres + load.point_position_in_body_frame_meters.cross(load.force_newtons);
+    const double power = load.force_newtons.dot(velocity.tail<3>()) + moment_at_origin.dot(velocity.head<3>());
+    Expect(load.force_newtons == Eigen::Vector3d(10, 0, 0) &&
+               load.torque_about_point_newton_metres == Eigen::Vector3d(0, 0, -10) &&
+               moment_at_origin == Eigen::Vector3d(0, 10, -10) && power == 30,
+           "the body reference keeps its support moment, offset lever arm and virtual power");
+}
+
+void CheckSameBodyEnds() {
+    const TwoBodyFixture fixture;
+    const VehicleForcePlan plan(*fixture.model, WithTranslationalElements({
+        {"same_body", fixture.reference_end, fixture.same_body_end}}));
+    Eigen::VectorXd derivatives(0);
+    const auto loads = Evaluate(fixture, plan, Eigen::VectorXd(0), Eigen::Vector3d(10, 0, 0),
+                                derivatives);
+    const auto body = fixture.model->CalcFrameOriginAsBodyFixedPoint(
+        *fixture.context, fixture.reference_end.frame).value().body;
+    Expect(loads.size() == 2 && loads.at(0).body == body && loads.at(1).body == body,
+           "different frames on one body write two loads to that body");
+    const auto pose = fixture.model->CalcPoseInWorld(*fixture.context, body);
+    const Eigen::Vector3d moment_centre(0.83, -1.27, 0.44);
+    Eigen::Vector3d net_moment = Eigen::Vector3d::Zero();
+    for (const auto& load : loads) {
+        const Eigen::Vector3d arm = pose.translation() - moment_centre +
+                                    pose.rotation() * load.point_position_in_body_frame_meters;
+        net_moment += load.torque_about_point_newton_metres + arm.cross(load.force_newtons);
+    }
+    Expect(loads.at(0).force_newtons.norm() > 9.0 &&
+               loads.at(0).torque_about_point_newton_metres.norm() > 1.0 &&
+               loads.at(0).force_newtons == -loads.at(1).force_newtons &&
+               net_moment.norm() < 1.e-12,
+           "the two loads balance force and moment about an arbitrary point");
 }
 
 void CheckPlanRefusals() {
@@ -1183,15 +1327,6 @@ void CheckPlanRefusals() {
                     Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}));
         },
         "an element naming one frame as both ends is refused");
-    refuses(
-        [&] {
-            VehicleForcePlan plan(
-                *fixture.model,
-                WithTranslationalElements({TranslationalSpringDamper{
-                    "same_body", fixture.reference_end, fixture.same_body_end,
-                    Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}));
-        },
-        "two distinct frames on the same body are refused as force ends");
     refuses(
         [&] {
             VehicleForcePlan plan(
@@ -1334,6 +1469,8 @@ int main() {
         CheckPointToPointLinearLawAndWrenches();
         CheckPointToPointLinearRefusals();
         CheckPointToPointHystereticLawAndWrenches();
+        CheckWorldEnds();
+        CheckSameBodyEnds();
         CheckPlanRefusals();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "vehicle force elements failed: %s\n",

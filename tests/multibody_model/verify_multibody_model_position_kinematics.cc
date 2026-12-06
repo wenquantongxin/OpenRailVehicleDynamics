@@ -198,8 +198,8 @@ void CheckJointsAtAWorldFixedFrame() {
                "the hinge rotates about the mount's z axis");
     ExpectTrue(angular_velocity(ball).isApprox(pose.R_PF * omega, kFewUlps),
                "ball-joint angular velocity is expressed in the mount axes");
-    ExpectTrue(RefusalMentions([&] { (void)model.CalcFrameOriginAsBodyFixedPoint(*context, support); },
-                               "world frame"), "a world mount cannot receive a body wrench");
+    ExpectTrue(!model.CalcFrameOriginAsBodyFixedPoint(*context, support),
+               "a world mount has no rigid body to receive a wrench");
 }
 
 // --- An analytic chain -------------------------------------------------------
@@ -584,8 +584,8 @@ void CheckAFrameOriginResolvesToItsNamedRigidBody() {
 
     const auto mounted =
         model.CalcFrameOriginAsBodyFixedPoint(*context, child_mount);
-    ExpectTrue(mounted.body == welded_child &&
-                   mounted.position_in_body_frame_meters ==
+    ExpectTrue(mounted && mounted->body == welded_child &&
+                   mounted->position_in_body_frame_meters ==
                        child_mount_pose.p_PoFo_P,
                "a frame on a welded child resolves to that named child and "
                "its own body-fixed point rather than being folded into its "
@@ -598,18 +598,12 @@ void CheckAFrameOriginResolvesToItsNamedRigidBody() {
 
     const auto body_origin = model.CalcFrameOriginAsBodyFixedPoint(
         *context, model.body_frame(welded_child));
-    ExpectTrue(body_origin.body == welded_child &&
-                   body_origin.position_in_body_frame_meters ==
+    ExpectTrue(body_origin && body_origin->body == welded_child &&
+                   body_origin->position_in_body_frame_meters ==
                        Eigen::Vector3d::Zero(),
                "a body frame resolves to its own body origin");
-    ExpectTrue(RefusalMentions(
-                   [&] {
-                       (void)model.CalcFrameOriginAsBodyFixedPoint(
-                           *context, model.world_frame());
-                   },
-                   "world frame"),
-               "the world frame is refused because no rigid body receives its "
-               "wrench");
+    ExpectTrue(!model.CalcFrameOriginAsBodyFixedPoint(*context, model.world_frame()),
+               "the world origin has no rigid body to receive a wrench");
 
     MultibodyModel other;
     const RigidBodyHandle other_body =

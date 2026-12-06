@@ -63,12 +63,12 @@ class VehicleForcePlan {
    public:
      // Builds the plan against `model`, which must be finalized and must outlive
      // the plan and every system compiled from it. Every frame handle must
-     // belong to that model.
+     // belong to that model. Either or both ends may belong to the world.
      //
      // Throws ForceElementValidationError with the element's name if that name is
      // empty or repeated, if any handle is foreign or invalid, if the two ends
-     // are one frame or one body, if an algebraic stiffness or damping is negative or not
-     // finite, if a series element's stiffness or damping is not positive — a
+     // name the same frame, if an algebraic stiffness or damping is negative or
+     // not finite, if a series element's stiffness or damping is not positive — a
      // series element with either at zero has no time constant and is not this
      // family — or if stiffness divided by damping is not finite. A clipped
      // damper curve must start at the origin, ascend strictly in velocity and
@@ -81,7 +81,6 @@ class VehicleForcePlan {
      // length and finite non-negative stiffness and damping.
      // A hysteretic spring requires finite positive nominal length and
      // transition speed, finite non-negative stiffness, and ratio in [0, 1].
-     // Neither endpoint may be the world frame.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);
@@ -146,16 +145,8 @@ class VehicleForcePlan {
         return 3 * translational_spring_damper_count();
     }
 
-    /// Two body wrenches per element, always both written.
-    [[nodiscard]] int body_wrench_count() const {
-        return 2 *
-               (translational_spring_damper_count() + roll_spring_damper_couple_count() +
-                series_spring_viscous_damper_count() +
-                point_to_point_series_spring_bilinear_damper_count() +
-                point_to_point_linear_spring_damper_count() +
-                point_to_point_hysteretic_spring_count() +
-                saturated_piecewise_linear_damper_count() + reference_frame_linear_bushing_count());
-    }
+    /// One wrench per end carried by a rigid body.
+    [[nodiscard]] int body_wrench_count() const { return body_wrench_count_; }
 
     /// Evaluates every element once against `context`.
     ///
@@ -214,6 +205,7 @@ class VehicleForcePlan {
 
     const multibody_model::MultibodyModel* model_;
     VehicleForceElementCollection elements_;
+    int body_wrench_count_{0};
 };
 
 }  // namespace orvd::forces

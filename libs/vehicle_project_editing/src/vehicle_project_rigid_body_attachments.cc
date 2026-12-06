@@ -340,6 +340,8 @@ std::vector<ElementReference> FrameCandidates(const VehicleProject& project, con
         if (configuration::AllowsDescendantFrames(use))
             vehicle_project::VisitSubsystemInstances(model, [&](const auto& instance, const auto& path) {
                 for (auto frame : local(instance.model)) {
+                    if (IsWorldOrigin(frame))
+                        continue;
                     frame.name = vehicle_project::SubsystemObjectAddress(path, frame.name);
                     frames.push_back(std::move(frame));
                 }

@@ -154,14 +154,12 @@ void CheckRunWithNoContinuousState(const fs::path& directory) {
 
 void CheckRunWithOnlyInternalForce() {
     multibody_model::MultibodyModel model;
-    const auto a = model.AddRigidBody("a", UnitInertia());
-    const auto b = model.AddRigidBody("b", UnitInertia());
-    model.AddWeldJoint("support_a", model.world_frame(), model.body_frame(a));
-    model.AddWeldJoint("support_b", model.world_frame(), model.body_frame(b));
+    const auto body = model.AddRigidBody("body", UnitInertia());
+    model.AddWeldJoint("support", model.world_frame(), model.body_frame(body));
     model.Finalize();
     forces::VehicleForceElementCollection elements;
-    elements.series_spring_viscous_dampers.push_back({"relaxation", {model.body_frame(a)}, {model.body_frame(b)},
-                                                      forces::ForceElementAxis::kLongitudinal, 8.0, 2.0});
+    elements.series_spring_viscous_dampers.push_back(
+        {"relaxation", {model.world_frame()}, {model.body_frame(body)}, forces::ForceElementAxis::kLongitudinal, 8.0, 2.0});
     const forces::VehicleForcePlan force_plan(model, std::move(elements));
     const system_assembly::SystemAssemblyDescription description(model, force_plan);
     const system_assembly::SystemInstance system(description);
@@ -180,7 +178,7 @@ void CheckRunWithOnlyInternalForce() {
                 "the force state takes numerical steps");
         for (std::size_t i = 0; i < times.size(); ++i) {
             Require(std::abs(states(0, i) - 120.0 * std::exp(-4.0 * times[i])) < 1e-5,
-                    "a force between fixed bodies follows Maxwell relaxation");
+                    "a series element between world and a stationary body follows Maxwell relaxation");
         }
     }
     for (auto method : MechanicalMethods()) {

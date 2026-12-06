@@ -35,6 +35,12 @@ def verify(service, template, directory):
     def check():
         return service.accepted("check")["result"]
 
+    def add_spring(owner, name, reference, opposite):
+        properties = {"reference_frame_name": reference, "opposite_frame_name": opposite,
+                      "nominal_length_meters": 1, "stiffness_newtons_per_meter": 100}
+        return service.accepted("add_element", owner=owner, kind="point_to_point_linear_spring_damper",
+                                name=name, properties=properties)["result"]["element"]
+
     def refusal(document, kind, name, field, message_part):
         opened = open_file(document)
         assert opened["ok"], opened
@@ -81,12 +87,14 @@ def verify(service, template, directory):
         assert reading(body)["attachment"]["held_at"] == marker
         assert check()["passed"]
 
-    # The parent can use descendant body frames as force endpoints, never their world markers.
+    # Each descendant supplies its named frames. The world origin appears only once.
     train_kinds = service.accepted("describe_element_kinds", owner="train")["result"]["element_kinds"]
     spring = next(k for k in train_kinds if k["kind"] == "point_to_point_linear_spring_damper")
     for prop in spring["properties"]:
         if prop["value_kind"] == "element_reference":
-            assert prop["candidates"] == [element("rigid_body", "car_1/body"), element("rigid_body", "car_2/body")]
+            assert prop["candidates"] == [origin, element("fixed_frame", "car_1/ceiling"),
+                                         element("rigid_body", "car_1/body"), element("fixed_frame", "car_2/ceiling"),
+                                         element("rigid_body", "car_2/body")]
     interface = next(k for k in train_kinds if k["kind"] == "contact_interface")
     assert all(prop["candidates"] == [] for prop in interface["properties"] if prop["value_kind"] == "element_reference")
 
@@ -111,18 +119,24 @@ def verify(service, template, directory):
     assert ceiling not in removed["removed_elements"] and fields(ceiling)["body_name"]["value"] == "world"
     service.accepted("undo")
     service.accepted("undo")
+    span = add_spring("train", "span", "car_1/ceiling", "car_2/ceiling")
+    assert check()["passed"]
     service.accepted("set_property", subject={"element": hinge}, property="initial_state.position_radians", value=0.4)
     service.accepted("set_property", subject={"element": ceiling}, property="name", value="beam")
     assert reading(body)["attachment"]["held_at"] == beam
+    assert fields(span)["reference_frame_name"]["value"] == "car_1/ceiling"
+    assert fields(span)["opposite_frame_name"]["value"] == "car_2/beam"
     assert reading(element("rigid_body", "train/car_1/body"))["attachment"]["held_at"]["name"] == "train/car_1/ceiling"
     impact = service.accepted("get_removal_consequences", element=beam)["result"]["removed_elements"]
-    assert impact == [beam, hinge]
+    assert len(impact) == 3 and all(ref in impact for ref in (beam, hinge, span))
     assert service.accepted("remove_element", element=beam)["result"]["removed_elements"] == impact
     assert reading(body)["attachment"]["joint"] is None
     assert service.accepted("undo")["result"]["subject"] == {"element": beam}
     assert fields(hinge)["parent_frame_name"]["value"] == "beam"
     assert fields(hinge)["initial_state.position_radians"]["value"] == 0.4
+    assert fields(span)["opposite_frame_name"]["value"] == "car_2/beam"
     assert check()["passed"]
+    service.accepted("remove_element", element=span)
     shape = element("visual_box", car + "/body_cube")
     for name in ("world", "beam"):
         error = service.refused("set_property", subject={"element": shape}, property="body_name", value=name)
@@ -136,10 +150,13 @@ def verify(service, template, directory):
     assert marker == {"name": "beam", "body_name": "world", "position_in_body_frame_meters": {"x": 0, "y": 0, "z": -2},
                       "rotation_in_body_frame": {"form": "aligned_with_body"}}
     assert open_file(saved)["ok"] and check()["passed"]
-    error = service.refused("add_element", owner=car, kind="point_to_point_linear_spring_damper",
-                            name="spring", properties={"reference_frame_name": "body", "opposite_frame_name": "beam"})
-    assert error["subject"] == {"element": element("point_to_point_linear_spring_damper", car + "/spring")}
-    assert error["property"] == "opposite_frame_name" and "'beam'. Use a frame on a rigid body." in error["message"]
+    add_spring(car, "local_spring", "beam", "world")
+    suspended = add_spring("", "spring", "body", "train/car_2/beam")
+    assert check()["passed"] and reading(element("rigid_body", "body"))["attachment"]["summary"]["en"] == "6 DOF"
+    drawings = service.accepted("get_preview")["result"]["preview"]["force_elements"]
+    drawing = next(d for d in drawings if d["element"] == suspended)
+    assert drawing["reference_end_in_drawing_frame_meters"] == [0, 0, -0.5]
+    assert drawing["opposite_end_in_drawing_frame_meters"] == [0, 0, -2]
     error = service.refused("set_property", subject={"element": beam}, property="body_name", value="beam")
     assert error["subject"] == {"element": beam} and error["property"] == "body_name"
     assert "'beam'. Use the world origin or a rigid body at this level." in error["message"]
@@ -149,16 +166,21 @@ def verify(service, template, directory):
         error = open_file(invalid)["error"]
         assert "world" in error["message"] and ".name" in error["message"]
 
-    # Invalid fields locate their own object, including a parent-owned force.
-    for parent, endpoint in ((True, "car_2/beam"), (False, "beam"), (False, "world")):
-        invalid = deepcopy(saved)
-        owner = invalid["model"]["subsystems"][0]["model"] if parent else second(invalid)
-        owner["vehicle_definition"]["point_to_point_linear_spring_dampers"] = [
-            {"name": "spring", "reference_frame_name": "car_1/body" if parent else "body",
-             "opposite_frame_name": endpoint, "nominal_length_meters": 1,
-             "stiffness_newtons_per_meter": 1, "damping_newton_seconds_per_meter": 0}]
-        refusal(invalid, "point_to_point_linear_spring_damper", ("train" if parent else car) + "/spring",
-                "opposite_frame_name", f"'{endpoint}'. Use a frame on a rigid body.")
+    assert open_file(saved)["ok"]
+    service.accepted("add_element", owner=car, kind="fixed_frame", name="mount",
+                     properties={"body_name": "body", "position_in_body_frame_meters": [0, 1, 0]})
+    add_spring(car, "spring", "body", "mount")
+    assert check()["passed"]
+    invalid_spring = add_spring(car, "invalid_spring", "world", "world")
+    report = check()
+    assert any(r["subject"] == {"element": invalid_spring} and "one frame as both of its ends" in r["message"]
+               for r in report["refusals"]), report
+
+    invalid = deepcopy(saved)
+    invalid["model"]["vehicle_definition"]["point_to_point_linear_spring_dampers"] = [
+        {"name": "spring", "reference_frame_name": "body", "opposite_frame_name": "train/world",
+         "nominal_length_meters": 1, "stiffness_newtons_per_meter": 100, "damping_newton_seconds_per_meter": 0}]
+    refusal(invalid, suspended["kind"], suspended["name"], "opposite_frame_name", "cannot reference 'train/world'")
 
     invalid = deepcopy(saved)
     invalid["model"]["vehicle_definition"]["weld_joints"] = [
