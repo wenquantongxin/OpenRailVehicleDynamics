@@ -28,7 +28,7 @@ async function openTrain(t: TestContext) {
 
 async function save(page: Page) {
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
 }
 
 test('rename a nested mount and instance, follow their links, and undo a connected removal', async (t) => {
@@ -85,7 +85,7 @@ test('rename a nested mount and instance, follow their links, and undo a connect
   assert.deepEqual(await dialog.locator('.removed-name').allTextContents(), ['train/coupler_12', 'train/coupler_23']);
   await dialog.getByRole('button', { name: /Cancel/ }).click();
   await selected('train/car_2').waitFor();
-  assert.equal(await page.getByText('Unsaved changes', { exact: true }).count(), 0);
+  assert.equal(await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).count(), 0);
   await remove.click();
   await dialog.getByRole('button', { name: /Remove all 3/ }).click();
   await node('instance/train/car_2').waitFor({ state: 'detached' });
@@ -191,7 +191,7 @@ test('editing a picked body changes the middle car alone, including after reopen
   assert.equal(await mass.inputValue(), '8900');
   await mass.fill('9000');
   await mass.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   await rename(join(directory, 'shared.json'), join(directory, 'moved.json'));
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await page.locator('[data-property="mass_kilograms"] input[value="8900"]').waitFor();
@@ -254,7 +254,7 @@ test('opening a source manifest and changing one station retains its three refer
   assert.equal(await station.inputValue(), '-15.750000000000002');
   await station.fill('-15');
   await station.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   await save(page);
   const expected = structuredClone(manifest);
   const bogie = expected.model.subsystems[1].initial_values.free_bodies.find((body: { target: string }) => body.target === 'front_bogie_frame');
@@ -270,7 +270,7 @@ test('opening a source manifest and changing one station retains its three refer
   await page.locator('[data-element="rigid_body:car_2/front_bogie_frame"] .row-label').click();
   await station.fill('-14');
   await station.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   await save(page);
   bogie.position_meters.x = -14;
   assert.deepEqual(await readJson(listed), expected);

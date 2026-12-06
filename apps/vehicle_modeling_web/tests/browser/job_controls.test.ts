@@ -30,7 +30,7 @@ test('run shows a refusal at the button and in messages, and clearing a finished
   const duration = page.locator('[data-property="duration_seconds"] input:focus');
   await duration.fill('0.02');
   await duration.press('Enter');
-  await page.getByText('Check passed', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
   await Promise.all([controls.getByText('Running', { exact: true }).waitFor(), run.click()]);
   await controls.getByText('Completed', { exact: true }).waitFor();
   await controls.getByText('0.02 / 0.02 s').waitFor();

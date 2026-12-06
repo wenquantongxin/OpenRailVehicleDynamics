@@ -1,6 +1,7 @@
 import type { JobAction, SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
+import { IconButton } from './IconButton.tsx';
 
 const statusTitles = {
   running: { en: 'Running', zh: '运行中' },
@@ -22,10 +23,8 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
   return (
     <section className="job-controls" aria-label="Job 任务">
       <div className="job-actions">
-        <div className="job-buttons">
-          <button type="button" className="chip" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })}>
-            Run <span className="zh">运行</span>
-          </button>
+        <div className="toolbar-group job-buttons">
+          <IconButton icon="run" en="Run" zh="运行" disabled={!canRun || busy || running} onClick={() => onAction({ command: 'start_job' })} />
           {job?.time_seconds != null && job.end_time_seconds !== null && (
             <span className="job-progress">
               <progress aria-label="Progress 进度" value={job.time_seconds} max={job.end_time_seconds} />
@@ -33,8 +32,8 @@ export function JobControls({ job, refusal, canRun, busy, onAction, onViewResult
             </span>
           )}
           {job && (running
-              ? <button type="button" className="chip" disabled={busy} onClick={() => onAction({ command: 'cancel_job', job_id: job.job_id })}>Cancel <span className="zh">取消</span></button>
-              : <button type="button" className="chip" disabled={busy} onClick={() => onAction({ command: 'clear_job', job_id: job.job_id })}>Clear <span className="zh">清除</span></button>)}
+              ? <IconButton icon="cancel" en="Cancel" zh="取消" disabled={busy} onClick={() => onAction({ command: 'cancel_job', job_id: job.job_id })} />
+              : <IconButton icon="clear" en="Clear" zh="清除" disabled={busy} onClick={() => onAction({ command: 'clear_job', job_id: job.job_id })} />)}
         </div>
         <ActionRefusal refusal={refusal} source="start_job" />
         {job && <ActionRefusal refusal={refusal} source={running ? 'cancel_job' : 'clear_job'} />}

@@ -148,7 +148,6 @@ input {
 }
 
 .message-disclosure { position: relative; }
-.message-disclosure .check-chip { cursor: pointer; }
 .refusal-count, .warning-count {
   border-radius: 3px;
   padding: 0 5px;
@@ -213,7 +212,7 @@ input {
   font-size: 12px;
 }
 
-/* ---------- buttons, toggles and the segmented control ---------- */
+/* ---------- buttons and toggles ---------- */
 
 .chip {
   display: inline-flex;
@@ -257,64 +256,60 @@ input {
   border-color: var(--line-strong);
 }
 
-.segmented {
+.icon-button {
   display: inline-flex;
-  align-items: stretch;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--field);
-}
-
-.segmented-label,
-.segmented button {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1.2;
-}
-
-.segmented-label {
-  padding: 0 8px;
-  font-size: 12px;
-  color: var(--ink2);
-  border-right: 1px solid var(--line);
-}
-
-.segmented-label .zh {
-  font-size: 11px;
-}
-
-.segmented button {
-  border: 0;
-  border-right: 1px solid var(--line);
+  flex: none;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   background: transparent;
-  padding: 3px 9px;
-  font-size: 12px;
   color: var(--ink1);
   cursor: pointer;
 }
-
-.segmented button:last-child {
-  border-right: 0;
-}
-
-.segmented button .zh {
-  font-size: 11px;
-}
-
-.segmented button:hover {
-  background: var(--panel-head);
-}
-
-.segmented button.on {
+.icon-button:hover { background: var(--panel-head); border-color: var(--line-strong); }
+.icon-button[aria-checked="true"], .icon-button[aria-pressed="true"] {
   background: var(--accent-tint);
+  border-color: var(--accent);
   color: var(--accent-deep);
-  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.icon-button.primary { background: var(--accent); color: var(--on-accent); }
+.icon-button.primary:hover { background: var(--accent-deep); }
+.icon-button[aria-disabled="true"] { background: transparent; border-color: transparent; color: var(--ink3); cursor: not-allowed; }
+.icon-button.primary[aria-disabled="true"] { background: var(--panel-head); }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.segmented button.on .zh {
-  color: var(--accent-deep);
+.tool-tip {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  background: var(--ink0);
+  color: white;
+  font: 12px/1.45 var(--sans);
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px #26333e30;
+}
+.tool-tip kbd {
+  margin-inline-start: 5px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid #ffffff55;
+  font: 11px var(--mono);
 }
 
 .chevron {
@@ -397,57 +392,20 @@ input {
   font-weight: 400;
 }
 
-.top-vehicle,
-.top-session,
-.history {
+.top-vehicle, .top-session {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
+.top-vehicle { min-width: 0; }
+.top-session { margin-left: auto; flex: none; }
 
-/* The vehicle group gives way to the session group on a narrow window; only the opening chip shrinks. */
-.top-vehicle {
-  min-width: 0;
-}
-
-.history {
-  gap: 6px;
-}
-
-.history .chip {
-  align-items: center;
-}
-
-.history-arrow {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
-.top-session {
-  margin-left: auto;
-  flex: none;
-}
-
-.meta {
+.toolbar-group {
   display: inline-flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: none;
-}
-
-.meta .k {
-  font-size: 11px;
-  color: var(--ink2);
-}
-
-.meta .k .zh {
-  margin-left: 3px;
-  font-size: 11px;
-}
-
-.meta .v {
-  font: 600 12.5px var(--mono);
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line-strong);
 }
 
 /* A primary button, opening and creating: a muted blue fill. */
@@ -495,69 +453,23 @@ input {
   color: var(--ink3);
 }
 
-.check-chip,
+.check-chip { color: var(--ink2); }
+.check-chip.passed { color: var(--ok); background: var(--ok-tint); }
+.check-chip.failed, .check-chip.stopped { color: var(--alert); background: var(--alert-tint); }
+.check-chip[aria-expanded="true"] { border-color: currentColor; }
 .opening-chip {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--field);
-  white-space: nowrap;
-}
-
-.check-chip .zh,
-.opening-chip .zh {
-  font-size: 12px;
-}
-
-.check-chip .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink3);
-  align-self: center;
-}
-
-.check-chip .en {
-  color: var(--ink1);
-}
-
-.check-chip.passed {
-  border-color: var(--ok);
-  background: var(--ok-tint);
-}
-
-.check-chip.passed .dot {
-  background: var(--ok);
-}
-
-.check-chip.passed .en,
-.check-chip.passed .zh {
-  color: var(--ok);
-}
-
-.check-chip.failed {
-  border-color: var(--alert);
-  background: var(--alert-tint);
-}
-
-.check-chip.failed .dot {
-  background: var(--alert);
-}
-
-.check-chip.failed .en,
-.check-chip.failed .zh {
-  color: var(--alert);
-}
-
-.opening-chip {
   min-width: 0;
-  overflow: hidden;
-  border-color: var(--accent);
+  padding: 4px 9px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
   background: var(--accent-tint);
+  white-space: nowrap;
+  overflow: hidden;
 }
+.opening-chip .zh { font-size: 12px; }
 
 .opening-chip .en,
 .opening-chip .zh {
@@ -567,60 +479,33 @@ input {
   color: var(--accent-deep);
 }
 
-/* Open, Save and Save as. */
-.file-actions {
-  display: flex;
-  gap: 6px;
-  flex: none;
-}
-
-/* What is being edited, by name, and the mark of unsaved changes beside the name. */
+.file-actions { flex: none; }
 .edited-project {
-  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
   max-width: 18vw;
-  min-width: 0;
+  font: 600 12.5px var(--mono);
 }
-
-.edited-project .k {
-  white-space: nowrap;
-}
-
-.edited-project .v {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 1px 8px;
-  min-width: 0;
-}
-
 .edited-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .unsaved-mark {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  display: inline-grid;
+  place-items: center;
   flex: none;
-  font: 400 11.5px var(--sans);
-  color: var(--unsaved);
-  white-space: nowrap;
+  width: 18px;
+  height: 24px;
 }
-
-.unsaved-mark .zh {
-  font-size: 11px;
-  color: var(--unsaved);
-}
-
-.unsaved-mark .dot {
+.unsaved-mark::before {
+  content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--unsaved);
-  align-self: center;
 }
 
 /* ---------- component tree ---------- */
@@ -1816,7 +1701,7 @@ table.value.curve {
 }
 .job-actions { flex: 1 1 auto; min-width: min-content; }
 .job-actions .action-refusal { flex-basis: 100%; }
-.job-buttons { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.job-buttons { white-space: nowrap; }
 .job-summary {
   order: 1;
   flex-basis: 100%;
@@ -2059,52 +1944,32 @@ button.check-warning:hover {
 .world-axes line { stroke-width: 2; }
 .world-axes text { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 
-.view-toolbar {
+.view-toolbars {
   position: absolute;
-  top: 10px;
+  inset: 10px 10px auto;
   display: flex;
-  align-items: stretch;
-  gap: 4px;
-  padding: 3px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  pointer-events: none;
+}
+.view-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--panel);
+  pointer-events: auto;
 }
-
-.view-toolbar.left {
-  left: 10px;
-}
-
-.view-toolbar.right {
-  right: 10px;
-}
-
-.toolbar-label {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 5px 0 6px;
-  font-size: 12px;
-  line-height: 1.2;
-  color: var(--ink2);
-}
-
-.toolbar-label .zh {
-  font-size: 11px;
-}
-
-/* In the view's toolbars the Chinese stands under the English, to keep them short. */
-.view-toolbar .chip {
-  flex-direction: column;
-  align-items: center;
-  gap: 0;
-  padding: 3px 9px;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.view-toolbar .chip .zh {
-  font-size: 11px;
+.view-toolbar:last-child { margin-inline-start: auto; }
+.parts-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding-inline-end: 4px;
+  margin-inline-end: 1px;
+  border-inline-end: 1px solid var(--line-strong);
 }
 
 .stale-badge {
@@ -2533,22 +2398,10 @@ button.check-warning:hover {
   .top-bar .chip .zh {
     font-size: 11px;
   }
-  .history .chip {
-    display: grid;
-    grid-template-columns: auto auto;
-    column-gap: 5px;
-  }
-  .history-arrow {
-    grid-row: span 2;
-  }
   .top-bar, .top-vehicle, .top-session { gap: 4px 8px; }
   .title { display: grid; margin-left: 8px; font-size: 14px; }
   .title .slash { display: none; }
   .title .zh { font-size: 12px; }
-  .view-toolbar .toolbar-label,
-  .view-toolbar .segmented-label {
-    display: none;
-  }
 }
 
 .sequence-editor {

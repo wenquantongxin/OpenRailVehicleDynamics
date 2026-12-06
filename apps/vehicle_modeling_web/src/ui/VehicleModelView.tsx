@@ -6,6 +6,7 @@ import type { PartsDisplay, SceneDisplay } from '../scene/vehicle_preview_scene.
 import type { ElementKindDescription, ElementReference, Preview, VisualGeometry } from '../service/vehicle_modeling_service_protocol.ts';
 import type { OpenedVehicle } from '../session/vehicle_editing_session.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
+import { IconButton } from './IconButton.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 
 // The 3D view with its controls: view presets, how body parts are shown, the
@@ -107,41 +108,20 @@ export function VehicleModelView(props: {
       )}
       {viewFailure === null && preview !== null && hasDrawing && (
         <>
-          <div className="view-toolbar left">
-            <span className="toolbar-label">
-              View <span className="zh">视角</span>
-            </span>
-            {viewPresets.map((preset) => (
-              <button type="button" key={preset} className="chip" onClick={() => viewport.current?.frameView(preset)}>
-                <span className="en">{presetNames[preset].en}</span>
-                <span className="zh">{presetNames[preset].zh}</span>
-              </button>
-            ))}
-          </div>
-          <div className="view-toolbar right">
-            <div className="segmented" role="radiogroup" aria-label="Body parts">
-              <span className="segmented-label">
-                <span className="en">Parts</span>
-                <span className="zh">部件</span>
-              </span>
-              {partsModes.map((entry) => (
-                <button
-                  type="button"
-                  key={entry.mode}
-                  role="radio"
-                  aria-checked={display.parts === entry.mode}
-                  className={display.parts === entry.mode ? 'on' : ''}
-                  onClick={() => setDisplay({ ...display, parts: entry.mode })}
-                >
-                  <span className="en">{entry.en}</span>
-                  <span className="zh">{entry.zh}</span>
-                </button>
-              ))}
+          <div className="view-toolbars">
+            <div className="view-toolbar" role="group" aria-label="View 视角">
+              {viewPresets.map((preset) =>
+                <IconButton key={preset} icon={preset} {...presetNames[preset]} onClick={() => viewport.current?.frameView(preset)} />)}
             </div>
-            <button type="button" className={`chip ${display.frames ? 'on' : ''}`} aria-pressed={display.frames} onClick={() => setDisplay({ ...display, frames: !display.frames })}>
-              <span className="en">Frames</span>
-              <span className="zh">坐标系</span>
-            </button>
+            <div className="view-toolbar" role="group" aria-label="Display 显示">
+              <div className="parts-modes" role="radiogroup" aria-label="Body parts">
+                {partsModes.map(({ mode, en, zh }) =>
+                  <IconButton key={mode} icon={mode} en={en} zh={zh} role="radio" aria-checked={display.parts === mode}
+                    onClick={() => setDisplay({ ...display, parts: mode })} />)}
+              </div>
+              <IconButton icon="frames" en="Frames" zh="坐标系" aria-pressed={display.frames}
+                onClick={() => setDisplay({ ...display, frames: !display.frames })} />
+            </div>
           </div>
           {props.stale && (
             <div className="stale-badge" role="status">

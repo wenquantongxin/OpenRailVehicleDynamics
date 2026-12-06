@@ -41,7 +41,7 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
     const points = document.querySelector('figure polyline')?.getAttribute('points');
     return points && points !== old;
   }, before);
-  await page.locator('header button[title="Ctrl+S"]').click();
+  await page.getByRole('banner').getByRole('button', { name: 'Save 保存', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill('spectrum_example');
   await dialog.locator('button[type="submit"]').click();

@@ -65,7 +65,7 @@ test('replacing the section with another rail reports the datum and accepts the 
   await offset.fill('');
   await offset.fill(value);
   await offset.press('Enter');
-  await page.getByText('Check passed', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
   await datumProfile.getByText('other_rail', { exact: true }).waitFor();
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await openMessages(page);

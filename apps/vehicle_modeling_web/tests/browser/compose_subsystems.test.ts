@@ -192,7 +192,7 @@ test('create and attach objects in the middle car and connect descendant frames 
   await selected(scope + '/sensor').waitFor();
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
 
   const [train] = (await readJson(file)).model.subsystems;
   assert.deepEqual(train.model.vehicle_definition.point_to_point_hysteretic_springs.at(-1), extra);

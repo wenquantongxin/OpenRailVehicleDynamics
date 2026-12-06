@@ -33,7 +33,7 @@ test('playback shares the plot cursor, holds recorded poses and reads frames by 
   const interval = page.locator('[data-property="frame_period_seconds"] input');
   await interval.fill('0.009999999');
   await interval.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Run 运行' }).click();
@@ -186,7 +186,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
   const length = page.locator('[data-property="size_meters"] input').first();
   await length.fill('6');
   await length.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   await search.fill('');
   await page.locator('[data-row="track"] .row-label').click();
   await page.locator('[data-subject="settings/track_geometry"] .row-label').click();
@@ -197,7 +197,7 @@ test('reopening a run after saving new geometry and a new line shows the archive
   await replace.getByRole('button', { name: /Apply/ }).click();
   assert.ok((await (await changed).json()).ok);
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
   const edited = await project();
   assert.notDeepEqual(edited.run.track.geometry, original.run.track.geometry);
   assert.notDeepEqual(edited.model.visual_definition, original.model.visual_definition);
@@ -232,7 +232,7 @@ test('the second car retains its own station through undo, redo and save as', as
   assert.ok(Array.isArray(original));
   await station.fill('-15');
   await station.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   assert.deepEqual(await position('car_2'), [-15, ...original.slice(1)]);
   assert.deepEqual(await peers(), originalPeers);
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
@@ -267,7 +267,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
   assert.equal(await radius.inputValue(), '0.42');
   await radius.fill('0.42001');
   await radius.press('Enter');
-  const dirty = page.getByText('Unsaved changes', { exact: true });
+  const dirty = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
   await dirty.waitFor();
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await dirty.waitFor({ state: 'hidden' });

@@ -95,7 +95,7 @@ test('a nested joint stores the global world name and follows a local marker thr
 
   const savedJoints = async () => {
     await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-    await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
     return (await readJson(file)).model.subsystems[0].model.vehicle_definition.weld_joints;
   };
   assert.equal((await savedJoints())[0].parent_frame_name, 'world');
@@ -226,7 +226,7 @@ test('a spring stays in its car while picking, browsing and closing the properti
   await form.getByRole('button', { name: 'Create 创建' }).click();
   await page.locator('.selection-name').filter({ hasText: 'car_2/' + spring }).waitFor();
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
-  await page.getByText('Unsaved changes', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor({ state: 'hidden' });
   const stored = [];
   for (const car of (await readJson(file)).model.subsystems) {
     for (const force of car.model.vehicle_definition.point_to_point_linear_spring_dampers) {

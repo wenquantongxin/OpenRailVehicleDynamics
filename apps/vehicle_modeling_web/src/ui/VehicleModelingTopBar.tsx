@@ -1,17 +1,11 @@
-import { ActionRefusal } from './ActionRefusal.tsx';
 import type { ReactNode } from 'react';
 import type { SessionState } from '../session/vehicle_editing_session.ts';
+import { ActionRefusal } from './ActionRefusal.tsx';
+import { IconButton } from './IconButton.tsx';
 import { openChoiceName } from './open_choice_and_edited_project_wording.ts';
+import { Tooltip } from './Tooltip.tsx';
 
-function HistoryArrow({ redo = false }: { redo?: boolean }) {
-  return (
-    <svg className="history-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path transform={redo ? 'translate(24 0) scale(-1 1)' : undefined}
-        d="M20 17a8 8 0 0 0-13-8l-3 3m0-7v7h7" />
-    </svg>
-  );
-}
+const unsaved = 'Unsaved changes 未保存的更改';
 
 export function VehicleModelingTopBar(props: {
   state: SessionState;
@@ -29,6 +23,7 @@ export function VehicleModelingTopBar(props: {
   const opened = state.vehicle !== null;
   const busy = state.opening !== null || state.failure !== null;
   const file = state.sourceFile ?? state.vehicleProjectFile?.name;
+  const name = file ?? state.outline?.vehicleName ?? '';
   const brand = (
     <div className="brand">
       <div className="tile">
@@ -49,43 +44,29 @@ export function VehicleModelingTopBar(props: {
   if (props.onReturn) return (
     <header className="top-bar">
       {brand}
-      <button type="button" className="chip" onClick={props.onReturn}>Back to modelling <span className="zh">返回建模</span></button>
+      <div className="toolbar-group"><IconButton icon="back" en="Back to modelling" zh="返回建模" onClick={props.onReturn} /></div>
     </header>
   );
   return (
     <header className="top-bar">
       {brand}
       <div className="top-vehicle">
-        <div className="file-actions">
-          <button type="button" className="chip" disabled={!opened || busy || state.choosingWhatToOpen} onClick={props.onShowOpenChoices}>
-            <span className="en">New / Open</span>
-            <span className="zh">新建/打开</span>
-          </button>
-          <button type="button" className="chip primary" disabled={!opened || busy} onClick={props.onSave} title="Ctrl+S">
-            <span className="en">Save</span>
-            <span className="zh">保存</span>
-          </button>
+        <div className="toolbar-group file-actions">
+          <IconButton icon="open" en="New / Open" zh="新建/打开" disabled={!opened || busy || state.choosingWhatToOpen} onClick={props.onShowOpenChoices} />
+          <IconButton icon="save" en="Save" zh="保存" shortcuts={['Control+S']} className="primary" disabled={!opened || busy} onClick={props.onSave} />
           <ActionRefusal refusal={state.commandRefusal} source="save_vehicle_project" />
-          {!state.modelOnly && <button type="button" className="chip" disabled={!opened || busy} onClick={props.onSaveAs}>
-            <span className="en">Save as</span>
-            <span className="zh">另存为</span>
-          </button>}
+          {!state.modelOnly && <IconButton icon="saveAs" en="Save as" zh="另存为" disabled={!opened || busy} onClick={props.onSaveAs} />}
         </div>
         {opened && (
-          <span className="meta edited-project">
-            <span className="k">
-              {file ? 'Project' : 'New project'} <span className="zh">{file ? '工程' : '新工程'}</span>
-            </span>
-            <span className="v">
-              <span className="edited-name">{file ?? state.outline?.vehicleName}</span>
-              {state.hasUnsavedChanges && (
-                <span className="unsaved-mark" role="status">
-                  <span className="dot" />
-                  <span className="en">Unsaved changes</span>
-                  <span className="zh">未保存的更改</span>
-                </span>
-              )}
-            </span>
+          <span className="edited-project">
+            <Tooltip text={`${file ? 'Project 工程' : 'New project 新工程'} · ${name}`}>{(trigger) =>
+              <span {...trigger} className="edited-name" tabIndex={0}>{name}</span>}
+            </Tooltip>
+            {state.hasUnsavedChanges && <Tooltip text={unsaved}>{(trigger) =>
+              <span {...trigger} className="unsaved-mark" role="status" aria-label={unsaved} tabIndex={0}>
+                <span className="visually-hidden">{unsaved}</span>
+              </span>}
+            </Tooltip>}
           </span>
         )}
         {state.opening !== null && (
@@ -95,21 +76,13 @@ export function VehicleModelingTopBar(props: {
           </span>
         )}
       </div>
-      <button type="button" className="chip" onClick={props.onShowResults}>Results <span className="zh">结果</span></button>
+      <div className="toolbar-group"><IconButton icon="results" en="Results" zh="结果" onClick={props.onShowResults} /></div>
       {props.jobs}
       <div className="top-session">
-        <div className="history">
-          <button type="button" className="chip" disabled={!state.canUndo || busy} onClick={props.onUndo} title="Ctrl+Z">
-            <HistoryArrow />
-            <span className="en">Undo</span>
-            <span className="zh">撤销</span>
-          </button>
+        <div className="toolbar-group history">
+          <IconButton icon="undo" en="Undo" zh="撤销" shortcuts={['Control+Z']} disabled={!state.canUndo || busy} onClick={props.onUndo} />
           <ActionRefusal refusal={state.commandRefusal} source="undo" />
-          <button type="button" className="chip" disabled={!state.canRedo || busy} onClick={props.onRedo} title="Ctrl+Shift+Z · Ctrl+Y">
-            <HistoryArrow redo />
-            <span className="en">Redo</span>
-            <span className="zh">重做</span>
-          </button>
+          <IconButton icon="redo" en="Redo" zh="重做" shortcuts={['Control+Shift+Z', 'Control+Y']} disabled={!state.canRedo || busy} onClick={props.onRedo} />
           <ActionRefusal refusal={state.commandRefusal} source="redo" />
         </div>
         {(!state.modelOnly || state.failure) && props.messages}

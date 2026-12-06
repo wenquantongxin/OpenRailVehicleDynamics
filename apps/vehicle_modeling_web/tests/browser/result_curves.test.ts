@@ -13,7 +13,7 @@ test('a completed cube run opens its height curve and leaves the modelling draft
   const mass = page.locator('[data-property="mass_kilograms"] input');
   await mass.fill('2');
   await mass.press('Enter');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Run 运行' }).click();
@@ -32,7 +32,7 @@ test('a completed cube run opens its height curve and leaves the modelling draft
 
   await page.getByRole('button', { name: 'Back to modelling 返回建模' }).click();
   assert.equal(await mass.inputValue(), '2');
-  await page.getByText('Unsaved changes', { exact: true }).waitFor();
+  await page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true }).waitFor();
   const moved = join(directory, 'moved result');
   await rename(published, moved);
   await page.getByRole('banner').getByRole('button', { name: 'Results 结果', exact: true }).click();

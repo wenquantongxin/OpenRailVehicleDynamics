@@ -21,7 +21,7 @@ test('edits to the example files are used for both new and imported trains', asy
   const mass = page.locator('[data-property="mass_kilograms"] input');
   const station = page.locator('[data-property="initial_state.position_meters"] input').first();
   const save = page.getByRole('button', { name: 'Save 保存', exact: true });
-  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
   async function saveExample() {
     await unsaved.waitFor();
     await save.click();

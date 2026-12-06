@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { elementKey, sameSubject, type LocatedMessage, type PropertySubject, type VisualPart } from '../service/vehicle_modeling_service_protocol.ts';
 import { checkStatus, type SessionState } from '../session/vehicle_editing_session.ts';
-import { BilingualTitleText } from './BilingualTitleText.tsx';
 import { CheckMessageList } from './CheckMessageList.tsx';
 import { CollapsibleMessageGroup } from './CollapsibleMessageGroup.tsx';
 import { DockedPanelTitleStrip } from './DockedPanelTitleStrip.tsx';
+import { IconButton } from './IconButton.tsx';
 import { elementKindTitle } from './find_element_kind_title.ts';
 import { openChoiceInSentence } from './open_choice_and_edited_project_wording.ts';
 import { WrappableElementName } from './WrappableElementName.tsx';
@@ -13,6 +13,7 @@ const statusNames = {
   passed: { en: 'Check passed', zh: '检查通过' },
   failed: { en: 'Check failed', zh: '检查未通过' },
   not_checked: { en: 'Not checked', zh: '未检查' },
+  stopped: { en: 'Session stopped', zh: '会话已停止' },
 };
 
 export function ServiceMessagesPanel(props: {
@@ -48,6 +49,7 @@ export function ServiceMessagesPanel(props: {
   const messageList = (level: 'refusals' | 'warnings', messages: readonly LocatedMessage[]) => <CheckMessageList
     level={level} messages={messages} tree={state.modelTree ?? []} kinds={state.elementKinds} onShow={showLocation} />;
   const status = checkStatus(state);
+  const shownStatus = state.failure === null ? status : 'stopped';
   const panel = open && (
     <section className="panel messages-panel" id="service-messages" aria-label="Messages 消息">
       <DockedPanelTitleStrip en="Messages" zh="消息"
@@ -134,18 +136,16 @@ export function ServiceMessagesPanel(props: {
     </section>
   );
   return (
-    <div className="message-disclosure" ref={disclosure}
+    <div className="toolbar-group message-disclosure" ref={disclosure}
       onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) { setOpen(false); trigger.current?.focus(); }
       }}>
-      <button type="button" className={`check-chip ${state.failure ? 'failed' : status}`} ref={trigger} aria-controls="service-messages"
-        aria-expanded={open} title="Messages 消息" onClick={() => setOpen(!open)}>
-        <span className="dot" /><BilingualTitleText title={state.failure ? { en: 'Session stopped', zh: '会话已停止' } : statusNames[status]} />
+      <IconButton icon={shownStatus} {...statusNames[shownStatus]} className={`check-chip ${shownStatus}`} ref={trigger}
+        aria-controls="service-messages" aria-expanded={open} onClick={() => setOpen(!open)}>
         {refusalCount > 0 && <span className="refusal-count" aria-label={`Refusals 拒绝 ${refusalCount}`}>{refusalCount}</span>}
         {warnings.length > 0 && <span className="warning-count" aria-label={`Warnings 提醒 ${warnings.length}`}>{warnings.length}</span>}
-        <span className={`chevron ${open ? 'open' : ''}`} aria-hidden="true" />
-      </button>
+      </IconButton>
       {panel}
     </div>
   );

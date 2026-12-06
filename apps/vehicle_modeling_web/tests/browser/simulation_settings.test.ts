@@ -16,7 +16,7 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   assert.equal(await frameInterval.inputValue(), '0.05');
   await frameInterval.fill('1.000000001');
   await frameInterval.press('Enter');
-  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
   await unsaved.waitFor();
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
   await unsaved.waitFor({ state: 'hidden' });

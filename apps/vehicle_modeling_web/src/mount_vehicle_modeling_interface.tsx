@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import './vehicle_modeling_interface_styles.css';
 import { VehicleModelingInterface } from './VehicleModelingInterface.tsx';
+import { Tooltips } from './ui/Tooltip.tsx';
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -10,6 +11,6 @@ if (container === null) {
 }
 createRoot(container).render(
   <StrictMode>
-    <VehicleModelingInterface />
+    <Tooltips><VehicleModelingInterface /></Tooltips>
   </StrictMode>,
 );

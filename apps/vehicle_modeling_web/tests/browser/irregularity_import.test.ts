@@ -9,7 +9,7 @@ test('import station and value columns, plot both gauge curves and retain the im
   const { page, origin, directory } = await modelingBrowser(t);
   await page.goto(origin);
   await page.locator('.template-choice').getByRole('button', { name: /GZ18/ }).click();
-  const save = page.locator('header button[title="Ctrl+S"]');
+  const save = page.getByRole('banner').getByRole('button', { name: 'Save 保存', exact: true });
   await save.click();
   const saveAs = page.getByRole('dialog');
   await saveAs.getByRole('textbox').fill('survey_project');
@@ -65,9 +65,9 @@ test('import station and value columns, plot both gauge curves and retain the im
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
   const duration = page.locator('[data-property="duration_seconds"] input');
   const originalDuration = await duration.inputValue();
-  const passed = page.getByText('Check passed', { exact: true });
+  const passed = page.getByRole('button', { name: /Check passed 检查通过/ });
   const stale = page.locator('.stale-badge');
-  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  const unsaved = page.getByRole('status', { name: 'Unsaved changes 未保存的更改', exact: true });
   const requireCurrent = async (seconds: string) => {
     assert.equal(await duration.inputValue(), seconds);
     assert.ok(await passed.isVisible());
