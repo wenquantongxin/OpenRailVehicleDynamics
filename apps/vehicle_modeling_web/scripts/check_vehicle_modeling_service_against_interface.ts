@@ -59,6 +59,7 @@ import { fetchVehicleProjectsDirectory } from '../src/service/fetch_vehicle_proj
 import { rowPathOfSubject } from '../src/service/find_model_tree_rows.ts';
 import { modelingServerCommandChannel, type SendCommand } from '../src/service/modeling_server_command_channel.ts';
 import type { ProjectJob } from '../src/service/project_job.ts';
+import type { RecordedScene } from '../src/service/recorded_scene.ts';
 import {
   type DefinitionChoices,
   elementKey,
@@ -966,13 +967,22 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
     assert.equal(fields.find((field) => field.name === 'mass_kilograms')!.value, mass);
   }
   const directoryOfSnapshot = join(directory, 'frozen');
+  const part = { element: { kind: 'visual_box', name: 'left/nested/body_cube' } };
+  await accepted('set_property', { subject: part, property: 'color', value: '#822845' });
+  const saved = { directory, name: 'painted_pair' };
+  await accepted('save_vehicle_project_as', saved);
+  await accepted('open_vehicle_project', saved);
   const frozen = await accepted('freeze_project', { directory: directoryOfSnapshot }) as { file: string };
   await rm(sources, { recursive: true });
   const output = join(directory, 'added-subsystems-result');
   execFileSync(simulate, [frozen.file, '--data-root', directoryOfSnapshot, '--output', output]);
-  const scene = await accepted('read_scene', { result_directory: output }) as { description: { bodies: { name: string }[] } };
+  await accepted('set_property', { subject: part, property: 'color', value: '#178258' });
+  const scene = await accepted('read_scene', { result_directory: output }) as RecordedScene;
   assert.deepEqual(scene.description.bodies.map((body) => body.name), ['body', 'left.body', 'left.nested.body', 'right.body', 'right.nested.body']);
-  return 'nested imports keep the masses read on each import; after removing the sources the frozen project runs and all five recorded bodies are readable';
+  const boxes = scene.assets.visual_definition!.parts.filter(p => p.shape === 'box');
+  assert.equal(boxes.length, 5);
+  assert.deepEqual(boxes.filter(p => p.color !== undefined).map(p => [p.name, p.color]), [['left.nested.body_cube', '#822845']]);
+  return 'nested imports keep their own masses and colours; the frozen project runs without its sources and the recorded parts keep their colours after a later edit';
 }
 
 async function checkOwnedInstances(origin: string, directory: string, simulate: string) {

@@ -16,6 +16,25 @@ namespace orvd::vehicle_project {
 inline constexpr std::array<std::string_view, 6> kVisualAppearances{"shell",     "glass",  "floor",
                                                                     "structure", "accent", "dark"};
 
+struct VisualColorChoice {
+    std::string_view rgb;
+    std::string_view en;
+    std::string_view zh;
+};
+
+// Six hue families in columns, from dark to light down each column.
+inline constexpr auto kVisualColors = std::to_array<VisualColorChoice>({
+    {"#822845", "Wine red", "酒红"},       {"#674324", "Umber", "深褐"},
+    {"#676823", "Olive", "橄榄黄"},        {"#225840", "Pine green", "松绿"},
+    {"#613461", "Aubergine", "茄紫"},      {"#42474A", "Graphite", "石墨灰"},
+    {"#B54133", "Brick red", "砖红"},      {"#BF5D1C", "Burnt orange", "焦橙"},
+    {"#A38017", "Ochre", "赭黄"},          {"#178258", "Jade green", "翡翠绿"},
+    {"#913C78", "Plum", "梅紫"},           {"#756F68", "Warm gray", "暖灰"},
+    {"#DE6A55", "Coral", "珊瑚红"},        {"#E88A32", "Tangerine", "橘橙"},
+    {"#D1AC24", "Golden yellow", "金黄"},  {"#3AA790", "Sea green", "海绿"},
+    {"#B66AAB", "Orchid", "兰紫"},         {"#9EA19A", "Silver gray", "银灰"},
+});
+
 // Positions are in the owning body's frame. part_order preserves the order
 // shared by all shapes in the file. Extra fields retain labels and other
 // presentation data outside the editable geometry.
@@ -23,6 +42,7 @@ struct VisualBox {
     std::string name;
     std::string body_name;
     std::string appearance{"structure"};
+    std::optional<std::string> color{};
     Eigen::Vector3d center_in_body_frame_meters{Eigen::Vector3d::Zero()};
     Eigen::Vector3d size_meters{Eigen::Vector3d::Ones()};
     std::optional<double> corner_radius_meters{};
@@ -35,6 +55,7 @@ struct VisualCylinder {
     std::string name;
     std::string body_name;
     std::string appearance{"structure"};
+    std::optional<std::string> color{};
     Eigen::Vector3d start_in_body_frame_meters{Eigen::Vector3d::Zero()};
     Eigen::Vector3d end_in_body_frame_meters{Eigen::Vector3d::UnitX()};
     double radius_meters{0.1};
@@ -47,6 +68,7 @@ struct VisualSphere {
     std::string name;
     std::string body_name;
     std::string appearance{"structure"};
+    std::optional<std::string> color{};
     Eigen::Vector3d center_in_body_frame_meters{Eigen::Vector3d::Zero()};
     double radius_meters{0.1};
     std::size_t part_order{};

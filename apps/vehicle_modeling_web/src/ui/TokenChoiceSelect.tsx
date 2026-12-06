@@ -1,31 +1,45 @@
-import type { ItemTitles } from '../service/vehicle_modeling_service_protocol.ts';
+import { useId } from 'react';
+import type { TokenChoices } from '../service/vehicle_modeling_service_protocol.ts';
 import { titleText } from './BilingualTitleText.tsx';
 import { shownChoice } from './token_choice_select_rules.ts';
+import { Tooltip } from './Tooltip.tsx';
 
-// The input of a token: a select of the choices the service names, taking a
-// choice the moment it is made. A value that is none of the choices shows no
-// choice; undefined is a creation form's field with no choice yet.
-
-export function TokenChoiceSelect(props: {
-  label: string;
-  titles: ItemTitles;
-  choices: readonly string[];
-  value: string | null | undefined;
-  disabled: boolean;
-  refused: boolean;
-  onChoose: (token: string) => void;
-}) {
-  return <ChoiceSelect {...props} options={props.choices.map((value) => ({ value, label: titleText(props.titles[value]!) }))} />;
-}
-
-export function ChoiceSelect(props: {
+interface ChoiceSelectProps {
   label: string;
   options: readonly { label: string; value: string }[];
   value: string | null | undefined;
   disabled?: boolean;
   refused?: boolean;
   onChoose: (value: string) => void;
-}) {
+}
+
+export function TokenChoiceSelect({ description, ...props }: Omit<ChoiceSelectProps, 'options'> & { description: TokenChoices }) {
+  const Control = description.colorSwatches ? ColorSwatches : ChoiceSelect;
+  return <Control {...props} options={description.choices.map((value) => ({ value, label: titleText(description.choiceTitles[value]!) }))} />;
+}
+
+function ColorSwatches({ label, options, value, disabled, refused, onChoose }: ChoiceSelectProps) {
+  const group = useId();
+  const followStyle = 'follow_style';
+  return (
+    <div className="color-swatches" role="radiogroup" aria-label={label} aria-invalid={refused}>
+      {options.map((option) => {
+        const follows = option.value === followStyle;
+        return <Tooltip key={option.value} text={option.label}>{(trigger) => (
+          <label className={follows ? 'follow-style' : undefined}>
+            <input {...trigger} type="radio" name={group} aria-label={option.label} value={option.value}
+              checked={(value ?? followStyle) === option.value} aria-disabled={disabled || undefined}
+              onClick={disabled ? event => event.preventDefault() : undefined}
+              onChange={() => { if (!disabled) onChoose(option.value); }} />
+            <span aria-hidden="true" style={follows ? undefined : { backgroundColor: option.value }}>{follows && option.label}</span>
+          </label>
+        )}</Tooltip>;
+      })}
+    </div>
+  );
+}
+
+export function ChoiceSelect(props: ChoiceSelectProps) {
   const shown = shownChoice(props.value, props.options.map((option) => option.value));
   return (
     <select

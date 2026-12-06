@@ -120,7 +120,7 @@
 //      "choices": ["<token>", ...], "choice_titles": {"<token>": <title>, ...},
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
 //   where referenced_kinds, optional and candidates are given only for an
-//   element_reference, choices only for a token and row_fields only for a
+//   element_reference, choices only for a token (color_swatches: true for a palette) and row_fields only for a
 //   saturated_piecewise_linear_damper_curve, and holds a value of its value
 //   kind:
 //     number             a JSON number; a count held as an integer is one
@@ -513,7 +513,7 @@
 //              "interfaces": ["<interface address>", ...]}, ...],
 //              "problems": ["<message>", ...]}
 //     Each part names its element and body, its shape and its local geometry
-//     in metres. Solids also name their appearance. Each wheel section gives its
+//     in metres. Solids also name their appearance and, when set, their colour. Each wheel section gives its
 //     eight lengths and the interfaces that use it. The drawings follow declaration order
 //     and are available independently of a mechanical check.
 //
@@ -977,6 +977,8 @@ Json EncodeDescription(const PropertyDescription& description) {
         }
         encoded["choices"] = std::move(choices);
         encoded["choice_titles"] = std::move(titles);
+        if (description.color_swatches)
+            encoded["color_swatches"] = true;
     }
     if (description.value_kind == PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve) {
         Json row_fields = Json::array();
@@ -1423,7 +1425,6 @@ Json ListVehicleProjects(const Json& id, const Json& request,
 
 Json EncodePart(const orvd::vehicle_project::VisualBox& box) {
     return Json{{"shape", "box"},
-                {"appearance", box.appearance},
                 {"center_in_body_frame_meters", EncodeVector(box.center_in_body_frame_meters)},
                 {"size_meters", EncodeVector(box.size_meters)},
                 {"corner_radius_meters", box.corner_radius_meters.value_or(0.0)}};
@@ -1431,7 +1432,6 @@ Json EncodePart(const orvd::vehicle_project::VisualBox& box) {
 
 Json EncodePart(const orvd::vehicle_project::VisualCylinder& cylinder) {
     return Json{{"shape", "cylinder"},
-                {"appearance", cylinder.appearance},
                 {"start_in_body_frame_meters", EncodeVector(cylinder.start_in_body_frame_meters)},
                 {"end_in_body_frame_meters", EncodeVector(cylinder.end_in_body_frame_meters)},
                 {"radius_meters", cylinder.radius_meters}};
@@ -1439,7 +1439,6 @@ Json EncodePart(const orvd::vehicle_project::VisualCylinder& cylinder) {
 
 Json EncodePart(const orvd::vehicle_project::VisualSphere& sphere) {
     return Json{{"shape", "sphere"},
-                {"appearance", sphere.appearance},
                 {"center_in_body_frame_meters", EncodeVector(sphere.center_in_body_frame_meters)},
                 {"radius_meters", sphere.radius_meters}};
 }
@@ -1483,6 +1482,11 @@ Json EncodeVisualGeometry(const VehicleProject& project) {
                 return;
             }
             Json drawing = EncodePart(part);
+            if constexpr (requires { part.appearance; }) {
+                drawing["appearance"] = part.appearance;
+                if (part.color)
+                    drawing["color"] = *part.color;
+            }
             drawing["element"] = EncodeElement({orvd::vehicle_project::VisualPartKind(part), address(part.name)});
             drawing["body"] = EncodeElement({ElementKind::kRigidBody, address(part.body_name)});
             parts.push_back(std::move(drawing));

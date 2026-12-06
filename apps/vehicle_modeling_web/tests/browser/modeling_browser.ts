@@ -5,11 +5,30 @@ import { join, resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
+import type { Camera, Scene } from 'three';
 import { build } from 'vite';
 
 import { readProjectStartingPointCatalogue } from '../../server/read_project_starting_point_catalogue.ts';
 import { startVehicleModelingHttpServer } from '../../server/vehicle_modeling_http_server.ts';
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
+
+export type RenderedCanvas = HTMLCanvasElement & { view: { scene: Scene; camera: Camera } };
+
+/** Observe the actual rendered scene and camera using Three's devtools event. */
+export async function observeRenderedScene(page: Page) {
+  await page.addInitScript(() => {
+    const devtools = new EventTarget();
+    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
+    devtools.addEventListener('observe', (event) => {
+      const scene = (event as CustomEvent<Scene>).detail;
+      if (scene.isScene) {
+        scene.onAfterRender = (renderer, scene, camera) => {
+          if (renderer.getRenderTarget() === null) Object.assign(renderer.domElement, { view: { scene, camera } });
+        };
+      }
+    });
+  });
+}
 
 export async function openMessages(page: Page) {
   await page.getByRole('banner').getByRole('button', { name: /Check (failed|passed)/, expanded: false }).click();

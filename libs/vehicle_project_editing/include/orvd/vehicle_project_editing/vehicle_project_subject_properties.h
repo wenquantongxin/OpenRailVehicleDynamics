@@ -166,6 +166,7 @@ struct PropertyDescription {
     // A token's choices. Empty for any other property.
     std::span<const std::string_view> choices{};
     std::span<const PropertyTitle> choice_titles{};
+    bool color_swatches{};
     std::span<const PropertyTitle> component_titles{};
     // A curve's row fields, in the order a row states them. Empty for any
     // other property.

@@ -82,8 +82,7 @@ export function ElementCreationPropertyInput(props: {
       return (
         <TokenChoiceSelect
           label={titleText(property.title)}
-          choices={entry.choices}
-          titles={entry.choiceTitles}
+          description={entry.description}
           value={entry.chosen}
           disabled={disabled}
           refused={refused}

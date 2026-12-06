@@ -168,6 +168,60 @@ test('parts hang under their body at its pose, in the body’s own frame', () =>
   near(nose.mesh.getWorldPosition(new THREE.Vector3()), world(4, 2, -2), 'nose');
 });
 
+test('a part tint changes the surface colour while retaining the style, even in x-ray', () => {
+  const palette = createModelPalette();
+  const color = '#B54133';
+  for (const [appearance, opacity] of [['structure', 1], ['accent', 1], ['dark', 1], ['glass', 0.14], ['floor', 0.6]] as const) {
+    const material = palette.partMaterial({ appearance, color });
+    assert.ok(material instanceof THREE.MeshStandardMaterial);
+    assert.equal(material.color.getHexString(), 'b54133');
+    assert.equal(material.opacity, opacity);
+    assert.equal(material.transparent, opacity < 1);
+    assert.equal(material.depthWrite, opacity === 1);
+    assert.equal(palette.partMaterial({ appearance, color }), material);
+    const xray = palette.partMaterial({ appearance, color }, true);
+    if (opacity < 1) assert.equal(xray, material);
+    else {
+      assert.ok(xray instanceof THREE.ShaderMaterial);
+      assert.equal(xray.uniforms.uColor!.value.getHexString(), 'b54133');
+    }
+  }
+  const shell = palette.partMaterial({ appearance: 'shell', color });
+  assert.ok(shell instanceof THREE.ShaderMaterial);
+  assert.equal(shell.uniforms.uColor!.value.getHexString(), 'b54133');
+  assert.deepEqual(['uBase', 'uEdge', 'uPower'].map(key => shell.uniforms[key]!.value), [0.03, 0.42, 2.6]);
+  assert.equal(palette.partMaterial({ appearance: 'shell', color }, true), shell);
+  assert.equal(palette.shellOutline(color).color.getHexString(), 'b54133');
+  assert.notEqual(palette.shellOutline(color), palette.shellOutline());
+  let disposals = 0;
+  shell.addEventListener('dispose', () => ++disposals);
+  palette.dispose();
+  assert.equal(disposals, 1);
+});
+
+test('selection temporarily takes precedence over a tinted part and its shell outline', () => {
+  const palette = createModelPalette();
+  const color = '#178258';
+  const geometry = readVisualGeometry({ ...visualJson, parts: visualJson.parts.map(part => ({ ...part, color })) });
+  const scene = new VehiclePreviewScene(preview, geometry, palette);
+  const [nose, skin] = drawingOf(scene, turnedBody).parts;
+  const outline = skin!.outline!.lines;
+  for (const mode of ['solid', 'xray'] as const) {
+    scene.setDisplay({ parts: mode, frames: false });
+    scene.setHighlight(nose!.ownElement);
+    assert.equal(nose!.mesh.material, mode === 'solid' ? palette.selectedPart : palette.selectedTranslucentPart);
+    scene.setHighlight(skin!.ownElement);
+    assert.equal(nose!.mesh.material, palette.partMaterial({ appearance: 'structure', color }, mode === 'xray'));
+    assert.equal(skin!.mesh.material, palette.selectedTranslucentPart);
+    assert.equal(outline.material, palette.shellOutline());
+    scene.setHighlight(null);
+    assert.equal(skin!.mesh.material, palette.partMaterial({ appearance: 'shell', color }));
+    assert.equal(outline.material, palette.shellOutline(color));
+  }
+  scene.dispose();
+  palette.dispose();
+});
+
 test('parts whose body is not drawn are left out of the drawing and listed', () => {
   const { withoutBody } = assignPartsToDrawnBodies(visualGeometry, preview);
   assert.deepEqual(

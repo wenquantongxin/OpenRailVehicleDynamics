@@ -75,3 +75,29 @@ test('each archived interface uses the wheel section of its own definition', () 
   drawing.dispose();
   palette.dispose();
 });
+
+test('playback draws archived part tints on shells, their outlines and individual solids', () => {
+  const palette = createModelPalette();
+  const scene: RecordedScene = {
+    frame_count: 1,
+    description: { nominal_sample_period_seconds: 0.05, bodies: [{ name: 'body' }], wheel_placements: [] },
+    assets: { visual_definition: { parts: [
+      { shape: 'box', name: 'cover', body_name: 'body', appearance: 'shell', color: '#822845',
+        center_in_body_frame_meters: [0, 0, 0], size_meters: [1, 1, 1] },
+      { shape: 'cylinder', name: 'pin', body_name: 'body', appearance: 'structure', color: '#178258',
+        start_in_body_frame_meters: [0, 0, 0], end_in_body_frame_meters: [1, 0, 0], radius_meters: 0.1 },
+      { shape: 'sphere', name: 'ball', body_name: 'body', appearance: 'structure',
+        center_in_body_frame_meters: [0, 0, 0], radius_meters: 0.1 },
+    ] } },
+  };
+  const drawing = new RecordedSceneDrawing(scene, palette);
+  const [cover, outline, pin, ball] = drawing.bodies.children[0]!.children;
+  assert.ok(cover instanceof THREE.Mesh && outline instanceof THREE.LineSegments &&
+    pin instanceof THREE.Mesh && ball instanceof THREE.Mesh);
+  assert.equal(cover.material, palette.partMaterial({ appearance: 'shell', color: '#822845' }));
+  assert.equal(outline.material, palette.shellOutline('#822845'));
+  assert.equal(pin.material, palette.partMaterial({ appearance: 'structure', color: '#178258' }));
+  assert.equal(ball.material, palette.partMaterial({ appearance: 'structure' }));
+  drawing.dispose();
+  palette.dispose();
+});

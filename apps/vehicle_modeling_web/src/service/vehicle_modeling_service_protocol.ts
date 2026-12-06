@@ -149,6 +149,12 @@ export interface CheckReport {
 /** One row of a curve: a number for each of the property's row fields. */
 export type ItemTitles = Readonly<Record<string, BilingualTitle>>;
 
+export interface TokenChoices {
+  choices: readonly string[];
+  choiceTitles: ItemTitles;
+  colorSwatches?: boolean;
+}
+
 export type CurvePoint = Readonly<Record<string, number>>;
 
 /** The value kind of a curve, a list of rows of numbers. */
@@ -167,7 +173,7 @@ export type PropertyValue =
   /** The element's own name; setting it renames the element. */
   | { valueKind: 'element_name'; value: string | null }
   | { valueKind: 'element_reference'; referencedKinds: string[]; candidates: ElementReference[]; optional: boolean; value: string | null }
-  | { valueKind: 'token'; choices: string[]; choiceTitles: ItemTitles; value: string | null }
+  | ({ valueKind: 'token'; value: string | null } & TokenChoices)
   | { valueKind: typeof curveValueKind; rowFields: string[]; rowFieldTitles: ItemTitles; value: CurvePoint[] | null }
   /** A text shown as it is: never an element's own name and never a reference. */
   | { valueKind: 'text'; value: string | null };
@@ -253,10 +259,16 @@ interface PartReference {
   body: ElementReference;
 }
 
+export interface PartAppearance {
+  appearance: string;
+  color?: string;
+}
+
 export type PartShape =
-  | { kind: 'box'; appearance: string; centerInBodyFrameMeters: Vector3; sizeMeters: Vector3; cornerRadiusMeters: number }
-  | { kind: 'cylinder'; appearance: string; startInBodyFrameMeters: Vector3; endInBodyFrameMeters: Vector3; radiusMeters: number }
-  | { kind: 'sphere'; appearance: string; centerInBodyFrameMeters: Vector3; radiusMeters: number }
+  | (PartAppearance & (
+    | { kind: 'box'; centerInBodyFrameMeters: Vector3; sizeMeters: Vector3; cornerRadiusMeters: number }
+    | { kind: 'cylinder'; startInBodyFrameMeters: Vector3; endInBodyFrameMeters: Vector3; radiusMeters: number }
+    | { kind: 'sphere'; centerInBodyFrameMeters: Vector3; radiusMeters: number }))
   | { kind: 'axes'; originInBodyFrameMeters: Vector3; lengthMeters: number };
 
 export type VisualPart = PartReference & PartShape;
@@ -471,14 +483,16 @@ function readVisualPart(part: unknown): VisualPart {
   const point = (key: string) => vector(field(part, key, element.name), key);
   const length = (key: string) => number(field(part, key, element.name), key);
   if (kind === 'axes') return { element, body, kind, originInBodyFrameMeters: point('origin_in_body_frame_meters'), lengthMeters: length('length_meters') };
-  const appearance = text(field(part, 'appearance', element.name), 'visual part.appearance');
+  const { color } = part as { color?: unknown };
+  const surface = { appearance: text(field(part, 'appearance', element.name), 'visual part.appearance'),
+    ...(color === undefined ? {} : { color: text(color, 'visual part.color') }) };
   switch (kind) {
     case 'box':
-      return { element, body, kind, appearance, centerInBodyFrameMeters: point('center_in_body_frame_meters'), sizeMeters: point('size_meters'), cornerRadiusMeters: length('corner_radius_meters') };
+      return { element, body, kind, ...surface, centerInBodyFrameMeters: point('center_in_body_frame_meters'), sizeMeters: point('size_meters'), cornerRadiusMeters: length('corner_radius_meters') };
     case 'cylinder':
-      return { element, body, kind, appearance, startInBodyFrameMeters: point('start_in_body_frame_meters'), endInBodyFrameMeters: point('end_in_body_frame_meters'), radiusMeters: length('radius_meters') };
+      return { element, body, kind, ...surface, startInBodyFrameMeters: point('start_in_body_frame_meters'), endInBodyFrameMeters: point('end_in_body_frame_meters'), radiusMeters: length('radius_meters') };
     case 'sphere':
-      return { element, body, kind, appearance, centerInBodyFrameMeters: point('center_in_body_frame_meters'), radiusMeters: length('radius_meters') };
+      return { element, body, kind, ...surface, centerInBodyFrameMeters: point('center_in_body_frame_meters'), radiusMeters: length('radius_meters') };
     default:
       throw new Error(`modelling service answer: unknown drawing primitive '${kind}'`);
   }
@@ -560,7 +574,9 @@ function propertyDescription(property: unknown): PropertyDescription {
       };
     case 'token': {
       const choices = texts(field(property, 'choices', name), `${name}.choices`);
-      return { ...described, valueKind, choices, choiceTitles: readItemTitles(property, 'choice_titles', choices, name) };
+      const hint = (property as { color_swatches?: unknown }).color_swatches;
+      return { ...described, valueKind, choices, choiceTitles: readItemTitles(property, 'choice_titles', choices, name),
+        ...(hint === undefined ? {} : { colorSwatches: truth(hint, `${name}.color_swatches`) }) };
     }
     case curveValueKind: {
       const rowFields = texts(field(property, 'row_fields', name), `${name}.row_fields`);

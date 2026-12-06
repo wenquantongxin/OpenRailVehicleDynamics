@@ -86,6 +86,16 @@ inline constexpr TokenChoices kVisualStyleChoices(std::to_array<TitledChoice>({
 }));
 static_assert(kVisualStyleChoices.tokens == vehicle_project::kVisualAppearances);
 
+inline constexpr char kFollowStyle[] = "follow_style";
+inline constexpr auto kVisualColorChoices = [] {
+    constexpr auto& colors = vehicle_project::kVisualColors;
+    std::array<TitledChoice, colors.size() + 1> choices{};
+    for (std::size_t i = 0; i < colors.size(); ++i)
+        choices[i] = {colors[i].rgb, {colors[i].en, colors[i].zh}};
+    choices.back() = {kFollowStyle, {"Follow style", "跟随样式"}};
+    return TokenChoices(choices);
+}();
+
 template <typename Value, std::size_t count>
 struct ValueTokens {
     TokenChoices<count> choices;
@@ -127,12 +137,13 @@ struct ReferenceMember {
     }
 };
 
-// A member holding one of `tokens` as its text.
-template <typename Record>
+// A text choice. For an optional member, empty_token selects no stored value.
+template <typename Record, typename Text = std::string>
 struct TextTokenMember {
-    std::string Record::* member;
+    Text Record::* member;
     std::span<const std::string_view> tokens;
     std::span<const PropertyTitle> titles;
+    std::string_view empty_token{};
 };
 
 // A member holding the value one of `tokens` stands for.
@@ -151,6 +162,7 @@ using RecordMember =
                  Eigen::Matrix3d Record::*, Eigen::Quaterniond Record::*, std::string Record::*,
                  ReferenceMember<Record, std::string>,
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
+                 TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
                  SaturatedPiecewiseLinearDamperCurve Record::*>;
 
@@ -171,6 +183,7 @@ struct RecordProperty {
     RecordMember<Record> member;
     std::optional<PropertySection> section{};
     std::span<const PropertyTitle> component_titles{};
+    bool color_swatches{};
 };
 
 template <typename Record, typename Name, std::size_t count>
@@ -180,10 +193,11 @@ constexpr ReferenceMember<Record, Name> Reference(
     return {member, referenced_kinds, use};
 }
 
-template <typename Record, std::size_t count>
-constexpr TextTokenMember<Record> Token(std::string Record::* member,
-                                        const TokenChoices<count>& choices) {
-    return {member, choices.tokens, choices.titles};
+template <typename Record, typename Text, std::size_t count>
+constexpr TextTokenMember<Record, Text> Token(Text Record::* member,
+                                             const TokenChoices<count>& choices,
+                                             std::string_view empty_token = {}) {
+    return {member, choices.tokens, choices.titles, empty_token};
 }
 
 template <typename Record, typename Value, std::size_t count>
@@ -199,6 +213,15 @@ inline constexpr PropertyTitle kOppositeFrameTitle{"Opposite frame", "对端坐�
 inline constexpr PropertyTitle kParentFrameTitle{"Parent frame", "父坐标系"};
 inline constexpr PropertyTitle kChildFrameTitle{"Child frame", "子坐标系"};
 inline constexpr PropertyTitle kStyleTitle{"Style", "样式"};
+
+template <typename Record>
+constexpr RecordProperty<Record> VisualColorProperty() {
+    return {.name = "color",
+            .title = {"Color", "颜色"},
+            .member = Token(&Record::color, kVisualColorChoices, kFollowStyle),
+            .section = PropertySection::kAppearance,
+            .color_swatches = true};
+}
 
 // A rigid body's moves_freely_in_world is left out: the body's attachment
 // states it.
@@ -480,6 +503,7 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualBox>
         {"size_meters", {"Size", "尺寸"}, &Record::size_meters},
         {"appearance", kStyleTitle, Token(&Record::appearance, kVisualStyleChoices),
          PropertySection::kAppearance},
+        VisualColorProperty<Record>(),
         {"corner_radius_meters",
          {"Corner radius", "圆角半径"},
          &Record::corner_radius_meters,
@@ -501,6 +525,7 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualCyli
         {"radius_meters", {"Radius", "半径"}, &Record::radius_meters},
         {"appearance", kStyleTitle, Token(&Record::appearance, kVisualStyleChoices),
          PropertySection::kAppearance},
+        VisualColorProperty<Record>(),
     });
 }
 
@@ -515,6 +540,7 @@ constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualSphe
         {"radius_meters", {"Radius", "半径"}, &Record::radius_meters},
         {"appearance", kStyleTitle, Token(&Record::appearance, kVisualStyleChoices),
          PropertySection::kAppearance},
+        VisualColorProperty<Record>(),
     });
 }
 

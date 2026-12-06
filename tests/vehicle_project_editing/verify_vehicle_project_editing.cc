@@ -923,7 +923,8 @@ void VerifyPropertySections() {
         for (const PropertyDescription& description :
              vehicle_project_editing::DescribeElementProperties(kind)) {
             const bool in_appearance =
-                description.name == "appearance" || description.name == "corner_radius_meters";
+                description.name == "appearance" || description.name == "color" ||
+                description.name == "corner_radius_meters";
             Require(description.section.has_value() == in_appearance &&
                         (!in_appearance || (!description.section->en.empty() &&
                                             !description.section->zh.empty())),

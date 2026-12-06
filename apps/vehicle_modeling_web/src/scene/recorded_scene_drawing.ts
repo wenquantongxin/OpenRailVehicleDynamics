@@ -59,9 +59,9 @@ export class RecordedSceneDrawing {
         continue;
       }
       const shape = solid(part);
-      body.add(solidPartMesh(shape, palette.byAppearance[shape.appearance]!));
+      body.add(solidPartMesh(shape, palette.partMaterial(part)));
       if (shape.kind === 'box' && shape.appearance === 'shell') {
-        const outline = new THREE.LineSegments(roundedBoxOutline(shape.sizeMeters, shape.cornerRadiusMeters), palette.shellOutline);
+        const outline = new THREE.LineSegments(roundedBoxOutline(shape.sizeMeters, shape.cornerRadiusMeters), palette.shellOutline(part.color));
         outline.position.set(...shape.centerInBodyFrameMeters);
         outline.renderOrder = 4;
         body.add(outline);

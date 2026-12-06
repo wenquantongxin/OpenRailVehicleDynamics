@@ -32,6 +32,13 @@ std::string TakeText(Json& object, const char* key, const std::string& path) {
     return text;
 }
 
+std::string PaletteColor(std::string color, const std::string& path) {
+    if (!std::ranges::contains(kVisualColors, color, &VisualColorChoice::rgb)) {
+        ThrowExpected(path + ".color ('" + color + "')", "a colour from the visual palette");
+    }
+    return color;
+}
+
 double TakeNumber(Json& object, const char* key, const std::string& path) {
     const double number = RequireFiniteNumber(Field(object, key, path), path + "." + key);
     object.erase(key);
@@ -97,11 +104,15 @@ void ReadPart(VisualDefinition& visual, Json object, std::size_t order, const st
         return;
     }
     const std::string appearance = TakeText(object, "appearance", path);
+    std::optional<std::string> color;
+    if (object.contains("color"))
+        color = PaletteColor(TakeText(object, "color", path), path);
     if (shape == "box") {
         visual.boxes.push_back(
             {.name = name,
              .body_name = body,
              .appearance = appearance,
+             .color = color,
              .center_in_body_frame_meters = TakeVector(object, "center_in_body_frame_meters", path),
              .size_meters = TakeVector(object, "size_meters", path),
              .corner_radius_meters =
@@ -115,6 +126,7 @@ void ReadPart(VisualDefinition& visual, Json object, std::size_t order, const st
             {.name = name,
              .body_name = body,
              .appearance = appearance,
+             .color = color,
              .start_in_body_frame_meters = TakeVector(object, "start_in_body_frame_meters", path),
              .end_in_body_frame_meters = TakeVector(object, "end_in_body_frame_meters", path),
              .radius_meters = TakeNumber(object, "radius_meters", path),
@@ -125,6 +137,7 @@ void ReadPart(VisualDefinition& visual, Json object, std::size_t order, const st
             {.name = name,
              .body_name = body,
              .appearance = appearance,
+             .color = color,
              .center_in_body_frame_meters = TakeVector(object, "center_in_body_frame_meters", path),
              .radius_meters = TakeNumber(object, "radius_meters", path),
              .part_order = order,
@@ -145,6 +158,9 @@ Json EncodePart(const Part& part, const std::string& path) {
         object["length_meters"] = part.length_meters;
     } else {
         object["appearance"] = part.appearance;
+        if (part.color) {
+            object["color"] = *part.color;
+        }
         if constexpr (std::is_same_v<Part, VisualCylinder>) {
             object["shape"] = "cylinder";
             object["start_in_body_frame_meters"] = EncodeVector(part.start_in_body_frame_meters);

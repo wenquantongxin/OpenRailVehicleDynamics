@@ -1,4 +1,4 @@
-import type { Vector3 } from './vehicle_modeling_service_protocol.ts';
+import type { PartAppearance, Vector3 } from './vehicle_modeling_service_protocol.ts';
 
 type Quaternion = [number, number, number, number];
 
@@ -16,9 +16,10 @@ export interface RecordedSceneFrame {
 }
 
 export type RecordedPart = { body_name: string; name: string } & (
-  | { shape: 'box'; appearance: string; center_in_body_frame_meters: Vector3; size_meters: Vector3; corner_radius_meters?: number }
-  | { shape: 'sphere'; appearance: string; center_in_body_frame_meters: Vector3; radius_meters: number }
-  | { shape: 'cylinder'; appearance: string; start_in_body_frame_meters: Vector3; end_in_body_frame_meters: Vector3; radius_meters: number }
+  | (PartAppearance & (
+    | { shape: 'box'; center_in_body_frame_meters: Vector3; size_meters: Vector3; corner_radius_meters?: number }
+    | { shape: 'sphere'; center_in_body_frame_meters: Vector3; radius_meters: number }
+    | { shape: 'cylinder'; start_in_body_frame_meters: Vector3; end_in_body_frame_meters: Vector3; radius_meters: number }))
   | { shape: 'axes'; origin_in_body_frame_meters: Vector3; length_meters: number }
 );
 

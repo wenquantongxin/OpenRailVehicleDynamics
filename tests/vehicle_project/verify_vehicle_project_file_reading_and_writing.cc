@@ -270,6 +270,34 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
                              vehicle_name);
 }
 
+void VerifyVisualColors(VehicleProject project, const std::filesystem::path& directory) {
+    const Json original = Json::parse(vehicle_project::SerializeVisualDefinition(*project.visual_definition));
+    const VehicleProjectFileLocation frozen{directory, "snapshot"};
+    const auto save_and_freeze = [&](const std::string& name, std::optional<std::string> color) {
+        auto expected = original;
+        const auto paint = [&](auto& part) {
+            part.color = color;
+            if (color)
+                expected.at("parts").at(part.part_order)["color"] = *color;
+        };
+        auto& visual = *project.visual_definition;
+        paint(visual.boxes.front());
+        paint(visual.cylinders.front());
+        paint(visual.spheres.front());
+        const VehicleProjectFileLocation saved{directory, name};
+        project = RequireReadBackAsWritten(project, saved, name);
+        vehicle_project::WriteFrozenVehicleProjectFile(project, frozen);
+        for (const auto& location : {saved, frozen}) {
+            const auto file = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(location)));
+            Require(file.at("model").at("visual_definition") == expected,
+                    name + ": stored colours or other visual fields differ");
+        }
+    };
+    save_and_freeze("original", std::nullopt);
+    save_and_freeze("painted", "#B54133");
+    save_and_freeze("cleared", std::nullopt);
+}
+
 // Every kind word, in nested groups that also hold an empty one.
 std::vector<vehicle_project::ElementGroup> NestedGroupsOfEveryKind() {
     std::vector<ElementReference> members;
@@ -420,6 +448,13 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     Json unknown_key = document;
     unknown_key["vehicle_colour"] = "red";
     RequireReadingRefused(unknown_key.dump(2), directory, {"$.vehicle_colour"}, "an unknown key");
+    auto invalid_color = document;
+    auto& color = invalid_color["model"]["visual_definition"]["parts"][0]["color"];
+    for (const char* invalid : {"#123456", "follow_style"}) {
+        color = invalid;
+        RequireReadingRefused(invalid_color.dump(), directory,
+                              {"parts[0].color", invalid}, "a colour outside the palette");
+    }
 
     // A station layout naming a reference body, as a project file written
     // before the layout lost that name holds it.
@@ -944,6 +979,7 @@ int main(int argc, char** argv) {
                                                    FreshDirectory(work_directory, "failed_writes"));
         VerifySubsystemDocuments(gz18_files, gz18, FreshDirectory(work_directory, "subsystems"));
         VerifyOnlyProjectFilesAreListed(gz18, FreshDirectory(work_directory, "listing"));
+        VerifyVisualColors(gz18, FreshDirectory(work_directory, "visual_colors"));
         VerifyVisualDefinitionFilesAreReadStrictly(
             FreshDirectory(work_directory, "visual_definitions"));
         std::puts(

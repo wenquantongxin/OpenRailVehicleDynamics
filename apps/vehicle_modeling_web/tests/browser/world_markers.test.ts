@@ -2,32 +2,18 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Camera, Scene } from 'three';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
 import type { RecordedScene } from '../../src/service/recorded_scene.ts';
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, observeRenderedScene, type RenderedCanvas } from './modeling_browser.ts';
 import { readJson } from './three_car_fixture.ts';
 
-type RenderedCanvas = HTMLCanvasElement & { view: { scene: Scene; camera: Camera } };
 const anchors = [{ name: 'one', x: -0.75 }, { name: 'two', x: 0.75 }];
 const initialAngle = Math.PI / 4;
 
 async function openRotors(t: TestContext) {
   const { page, directory, origin } = await modelingBrowser(t);
-  // Observe the actual rendered scene and camera using Three's devtools event.
-  await page.addInitScript(() => {
-    const devtools = new EventTarget();
-    Object.assign(window, { __THREE_DEVTOOLS__: devtools });
-    devtools.addEventListener('observe', (event) => {
-      const scene = (event as CustomEvent<Scene>).detail;
-      if (scene.isScene) {
-        scene.onAfterRender = (renderer, scene, camera) => {
-          if (renderer.getRenderTarget() === null) Object.assign(renderer.domElement, { view: { scene, camera } });
-        };
-      }
-    });
-  });
+  await observeRenderedScene(page);
   const doc = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'));
   doc.model.subsystems = anchors.map(({ name, x }) => {
     const model = structuredClone(doc.model);

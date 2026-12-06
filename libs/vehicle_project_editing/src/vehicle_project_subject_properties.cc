@@ -82,8 +82,8 @@ PropertyDescription DescribeMember(std::string_view name,
     return description;
 }
 
-template <typename Record>
-PropertyDescription DescribeMember(std::string_view name, const TextTokenMember<Record>& token) {
+template <typename Record, typename Text>
+PropertyDescription DescribeMember(std::string_view name, const TextTokenMember<Record, Text>& token) {
     PropertyDescription description = Described(name, PropertyValueKind::kToken);
     description.choices = token.tokens;
     description.choice_titles = token.titles;
@@ -148,6 +148,7 @@ PropertyDescription DescribeProperty(const RecordProperty<Record>& property,
         [&](const auto& member) { return DescribeMember(property.name, member); }, property.member);
     description.title = property.title;
     description.component_titles = property.component_titles;
+    description.color_swatches = property.color_swatches;
     if (property.section) {
         DescribeSection(description, *property.section, frame);
     }
@@ -210,6 +211,13 @@ PropertyValue ReadMember(const Record& record, const ReferenceMember<Record, Nam
 template <typename Record>
 PropertyValue ReadMember(const Record& record, const TextTokenMember<Record>& token) {
     return PropertyToken{record.*token.member};
+}
+
+template <typename Record>
+PropertyValue ReadMember(const Record& record,
+                         const TextTokenMember<Record, std::optional<std::string>>& token) {
+    const auto& value = record.*token.member;
+    return PropertyToken{value ? *value : std::string(token.empty_token)};
 }
 
 // The token standing for `value`, among `tokens` standing for `values` at

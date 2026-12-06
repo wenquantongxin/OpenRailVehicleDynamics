@@ -46,7 +46,7 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
     case 'element_reference':
       return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={property.candidates} kinds={props.kinds} />;
     case 'token':
-      return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} label={titleText(property.title)} choices={property.choices} titles={property.choiceTitles} value={property.value} />;
+      return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} label={titleText(property.title)} description={property} value={property.value} />;
     case curveValueKind:
       return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} titles={property.rowFieldTitles} current={property.value ?? []} />;
     case 'rotation':

@@ -56,9 +56,9 @@ type DrawingLayer = 'parts' | 'marks' | 'frames';
 
 interface PartMesh {
   mesh: THREE.Mesh;
-  /** A see-through role (shell, glass, floor): drawn as it is in x-ray mode too. */
-  translucent: boolean;
   usual: THREE.Material;
+  xray: THREE.Material;
+  outline?: { lines: THREE.LineSegments; color?: string };
   /** A solid's project element or a wheel's contact interface, used for highlighting. */
   ownElement: ElementReference;
   /** Only project solids are selected by clicking inside an already selected body. */
@@ -181,17 +181,17 @@ export class VehiclePreviewScene {
           this.bodyAxes.push({ lines: axes, element: part.element });
           continue;
         }
-        const usual = this.palette.byAppearance[part.appearance];
-        if (usual === undefined) throw new Error(`no material for appearance '${part.appearance}'`);
+        const usual = this.palette.partMaterial(part);
         const mesh = solidPartMesh(part, usual);
-        const translucent = mesh.renderOrder > 0;
-        drawing.parts.push({ mesh, translucent, usual, ownElement: part.element, selectablePart: true });
+        const drawn: PartMesh = { mesh, usual, xray: this.palette.partMaterial(part, true), ownElement: part.element, selectablePart: true };
         if (part.kind === 'box' && part.appearance === 'shell') {
-          const outline = new THREE.LineSegments(roundedBoxOutline(part.sizeMeters, part.cornerRadiusMeters), this.palette.shellOutline);
+          const outline = new THREE.LineSegments(roundedBoxOutline(part.sizeMeters, part.cornerRadiusMeters), this.palette.shellOutline(part.color));
           outline.position.set(...part.centerInBodyFrameMeters);
           outline.renderOrder = 4;
           drawing.companions.push(outline);
+          drawn.outline = { lines: outline, color: part.color };
         }
+        drawing.parts.push(drawn);
       }
       this.add(drawing, group);
       this.bodyDrawings.set(elementKey(body.element), drawing);
@@ -228,7 +228,7 @@ export class VehiclePreviewScene {
       ] as const) {
         const mesh = new THREE.Mesh(geometry, usual);
         group.add(mesh);
-        body.parts.push({ mesh, translucent: false, usual, ownElement: wheel.element, selectablePart: false });
+        body.parts.push({ mesh, usual, xray: this.palette.ghost, ownElement: wheel.element, selectablePart: false });
       }
     }
   }
@@ -357,10 +357,11 @@ export class VehiclePreviewScene {
       const picksParts = selected || drawing.parts.some((part) => part.selectablePart && sameElement(part.ownElement, this.highlighted));
       for (const part of drawing.parts) {
         const partSelected = selected || sameElement(part.ownElement, this.highlighted);
-        const seeThrough = part.translucent || xray;
+        const seeThrough = part.usual.transparent || xray;
         part.mesh.visible = visible || partSelected;
         if (partSelected) part.mesh.material = seeThrough ? palette.selectedTranslucentPart : palette.selectedPart;
-        else part.mesh.material = xray && !part.translucent ? palette.ghost : part.usual;
+        else part.mesh.material = xray ? part.xray : part.usual;
+        if (part.outline) part.outline.lines.material = palette.shellOutline(partSelected ? undefined : part.outline.color);
         if (part.mesh.visible) {
           const element = picksParts && part.selectablePart ? part.ownElement : drawing.element;
           this.pickTargets.set(part.mesh, { element, overEverything: false, letsRayThrough: seeThrough && !partsSolid });

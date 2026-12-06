@@ -143,13 +143,19 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
 }
 
 // A token must be one of its choices.
-template <typename Record>
+template <typename Record, typename Text>
 std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
-                                              const TextTokenMember<Record>& token,
+                                              const TextTokenMember<Record, Text>& token,
                                               const PropertyValue& value) {
     const std::string& given = std::get<PropertyToken>(value).token;
     if (std::ranges::find(token.tokens, given) == token.tokens.end()) {
         return std::unexpected(RefuseTokenOutsideChoices(edit.property_name, token.tokens, given));
+    }
+    if constexpr (std::is_same_v<Text, std::optional<std::string>>) {
+        if (given == token.empty_token) {
+            (edit.record.*token.member).reset();
+            return {};
+        }
     }
     edit.record.*token.member = given;
     return {};

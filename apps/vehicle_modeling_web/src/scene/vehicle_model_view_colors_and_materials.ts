@@ -1,12 +1,8 @@
 import * as THREE from 'three';
+import type { PartAppearance } from '../service/vehicle_modeling_service_protocol.ts';
 
-
-// Every colour of the 3D view, in one place. The view is flat and cool: a
-// light grey stage, a quiet grid, geometry in neutral greys of different depth
-// for all the visual definition's appearance roles (an appearance names a role,
-// not a colour), and colour only where it carries meaning: force elements,
-// joints and, strongest of all, the selection. Colours are sRGB, converted by
-// three's colour management.
+// Colours are sRGB, converted by three's colour management. Parts follow their
+// appearance's neutral colour unless their visual definition supplies a tint.
 
 export const viewColors = {
   background: '#f1f3f5',
@@ -71,8 +67,8 @@ function matte(color: string, extra: THREE.MeshStandardMaterialParameters = {}):
 }
 
 export interface ModelPalette {
-  byAppearance: Record<string, THREE.Material>;
-  /** Every solid part when the parts are shown as x-ray. */
+  partMaterial: (part: PartAppearance, xray?: boolean) => THREE.Material;
+  /** X-ray material for generated wheels. */
   ghost: THREE.Material;
   trackCenterline: THREE.LineBasicMaterial;
   sweptSurface: THREE.Material;
@@ -86,7 +82,7 @@ export interface ModelPalette {
   /** A selected frame's axes, drawn over everything, so that its orientation shows even inside a part. */
   selectedFrameAxes: THREE.LineBasicMaterial;
   /** The drafting outline around a box shell. */
-  shellOutline: THREE.LineBasicMaterial;
+  shellOutline: (color?: string) => THREE.LineBasicMaterial;
   selectedPart: THREE.Material;
   selectedTranslucentPart: THREE.Material;
   /** A selected mark is drawn over everything, so it shows even inside a part. */
@@ -95,16 +91,30 @@ export interface ModelPalette {
 }
 
 export function createModelPalette(): ModelPalette {
-  const palette: Omit<ModelPalette, 'dispose'> = {
-    byAppearance: {
-      shell: createXrayMaterial('#8a95a0', 0.03, 0.42, 2.6),
-      glass: matte('#7d8894', { transparent: true, opacity: 0.14, depthWrite: false }),
-      floor: matte('#e9edf0', { transparent: true, opacity: 0.6, depthWrite: false }),
-      structure: matte('#dfe3e7'),
-      accent: matte('#a9b3bd'),
-      dark: matte('#4d5661'),
-    },
-    ghost: createXrayMaterial('#6f7a85', 0.035, 0.42, 2.2),
+  const surfaces: THREE.Material[] = [];
+  function colorsOf<M extends THREE.Material>(defaultColor: string, make: (color: string) => M) {
+    const byColor = new Map<string, M>();
+    return (color = defaultColor): M => {
+      let material = byColor.get(color);
+      if (!material) {
+        material = make(color);
+        byColor.set(color, material);
+        surfaces.push(material);
+      }
+      return material;
+    };
+  }
+  const byAppearance: Record<string, (color?: string) => THREE.Material> = {
+    shell: colorsOf('#8a95a0', color => createXrayMaterial(color, 0.03, 0.42, 2.6)),
+    glass: colorsOf('#7d8894', color => matte(color, { transparent: true, opacity: 0.14, depthWrite: false })),
+    floor: colorsOf('#e9edf0', color => matte(color, { transparent: true, opacity: 0.6, depthWrite: false })),
+    structure: colorsOf('#dfe3e7', matte),
+    accent: colorsOf('#a9b3bd', matte),
+    dark: colorsOf('#4d5661', matte),
+  };
+  const ghost = colorsOf('#6f7a85', color => createXrayMaterial(color, 0.035, 0.42, 2.2));
+  const shellOutline = colorsOf('#9aa4ae', color => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }));
+  const fixed = {
     sweptSurface: matte('#8995a0', { side: THREE.DoubleSide, flatShading: true }),
     trackCenterline: new THREE.LineBasicMaterial({ color: '#486979' }),
     wheelBody: matte('#5a646f'),
@@ -114,27 +124,16 @@ export function createModelPalette(): ModelPalette {
     frameDot: matte('#5d6976'),
     frameAxes: new THREE.LineBasicMaterial({ vertexColors: true }),
     selectedFrameAxes: new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true }),
-    shellOutline: new THREE.LineBasicMaterial({ color: '#9aa4ae', transparent: true, opacity: 0.85, depthWrite: false }),
     selectedPart: matte(viewColors.selection, { emissive: viewColors.selection, emissiveIntensity: 0.25 }),
     selectedTranslucentPart: createXrayMaterial(viewColors.selection, 0.22, 0.65, 1.6),
     selectedMark: new THREE.MeshBasicMaterial({ color: viewColors.selection, depthTest: false, depthWrite: false, transparent: true }),
   };
-  const materials: THREE.Material[] = [
-    ...Object.values(palette.byAppearance),
-    palette.ghost,
-    palette.trackCenterline,
-    palette.sweptSurface,
-    palette.wheelBody,
-    palette.wheelTread,
-    palette.forceElement,
-    palette.joint,
-    palette.frameDot,
-    palette.frameAxes,
-    palette.selectedFrameAxes,
-    palette.shellOutline,
-    palette.selectedPart,
-    palette.selectedTranslucentPart,
-    palette.selectedMark,
-  ];
-  return { ...palette, dispose: () => materials.forEach((material) => material.dispose()) };
+  return {
+    ...fixed, ghost: ghost(), shellOutline,
+    partMaterial({ appearance, color }, xray = false) {
+      const usual = byAppearance[appearance]!(color);
+      return xray && !usual.transparent ? ghost(color) : usual;
+    },
+    dispose: () => [...Object.values(fixed), ...surfaces].forEach(material => material.dispose()),
+  };
 }

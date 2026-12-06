@@ -1254,6 +1254,46 @@ table.value.curve {
   color: var(--ink0);
 }
 
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 222px;
+}
+
+.color-swatches label { position: relative; }
+.color-swatches .follow-style { grid-column: 1 / -1; }
+.color-swatches input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.color-swatches label > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: var(--radius);
+}
+
+.color-swatches input:checked + span::before {
+  content: '✓';
+  font-weight: 700;
+  color: white;
+  text-shadow: 0 1px 2px #222;
+}
+.color-swatches .follow-style > span { background: var(--panel-head); }
+.color-swatches .follow-style input:checked + span::before { color: var(--ink0); text-shadow: none; }
+.color-swatches input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.color-swatches input[aria-disabled="true"] { cursor: progress; }
+
 /* A curve being edited: rows of inputs, each with its remove button, and a button that adds a row. */
 .curve-rows {
   display: flex;

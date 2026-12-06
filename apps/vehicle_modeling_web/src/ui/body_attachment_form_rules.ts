@@ -47,7 +47,7 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
     case 'element_reference':
       return kept.valueKind === 'element_reference' ? { ...blank, chosen: kept.chosen } : blank;
     case 'token':
-      return kept.valueKind === 'token' && kept.chosen !== undefined && blank.choices.includes(kept.chosen) ? { ...blank, chosen: kept.chosen } : blank;
+      return kept.valueKind === 'token' && kept.chosen !== undefined && blank.description.choices.includes(kept.chosen) ? { ...blank, chosen: kept.chosen } : blank;
     case curveValueKind:
       return kept.valueKind === curveValueKind && kept.rowFields.join() === blank.rowFields.join() ? { ...blank, rows: kept.rows } : blank;
   }
@@ -65,7 +65,7 @@ function entryOfReading(reading: PropertyReading): FormEntry | null {
     case 'element_reference':
       return { valueKind: 'element_reference', description: reading, chosen: reading.value };
     case 'token':
-      return reading.value === null ? null : { valueKind: 'token', choices: reading.choices, choiceTitles: reading.choiceTitles, chosen: reading.value };
+      return reading.value === null ? null : { valueKind: 'token', description: reading, chosen: reading.value };
     case curveValueKind:
       return reading.value === null ? null : { valueKind: curveValueKind, rowFields: reading.rowFields, rowFieldTitles: reading.rowFieldTitles, rows: curveEntryOf(reading.value, reading.rowFields) };
     case 'rotation':

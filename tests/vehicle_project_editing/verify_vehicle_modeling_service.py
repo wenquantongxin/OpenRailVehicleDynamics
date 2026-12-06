@@ -25,6 +25,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -160,8 +161,14 @@ def require_description(description, kind=None):
     if value_kind == "vector3":
         titles = description["component_titles"]
         assert titles == [] or (len(titles) == 3 and all(is_title(title) for title in titles))
-    assert set(description) - {"value"} == ({"name", "title", "value_kind", "editable", "section"} |
-                                             DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]), description
+    expected = {"name", "title", "value_kind", "editable", "section"} | DESCRIPTION_FIELDS_OF_VALUE_KIND[value_kind]
+    if value_kind == "token" and description["name"] == "color":
+        expected.add("color_swatches")
+        assert description["color_swatches"] is True
+        choices = description["choices"]
+        assert len(set(choices)) == len(choices) == 19 and choices[-1] == "follow_style"
+        assert all(re.fullmatch(r"#[0-9A-F]{6}", rgb) for rgb in choices[:-1])
+    assert set(description) - {"value"} == expected, description
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
     assert isinstance(description["editable"], bool), description
@@ -1573,7 +1580,7 @@ def verify_visual_editing(service, templates):
     service.accepted("set_property", subject={"element": box}, property="corner_radius_meters", value=0.5)
     before = get_parts()
     assert before[-1]["appearance"] == "accent" and before[0]["corner_radius_meters"] == 0.5
-    for element, key, invalid in ((box, "size_meters", [1, 0.9, 1]),
+    for element, key, invalid in ((box, "size_meters", [1, 0.9, 1]), (box, "color", "#123456"),
                                   (cylinder, "radius_meters", 0), (sphere, "appearance", "unlisted")):
         service.refused("set_property", subject={"element": element}, property=key, value=invalid)
     assert get_parts() == before
@@ -1704,8 +1711,8 @@ def main():
     runs = [section for index, section in enumerate(body_sections[1:], start=1)
             if section != body_sections[index - 1]]
     assert len(runs) == len(set(runs)) == 3, body_sections
-    appearance_fields = {"visual_box": ["appearance", "corner_radius_meters"],
-                         "visual_cylinder": ["appearance"], "visual_sphere": ["appearance"]}
+    appearance_fields = {"visual_box": ["appearance", "color", "corner_radius_meters"],
+                         "visual_cylinder": ["appearance", "color"], "visual_sphere": ["appearance", "color"]}
     for kind, properties in described.items():
         if kind != "rigid_body":
             grouped = [prop for prop in properties if prop["section"] is not None]
