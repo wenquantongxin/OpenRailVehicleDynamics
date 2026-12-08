@@ -301,6 +301,7 @@ struct ElementKindRecords<ElementKind::kContactCarrier>
     static constexpr char kInitialRecordsKey[] = "contact_carriers";
     static constexpr std::string_view kKindDescription = "contact carrier";
     static constexpr std::string_view kKindWord = "contact_carrier";
+    static constexpr std::string_view kContainerDescription = "the project's wheel-rail contact record";
     static constexpr std::string Record::* kElementName = &Record::carrier_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
         auto* declaration = RootContactDeclaration(project);
@@ -316,6 +317,7 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
     using Record = configuration::VehicleContactInterfaceDeclaration;
     static constexpr std::string_view kKindDescription = "contact interface";
     static constexpr std::string_view kKindWord = "contact_interface";
+    static constexpr std::string_view kContainerDescription = "the project's wheel-rail contact record";
     static constexpr std::string Record::* kElementName = &Record::interface_name;
     static auto* Records(ConstOrMutableVehicleProject auto& project) {
         auto* declaration = RootContactDeclaration(project);

@@ -30,14 +30,18 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
     if (IsVisualPart(kind) && !project.visual_definition) {
         project.visual_definition.emplace();
     }
-    const bool has_records =
-        vehicle_project::VisitElementKind(kind, [&project]<typename KindRecords>(KindRecords) {
-            return KindRecords::Records(project) != nullptr;
+    // A kind whose records live in an optional record names that record.
+    const auto missing_container = vehicle_project::VisitElementKind(
+        kind, [&project]<typename KindRecords>(KindRecords) -> std::optional<std::string_view> {
+            if constexpr (requires { KindRecords::kContainerDescription; }) {
+                if (KindRecords::Records(project) == nullptr)
+                    return KindRecords::kContainerDescription;
+            }
+            return std::nullopt;
         });
-    if (!has_records) {
-        return refuse(std::nullopt, "a " + kind_description +
-                                        " belongs to the project's wheel-rail contact record, "
-                                        "which has not been provided");
+    if (missing_container) {
+        return refuse(std::nullopt, "a " + kind_description + " belongs to " +
+                                        std::string(*missing_container) + ", which has not been provided");
     }
     // The element's own name is the one property every kind has exactly one
     // of.

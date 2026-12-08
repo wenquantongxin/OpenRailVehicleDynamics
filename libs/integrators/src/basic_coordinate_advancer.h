@@ -100,7 +100,7 @@ class BasicCoordinateAdvancerImplementation {
                         rejected == 1 ? Reason::kNonlinearConvergenceFailure
                                       : Reason::kRepeatedNonlinearConvergenceFailure,
                         static_cast<int>(CoordinateIntegrationFailure::Reason::kNonlinearConvergenceFailure),
-                        "Newmark: Newton iteration limit reached at the retry step floor");
+                        std::string(method_name_) + ": Newton iteration limit reached at the retry step floor");
                 }
                 grid_anchor_ = public_time_;
                 grid_index_ = 0;
