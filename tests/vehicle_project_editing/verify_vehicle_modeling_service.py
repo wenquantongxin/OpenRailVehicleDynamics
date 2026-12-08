@@ -75,7 +75,7 @@ SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "actions", "children"}
-JOINT_KINDS = ["revolute_joint", "ball_rpy_joint", "weld_joint"]
+JOINT_KINDS = ["revolute_joint", "ball_rpy_joint", "prismatic_joint", "weld_joint"]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"
 VELOCITY = "initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"

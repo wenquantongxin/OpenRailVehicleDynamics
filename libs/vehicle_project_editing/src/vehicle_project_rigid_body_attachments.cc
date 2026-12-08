@@ -369,13 +369,11 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
 }
 
 RigidBodyAttachmentDescription DescribeRigidBodyAttachment() {
-    static constexpr std::array choices{ElementKind::kRevoluteJoint, ElementKind::kBallRpyJoint,
-                                        ElementKind::kWeldJoint};
     return {.title = {.en = "Attachment", .zh = "挂接"},
             .free_title = {.en = "6 DOF", .zh = "六自由度"},
             .joint_title = {.en = "Joint", .zh = "铰"},
             .held_at_title = {.en = "Held at", .zh = "挂接在"},
-            .joint_kinds = choices,
+            .joint_kinds = internal::kJointKinds,
             .body_end_property = kBodyEndProperty,
             .other_end_property = kOtherEndProperty,
             .free_only_properties = kFreeOnlyProperties};

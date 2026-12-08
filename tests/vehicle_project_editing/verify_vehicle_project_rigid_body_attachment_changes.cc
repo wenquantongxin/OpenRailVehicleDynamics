@@ -196,9 +196,7 @@ void VerifyTakingAJointRefusals(const ReferenceVehicle& gz18) {
         "a body attached by a kind that is not a joint kind");
 }
 
-// GZ18's front carbody interface body, welded to the car body, takes a
-// revolute joint under the weld's name, with the same ends: the weld is gone
-// and the body hangs on the revolute joint.
+// Replace the interface body's weld with a revolute or prismatic joint on the same ends.
 void VerifyHangingBodyTakingAnotherKind(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
     const VehicleProject opened = session.project();
@@ -228,6 +226,27 @@ void VerifyHangingBodyTakingAnotherKind(const ReferenceVehicle& gz18) {
     session.Undo();
     Require(SameProject(opened, session.project()),
             "one undo did not bring back the weld in place of the revolute joint");
+
+    const ElementReference slider{ElementKind::kPrismaticJoint, weld.name};
+    auto fields = Ends(weld.parent_frame_name, weld.child_frame_name);
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitX();
+    fields.emplace("axis_in_parent_frame", axis);
+    fields.emplace("damping_newton_seconds_per_meter", 12.0);
+    fields.emplace("initial_state.displacement_meters", 0.1);
+    fields.emplace("initial_state.linear_rate_meters_per_second", -0.25);
+    Require(RequireAccepted(session.SetRigidBodyAttachment(
+                                body, JointAttachment{slider.kind, slider.name, fields}),
+                            "replacing the weld with a prismatic joint") == slider,
+            "attachment did not return the prismatic joint");
+    const auto& slide = Named(session.project().vehicle_definition.prismatic_joints, slider.name);
+    Require(ReadRigidBodyAttachment(session.project(), body).joint == slider &&
+                slide.parent_frame_name == weld.parent_frame_name &&
+                slide.child_frame_name == weld.child_frame_name && slide.axis_in_parent_frame == axis &&
+                slide.damping_newton_seconds_per_meter == 12.0 &&
+                std::ranges::contains(session.project().initial_state.prismatic_joints,
+                    configuration::PrismaticJointInitialState{slider.name, 0.1, -0.25}),
+            "the prismatic attachment lost its ends, axis, damping or initial state");
+    RequireCheckPasses(session, "GZ18 with a prismatic attachment");
 }
 
 // --- Becoming free -----------------------------------------------------------

@@ -217,6 +217,7 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
                                       internal::kForceElementKinds);
     for (const ElementKind kind : internal::kForceElementKinds)
         forces.creates.push_back({.kind = kind});
+    forces.creates.push_back({.kind = ElementKind::kActiveTorqueCouple});
     for (const auto& couple : model.vehicle_definition.active_torque_couples)
         forces.children.push_back(ElementRow(keys, {ElementKind::kActiveTorqueCouple, couple.channel_name}));
     rows.push_back(std::move(forces));

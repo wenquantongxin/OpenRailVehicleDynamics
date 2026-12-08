@@ -130,6 +130,29 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
             "redoing the addition did not bring the added record back");
 }
 
+void VerifyTorqueCoupleEdits(const ReferenceVehicle& gz18) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
+    const ElementReference drive{ElementKind::kActiveTorqueCouple, "drive"};
+    const auto created = RequireAccepted(session.AddElement(drive.kind, drive.name,
+        {{"axis_provider_body_name", ReferencedElementName{"front_bogie_frame"}},
+         {"driven_body_name", ReferencedElementName{"front_leading_wheelset"}},
+         {"reaction_body_name", ReferencedElementName{"carbody"}}}), "adding a torque couple");
+    Require(created == drive, "the torque couple must use its channel as its name");
+    RequireAccepted(session.SetSubjectProperty(drive, "channel_name", ElementOwnName{"traction"}),
+                    "renaming the torque channel");
+    const auto& couples = session.project().vehicle_definition.active_torque_couples;
+    Require(couples.size() == 1 && couples.front().channel_name == "traction" &&
+                couples.front().axis_provider_body_name == "front_bogie_frame" &&
+                couples.front().driven_body_name == "front_leading_wheelset" &&
+                couples.front().reaction_body_name == "carbody",
+            "the renamed channel must keep the three selected bodies");
+    RequireCheckPasses(session, "GZ18 with a torque couple");
+    RequireAccepted(session.RemoveSubject(ElementReference{drive.kind, "traction"}),
+                    "removing the torque couple");
+    Require(session.project().vehicle_definition.active_torque_couples.empty(),
+            "removing the torque couple left its channel in the model");
+}
+
 // A force or carrier owns its initial record throughout the same undoable edits.
 void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
     const auto opened = PlacedProjectWithContact(gz18);
@@ -1019,6 +1042,7 @@ int main(int argc, char** argv) {
             editing_verification::LoadReferenceVehicle(argv[4], argv[5], argv[6], argv[7], argv[8]);
 
         VerifyAddingAForceElement(gz18);
+        VerifyTorqueCoupleEdits(gz18);
         VerifyInitialRecordsFollowEdits(gz18);
         VerifyRemovingBodies(gz18, irw);
         VerifyRenamingARigidBody(gz18);

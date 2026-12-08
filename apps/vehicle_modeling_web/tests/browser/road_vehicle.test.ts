@@ -47,3 +47,56 @@ test('the road vehicle starting point displays the three VTT bodies and twelve w
     await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
   }
 });
+
+test('a prismatic attachment and a torque couple survive saving and reopening a single-body project', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /Single rigid body/ }).click();
+  const form = page.locator('form.creation-form');
+  async function addBody(name: string) {
+    await page.locator('[data-row="bodies"]').getByRole('button', { name: 'Create' }).click();
+    await form.locator('[data-property="name"] input').fill(name);
+    await form.getByRole('button', { name: 'Create 创建' }).click();
+    await page.locator('.selection-name').getByText(name, { exact: true }).waitFor();
+  }
+  await addBody('slider');
+  await page.getByRole('button', { name: /Change…/ }).click();
+  const change = page.locator('form.attachment-change');
+  await change.getByRole('radio', { name: /Prismatic joint/ }).click();
+  await change.locator('[data-property="name"] input').fill('slide');
+  const parent = change.locator('[data-property="parent_frame_name"]');
+  await parent.getByRole('combobox').fill('body');
+  await parent.locator('.choice-name').filter({ hasText: /^body$/ }).click();
+  await change.getByRole('button', { name: 'Apply 应用' }).click();
+  await page.locator('.attachment-links').getByRole('button', { name: /slide/ }).waitFor();
+
+  await addBody('guide');
+  await page.locator('[data-row="force_elements"]').getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Active torque couple/ }).click();
+  await form.locator('[data-property="channel_name"] input').fill('drive');
+  const bodies = { axis_provider_body_name: 'guide', driven_body_name: 'slider', reaction_body_name: 'body' };
+  for (const [field, name] of Object.entries(bodies)) {
+    const picker = form.locator(`[data-property="${field}"]`);
+    await picker.getByRole('combobox').fill(name);
+    await picker.getByRole('option', { name, exact: true }).click();
+  }
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await page.locator('.selection-name').getByText('drive', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+
+  await page.getByRole('button', { name: /Save as/ }).click();
+  const save = page.getByRole('dialog', { name: 'Save as' });
+  await save.getByRole('textbox').fill('road_build');
+  await save.getByRole('button', { name: 'Save 保存' }).click();
+  await save.waitFor({ state: 'detached' });
+  await page.goto(`${origin}/?project=road_build`);
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+  await page.getByRole('searchbox').fill('slide');
+  await page.locator('[data-element="prismatic_joint:slide"] .row-label').click();
+  assert.equal(await page.locator('[data-property="parent_frame_name"]').getByRole('combobox').inputValue(), 'body');
+  assert.equal(await page.locator('[data-property="child_frame_name"]').getByRole('combobox').inputValue(), 'slider');
+  await page.getByRole('searchbox').fill('drive');
+  await page.locator('[data-element="active_torque_couple:drive"] .row-label').click();
+  for (const [field, name] of Object.entries(bodies))
+    assert.equal(await page.locator(`[data-property="${field}"]`).getByRole('combobox').inputValue(), name);
+});

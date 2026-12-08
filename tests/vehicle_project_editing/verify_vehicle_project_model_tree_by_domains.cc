@@ -64,7 +64,7 @@ using vehicle_project_editing::VehicleProjectEditingSession;
 // The joint and force element kinds, as the contract groups them, stated here
 // independently of the library.
 constexpr std::array kJointKinds{ElementKind::kRevoluteJoint, ElementKind::kBallRpyJoint,
-                                 ElementKind::kWeldJoint};
+                                 ElementKind::kPrismaticJoint, ElementKind::kWeldJoint};
 constexpr std::array kForceElementKinds{
     ElementKind::kTranslationalSpringDamper,
     ElementKind::kRollSpringDamperCouple,
@@ -74,6 +74,7 @@ constexpr std::array kForceElementKinds{
     ElementKind::kReferenceFrameLinearBushing,
     ElementKind::kPointToPointLinearSpringDamper,
     ElementKind::kPointToPointHystereticSpring,
+    ElementKind::kActiveTorqueCouple,
 };
 
 std::string Describe(const ElementReference& element) {
@@ -142,13 +143,6 @@ std::vector<ElementReference> OutlineElements(const VehicleProject& project,
             elements.push_back({kind, name});
         }
     }
-    return elements;
-}
-
-std::vector<ElementReference> ForceElementRows(const VehicleProject& project) {
-    auto elements = OutlineElements(project, kForceElementKinds);
-    for (const auto& couple : project.vehicle_definition.active_torque_couples)
-        elements.push_back({ElementKind::kActiveTorqueCouple, couple.channel_name});
     return elements;
 }
 
@@ -401,10 +395,11 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
             vehicle_name +
                 ": the joints row does not attach exactly the free bodies, in outline order");
     const ModelTreeNode& force_elements = DomainTitled(tree, "Force elements");
+    const auto forces = OutlineElements(project, kForceElementKinds);
     Require(
         OffersExactly(force_elements, kForceElementKinds) &&
-            ElementsOf(force_elements.children) == ForceElementRows(project) &&
-            force_elements.children.size() == ForceElementRows(project).size(),
+            ElementsOf(force_elements.children) == forces &&
+            force_elements.children.size() == forces.size(),
         vehicle_name +
             ": the force elements are not one list in outline order offering "
             "every force element kind");
@@ -526,7 +521,7 @@ void VerifyTreeFollowsEdits(const ReferenceVehicle& gz18) {
             "creating a force element was refused");
     const std::vector<ModelTreeNode> after_creation = tree();
     Require(ElementsOf(DomainTitled(after_creation, "Force elements").children) ==
-                    ForceElementRows(session.project()) &&
+                    OutlineElements(session.project(), kForceElementKinds) &&
                 RowOf(after_creation, spring) != nullptr,
             "a created force element is not in the one list of force elements");
 
