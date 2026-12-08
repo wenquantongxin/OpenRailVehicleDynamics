@@ -54,7 +54,7 @@ export function SelectionPropertyPanel(props: {
   const selectElement = (element: ElementReference) => props.onSelect({ element });
   const selectedPath = selection === null ? null : rowPathOfSubject(tree, selection);
   const attachmentOf = (kind: string) => state.elementKinds.find((each) => each.kind === kind)?.attachment ?? null;
-  const properties =
+  const propertyList =
     selection === null ? null : (
       <SubjectPropertyList
         selection={selection}
@@ -68,6 +68,12 @@ export function SelectionPropertyPanel(props: {
         onDismissRefusal={props.onDismissRefusal}
       />
     );
+  const row = selectedPath?.at(-1);
+  const properties = row && row.actions.length > 0 ? <div className="settings-content">
+    {propertyList}
+    <SettingsActions key={row.key} actions={row.actions} revision={state.revision} refusal={state.commandRefusal}
+      onApply={(command, args) => props.onAction(command, selectedElement ? { ...args, element_name: selectedElement.name } : args)} />
+  </div> : propertyList;
   const removal = state.pendingRemoval && <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
   const head = (subject: RemovableSubject, name: string, kindTitle: { en: string; zh: string }) =>
     <SelectedElementHead name={name} kindTitle={kindTitle} removalPending={removal !== null}
@@ -151,15 +157,10 @@ export function SelectionPropertyPanel(props: {
       {state.selectionNote && <p className="form-note" role="status"><BilingualTitleText title={state.selectionNote} /></p>}
       {removal ?? properties}</>;
   } else {
-    const row = selectedPath?.at(-1);
     shown = (
       <>
         {row?.title != null && <SelectedSettingsHead title={row.title} within={selectedPath !== null && selectedPath.length > 1 ? selectedPath[0]!.title : null} />}
-        {row && row.actions.length > 0 ? <div className="settings-content">
-          {properties}
-          <SettingsActions key={row.key} actions={row.actions} revision={state.revision}
-            refusal={state.commandRefusal} onApply={props.onAction} />
-        </div> : properties}
+        {properties}
       </>
     );
   }

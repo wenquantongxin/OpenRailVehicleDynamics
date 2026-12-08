@@ -75,6 +75,10 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
             Kind) -> std::expected<vehicle_project::ElementReference, SubjectEditRefusal> {
             typename Kind::Record record{};
             record.*Kind::kElementName = name;
+            if constexpr (std::is_same_v<typename Kind::Record, forces::TyreRoadContactDefinition>) {
+                record.longitudinal_friction = 1.0;
+                record.lateral_friction = 1.0;
+            }
             if constexpr (requires { record.part_order; }) {
                 record.part_order = NextVisualPartOrder(*project.visual_definition);
             }
@@ -95,6 +99,10 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
             };
             if (auto assigned = assign_given(kRecordProperties<typename Kind::Record>); !assigned) {
                 return std::unexpected(assigned.error());
+            }
+            if constexpr (std::is_same_v<typename Kind::Record, forces::TyreRoadContactDefinition>) {
+                if (auto assigned = assign_given(kRecordProperties<tyre_road_contact::Fe253Parameters>); !assigned)
+                    return std::unexpected(assigned.error());
             }
             if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
                 vehicle_project::AddDefaultInitialRecord<Kind>(project, created);

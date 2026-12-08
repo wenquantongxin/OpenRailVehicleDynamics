@@ -282,11 +282,12 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
     // The domains, in the contract's order and titles, provided or not.
     const std::vector<Title> domain_titles = {
         {.en = "Globals", .zh = "全局"},       {.en = "Bodies", .zh = "刚体"},
-        {.en = "World markers", .zh = "世界标记点"}, {.en = "Joints", .zh = "铰"},
+        {.en = "World markers", .zh = "世界标记点"}, {.en = "Angle-driven frames", .zh = "输入转角坐标系"},
+        {.en = "Joints", .zh = "铰"},
         {.en = "Force elements", .zh = "力元"}, {.en = "Constraints", .zh = "约束"},
-        {.en = "Wheel-rail", .zh = "轮轨"},    {.en = "Track", .zh = "线路"},
+        {.en = "Tyre-road", .zh = "轮胎与路面"}, {.en = "Wheel-rail", .zh = "轮轨"}, {.en = "Track", .zh = "线路"},
         {.en = "Subsystems", .zh = "子系统"}};
-    const std::vector<bool> domains_provided = {true, true, true, true, true, false, true, true, true};
+    const std::vector<bool> domains_provided = {true, true, true, true, true, true, false, true, true, true, true};
     Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has an unexpected domain count");
     for (std::size_t index = 0; index < tree.size(); ++index) {
         Require(tree[index].title == domain_titles[index] &&
@@ -701,6 +702,8 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};
     const auto& body_row = *RowOf(contents, body);
     Require(OffersExactly(DomainTitled(contents, "Bodies"), std::array{ElementKind::kRigidBody}) &&
+                OffersExactly(DomainTitled(contents, "Angle-driven frames"), std::array{ElementKind::kAngleDrivenFrame}) &&
+                OffersExactly(DomainTitled(contents, "Tyre-road"), std::array{ElementKind::kTyreRoadContact}) &&
                 OffersOneOnOwner(*ChildTitled(body_row, "Markers"), ElementKind::kFixedFrame,
                                  "body_name", "front_bogie_frame") &&
                 std::ranges::contains(DomainTitled(contents, "Joints").attaches, body) &&

@@ -19,7 +19,7 @@ import type { ReferenceDescription } from './element_reference_picker_rules.ts';
  */
 export type FormEntry =
   | { valueKind: 'number' | 'vector3' | 'rotation'; texts: readonly string[] }
-  | { valueKind: 'element_name'; text: string }
+  | { valueKind: 'element_name' | 'text'; text: string }
   | { valueKind: 'element_reference'; description: ReferenceDescription; chosen: string | null | undefined }
   | { valueKind: 'token'; description: TokenChoices; chosen: string | undefined }
   | { valueKind: typeof curveValueKind; rowFields: readonly string[]; rowFieldTitles: ItemTitles; rows: CurveEntry };
@@ -48,15 +48,14 @@ function blankEntry(property: PropertyDescription): FormEntry {
     case 'rotation':
       return { valueKind: property.valueKind, texts: ['', '', ''] };
     case 'element_name':
-      return { valueKind: 'element_name', text: '' };
+    case 'text':
+      return { valueKind: property.valueKind, text: '' };
     case 'element_reference':
       return { valueKind: 'element_reference', description: property, chosen: undefined };
     case 'token':
       return { valueKind: 'token', description: property, chosen: undefined };
     case curveValueKind:
       return { valueKind: curveValueKind, rowFields: property.rowFields, rowFieldTitles: property.rowFieldTitles, rows: [] };
-    case 'text':
-      throw new Error(`${property.name}: a text is described as editable, which the creation form cannot enter`);
   }
 }
 
@@ -79,6 +78,9 @@ export function readCreationForm(kind: ElementKindDescription, fixed: FixedPrope
     switch (entry.valueKind) {
       case 'element_name':
         name = entry.text;
+        break;
+      case 'text':
+        if (entry.text !== '') properties[property.name] = entry.text;
         break;
       case 'number':
       case 'vector3':

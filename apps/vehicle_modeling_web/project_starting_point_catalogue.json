@@ -69,6 +69,13 @@
       }
     },
     {
+      "name": "empty_road",
+      "title": { "en": "Empty road project", "zh": "空路面工程" },
+      "description": { "en": "Level road. Add bodies to build the vehicle.", "zh": "平直路面。添加刚体搭建车辆。" },
+      "category": { "en": "Road vehicle", "zh": "道路车辆" },
+      "source": { "vehicle_project_template": { "directory": "project_templates", "name": "empty_road" } }
+    },
+    {
       "name": "VTT",
       "title": { "en": "Three-section articulated rubber-tyred vehicle", "zh": "三节铰接胶轮车" },
       "description": { "en": "Three sections connected by two ball joints, with twelve tyres.", "zh": "三节车体由两个球铰相连，共十二个轮胎。" },

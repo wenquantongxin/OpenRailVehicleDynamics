@@ -1,5 +1,7 @@
 #include "vehicle_definition_json_reading_and_writing.h"
 
+#include "orvd/configuration/load_vehicle_definition.h"
+
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -362,18 +364,21 @@ Fe253Parameters ParseFe253Parameters(const Json& value, const std::string& path)
     return parameters;
 }
 
-Fe253Parameters ReadTyreParameters(const Json& value, const std::string& path,
-                                  const std::filesystem::path& declaring_file) {
-    if (!value.contains("file"))
-        return ParseFe253Parameters(value, path);
-    const auto file =
-        (declaring_file.parent_path() / strict_json::ReadFileReferencePath(value, path)).lexically_normal();
+Fe253Parameters ReadFe253ParametersFile(const std::filesystem::path& file, const std::string& path) {
     const auto contents = strict_json::ReadWholeFile(file, path);
     try {
         return ParseFe253Parameters(strict_json::ParseStrictJson(contents), path);
     } catch (const std::invalid_argument& error) {
         throw std::invalid_argument(file.string() + ": " + error.what());
     }
+}
+
+Fe253Parameters ReadTyreParameters(const Json& value, const std::string& path,
+                                  const std::filesystem::path& declaring_file) {
+    if (!value.contains("file"))
+        return ParseFe253Parameters(value, path);
+    const auto file = declaring_file.parent_path() / strict_json::ReadFileReferencePath(value, path);
+    return ReadFe253ParametersFile(file.lexically_normal(), path);
 }
 
 forces::TyreRoadContactDefinition ParseTyreRoadContact(
@@ -717,3 +722,11 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
 }
 
 }  // namespace orvd::configuration::internal
+
+namespace orvd::configuration {
+
+tyre_road_contact::Fe253Parameters LoadFe253ParametersFromJsonFile(const std::filesystem::path& file) {
+    return internal::ReadFe253ParametersFile(file, "$");
+}
+
+}  // namespace orvd::configuration

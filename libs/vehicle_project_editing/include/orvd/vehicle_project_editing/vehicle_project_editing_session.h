@@ -162,6 +162,10 @@ class VehicleProjectEditingSession {
                                                       std::optional<std::array<double, 2>> range,
                                                       std::size_t samples);
 
+    [[nodiscard]] std::expected<vehicle_project::ElementReference, SubjectEditRefusal>
+    ReplaceTyreParameters(const std::string& address,
+                          const tyre_road_contact::Fe253Parameters& parameters);
+
     // Replaces one part of the track in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
     void ReplaceTrackCrossSection(configuration::TrackCrossSection section);

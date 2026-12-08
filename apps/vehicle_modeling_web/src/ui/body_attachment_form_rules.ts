@@ -43,7 +43,8 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
     case 'rotation':
       return kept.valueKind === blank.valueKind ? { ...blank, texts: kept.texts } : blank;
     case 'element_name':
-      return kept.valueKind === 'element_name' ? { ...blank, text: kept.text } : blank;
+    case 'text':
+      return kept.valueKind === blank.valueKind ? { ...blank, text: kept.text } : blank;
     case 'element_reference':
       return kept.valueKind === 'element_reference' ? { ...blank, chosen: kept.chosen } : blank;
     case 'token':
@@ -61,7 +62,8 @@ function entryOfReading(reading: PropertyReading): FormEntry | null {
     case 'vector3':
       return reading.value === null ? null : { valueKind: 'vector3', texts: reading.value.map(String) };
     case 'element_name':
-      return reading.value === null ? null : { valueKind: 'element_name', text: reading.value };
+    case 'text':
+      return reading.value === null ? null : { valueKind: reading.valueKind, text: reading.value };
     case 'element_reference':
       return { valueKind: 'element_reference', description: reading, chosen: reading.value };
     case 'token':
@@ -70,8 +72,6 @@ function entryOfReading(reading: PropertyReading): FormEntry | null {
       return reading.value === null ? null : { valueKind: curveValueKind, rowFields: reading.rowFields, rowFieldTitles: reading.rowFieldTitles, rows: curveEntryOf(reading.value, reading.rowFields) };
     case 'rotation':
       return reading.value?.rollPitchYawRadians == null ? null : { valueKind: 'rotation', texts: reading.value.rollPitchYawRadians.map(String) };
-    case 'text':
-      return null;
   }
 }
 

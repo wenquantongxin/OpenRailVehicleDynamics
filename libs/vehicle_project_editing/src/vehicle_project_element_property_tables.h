@@ -27,8 +27,8 @@
 // under its own name, with what it holds. A number, a 3-vector, a rotation and
 // a curve say so by their types. A text member is the element's own name when
 // it is the member ElementKindRecords states as kElementName; every other text
-// member is a reference, stating the kinds it may name, or a token, stating
-// its choices. These references are the one statement of which element names
+// member states whether it is editable text, a reference or a token.
+// These references are the one statement of which element names
 // which: checking a reference that is set, finding what a removal takes with
 // it, following a rename and describing a reference to an interface all read
 // them here.
@@ -138,6 +138,11 @@ struct ReferenceMember {
     }
 };
 
+template <typename Record>
+struct TextMember {
+    std::string Record::* member;
+};
+
 // A text choice. For an optional member, empty_token selects no stored value.
 template <typename Record, typename Text = std::string>
 struct TextTokenMember {
@@ -161,7 +166,7 @@ template <typename Record>
 using RecordMember =
     std::variant<double Record::*, std::optional<double> Record::*, Eigen::Vector3d Record::*,
                  Eigen::Matrix3d Record::*, Eigen::Quaterniond Record::*, std::string Record::*,
-                 ReferenceMember<Record, std::string>,
+                 TextMember<Record>, ReferenceMember<Record, std::string>,
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
                  TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
@@ -270,6 +275,12 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleAngle
         {"name", kNameTitle, &Record::name},
         {"parent_frame_name", kParentFrameTitle,
          Reference(&Record::parent_frame_name, kReferencedRigidBody, configuration::FrameUse::kMarkerOwner)},
+        {"zero_position_in_parent_frame_meters", {"Zero position in parent frame (m)", "父系零位位置 (m)"},
+         &Record::zero_position_in_parent_frame_meters},
+        {"zero_rotation_in_parent_frame", {"Zero orientation in parent frame", "父系零位朝向"},
+         &Record::zero_rotation_in_parent_frame},
+        {"axis_in_parent_frame", {"Axis in parent frame", "父系转轴"}, &Record::axis_in_parent_frame},
+        {"angle_channel_name", {"Angle channel name", "转角通道名"}, TextMember{&Record::angle_channel_name}},
     });
 }
 
@@ -534,6 +545,48 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::TyreRoadContactDefi
         {"name", kNameTitle, &Record::name},
         {"wheel_body_name", {"Wheel body", "车轮刚体"},
          Reference(&Record::wheel_body_name, kReferencedRigidBody, configuration::FrameUse::kBodyOrigin)},
+        {"longitudinal_friction", {"Longitudinal road friction", "路面纵向摩擦系数"}, &Record::longitudinal_friction},
+        {"lateral_friction", {"Lateral road friction", "路面横向摩擦系数"}, &Record::lateral_friction},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<tyre_road_contact::Fe253Parameters>) {
+    using Record = tyre_road_contact::Fe253Parameters;
+    return std::to_array<RecordProperty<Record>>({
+        {"parameters.free_radius_meters", {"Free radius (m)", "自由半径 (m)"},
+         &Record::free_radius_meters},
+        {"parameters.vertical_stiffness_newtons_per_meter", {"Vertical stiffness (N/m)", "垂向刚度 (N/m)"},
+         &Record::vertical_stiffness_newtons_per_meter},
+        {"parameters.vertical_damping_newton_seconds_per_meter", {"Vertical damping (N·s/m)", "垂向阻尼 (N·s/m)"},
+         &Record::vertical_damping_newton_seconds_per_meter},
+        {"parameters.nominal_load_newtons", {"Nominal load (N)", "名义载荷 (N)"},
+         &Record::nominal_load_newtons},
+        {"parameters.nominal_friction", {"Nominal friction", "名义摩擦系数"},
+         &Record::nominal_friction},
+        {"parameters.longitudinal_slip_stiffness_newtons", {"Longitudinal slip stiffness (N)", "纵向滑移刚度 (N)"},
+         &Record::longitudinal_slip_stiffness_newtons},
+        {"parameters.lateral_slip_stiffness_newtons", {"Lateral slip stiffness (N)", "横向滑移刚度 (N)"},
+         &Record::lateral_slip_stiffness_newtons},
+        {"parameters.lateral_stiffness_load_slope", {"Lateral stiffness load slope (N/N)", "横向滑移刚度载荷斜率 (N/N)"},
+         &Record::lateral_stiffness_load_slope},
+        {"parameters.sliding_slip", {"Sliding slip", "滑动滑移量"},
+         &Record::sliding_slip},
+        {"parameters.sliding_force_newtons", {"Sliding force (N)", "滑动力 (N)"},
+         &Record::sliding_force_newtons},
+        {"parameters.asymptotic_force_newtons", {"Asymptotic force (N)", "渐近力 (N)"},
+         &Record::asymptotic_force_newtons},
+        {"parameters.inflation_pressure_kilopascals", {"Inflation pressure (kPa)", "胎压 (kPa)"},
+         &Record::inflation_pressure_kilopascals},
+        {"parameters.nominal_width_meters", {"Nominal width (m)", "名义宽度 (m)"},
+         &Record::nominal_width_meters},
+        {"parameters.relaxation_length_meters", {"Relaxation length (m)", "松弛长度 (m)"},
+         &Record::relaxation_length_meters},
+        {"parameters.rolling_resistance_coefficient", {"Rolling resistance coefficient", "滚阻系数"},
+         &Record::rolling_resistance_coefficient},
+        {"parameters.effective_radius_coefficient", {"Effective rolling radius coefficient", "有效滚动半径系数"},
+         &Record::effective_radius_coefficient},
+        {"parameters.lateral_stiffness_newtons_per_meter", {"Lateral stiffness (N/m)", "横向刚度 (N/m)"},
+         &Record::lateral_stiffness_newtons_per_meter},
     });
 }
 
@@ -723,6 +776,8 @@ inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<
 template <typename Kind, typename State, typename Record, typename Visit>
 void VisitPropertyRecords(State* state, const std::string& initial_name, Record& record, Visit visit) {
     visit(record);
+    if constexpr (std::is_same_v<std::remove_cv_t<Record>, forces::TyreRoadContactDefinition>)
+        visit(record.parameters);
     if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         if (state && Kind::HasInitialRecord(record)) {
             auto& initial = state->*Kind::kInitialRecords;

@@ -1122,6 +1122,22 @@ Json EncodeChoiceOptions(const std::vector<ModelTreeChoiceOption>& options) {
     return listed;
 }
 
+std::vector<ModelTreeChoiceOption> ListTyreProperties(const std::filesystem::path& vehicles) {
+    std::vector<ModelTreeChoiceOption> options;
+    if (std::filesystem::is_directory(vehicles)) {
+        for (const auto& vehicle : std::filesystem::directory_iterator(vehicles)) {
+            const auto directory = vehicle.path() / "tyre_properties";
+            if (!std::filesystem::is_directory(directory)) continue;
+            for (auto option : ListJsonAssets(directory)) {
+                option.label = std::filesystem::path(option.value).lexically_relative(vehicles).generic_string();
+                options.push_back(std::move(option));
+            }
+        }
+    }
+    std::ranges::sort(options, {}, &ModelTreeChoiceOption::label);
+    return options;
+}
+
 Json EncodePanelAction(const orvd::vehicle_project_editing::ModelTreeChoiceAction& action) {
     return {{"command", action.command}, {"title", EncodeTitle(action.title)},
             {"parameter", action.parameter}, {"options", EncodeChoiceOptions(action.options)}};
@@ -1168,7 +1184,7 @@ Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {
 
 struct AssetCatalogue {
     std::filesystem::path data_root, examples_root;
-    std::vector<ModelTreeChoiceOption> geometries, cross_sections, irregularities;
+    std::vector<ModelTreeChoiceOption> geometries, cross_sections, irregularities, tyre_properties;
 };
 
 Json ListDefinitions(const Json& request) {
@@ -1185,7 +1201,8 @@ Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets
                      bool model_only) {
     Json nodes = Json::array();
     for (const ModelTreeNode& node : orvd::vehicle_project_editing::DescribeModelTree(
-             project, assets.geometries, assets.cross_sections, assets.irregularities, model_only)) {
+             project, assets.geometries, assets.cross_sections, assets.irregularities, model_only,
+             assets.tyre_properties)) {
         nodes.push_back(EncodeModelTreeNode(node));
     }
     return Json{{"nodes", std::move(nodes)}};
@@ -1848,6 +1865,13 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             return Accepted(id, open_session,
                             DescribeElementKinds(frame, open_session.model_only(), project, owner));
         }
+        if (command == "replace_tyre_parameters") {
+            const auto changed = open_session.ReplaceTyreParameters(
+                request.at("element_name").get<std::string>(),
+                orvd::configuration::LoadFe253ParametersFromJsonFile(request.at("parameters_path").get<std::string>()));
+            if (!changed) return RefusedEdit(id, changed.error());
+            return Accepted(id, open_session, Json::object());
+        }
         if (command == "replace_track_geometry") {
             open_session.ReplaceTrackGeometry(
                 orvd::configuration::LoadTrackGeometryRecordFromJsonFile(
@@ -1989,6 +2013,7 @@ int main(int argc, char** argv) {
             const auto irregularities = orvd::configuration::TrackIrregularityLibrary(assets.data_root);
             const auto library = irregularities.parent_path();
             assets.geometries = ListJsonAssets(library / "geometries");
+            assets.tyre_properties = ListTyreProperties(assets.data_root / "vehicle_library");
             assets.cross_sections = ListJsonAssets(library / "cross_sections");
             assets.irregularities = ListJsonAssets(irregularities);
             for (auto& option : assets.irregularities)

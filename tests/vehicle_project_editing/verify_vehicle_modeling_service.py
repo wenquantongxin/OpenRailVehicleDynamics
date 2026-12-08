@@ -68,9 +68,9 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 }
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
-DOMAINS = [("Globals", True), ("Bodies", True), ("World markers", True), ("Joints", True),
-           ("Force elements", True), ("Constraints", False), ("Wheel-rail", True), ("Track", True),
-           ("Subsystems", True)]
+DOMAINS = [("Globals", True), ("Bodies", True), ("World markers", True), ("Angle-driven frames", True),
+           ("Joints", True), ("Force elements", True), ("Constraints", False), ("Tyre-road", True),
+           ("Wheel-rail", True), ("Track", True), ("Subsystems", True)]
 SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
@@ -272,7 +272,7 @@ def require_model_tree(service, vehicle_name):
                for row, _ in rows)
     assert nodes[-1]["can_add_instance"]
     actions = {row["subject"]["settings"]: [action["command"] for action in row["actions"]]
-               for row, _ in rows if row["actions"]}
+               for row, _ in rows if row["actions"] and "settings" in row["subject"]}
     assert actions == {"track_geometry": ["replace_track_geometry"],
                        "track_cross_section": ["replace_track_cross_section"],
                        "track_irregularity": ["select_track_irregularity", "generate_track_irregularity",
@@ -1317,7 +1317,8 @@ def verify_instance_preview(service, root, templates, projects):
     instances = [row for row, _ in rows if row["subject"] and "instance" in row["subject"]]
     assert [row["subject"]["instance"] for row in instances] == ["car_1", "car_2", "car_2/payload", "car_3"]
     for row in instances:
-        assert [child["title"]["en"] for child in row["children"][:3]] == ["Bodies", "World markers", "Joints"]
+        assert [child["title"]["en"] for child in row["children"][:4]] == [
+            "Bodies", "World markers", "Angle-driven frames", "Joints"]
     address = "car_2/front_leading_wheelset"
     for kind, property_name in [("rigid_body", "mass_kilograms"), ("contact_carrier", "body_name")]:
         result = service.accepted("get_properties", subject={"element": {"kind": kind, "name": address}})["result"]

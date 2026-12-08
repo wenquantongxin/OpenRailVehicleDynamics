@@ -84,6 +84,7 @@ test('the catalogue offers cube and empty rail templates, then vehicle examples 
       ['GZ18', 'Rail vehicle', 'new_project_from_example'],
       ['three_car', 'Rail vehicle', 'new_project_from_example'],
       ['IRW', 'Rail vehicle', 'new_project_from_example'],
+      ['empty_road', 'Road vehicle', 'new_project_from_template'],
       ['VTT', 'Road vehicle', 'new_project_from_example'],
     ],
   );
@@ -91,11 +92,11 @@ test('the catalogue offers cube and empty rail templates, then vehicle examples 
     'vehicle_definition.json', 'tyre_properties/vtt_reference_tyre.json', 'visualization/visual_definition.json',
   ]);
   const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
-  for (const template of catalogue.slice(0, 2)) {
+  for (const template of catalogue.filter(entry => entry.open.command === 'new_project_from_template')) {
     assert.equal(template.open.arguments.directory, rootPath('apps/vehicle_modeling_web/project_templates'));
     assert.equal(template.open.arguments.name, template.name);
   }
-  for (const vehicle of catalogue.slice(2)) {
+  for (const vehicle of catalogue.filter(entry => entry.open.command === 'new_project_from_example')) {
     const template = vehicle.name === 'VTT' ? 'empty_road' : 'empty_rail';
     assert.equal(vehicle.open.arguments.run_template_path, rootPath(`apps/vehicle_modeling_web/project_templates/${template}.vehicle_project.json`));
     const simulation = vehicle.name === 'three_car' ? 'gz18' : vehicle.name.toLowerCase();

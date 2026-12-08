@@ -30,6 +30,15 @@ test('an empty form sends the name alone, so that the service’s defaults stand
   assert.deepEqual(readCreationForm(springKind, {}, blankEntries(springKind, {})), { outcome: 'ready', name: '', properties: {} });
 });
 
+test('editable text is sent as a property independently of the element name', () => {
+  const kind = { ...frameKind, properties: [...frameKind.properties,
+    { name: 'shared', title: { en: 'Channel', zh: '通道' }, editable: true, section: null, valueKind: 'text' as const }] };
+  const entries = blankEntries(kind, {});
+  assert.deepEqual(entries.shared, { valueKind: 'text', text: '' });
+  assert.deepEqual(readCreationForm(kind, {}, { ...entries, name: { valueKind: 'element_name', text: 'left' },
+    shared: { valueKind: 'text', text: 'steer' } }), { outcome: 'ready', name: 'left', properties: { shared: 'steer' } });
+});
+
 test('what is filled in is sent by property, the name on its own', () => {
   const blank = blankEntries(springKind, {});
   const entries: FormEntries = {

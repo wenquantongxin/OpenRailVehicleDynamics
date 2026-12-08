@@ -203,10 +203,10 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
   assert.equal(kinds.length, outline.elements.filter((element, index) => outline.elements[index - 1]?.kind !== element.kind).length);
   // The model tree holds every element of the outline exactly once, whatever it nests under what.
   const rows = treeRows(state.modelTree ?? fail('no model tree after opening'));
-  const settingsWithActions = rows.filter((row) => row.actions.length > 0);
-  assert.ok(settingsWithActions.length, `${vehicle.name} offers no settings actions`);
-  for (const row of settingsWithActions) {
-    assert.ok(row.subject && 'settings' in row.subject);
+  const rowsWithActions = rows.filter((row) => row.actions.length > 0);
+  assert.ok(rowsWithActions.some((row) => row.subject && 'settings' in row.subject), `${vehicle.name} offers no settings actions`);
+  for (const row of rowsWithActions) {
+    assert.ok(row.subject && ('settings' in row.subject || 'element' in row.subject));
     for (const action of row.actions) {
       assert.ok(action.command && action.title.en && action.title.zh);
       if ('fields' in action) {

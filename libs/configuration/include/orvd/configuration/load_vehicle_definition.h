@@ -39,4 +39,7 @@ namespace orvd::configuration {
 [[nodiscard]] VehicleDefinition LoadVehicleDefinitionFromJsonFile(
     const std::filesystem::path& configuration_path);
 
+[[nodiscard]] tyre_road_contact::Fe253Parameters LoadFe253ParametersFromJsonFile(
+    const std::filesystem::path& file);
+
 }  // namespace orvd::configuration

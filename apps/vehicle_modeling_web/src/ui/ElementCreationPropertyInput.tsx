@@ -23,6 +23,7 @@ export function ElementCreationPropertyInput(props: {
   const { property, entry, disabled, refused, onEntry } = props;
   switch (entry.valueKind) {
     case 'element_name':
+    case 'text':
       return (
         <div className="text-field">
           <input

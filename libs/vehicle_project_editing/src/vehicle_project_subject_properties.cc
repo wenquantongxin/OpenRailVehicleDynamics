@@ -72,6 +72,11 @@ PropertyDescription DescribeMember(std::string_view name, std::string Record::*)
     return Described(name, PropertyValueKind::kElementName);
 }
 
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name, internal::TextMember<Record>) {
+    return Described(name, PropertyValueKind::kText);
+}
+
 template <typename Record, typename Name>
 PropertyDescription DescribeMember(std::string_view name,
                                    const ReferenceMember<Record, Name>& reference) {
@@ -168,6 +173,8 @@ std::vector<PropertyDescription> Descriptions(const InitialStateReferenceFrame* 
         }
     };
     append(kRecordProperties<typename Kind::Record>);
+    if constexpr (std::is_same_v<typename Kind::Record, forces::TyreRoadContactDefinition>)
+        append(kRecordProperties<tyre_road_contact::Fe253Parameters>);
     if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         append(kRecordProperties<typename Kind::InitialRecord>);
     }
@@ -201,6 +208,11 @@ PropertyValue ReadMember(const Record& record, Eigen::Matrix3d Record::* member)
 template <typename Record>
 PropertyValue ReadMember(const Record& record, std::string Record::* member) {
     return ElementOwnName{record.*member};
+}
+
+template <typename Record>
+PropertyValue ReadMember(const Record& record, internal::TextMember<Record> text) {
+    return PropertyText{record.*text.member};
 }
 
 template <typename Record, typename Name>

@@ -153,7 +153,61 @@ void VerifyTorqueCoupleEdits(const ReferenceVehicle& gz18) {
             "removing the torque couple left its channel in the model");
 }
 
-// A force or carrier owns its initial record throughout the same undoable edits.
+void VerifySharedAngleChannels(const ReferenceVehicle& gz18) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
+    using vehicle_project_editing::PropertyText;
+    const Eigen::Vector3d origin{0.12, 0.24, 0.36};
+    const PropertyValuesByName fields{
+        {"parent_frame_name", ReferencedElementName{"carbody"}},
+        {"zero_position_in_parent_frame_meters", origin},
+        {"zero_rotation_in_parent_frame", vehicle_project_editing::PropertyOrientation{
+            .roll_pitch_yaw_radians = Eigen::Vector3d{0, 0, 0.25}}},
+        {"axis_in_parent_frame", Eigen::Vector3d{1, 0, 0}},
+        {"angle_channel_name", PropertyText{"steer"}}};
+    constexpr auto kind = ElementKind::kAngleDrivenFrame;
+    const auto left = RequireAccepted(session.AddElement(kind, "left", fields), "add left frame");
+    const auto right = RequireAccepted(session.AddElement(kind, "right", fields), "add right frame");
+    const auto frames = [&]() -> const auto& { return session.project().vehicle_definition.angle_driven_frames; };
+    const auto& frame = Named(frames(), "left");
+    Require(frame.zero_position_in_parent_frame_meters == origin &&
+                frame.zero_rotation_in_parent_frame(1, 0) > 0.24 &&
+                frame.axis_in_parent_frame == Eigen::Vector3d::UnitX() &&
+                frame.angle_channel_name == Named(frames(), "right").angle_channel_name,
+            "two frames must retain their geometry and share their selected channel");
+    RequireCheckPasses(session, "two angle-driven frames sharing a channel");
+    RequireAccepted(session.SetSubjectProperty(left, "angle_channel_name", PropertyText{"back"}),
+                    "change just the left frame's channel");
+    Require(Named(frames(), "left").angle_channel_name == "back" &&
+                Named(frames(), "right").angle_channel_name == "steer",
+            "editing a channel changed its owner or its other consumer");
+    RequireAccepted(session.SetSubjectProperty(left, "name", ElementOwnName{"front"}), "rename frame");
+    RequireAccepted(session.RemoveSubject(right), "remove frame");
+    Require(frames().size() == 1 && Named(frames(), "front").angle_channel_name == "back",
+            "renaming or removing a frame changed the surviving channel");
+}
+
+void VerifyTyreParameterEdit(const ReferenceVehicle& gz18) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
+    const auto tyre = RequireAccepted(session.AddElement(ElementKind::kTyreRoadContact, "wheel_tyre",
+        {{"wheel_body_name", ReferencedElementName{"front_leading_wheelset"}},
+         {"parameters.free_radius_meters", 0.45}, {"lateral_friction", 0.7}}), "add tyre");
+    RequireAccepted(session.SetSubjectProperty(tyre, "initial_state.lateral_force_newtons", 35.0),
+                    "set tyre initial force");
+    const auto before = session.project();
+    tyre_road_contact::Fe253Parameters replacement{};
+    replacement.free_radius_meters = 0.6;
+    RequireAccepted(session.ReplaceTyreParameters(tyre.name, replacement), "replace tyre parameters");
+    const auto& contact = session.project().vehicle_definition.tyre_road_contacts.front();
+    Require(contact.parameters.free_radius_meters == 0.6 && contact.lateral_friction == 0.7 &&
+                contact.longitudinal_friction == 1.0 && contact.wheel_body_name == "front_leading_wheelset" &&
+                session.project().initial_state == before.initial_state,
+            "loading tyre properties must preserve the wheel, road friction and initial state");
+    session.Undo();
+    Require(session.project().vehicle_definition.tyre_road_contacts.front().parameters.free_radius_meters == 0.45,
+            "undo must restore the original tyre parameters in one edit");
+}
+
+// An element owns its initial record throughout the same undoable edits.
 void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
     const auto opened = PlacedProjectWithContact(gz18);
     const auto check =
@@ -201,6 +255,8 @@ void VerifyInitialRecordsFollowEdits(const ReferenceVehicle& gz18) {
     check(vehicle_project::ElementKindRecords<ElementKind::kContactCarrier>{}, "carrier_name",
           {{"body_name", ReferencedElementName{gz18.definition.rigid_bodies.front().name}}},
           {"new_element", 0.0, 0.0});
+    check(vehicle_project::ElementKindRecords<ElementKind::kTyreRoadContact>{}, "name",
+          {{"wheel_body_name", ReferencedElementName{"front_leading_wheelset"}}}, {"new_element", 0.0});
 }
 
 // --- Removing ----------------------------------------------------------------
@@ -1043,6 +1099,8 @@ int main(int argc, char** argv) {
 
         VerifyAddingAForceElement(gz18);
         VerifyTorqueCoupleEdits(gz18);
+        VerifySharedAngleChannels(gz18);
+        VerifyTyreParameterEdit(gz18);
         VerifyInitialRecordsFollowEdits(gz18);
         VerifyRemovingBodies(gz18, irw);
         VerifyRenamingARigidBody(gz18);

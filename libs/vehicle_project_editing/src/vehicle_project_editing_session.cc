@@ -123,6 +123,11 @@ std::expected<ElementReference, SubjectEditRefusal> ValidateEditedElement(
         element.kind,
         [&]<typename KindRecords>(
             KindRecords) -> std::expected<ElementReference, SubjectEditRefusal> {
+            if constexpr (std::same_as<typename KindRecords::Record, configuration::VehicleAngleDrivenFrameDefinition>) {
+                const auto* frame = vehicle_project::FindElementRecord<KindRecords>(project, element.name);
+                if (auto error = vehicle_project::ProjectLocalNameError(frame->angle_channel_name))
+                    return std::unexpected(SubjectEditRefusal{element, "angle_channel_name", std::string(*error)});
+            }
             if constexpr (requires(const typename KindRecords::Record& record) {
                               RequireValidVisualPart(record);
                           }) {
@@ -457,6 +462,20 @@ const track_geometry::TrackGeometry& VehicleProjectEditingSession::ProjectLine()
         compiled_line_.emplace(configuration::BuildTrackGeometry(project_.track.value().geometry));
     }
     return *compiled_line_;
+}
+
+std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession::ReplaceTyreParameters(
+    const std::string& address, const tyre_road_contact::Fe253Parameters& parameters) {
+    constexpr auto kind = vehicle_project::ElementKind::kTyreRoadContact;
+    const auto [owner, name] = OwnerAndName(address);
+    return EditModel(owner, false, [&](auto& model, auto&) -> std::expected<ElementReference, SubjectEditRefusal> {
+        const ElementReference element{kind, name};
+        auto* tyre = vehicle_project::FindElementRecord<vehicle_project::ElementKindRecords<kind>>(model, name);
+        if (!tyre)
+            return std::unexpected(SubjectEditRefusal{element, {}, "no tyre contact named '" + name + "'"});
+        tyre->parameters = parameters;
+        return element;
+    });
 }
 
 void VehicleProjectEditingSession::ReplaceTrackGeometry(

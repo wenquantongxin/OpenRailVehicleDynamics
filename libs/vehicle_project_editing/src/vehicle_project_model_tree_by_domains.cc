@@ -208,10 +208,10 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     }
     rows.push_back(DescribeBodies(root, model, keys, joints, markers));
     rows.push_back(std::move(markers));
-    if (!model.vehicle_definition.angle_driven_frames.empty()) {
-        constexpr std::array frames{ElementKind::kAngleDrivenFrame};
-        rows.push_back(DescribeElementList(model, keys, "angle_driven_frames", {"Angle-driven frames", "输入转角坐标系"}, frames));
-    }
+    constexpr std::array frames{ElementKind::kAngleDrivenFrame};
+    auto angle_frames = DescribeElementList(model, keys, "angle_driven_frames", {"Angle-driven frames", "输入转角坐标系"}, frames);
+    angle_frames.creates.push_back({.kind = ElementKind::kAngleDrivenFrame});
+    rows.push_back(std::move(angle_frames));
     rows.push_back(std::move(joints));
     auto forces = DescribeElementList(model, keys, "force_elements", {"Force elements", "力元"},
                                       internal::kForceElementKinds);
@@ -223,11 +223,15 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     rows.push_back(std::move(forces));
 }
 
-void AppendTyreRoadRow(std::vector<ModelTreeNode>& rows, const auto& model, ElementRowKeys& keys) {
-    if (!model.vehicle_definition.tyre_road_contacts.empty()) {
-        constexpr std::array tyres{ElementKind::kTyreRoadContact};
-        rows.push_back(DescribeElementList(model, keys, "tyre_road", {"Tyre-road", "轮胎与路面"}, tyres));
-    }
+void AppendTyreRoadRow(std::vector<ModelTreeNode>& rows, const auto& model, ElementRowKeys& keys,
+                      const std::vector<ModelTreeChoiceOption>& tyre_properties) {
+    constexpr std::array tyres{ElementKind::kTyreRoadContact};
+    auto contacts = DescribeElementList(model, keys, "tyre_road", {"Tyre-road", "轮胎与路面"}, tyres);
+    contacts.creates.push_back({.kind = ElementKind::kTyreRoadContact});
+    for (auto& tyre : contacts.children)
+        tyre.actions.emplace_back(ModelTreeChoiceAction{"replace_tyre_parameters", "parameters_path",
+            {"Load tyre parameters", "载入轮胎参数"}, tyre_properties});
+    rows.push_back(std::move(contacts));
 }
 
 // The contact carriers, each with the interfaces naming it, then the
@@ -295,7 +299,8 @@ ModelTreeNode DescribeWheelRail(const VehicleProject& project, ElementRowKeys& k
 
 ModelTreeNode DescribeSubsystems(const VehicleProject& root,
                                  const std::vector<vehicle_project::SubsystemInstance>& instances,
-                                 const ElementRowKeys& parent) {
+                                 const ElementRowKeys& parent,
+                                 const std::vector<ModelTreeChoiceOption>& tyre_properties) {
     ModelTreeNode subsystems{.key = parent.DomainKey("subsystems"),
                              .title = Title{"Subsystems", "子系统"},
                              .adds_subsystem = true};
@@ -305,14 +310,14 @@ ModelTreeNode DescribeSubsystems(const VehicleProject& root,
         ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
         const auto& model = instance.model;
         AppendMechanicalRows(row.children, root, model, keys);
-        AppendTyreRoadRow(row.children, model, keys);
+        AppendTyreRoadRow(row.children, model, keys, tyre_properties);
         if (model.wheel_rail_contact_declaration) {
             ModelTreeNode contact{.key = keys.DomainKey("wheel_rail"),
                                   .title = Title{"Wheel-rail", "轮轨"}};
             contact.children.push_back(DescribeContactCarriers(*model.wheel_rail_contact_declaration, keys));
             row.children.push_back(std::move(contact));
         }
-        row.children.push_back(DescribeSubsystems(root, model.subsystems, keys));
+        row.children.push_back(DescribeSubsystems(root, model.subsystems, keys, tyre_properties));
         subsystems.children.push_back(std::move(row));
     }
     return subsystems;
@@ -323,7 +328,8 @@ ModelTreeNode DescribeSubsystems(const VehicleProject& root,
 std::vector<ModelTreeNode> DescribeModelTree(
     const VehicleProject& project, const std::vector<ModelTreeChoiceOption>& track_geometries,
     const std::vector<ModelTreeChoiceOption>& cross_sections,
-    const std::vector<ModelTreeChoiceOption>& irregularities, bool definition) {
+    const std::vector<ModelTreeChoiceOption>& irregularities, bool definition,
+    const std::vector<ModelTreeChoiceOption>& tyre_properties) {
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
     if (!definition)
@@ -333,11 +339,11 @@ std::vector<ModelTreeNode> DescribeModelTree(
         domains.push_back(NotProvidedRow(
             "constraints", {.en = "Constraints", .zh = "约束"},
             {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
-    AppendTyreRoadRow(domains, project, keys);
+    AppendTyreRoadRow(domains, project, keys, tyre_properties);
     if (definition) {
         if (RootContactDeclaration(project))
             domains.push_back(DescribeWheelRail(project, keys, false));
-        domains.push_back(DescribeSubsystems(project, project.subsystems, keys));
+        domains.push_back(DescribeSubsystems(project, project.subsystems, keys, tyre_properties));
         return domains;
     }
     domains.push_back(DescribeWheelRail(project, keys, true));
@@ -406,7 +412,7 @@ std::vector<ModelTreeNode> DescribeModelTree(
         track.note = kNotConfigured;
     }
     domains.push_back(std::move(track));
-    domains.push_back(DescribeSubsystems(project, project.subsystems, keys));
+    domains.push_back(DescribeSubsystems(project, project.subsystems, keys, tyre_properties));
     return domains;
 }
 
