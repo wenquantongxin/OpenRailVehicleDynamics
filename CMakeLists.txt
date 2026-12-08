@@ -163,8 +163,7 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     libs/scene_record
     libs/scene_stream
     libs/equilibrium
-    apps/simulate_project
-    apps/read_simulation_results
+    apps/vehicle_modeling_web
     apps/vtt_control)
 foreach(product_module_relative_path IN LISTS ORVD_PRODUCT_MODULE_DIRECTORIES)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${product_module_relative_path}/CMakeLists.txt")
@@ -178,7 +177,6 @@ add_subdirectory(tools/profile_conversion)
 add_subdirectory(tools/tyre_conversion)
 add_subdirectory(tools/dynamics_qualification)
 add_subdirectory(tools/scene_export)
-add_subdirectory(tools/vehicle_modeling_service)
 
 option(ORVD_BUILD_SIMPACK_REALTIME_TOOLS
        "Build the optional SIMPACK Realtime component and tools" OFF)
@@ -228,7 +226,11 @@ if(ORVD_BUILD_STATE_STREAM)
 endif()
 
 # --- Installable package ---
-set(ORVD_PRODUCT_COMMANDS orvd_simulate_project orvd_read_simulation_results orvd_simulate_vtt_ea)
+set(ORVD_PRODUCT_COMMANDS
+    orvd_vehicle_modeling_service
+    orvd_simulate_project
+    orvd_read_simulation_results
+    orvd_simulate_vtt_ea)
 # Installed products resolve co-installed libraries relative to the executable.
 # A separate shared dependency prefix is selected by the runtime loader environment.
 if(UNIX)

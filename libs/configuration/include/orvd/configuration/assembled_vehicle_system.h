@@ -87,7 +87,7 @@ class AssembledVehicleSystem {
         return *force_plan_;
     }
     [[nodiscard]] const forces::WheelRailContactForcePlan*
-    contact_force_plan() const {
+    wheel_rail_contact_force_plan() const {
         return contact_force_plan_.get();
     }
     [[nodiscard]] const forces::ActiveTorqueCouplePlan*

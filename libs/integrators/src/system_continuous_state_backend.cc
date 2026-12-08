@@ -61,7 +61,7 @@ static_assert(SelectParallelJacobianWorkerCount(32) == 32);
 
 [[nodiscard]] int ResolveParallelJacobianWorkerCount(
     const system_assembly::SystemInstance& system) {
-    if (system.contact_force_plan() == nullptr || omp_get_dynamic() != 0) {
+    if (system.wheel_rail_contact_force_plan() == nullptr || omp_get_dynamic() != 0) {
         return 0;
     }
     return SelectParallelJacobianWorkerCount(omp_get_max_threads());

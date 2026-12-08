@@ -33,7 +33,7 @@ async function save(page: Page) {
 
 test('rename a nested mount and instance, follow their links, and undo a connected removal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const root = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json'));
+  const root = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/empty_rail.vehicle_project.json'));
   root.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
   root.model.subsystems.push({ name: 'train', initial_values: {},
     definition: { data_file: 'vehicle_library/gz18/consists/three_car.json' } });

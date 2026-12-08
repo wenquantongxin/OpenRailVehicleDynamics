@@ -45,7 +45,7 @@ void PublishPassiveSimulationResult(
     const int positions = assembled.model().num_generalized_positions();
     const int velocities = assembled.model().num_generalized_velocities();
     const int series = assembled.force_plan().series_spring_damper_force_state_count();
-    const auto* contact = assembled.contact_force_plan();
+    const auto* contact = assembled.wheel_rail_contact_force_plan();
     metadata["assembled_state_and_force_layout"] = {
         {"generalized_position_count", positions},
         {"generalized_velocity_count", velocities},

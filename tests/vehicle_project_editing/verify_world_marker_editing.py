@@ -219,6 +219,6 @@ if __name__ == "__main__":
     executable, root = map(Path, sys.argv[1:])
     service = Service([executable, "--data-root", root])
     with tempfile.TemporaryDirectory() as directory:
-        verify(service, json.loads((root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json").read_text()),
+        verify(service, json.loads((root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json").read_text()),
                Path(directory))
     service.finish()

@@ -221,6 +221,31 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
             "restoring the force element did not locate the preserved invalid scale");
 }
 
+void VerifyTyreForceSettings(const std::filesystem::path& root) {
+    const auto settings = ProjectSettings::kSimulationSettings;
+    const std::string field = "tyre_lateral_force_absolute_tolerance_newtons";
+    auto project = vehicle_project::EditableProject(vehicle_project::ReadProjectDocument(
+        root / "vehicle_library/vtt/subsystem.json", root));
+    project.gravitational_acceleration_meters_per_second_squared = 9.81;
+    project.simulation = testing::kSimulationSettingsExample;
+    VehicleProjectEditingSession session(std::move(project), root);
+
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"newmark"}),
+                                          "select Newmark");
+    const auto readings = vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
+    Require(std::ranges::none_of(readings, [&](const auto& reading) { return reading.description.name == field; }),
+            "Newmark shows an ODE tolerance");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"cvode_bdf5"}),
+                                          "return to ODE");
+    Require(NumberOf(session.project(), settings, field) == 0.0,
+            "a newly selected ODE method must leave the tyre tolerance unset");
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, field);
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, field, 1e-9),
+                                          "set tyre lateral force tolerance");
+    Require(NumberOf(session.project(), settings, field) == 1e-9, "tyre tolerance edit did not reach the settings");
+    editing_verification::RequireCheckPasses(session, "ODE with the tyre tolerance supplied");
+}
+
 void VerifySubsystemForceSettings(const std::filesystem::path& root) {
     const auto car = vehicle_project::ReadProjectDocument(
         root / "tests/vehicle_project/subsystems/car.json", root);
@@ -258,7 +283,7 @@ void VerifySubsystemForceSettings(const std::filesystem::path& root) {
 void VerifyNestedDraftInvariants(const std::filesystem::path& root) {
     using vehicle_project::ElementKind;
     auto document = vehicle_project::ReadProjectDocument(
-        root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json", root);
+        root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json", root);
     auto local = document.model;
     auto& child = document.model.subsystems.emplace_back("sub", std::move(local)).model;
     auto& body = child.initial_state->free_bodies.front();
@@ -387,7 +412,7 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
     editing_verification::RequireCheckPasses(session, "edited cross section");
     const auto& project = session.project();
     const auto& rails = session.preview()->swept_sections;
-    const auto& contact_plan = *session.checked_assembly()->vehicle_system().contact_force_plan();
+    const auto& contact_plan = *session.checked_assembly()->vehicle_system().wheel_rail_contact_force_plan();
     Require(rails.size() == 2, "the cross section must draw both rails");
     const auto face = [&](const auto& points, contact::WheelSide side) {
         const auto& pose = contact_plan.pose_constants(side);
@@ -756,6 +781,7 @@ int main(int argc, char** argv) {
 
         VerifySettingsWords();
         VerifySeriesForceSettings(irw);
+        VerifyTyreForceSettings(argv[10]);
         VerifySubsystemForceSettings(argv[10]);
         VerifyNestedDraftInvariants(argv[10]);
         VerifyLineRefusalLocations(gz18);

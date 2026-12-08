@@ -88,12 +88,12 @@ test('the catalogue offers separate cube and empty rail templates, then the thre
   );
   const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
   for (const template of catalogue.slice(0, 2)) {
-    assert.equal(template.open.arguments.directory, rootPath('tools/vehicle_modeling_service/project_templates'));
+    assert.equal(template.open.arguments.directory, rootPath('apps/vehicle_modeling_web/project_templates'));
     assert.equal(template.open.arguments.name, template.name);
   }
   for (const vehicle of catalogue.slice(2)) {
-    assert.equal(vehicle.open.arguments.run_template_path, rootPath('tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json'));
+    assert.equal(vehicle.open.arguments.run_template_path, rootPath('apps/vehicle_modeling_web/project_templates/empty_rail.vehicle_project.json'));
     const simulation = vehicle.name === 'IRW' ? 'irw' : 'gz18';
-    assert.equal(vehicle.open.arguments.simulation_settings_path, rootPath(`tools/vehicle_modeling_service/project_templates/${simulation}.simulation.json`));
+    assert.equal(vehicle.open.arguments.simulation_settings_path, rootPath(`apps/vehicle_modeling_web/project_templates/${simulation}.simulation.json`));
   }
 });

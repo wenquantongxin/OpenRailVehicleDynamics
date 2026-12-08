@@ -36,7 +36,7 @@ void RequireFinite(const std::array<double, Size>& values,
 IrwFullStateControlObservationBinding::ResolvedBinding
 IrwFullStateControlObservationBinding::ResolveBinding(
     const AssembledVehicleSystem& assembled) {
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const auto* torque_plan = assembled.active_torque_plan();
     if (contact_plan == nullptr || torque_plan == nullptr ||
         contact_plan->carrier_count() !=
@@ -136,7 +136,7 @@ IrwFullStateControlObservationBinding::Observe(
     auto component = assembled_->system().GetMultibodyComponentView(
         context, assembled_->system().multibody_component());
     const auto& model = assembled_->model();
-    const auto& line = assembled_->contact_force_plan()->track_geometry();
+    const auto& line = assembled_->wheel_rail_contact_force_plan()->track_geometry();
 
     IrwFullStateControlMechanicalObservation observation;
     for (std::size_t axle = 0; axle < carrier_bodies_.size(); ++axle) {

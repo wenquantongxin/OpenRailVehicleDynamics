@@ -181,7 +181,7 @@ struct ControlledPatchObservation final {
     std::vector<ControlledPatchObservation>* patch_observations) {
     auto component = assembled.system().GetMultibodyComponentView(
         context, assembled.system().multibody_component());
-    assembled.contact_force_plan()->CalcAppliedForcesAndObservations(
+    assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), contact_workspace,
         context.wheel_rail_projection_station_hints_meters(),
         contact_wrenches, contact_observations);
@@ -463,7 +463,7 @@ void WritePatchObservations(
         output << observation.sample_index << '\t'
                << observation.time_nanoseconds << '\t'
                << observation.time_seconds << '\t'
-               << assembled.contact_force_plan()->interface_name(
+               << assembled.wheel_rail_contact_force_plan()->interface_name(
                       static_cast<int>(observation.interface_ordinal))
                << '\t' << observation.patch_ordinal << '\t'
                << patch.normal_force_newtons << '\t'
@@ -497,7 +497,7 @@ void WritePatchObservations(
     for (std::size_t i = 0; i < kAxles.size(); ++i) {
         const std::string suffix(kAxles[i]);
         carriers.push_back({
-            {"name", assembled.contact_force_plan()->carrier_name(static_cast<int>(i))},
+            {"name", assembled.wheel_rail_contact_force_plan()->carrier_name(static_cast<int>(i))},
             {"station_column", "station." + suffix},
             {"lateral_column", "lateral." + suffix},
             {"yaw_column", "source_body_yaw." + suffix},
@@ -506,7 +506,7 @@ void WritePatchObservations(
     for (std::size_t i = 0; i < kWheels.size(); ++i) {
         const std::string suffix(kWheels[i]);
         interfaces.push_back({
-            {"name", assembled.contact_force_plan()->interface_name(static_cast<int>(i))},
+            {"name", assembled.wheel_rail_contact_force_plan()->interface_name(static_cast<int>(i))},
             {"station_column", "rail_profile_reference_marker_track_station_meters." + suffix},
             {"patch_count_column", "patch_count." + suffix},
             {"normal_force_column", "N." + suffix},
@@ -611,7 +611,7 @@ void WriteMetadata(
            << ", \"vehicle_body_wrench_count\": "
            << assembled.force_plan().body_wrench_count()
            << ", \"contact_body_wrench_count\": "
-           << assembled.contact_force_plan()->body_wrench_count()
+           << assembled.wheel_rail_contact_force_plan()->body_wrench_count()
            << ", \"active_torque_body_wrench_count\": "
            << assembled.active_torque_plan()->body_wrench_count() << "},\n"
            << "  \"numerical_execution_contract\": {\n";
@@ -723,8 +723,8 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         assembled.model().num_generalized_velocities() != 74 ||
         assembled.force_plan().series_spring_damper_force_state_count() != 14 ||
         assembled.force_plan().body_wrench_count() != 112 ||
-        assembled.contact_force_plan() == nullptr ||
-        assembled.contact_force_plan()->body_wrench_count() != 8 ||
+        assembled.wheel_rail_contact_force_plan() == nullptr ||
+        assembled.wheel_rail_contact_force_plan()->body_wrench_count() != 8 ||
         assembled.active_torque_plan() == nullptr ||
         assembled.active_torque_plan()->body_wrench_count() != 16 ||
         accepted.time_seconds() != 0.0) {
@@ -798,7 +798,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
             numerical_recipe.velocity_absolute_tolerance,
             numerical_recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        CaptureExecutionConditions(*assembled.contact_force_plan());
+        CaptureExecutionConditions(*assembled.wheel_rail_contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved.vehicle_definition_path.string()},
@@ -820,10 +820,10 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         summary.maximum_bdf_order = order.get<int>();
     event_session.ConfirmBackendSynchronized();
 
-    auto contact_workspace = assembled.contact_force_plan()->CreateWorkspace();
+    auto contact_workspace = assembled.wheel_rail_contact_force_plan()->CreateWorkspace();
     std::vector<AppliedBodyWrench> contact_wrenches(
         static_cast<std::size_t>(
-            assembled.contact_force_plan()->body_wrench_count()));
+            assembled.wheel_rail_contact_force_plan()->body_wrench_count()));
     std::array<WheelRailContactInterfaceObservation, kWheelCount>
         contact_observations{};
     auto observation_context =

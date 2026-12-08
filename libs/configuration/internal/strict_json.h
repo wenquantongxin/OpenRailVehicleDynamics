@@ -97,6 +97,8 @@ inline void RequireExactKeys(const Json& object, const std::string& path,
 void RequireFiniteJsonNumbers(const Json& value, const std::string& path);
 
 [[nodiscard]] std::string RequireString(const Json& value, const std::string& path);
+[[nodiscard]] std::filesystem::path ReadFileReferencePath(const Json& value, const std::string& path,
+                                                          const char* key = "file");
 [[nodiscard]] bool RequireBool(const Json& value, const std::string& path);
 [[nodiscard]] std::size_t RequireIndex(const Json& value, const std::string& path);
 

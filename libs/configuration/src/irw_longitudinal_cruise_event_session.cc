@@ -42,7 +42,7 @@ void RequireFinite(const std::array<double, Size>& values,
 IrwLongitudinalCruiseEventSession::ResolvedBinding
 IrwLongitudinalCruiseEventSession::ResolveBinding(
     const AssembledVehicleSystem& assembled) {
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const auto* torque_plan = assembled.active_torque_plan();
     if (contact_plan == nullptr || torque_plan == nullptr ||
         contact_plan->carrier_count() !=

@@ -77,7 +77,7 @@ void CheckForcePlanSlices(const orvd::configuration::AssembledVehicleSystem& ass
     using orvd::system_assembly::SystemForcePlans;
 
     const auto* vehicle = &assembled.force_plan();
-    const auto* contact = assembled.contact_force_plan();
+    const auto* contact = assembled.wheel_rail_contact_force_plan();
     const auto* torque = assembled.active_torque_plan();
     const auto check = [&](SystemForcePlans plans, int vehicle_end, int contact_end, int total) {
         const SystemAssemblyDescription description(assembled.model(), plans);
@@ -182,7 +182,7 @@ ContactBatch EvaluateContactBatch(
     ContactBatch batch;
     const auto component = assembled.system().GetMultibodyComponentView(
         context, assembled.system().multibody_component());
-    assembled.contact_force_plan()->CalcAppliedForcesAndObservations(
+    assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), workspace,
         context.wheel_rail_projection_station_hints_meters(), batch.wrenches,
         batch.observations);
@@ -208,7 +208,7 @@ int main(int argc, char** argv) {
             {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
         const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& assembled = *scenario.vehicle_system;
-        const auto* contact_plan = assembled.contact_force_plan();
+        const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
         const auto* active_torque_plan = assembled.active_torque_plan();
         Require(contact_plan != nullptr,
                 "the assembled system lost its IRW contact plan");
@@ -231,7 +231,7 @@ int main(int argc, char** argv) {
                         kVehicleWrenchCount &&
                     assembled.system().vehicle_body_wrench_count() ==
                         kVehicleWrenchCount &&
-                    assembled.system().contact_body_wrench_count() ==
+                    assembled.system().wheel_rail_body_wrench_count() ==
                         kContactWrenchCount &&
                     assembled.system().active_torque_body_wrench_count() ==
                         kActiveTorqueWrenchCount &&

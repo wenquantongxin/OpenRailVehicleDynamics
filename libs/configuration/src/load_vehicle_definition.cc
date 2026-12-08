@@ -10,7 +10,7 @@ VehicleDefinition LoadVehicleDefinitionFromJsonFile(
     const std::filesystem::path& configuration_path) {
     const auto root = strict_json::ParseStrictJson(
         strict_json::ReadWholeFile(configuration_path, "vehicle definition"));
-    auto vehicle = internal::DecodeVehicleDefinitionFromJson(root, "$");
+    auto vehicle = internal::DecodeVehicleDefinitionFromJson(root, "$", configuration_path);
     internal::RequireVehicleDefinitionInvariants(vehicle, "$");
     internal::RequireMechanicalFileNames(root, "$");
     return vehicle;

@@ -2,13 +2,13 @@
 
 #include <filesystem>
 
-#include "orvd/configuration/vtt_control_event_session.h"
+#include "orvd/configuration/vtt_straight_line_event_session.h"
 #include "orvd/control/vtt_straight_line_controller.h"
 
 namespace orvd::configuration {
 
 struct VttStraightLineControllerAsset {
-    VttControlBinding binding;
+    VttStraightLineBinding binding;
     control::VttStraightLineGains gains;
 };
 

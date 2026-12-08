@@ -1,5 +1,5 @@
 // The modelling service's answers, as the interface reads them. The protocol
-// is stated at the top of tools/vehicle_modeling_service/vehicle_modeling_service.cc.
+// is stated at the top of apps/vehicle_modeling_web/modeling_service/vehicle_modeling_service.cc.
 // Answers come from our own service, so they are read leniently: only the
 // fields the interface uses are read, unknown fields are ignored, and a field
 // that is used but missing or of the wrong shape fails loudly.

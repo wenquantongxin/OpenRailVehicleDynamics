@@ -139,7 +139,7 @@ std::vector<AppliedBodyWrench> EvaluateContactForces(
     const AssembledMechanicalSystem& scenario,
     orvd::forces::WheelRailContactForceWorkspace& workspace) {
     const auto& assembled = *scenario.vehicle_system;
-    const auto* plan = assembled.contact_force_plan();
+    const auto* plan = assembled.wheel_rail_contact_force_plan();
     std::vector<AppliedBodyWrench> wrenches(
         static_cast<std::size_t>(plan->body_wrench_count()));
     auto view = assembled.system().GetMultibodyComponentView(
@@ -157,7 +157,7 @@ EvaluateContactObservations(
     const AssembledMechanicalSystem& scenario,
     orvd::forces::WheelRailContactForceWorkspace& workspace) {
     const auto& assembled = *scenario.vehicle_system;
-    const auto* plan = assembled.contact_force_plan();
+    const auto* plan = assembled.wheel_rail_contact_force_plan();
     std::array<AppliedBodyWrench, 8> wrenches;
     std::array<orvd::forces::WheelRailContactInterfaceObservation, 8>
         observations;
@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
     const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
 
     const auto& assembled = *scenario.vehicle_system;
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     Require(contact_plan != nullptr, "the assembled system lost its contact plan");
     if (contact_plan == nullptr) {
         return 1;
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
                 contact_plan->body_wrench_count() == 8,
             "the GZ18 plan does not have eight fixed contact interfaces");
     Require(assembled.system().vehicle_body_wrench_count() == 56 &&
-                assembled.system().contact_body_wrench_count() == 8,
+                assembled.system().wheel_rail_body_wrench_count() == 8,
             "the two force families do not occupy the expected fixed slices");
     Require(assembled.system().continuous_state_size() == 109,
             "contact changed the GZ18 continuous-state dimension");
@@ -648,9 +648,9 @@ int main(int argc, char** argv) {
     const auto yawed_zero_field_scenario =
         orvd::configuration::AssembleMechanicalSystem(yawed_input);
     const auto* yawed_plan =
-        yawed_scenario.vehicle_system->contact_force_plan();
+        yawed_scenario.vehicle_system->wheel_rail_contact_force_plan();
     const auto* yawed_zero_field_plan =
-        yawed_zero_field_scenario.vehicle_system->contact_force_plan();
+        yawed_zero_field_scenario.vehicle_system->wheel_rail_contact_force_plan();
     Require(yawed_plan->track_irregularity_field() ==
                 fixture_irregularity_address,
             "the contact plan did not expose its owned irregularity field");

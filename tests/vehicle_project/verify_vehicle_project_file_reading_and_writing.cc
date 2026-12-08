@@ -596,9 +596,35 @@ void VerifyRoadRecordRoundtrip(const std::filesystem::path& directory) {
 
     const auto mechanical_file = directory / "mechanics.json";
     const auto document = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(location)));
-    WriteBytes(mechanical_file, document.at("model").at("vehicle_definition").dump());
-    const auto loaded = configuration::LoadVehicleDefinitionFromJsonFile(mechanical_file);
+    auto definition = document.at("model").at("vehicle_definition");
+    WriteBytes(mechanical_file, definition.dump());
+    const auto read_mechanics = [&] {
+        return configuration::LoadVehicleDefinitionFromJsonFile(mechanical_file);
+    };
+    const auto loaded = read_mechanics();
     Require(configuration_record_comparison::Same(mechanics, loaded), "standalone mechanics changed");
+
+    auto& parameters = definition.at("tyre_road_contacts").at(0).at("parameters");
+    const auto original = parameters;
+    const auto file = directory / "properties.json";
+    parameters = {{"file", file.filename().string()}};
+    WriteBytes(mechanical_file, definition.dump());
+    constexpr std::string_view parameters_path = "$.tyre_road_contacts[0].parameters";
+    RequireRefusal<std::runtime_error>(read_mechanics, {parameters_path, file.string()},
+                                      "a missing parameter file");
+    WriteBytes(file, original.dump());
+    Require(configuration_record_comparison::Same(loaded, read_mechanics()), "referenced parameters changed");
+    auto invalid_parameters = original;
+    invalid_parameters.erase("relaxation_length_meters");
+    WriteBytes(file, invalid_parameters.dump());
+    RequireRefusal<std::invalid_argument>(
+        read_mechanics, {parameters_path, file.string(), "relaxation_length_meters", "required"},
+        "an incomplete parameter file");
+    invalid_parameters = original;
+    invalid_parameters["extra"] = 1.0;
+    WriteBytes(file, invalid_parameters.dump());
+    RequireRefusal<std::invalid_argument>(
+        read_mechanics, {parameters_path, file.string(), "extra", "unknown"}, "an extra parameter field");
 
     const auto invalid_path = directory / "invalid_channel.json";
     for (const auto& [family, field] : {std::pair{"angle_driven_frames", "angle_channel_name"},
@@ -782,7 +808,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     };
     const auto cube_file =
         data_root /
-        "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json";
+        "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json";
     auto cube = Json::parse(ReadBytes(cube_file));
     auto& cube_model = cube.at("model");
     auto& original_body = cube_model.at("initial_state").at("free_bodies").at(0);

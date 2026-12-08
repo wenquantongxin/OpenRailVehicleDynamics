@@ -138,6 +138,44 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
     assert not filecmp.cmp(result / "contact_patches.tsv", other / "contact_patches.tsv", shallow=False)
 
 
+def verify_tyre_parameter_snapshot(root, command, service, scratch):
+    source = scratch / "tyre-source"
+    vehicle = shutil.copytree(root / "vehicle_library/vtt", source / "vehicle")
+    parameters = read_json(vehicle / "tyre_properties/vtt_reference_tyre.json")
+
+    # The subsystem manifest and the mechanical file have different directories.
+    car = read_json(vehicle / "subsystem.json")
+    car["model"]["vehicle_definition"] = {"file": "vehicle/vehicle_definition.json"}
+    write_json(source / "car.json", car)
+    project = read_json(root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json")
+    children = project["model"]["subsystems"]
+    children.append({"name": "car", "definition": {"file": "car.json"}, "initial_values": {}})
+    write_json(source / "module.json", {"model": project["model"], "run": None})
+    children.insert(0, {"name": "module", "definition": {"file": "module.json"}, "initial_values": {}})
+    simulation = project["run"]["simulation"]
+    step = simulation["sample_period_nanoseconds"]
+    simulation.update(duration_nanoseconds=step, frame_period_nanoseconds=step)
+    simulation["integration"]["tyre_lateral_force_absolute_tolerance_newtons"] = 1e-6
+    write_json(source / "imported.vehicle_project.json", project)
+
+    saved = scratch / "tyre-saved"
+    saved.mkdir()
+    with editing_session(service, root) as request:
+        request("open_vehicle_project", directory=str(source), name="imported")
+        request("save_vehicle_project_as", directory=str(saved), name="owned")
+        frozen = Path(request("freeze_project", directory=str(scratch / "tyre-frozen"))["result"]["file"])
+    (vehicle / "tyre_properties").rename(scratch / "removed-properties")
+    for file in (saved / "owned.vehicle_project.json", frozen):
+        nested, direct = read_json(file)["model"]["subsystems"]
+        for model in (direct["model"], nested["model"]["subsystems"][0]["model"]):
+            tyres = model["vehicle_definition"]["tyre_road_contacts"]
+            assert len(tyres) == 12 and all(tyre["parameters"] == parameters for tyre in tyres)
+        output = file.parent / "result"
+        simulate(command, file, file.parent, output)
+        layout = read_json(output / "metadata.json")["assembled_state_and_force_layout"]
+        assert layout["tyre_lateral_force_state_count"] == 24
+
+
 def verify_mixed_snapshot(root, command, service, reader, scratch):
     data, source, saved = [scratch / name for name in ("data", "sources", "saved")]
     source.mkdir()
@@ -145,7 +183,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
     shutil.copytree(root / "vehicle_library/gz18", data / "vehicle_library/gz18",
                     ignore=shutil.ignore_patterns("reference_models"))
     shutil.copytree(root / "track_library", data / "track_library")
-    cube = root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json"
+    cube = root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
     shutil.copyfile(cube, source / "cube.json")
     # Preview and run assembly report the same declaration when a child needs a track.
     missing_track = read_json(cube)
@@ -248,7 +286,7 @@ def verify_mixed_snapshot(root, command, service, reader, scratch):
 
 
 def verify_world_joints(root, command, service, reader, scratch):
-    template = root / "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json"
+    template = root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
     tilt = [0, -math.pi / 2, 0]  # Local x is vertical in the world.
     end = 1_000_000_000
     models = {}
@@ -359,3 +397,4 @@ if __name__ == "__main__":
         verify_three_car(root, command, service, benchmark, reader, scratch)
         verify_root_contact_settings(root, command, service, reader, scratch)
         verify_mixed_snapshot(root, command, service, reader, scratch)
+        verify_tyre_parameter_snapshot(root, command, service, scratch)

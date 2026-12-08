@@ -1683,14 +1683,13 @@ def verify_visual_references(service, gz18, projects):
 
 def main():
     vehicle_library = Path(sys.argv[2]).resolve() / "vehicle_library"
-    templates = (Path(sys.argv[2]).resolve() / "tools" / "vehicle_modeling_service" /
-                 "project_templates")
+    templates = vehicle_library.parent / "apps/vehicle_modeling_web/project_templates"
     work_directory = Path(sys.argv[3]).resolve()
     service_command = [str(Path(sys.argv[1]).resolve()), "--data-root", str(vehicle_library.parent),
                        "--examples-root", str(work_directory / "examples")]
     shutil.rmtree(work_directory, ignore_errors=True)
     work_directory.mkdir(parents=True)
-    gz18, irw = ({"simulation_settings_path": str(vehicle_library.parent / "tools/vehicle_modeling_service/project_templates" / (name + ".simulation.json")),
+    gz18, irw = ({"simulation_settings_path": str(templates / (name + ".simulation.json")),
                   "track_cross_section_path": str(vehicle_library.parent / "track_library/cross_sections/standard_gauge.json"),
                   "track_geometry_path": str(vehicle_library.parent / "track_library/geometries/straight_level_2000m.json"),
                   "vehicle_definition_path": str(vehicle_library / name / "vehicle_definition.json"),

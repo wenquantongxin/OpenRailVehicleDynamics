@@ -1198,14 +1198,14 @@ add_test(NAME verify_irw_longitudinal_cruise_event_session
 set_tests_properties(verify_irw_longitudinal_cruise_event_session PROPERTIES
     PROCESSORS 32)
 
-add_executable(verify_vtt_control_event_session
+add_executable(verify_vtt_straight_line_event_session
     configuration/load_vtt_straight_line_controller_header_self_containment.cc
-    configuration/vtt_control_event_session_header_self_containment.cc
-    configuration/verify_vtt_control_event_session.cc)
-orvd_configure_first_party_target(verify_vtt_control_event_session)
-target_link_libraries(verify_vtt_control_event_session PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
-add_test(NAME verify_vtt_control_event_session
-         COMMAND verify_vtt_control_event_session ${CMAKE_SOURCE_DIR}
+    configuration/vtt_straight_line_event_session_header_self_containment.cc
+    configuration/verify_vtt_straight_line_event_session.cc)
+orvd_configure_first_party_target(verify_vtt_straight_line_event_session)
+target_link_libraries(verify_vtt_straight_line_event_session PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
+add_test(NAME verify_vtt_straight_line_event_session
+         COMMAND verify_vtt_straight_line_event_session ${CMAKE_SOURCE_DIR}
              ${CMAKE_SOURCE_DIR}/controller_library/vtt/straight_line_controller.json)
 
 add_executable(verify_vtt_ea_mpc_event_session
@@ -1991,7 +1991,7 @@ target_include_directories(verify_vehicle_project_templates PRIVATE ${CMAKE_CURR
 target_link_libraries(verify_vehicle_project_templates PRIVATE orvd_vehicle_project_editing)
 add_test(NAME verify_vehicle_project_templates
          COMMAND verify_vehicle_project_templates
-             ${CMAKE_SOURCE_DIR}/tools/vehicle_modeling_service/project_templates
+             ${CMAKE_SOURCE_DIR}/apps/vehicle_modeling_web/project_templates
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-templates)
 
 # Editing sessions resolve external assets under the supplied data root.

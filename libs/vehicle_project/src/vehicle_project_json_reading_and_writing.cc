@@ -289,14 +289,15 @@ Json EncodeSubsystemDefinition(const SubsystemDefinition& model) {
 }
 
 SubsystemDefinition DecodeSubsystemDefinition(const Json& model,
-                                              const configuration::ResolvedStartupState* startup) {
+                                              const configuration::ResolvedStartupState* startup,
+                                              const std::filesystem::path& mechanical_file) {
     RequireExactKeys(model, "$.model",
                      {"vehicle_definition", "wheel_rail_contact_declaration", "visual_definition",
                       "initial_state", "element_groups", "subsystems"});
     RequireArray(model.at("subsystems"), "$.model.subsystems");
     SubsystemDefinition definition{
         .vehicle_definition = configuration::internal::DecodeVehicleDefinitionFromJson(
-            model.at("vehicle_definition"), "$.model.vehicle_definition"),
+            model.at("vehicle_definition"), "$.model.vehicle_definition", mechanical_file),
         .wheel_rail_contact_declaration = std::nullopt,
         .visual_definition = std::nullopt,
         .initial_state = std::nullopt,

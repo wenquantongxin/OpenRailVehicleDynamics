@@ -33,7 +33,7 @@ namespace orvd::vehicle_project::internal {
 
 [[nodiscard]] SubsystemDefinition DecodeSubsystemDefinition(
     const configuration::strict_json::Json& model,
-    const configuration::ResolvedStartupState* startup);
+    const configuration::ResolvedStartupState* startup, const std::filesystem::path& mechanical_file);
 [[nodiscard]] configuration::strict_json::Json EncodeSubsystemDefinition(
     const SubsystemDefinition& model);
 

@@ -53,7 +53,7 @@ test('the selected hinged body shows its centre of mass at the pivot until its m
   const { page, directory, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
   await page.setViewportSize({ width: 1000, height: 810 });
-  const doc = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'));
+  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
   const { vehicle_definition, initial_state, visual_definition } = doc.model;
   vehicle_definition.rigid_bodies[0].moves_freely_in_world = false;
   vehicle_definition.revolute_joints = [{ name: 'hinge', parent_frame_name: 'world', child_frame_name: 'body',

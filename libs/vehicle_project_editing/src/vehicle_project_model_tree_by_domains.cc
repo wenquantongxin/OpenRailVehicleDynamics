@@ -220,6 +220,9 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     for (const auto& couple : model.vehicle_definition.active_torque_couples)
         forces.children.push_back(ElementRow(keys, {ElementKind::kActiveTorqueCouple, couple.channel_name}));
     rows.push_back(std::move(forces));
+}
+
+void AppendTyreRoadRow(std::vector<ModelTreeNode>& rows, const auto& model, ElementRowKeys& keys) {
     if (!model.vehicle_definition.tyre_road_contacts.empty()) {
         constexpr std::array tyres{ElementKind::kTyreRoadContact};
         rows.push_back(DescribeElementList(model, keys, "tyre_road", {"Tyre-road", "轮胎与路面"}, tyres));
@@ -301,6 +304,7 @@ ModelTreeNode DescribeSubsystems(const VehicleProject& root,
         ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
         const auto& model = instance.model;
         AppendMechanicalRows(row.children, root, model, keys);
+        AppendTyreRoadRow(row.children, model, keys);
         if (model.wheel_rail_contact_declaration) {
             ModelTreeNode contact{.key = keys.DomainKey("wheel_rail"),
                                   .title = Title{"Wheel-rail", "轮轨"}};
@@ -324,15 +328,17 @@ std::vector<ModelTreeNode> DescribeModelTree(
     if (!definition)
         domains.push_back(DescribeGlobals());
     AppendMechanicalRows(domains, project, project, keys);
+    if (!definition)
+        domains.push_back(NotProvidedRow(
+            "constraints", {.en = "Constraints", .zh = "约束"},
+            {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
+    AppendTyreRoadRow(domains, project, keys);
     if (definition) {
         if (RootContactDeclaration(project))
             domains.push_back(DescribeWheelRail(project, keys, false));
         domains.push_back(DescribeSubsystems(project, project.subsystems, keys));
         return domains;
     }
-    domains.push_back(NotProvidedRow(
-        "constraints", {.en = "Constraints", .zh = "约束"},
-        {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
     domains.push_back(DescribeWheelRail(project, keys, true));
     ModelTreeNode track{.key = "track", .title = Title{"Track", "线路"}};
     if (project.track) {

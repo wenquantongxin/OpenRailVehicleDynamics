@@ -5,14 +5,14 @@
       "title": { "en": "Single rigid body", "zh": "单个刚体" },
       "description": { "en": "Free cube, 1 m per side, 1 kg.", "zh": "自由立方体，边长 1 m，质量 1 kg。" },
       "category": { "en": "General", "zh": "通用" },
-      "source": { "vehicle_project_template": { "directory": "../../tools/vehicle_modeling_service/project_templates", "name": "single_body" } }
+      "source": { "vehicle_project_template": { "directory": "project_templates", "name": "single_body" } }
     },
     {
       "name": "empty_rail",
       "title": { "en": "Empty rail project", "zh": "空轨道工程" },
       "description": { "en": "2,000 m of straight, level, standard-gauge track. Add subsystems to build the model.", "zh": "2000 m 平直线路，标准轨距。添加子系统组合模型。" },
       "category": { "en": "Rail vehicle", "zh": "轨道车辆" },
-      "source": { "vehicle_project_template": { "directory": "../../tools/vehicle_modeling_service/project_templates", "name": "empty_rail" } }
+      "source": { "vehicle_project_template": { "directory": "project_templates", "name": "empty_rail" } }
     },
     {
       "name": "GZ18",
@@ -29,8 +29,8 @@
             "startup_states/moving_startup_60kmh.json",
             "wheel_profiles/gz18_reference_wheel_profile.json"
           ],
-          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
-          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json"
+          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "project_templates/gz18.simulation.json"
         }
       }
     },
@@ -43,8 +43,8 @@
         "example": {
           "file": "vehicle_library/gz18/consists/three_car.json",
           "resources": [],
-          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
-          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/gz18.simulation.json"
+          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "project_templates/gz18.simulation.json"
         }
       }
     },
@@ -63,8 +63,8 @@
             "startup_states/moving_startup_60kmh.json",
             "wheel_profiles/irw_reference_wheel_profile.json"
           ],
-          "run_template_path": "../../tools/vehicle_modeling_service/project_templates/empty_rail.vehicle_project.json",
-          "simulation_settings_path": "../../tools/vehicle_modeling_service/project_templates/irw.simulation.json"
+          "run_template_path": "project_templates/empty_rail.vehicle_project.json",
+          "simulation_settings_path": "project_templates/irw.simulation.json"
         }
       }
     }

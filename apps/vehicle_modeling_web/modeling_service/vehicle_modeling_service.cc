@@ -7,9 +7,8 @@
 // project file follows lives there. It opens a vehicle from its own files, a
 // project from its project file, or a new project from a template. It saves
 // <name>.vehicle_project.json and publishes its imported datasets beside it in
-// the directory a request names. A template is a project file it reads and
-// never writes; those that come with it are in project_templates beside this
-// file.
+// the directory a request names. Bundled templates are read-only project files
+// in project_templates beside the starting point catalogue.
 //
 // PROTOCOL
 //

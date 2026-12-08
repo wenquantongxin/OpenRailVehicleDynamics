@@ -194,7 +194,7 @@ struct SceneRecordExport final {
     constexpr const char* kCarrierTrackFrame =
         "Track-T at the body's projected station; +y right, +z down";
     std::vector<ScalarDefinition> definitions;
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const auto add_track_coordinates = [&](const std::string& body, bool carrier) {
         definitions.push_back(ScalarDefinition{
             body + ".track_station_meters", "m", "track inertial frame",
@@ -272,7 +272,7 @@ void WriteSceneTrack(const configuration::AssembledVehicleSystem& assembled,
                      SceneRecordExport* scene_export) {
     constexpr double kMarginMeters = 25.0;
     constexpr double kSpacingMeters = 0.5;
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const double begin =
         scene_export->minimum_carrier_station_meters - kMarginMeters;
     const double end =
@@ -453,13 +453,13 @@ void WriteMetadata(const std::filesystem::path& path,
            << "    \"vehicle_body_wrench_count\": " << assembled.force_plan().body_wrench_count()
            << ",\n"
            << "    \"contact_body_wrench_count\": "
-           << assembled.contact_force_plan()->body_wrench_count() << "\n"
+           << assembled.wheel_rail_contact_force_plan()->body_wrench_count() << "\n"
            << "  },\n"
            << "  \"continuous_state_observation_contract\": "
            << vehicle_simulation::SerializeContinuousStateObservationContract(clock) << ",\n"
            << "  \"physical_observation_contract\": ";
     vehicle_simulation::WriteContactObservationColumns(
-        output, *assembled.contact_force_plan(), "orvd.qualification_physical_observations.v1");
+        output, *assembled.wheel_rail_contact_force_plan(), "orvd.qualification_physical_observations.v1");
     output << ",\n"
            << "  \"numerical_execution_contract\": {\n";
     for (const auto& [key, value] : numerical_metadata.items()) {
@@ -491,11 +491,11 @@ void WriteMetadata(const std::filesystem::path& path,
            << clock.terminal_time_nanoseconds() << ",\n"
            << "  \"sample_count\": " << clock.sample_count() << ",\n"
            << "  \"base_track_definition_interval_meters\": ["
-           << assembled.contact_force_plan()
+           << assembled.wheel_rail_contact_force_plan()
                   ->track_geometry()
                   .start_track_station_meters()
            << ", "
-           << assembled.contact_force_plan()
+           << assembled.wheel_rail_contact_force_plan()
                   ->track_geometry()
                   .end_track_station_meters()
            << "],\n"
@@ -647,7 +647,7 @@ QualificationRunSummary RunVehicleQualification(
                                                 recipe.generalized_velocity_absolute_tolerance,
                                                 recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
-        CaptureExecutionConditions(*assembled.contact_force_plan());
+        CaptureExecutionConditions(*assembled.wheel_rail_contact_force_plan());
     auto failure_metadata = numerics.metadata;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved_run_configuration.vehicle_definition_path.string()},

@@ -14,7 +14,7 @@ void WriteObservationHeader(std::ofstream* output,
                             std::span<const std::string> representative_body_names,
                             std::span<const std::string> world_body_names) {
     WriteSampleColumns(*output);
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier)
         WriteQuantityColumns(*output, kBodyTrackColumns, contact_plan->carrier_name(carrier));
     for (int interface = 0; interface < contact_plan->interface_count();
@@ -82,7 +82,7 @@ void PassiveContactSamples::WritePatchObservation(
     output << observation.sample_index << '\t'
             << observation.time_nanoseconds << '\t'
             << observation.time_seconds << '\t'
-            << assembled_.contact_force_plan()->interface_name(
+            << assembled_.wheel_rail_contact_force_plan()->interface_name(
                    static_cast<int>(observation.interface_ordinal))
             << '\t' << observation.patch_ordinal << '\t'
             << patch.normal_force_newtons << '\t'

@@ -1797,7 +1797,7 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
     VehicleProjectEditingSession session(project, root);
     editing_verification::RequireCheckPasses(session, "nominal track");
     const auto nominal_assembly = session.checked_assembly();
-    const auto& nominal_contact = *nominal_assembly->vehicle_system().contact_force_plan();
+    const auto& nominal_contact = *nominal_assembly->vehicle_system().wheel_rail_contact_force_plan();
     const std::array pages{ProjectSettings::kAlignment, ProjectSettings::kLevel,
                            ProjectSettings::kGaugeNarrowing, ProjectSettings::kTrackRoll};
     const auto same_bits = [](double a, double b) {

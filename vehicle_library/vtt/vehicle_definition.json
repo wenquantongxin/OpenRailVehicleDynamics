@@ -1720,23 +1720,7 @@
       "longitudinal_friction": 1.0,
       "name": "car1_fl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car1_fl_wheel"
     },
@@ -1745,23 +1729,7 @@
       "longitudinal_friction": 1.0,
       "name": "car1_fr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car1_fr_wheel"
     },
@@ -1770,23 +1738,7 @@
       "longitudinal_friction": 1.0,
       "name": "car1_rl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car1_rl_wheel"
     },
@@ -1795,23 +1747,7 @@
       "longitudinal_friction": 1.0,
       "name": "car1_rr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car1_rr_wheel"
     },
@@ -1820,23 +1756,7 @@
       "longitudinal_friction": 1.0,
       "name": "car2_fl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car2_fl_wheel"
     },
@@ -1845,23 +1765,7 @@
       "longitudinal_friction": 1.0,
       "name": "car2_fr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car2_fr_wheel"
     },
@@ -1870,23 +1774,7 @@
       "longitudinal_friction": 1.0,
       "name": "car2_rl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car2_rl_wheel"
     },
@@ -1895,23 +1783,7 @@
       "longitudinal_friction": 1.0,
       "name": "car2_rr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car2_rr_wheel"
     },
@@ -1920,23 +1792,7 @@
       "longitudinal_friction": 1.0,
       "name": "car3_fl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car3_fl_wheel"
     },
@@ -1945,23 +1801,7 @@
       "longitudinal_friction": 1.0,
       "name": "car3_fr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car3_fr_wheel"
     },
@@ -1970,23 +1810,7 @@
       "longitudinal_friction": 1.0,
       "name": "car3_rl_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car3_rl_wheel"
     },
@@ -1995,23 +1819,7 @@
       "longitudinal_friction": 1.0,
       "name": "car3_rr_tyre",
       "parameters": {
-        "asymptotic_force_newtons": 14433.932167794917,
-        "effective_radius_coefficient": 1.0,
-        "free_radius_meters": 0.5,
-        "inflation_pressure_kilopascals": 500.0,
-        "lateral_slip_stiffness_newtons": 342000.0,
-        "lateral_stiffness_load_slope": 6.156,
-        "lateral_stiffness_newtons_per_meter": 0.0,
-        "longitudinal_slip_stiffness_newtons": 298257.77444735856,
-        "nominal_friction": 0.84,
-        "nominal_load_newtons": 45000.0,
-        "nominal_width_meters": 0.25,
-        "relaxation_length_meters": 0.59,
-        "rolling_resistance_coefficient": 0.0,
-        "sliding_force_newtons": 31075.70002420939,
-        "sliding_slip": 0.33060664456543626,
-        "vertical_damping_newton_seconds_per_meter": 80000.0,
-        "vertical_stiffness_newtons_per_meter": 820102.653
+        "file": "tyre_properties/vtt_reference_tyre.json"
       },
       "wheel_body_name": "car3_rr_wheel"
     }

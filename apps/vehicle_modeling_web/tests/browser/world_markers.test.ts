@@ -14,7 +14,7 @@ const initialAngle = Math.PI / 4;
 async function openRotors(t: TestContext) {
   const { page, directory, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
-  const doc = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'));
+  const doc = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
   doc.model.subsystems = anchors.map(({ name, x }) => {
     const model = structuredClone(doc.model);
     const mechanics = model.vehicle_definition;

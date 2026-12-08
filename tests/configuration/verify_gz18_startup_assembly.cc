@@ -216,7 +216,7 @@ void CheckIndependentBodyStart(const AssembledVehicleSystem& system, ResolvedSta
     carbody.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x() =
         -2.0;
     const auto resolved = AssembleResolvedInitialContext(system, startup);
-    const auto& contact = *system.contact_force_plan();
+    const auto& contact = *system.wheel_rail_contact_force_plan();
     CheckStateMatchesRecord(startup, contact.track_geometry(), system, resolved);
     const auto hints = resolved.context().wheel_rail_projection_station_hints_meters();
     for (int carrier = 0; carrier < contact.carrier_count(); ++carrier) {

@@ -646,8 +646,14 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
     // Without a contact record the wheel-rail domain has no rows, and a note.
     VehicleProject without_contact = opened;
     without_contact.contact_record.reset();
+    without_contact.vehicle_definition.tyre_road_contacts.push_back(
+        {.name = "tyre", .wheel_body_name = opened.vehicle_definition.rigid_bodies.front().name,
+         .parameters = {}, .longitudinal_friction = 1.0, .lateral_friction = 1.0});
     const std::vector<ModelTreeNode> tree_without_contact =
         vehicle_project_editing::DescribeModelTree(without_contact);
+    constexpr std::array<std::string_view, 3> contact_rows{"constraints", "tyre_road", "wheel_rail"};
+    Require(!std::ranges::search(tree_without_contact, contact_rows, {}, &ModelTreeNode::key).empty(),
+            "the project's tyre-road domain must sit between constraints and wheel-rail");
     const ModelTreeNode& wheel_rail = DomainTitled(tree_without_contact, "Wheel-rail");
     Require(wheel_rail.children.empty() && wheel_rail.creates.empty() &&
                 wheel_rail.note.has_value() &&

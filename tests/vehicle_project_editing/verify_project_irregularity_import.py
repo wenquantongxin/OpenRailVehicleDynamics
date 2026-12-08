@@ -12,7 +12,7 @@ from verify_vehicle_modeling_service import Service
 def exercise(service, root, folder):
     library = root / "track_library" / "irregularities"
     vehicle = root / "vehicle_library" / "gz18"
-    service.accepted("open_vehicle", simulation_settings_path=str(root / "tools/vehicle_modeling_service/project_templates/gz18.simulation.json"),
+    service.accepted("open_vehicle", simulation_settings_path=str(root / "apps/vehicle_modeling_web/project_templates/gz18.simulation.json"),
                   track_geometry_path=str(root / "track_library/geometries/straight_level_2000m.json"),
                      track_cross_section_path=str(root / "track_library/cross_sections/standard_gauge.json"),
                      vehicle_definition_path=str(vehicle / "vehicle_definition.json"), contact_record_path=str(vehicle / "contact_record.json"),

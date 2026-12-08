@@ -437,7 +437,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
                     reference, "1000000000", "500000", "--scene-record"], check=True)
     expected = read_json(reference / "metadata.json")
     # Give the project the method actually used by the independent reference run.
-    settings = read_json(root / "tools/vehicle_modeling_service/project_templates" / (vehicle + ".simulation.json"))
+    settings = read_json(root / "apps/vehicle_modeling_web/project_templates" / (vehicle + ".simulation.json"))
     numerical = expected["numerical_execution_contract"]
     for key in settings["integration"]:
         settings["integration"][key] = numerical["integrator_recipe_identifier" if key == "method" else key]
@@ -631,7 +631,7 @@ def main():
     root, command, service, gz18, irw, reader = map(Path, sys.argv[1:])
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
-        templates = root / "tools/vehicle_modeling_service/project_templates"
+        templates = root / "apps/vehicle_modeling_web/project_templates"
         template = templates / "single_body.vehicle_project.json"
         simulate(command, template, root, scratch / "free-fall")
         check_free_fall_result(scratch / "free-fall", read_json(template))

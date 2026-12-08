@@ -362,12 +362,27 @@ Fe253Parameters ParseFe253Parameters(const Json& value, const std::string& path)
     return parameters;
 }
 
-forces::TyreRoadContactDefinition ParseTyreRoadContact(const Json& value, const std::string& path) {
+Fe253Parameters ReadTyreParameters(const Json& value, const std::string& path,
+                                  const std::filesystem::path& declaring_file) {
+    if (!value.contains("file"))
+        return ParseFe253Parameters(value, path);
+    const auto file =
+        (declaring_file.parent_path() / strict_json::ReadFileReferencePath(value, path)).lexically_normal();
+    const auto contents = strict_json::ReadWholeFile(file, path);
+    try {
+        return ParseFe253Parameters(strict_json::ParseStrictJson(contents), path);
+    } catch (const std::invalid_argument& error) {
+        throw std::invalid_argument(file.string() + ": " + error.what());
+    }
+}
+
+forces::TyreRoadContactDefinition ParseTyreRoadContact(
+    const Json& value, const std::string& path, const std::filesystem::path& declaring_file) {
     RequireExactKeys(value, path,
                      {"name", "wheel_body_name", "parameters", "longitudinal_friction", "lateral_friction"});
     return {RequireString(value.at("name"), path + ".name"),
             RequireString(value.at("wheel_body_name"), path + ".wheel_body_name"),
-            ParseFe253Parameters(value.at("parameters"), path + ".parameters"),
+            ReadTyreParameters(value.at("parameters"), path + ".parameters", declaring_file),
             RequireFiniteNumber(value.at("longitudinal_friction"), path + ".longitudinal_friction"),
             RequireFiniteNumber(value.at("lateral_friction"), path + ".lateral_friction")};
 }
@@ -477,7 +492,8 @@ Json EncodeFe253Parameters(const Fe253Parameters& parameters) {
     return result;
 }
 
-VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::string& path) {
+VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::string& path,
+                                                  const std::filesystem::path& declaring_file) {
     RequireExactKeys(
         root, path,
         {"vehicle_name", "mechanical_definition_identifier", "mechanical_track_station_layout",
@@ -536,7 +552,9 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
     vehicle.active_torque_couples = ParseArray<forces::ActiveTorqueCoupleDefinition>(
         root, path, "active_torque_couples", ParseActiveTorqueCouple);
     vehicle.tyre_road_contacts = ParseArray<forces::TyreRoadContactDefinition>(
-        root, path, "tyre_road_contacts", ParseTyreRoadContact);
+        root, path, "tyre_road_contacts", [&](const Json& value, const std::string& at) {
+            return ParseTyreRoadContact(value, at, declaring_file);
+        });
     return vehicle;
 }
 

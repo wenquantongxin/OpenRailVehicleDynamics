@@ -423,7 +423,7 @@ if(DEPENDENCY_PREFIX_PATH)
 endif()
 run_checked("simulating a project with the relocated command"
     "${relocated_prefix}/${INSTALL_BINDIR}/orvd_simulate_project${EXECUTABLE_SUFFIX}"
-    "${ORVD_SOURCE_DIR}/tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json"
+    "${installed_data_root}/vehicle_modeling_web/project_templates/single_body.vehicle_project.json"
     --data-root "${installed_data_root}" --output "${project_simulation_result}")
 file(STRINGS "${project_simulation_result}/COMPLETE" project_simulation_completion)
 if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")

@@ -67,7 +67,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
             context.nominal_forces_, wrenches(layout.vehicle),
             zdot.head(counts.series_force));
     }
-    if (const auto* wheel_rail = system_->contact_force_plan()) {
+    if (const auto* wheel_rail = system_->wheel_rail_contact_force_plan()) {
         wheel_rail->CalcAppliedForces(
             component.context(), *context.contact_force_workspace_,
             context.wheel_rail_projection_station_hints_meters_, wrenches(layout.wheel_rail));

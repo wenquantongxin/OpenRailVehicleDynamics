@@ -65,7 +65,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     const auto irregularity =
         vehicle_project::ResolveProjectIrregularity(car.run->track->irregularity, root, {});
     auto single = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, irregularity));
-    Require(single.vehicle_system->contact_force_plan()->track_irregularity_field() ==
+    Require(single.vehicle_system->wheel_rail_contact_force_plan()->track_irregularity_field() ==
                 irregularity.get(),
             "the assembled plan lost the root track irregularity");
     const auto& root_model = single.vehicle_system->model();
@@ -75,7 +75,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
 
     auto three = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr));
     const auto& system = *three.vehicle_system;
-    const auto& contact = *system.contact_force_plan();
+    const auto& contact = *system.wheel_rail_contact_force_plan();
     Require(system.instance_bindings().size() == 3 && system.model().num_rigid_bodies() == 51 &&
                 system.model().num_generalized_positions() == 171 &&
                 system.model().num_generalized_velocities() == 150 &&
@@ -91,7 +91,7 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
     const int nq = single_model.num_generalized_positions();
     const int nv = single_model.num_generalized_velocities();
     const int nz = single_system.force_plan().series_spring_damper_force_state_count();
-    const auto& single_contact = *single_system.contact_force_plan();
+    const auto& single_contact = *single_system.wheel_rail_contact_force_plan();
     Require(three.body_placements.size() == 3 * one.body_placements.size() &&
                 three.wheel_pair_placements.size() == 3 * one.wheel_pair_placements.size() &&
                 system.model().num_joints() == 3 * single_model.num_joints(),
@@ -183,7 +183,7 @@ void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube) {
     car.model.subsystems.push_back(Instance("cube", std::move(cube)));
     auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(car, nullptr));
     CheckBodyPose(assembled, "cube.body", world_origin, world_rotation);
-    const auto& contact = *assembled.vehicle_system->contact_force_plan();
+    const auto& contact = *assembled.vehicle_system->wheel_rail_contact_force_plan();
     const auto& bodies = car.model.initial_state->free_bodies;
     Require(assembled.body_placements.size() == bodies.size(),
             "world body included in track placements");
@@ -471,7 +471,7 @@ int main(int argc, char** argv) {
         train.run = car.run;
         const auto cube = vehicle_project::ReadProjectDocument(
             root /
-                "tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json",
+                "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json",
             root);
         VerifyEquivalentDocuments(car, train, root);
         VerifyMixedCoordinates(car, cube.model);

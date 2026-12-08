@@ -126,7 +126,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
 
 test('create and attach objects in the middle car and connect descendant frames from the train', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const templates = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates');
+  const templates = join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates');
   const document = await readJson(join(templates, 'empty_rail.vehicle_project.json'));
   document.run = await readJson(join(bundledDataRoot, 'tests/vehicle_project/subsystems/rail_run.json'));
   const trainFile = 'vehicle_library/gz18/consists/three_car.json';

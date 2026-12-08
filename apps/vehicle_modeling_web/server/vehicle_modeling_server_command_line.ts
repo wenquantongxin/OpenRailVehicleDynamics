@@ -4,8 +4,7 @@
 // USAGE
 //
 //   npm run build
-//   npm run serve:starting-points -- --service <path to orvd_vehicle_modeling_service>
-//                                    --vehicle-projects <folder of projects>
+//   npm run serve:starting-points -- --vehicle-projects <folder of projects>
 //   open http://127.0.0.1:6651/            (a session the service has open is
 //                                            resumed; otherwise
 //                                            ?starting_point=NAME starts a new
@@ -18,7 +17,7 @@
 // serves the interface on http://127.0.0.1:5183/ and proxies /api to port 6651.
 //
 // Options are strict key/value pairs:
-//   --service PATH               the service binary (required)
+//   --service PATH               modelling service executable (default orvd_vehicle_modeling_service on PATH)
 //   --vehicle-projects DIRECTORY the folder the projects are saved in and opened
 //                                from, outside the repository (required); when
 //                                it does not exist, a server run in a terminal
@@ -52,7 +51,7 @@
 //     defaulting to --vehicle-projects). It returns results with project_name and result_directory.
 //     open_result, list_channels, read_curves, read_sample, read_scene and read_scene_frames each take a
 //     result_directory. A separate results reader answers them and caches the last directory.
-//     Other commands use the service protocol (tools/vehicle_modeling_service/vehicle_modeling_service.cc).
+//     Other commands use the service protocol (apps/vehicle_modeling_web/modeling_service/vehicle_modeling_service.cc).
 //     Requests to that service are exchanged one line at a time. A request whose Origin
 //     names another host than its Host is refused with 403.
 //   GET /api/project_starting_points
@@ -84,7 +83,7 @@ export interface VehicleModelingServerArguments
 }
 
 export function parseVehicleModelingServerArguments(args: readonly string[]): VehicleModelingServerArguments {
-  let servicePath: string | null = null;
+  let servicePath = 'orvd_vehicle_modeling_service';
   let jobCommand: string | undefined;
   let resultCommand: string | undefined;
   let resultsRoot: string | undefined;
@@ -113,7 +112,6 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
       port = Number(value);
     } else throw new Error(`unknown option ${key}`);
   }
-  if (servicePath === null) throw new Error('--service PATH is required');
   if (vehicleProjectsDirectory === null) throw new Error('--vehicle-projects DIRECTORY is required: the folder the projects are saved in');
   return { servicePath, jobCommand, resultCommand, resultsRoot, vehicleProjectsDirectory, host, port, startingPointsPath, dataRoot };
 }

@@ -6,6 +6,8 @@
 
 #include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
+#include "orvd/configuration/load_vtt_straight_line_controller.h"
+#include "orvd/configuration/vtt_straight_line_event_session.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
@@ -95,6 +97,10 @@ int main(int argc, char** argv) {
             std::fputs("installed VTT body, input or state counts differ\n", stderr);
             return 1;
         }
+        const auto controller = configuration::LoadVttStraightLineControllerFromJsonFile(
+            data_root / "controller_library/vtt/straight_line_controller.json");
+        const configuration::VttStraightLineEventSession session(
+            *assembled.vehicle_system, controller.binding, control::VttStraightLineController(controller.gains));
         std::puts("installed vehicle project smoke passed");
         return 0;
     } catch (const std::exception& error) {

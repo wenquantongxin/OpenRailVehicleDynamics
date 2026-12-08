@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 import { parseVehicleModelingServerArguments } from '../server/vehicle_modeling_server_command_line.ts';
 
-test('the service and the folder of projects are required; the catalogue, host and port are optional, paths absolute', () => {
-  const defaults = parseVehicleModelingServerArguments(['--service', 'bin/service', '--vehicle-projects', 'projects']);
-  assert.ok(isAbsolute(defaults.servicePath));
+test('the service defaults to PATH; explicit command paths and the folder of projects are absolute', () => {
+  const defaults = parseVehicleModelingServerArguments(['--vehicle-projects', 'projects']);
+  assert.equal(defaults.servicePath, 'orvd_vehicle_modeling_service');
   assert.ok(isAbsolute(defaults.vehicleProjectsDirectory) && defaults.vehicleProjectsDirectory.endsWith('/projects'));
   assert.deepEqual([defaults.host, defaults.port, defaults.startingPointsPath], ['127.0.0.1', 6651, fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url))]);
   const given = parseVehicleModelingServerArguments(['--port', '7000', '--host', '0.0.0.0', '--starting-points', 'catalogue.json', '--data-root', 'other/data', '--vehicle-projects', '/p', '--service', 'x',
     '--job-command', 'bin/worker', '--result-command', 'bin/reader', '--results-root', 'results']);
+  assert.equal(given.servicePath, join(process.cwd(), 'x'));
   assert.deepEqual([given.host, given.port, given.vehicleProjectsDirectory], ['0.0.0.0', 7000, '/p']);
   assert.ok(isAbsolute(given.dataRoot) && given.dataRoot.endsWith('/other/data'));
   assert.ok(isAbsolute(given.startingPointsPath) && given.startingPointsPath.endsWith('/catalogue.json'));

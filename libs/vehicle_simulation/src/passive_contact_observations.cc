@@ -59,7 +59,7 @@ struct ProjectionHistory final {
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Vector3d& body_origin_in_inertial_meters,
     ProjectionHistory* history) {
-    const auto projection = assembled.contact_force_plan()
+    const auto projection = assembled.wheel_rail_contact_force_plan()
                                 ->track_geometry()
                                 .ProjectPointOntoSeededBranch(
                                     body_origin_in_inertial_meters,
@@ -73,7 +73,7 @@ struct ProjectionHistory final {
     const multibody_model::MultibodyEvaluationContext& context,
     multibody_model::RigidBodyHandle body, double track_station_meters,
     multibody_model::RigidBodyHandle wheel_body, const Eigen::Vector3d& spin_axis_in_body) {
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const auto track =
         contact_plan->track_geometry().EvaluateTrackFrame(track_station_meters);
     const auto body_pose = assembled.model().CalcPoseInWorld(context, body);
@@ -95,7 +95,7 @@ struct ProjectionHistory final {
     const configuration::AssembledVehicleSystem& assembled,
     const multibody_model::MultibodyEvaluationContext& context,
     multibody_model::RigidBodyHandle body, ProjectionHistory* history) {
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const auto body_pose = assembled.model().CalcPoseInWorld(context, body);
     const double track_station_meters = ProjectBodyOriginForObservation(
         assembled, body_pose.translation(), history);
@@ -117,7 +117,7 @@ void RecordBoundaryUse(
     const configuration::AssembledVehicleSystem& assembled,
     const VehicleContactSample& observation, TrackBoundaryUse* before,
     TrackBoundaryUse* after) {
-    const auto* plan = assembled.contact_force_plan();
+    const auto* plan = assembled.wheel_rail_contact_force_plan();
     const auto& line = plan->track_geometry();
     for (std::size_t carrier = 0; carrier < observation.carriers.size();
          ++carrier) {
@@ -151,10 +151,10 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
     std::span<const std::string> representative_body_names,
     std::span<const std::string> world_body_names)
     : assembled_(assembled),
-      topology_(scene_observation::DescribeSceneTopology(assembled.model(), assembled.contact_force_plan())),
+      topology_(scene_observation::DescribeSceneTopology(assembled.model(), assembled.wheel_rail_contact_force_plan())),
       world_bodies_(assembled.model(), world_body_names),
       representative_names_(representative_body_names.begin(), representative_body_names.end()) {
-    const auto carrier_count = static_cast<std::size_t>(assembled.contact_force_plan()->carrier_count());
+    const auto carrier_count = static_cast<std::size_t>(assembled.wheel_rail_contact_force_plan()->carrier_count());
     std::unordered_map<std::string_view, std::reference_wrapper<const scene_observation::SceneWheelPlacement>>
         wheel_by_carrier;
     for (auto side : {wheel_rail_contact::WheelSide::kLeft, wheel_rail_contact::WheelSide::kRight}) {
@@ -164,7 +164,7 @@ PassiveContactObservationPlan::PassiveContactObservationPlan(
     }
     carriers_.reserve(carrier_count);
     for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
-        const auto& name = assembled.contact_force_plan()->carrier_definition(
+        const auto& name = assembled.wheel_rail_contact_force_plan()->carrier_definition(
             static_cast<int>(carrier)).body_name;
         const auto& wheel = wheel_by_carrier.at(name).get();
         carriers_.push_back({assembled.model().GetRigidBodyByName(name),
@@ -202,20 +202,20 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const auto& assembled = assembled_;
     PassiveContactSamples samples(assembled, sample_clock.sample_count(), representative_names_, world_bodies_.names());
     const auto carrier_count = carriers_.size();
-    const auto interface_count = static_cast<std::size_t>(assembled.contact_force_plan()->interface_count());
+    const auto interface_count = static_cast<std::size_t>(assembled.wheel_rail_contact_force_plan()->interface_count());
     auto observation_context = assembled.system().CreateDefaultRuntimeContext(0.0);
     assembled.system().CopyContextLocalData(
         accepted, *observation_context);
-    auto contact_workspace = assembled.contact_force_plan()->CreateWorkspace();
+    auto contact_workspace = assembled.wheel_rail_contact_force_plan()->CreateWorkspace();
     std::vector<AppliedBodyWrench> contact_wrenches(
         static_cast<std::size_t>(
-            assembled.contact_force_plan()->body_wrench_count()));
+            assembled.wheel_rail_contact_force_plan()->body_wrench_count()));
     std::vector<WheelRailContactInterfaceObservation> interface_observations(interface_count);
     std::vector<ProjectionHistory> carrier_projection_histories(carrier_count);
     for (std::size_t index = 0; index < carrier_projection_histories.size();
          ++index) {
         carrier_projection_histories[index].station_seed_meters =
-            assembled.contact_force_plan()->initial_projection_station_meters(
+            assembled.wheel_rail_contact_force_plan()->initial_projection_station_meters(
                 static_cast<int>(index));
     }
 
@@ -268,7 +268,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         auto component = assembled.system().GetMultibodyComponentView(
             *observation_context, assembled.system().multibody_component());
 
-        assembled.contact_force_plan()->CalcAppliedForcesAndObservations(
+        assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
             component.context(), *contact_workspace,
             station_hints,
             contact_wrenches, interface_observations);

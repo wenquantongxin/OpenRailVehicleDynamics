@@ -125,7 +125,7 @@ std::unique_ptr<AssembledVehicleSystem> RequireDeclarationAndAssembly(
     Require(system->model().num_rigid_bodies() ==
                 static_cast<int>(declared.vehicle.rigid_bodies.size()),
             "mechanical assembly did not retain the stated bodies");
-    Require(system->contact_force_plan() == nullptr,
+    Require(system->wheel_rail_contact_force_plan() == nullptr,
             "declaration-only assembly created a runtime contact plan");
     Require(system->system().held_active_torque_count() ==
                 static_cast<int>(declared.vehicle.active_torque_couples.size()),
@@ -412,7 +412,7 @@ void VerifyAliasedRuntimeCarriers(const std::filesystem::path& root) {
         vehicle, startup, record,
         {line, orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
     const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
-    const auto& plan = *scenario.vehicle_system->contact_force_plan();
+    const auto& plan = *scenario.vehicle_system->wheel_rail_contact_force_plan();
     for (int carrier_index = 0; carrier_index < plan.carrier_count(); ++carrier_index) {
         const auto& carrier = plan.carrier_definition(carrier_index);
         const auto& placements = scenario.wheel_pair_placements;

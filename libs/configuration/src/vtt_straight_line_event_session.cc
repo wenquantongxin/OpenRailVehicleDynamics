@@ -1,4 +1,4 @@
-#include "orvd/configuration/vtt_control_event_session.h"
+#include "orvd/configuration/vtt_straight_line_event_session.h"
 
 #include <cmath>
 #include <numbers>
@@ -9,20 +9,20 @@
 
 namespace orvd::configuration {
 
-VttControlEventSession::VttControlEventSession(const AssembledVehicleSystem& assembly,
-                                               const VttControlBinding& binding,
-                                               control::VttStraightLineController controller)
+VttStraightLineEventSession::VttStraightLineEventSession(const AssembledVehicleSystem& assembly,
+                                                         const VttStraightLineBinding& binding,
+                                                         control::VttStraightLineController controller)
     : assembly_(assembly),
       frame_(internal::BindVttObservationFrame(assembly.model(), binding.observation_frame,
                                               "$.binding.observation_frame")),
       channels_(assembly, binding.angle_channels, binding.torque_channels), controller_(std::move(controller)) {}
 
-double VttControlEventSession::next_event_time_seconds() const noexcept {
+double VttStraightLineEventSession::next_event_time_seconds() const noexcept {
     return static_cast<double>(next_ordinal_) * control::kVttControlPeriodSeconds;
 }
 
-VttControlObservation VttControlEventSession::Observe(system_assembly::SystemRuntimeContext& accepted,
-                                                      VttReferenceLine line) const {
+VttStraightLineObservation VttStraightLineEventSession::Observe(
+    system_assembly::SystemRuntimeContext& accepted, VttReferenceLine line) const {
     const auto& system = assembly_.system();
     const auto view = system.GetMultibodyComponentView(accepted, system.multibody_component());
     const auto& model = assembly_.model();
@@ -36,8 +36,8 @@ VttControlObservation VttControlEventSession::Observe(system_assembly::SystemRun
             std::remainder(heading - line.heading_radians, 2 * std::numbers::pi)};
 }
 
-VttControlEvent VttControlEventSession::ApplyUpdate(system_assembly::SystemRuntimeContext& accepted,
-                                                    VttReferenceLine line, double target_speed) {
+VttStraightLineEvent VttStraightLineEventSession::ApplyUpdate(
+    system_assembly::SystemRuntimeContext& accepted, VttReferenceLine line, double target_speed) {
     if (phase_ == Phase::kAwaitingSynchronization)
         throw std::logic_error("the committed inputs are awaiting backend synchronization");
     if (accepted.time_seconds() != next_event_time_seconds())
@@ -55,13 +55,13 @@ VttControlEvent VttControlEventSession::ApplyUpdate(system_assembly::SystemRunti
     return {next_ordinal_++, accepted.time_seconds(), observation, result.command};
 }
 
-void VttControlEventSession::ConfirmBackendSynchronized() {
+void VttStraightLineEventSession::ConfirmBackendSynchronized() {
     if (phase_ != Phase::kAwaitingSynchronization)
         throw std::logic_error("no committed inputs are awaiting backend synchronization");
     phase_ = Phase::kReadyToAdvance;
 }
 
-void VttControlEventSession::RequireReadyToAdvance() const {
+void VttStraightLineEventSession::RequireReadyToAdvance() const {
     if (phase_ != Phase::kReadyToAdvance)
         throw std::logic_error("advance requires a committed control event and synchronized backend");
 }

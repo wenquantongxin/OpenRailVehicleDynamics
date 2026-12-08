@@ -71,7 +71,7 @@ test('a cube and a newly created body can choose the world origin or a named wor
 
 test('a nested joint stores the global world name and follows a local marker through rename, removal and undo', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const cube = await readJson(join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'));
+  const cube = await readJson(join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'));
   cube.model.subsystems = [{ name: 'unit', model: structuredClone(cube.model) }];
   const file = join(directory, 'cubes.vehicle_project.json');
   await writeFile(file, JSON.stringify(cube));

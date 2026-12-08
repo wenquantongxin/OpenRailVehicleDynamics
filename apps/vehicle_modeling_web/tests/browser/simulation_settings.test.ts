@@ -8,7 +8,7 @@ import { modelingBrowser, openMessages } from './modeling_browser.ts';
 test('the settings panel saves the frame interval in nanoseconds and locates a method budget refusal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
   const file = 'single_body.vehicle_project.json';
-  await copyFile(new URL(`../../../../tools/vehicle_modeling_service/project_templates/${file}`, import.meta.url), join(directory, file));
+  await copyFile(new URL(`../../project_templates/${file}`, import.meta.url), join(directory, file));
   await page.goto(`${origin}/?project=single_body`);
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();

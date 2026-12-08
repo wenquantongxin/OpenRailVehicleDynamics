@@ -103,7 +103,7 @@ void Run(const std::filesystem::path& vehicle_path,
         assembled.model().GetFreeBodyPositionRange(front_axle);
     const double front_station =
         accepted.wheel_rail_projection_station_hints_meters().front();
-    const auto track = assembled.contact_force_plan()
+    const auto track = assembled.wheel_rail_contact_force_plan()
                            ->track_geometry()
                            .EvaluateTrackFrame(front_station);
     auto yaw_component = assembled.system().GetMultibodyComponentView(
@@ -264,11 +264,11 @@ void Run(const std::filesystem::path& vehicle_path,
 
     auto component = assembled.system().GetMultibodyComponentView(
         accepted, assembled.system().multibody_component());
-    auto workspace = assembled.contact_force_plan()->CreateWorkspace();
+    auto workspace = assembled.wheel_rail_contact_force_plan()->CreateWorkspace();
     std::vector<orvd::multibody_model::AppliedBodyWrench> contact_wrenches(8);
     std::array<orvd::forces::WheelRailContactInterfaceObservation, 8>
         observations{};
-    assembled.contact_force_plan()->CalcAppliedForcesAndObservations(
+    assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), *workspace,
         accepted.wheel_rail_projection_station_hints_meters(),
         contact_wrenches, observations);

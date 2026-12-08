@@ -297,7 +297,7 @@ test('opening the three-car project checks and runs the train, then plays it on 
 
 test('a child mass refusal selects its body and focuses its editable mass', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
-  const template = join(bundledDataRoot, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json');
+  const template = join(bundledDataRoot, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json');
   const root = JSON.parse(await readFile(template, 'utf8'));
   const child = structuredClone(root);
   child.run = null;

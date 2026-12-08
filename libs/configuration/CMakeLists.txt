@@ -45,7 +45,7 @@ add_library(orvd_configuration STATIC
     src/vehicle_definition_json_reading_and_writing.cc
     src/vehicle_definition_validation.cc
     src/vtt_control_channel_order.cc
-    src/vtt_control_event_session.cc
+    src/vtt_straight_line_event_session.cc
     src/vtt_ea_mpc_event_session.cc
     src/wheel_rail_contact_personality_assembly.cc)
 

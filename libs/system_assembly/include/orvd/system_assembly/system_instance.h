@@ -280,7 +280,7 @@ class SystemInstance {
         return force_plans_.vehicle;
     }
 
-    [[nodiscard]] const forces::WheelRailContactForcePlan* contact_force_plan()
+    [[nodiscard]] const forces::WheelRailContactForcePlan* wheel_rail_contact_force_plan()
         const {
         return force_plans_.wheel_rail;
     }
@@ -300,7 +300,7 @@ class SystemInstance {
     [[nodiscard]] int vehicle_body_wrench_count() const {
         return body_wrench_layout_.vehicle.size;
     }
-    [[nodiscard]] int contact_body_wrench_count() const {
+    [[nodiscard]] int wheel_rail_body_wrench_count() const {
         return body_wrench_layout_.wheel_rail.size;
     }
     [[nodiscard]] int active_torque_body_wrench_count() const {

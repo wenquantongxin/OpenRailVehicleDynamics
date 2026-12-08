@@ -7,8 +7,7 @@
 
 #include "orvd/multibody_model/multibody_model_handles.h"
 
-// The force elements a rail vehicle's suspension is made of, named by what they
-// are constitutively rather than by the vendor or the vehicle they came from.
+// Vehicle suspension force elements are named by their constitutive law.
 //
 // Every element connects two named frames, but the constitutive frame and the
 // wrench application points belong to the element family. The translational,

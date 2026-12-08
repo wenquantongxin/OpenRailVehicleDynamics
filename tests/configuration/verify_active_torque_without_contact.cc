@@ -44,7 +44,7 @@ void CheckTorqueWithoutContact() {
     auto& context = *scenario.initial_context;
     Require(system.held_active_torque_count() == 1 && system.active_torque_body_wrench_count() == 2,
             "one torque channel must have one held input and two wrench slots");
-    Require(!system.contact_force_plan() && system.contact_body_wrench_count() == 0 &&
+    Require(!system.wheel_rail_contact_force_plan() && system.wheel_rail_body_wrench_count() == 0 &&
                 context.wheel_rail_projection_station_hints_meters().empty(),
             "torque alone must not allocate wheel-rail slots or projection hints");
     Require(system.vehicle_body_wrench_count() == 0 &&

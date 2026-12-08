@@ -9,7 +9,7 @@
 
 namespace orvd::configuration {
 
-struct VttControlBinding {
+struct VttStraightLineBinding {
     std::string observation_frame;
     std::array<std::string, 6> angle_channels;
     std::array<std::string, 12> torque_channels;
@@ -21,32 +21,32 @@ struct VttReferenceLine {
     double heading_radians{};
 };
 
-struct VttControlObservation {
+struct VttStraightLineObservation {
     double forward_speed_meters_per_second;
     double lateral_error_meters;
     double heading_error_radians;
 };
 
-struct VttControlEvent {
+struct VttStraightLineEvent {
     std::uint64_t ordinal;
     double time_seconds;
-    VttControlObservation observation;
+    VttStraightLineObservation observation;
     control::VttControlCommand command;  // In controller parameter file order.
 };
 
 // One transaction per accepted control instant. The assembly outlives the session.
-class VttControlEventSession {
+class VttStraightLineEventSession {
  public:
-    VttControlEventSession(const AssembledVehicleSystem& assembly, const VttControlBinding& binding,
-                           control::VttStraightLineController controller);
-    VttControlEventSession(const VttControlEventSession&) = delete;
-    VttControlEventSession& operator=(const VttControlEventSession&) = delete;
+    VttStraightLineEventSession(const AssembledVehicleSystem& assembly, const VttStraightLineBinding& binding,
+                                control::VttStraightLineController controller);
+    VttStraightLineEventSession(const VttStraightLineEventSession&) = delete;
+    VttStraightLineEventSession& operator=(const VttStraightLineEventSession&) = delete;
 
     [[nodiscard]] double next_event_time_seconds() const noexcept;
-    [[nodiscard]] VttControlObservation Observe(system_assembly::SystemRuntimeContext& accepted,
-                                                VttReferenceLine line) const;
-    [[nodiscard]] VttControlEvent ApplyUpdate(system_assembly::SystemRuntimeContext& accepted,
-                                              VttReferenceLine line, double target_speed_meters_per_second);
+    [[nodiscard]] VttStraightLineObservation Observe(system_assembly::SystemRuntimeContext& accepted,
+                                                     VttReferenceLine line) const;
+    [[nodiscard]] VttStraightLineEvent ApplyUpdate(system_assembly::SystemRuntimeContext& accepted,
+                                                   VttReferenceLine line, double target_speed_meters_per_second);
     // Confirm only after backend construction (U0) or synchronization (subsequent events) succeeds.
     void ConfirmBackendSynchronized();
     void RequireReadyToAdvance() const;

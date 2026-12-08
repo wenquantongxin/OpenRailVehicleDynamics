@@ -139,6 +139,18 @@ Property ForSeriesForceStates(Property property) {
     return property;
 }
 
+Property ForTyreStates(Property property) {
+    property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
+        const auto count = CountForceStates(project).tyres;
+        if (count == 0)
+            return std::nullopt;
+        const auto number = std::to_string(count);
+        return Title{"Applies to " + number + (count == 1 ? " tyre lateral force state" : " tyre lateral force states"),
+                     "作用于全部 " + number + " 个轮胎的横向力状态"};
+    };
+    return property;
+}
+
 template <auto access, bool seconds = false>
 constexpr ConvertedText IntegerProperty() {
     return {[](const Record& settings) {
@@ -226,6 +238,8 @@ SimulationSettingsProperties() {
         OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
         ForSeriesForceStates(OdeTolerance<kForceTolerance>(
             {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"})),
+        ForTyreStates(OdeTolerance<kTyreTolerance>(
+            {"Tyre lateral force absolute tolerance (N)", "轮胎横向力绝对容差 (N)"})),
         {SimulationPropertyForField("step_size_nanoseconds"),
          {"Nominal step size (s)", "名义步长 (s)"},
          Member(IntegerProperty<step, true>()),

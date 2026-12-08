@@ -67,8 +67,7 @@ Json ReadJson(const fs::path& file) {
 ProjectFileReference ReadReference(const Json& value, const std::string& at, const fs::path& file) {
     const bool data_file = value.contains("data_file");
     const char* key = data_file ? "data_file" : "file";
-    RequireExactKeys(value, at, {key});
-    const fs::path path = RequireString(value.at(key), at + "." + key);
+    const auto path = configuration::strict_json::ReadFileReferencePath(value, at, key);
     return {data_file, data_file ? path : (file.parent_path() / path).lexically_normal()};
 }
 
@@ -263,8 +262,9 @@ class DocumentReader {
 
     SubsystemDefinition ReadModel(Json& model, const fs::path& file, const std::string& parent,
                                   ProjectFileSources& sources) {
-        Expand(model, "vehicle_definition", file, "/model/vehicle_definition", "", sources,
-               ReadJson);
+        const auto mechanical_file =
+            Expand(model, "vehicle_definition", file, "/model/vehicle_definition", "", sources,
+                   ReadJson).value_or(file);
         Expand(model, "visual_definition", file, "/model/visual_definition", "", sources, ReadJson);
         Expand(model, "wheel_rail_contact_declaration", file, "/model/wheel_rail_contact_declaration",
                "from_contact_record", sources, [](const auto& path) {
@@ -282,7 +282,7 @@ class DocumentReader {
                    return nullptr;
                });
         auto definition = WithResourceLocations(sources, [&] {
-            auto result = internal::DecodeSubsystemDefinition(model, startup);
+            auto result = internal::DecodeSubsystemDefinition(model, startup, mechanical_file);
             internal::ValidateSubsystemNames(model, "$.model");
             return result;
         });

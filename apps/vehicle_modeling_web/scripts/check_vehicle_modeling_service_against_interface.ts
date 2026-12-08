@@ -946,7 +946,7 @@ async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartin
   await accepted(startingPoint.openCommand, startingPoint.openArguments);
   const sources = join(directory, 'input');
   await mkdir(sources);
-  const cube = JSON.parse(await readFile(join(repositoryRoot!, 'tools/vehicle_modeling_service/project_templates/single_body.vehicle_project.json'), 'utf8'));
+  const cube = JSON.parse(await readFile(join(repositoryRoot!, 'apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json'), 'utf8'));
   cube.run = null;
   const mechanics = cube.model.vehicle_definition;
   const mechanicsFile = join(sources, 'mechanics.json');

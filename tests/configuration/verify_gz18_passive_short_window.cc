@@ -89,7 +89,7 @@ std::vector<ShortWindowObservation> BuildObservationBatch(
     const std::array<double, kSampleCount>& sample_times,
     const Eigen::MatrixXd& dense_states) {
     const auto& assembled = *scenario.vehicle_system;
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     auto observation_context =
         assembled.system().CreateDefaultRuntimeContext(sample_times.front());
     assembled.system().CopyContextLocalData(
@@ -186,7 +186,7 @@ void CheckPhysicalObservationBatch(
     std::span<const ShortWindowObservation> observations) {
     const auto& placements =
         scenario.wheel_pair_placements;
-    const auto* contact_plan = scenario.vehicle_system->contact_force_plan();
+    const auto* contact_plan = scenario.vehicle_system->wheel_rail_contact_force_plan();
     Require(placements.size() == kCarrierCount,
             "the resolved start-up did not retain four target wheelsets");
 
@@ -262,7 +262,7 @@ void CheckFinalDynamicWiring(
     const AssembledMechanicalSystem& scenario) {
     const auto& assembled = *scenario.vehicle_system;
     auto& context = *scenario.initial_context;
-    const auto* contact_plan = assembled.contact_force_plan();
+    const auto* contact_plan = assembled.wheel_rail_contact_force_plan();
     const int nq = assembled.model().num_generalized_positions();
     const int nv = assembled.model().num_generalized_velocities();
 

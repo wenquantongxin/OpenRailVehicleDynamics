@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,7 +21,8 @@ strict_json::Json EncodeFe253Parameters(const tyre_road_contact::Fe253Parameters
 // Encodes and decodes finite records, including incomplete editing states.
 // `path` identifies this record within the enclosing JSON document.
 VehicleDefinition DecodeVehicleDefinitionFromJson(const strict_json::Json& value,
-                                                  const std::string& path);
+                                                  const std::string& path,
+                                                  const std::filesystem::path& declaring_file = {});
 strict_json::Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle,
                                                 const std::string& path);
 

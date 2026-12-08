@@ -38,7 +38,7 @@ void ExpectRefusal(Action action, std::string_view detail) {
 
 void CheckChannelOrder(const cfg::AssembledVehicleSystem& assembly,
                        orvd::system_assembly::SystemRuntimeContext& accepted,
-                       const cfg::VttControlBinding& binding) {
+                       const cfg::VttStraightLineBinding& binding) {
     ctl::VttControlCommand marks;
     for (std::size_t i = 0; i < marks.angles_radians.size(); ++i)
         marks.angles_radians[i] = .001 * static_cast<double>(i + 1);
@@ -82,18 +82,18 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
 
     auto missing = asset.binding;
     missing.observation_frame = "absent_frame";
-    ExpectRefusal([&] { cfg::VttControlEventSession invalid(assembly, missing, controller); },
+    ExpectRefusal([&] { cfg::VttStraightLineEventSession invalid(assembly, missing, controller); },
                   "$.binding.observation_frame: no frame named 'absent_frame'");
     missing = asset.binding;
     missing.angle_channels[2] = "absent_angle";
-    ExpectRefusal([&] { cfg::VttControlEventSession invalid(assembly, missing, controller); },
+    ExpectRefusal([&] { cfg::VttStraightLineEventSession invalid(assembly, missing, controller); },
                   "$.binding.angle_channels[2]: no unbound channel named 'absent_angle'");
     missing = asset.binding;
     missing.torque_channels.back() = "absent_torque";
-    ExpectRefusal([&] { cfg::VttControlEventSession invalid(assembly, missing, controller); },
+    ExpectRefusal([&] { cfg::VttStraightLineEventSession invalid(assembly, missing, controller); },
                   "$.binding.torque_channels[11]: no unbound channel named 'absent_torque'");
 
-    cfg::VttControlEventSession session(assembly, asset.binding, controller);
+    cfg::VttStraightLineEventSession session(assembly, asset.binding, controller);
     constexpr cfg::VttReferenceLine line{.offset_meters = .05, .heading_radians = 0};
     constexpr double target = 6.1;
     ctl::VttStraightLineControllerState reference_memory{};

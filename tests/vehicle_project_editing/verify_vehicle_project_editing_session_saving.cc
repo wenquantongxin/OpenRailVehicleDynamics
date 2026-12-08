@@ -314,7 +314,7 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     using vehicle_project_editing::ProjectSettings;
     const std::filesystem::path data_root = ORVD_TEST_DATA_ROOT;
     const VehicleProjectFileLocation empty_file{
-        data_root / "tools/vehicle_modeling_service/project_templates", "empty_rail"};
+        data_root / "apps/vehicle_modeling_web/project_templates", "empty_rail"};
     auto empty = vehicle_project::ReadVehicleProjectFile(empty_file, data_root);
     VehicleProjectEditingSession session(empty, data_root);
     const vehicle_project::ProjectFileReference car{true, "vehicle_library/gz18/subsystem.json"};

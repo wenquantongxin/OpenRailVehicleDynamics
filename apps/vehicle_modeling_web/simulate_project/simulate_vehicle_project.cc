@@ -122,7 +122,7 @@ void WriteFailure(const std::string& reason, const std::optional<fs::path>& reco
 vehicle_simulation::PassiveContactObservationPlan ProjectContactObservations(
     const vehicle_project::AssembledVehicleProject& project) {
     const auto& assembled = project.vehicle_system();
-    const auto& contact = *assembled.contact_force_plan();
+    const auto& contact = *assembled.wheel_rail_contact_force_plan();
     std::unordered_set<std::string_view> carrier_bodies;
     for (int carrier = 0; carrier < contact.carrier_count(); ++carrier)
         carrier_bodies.insert(contact.carrier_definition(carrier).body_name);
@@ -240,7 +240,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
-    if (assembled.contact_force_plan())
+    if (assembled.wheel_rail_contact_force_plan())
         observation_plan.emplace(ProjectContactObservations(*snapshot));
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()

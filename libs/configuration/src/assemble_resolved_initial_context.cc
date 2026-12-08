@@ -161,7 +161,7 @@ ResolvedInitialContext::~ResolvedInitialContext() = default;
 ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContext(
     const AssembledVehicleSystem& system, const ResolvedStartupState& startup_state,
     const track_geometry::TrackGeometry& line, const InitialBodyStations& stations_by_body) {
-    const auto* contact_plan = system.contact_force_plan();
+    const auto* contact_plan = system.wheel_rail_contact_force_plan();
     if (contact_plan != nullptr && &line != &contact_plan->track_geometry()) {
         Reject("a contact-enabled system already owns the line used by its wheel-rail force plan");
     }
@@ -447,7 +447,7 @@ ResolvedInitialContext AssembleResolvedInitialContext(
     const AssembledVehicleSystem& system,
     const ResolvedStartupState& startup_state) {
     const forces::WheelRailContactForcePlan* contact_plan =
-        system.contact_force_plan();
+        system.wheel_rail_contact_force_plan();
     if (contact_plan == nullptr) {
         Reject("the assembled system has no wheel-rail contact plan and thus "
                "owns no line to place this start-up state on");

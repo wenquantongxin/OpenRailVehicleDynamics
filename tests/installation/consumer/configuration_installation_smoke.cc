@@ -206,13 +206,13 @@ int main(int argc, char* argv[]) {
                     .point_to_point_series_spring_bilinear_damper_count() != 12 ||
             irw_system.force_plan().body_wrench_count() != 112 ||
             irw_system.system().continuous_state_size() != 169 ||
-            irw_system.contact_force_plan() == nullptr ||
-            irw_system.contact_force_plan()->carrier_count() != 4 ||
-            irw_system.contact_force_plan()->interface_count() != 8 ||
-            irw_system.contact_force_plan()->maximum_worker_count() < 1 ||
-            irw_system.contact_force_plan()->requested_worker_count() < 1 ||
-            irw_system.contact_force_plan()->requested_worker_count() >
-                irw_system.contact_force_plan()->maximum_worker_count() ||
+            irw_system.wheel_rail_contact_force_plan() == nullptr ||
+            irw_system.wheel_rail_contact_force_plan()->carrier_count() != 4 ||
+            irw_system.wheel_rail_contact_force_plan()->interface_count() != 8 ||
+            irw_system.wheel_rail_contact_force_plan()->maximum_worker_count() < 1 ||
+            irw_system.wheel_rail_contact_force_plan()->requested_worker_count() < 1 ||
+            irw_system.wheel_rail_contact_force_plan()->requested_worker_count() >
+                irw_system.wheel_rail_contact_force_plan()->maximum_worker_count() ||
             irw_system.active_torque_plan() == nullptr ||
             irw_system.active_torque_plan()->channel_count() != 8 ||
             irw_system.active_torque_plan()->body_wrench_count() != 16 ||
@@ -256,7 +256,7 @@ int main(int argc, char* argv[]) {
         irw_system.compiled_plan().CalcStateTimeDerivatives(
             irw_resolved, irw_derivatives);
         auto irw_contact_workspace =
-            irw_system.contact_force_plan()->CreateWorkspace();
+            irw_system.wheel_rail_contact_force_plan()->CreateWorkspace();
         std::vector<orvd::multibody_model::AppliedBodyWrench>
             irw_contact_wrenches(8);
         std::vector<orvd::forces::WheelRailContactInterfaceObservation>
@@ -265,7 +265,7 @@ int main(int argc, char* argv[]) {
             irw_system.system().GetMultibodyComponentView(
                 irw_resolved,
                 irw_system.system().multibody_component());
-        irw_system.contact_force_plan()->CalcAppliedForcesAndObservations(
+        irw_system.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
             irw_component.context(), *irw_contact_workspace,
             irw_resolved
                 .wheel_rail_projection_station_hints_meters(),
@@ -424,9 +424,9 @@ int main(int argc, char* argv[]) {
         if (scenario.wheel_pair_placements.size() != 4 ||
             resolved.generalized_positions().size() != 57 ||
             resolved.series_spring_damper_forces().size() != 2 ||
-            system.contact_force_plan() == nullptr ||
-            system.contact_force_plan()->carrier_count() != 4 ||
-            system.contact_force_plan()->interface_count() != 8 ||
+            system.wheel_rail_contact_force_plan() == nullptr ||
+            system.wheel_rail_contact_force_plan()->carrier_count() != 4 ||
+            system.wheel_rail_contact_force_plan()->interface_count() != 8 ||
             derivatives.size() != 109 || !derivatives.allFinite()) {
             std::fprintf(stderr,
                          "installed GZ18 contact scenario did not produce its "
@@ -439,14 +439,14 @@ int main(int argc, char* argv[]) {
         // installed scenario through the observation surface and require the
         // stated moving start-up to retain its eight physical contacts.
         auto contact_workspace =
-            system.contact_force_plan()->CreateWorkspace();
+            system.wheel_rail_contact_force_plan()->CreateWorkspace();
         std::vector<orvd::multibody_model::AppliedBodyWrench> contact_wrenches(
             8);
         std::vector<orvd::forces::WheelRailContactInterfaceObservation>
             contact_observations(8);
         const auto component = system.system().GetMultibodyComponentView(
             resolved, system.system().multibody_component());
-        system.contact_force_plan()->CalcAppliedForcesAndObservations(
+        system.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
             component.context(), *contact_workspace,
             resolved
                 .wheel_rail_projection_station_hints_meters(),

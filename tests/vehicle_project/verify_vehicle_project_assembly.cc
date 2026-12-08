@@ -50,7 +50,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second = angular;
     auto world = vehicle_project::AssembleVehicleProject(project, nullptr);
     auto& context = world.initial_context();
-    Require(world.vehicle_system().contact_force_plan() == nullptr &&
+    Require(world.vehicle_system().wheel_rail_contact_force_plan() == nullptr &&
                 context.generalized_positions().tail<3>() == position &&
                 context.generalized_velocities().tail<3>() == velocity &&
                 context.generalized_velocities().head<3>() ==
@@ -96,7 +96,7 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     expected_velocity << orientation * angular, rotation * velocity;
     RequireSameBits(initial.generalized_velocities(), expected_velocity,
                     "track/body velocity bases");
-    Require(tracked.vehicle_system().contact_force_plan() == nullptr, "free fall gained contact");
+    Require(tracked.vehicle_system().wheel_rail_contact_force_plan() == nullptr, "free fall gained contact");
 
     project.initial_state.free_bodies.clear();
     project.vehicle_definition.rigid_bodies.clear();
@@ -126,7 +126,7 @@ void CompareMechanicalState(const SystemRuntimeContext& actual,
 
 std::vector<forces::WheelRailContactInterfaceObservation> ContactObservations(
     const AssembledVehicleSystem& assembled, SystemRuntimeContext& context) {
-    const auto& plan = *assembled.contact_force_plan();
+    const auto& plan = *assembled.wheel_rail_contact_force_plan();
     auto workspace = plan.CreateWorkspace();
     std::vector<multibody_model::AppliedBodyWrench> wrenches(plan.body_wrench_count());
     std::vector<forces::WheelRailContactInterfaceObservation> observations(plan.interface_count());
@@ -288,7 +288,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     snapshot->vehicle_system().system().SetTimeAndContinuousState(*run, 0.25, state);
     Require(snapshot->initial_context().time_seconds() == 0.0,
             "a run changed the checked snapshot");
-    const auto* field = snapshot->vehicle_system().contact_force_plan()->track_irregularity_field();
+    const auto* field = snapshot->vehicle_system().wheel_rail_contact_force_plan()->track_irregularity_field();
     Require(field == resolved.get() && field->LateralDisplacementMeters(300) == 0.001 &&
                 field->VerticalDisplacementMeters(300) == -0.002,
             "the initialized contact plan did not use the unsaved samples");
@@ -356,7 +356,7 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
                     Require(std::bit_cast<std::uint64_t>(expected[i].patches[j].*force) ==
                                 std::bit_cast<std::uint64_t>(actual[i].patches[j].*force),
                             "project and library-record contact force differs at " +
-                                std::string(reference.vehicle_system->contact_force_plan()->interface_name(i)));
+                                std::string(reference.vehicle_system->wheel_rail_contact_force_plan()->interface_name(i)));
                 }
             }
         }
@@ -398,7 +398,7 @@ int main(int argc, char** argv) {
             {}};
         VerifyFreeFall(
             vehicle_project::ReadVehicleProjectFile(
-                {root / "tools/vehicle_modeling_service/project_templates", "single_body"}),
+                {root / "apps/vehicle_modeling_web/project_templates", "single_body"}),
             track, root);
         VerifyContact(root, "gz18", track, 0);
         VerifyContact(root, "irw", track, 8);

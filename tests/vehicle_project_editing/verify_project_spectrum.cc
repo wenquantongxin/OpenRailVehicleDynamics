@@ -147,7 +147,7 @@ void VerifySpectrumWarnings(const vehicle_project::VehicleProject& project,
 }
 
 void Exercise(const std::filesystem::path& root, const std::filesystem::path& work) {
-    const auto dir = root / "tools/vehicle_modeling_service/project_templates";
+    const auto dir = root / "apps/vehicle_modeling_web/project_templates";
     auto project = vehicle_project::ReadVehicleProjectFile({dir, "single_body"});
     project.initial_state.reference_frame = vehicle_project::InitialStateReferenceFrame::kTrack;
     project.track.emplace(configuration::LoadTrackGeometryRecordFromJsonFile(

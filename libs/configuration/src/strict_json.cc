@@ -302,6 +302,12 @@ std::string RequireString(const Json& value, const std::string& path) {
     return value.get<std::string>();
 }
 
+std::filesystem::path ReadFileReferencePath(const Json& value, const std::string& path,
+                                            const char* key) {
+    RequireExactKeys(value, path, {key});
+    return RequireString(value.at(key), path + "." + key);
+}
+
 std::size_t RequireIndex(const Json& value, const std::string& path) {
     if (!value.is_number_unsigned()) {
         ThrowExpected(path, "a non-negative JSON integer");
