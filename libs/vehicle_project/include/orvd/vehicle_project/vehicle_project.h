@@ -200,7 +200,6 @@ struct ProjectRunSettings {
     std::optional<ProjectTrack> track;
     std::optional<ProjectContactSettings> wheel_rail_contact;
     configuration::SimulationSettings simulation;
-    std::vector<std::string> joint_reactions{};
 };
 
 struct ProjectFileSources;
@@ -286,7 +285,6 @@ struct VehicleProject {
     std::optional<ProjectTrack> track{};
     ProjectInitialState initial_state{};
     configuration::SimulationSettings simulation;
-    std::vector<std::string> joint_reactions{};
 
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};

@@ -590,7 +590,6 @@ void VerifyRoadRecordRoundtrip(const std::filesystem::path& directory) {
     project.gravitational_acceleration_meters_per_second_squared = 9.81;
     project.initial_state.prismatic_joints.at(0) = {"slide", 0.25, -0.4};
     project.initial_state.tyre_lateral_forces.at(0) = {"contact", -13.0};
-    project.joint_reactions = {"spin", "slide"};
     const VehicleProjectFileLocation location{directory, "corner"};
     RequireReadBackAsWritten(project, location, "road contact and mechanical initial state");
 

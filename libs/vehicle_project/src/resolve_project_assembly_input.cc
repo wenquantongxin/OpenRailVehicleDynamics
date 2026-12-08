@@ -65,14 +65,10 @@ class ObjectNames {
         RequireDeclared(address, {record_type, address, {}});
     }
 
-    bool Contains(const std::string& address) const {
-        const auto found = solver_names_.find(cfg::SolverObjectName(address));
-        return found != solver_names_.end() && found->second == address;
-    }
-
   private:
     void RequireDeclared(const std::string& address, const cfg::internal::RecordLocation& owner) const {
-        if (!Contains(address))
+        const auto found = solver_names_.find(cfg::SolverObjectName(address));
+        if (found == solver_names_.end() || found->second != address)
             throw cfg::internal::RecordValidationError(
                 owner.record_type, owner.record_name,
                 "'" + owner.record_name + "' " + owner.field_name + " refers to undeclared object '" +
@@ -317,18 +313,11 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
 }
 
 cfg::MechanicalAssemblyInput ResolveBlocks(const SubsystemDefinition& root_model,
-                                          std::optional<std::vector<ResolvedSubsystemInitialState>> states,
-                                          std::span<const std::string> joint_reactions = {}) {
+                                          std::optional<std::vector<ResolvedSubsystemInitialState>> states) {
     cfg::MechanicalAssemblyInput input{};
     AssemblyNames names;
     std::vector<ScopedDefinition> ordered;
     CollectDefinitions(root_model, "", names, ordered);
-    for (std::size_t i = 0; i < joint_reactions.size(); ++i) {
-        const auto& address = joint_reactions[i];
-        if (!names.joints.Contains(address))
-            throw std::invalid_argument("$.run.outputs.joint_reactions[" + std::to_string(i) +
-                                        "]: '" + address + "' is not a declared joint address");
-    }
     std::map<std::string, ProjectInitialState> states_by_path;
     if (states) {
         for (auto& [path, state] : *states)
@@ -406,8 +395,7 @@ configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     if (!document.run)
         throw std::invalid_argument("$.run: mechanical assembly requires root run settings");
     const auto& run = *document.run;
-    auto input = ResolveBlocks(document.model, ResolveSubsystemInitialStates(document.model),
-                               run.joint_reactions);
+    auto input = ResolveBlocks(document.model, ResolveSubsystemInitialStates(document.model));
     input.gravitational_acceleration_meters_per_second_squared = run.gravitational_acceleration_meters_per_second_squared;
     if (run.track)
         input.track.emplace(run.track->geometry, run.track->cross_section, std::move(irregularity));

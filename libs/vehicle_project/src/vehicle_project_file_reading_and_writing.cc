@@ -676,7 +676,6 @@ VehicleProject EditableProject(ProjectDocument document) {
         project.gravitational_acceleration_meters_per_second_squared =
             run.gravitational_acceleration_meters_per_second_squared;
         project.track = std::move(run.track);
-        project.joint_reactions = std::move(run.joint_reactions);
         project.initial_state.load_condition_identifier = std::move(run.load_condition_identifier);
     }
     if (model.wheel_rail_contact_declaration && document.run && document.run->wheel_rail_contact) {
@@ -715,7 +714,7 @@ std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& 
 
 ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity) {
     return {gravity, project.initial_state.load_condition_identifier, project.track,
-            RootContactSettings(project), project.simulation, project.joint_reactions};
+            RootContactSettings(project), project.simulation};
 }
 
 void WriteVehicleProjectFile(const VehicleProject& project,

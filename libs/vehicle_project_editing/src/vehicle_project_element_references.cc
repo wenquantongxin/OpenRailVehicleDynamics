@@ -6,7 +6,6 @@
 #include <variant>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
-#include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_tables.h"
 
 namespace orvd::vehicle_project_editing::internal {
@@ -76,7 +75,6 @@ void VisitReferencesTo(Project& project, const std::string& address, std::option
 
 void Redirect(vehicle_project::VehicleProject& project, const std::string& address,
               std::optional<ElementKind> kind, const std::string& new_address) {
-    UpdateJointReactionReferences(project, address, kind, &new_address);
     VisitReferencesTo(project, address, kind, [&](const auto&, std::string& name,
                                                   const std::string& target, auto) {
         // Keep the reference relative to its holder and preserve any suffix inside an instance.
@@ -100,22 +98,6 @@ std::vector<ElementReference> CollectReferences(const vehicle_project::VehiclePr
 }
 
 }  // namespace
-
-void UpdateJointReactionReferences(vehicle_project::VehicleProject& project, const std::string& address,
-                                   std::optional<ElementKind> kind, const std::string* replacement) {
-    if (kind && !std::ranges::contains(kJointKinds, *kind))
-        return;
-    const auto matches = [&](const std::string& joint) {
-        return kind ? joint == address : joint.starts_with(address + "/");
-    };
-    if (replacement) {
-        for (auto& joint : project.joint_reactions)
-            if (matches(joint))
-                joint.replace(0, address.size(), *replacement);
-    } else {
-        std::erase_if(project.joint_reactions, matches);
-    }
-}
 
 void RedirectSubsystemReferences(vehicle_project::VehicleProject& project, const std::string& instance,
                                  const std::string& new_address) {

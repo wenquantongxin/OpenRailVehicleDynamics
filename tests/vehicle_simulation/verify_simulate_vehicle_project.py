@@ -109,10 +109,11 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
         dict(element_name="preload", force_on_reference_end_in_reference_frame_newtons=dict(x=0, y=3, z=0))]
     project["run"]["gravitational_acceleration_meters_per_second_squared"] = 10
     source = scratch / "reactions.vehicle_project.json"
-    for case, document, joints in (("preloaded-weld", project, ["unit/support"]),
-                                   ("no-selection", project, []),
-                                   ("rail-reactions", read_json(rail_project), ["rev_wheel_ff_l", "rev_wheel_ff_r"])):
-        document["run"]["outputs"] = {"joint_reactions": joints}
+    rail = read_json(rail_project)
+    rail_joints = [joint["name"] for family, records in rail["model"]["vehicle_definition"].items()
+                   if family.endswith("_joints") for joint in records]
+    for case, document, joints in (("preloaded-weld", project, ["unit.support"]),
+                                   ("rail-reactions", rail, rail_joints)):
         document["run"]["simulation"].update(duration_nanoseconds=1_000_000, sample_period_nanoseconds=500_000,
                                              frame_period_nanoseconds=500_000)
         write_json(source, document)
@@ -120,9 +121,7 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
         simulate(command, source, root, output)
         with result_reader(reader, output) as query:
             tables = query("open_result")["tables"]
-            assert (table in tables) == (output / table).exists() == bool(joints)
-            if not joints:
-                continue
+            assert table in tables
             channels = query("list_channels", table=table)["channels"]
             assert {(c["object"], c["quantity"]) for c in channels} == {
                 (joint, f"{kind}_{axis}_{suffix}") for joint in joints for axis in "xyz"
@@ -139,13 +138,16 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
                     # The preload on the child is -3 N along y at x = 1 m. Gravity is +20 N along z.
                     expected = {"force_y_newtons": 3, "force_z_newtons": -20, "torque_z_newton_metres": 3}
                     assert all(abs(value - expected.get(c["quantity"], 0)) < 1e-8 for t, value in points), (c, points)
-                elif c["quantity"] == "force_z_newtons":
+                elif c["quantity"] == "force_z_newtons" and c["object"] in ("rev_wheel_ff_l", "rev_wheel_ff_r"):
                     assert all(math.isfinite(value) and abs(value) > 100 for t, value in points), (c, points)
-    for invalid in (["unit.support"], ["unit/body"], ["unit/support", "unit/support"]):
-        project["run"]["outputs"] = {"joint_reactions": invalid}
-        write_json(source, project)
-        failure = simulate(command, source, root, scratch / "invalid-reactions", success=False)
-        assert "$.run.outputs.joint_reactions" in failure.stderr and invalid[-1] in failure.stderr, failure
+    free_fall = scratch / "free-fall"
+    assert not (free_fall / table).exists()
+    with result_reader(reader, free_fall) as query:
+        assert table not in query("open_result")["tables"]
+    project["run"]["outputs"] = {"joint_reactions": ["unit/support"]}
+    write_json(source, project)
+    failure = simulate(command, source, root, scratch / "invalid-reactions", success=False)
+    assert "$.run.outputs" in failure.stderr and "unknown key" in failure.stderr, failure
 
 
 def verify_hanging_spring(command, reader, template, root, scratch):

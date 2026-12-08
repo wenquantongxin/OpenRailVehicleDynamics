@@ -1,7 +1,6 @@
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 
 #include <algorithm>
-#include <map>
 #include <utility>
 
 #include "orvd/track_geometry/track_inertial_frame.h"
@@ -89,24 +88,10 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
 }
 
 AssembledVehicleProject::AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
-                                                 const track_geometry::TrackGeometry* line,
-                                                 const std::vector<std::string>& joint_reactions)
+                                                 const track_geometry::TrackGeometry* line)
     : input_(std::move(input)),
       assembled_(WithProjectLocations(input_, configuration::AssembleMechanicalSystem)),
-      track_range_(StationRange(line, body_placements())) {
-    if (joint_reactions.empty())
-        return;
-    const auto& model = vehicle_system().model();
-    std::map<std::string_view, std::size_t> indices;
-    for (int i = 0; i < model.num_joints(); ++i)
-        indices.emplace(model.GetJointName(model.GetJoint(i)), static_cast<std::size_t>(i));
-    for (const auto& address : joint_reactions) {
-        auto entry = indices.extract(configuration::SolverObjectName(address));
-        if (entry.empty())
-            throw std::invalid_argument("$.run.outputs.joint_reactions repeats joint '" + address + "'");
-        joint_reaction_outputs_.push_back({address, entry.mapped()});
-    }
-}
+      track_range_(StationRange(line, body_placements())) {}
 
 std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext()
     const {
@@ -131,7 +116,7 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
         internal::RequireProjectContactRunIdentifiers(run);
     auto input = ResolveProjectAssemblyInput({ProjectModel(project_), std::move(run), {}},
                                              std::move(irregularity));
-    return AssembledVehicleProject(std::move(input), line, project_.joint_reactions);
+    return AssembledVehicleProject(std::move(input), line);
 }
 
 AssembledVehicleProject AssembleVehicleProject(

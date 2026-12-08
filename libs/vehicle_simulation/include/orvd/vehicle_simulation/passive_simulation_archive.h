@@ -17,7 +17,6 @@
 
 namespace orvd::configuration {
 class AssembledVehicleSystem;
-struct JointReactionOutput;
 class SimulationSampleClock;
 }  // namespace orvd::configuration
 
@@ -75,8 +74,7 @@ void PublishPassiveSimulationResult(
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
     const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact,
-    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample = {},
-    std::span<const configuration::JointReactionOutput> joint_reactions = {});
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample = {});
 
 // The path is present only if this call published the failure archive.
 [[nodiscard]] std::optional<std::filesystem::path> RecordPassiveSimulationFailure(

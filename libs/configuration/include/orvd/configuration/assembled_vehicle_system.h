@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -47,12 +46,6 @@ struct VehicleBinding {
     std::vector<std::string> series_spring_viscous_damper_names;
     std::vector<std::string> point_to_point_series_spring_bilinear_damper_names;
     std::vector<std::string> wheel_pair_station_reference_body_names;
-};
-
-// A requested project address and its row in the model's joint reaction vector.
-struct JointReactionOutput {
-    std::string address;
-    std::size_t reaction_index;
 };
 
 struct VehicleInstanceBinding {

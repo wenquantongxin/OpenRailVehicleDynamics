@@ -44,7 +44,8 @@ def verify_three_car(root, command, service, benchmark, reader, scratch, duratio
     simulate(command, frozen, snapshot, result)
     tables = {path.name for path in reference.glob("*.tsv")}
     assert tables == {"continuous_states.tsv", "observations.tsv", "contact_patches.tsv",
-                      "point_to_point_hysteretic_springs.tsv"} == {path.name for path in result.glob("*.tsv")}
+                      "point_to_point_hysteretic_springs.tsv"}
+    assert {path.name for path in result.glob("*.tsv")} == tables | {"joint_reactions.tsv"}
     for name in sorted(tables | {"COMPLETE"}):
         assert filecmp.cmp(reference / name, result / name, shallow=False), name
     assert read_json(result / "performance.json")["integration_work"] == read_json(reference / "performance.json")["integration_work"]

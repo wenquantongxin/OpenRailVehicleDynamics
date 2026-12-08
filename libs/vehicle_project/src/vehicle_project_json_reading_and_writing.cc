@@ -336,7 +336,7 @@ Json EncodeProjectRunSettings(const ProjectRunSettings& run) {
     Json gravity = run.gravitational_acceleration_meters_per_second_squared;
     configuration::strict_json::RequireFiniteJsonNumbers(gravity,
                                                          std::string("$.run.") + kGravityKey);
-    Json result = {
+    return {
         {kGravityKey, std::move(gravity)},
         {"load_condition_identifier", run.load_condition_identifier},
         {"track",
@@ -350,9 +350,6 @@ Json EncodeProjectRunSettings(const ProjectRunSettings& run) {
         {"wheel_rail_contact", std::move(contact)},
         {"simulation",
          configuration::internal::EncodeSimulationSettings(run.simulation, "$.run.simulation")}};
-    if (!run.joint_reactions.empty())
-        result["outputs"] = {{"joint_reactions", run.joint_reactions}};
-    return result;
 }
 
 ProjectContactSettings DecodeProjectContactSettings(const Json& value) {
@@ -372,10 +369,8 @@ ProjectContactSettings DecodeProjectContactSettings(const Json& value) {
 }
 
 ProjectRunSettings DecodeProjectRunSettings(const Json& run) {
-    constexpr std::string_view keys[]{kGravityKey, "load_condition_identifier", "track",
-                                      "wheel_rail_contact", "simulation", "outputs"};
-    configuration::strict_json::RequireObjectKeys(run, "$.run", keys,
-                                                 std::span(keys).first(std::size(keys) - 1));
+    RequireExactKeys(run, "$.run", {kGravityKey, "load_condition_identifier", "track",
+                                    "wheel_rail_contact", "simulation"});
     ProjectRunSettings settings{
         .gravitational_acceleration_meters_per_second_squared =
             RequireFiniteNumber(run.at(kGravityKey), std::string("$.run.") + kGravityKey),
@@ -395,16 +390,6 @@ ProjectRunSettings DecodeProjectRunSettings(const Json& run) {
     }
     if (!run.at("wheel_rail_contact").is_null())
         settings.wheel_rail_contact = DecodeProjectContactSettings(run.at("wheel_rail_contact"));
-    if (const auto outputs = run.find("outputs"); outputs != run.end()) {
-        constexpr std::string_view fields[]{"joint_reactions"};
-        configuration::strict_json::RequireObjectKeys(*outputs, "$.run.outputs", fields, {});
-        if (const auto joints = outputs->find("joint_reactions"); joints != outputs->end()) {
-            constexpr char path[] = "$.run.outputs.joint_reactions";
-            RequireArray(*joints, path);
-            for (std::size_t i = 0; i < joints->size(); ++i)
-                settings.joint_reactions.push_back(RequireString((*joints)[i], ElementPath(path, i)));
-        }
-    }
     return settings;
 }
 

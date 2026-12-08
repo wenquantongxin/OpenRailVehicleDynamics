@@ -38,8 +38,7 @@ void PublishPassiveSimulationResult(
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
     const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact_plan,
-    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample,
-    std::span<const configuration::JointReactionOutput> joint_reactions) {
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample) {
     const auto& working = directory.working_path();
     Json metadata = PassiveRunMetadata(inputs, assembled, sampled_states.col(0));
     const int positions = assembled.model().num_generalized_positions();
@@ -65,7 +64,7 @@ void PublishPassiveSimulationResult(
         ScopedIntegrationTimer timer(observation_seconds);
         return WriteMechanicalObservations(working, assembled.system(), assembled.compiled_plan(), accepted,
                                            clock, sample_times, sampled_states, contact_plan,
-                                           held_inputs_at_sample, joint_reactions);
+                                           held_inputs_at_sample);
     }();
     const auto& contact_samples = mechanical.wheel_rail;
     if (!contact_samples)

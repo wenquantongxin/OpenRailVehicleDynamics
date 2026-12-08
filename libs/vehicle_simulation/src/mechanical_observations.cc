@@ -7,9 +7,9 @@
 
 #include <nlohmann/json.hpp>
 
-#include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/forces/tyre_road_contact_force_plan.h"
+#include "orvd/multibody_model/multibody_model.h"
 #include "orvd/scene_observation/body_state.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
@@ -82,13 +82,14 @@ MechanicalObservations WriteMechanicalObservations(
     const system_assembly::CompiledSystemPlan& plan, const system_assembly::SystemRuntimeContext& accepted,
     const configuration::SimulationSampleClock& clock, std::span<const double> times,
     const Eigen::Ref<const Eigen::MatrixXd>& states, const PassiveContactObservationPlan* wheel_rail,
-    const SampleHeldInputs& held_inputs_at_sample, std::span<const configuration::JointReactionOutput> joints) {
+    const SampleHeldInputs& held_inputs_at_sample) {
     std::optional<TyreTable> tyres;
     if (const auto* tyre_plan = system.tyre_road_contact_force_plan())
         tyres.emplace(directory, *tyre_plan);
 
+    const auto& model = system.multibody_model();
     std::ofstream reactions;
-    if (!joints.empty()) {
+    if (model.num_joints() != 0) {
         reactions = OpenSampleTable(directory / kJointReactionsFile);
         reactions << '\t' << kElementNameColumn;
         WriteQuantityColumns(reactions, kJointReactionColumns);
@@ -100,11 +101,9 @@ MechanicalObservations WriteMechanicalObservations(
             const auto component = system.GetMultibodyComponentView(context, system.multibody_component());
             tyres->Sample(index, ns, seconds, component.context(), context.tyre_lateral_forces());
         }
-        if (!joints.empty()) {
-            const auto all = plan.CalcJointReactions(context);
-            for (const auto& joint : joints) {
-                const auto& wrench = all[joint.reaction_index];
-                reactions << index << '\t' << ns << '\t' << seconds << '\t' << joint.address;
+        if (reactions.is_open()) {
+            for (const auto& wrench : plan.CalcJointReactions(context)) {
+                reactions << index << '\t' << ns << '\t' << seconds << '\t' << model.GetJointName(wrench.joint);
                 for (double value : wrench.force_in_world_newtons) reactions << '\t' << value;
                 for (double value : wrench.torque_in_world_newton_metres) reactions << '\t' << value;
                 reactions << '\n';

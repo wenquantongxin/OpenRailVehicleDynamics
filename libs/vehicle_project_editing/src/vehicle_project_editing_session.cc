@@ -228,12 +228,9 @@ auto VehicleProjectEditingSession::EditModel(const std::string& owner, bool pres
     }
     Qualify(*result, owner);
     if (reference_change) {
-        if (const auto* element = std::get_if<ElementReference>(&*reference_change->before)) {
-            if (reference_change->after)
-                internal::RedirectReferences(edited, *element, std::get<ElementReference>(*reference_change->after).name);
-            else
-                internal::UpdateJointReactionReferences(edited, element->name, element->kind);
-        } else
+        if (const auto* element = std::get_if<ElementReference>(&*reference_change->before))
+            internal::RedirectReferences(edited, *element, std::get<ElementReference>(*reference_change->after).name);
+        else
             internal::RedirectSubsystemReferences(edited, std::get<InstanceSubject>(*reference_change->before).path,
                 std::get<InstanceSubject>(*reference_change->after).path);
     }
@@ -331,7 +328,7 @@ VehicleProjectEditingSession::SetRigidBodyAttachment(const std::string& body_nam
     return EditModel(owner, false, [&](auto& model, auto& change) {
         std::optional<ElementReference> previous;
         auto changed = internal::ChangeRigidBodyAttachment(model, name, attachment, &previous);
-        if (changed && previous) {
+        if (changed && previous && *changed) {
             Qualify(previous, owner);
             auto next = *changed;
             Qualify(next, owner);
@@ -363,7 +360,6 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const PropertySubject& 
     auto edited = project_;
     std::map<std::string, std::vector<ElementReference>> by_owner;
     for (const auto& element : *removed) {
-        internal::UpdateJointReactionReferences(edited, element.name, element.kind);
         const auto [owner, name] = OwnerAndName(element.name);
         by_owner[owner].push_back({element.kind, name});
     }
@@ -380,7 +376,6 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const PropertySubject& 
                 Title{.en = "The body will regain its default cube.", .zh = "刚体将恢复默认立方体。"};
     }
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
-        internal::UpdateJointReactionReferences(edited, instance->path, {});
         const auto [owner, name] = OwnerAndName(instance->path);
         WithEditableModel(edited, owner, [&](auto& local) {
             vehicle_project::EraseSubsystemInstance(local, name);

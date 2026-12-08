@@ -97,13 +97,11 @@ void CheckWheelResult(const std::filesystem::path& path) {
     const auto next = integration.Advance(times.back(), sample_times.subspan(turn));
     states.rightCols(next.cols() - 1) = next.rightCols(next.cols() - 1);
     vs::SimulationResultDirectory directory(path);
-    const std::array joint_outputs{configuration::JointReactionOutput{"spin", 0}};
     vs::PublishPassiveSimulationResult(directory, assembly, clock, times, states, integration, context, nullptr,
         {.project_file = {}, .data_root = {}, .vehicle_name = "single wheel", .mechanical_definition_identifier = {},
          .load_condition_identifier = {}, .gravitational_acceleration_meters_per_second_squared = input.gravitational_acceleration_meters_per_second_squared,
          .settings = settings, .track = {}, .wheel_rail = {}},
-        [&](std::size_t sample) -> const auto& { return sample <= turn ? first_inputs : context.held_inputs(); },
-        joint_outputs);
+        [&](std::size_t sample) -> const auto& { return sample <= turn ? first_inputs : context.held_inputs(); });
 
     vs::SimulationResultCurves result(path);
     const auto& state = result.channels("continuous_states.tsv");
@@ -113,8 +111,10 @@ void CheckWheelResult(const std::filesystem::path& path) {
     const std::array selected{static_cast<std::size_t>(fy - state.begin())};
     constexpr auto reactions = "joint_reactions.tsv";
     const auto& components = result.channels(reactions);
-    const auto ry = std::ranges::find(components, "force_y_newtons", &vs::ResultCurveChannel::quantity);
-    if (ry == components.end() || ry->object != "spin" || ry->reference_frame != "world" || ry->unit != "N")
+    const auto ry = std::ranges::find_if(components, [](const auto& channel) {
+        return channel.object == "spin" && channel.quantity == "force_y_newtons";
+    });
+    if (ry == components.end() || ry->reference_frame != "world" || ry->unit != "N")
         throw std::runtime_error("missing world Y reaction on the wheel");
     const std::array reaction_y{static_cast<std::size_t>(ry - components.begin())};
     constexpr auto table = "tyre_observations.tsv";

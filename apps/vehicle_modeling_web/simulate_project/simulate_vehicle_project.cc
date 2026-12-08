@@ -256,7 +256,7 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     WriteProgress({{"phase", "publication"}, {"accepted_time_seconds", context->time_seconds()}});
     vehicle_simulation::PublishPassiveSimulationResult(
         result, assembled, clock, times, sampled_states, integration, *context,
-        observation_plan ? &*observation_plan : nullptr, inputs, {}, snapshot->joint_reaction_outputs());
+        observation_plan ? &*observation_plan : nullptr, inputs);
     WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", times.size()}, {"output_directory", paths.output.string()}});
     return 0;
