@@ -15,7 +15,7 @@ async function copyTrackLibrary(t: TestContext) {
   return root;
 }
 
-test('the last template can be reached at both window sizes and opens with the default line and section', async (t) => {
+test('the last starting point is reachable at both window sizes and IRW opens with its default line and section', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
   const card = page.getByRole('region', { name: 'New or open' });
@@ -28,7 +28,7 @@ test('the last template can be reached at both window sizes and opens with the d
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height);
     if (size.width === 1024) assert.ok(await card.locator('.open-columns').evaluate((area) => area.scrollTop > 0));
     const open = page.waitForRequest((request) => request.url().endsWith('/api/command') && request.postDataJSON().command === 'new_project_from_example');
-    await last.click();
+    await card.locator('.open-choice').filter({ hasText: 'IRW' }).click();
     const { run_template_path } = (await open).postDataJSON();
     const { run } = JSON.parse(await readFile(run_template_path, 'utf8'));
     assert.equal(basename(run.track.geometry.data_file), 'straight_level_2000m.json');

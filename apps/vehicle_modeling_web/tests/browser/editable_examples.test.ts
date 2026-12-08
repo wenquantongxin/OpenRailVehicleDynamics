@@ -38,12 +38,13 @@ test('edits to the example files are used for both new and imported trains', asy
   await page.setViewportSize({ width: 1727, height: 880 });
   await page.goto(origin);
   await start.locator('.open-choice').last().waitFor();
-  assert.equal(await start.locator('.open-choice').count(), 5);
+  assert.equal(await start.locator('.open-choice').count(), 6);
   const gz18 = 'Bogie vehicle with rigid wheelsets 刚性轮对转向架车辆';
   const train = 'Three-car train 三车编组';
-  const titles = [gz18, train, 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆'];
+  const titles = [gz18, train, 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆',
+    'Three-section articulated rubber-tyred vehicle 三节铰接胶轮车'];
   const cards = start.locator('.open-choice .choice-title');
-  assert.deepEqual((await cards.allTextContents()).slice(-3), titles);
+  assert.deepEqual((await cards.allTextContents()).slice(2), titles);
   await start.getByLabel(/File on server/).fill(join(exampleDirectory, 'consists/three_car.json'));
   await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, 'car_2/');

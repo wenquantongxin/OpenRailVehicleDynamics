@@ -67,6 +67,24 @@
           "simulation_settings_path": "project_templates/irw.simulation.json"
         }
       }
+    },
+    {
+      "name": "VTT",
+      "title": { "en": "Three-section articulated rubber-tyred vehicle", "zh": "三节铰接胶轮车" },
+      "description": { "en": "Three sections connected by two ball joints, with twelve tyres.", "zh": "三节车体由两个球铰相连，共十二个轮胎。" },
+      "category": { "en": "Road vehicle", "zh": "道路车辆" },
+      "source": {
+        "example": {
+          "file": "vehicle_library/vtt/subsystem.json",
+          "resources": [
+            "vehicle_definition.json",
+            "tyre_properties/vtt_reference_tyre.json",
+            "visualization/visual_definition.json"
+          ],
+          "run_template_path": "project_templates/empty_road.vehicle_project.json",
+          "simulation_settings_path": "project_templates/vtt.simulation.json"
+        }
+      }
     }
   ]
 }

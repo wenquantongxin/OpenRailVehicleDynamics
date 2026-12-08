@@ -145,7 +145,9 @@ def verify_tyre_parameter_snapshot(root, command, service, scratch):
 
     # The subsystem manifest and the mechanical file have different directories.
     car = read_json(vehicle / "subsystem.json")
-    car["model"]["vehicle_definition"] = {"file": "vehicle/vehicle_definition.json"}
+    for field in ("vehicle_definition", "visual_definition"):
+        asset = car["model"][field]
+        asset["file"] = "vehicle/" + asset["file"]
     write_json(source / "car.json", car)
     project = read_json(root / "apps/vehicle_modeling_web/project_templates/single_body.vehicle_project.json")
     children = project["model"]["subsystems"]

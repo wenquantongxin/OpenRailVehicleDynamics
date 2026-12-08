@@ -184,7 +184,7 @@ test('the starting points with the commands that open them, the folder of projec
   }
 });
 
-test('startup supplies the thirteen example files and a restart fills only the missing file', async (t) => {
+test('startup supplies the example files and a restart fills only the missing file', async (t) => {
   const { directory, options } = await serverFiles();
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dataRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -195,14 +195,14 @@ test('startup supplies the thirteen example files and a restart fills only the m
   try {
     const entries = await readdir(examples, { recursive: true, withFileTypes: true });
     const files = entries.filter((entry) => entry.isFile());
-    assert.equal(files.length, 13);
+    assert.equal(files.length, 17);
     for (const entry of files) {
       const file = join(entry.parentPath, entry.name);
       assert.deepEqual(await readFile(file), await readFile(resolve(dataRoot, relative(examples, file))));
     }
     const origin = `http://127.0.0.1:${first.port}`;
     const choices = await (await fetch(`${origin}/api/project_starting_points`)).json();
-    const paths = ['gz18/subsystem.json', 'gz18/consists/three_car.json', 'irw/subsystem.json'].map((file) => join(examples, 'vehicle_library', file));
+    const paths = ['gz18/subsystem.json', 'gz18/consists/three_car.json', 'irw/subsystem.json', 'vtt/subsystem.json'].map((file) => join(examples, 'vehicle_library', file));
     const offered = choices.filter((entry: { example_file?: string }) => entry.example_file);
     assert.deepEqual(offered.map((entry: { example_file: string }) => entry.example_file), paths);
     assert.deepEqual(offered.map((entry: { open: { arguments: { file: string } } }) => entry.open.arguments.file), paths);

@@ -337,7 +337,9 @@
     "vehicle_definition": {
       "file": "vehicle_definition.json"
     },
-    "visual_definition": null,
+    "visual_definition": {
+      "file": "visualization/visual_definition.json"
+    },
     "wheel_rail_contact_declaration": null
   },
   "run": null

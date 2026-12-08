@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(work_directory);
         const std::vector<std::string> names =
             vehicle_project::ListVehicleProjectNames(template_directory);
-        for (const auto* name : {"single_body", "empty_rail"})
+        for (const auto* name : {"single_body", "empty_rail", "empty_road"})
             Require(std::ranges::find(names, name) != names.end(),
                     std::string("missing project template: ") + name);
         for (const std::string& name : names) {

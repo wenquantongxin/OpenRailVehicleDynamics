@@ -1,0 +1,20 @@
+{
+  "length_unit": "meter",
+  "parts": [
+    {"name": "car1_shell", "body_name": "car1", "shape": "box", "appearance": "shell", "center_in_body_frame_meters": [0.0, 0.0, -1.7], "size_meters": [8.8, 2.65, 3.4]},
+    {"name": "car2_shell", "body_name": "car2", "shape": "box", "appearance": "shell", "center_in_body_frame_meters": [0.0, 0.0, -1.7], "size_meters": [8.8, 2.65, 3.4]},
+    {"name": "car3_shell", "body_name": "car3", "shape": "box", "appearance": "shell", "center_in_body_frame_meters": [0.0, 0.0, -1.7], "size_meters": [8.8, 2.65, 3.4]},
+    {"name": "car1_fl_tyre_solid", "body_name": "car1_fl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car1_fr_tyre_solid", "body_name": "car1_fr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car1_rl_tyre_solid", "body_name": "car1_rl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car1_rr_tyre_solid", "body_name": "car1_rr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car2_fl_tyre_solid", "body_name": "car2_fl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car2_fr_tyre_solid", "body_name": "car2_fr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car2_rl_tyre_solid", "body_name": "car2_rl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car2_rr_tyre_solid", "body_name": "car2_rr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car3_fl_tyre_solid", "body_name": "car3_fl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car3_fr_tyre_solid", "body_name": "car3_fr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car3_rl_tyre_solid", "body_name": "car3_rl_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5},
+    {"name": "car3_rr_tyre_solid", "body_name": "car3_rr_wheel", "shape": "cylinder", "appearance": "dark", "start_in_body_frame_meters": [0.0, -0.125, 0.0], "end_in_body_frame_meters": [0.0, 0.125, 0.0], "radius_meters": 0.5}
+  ]
+}

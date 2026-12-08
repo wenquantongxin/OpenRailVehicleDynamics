@@ -15,3 +15,4 @@ import './result_playback.test.ts';
 import './subsystem_instances.test.ts';
 import './compose_subsystems.test.ts';
 import './editable_examples.test.ts';
+import './road_vehicle.test.ts';

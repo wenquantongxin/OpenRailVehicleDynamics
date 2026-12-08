@@ -73,7 +73,7 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
   assert.throws(() => parseProjectStartingPointCatalogue('[{"name": "A",', '/catalogues/apps'), /project starting point catalogue: the file is not JSON/);
 });
 
-test('the catalogue offers separate cube and empty rail templates, then the three example documents with rail run defaults and vehicle-specific simulation settings', async () => {
+test('the catalogue offers cube and empty rail templates, then vehicle examples with their run and simulation settings', async () => {
   const path = fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url));
   const catalogue = await readProjectStartingPointCatalogue(path);
   assert.deepEqual(
@@ -84,16 +84,21 @@ test('the catalogue offers separate cube and empty rail templates, then the thre
       ['GZ18', 'Rail vehicle', 'new_project_from_example'],
       ['three_car', 'Rail vehicle', 'new_project_from_example'],
       ['IRW', 'Rail vehicle', 'new_project_from_example'],
+      ['VTT', 'Road vehicle', 'new_project_from_example'],
     ],
   );
+  assert.deepEqual(catalogue.find(entry => entry.name === 'VTT')?.exampleResources, [
+    'vehicle_definition.json', 'tyre_properties/vtt_reference_tyre.json', 'visualization/visual_definition.json',
+  ]);
   const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
   for (const template of catalogue.slice(0, 2)) {
     assert.equal(template.open.arguments.directory, rootPath('apps/vehicle_modeling_web/project_templates'));
     assert.equal(template.open.arguments.name, template.name);
   }
   for (const vehicle of catalogue.slice(2)) {
-    assert.equal(vehicle.open.arguments.run_template_path, rootPath('apps/vehicle_modeling_web/project_templates/empty_rail.vehicle_project.json'));
-    const simulation = vehicle.name === 'IRW' ? 'irw' : 'gz18';
+    const template = vehicle.name === 'VTT' ? 'empty_road' : 'empty_rail';
+    assert.equal(vehicle.open.arguments.run_template_path, rootPath(`apps/vehicle_modeling_web/project_templates/${template}.vehicle_project.json`));
+    const simulation = vehicle.name === 'three_car' ? 'gz18' : vehicle.name.toLowerCase();
     assert.equal(vehicle.open.arguments.simulation_settings_path, rootPath(`apps/vehicle_modeling_web/project_templates/${simulation}.simulation.json`));
   }
 });
