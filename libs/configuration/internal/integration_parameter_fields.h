@@ -19,7 +19,10 @@ inline constexpr integrators::IntegrationParameterField kVelocityTolerance{
 inline constexpr integrators::IntegrationParameterField kForceTolerance{
     "series_force_absolute_tolerance_newtons",
     &OdeIntegrationParameters::series_force_absolute_tolerance_newtons};
-inline constexpr std::array kOdeTolerances{
+inline constexpr integrators::IntegrationParameterField kTyreTolerance{
+    "tyre_lateral_force_absolute_tolerance_newtons",
+    &OdeIntegrationParameters::tyre_lateral_force_absolute_tolerance_newtons};
+inline constexpr std::array kRequiredOdeTolerances{
     kRelativeTolerance, kPositionTolerance, kVelocityTolerance, kForceTolerance};
 
 [[nodiscard]] std::string NewtonParameterPath(std::string_view family, std::string_view field);

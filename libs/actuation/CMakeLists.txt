@@ -5,6 +5,7 @@
 # accepted-event memory value into a conditioned command and the next memory.
 
 add_library(orvd_actuation STATIC
+    src/vtt_wheel_actuator.cc
     src/wheel_drive_torque_command_conditioner.cc)
 
 orvd_configure_first_party_target(orvd_actuation)

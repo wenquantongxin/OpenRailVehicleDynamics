@@ -591,6 +591,7 @@
       "rotation_in_body_frame": {"form": "aligned_with_body"}
     }
   ],
+  "angle_driven_frames": [],
   "revolute_joints": [
     {
       "name": "front_leading_right_axlebox_carrier_pivot",
@@ -650,6 +651,7 @@
     }
   ],
   "ball_rpy_joints": [],
+  "prismatic_joints": [],
   "weld_joints": [
     {
       "name": "front_carbody_interface_body_weld",
@@ -887,5 +889,7 @@
   ],
   "reference_frame_linear_bushings": [],
   "point_to_point_linear_spring_dampers": [],
-  "point_to_point_hysteretic_springs": []
+  "point_to_point_hysteretic_springs": [],
+  "active_torque_couples": [],
+  "tyre_road_contacts": []
 }

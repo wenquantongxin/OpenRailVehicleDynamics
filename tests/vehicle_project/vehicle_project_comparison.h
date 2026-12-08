@@ -47,7 +47,7 @@ inline bool SameProject(const vehicle_project::VehicleProject& expected,
            expected.gravitational_acceleration_meters_per_second_squared ==
                actual.gravitational_acceleration_meters_per_second_squared &&
            expected.simulation == actual.simulation && expected.track == actual.track &&
-           expected.initial_state == actual.initial_state &&
+           expected.initial_state == actual.initial_state && expected.joint_reactions == actual.joint_reactions &&
            SameGroups(expected.element_groups, actual.element_groups) &&
            expected.visual_definition == actual.visual_definition;
 }

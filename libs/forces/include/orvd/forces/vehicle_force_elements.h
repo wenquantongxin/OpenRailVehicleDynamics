@@ -132,9 +132,7 @@ struct PointToPointHystereticSpring {
 // The curve is stated by its breakpoints for non-negative velocity, starting at
 // the origin; the negative half is its odd reflection and is not written down,
 // so a table cannot be asymmetric by transcription. Beyond the last breakpoint
-// the force holds at that breakpoint's value.  For GZ18 the final declared
-// segment is flat, so this continuation preserves the source curve rather than
-// inventing a new slope outside it.
+// the force holds at that breakpoint's value.
 struct SaturatedPiecewiseLinearDamperPoint {
     double relative_velocity_meters_per_second{0.0};
     double force_newtons{0.0};

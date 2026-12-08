@@ -3,7 +3,8 @@
 # wrench, and who integrates that wrench is not its concern.
 
 add_library(orvd_forces STATIC
-    src/independent_wheel_active_torque_plan.cc
+    src/active_torque_couple_plan.cc
+    src/tyre_road_contact_force_plan.cc
     src/vehicle_force_plan.cc
     src/wheel_rail_contact_force_plan.cc)
 
@@ -18,6 +19,7 @@ target_link_libraries(orvd_forces
     PUBLIC
         orvd_multibody_model
         orvd_track_geometry
+        orvd_tyre_road_contact
         orvd_wheel_rail_contact
     PRIVATE
         OpenMP::OpenMP_CXX)

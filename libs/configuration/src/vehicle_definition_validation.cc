@@ -19,8 +19,8 @@ namespace orvd::configuration {
 
 std::optional<std::string_view> FrameNameError(std::string_view name) {
     if (IsWorldFrameName(name))
-        return "'world' is the name of the world's own body and frame, which no rigid body or "
-               "fixed frame can take";
+        return "'world' is the name of the world's own body and frame, which no other body or "
+               "frame can take";
     return {};
 }
 
@@ -60,12 +60,16 @@ std::optional<FrameDeclaration> ResolveFrameDeclaration(const VehicleDefinition&
     };
     if (auto origin = resolve_origin(name))
         return origin;
-    const auto marker = std::ranges::find(model.fixed_frames, name,
-                                          &VehicleFixedFrameDefinition::name);
-    if (marker != model.fixed_frames.end()) {
-        if (auto owner = resolve_origin(marker->body_name))
-            return FrameDeclaration{owner->body, false};
-    }
+    const auto on_owner = [&](const std::string& name_of_owner) -> std::optional<FrameDeclaration> {
+        if (auto origin = resolve_origin(name_of_owner))
+            return FrameDeclaration{origin->body, false};
+        return {};
+    };
+    const auto marker = std::ranges::find(model.fixed_frames, name, &VehicleFixedFrameDefinition::name);
+    if (marker != model.fixed_frames.end()) return on_owner(marker->body_name);
+    const auto driven = std::ranges::find(model.angle_driven_frames, name,
+                                          &VehicleAngleDrivenFrameDefinition::name);
+    if (driven != model.angle_driven_frames.end()) return on_owner(driven->parent_frame_name);
     return {};
 }
 
@@ -78,15 +82,20 @@ std::string ElementPath(const std::string& path, std::size_t index) {
     return path + "[" + std::to_string(index) + "]";
 }
 
+const std::string& DeclarationName(const auto& record) { return record.name; }
+const std::string& DeclarationName(const forces::ActiveTorqueCoupleDefinition& record) {
+    return record.channel_name;
+}
+
 void RequireFrame(const VehicleDefinition& model, FrameUse use, const std::string& name,
                   const auto& record, const std::string& path, const char* field) {
     const auto frame = ResolveFrameDeclaration(model, name);
     if (frame && !frame->Allows(use))
-        throw RecordValidationError(typeid(record), record.name,
+        throw RecordValidationError(typeid(record), DeclarationName(record),
                                     path + "." + field + " " + FrameReferenceError(use, name), field);
     if (!frame) {
         throw RecordValidationError(
-            typeid(record), record.name,
+            typeid(record), DeclarationName(record),
             path + "." + field + " names '" + name + "', which this description never declares",
             field);
     }
@@ -112,6 +121,25 @@ void RequireNonNegative(const Eigen::Vector3d& values, const std::string& path) 
 
 }  // namespace
 
+void RequireActiveTorqueBodyReferences(const VehicleDefinition& vehicle,
+                                      const forces::ActiveTorqueCoupleDefinition& couple,
+                                      const std::string& path) {
+    const auto at = path + ".active_torque_couples['" + couple.channel_name + "']";
+    RequireFrame(vehicle, FrameUse::kBodyOrigin, couple.axis_provider_body_name, couple, at,
+                 "axis_provider_body_name");
+    RequireFrame(vehicle, FrameUse::kBodyOrigin, couple.driven_body_name, couple, at,
+                 "driven_body_name");
+    RequireFrame(vehicle, FrameUse::kBodyOrigin, couple.reaction_body_name, couple, at,
+                 "reaction_body_name");
+}
+
+void RequireTyreBodyReference(const VehicleDefinition& vehicle,
+                              const forces::TyreRoadContactDefinition& tyre,
+                              const std::string& path) {
+    RequireFrame(vehicle, FrameUse::kBodyOrigin, tyre.wheel_body_name, tyre,
+                 path + ".tyre_road_contacts['" + tyre.name + "']", "wheel_body_name");
+}
+
 void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehicle,
                                                    const std::string& path) {
     if (vehicle.vehicle_name.empty()) {
@@ -128,6 +156,11 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
         RequireFrame(vehicle, FrameUse::kMarkerOwner, frame.body_name, frame,
                      ElementPath(path + ".fixed_frames", index), "body_name");
     }
+    for (std::size_t index = 0; index < vehicle.angle_driven_frames.size(); ++index) {
+        const auto& frame = vehicle.angle_driven_frames[index];
+        RequireFrame(vehicle, FrameUse::kMarkerOwner, frame.parent_frame_name, frame,
+                     ElementPath(path + ".angle_driven_frames", index), "parent_frame_name");
+    }
     const auto require_joint_ends = [&](const char* key, const auto& joints) {
         for (std::size_t index = 0; index < joints.size(); ++index) {
             const auto& joint = joints[index];
@@ -141,6 +174,11 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
     require_joint_ends("revolute_joints", vehicle.revolute_joints);
     require_joint_ends("ball_rpy_joints", vehicle.ball_rpy_joints);
     require_joint_ends("weld_joints", vehicle.weld_joints);
+    require_joint_ends("prismatic_joints", vehicle.prismatic_joints);
+    for (const auto& couple : vehicle.active_torque_couples)
+        RequireActiveTorqueBodyReferences(vehicle, couple, path);
+    for (const auto& tyre : vehicle.tyre_road_contacts)
+        RequireTyreBodyReference(vehicle, tyre, path);
 
     std::unordered_map<std::string, std::string> force_name_paths;
     const auto require_force_declarations = [&](const char* key, const auto& elements) {

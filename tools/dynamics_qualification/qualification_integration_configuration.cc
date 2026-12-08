@@ -29,22 +29,22 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
         object["maximum_internal_steps_per_advance"] =
             integrators::kDefaultMaximumInternalStepsPerAdvance;
     auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
-    RequireValidIntegrationParameters(parameters, /*include_series_force_parameters=*/true);
+    RequireValidIntegrationParameters(parameters, /*has_series_force_states=*/true);
     return parameters;
 }
 
-Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request) {
+Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request, bool has_tyre_states) {
     Json result{{"integration_configuration_schema_version", 1},
                 {"maximum_internal_steps_per_advance",
                  integrators::kDefaultMaximumInternalStepsPerAdvance}};
-    for (const auto& field : configuration::internal::kOdeTolerances)
+    for (const auto& field : configuration::internal::kRequiredOdeTolerances)
         result[field.name] = nullptr;
     for (const char* field :
          {"integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
           "step_size_seconds", "newton"})
         result[field] = nullptr;
     if (request) {
-        configuration::EncodeIntegrationMethodReport(result, *request);
+        configuration::EncodeIntegrationMethodReport(result, *request, has_tyre_states);
     }
     return result;
 }
@@ -54,8 +54,9 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial_physical_state,
     const configuration::OdeIntegrationParameters& scenario_defaults) {
-    Json metadata = RequestMetadata(request);
     const auto& system = assembled.system();
+    const bool has_tyre_states = system.tyre_lateral_force_state_range().size() != 0;
+    Json metadata = RequestMetadata(request, has_tyre_states);
     if (initial_physical_state.size() != system.continuous_state_size() ||
         !initial_physical_state.allFinite())
         Invalid("invalid initial physical state size or value");
@@ -64,7 +65,7 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     const auto selected = request.value_or(configuration::IntegrationParameters{
         scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
     if (!request) {
-        configuration::EncodeIntegrationMethodReport(metadata, selected);
+        configuration::EncodeIntegrationMethodReport(metadata, selected, has_tyre_states);
     }
     return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),
             std::move(metadata)};

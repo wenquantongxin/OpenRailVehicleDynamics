@@ -36,4 +36,12 @@ struct AppliedPrismaticJointForce {
     double force_newtons{};
 };
 
+/// Wrench transmitted by the declared parent to the declared child. Both
+/// vectors use world axes; the torque is about the child joint frame origin.
+struct JointReaction {
+    JointHandle joint;
+    Eigen::Vector3d force_in_world_newtons;
+    Eigen::Vector3d torque_in_world_newton_metres;
+};
+
 }  // namespace orvd::multibody_model

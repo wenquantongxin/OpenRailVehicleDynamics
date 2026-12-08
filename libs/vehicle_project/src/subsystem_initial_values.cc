@@ -4,6 +4,7 @@
 #include <tuple>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "vehicle_definition_json_reading_and_writing.h"
 #include "vehicle_project_initial_state_fields.h"
 #include "vehicle_project_json_reading_and_writing.h"
 
@@ -19,13 +20,6 @@ using configuration::strict_json::RequireObject;
 using configuration::strict_json::RequireString;
 
 constexpr std::array kAxes{"x", "y", "z"};
-void RequireObjectAddress(std::string_view address, const std::string& path) {
-    if (address.empty() || address.front() == '/' || address.back() == '/' ||
-        address.contains("//"))
-        throw std::invalid_argument(path +
-                                    " must be a relative object address with nonempty segments");
-}
-
 // The first field in each initial record identifies its owner. All remaining
 // fields can be assigned, with exactly the same names as in the complete record.
 template <typename Row, typename Action>
@@ -80,11 +74,7 @@ std::string SubsystemObjectAddress(const std::string& instance_path,
 }
 
 std::optional<std::string_view> ProjectLocalNameError(std::string_view name) {
-    if (name.empty())
-        return "an element's name cannot be empty";
-    if (name.contains('/'))
-        return "a local name cannot contain '/': it separates subsystem instances";
-    return {};
+    return configuration::internal::LocalRecordNameError(name);
 }
 
 std::vector<ResolvedSubsystemInitialState> ResolveSubsystemInitialStates(const SubsystemDefinition& model) {
@@ -101,31 +91,15 @@ void ValidateSubsystemNames(const Json& model, const std::string& path) {
             const auto declared = rows[i].find(field);
             if (declared == rows[i].end())
                 continue;  // Visual parts can receive generated local names.
-            const auto& name = declared->get_ref<const std::string&>();
-            if (auto error = ProjectLocalNameError(name))
-                throw std::invalid_argument(ElementPath(at, i) + "." + field + " '" + name +
-                                            "': " + std::string(*error));
+            configuration::internal::RequireLocalRecordName(
+                declared->get_ref<const std::string&>(), ElementPath(at, i) + "." + field);
         }
     };
-    for (const auto& [family, rows] : model.at("vehicle_definition").items()) {
-        if (!rows.is_array())
-            continue;
-        const auto at = path + ".vehicle_definition." + family;
-        check(rows, "name", at);
-        for (std::size_t i = 0; i < rows.size(); ++i) {
-            for (const auto& [key, value] : rows[i].items()) {
-                if (!key.ends_with("_frame_name") && key != "body_name")
-                    continue;
-                const auto& address = value.get_ref<const std::string&>();
-                if (!address.empty())
-                    RequireObjectAddress(address, ElementPath(at, i) + "." + key);
-            }
-        }
-    }
-    const auto& contact = model.at("contact_declaration");
+    configuration::internal::RequireMechanicalFileNames(model.at("vehicle_definition"), path + ".vehicle_definition");
+    const auto& contact = model.at("wheel_rail_contact_declaration");
     if (!contact.is_null()) {
-        check(contact.at("carriers"), "carrier_name", path + ".contact_declaration.carriers");
-        check(contact.at("interfaces"), "interface_name", path + ".contact_declaration.interfaces");
+        check(contact.at("carriers"), "carrier_name", path + ".wheel_rail_contact_declaration.carriers");
+        check(contact.at("interfaces"), "interface_name", path + ".wheel_rail_contact_declaration.interfaces");
     }
     const auto& visual = model.at("visual_definition");
     if (visual.contains("parts"))
@@ -166,7 +140,7 @@ void ApplyRow(SubsystemDefinition& model, const std::string& address, const Json
     if (!row.contains("target"))
         throw std::invalid_argument(path + ".target is required");
     const auto target = RequireString(row.at("target"), path + ".target");
-    RequireObjectAddress(target, path + ".target");
+    configuration::internal::RequireObjectAddress(target, path + ".target");
     auto* record = FindInitialRecord<Kind>(model, target);
     if (!record)
         throw std::invalid_argument(path + ".target: instance '" + address +

@@ -2,89 +2,91 @@
 
 #include <string>
 #include <utility>
+#include <variant>
 
 #include <nlohmann/json.hpp>
 
 #include "orvd/configuration/assembled_vehicle_system.h"
+#include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
 
 nlohmann::json ContinuousStateLayout(
-    const configuration::AssembledVehicleSystem& assembled,
+    const system_assembly::SystemInstance& system,
     const Eigen::Ref<const Eigen::VectorXd>& initial) {
     using Json = nlohmann::json;
-    const auto& system = assembled.system();
-    const auto& model = assembled.model();
+    using enum multibody_model::MechanicalCoordinateKind;
+    const auto& model = system.multibody_model();
     const auto qr = system.generalized_positions_state_range();
     const auto vr = system.generalized_velocities_state_range();
-    const auto zr = system.series_spring_damper_force_state_range();
+    const auto zr = system.internal_state_range();
+    const auto series = system.series_spring_damper_force_state_range();
     Json blocks = Json::array();
-    const auto coordinate_block = [&](const std::string& owner, const char* family,
-                                      const char* joint_kind,
-                                      int start, int size,
-                                      int velocity_start, int velocity_size,
-                                      double multiplier, const char* unit) {
-        blocks.push_back({{"owner", owner}, {"family", family}, {"joint_kind", joint_kind},
-                          {"coordinate_start", start}, {"size", size},
-                          {"physical_velocity_start", vr.start() + velocity_start},
-                          {"physical_velocity_size", velocity_size},
-                          {"position_unit", unit},
-                          {"coordinate_velocity_unit", std::string(unit) + "/s"},
-                          {"coordinate_acceleration_unit", std::string(unit) + "/s^2"},
-                          {"scale_multiplier", multiplier}});
-    };
     Json norms = Json::array();
-    for (const auto& vehicle : assembled.instance_bindings()) {
-        for (const auto& body_name : vehicle.binding.free_body_names) {
-            const auto handle = model.GetRigidBodyByName(body_name);
-            const auto range = model.GetFreeBodyPositionRange(handle);
-            const auto velocity = model.GetFreeBodyVelocityRange(handle);
-            const double rho = initial.segment(range.start(), 4).norm();
-            coordinate_block(body_name, "quaternion", "free_quaternion", range.start(), 4,
-                             velocity.start(), 3, rho, "stored_quaternion");
-            blocks.back()["quaternion_order"] = "wxyz";
-            blocks.back()["rotation_convention"] = "R_WB";
-            blocks.back()["physical_velocity_kind"] = "angular_velocity";
-            blocks.back()["physical_velocity_expression_frame"] = "world";
-            coordinate_block(body_name, "translation", "free_translation", range.start() + 4, 3,
-                             velocity.start() + 3, 3, 1.0, "m");
-            blocks.back()["position_expression_frame"] = "world";
-            blocks.back()["physical_velocity_kind"] = "linear_velocity";
-            blocks.back()["physical_velocity_expression_frame"] = "world";
-            norms.push_back({{"body_name", body_name},
-                             {"coordinate_start", range.start()},
-                             {"initial_norm", rho}});
+    for (const auto& block : model.coordinate_blocks()) {
+        const auto* body = std::get_if<multibody_model::RigidBodyHandle>(&block.owner);
+        const auto owner = body ? model.GetRigidBodyName(*body)
+                                : model.GetJointName(std::get<multibody_model::JointHandle>(block.owner));
+        const auto quantities = [&](const char* family, const char* kind, const char* unit,
+                                    const char* velocity_kind, const char* frame, double scale = 1.0) {
+            return Json{{"owner", owner}, {"family", family}, {"joint_kind", kind},
+                        {"coordinate_start", block.positions.start()}, {"size", block.positions.size()},
+                        {"physical_velocity_start", vr.start() + block.velocities.start()},
+                        {"physical_velocity_size", block.velocities.size()}, {"position_unit", unit},
+                        {"coordinate_velocity_unit", std::string(unit) + "/s"},
+                        {"coordinate_acceleration_unit", std::string(unit) + "/s^2"},
+                        {"scale_multiplier", scale}, {"physical_velocity_kind", velocity_kind},
+                        {"physical_velocity_expression_frame", frame}};
+        };
+        Json description;
+        switch (block.kind) {
+            case kFreeQuaternion: {
+                const double rho = initial.segment(block.positions.start(), block.positions.size()).norm();
+                description = quantities("quaternion", "free_quaternion", "stored_quaternion",
+                                         "angular_velocity", "world", rho);
+                description["quaternion_order"] = "wxyz";
+                description["rotation_convention"] = "R_WB";
+                norms.push_back({{"body_name", owner}, {"coordinate_start", block.positions.start()},
+                                 {"initial_norm", rho}});
+                break;
+            }
+            case kFreeTranslation:
+                description = quantities("translation", "free_translation", "m",
+                                         "linear_velocity", "world");
+                description["position_expression_frame"] = "world";
+                break;
+            case kRevolute:
+                description = quantities("angle", "revolute", "rad",
+                                         "joint_angular_rate", "joint_axis_in_parent_frame");
+                description["angle_convention"] = "child_relative_to_parent_about_declared_joint_axis";
+                break;
+            case kBallRpy:
+                description = quantities("angle", "ball_rpy", "rad",
+                                         "angular_velocity", "parent_joint_frame");
+                description["angle_order"] = "roll_pitch_yaw";
+                description["rotation_convention"] = "R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)";
+                break;
+            case kPrismatic:
+                description = quantities("translation", "prismatic", "m",
+                                         "joint_linear_rate", "joint_axis_in_parent_frame");
+                description["position_expression_frame"] = "joint_axis_in_parent_frame";
+                break;
         }
+        blocks.push_back(std::move(description));
     }
-    const auto angle_joint = [&](const std::string& name, const char* joint_kind) {
-        const auto joint = model.GetJointByName(name);
-        const auto range = model.GetJointPositionRange(joint);
-        const auto velocity = model.GetJointVelocityRange(joint);
-        coordinate_block(name, "angle", joint_kind, range.start(), range.size(),
-                         velocity.start(), velocity.size(), 1.0, "rad");
-        if (range.size() == 3) {
-            blocks.back()["angle_order"] = "roll_pitch_yaw";
-            blocks.back()["rotation_convention"] = "R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)";
-            blocks.back()["physical_velocity_kind"] = "angular_velocity";
-            blocks.back()["physical_velocity_expression_frame"] = "parent_joint_frame";
-        } else {
-            blocks.back()["angle_convention"] = "child_relative_to_parent_about_declared_joint_axis";
-            blocks.back()["physical_velocity_kind"] = "joint_angular_rate";
-            blocks.back()["physical_velocity_expression_frame"] = "joint_axis_in_parent_frame";
-        }
-    };
-    for (const auto& vehicle : assembled.instance_bindings()) {
-        for (const auto& name : vehicle.binding.revolute_joint_names)
-            angle_joint(name, "revolute");
-        for (const auto& name : vehicle.binding.ball_rpy_joint_names)
-            angle_joint(name, "ball_rpy");
-    }
-    for (int index = 0; index < zr.size(); ++index) {
-        blocks.push_back({{"owner", assembled.force_plan().series_force_name(index)},
+    for (int index = 0; index < series.size(); ++index) {
+        blocks.push_back({{"owner", system.force_plan()->series_force_name(index)},
                           {"family", "force"}, {"joint_kind", "series_force"},
                           {"internal_state_start", index}, {"physical_state_start", zr.start() + index},
                           {"size", 1}, {"unit", "N"}});
+    }
+    const auto tyres = system.tyre_lateral_force_state_range();
+    for (int i = 0; i < tyres.size(); ++i) {
+        const int start = tyres.start() + i;
+        blocks.push_back({{"owner", system.tyre_road_contact_force_plan()->tyre_name(i)},
+                          {"family", "tyre"}, {"internal_state_start", start - zr.start()},
+                          {"physical_state_start", start}, {"size", 1}, {"unit", "N"}});
     }
     return Json{
         {"physical_positions", {{"start", qr.start()}, {"size", qr.size()}}},
@@ -97,7 +99,7 @@ nlohmann::json ContinuousStateLayout(
 std::string SerializeContinuousStateLayout(
     const configuration::AssembledVehicleSystem& assembled,
     const Eigen::Ref<const Eigen::VectorXd>& initial) {
-    return ContinuousStateLayout(assembled, initial).dump();
+    return ContinuousStateLayout(assembled.system(), initial).dump();
 }
 
 }  // namespace orvd::vehicle_simulation

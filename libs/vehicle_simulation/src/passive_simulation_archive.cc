@@ -1,16 +1,13 @@
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
 
-#include <iomanip>
-#include <limits>
 #include <nlohmann/json.hpp>
 
 #include "integration_statistics_json.h"
 #include "integration_timing.h"
-#include "orvd/scene_observation/body_state.h"
+#include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
-#include "orvd/vehicle_simulation/spring_observations.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "passive_simulation_metadata.h"
 #include "simulation_result_columns.h"
@@ -34,51 +31,15 @@ Json BoundaryCrossing(const TrackBoundaryUse& crossing) {
             {"definition_boundary_meters", crossing.definition_boundary_meters}};
 }
 
-Json WorldBodyObservationContract(const std::vector<std::string>& names) {
-    return {{"file", kObservationsFile},
-            {"row_join_key", kObservationJoinKey},
-            {"body_names", names},
-            {"reference_frame", "world"},
-            {"orientation", "world_from_body_wxyz"}};
-}
-
 }  // namespace
-
-Json WriteMechanicalObservations(const std::filesystem::path& directory,
-                                 const system_assembly::SystemInstance& system,
-                                 const configuration::SimulationSampleClock& clock,
-                                 std::span<const double> sample_times,
-                                 const Eigen::Ref<const Eigen::MatrixXd>& states) {
-    auto context = system.CreateDefaultRuntimeContext(0.0);
-    const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
-    const scene_observation::BodyStateSampler sampler(component.model());
-    SpringObservationSamples springs(system.force_plan(), sample_times.size());
-    auto output = OpenSimulationResultFile(directory / kObservationsFile);
-    output << std::setprecision(std::numeric_limits<double>::max_digits10);
-    WriteSampleColumns(output);
-    for (const auto& name : sampler.names())
-        WriteQuantityColumns(output, kWorldBodyColumns, name);
-    output << '\n';
-    for (std::size_t sample = 0; sample < sample_times.size(); ++sample) {
-        system.SetTimeAndContinuousState(*context, sample_times[sample],
-                                         states.col(static_cast<Eigen::Index>(sample)));
-        const auto nanoseconds = clock.TargetTimeNanoseconds(sample);
-        springs.Sample(sample, nanoseconds, sample_times[sample], component.context());
-        output << sample << '\t' << nanoseconds << '\t' << sample_times[sample];
-        for (const auto& body : sampler.Sample(component.context()))
-            WriteWorldBodyState(output, body);
-        output << '\n';
-    }
-    output.close();
-    springs.WriteTables(directory);
-    return WorldBodyObservationContract(sampler.names());
-}
 
 void PublishPassiveSimulationResult(
     SimulationResultDirectory& directory, const configuration::AssembledVehicleSystem& assembled,
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
-    const PassiveContactSamples* contact_samples, const PassiveSimulationInputs& inputs) {
+    const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact_plan,
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample,
+    std::span<const configuration::JointReactionOutput> joint_reactions) {
     const auto& working = directory.working_path();
     Json metadata = PassiveRunMetadata(inputs, assembled, sampled_states.col(0));
     const int positions = assembled.model().num_generalized_positions();
@@ -91,12 +52,24 @@ void PublishPassiveSimulationResult(
         {"series_force_state_count", series},
         {"vehicle_body_wrench_count", assembled.force_plan().body_wrench_count()},
         {"contact_body_wrench_count", contact ? contact->body_wrench_count() : 0}};
+    if (const auto* tyres = assembled.tyre_road_contact_force_plan()) {
+        metadata["assembled_state_and_force_layout"]["tyre_lateral_force_state_count"] = tyres->tyre_count();
+    }
     metadata["continuous_state_observation_contract"] =
         ContinuousStateObservationContract(clock);
     metadata["completed"] = true;
     metadata["sample_count"] = clock.sample_count();
     double observation_seconds = 0.0;
     double write_seconds = 0.0;
+    auto mechanical = [&] {
+        ScopedIntegrationTimer timer(observation_seconds);
+        return WriteMechanicalObservations(working, assembled.system(), assembled.compiled_plan(), accepted,
+                                           clock, sample_times, sampled_states, contact_plan,
+                                           held_inputs_at_sample, joint_reactions);
+    }();
+    const auto& contact_samples = mechanical.wheel_rail;
+    if (!contact_samples)
+        metadata["physical_observation_contract"] = WorldBodyObservationContract(mechanical.world_body_names);
     if (contact_samples) {
         auto observations = ContactObservationColumns(*contact);
         if (!contact_samples->world_body_names().empty())
@@ -117,18 +90,13 @@ void PublishPassiveSimulationResult(
                                     {"after_definition_interval",
                                      BoundaryCrossing(contact_samples->after_definition_interval)}};
         metadata["longest_zero_contact_run_samples"] = contact_samples->longest_zero_contact_runs;
-        observation_seconds = contact_samples->observation_wall_seconds;
         ScopedIntegrationTimer timer(write_seconds);
         contact_samples->WriteTables(working);
-    } else {
-        ScopedIntegrationTimer timer(observation_seconds);
-        metadata["physical_observation_contract"] = WriteMechanicalObservations(
-            working, assembled.system(), clock, sample_times, sampled_states);
     }
     {
         ScopedIntegrationTimer timer(write_seconds);
         WriteContinuousStates(working / kContinuousStatesFile, clock, sample_times,
-                              sampled_states, positions, velocities, series);
+                              sampled_states, positions, velocities, assembled.system().internal_state_range().size());
         WriteJsonResult(working / "metadata.json", metadata);
     }
     Json performance{{"integration_work", IntegrationWorkToJson(integration.ledger())},

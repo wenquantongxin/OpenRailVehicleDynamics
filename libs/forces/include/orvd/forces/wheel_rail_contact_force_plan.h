@@ -33,8 +33,7 @@ struct WheelRailContactCarrierDefinition {
     double initial_projection_station_meters{0.0};
     // Fixed basis of the non-spinning, axisymmetric wheel-profile frame P in
     // the station-reference body B. The profile pose is R_TP = R_TB * R_BP;
-    // wheel spin never enters this rotation. Rigid GZ18 wheelsets use I,
-    // while IRW axle bridges use their frozen body/profile basis change.
+    // wheel spin never enters this rotation.
     Eigen::Matrix3d rotation_body_from_nonspinning_wheel_profile{
         Eigen::Matrix3d::Identity()};
 };

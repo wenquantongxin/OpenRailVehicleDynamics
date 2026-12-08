@@ -13,6 +13,7 @@
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/scene_observation/body_state.h"
 #include "orvd/scene_observation/scene_topology.h"
+#include "orvd/vehicle_simulation/passive_simulation_archive.h"
 #include "orvd/vehicle_simulation/spring_observations.h"
 
 namespace orvd::vehicle_simulation {
@@ -107,7 +108,8 @@ class PassiveContactObservationPlan {
         const configuration::SimulationSampleClock& sample_clock,
         std::span<const double> sample_times, const Eigen::Ref<const Eigen::MatrixXd>& dense_states,
         const std::function<void(const VehicleContactSample&,
-                                 const multibody_model::MultibodyEvaluationContext&)>& consume_sample = {}) const;
+                                 system_assembly::SystemRuntimeContext&)>& consume_sample = {},
+        const SampleHeldInputs& held_inputs_at_sample = {}) const;
 
   private:
     const configuration::AssembledVehicleSystem& assembled_;

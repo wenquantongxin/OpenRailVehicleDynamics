@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -8,7 +9,8 @@
 
 #include "orvd/configuration/vehicle_contact_topology.h"
 #include "orvd/configuration/vehicle_definition.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
+#include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -47,6 +49,12 @@ struct VehicleBinding {
     std::vector<std::string> wheel_pair_station_reference_body_names;
 };
 
+// A requested project address and its row in the model's joint reaction vector.
+struct JointReactionOutput {
+    std::string address;
+    std::size_t reaction_index;
+};
+
 struct VehicleInstanceBinding {
     std::string instance_name;
     VehicleBinding binding;
@@ -82,9 +90,12 @@ class AssembledVehicleSystem {
     contact_force_plan() const {
         return contact_force_plan_.get();
     }
-    [[nodiscard]] const forces::IndependentWheelActiveTorquePlan*
+    [[nodiscard]] const forces::ActiveTorqueCouplePlan*
     active_torque_plan() const {
         return active_torque_plan_.get();
+    }
+    [[nodiscard]] const forces::TyreRoadContactForcePlan* tyre_road_contact_force_plan() const {
+        return tyre_road_contact_force_plan_.get();
     }
     [[nodiscard]] const system_assembly::SystemInstance& system() const {
         return *system_;
@@ -111,7 +122,8 @@ class AssembledVehicleSystem {
          std::unique_ptr<multibody_model::MultibodyModel> model,
          std::unique_ptr<forces::VehicleForcePlan> force_plan,
          std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
-         std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples,
+         std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan,
+         std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan,
          std::vector<VehicleInstanceBinding> instance_bindings,
          std::optional<VehicleContactTopology> checked_contact_topology = std::nullopt);
 
@@ -120,7 +132,8 @@ class AssembledVehicleSystem {
      std::unique_ptr<multibody_model::MultibodyModel> model_;
      std::unique_ptr<forces::VehicleForcePlan> force_plan_;
      std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan_;
-     std::unique_ptr<forces::IndependentWheelActiveTorquePlan> active_torque_plan_;
+     std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan_;
+     std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan_;
      std::unique_ptr<system_assembly::SystemInstance> system_;
      std::unique_ptr<system_assembly::CompiledSystemPlan> compiled_plan_;
      std::vector<VehicleInstanceBinding> instance_bindings_;
@@ -148,6 +161,6 @@ class AssembledVehicleSystem {
 [[nodiscard]] std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
     const VehicleDefinition& vehicle,
     double gravitational_acceleration_magnitude_meters_per_second_squared,
-    const VehicleContactDeclaration* contact_declaration = nullptr);
+    const VehicleContactDeclaration* wheel_rail_contact_declaration = nullptr);
 
 }  // namespace orvd::configuration

@@ -60,28 +60,19 @@ class SystemCoordinateProblem::Implementation final {
           model_(GetComponentModel(system, plan, trial_context)),
           q_range_(system.generalized_positions_state_range()),
           v_range_(system.generalized_velocities_state_range()),
-          z_range_(system.series_spring_damper_force_state_range()),
+          z_range_(system.internal_state_range()),
           nq_(model_.num_generalized_positions()),
           nv_(model_.num_generalized_velocities()),
           nz_(z_range_.size()) {
-        // The current compiled graph is exactly one multibody plus its series
-        // force states. A future additional state family must not be silently
-        // interpreted as z by this bridge.
         if (nq_ <= 0 || q_range_.start() != 0 || q_range_.size() != nq_ ||
             v_range_.start() != nq_ || v_range_.size() != nv_ ||
             z_range_.start() != nq_ + nv_ || nz_ < 0 ||
             z_range_.start() + nz_ != system_.continuous_state_size()) {
             Reject("unsupported coordinate state layout");
         }
-        for (int i = 0; i < model_.num_rigid_bodies(); ++i) {
-            const auto body = model_.GetRigidBody(i);
-            if (model_.IsFreeBody(body)) {
-                const auto range = model_.GetFreeBodyPositionRange(body);
-                if (range.size() != 7 || range.start() < 0 ||
-                    range.start() > nq_ - 7) {
-                    Reject("unsupported free-body coordinate layout");
-                }
-                quaternion_starts_.push_back(range.start());
+        for (const auto& block : model_.coordinate_blocks()) {
+            if (block.kind == multibody_model::MechanicalCoordinateKind::kFreeQuaternion) {
+                quaternion_starts_.push_back(block.positions.start());
             }
         }
         geometry_context_ = model_.CreateDefaultContext();

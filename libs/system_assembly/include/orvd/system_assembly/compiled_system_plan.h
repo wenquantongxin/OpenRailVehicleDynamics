@@ -3,12 +3,10 @@
 /// @file
 /// The compiled evaluation order of the first executable system.
 ///
-/// The admitted graph currently contains one multibody component, a frozen
-/// typed vehicle-force plan, optional frozen typed wheel--rail and
-/// independent-wheel active-torque plans, and no event-producing component.
-/// Its static order evaluates every admitted force once, assembles the
-/// resulting body wrenches, and evaluates
-/// [qdot; vdot; zdot] once.  The
+/// The graph contains one multibody component and its optional force plans.
+/// The order established by SystemAssemblyDescription
+/// evaluates each present plan once, assembles the resulting body wrenches,
+/// and evaluates [qdot; vdot; zdot] once. The
 /// component's existing versioned caches and its preallocated forward-dynamics
 /// workspace remain the only cache/workspace mechanisms; this plan does not
 /// build a second dependency graph.
@@ -19,17 +17,12 @@
 /// semantics for the first real event-producing consumer are fixed in
 /// ADR-0003; an API appears only when that consumer does.
 
-#include <span>
+#include <vector>
 
 #include <Eigen/Dense>
 
+#include "orvd/multibody_model/multibody_applied_forces.h"
 #include "orvd/system_assembly/system_instance.h"
-
-namespace orvd::forces {
-class IndependentWheelActiveTorquePlan;
-class VehicleForcePlan;
-class WheelRailContactForcePlan;
-}
 
 namespace orvd::system_assembly {
 
@@ -58,8 +51,8 @@ class CompiledSystemPlan {
     /// Logical caches, the model-bound call workspace and the context's own
     /// scratch may be updated and reused.
     ///
-    /// There is no call-time applied force. A system's forces are its typed
-    /// vehicle, contact and active-torque plans; a caller who wants an
+    /// There is no call-time applied force. A system's forces come from its
+    /// assembled plans. A caller who needs an
     /// arbitrary research or test wrench calls the multibody facade directly
     /// one layer below.
     ///
@@ -70,12 +63,17 @@ class CompiledSystemPlan {
         SystemRuntimeContext& context,
         Eigen::VectorXd& state_time_derivatives) const;
 
+    /// All declared joints at the current evaluation point, with the same
+    /// applied loads as a derivative evaluation. The parent acts on the child
+    /// at the child joint origin, with force and moment expressed in world axes.
+    [[nodiscard]] std::vector<multibody_model::JointReaction> CalcJointReactions(
+        SystemRuntimeContext& context) const;
+
    private:
+    MultibodyComponentView EvaluateForceSources(SystemRuntimeContext& context) const;
+
     const SystemInstance* system_;
     MultibodyComponentIndex derivative_component_;
-    const forces::VehicleForcePlan* force_plan_;
-    const forces::WheelRailContactForcePlan* contact_force_plan_;
-    const forces::IndependentWheelActiveTorquePlan* active_torque_plan_;
 };
 
 }  // namespace orvd::system_assembly

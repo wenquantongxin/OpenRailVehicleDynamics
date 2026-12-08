@@ -690,10 +690,12 @@ QualificationRunSummary RunVehicleQualification(
     }
 
     std::function<void(const vehicle_simulation::VehicleContactSample&,
-                       const multibody_model::MultibodyEvaluationContext&)> consume_sample;
+                       system_assembly::SystemRuntimeContext&)> consume_sample;
     if (scene_export) {
-        consume_sample = [&](const auto& observation, const auto& context) {
-            RecordSceneSample(*scene_export, observation, context,
+        consume_sample = [&](const auto& observation, auto& context) {
+            const auto component = assembled.system().GetMultibodyComponentView(
+                context, assembled.system().multibody_component());
+            RecordSceneSample(*scene_export, observation, component.context(),
                               sample_clock.sample_count(), assembled);
         };
     }
@@ -726,7 +728,7 @@ QualificationRunSummary RunVehicleQualification(
         sample_clock, sample_times, sampled_states,
         assembled.model().num_generalized_positions(),
         assembled.model().num_generalized_velocities(),
-        assembled.force_plan().series_spring_damper_force_state_count());
+        assembled.system().internal_state_range().size());
 
     contact_samples.WriteTables(output_directory.working_path());
 

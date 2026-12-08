@@ -23,7 +23,8 @@ namespace orvd::vehicle_project_editing::internal {
 // joint it hangs on afterwards: none when it moves freely.
 [[nodiscard]] std::expected<std::optional<vehicle_project::ElementReference>, SubjectEditRefusal>
 ChangeRigidBodyAttachment(vehicle_project::VehicleProject& project, const std::string& body_name,
-                          const RigidBodyAttachmentChoice& choice);
+                          const RigidBodyAttachmentChoice& choice,
+                          std::optional<vehicle_project::ElementReference>* previous_joint = nullptr);
 
 // Appends a new rigid body named `name` with `properties`, attached as
 // `choice` states, checked as VehicleProjectEditingSession::AddRigidBody

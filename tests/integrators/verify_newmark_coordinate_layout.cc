@@ -81,7 +81,7 @@ struct Fixture {
                 Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
         }
         forces = std::make_unique<orvd::forces::VehicleForcePlan>(model, std::move(elements));
-        const orvd::system_assembly::SystemAssemblyDescription description(model, *forces);
+        const orvd::system_assembly::SystemAssemblyDescription description(model, {.vehicle = forces.get()});
         system = std::make_unique<orvd::system_assembly::SystemInstance>(description);
         plan = std::make_unique<orvd::system_assembly::CompiledSystemPlan>(*system);
     }

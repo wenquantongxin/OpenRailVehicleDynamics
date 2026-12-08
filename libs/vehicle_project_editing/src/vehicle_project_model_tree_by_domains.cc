@@ -208,12 +208,22 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     }
     rows.push_back(DescribeBodies(root, model, keys, joints, markers));
     rows.push_back(std::move(markers));
+    if (!model.vehicle_definition.angle_driven_frames.empty()) {
+        constexpr std::array frames{ElementKind::kAngleDrivenFrame};
+        rows.push_back(DescribeElementList(model, keys, "angle_driven_frames", {"Angle-driven frames", "输入转角坐标系"}, frames));
+    }
     rows.push_back(std::move(joints));
     auto forces = DescribeElementList(model, keys, "force_elements", {"Force elements", "力元"},
                                       internal::kForceElementKinds);
     for (const ElementKind kind : internal::kForceElementKinds)
         forces.creates.push_back({.kind = kind});
+    for (const auto& couple : model.vehicle_definition.active_torque_couples)
+        forces.children.push_back(ElementRow(keys, {ElementKind::kActiveTorqueCouple, couple.channel_name}));
     rows.push_back(std::move(forces));
+    if (!model.vehicle_definition.tyre_road_contacts.empty()) {
+        constexpr std::array tyres{ElementKind::kTyreRoadContact};
+        rows.push_back(DescribeElementList(model, keys, "tyre_road", {"Tyre-road", "轮胎与路面"}, tyres));
+    }
 }
 
 // The contact carriers, each with the interfaces naming it, then the
@@ -224,9 +234,9 @@ ModelTreeNode DescribeContactCarriers(const configuration::VehicleContactDeclara
     ModelTreeNode carriers{
         .key = keys.DomainKey("contact_carriers"),
         .title = Title{.en = "Contact carriers", .zh = "接触承载体"},
-        .note = Title{.en = "The bodies carrying the wheel-rail contacts: rigid wheelsets, or axle "
-                            "bridges whose wheels turn independently.",
-                      .zh = "承担轮轨接触的刚体：刚性轮对，或车轮独立旋转的轴桥。"}};
+        .note = Title{.en = "Each carrier supplies the track station and non-spinning profile axes "
+                            "for its wheel-rail contacts.",
+                      .zh = "承载体为其轮轨接触提供线路里程和不随车轮自旋的型面坐标轴。"}};
     carriers.creates.push_back({.kind = ElementKind::kContactCarrier});
     const auto& interfaces = declaration.interfaces;
     std::vector<bool> listed(interfaces.size(), false);
@@ -291,10 +301,10 @@ ModelTreeNode DescribeSubsystems(const VehicleProject& root,
         ModelTreeNode row{.key = keys.DomainKey("instance"), .subject = InstanceSubject{path}};
         const auto& model = instance.model;
         AppendMechanicalRows(row.children, root, model, keys);
-        if (model.contact_declaration) {
+        if (model.wheel_rail_contact_declaration) {
             ModelTreeNode contact{.key = keys.DomainKey("wheel_rail"),
                                   .title = Title{"Wheel-rail", "轮轨"}};
-            contact.children.push_back(DescribeContactCarriers(*model.contact_declaration, keys));
+            contact.children.push_back(DescribeContactCarriers(*model.wheel_rail_contact_declaration, keys));
             row.children.push_back(std::move(contact));
         }
         row.children.push_back(DescribeSubsystems(root, model.subsystems, keys));
@@ -399,10 +409,14 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Rigid body", .zh = "刚体"};
         case ElementKind::kFixedFrame:
             return {.en = "Marker", .zh = "标记点"};
+        case ElementKind::kAngleDrivenFrame:
+            return {.en = "Angle-driven frame", .zh = "输入转角坐标系"};
         case ElementKind::kRevoluteJoint:
             return {.en = "Revolute joint", .zh = "转动铰"};
         case ElementKind::kBallRpyJoint:
             return {.en = "Ball joint", .zh = "球铰"};
+        case ElementKind::kPrismaticJoint:
+            return {.en = "Prismatic joint", .zh = "移动副"};
         case ElementKind::kWeldJoint:
             return {.en = "Weld joint", .zh = "固结铰"};
         case ElementKind::kTranslationalSpringDamper:
@@ -432,6 +446,10 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Axes", .zh = "坐标轴"};
         case ElementKind::kContactCarrier:
             return {.en = "Contact carrier", .zh = "接触承载体"};
+        case ElementKind::kActiveTorqueCouple:
+            return {.en = "Active torque couple", .zh = "主动转矩力偶"};
+        case ElementKind::kTyreRoadContact:
+            return {.en = "Tyre-road contact", .zh = "轮胎与路面接触"};
         case ElementKind::kContactInterface:
             return {.en = "Wheel-rail contact", .zh = "轮轨接触"};
     }

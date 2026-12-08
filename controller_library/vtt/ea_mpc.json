@@ -1,0 +1,60 @@
+{
+  "binding": {
+    "observation_frames": ["car1_cg", "car2_cg", "car3_cg"],
+    "tyres": [
+      "car1_fl_tyre", "car1_fr_tyre", "car1_rl_tyre", "car1_rr_tyre",
+      "car2_fl_tyre", "car2_fr_tyre", "car2_rl_tyre", "car2_rr_tyre",
+      "car3_fl_tyre", "car3_fr_tyre", "car3_rl_tyre", "car3_rr_tyre"
+    ],
+    "angle_channels": [
+      "car1_steering_front", "car1_steering_rear",
+      "car2_steering_front", "car2_steering_rear",
+      "car3_steering_front", "car3_steering_rear"
+    ],
+    "torque_channels": [
+      "car1_torque_fl", "car1_torque_fr", "car1_torque_rl", "car1_torque_rr",
+      "car2_torque_fl", "car2_torque_fr", "car2_torque_rl", "car2_torque_rr",
+      "car3_torque_fl", "car3_torque_fr", "car3_torque_rl", "car3_torque_rr"
+    ]
+  },
+  "model": {
+    "section_mass_kg": 18000,
+    "yaw_inertia_kg_m2": 126693,
+    "hinge_distance_meters": 5.3,
+    "wheelbase_meters": 6.5,
+    "track_width_meters": 2.36,
+    "wheel_radius_meters": 0.446171373128891,
+    "cornering_stiffness_newtons_per_radian": 342000,
+    "friction_coefficient": 0.84,
+    "gravity_mps2": 9.81
+  },
+  "prediction": {
+    "horizon": 30,
+    "relaxation_length_meters": 0.59,
+    "minimum_lag_seconds": 0.02,
+    "tracking_weights": [1000000000, 1000000000, 1000000000, 10000000000],
+    "generalized_force_weight": 1e-7,
+    "hinge_force_weight": 0.0001,
+    "lateral_force_limit_newtons": 60000,
+    "yaw_moment_limit_newton_metres": 195000
+  },
+  "speed_pi": {
+    "speed_proportional_gain": 24000,
+    "speed_integral_gain": 8000,
+    "longitudinal_force_limit_newtons": 153000
+  },
+  "allocation": {
+    "allocation_force_weights": [0.000004, 0.000004, 3.7869822485207103e-7],
+    "sideslip_weight": 820.701587502936,
+    "torque_change_weight": 4e-8,
+    "steering_limit_radians": 0.7,
+    "motor_limit_newton_metres": 20000,
+    "friction_iterations": 6,
+    "friction_tolerance_newton_metres": 1
+  },
+  "actuator": {
+    "steering_rate_radians_per_second": 0.44,
+    "torque_rate_newton_metres_per_second": 200000,
+    "load_capacity_fraction": 0.9
+  }
+}

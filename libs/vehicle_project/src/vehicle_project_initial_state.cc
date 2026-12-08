@@ -18,8 +18,7 @@ namespace orvd::vehicle_project {
 void RequireTrackForContactStartup(const VehicleProject& project) {
     if (!project.track) {
         throw std::invalid_argument(
-            "vehicle project: a resolved start-up state requires the track reference frame. "
-            "Wheel-rail contact cannot run without a line at $.run.track");
+            "$.run.track is null: a resolved start-up state requires the track reference frame");
     }
 }
 
@@ -92,7 +91,7 @@ std::string CarrierAddressForBody(const VehicleProject& project, const std::stri
         instances = definition->subsystems;
         local.remove_prefix(separator + 1);
     }
-    const auto& declaration = definition ? *definition->contact_declaration
+    const auto& declaration = definition ? *definition->wheel_rail_contact_declaration
                                          : project.contact_record->definition.declaration;
     return address.substr(0, address.size() - local.size()) +
            kCarrierOfBody.Require(declaration.carriers, std::string(local));
@@ -111,7 +110,7 @@ void internal::RequireProjectContactRunIdentifiers(const ProjectRunSettings& run
             configuration::internal::RequireConfigurationIdentifier(value, field, "logical identity");
         }, field);
     };
-    const auto& settings = *run.contact;
+    const auto& settings = *run.wheel_rail_contact;
     const auto binding = WheelRailBinding(settings.wheel, settings.rail_profile_vertical_datum,
                                           settings.computation);
     for (const auto& field : kStartupBindingFields)

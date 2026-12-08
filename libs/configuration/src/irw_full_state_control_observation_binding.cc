@@ -7,7 +7,7 @@
 #include <string>
 
 #include "irw_closed_topology.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
 #include "orvd/track_geometry/track_frame_pose.h"
@@ -67,8 +67,8 @@ IrwFullStateControlObservationBinding::ResolveBinding(
             torque_plan->channel_name(index) != expected.interface_name ||
             torque_plan->axis_provider_body_name(index) !=
                 expected.carrier_body_name ||
-            torque_plan->wheel_body_name(index) != expected.wheel_body_name ||
-            torque_plan->reaction_frame_body_name(index) !=
+            torque_plan->driven_body_name(index) != expected.wheel_body_name ||
+            torque_plan->reaction_body_name(index) !=
                 expected.reaction_frame_body_name) {
             Reject("contact, active-torque and control channel " +
                    std::to_string(ordinal) +

@@ -142,9 +142,7 @@ AttachmentChange TakeJoint(VehicleProject& project, const ElementReference& body
     const std::string body_end = FrameNamedBy(joint.properties, description.body_end_property);
     if (!Lists(attachment.frames_on_body, body_end)) {
         return refuse_joint(description.body_end_property,
-                            "the joint's end on " + vehicle_project::DescribeElement(body) +
-                                " names '" + body_end +
-                                "', which is neither the body nor one of its fixed frames");
+                            "frame '" + body_end + "' is not carried by " + vehicle_project::DescribeElement(body));
     }
     const std::string other_end = FrameNamedBy(joint.properties, description.other_end_property);
     if (!Lists(attachment.frames_it_can_be_held_at, other_end)) {
@@ -153,9 +151,6 @@ AttachmentChange TakeJoint(VehicleProject& project, const ElementReference& body
                                 vehicle_project::DescribeElement(body) +
                                 " or on a body it reaches through joints; holding it there "
                                 "would close a loop");
-    }
-    if (attachment.joint.has_value()) {
-        RedirectReferences(project, *attachment.joint, joint.name);
     }
     if (attachment.state == RigidBodyAttachmentState::kFree) {
         StateMovesFreely(project, body.name, false);
@@ -166,7 +161,8 @@ AttachmentChange TakeJoint(VehicleProject& project, const ElementReference& body
 }  // namespace
 
 AttachmentChange ChangeRigidBodyAttachment(VehicleProject& project, const std::string& body_name,
-                                           const RigidBodyAttachmentChoice& choice) {
+                                           const RigidBodyAttachmentChoice& choice,
+                                           std::optional<ElementReference>* previous_joint) {
     const ElementReference body{ElementKind::kRigidBody, body_name};
     if (!vehicle_project::ContainsElement(project, body)) {
         return std::unexpected(SubjectEditRefusal{
@@ -174,6 +170,8 @@ AttachmentChange ChangeRigidBodyAttachment(VehicleProject& project, const std::s
             "this project contains no " + vehicle_project::DescribeElement(body)});
     }
     const RigidBodyAttachment attachment = ReadRigidBodyAttachment(project, body_name);
+    if (previous_joint)
+        *previous_joint = attachment.joint;
     if (const auto* const joint = std::get_if<JointAttachment>(&choice)) {
         return TakeJoint(project, body, attachment, *joint);
     }

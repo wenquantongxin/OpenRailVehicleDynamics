@@ -24,7 +24,7 @@
 #include "newmark_continuous_state_advancer.h"
 #include "system_coordinate_problem.h"
 
-void VerifyBasicSystemHeldTorqueSynchronization();
+void VerifyBasicSystemHeldInputSynchronization();
 
 namespace {
 
@@ -126,7 +126,7 @@ struct SystemFixture {
         model.SetGravityVector(Eigen::Vector3d::Zero());
         model.Finalize();
         forces = std::make_unique<orvd::forces::VehicleForcePlan>(model, std::move(elements));
-        const SystemAssemblyDescription description(model, *forces);
+        const SystemAssemblyDescription description(model, {.vehicle = forces.get()});
         system = std::make_unique<SystemInstance>(description);
         plan = std::make_unique<CompiledSystemPlan>(*system);
     }
@@ -743,7 +743,7 @@ int main() {
         }
         CheckNewmarkRealRecovery();
         CheckNewmarkFailureClassification();
-        VerifyBasicSystemHeldTorqueSynchronization();
+        VerifyBasicSystemHeldInputSynchronization();
         std::cout << "basic system continuous-state advancer checks passed\n";
         return 0;
     } catch (const std::exception& error) {

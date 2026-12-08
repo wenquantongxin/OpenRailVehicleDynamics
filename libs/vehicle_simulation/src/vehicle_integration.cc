@@ -44,7 +44,8 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
         MakeOdeMethodConfiguration(
             ode.method, ode.MakeErrorTolerances(system.generalized_positions_state_range().size(),
                                                 system.generalized_velocities_state_range().size(),
-                                                system.series_spring_damper_force_state_range().size())),
+                                                system.series_spring_damper_force_state_range().size(),
+                                                system.tyre_lateral_force_state_range().size())),
         budget};
 }
 

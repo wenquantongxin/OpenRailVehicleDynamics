@@ -9,7 +9,6 @@
 #include <Eigen/Dense>
 
 #include "../installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
@@ -49,10 +48,9 @@ int main(int argc, char** argv) {
         auto line = configuration::LoadTrackGeometryRecordFromJsonFile(
             root / "track_library" / "geometries" /
             "r300_centerline_superelevation_1100m.json");
-        auto input = orvd::test::ContactAssemblyInput(
+        const auto input = orvd::test::ContactAssemblyInput(
             vehicle, startup, orvd::test::ReferenceContact(root, "irw"),
             {std::move(line), orvd::test::LoadStandardGaugeCrossSection(root), nullptr});
-        input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
         const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& assembled = *scenario.vehicle_system;
         const auto* plan = assembled.contact_force_plan();

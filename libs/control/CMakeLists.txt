@@ -7,9 +7,17 @@
 add_library(orvd_control STATIC
     src/irw_full_state_wheel_speed_guidance_controller.cc
     src/sampled_filtered_pi.cc
-    src/sampled_longitudinal_cruise_controller.cc)
+    src/sampled_longitudinal_cruise_controller.cc
+    src/vtt_ea_allocation.cc
+    src/vtt_ea_least_squares.cc
+    src/vtt_ea_mpc.cc
+    src/vtt_ea_prediction.cc
+    src/vtt_ea_reference_path.cc
+    src/vtt_ea_solver.cc
+    src/vtt_straight_line_controller.cc)
 
 orvd_configure_first_party_target(orvd_control)
+target_link_libraries(orvd_control PRIVATE Eigen3::Eigen)
 
 target_include_directories(orvd_control
     PUBLIC

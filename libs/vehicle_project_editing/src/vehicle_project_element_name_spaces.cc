@@ -15,13 +15,17 @@ using vehicle_project::ElementKind;
 
 // Bodies and frames share the multibody model's frame names, and the vehicle
 // force plan refuses one name for two force elements of any of its kinds.
-constexpr std::array kBodyAndFrameNameSpace{ElementKind::kRigidBody, ElementKind::kFixedFrame};
+constexpr std::array kBodyAndFrameNameSpace{ElementKind::kRigidBody, ElementKind::kFixedFrame,
+                                           ElementKind::kAngleDrivenFrame};
 constexpr std::array kContactCarrierNameSpace{ElementKind::kContactCarrier};
 constexpr std::array kContactInterfaceNameSpace{ElementKind::kContactInterface};
+constexpr std::array kTyreRoadContactNameSpace{ElementKind::kTyreRoadContact};
 
-constexpr std::array<std::span<const ElementKind>, 6> kNameSpaces{
-    kBodyAndFrameNameSpace,     kJointKinds,     kForceElementKinds, kContactCarrierNameSpace,
-    kContactInterfaceNameSpace, kVisualPartKinds};
+constexpr std::array kTorqueChannelNameSpace{ElementKind::kActiveTorqueCouple};
+
+constexpr std::array<std::span<const ElementKind>, 8> kNameSpaces{
+    kBodyAndFrameNameSpace, kJointKinds, kForceElementKinds, kContactCarrierNameSpace,
+    kContactInterfaceNameSpace, kTyreRoadContactNameSpace, kTorqueChannelNameSpace, kVisualPartKinds};
 
 std::span<const ElementKind> NameSpaceOf(ElementKind kind) {
     for (const std::span<const ElementKind> name_space : kNameSpaces) {

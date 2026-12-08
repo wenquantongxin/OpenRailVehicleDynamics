@@ -32,6 +32,11 @@ inline auto Members(const configuration::VehicleFixedFrameDefinition& frame) {
     return std::tie(name, body_name, position, rotation);
 }
 
+inline auto Members(const configuration::VehicleAngleDrivenFrameDefinition& frame) {
+    const auto& [name, parent, position, rotation, axis, channel] = frame;
+    return std::tie(name, parent, position, rotation, axis, channel);
+}
+
 inline auto Members(const configuration::VehicleRevoluteJointDefinition& joint) {
     const auto& [name, parent_frame_name, child_frame_name, axis, damping] = joint;
     return std::tie(name, parent_frame_name, child_frame_name, axis, damping);
@@ -40,6 +45,34 @@ inline auto Members(const configuration::VehicleRevoluteJointDefinition& joint) 
 inline auto Members(const configuration::VehicleBallRpyJointDefinition& joint) {
     const auto& [name, parent_frame_name, child_frame_name, default_angles] = joint;
     return std::tie(name, parent_frame_name, child_frame_name, default_angles);
+}
+
+inline auto Members(const configuration::VehiclePrismaticJointDefinition& joint) {
+    const auto& [name, parent_frame_name, child_frame_name, axis, damping] = joint;
+    return std::tie(name, parent_frame_name, child_frame_name, axis, damping);
+}
+
+inline auto Members(const forces::ActiveTorqueCoupleDefinition& couple) {
+    const auto& [channel, axis_provider, driven, reaction] = couple;
+    return std::tie(channel, axis_provider, driven, reaction);
+}
+
+inline auto Members(const tyre_road_contact::Fe253Parameters& parameters) {
+    const auto& [free_radius, vertical_stiffness, vertical_damping, nominal_load,
+                 nominal_friction, longitudinal_slip_stiffness, lateral_slip_stiffness,
+                 lateral_stiffness_load_slope, sliding_slip, sliding_force, asymptotic_force,
+                 inflation_pressure, nominal_width, relaxation_length, rolling_resistance,
+                 effective_radius_coefficient, lateral_stiffness] = parameters;
+    return std::tie(free_radius, vertical_stiffness, vertical_damping, nominal_load,
+                    nominal_friction, longitudinal_slip_stiffness, lateral_slip_stiffness,
+                    lateral_stiffness_load_slope, sliding_slip, sliding_force, asymptotic_force,
+                    inflation_pressure, nominal_width, relaxation_length, rolling_resistance,
+                    effective_radius_coefficient, lateral_stiffness);
+}
+
+inline auto Members(const forces::TyreRoadContactDefinition& tyre) {
+    const auto& [name, wheel_body_name, parameters, longitudinal_friction, lateral_friction] = tyre;
+    return std::tie(name, wheel_body_name, parameters, longitudinal_friction, lateral_friction);
 }
 
 inline auto Members(const configuration::VehicleWeldJointDefinition& joint) {
@@ -110,17 +143,21 @@ inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefi
 
 inline auto Members(const configuration::VehicleDefinition& vehicle) {
     const auto& [vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
-                 rigid_bodies, fixed_frames, revolute_joints, ball_rpy_joints, weld_joints,
+                 rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
+                 prismatic_joints, weld_joints,
                  translational_spring_dampers, roll_spring_damper_couples,
                  series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                  saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs] = vehicle;
+                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                 active_torque_couples, tyre_road_contacts] = vehicle;
     return std::tie(vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
-                    rigid_bodies, fixed_frames, revolute_joints, ball_rpy_joints, weld_joints,
+                    rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
+                    prismatic_joints, weld_joints,
                     translational_spring_dampers, roll_spring_damper_couples,
                     series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                     saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs);
+                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                    active_torque_couples, tyre_road_contacts);
 }
 
 inline auto Members(const configuration::VehicleContactCarrierDeclaration& carrier) {

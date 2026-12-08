@@ -1,6 +1,7 @@
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 #include "orvd/track_geometry/track_inertial_frame.h"
@@ -46,7 +47,8 @@ std::optional<std::array<double, 2>> StationRange(
 ProjectMechanicalDeclaration::ProjectMechanicalDeclaration(const VehicleProject& project)
     : vehicle(GenerateVehicleDefinition(project)), project_(project) {
     if (std::holds_alternative<configuration::VehicleContactDeclaration>(project.unpaired_contact))
-        throw std::invalid_argument("$.run.contact: contact settings are required for the declared contact");
+        throw std::invalid_argument(
+            "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
     // A leaf's declaration is self-contained. Parent endpoints are checked in the
     // complete namespace by ResolveProjectAssemblyInput.
     if (project.subsystems.empty())
@@ -87,10 +89,24 @@ PlacedProjectInitialState PlaceProjectInitialState(const VehicleProject& project
 }
 
 AssembledVehicleProject::AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
-                                                 const track_geometry::TrackGeometry* line)
+                                                 const track_geometry::TrackGeometry* line,
+                                                 const std::vector<std::string>& joint_reactions)
     : input_(std::move(input)),
       assembled_(WithProjectLocations(input_, configuration::AssembleMechanicalSystem)),
-      track_range_(StationRange(line, body_placements())) {}
+      track_range_(StationRange(line, body_placements())) {
+    if (joint_reactions.empty())
+        return;
+    const auto& model = vehicle_system().model();
+    std::map<std::string_view, std::size_t> indices;
+    for (int i = 0; i < model.num_joints(); ++i)
+        indices.emplace(model.GetJointName(model.GetJoint(i)), static_cast<std::size_t>(i));
+    for (const auto& address : joint_reactions) {
+        auto entry = indices.extract(configuration::SolverObjectName(address));
+        if (entry.empty())
+            throw std::invalid_argument("$.run.outputs.joint_reactions repeats joint '" + address + "'");
+        joint_reaction_outputs_.push_back({address, entry.mapped()});
+    }
+}
 
 std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext()
     const {
@@ -111,11 +127,11 @@ AssembledVehicleProject ProjectMechanicalDeclaration::AssembleInitialState(
     if (project_.contact_record)
         RequireTrackForContactStartup(project_);
     auto run = ProjectRun(project_, RequireProjectGravity(project_));
-    if (run.contact)
+    if (run.wheel_rail_contact)
         internal::RequireProjectContactRunIdentifiers(run);
     auto input = ResolveProjectAssemblyInput({ProjectModel(project_), std::move(run), {}},
                                              std::move(irregularity));
-    return AssembledVehicleProject(std::move(input), line);
+    return AssembledVehicleProject(std::move(input), line, project_.joint_reactions);
 }
 
 AssembledVehicleProject AssembleVehicleProject(

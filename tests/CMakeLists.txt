@@ -640,7 +640,7 @@ add_executable(verify_system_coordinate_problem
 orvd_configure_first_party_target(verify_system_coordinate_problem)
 target_include_directories(verify_system_coordinate_problem PRIVATE
     ${PROJECT_SOURCE_DIR}/libs/integrators/src)
-target_link_libraries(verify_system_coordinate_problem PRIVATE orvd_integrators)
+target_link_libraries(verify_system_coordinate_problem PRIVATE orvd_integrators OpenMP::OpenMP_CXX)
 add_test(NAME verify_system_coordinate_problem COMMAND verify_system_coordinate_problem)
 
 # Mechanical adapters share physical-state lifecycle tests, with their actual
@@ -696,9 +696,11 @@ add_executable(verify_basic_system_continuous_state_advancer
 orvd_configure_first_party_target(verify_basic_system_continuous_state_advancer)
 target_include_directories(verify_basic_system_continuous_state_advancer PRIVATE
     ${PROJECT_SOURCE_DIR}/libs/integrators/src)
-target_link_libraries(verify_basic_system_continuous_state_advancer PRIVATE orvd_integrators)
+target_link_libraries(verify_basic_system_continuous_state_advancer PRIVATE orvd_integrators OpenMP::OpenMP_CXX)
 add_test(NAME verify_basic_system_continuous_state_advancer
          COMMAND verify_basic_system_continuous_state_advancer)
+set_tests_properties(verify_basic_system_continuous_state_advancer PROPERTIES
+    PROCESSORS 4 ENVIRONMENT "OMP_THREAD_LIMIT=4")
 
 # G46's installed-package qualification.  This test moves an actual installation
 # to a second prefix and configures independent public-header-only
@@ -1021,6 +1023,16 @@ target_link_libraries(verify_roll_yaw_pitch
     PRIVATE orvd_wheel_rail_contact)
 add_test(NAME verify_roll_yaw_pitch COMMAND verify_roll_yaw_pitch)
 
+add_executable(verify_fe253
+    tyre_road_contact/fe253_header_self_containment.cc
+    tyre_road_contact/verify_fe253.cc)
+orvd_configure_first_party_target(verify_fe253)
+target_link_libraries(verify_fe253 PRIVATE orvd_tyre_road_contact)
+add_test(NAME verify_fe253 COMMAND verify_fe253)
+add_test(NAME verify_tdx_conversion
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/configuration/verify_tdx_conversion.py
+            $<TARGET_FILE:convert_tdx> ${CMAKE_CURRENT_BINARY_DIR})
+
 # The product record and the local interoperability path meet here: a profile
 # must survive a trip out to the reference format and back with its meaning
 # intact, and every preprocessing step the reader does not implement must be
@@ -1098,6 +1110,22 @@ add_test(NAME verify_irw_wheel_rail_contact_binding
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/startup_states/moving_startup_60kmh.json
              ${CMAKE_CURRENT_BINARY_DIR}/irw-contact-fixtures)
 
+add_executable(verify_active_torque_without_contact
+    configuration/verify_active_torque_without_contact.cc)
+orvd_configure_first_party_target(verify_active_torque_without_contact)
+target_link_libraries(verify_active_torque_without_contact PRIVATE orvd_configuration)
+add_test(NAME verify_active_torque_without_contact COMMAND verify_active_torque_without_contact)
+
+add_executable(verify_prismatic_spring_oscillator configuration/verify_prismatic_spring_oscillator.cc)
+orvd_configure_first_party_target(verify_prismatic_spring_oscillator)
+target_link_libraries(verify_prismatic_spring_oscillator PRIVATE orvd_configuration orvd_integrators)
+add_test(NAME verify_prismatic_spring_oscillator COMMAND verify_prismatic_spring_oscillator)
+
+add_executable(verify_shared_angle_chain configuration/verify_shared_angle_chain.cc)
+orvd_configure_first_party_target(verify_shared_angle_chain)
+target_link_libraries(verify_shared_angle_chain PRIVATE orvd_configuration)
+add_test(NAME verify_shared_angle_chain COMMAND verify_shared_angle_chain)
+
 # G69/G73 connect the resolved IRW startup state to four axle-bridge projection
 # carriers, eight independently rotating wheel bodies and eight held active
 # torque channels. One direct-state gate checks the complete 157-state RHS,
@@ -1169,6 +1197,26 @@ add_test(NAME verify_irw_longitudinal_cruise_event_session
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/drive_torque_conditioners/irw_reference_wheel_drive_torque_conditioner.json)
 set_tests_properties(verify_irw_longitudinal_cruise_event_session PROPERTIES
     PROCESSORS 32)
+
+add_executable(verify_vtt_control_event_session
+    configuration/load_vtt_straight_line_controller_header_self_containment.cc
+    configuration/vtt_control_event_session_header_self_containment.cc
+    configuration/verify_vtt_control_event_session.cc)
+orvd_configure_first_party_target(verify_vtt_control_event_session)
+target_link_libraries(verify_vtt_control_event_session PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
+add_test(NAME verify_vtt_control_event_session
+         COMMAND verify_vtt_control_event_session ${CMAKE_SOURCE_DIR}
+             ${CMAKE_SOURCE_DIR}/controller_library/vtt/straight_line_controller.json)
+
+add_executable(verify_vtt_ea_mpc_event_session
+    configuration/vtt_control_channel_order_header_self_containment.cc
+    configuration/vtt_ea_mpc_event_session_header_self_containment.cc
+    configuration/verify_vtt_ea_mpc_event_session.cc)
+orvd_configure_first_party_target(verify_vtt_ea_mpc_event_session)
+target_link_libraries(verify_vtt_ea_mpc_event_session PRIVATE orvd_vehicle_project orvd_vehicle_simulation)
+add_test(NAME verify_vtt_ea_mpc_event_session
+         COMMAND verify_vtt_ea_mpc_event_session ${CMAKE_SOURCE_DIR}
+             ${CMAKE_SOURCE_DIR}/controller_library/vtt/ea_mpc.json)
 
 # G53's complete GZ18 direct RHS and G54's accepted-step projection history.
 # The same installed assets drive both: four wheelsets share four local branch
@@ -1258,6 +1306,26 @@ orvd_configure_first_party_target(verify_simulation_result_curves)
 target_link_libraries(verify_simulation_result_curves PRIVATE orvd_vehicle_simulation)
 add_test(NAME verify_simulation_result_curves COMMAND verify_simulation_result_curves
     ${CMAKE_CURRENT_BINARY_DIR}/simulation-result-curves-fixtures)
+add_executable(verify_tyre_state_families vehicle_simulation/verify_tyre_state_families.cc)
+orvd_configure_first_party_target(verify_tyre_state_families)
+target_link_libraries(verify_tyre_state_families PRIVATE orvd_vehicle_simulation)
+add_test(NAME verify_tyre_state_families COMMAND verify_tyre_state_families)
+add_executable(verify_single_wheel_simulation
+    forces/tyre_road_contact_definition_header_self_containment.cc
+    forces/tyre_road_contact_force_plan_header_self_containment.cc
+    vehicle_simulation/verify_single_wheel_simulation.cc)
+orvd_configure_first_party_target(verify_single_wheel_simulation)
+target_link_libraries(verify_single_wheel_simulation PRIVATE orvd_vehicle_simulation)
+add_test(NAME verify_single_wheel_simulation COMMAND verify_single_wheel_simulation
+    ${CMAKE_CURRENT_BINARY_DIR}/single-wheel-simulation-fixtures)
+add_executable(verify_prismatic_state_results vehicle_simulation/verify_prismatic_state_results.cc)
+orvd_configure_first_party_target(verify_prismatic_state_results)
+target_include_directories(verify_prismatic_state_results PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/integrators ${PROJECT_SOURCE_DIR}/libs/integrators/src
+    ${PROJECT_SOURCE_DIR}/libs/vehicle_simulation/internal)
+target_link_libraries(verify_prismatic_state_results PRIVATE orvd_vehicle_simulation nlohmann_json::nlohmann_json)
+add_test(NAME verify_prismatic_state_results COMMAND verify_prismatic_state_results
+    ${CMAKE_CURRENT_BINARY_DIR}/prismatic-state-results-fixtures)
 add_test(NAME verify_vehicle_integrator_smoke
     COMMAND verify_vehicle_integrator_smoke ${CMAKE_SOURCE_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/vehicle-integrator-smoke-fixtures)
@@ -1389,15 +1457,15 @@ target_link_libraries(verify_vehicle_force_elements
 add_test(NAME verify_vehicle_force_elements
          COMMAND verify_vehicle_force_elements)
 
-add_executable(verify_independent_wheel_active_torque_plan
-    forces/independent_wheel_active_torque_plan_header_self_containment.cc
-    forces/verify_independent_wheel_active_torque_plan.cc)
+add_executable(verify_active_torque_couple_plan
+    forces/active_torque_couple_plan_header_self_containment.cc
+    forces/verify_active_torque_couple_plan.cc)
 orvd_configure_first_party_target(
-    verify_independent_wheel_active_torque_plan)
-target_link_libraries(verify_independent_wheel_active_torque_plan
+    verify_active_torque_couple_plan)
+target_link_libraries(verify_active_torque_couple_plan
     PRIVATE orvd_forces)
-add_test(NAME verify_independent_wheel_active_torque_plan
-         COMMAND verify_independent_wheel_active_torque_plan)
+add_test(NAME verify_active_torque_couple_plan
+         COMMAND verify_active_torque_couple_plan)
 
 # G74's pure eight-channel command conditioner and its strict first-party
 # asset. One analytic batch distinguishes both source direction tables,
@@ -1452,6 +1520,51 @@ add_test(NAME verify_sampled_longitudinal_cruise_controller
          COMMAND verify_sampled_longitudinal_cruise_controller
              ${CMAKE_SOURCE_DIR}/controller_library/irw/irw_v60_common_wheel_speed_cruise_controller.json
              ${CMAKE_CURRENT_BINARY_DIR}/irw-longitudinal-cruise-controller-fixture.json)
+
+add_executable(verify_vtt_straight_line_controller
+    control/vtt_straight_line_controller_header_self_containment.cc
+    control/verify_vtt_straight_line_controller.cc)
+orvd_configure_first_party_target(verify_vtt_straight_line_controller)
+target_link_libraries(verify_vtt_straight_line_controller PRIVATE orvd_control)
+add_test(NAME verify_vtt_straight_line_controller COMMAND verify_vtt_straight_line_controller)
+
+add_executable(verify_vtt_ea_solver
+    control/verify_vtt_ea_solver.cc)
+orvd_configure_first_party_target(verify_vtt_ea_solver)
+target_include_directories(verify_vtt_ea_solver PRIVATE ${PROJECT_SOURCE_DIR}/libs/control/src)
+target_link_libraries(verify_vtt_ea_solver PRIVATE orvd_control Eigen3::Eigen)
+add_test(NAME verify_vtt_ea_solver COMMAND verify_vtt_ea_solver)
+
+add_executable(verify_vtt_ea_prediction
+    control/vtt_ea_mpc_header_self_containment.cc
+    control/vtt_control_command_header_self_containment.cc
+    control/verify_vtt_ea_prediction.cc)
+orvd_configure_first_party_target(verify_vtt_ea_prediction)
+target_include_directories(verify_vtt_ea_prediction PRIVATE ${PROJECT_SOURCE_DIR}/libs/control/src)
+target_link_libraries(verify_vtt_ea_prediction PRIVATE orvd_control Eigen3::Eigen)
+add_test(NAME verify_vtt_ea_prediction COMMAND verify_vtt_ea_prediction)
+
+add_executable(verify_vtt_ea_reference_path
+    control/vtt_ea_reference_path_header_self_containment.cc
+    control/verify_vtt_ea_reference_path.cc)
+orvd_configure_first_party_target(verify_vtt_ea_reference_path)
+target_link_libraries(verify_vtt_ea_reference_path PRIVATE orvd_control)
+add_test(NAME verify_vtt_ea_reference_path COMMAND verify_vtt_ea_reference_path)
+
+add_executable(verify_vtt_wheel_actuator
+    actuation/vtt_wheel_actuator_header_self_containment.cc
+    actuation/verify_vtt_wheel_actuator.cc)
+orvd_configure_first_party_target(verify_vtt_wheel_actuator)
+target_link_libraries(verify_vtt_wheel_actuator PRIVATE orvd_actuation)
+add_test(NAME verify_vtt_wheel_actuator COMMAND verify_vtt_wheel_actuator)
+
+add_executable(verify_vtt_ea_mpc_parameters
+    configuration/load_vtt_ea_mpc_header_self_containment.cc
+    configuration/verify_vtt_ea_mpc_parameters.cc)
+orvd_configure_first_party_target(verify_vtt_ea_mpc_parameters)
+target_link_libraries(verify_vtt_ea_mpc_parameters PRIVATE orvd_configuration)
+add_test(NAME verify_vtt_ea_mpc_parameters COMMAND verify_vtt_ea_mpc_parameters
+         ${CMAKE_SOURCE_DIR}/controller_library/vtt/ea_mpc.json)
 
 add_executable(verify_gz18_startup_assembly
     configuration/resolved_startup_state_header_self_containment.cc
@@ -1584,6 +1697,10 @@ add_test(NAME verify_vehicle_project
              ${CMAKE_SOURCE_DIR}/vehicle_library/irw/contact_record.json
              ${CMAKE_SOURCE_DIR}/track_library/geometries/straight_level_2000m.json
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json)
+
+add_test(NAME verify_vtt_control
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/vtt_control/verify_vtt_control.py
+        ${PROJECT_SOURCE_DIR}/apps/vtt_control)
 
 add_test(NAME verify_simulate_vehicle_project
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/vehicle_simulation/verify_simulate_vehicle_project.py

@@ -9,12 +9,11 @@
 #include "orvd/vehicle_project/vehicle_project.h"
 
 // The name spaces elements are named in, as the kernel has them: rigid bodies
-// and fixed frames share one, since a frame is named by either; the three
-// joint kinds share one; the eight force element kinds share one; contact
-// carriers and contact interfaces have one each. Within a name space a name
+// and fixed frames share one, since a frame is named by either. Joint kinds share
+// one, mechanical force element kinds share one, and contact carriers,
+// contact interfaces and tyre contacts each have their own. Within a name space a name
 // identifies one element, so a reference, which names kinds of one name space,
-// identifies the element it names. Kinds of different name spaces may share a
-// name: GZ18's wheelset bodies and their contact carriers do.
+// identifies the element it names. Kinds of different name spaces may share a name.
 
 namespace orvd::vehicle_project_editing::internal {
 
@@ -22,6 +21,7 @@ namespace orvd::vehicle_project_editing::internal {
 // group one name space, and one list in the model tree.
 inline constexpr std::array kJointKinds{vehicle_project::ElementKind::kRevoluteJoint,
                                         vehicle_project::ElementKind::kBallRpyJoint,
+                                        vehicle_project::ElementKind::kPrismaticJoint,
                                         vehicle_project::ElementKind::kWeldJoint};
 inline constexpr std::array kForceElementKinds{
     vehicle_project::ElementKind::kTranslationalSpringDamper,

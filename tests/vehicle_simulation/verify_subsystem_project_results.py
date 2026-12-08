@@ -115,13 +115,13 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
                 comparison = Path(request("freeze_project", directory=str(scratch / "other-origin"))["result"]["file"])
 
     frozen = read_json(edited)
-    assert frozen["model"]["contact_declaration"] is None
-    contact = frozen["run"]["contact"]
+    assert frozen["model"]["wheel_rail_contact_declaration"] is None
+    contact = frozen["run"]["wheel_rail_contact"]
     assert contact["parameters"]["wheel"][radius] == 0.4201
     assert contact["parameters"]["computation"][origin] == "track_station"
     assert contact["rail_profile_vertical_datum"]["offset_meters"] == startup[datum] + delta
     assert contact["rail_profile_vertical_datum"]["rail_profile_identifier"] == startup["wheel_rail_binding"]["rail_profile_identifier"]
-    assert all(instance["model"]["contact_declaration"] == declaration for instance in frozen["model"]["subsystems"])
+    assert all(instance["model"]["wheel_rail_contact_declaration"] == declaration for instance in frozen["model"]["subsystems"])
     result = scratch / "edited-contact-result"
     simulate(command, edited, snapshot, result)
     with result_reader(reader, result) as query:

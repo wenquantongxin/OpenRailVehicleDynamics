@@ -104,7 +104,7 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   }
   assert.deepEqual(saved.model.vehicle_definition.point_to_point_hysteretic_springs,
     recipe.vehicle_definition.point_to_point_hysteretic_springs);
-  assert.ok(saved.run.contact);
+  assert.ok(saved.run.wheel_rail_contact);
 
   const job = page.getByRole('region', { name: 'Job 任务' });
   await job.getByRole('button', { name: 'Run 运行', disabled: false }).click();

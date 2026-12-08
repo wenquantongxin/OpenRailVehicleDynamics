@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/integration_method_report.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
@@ -16,8 +17,10 @@ namespace orvd::vehicle_simulation {
 nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
                                   const configuration::AssembledVehicleSystem& assembled,
                                   const Eigen::Ref<const Eigen::VectorXd>& initial_state) {
-    nlohmann::json numerical{{"coordinate_layout", ContinuousStateLayout(assembled, initial_state)}};
-    configuration::EncodeIntegrationMethodReport(numerical, inputs.settings.integration);
+    nlohmann::json numerical{
+        {"coordinate_layout", ContinuousStateLayout(assembled.system(), initial_state)}};
+    configuration::EncodeIntegrationMethodReport(numerical, inputs.settings.integration,
+        assembled.system().tyre_lateral_force_state_range().size() != 0);
     nlohmann::json metadata{
         {"vehicle_name", inputs.vehicle_name},
         {"mechanical_definition_identifier", inputs.mechanical_definition_identifier},

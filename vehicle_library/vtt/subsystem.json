@@ -1,0 +1,344 @@
+{
+  "model": {
+    "element_groups": [],
+    "initial_state": {
+      "ball_rpy_joints": [
+        {
+          "angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "joint_name": "joint12",
+          "roll_pitch_yaw_angles_radians": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "joint_name": "joint23",
+          "roll_pitch_yaw_angles_radians": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        }
+      ],
+      "contact_carriers": [],
+      "free_bodies": [
+        {
+          "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "body_name": "car1",
+          "body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second": {
+            "x": 6.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "position_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": -0.44300851562552246
+          },
+          "rotation_reference_from_body": {
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        }
+      ],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car1_fl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car1_fr_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car1_rl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car1_rr_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car2_fl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car2_fr_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car2_rl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car2_rr_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car3_fl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car3_fr_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car3_rl_travel",
+          "linear_rate_meters_per_second": 0.0
+        },
+        {
+          "displacement_meters": 0.10183714285714286,
+          "joint_name": "car3_rr_travel",
+          "linear_rate_meters_per_second": 0.0
+        }
+      ],
+      "reference_frame": "world",
+      "revolute_joints": [
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car1_fl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car1_fr_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car1_rl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car1_rr_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car2_fl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car2_fr_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car2_rl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car2_rr_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car3_fl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car3_fr_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car3_rl_spin",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": -13.447747583560844,
+          "joint_name": "car3_rr_spin",
+          "position_radians": 0.0
+        }
+      ],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [
+        {
+          "element_name": "car1_fl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car1_fr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car1_rl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car1_rr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car2_fl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car2_fr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car2_rl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car2_rr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car3_fl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car3_fr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car3_rl_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        },
+        {
+          "element_name": "car3_rr_suspension",
+          "force_on_reference_end_in_reference_frame_newtons": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          }
+        }
+      ],
+      "tyre_lateral_forces": [
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car1_fl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car1_fr_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car1_rl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car1_rr_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car2_fl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car2_fr_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car2_rl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car2_rr_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car3_fl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car3_fr_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car3_rl_tyre"
+        },
+        {
+          "lateral_force_newtons": 0.0,
+          "tyre_name": "car3_rr_tyre"
+        }
+      ]
+    },
+    "subsystems": [],
+    "vehicle_definition": {
+      "file": "vehicle_definition.json"
+    },
+    "visual_definition": null,
+    "wheel_rail_contact_declaration": null
+  },
+  "run": null
+}

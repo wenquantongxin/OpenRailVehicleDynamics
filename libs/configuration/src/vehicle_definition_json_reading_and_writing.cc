@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -58,6 +59,13 @@ Eigen::Matrix3d RequireRotation(const Json& value, const std::string& path) {
     ThrowExpected(path + ".form", "'aligned_with_body' or 'matrix_rows'");
 }
 
+std::string ParseFrameName(const Json& value, const std::string& path) {
+    auto name = RequireString(value.at("name"), path + ".name");
+    if (const auto error = FrameNameError(name))
+        throw std::invalid_argument(path + ".name: " + std::string(*error));
+    return name;
+}
+
 VehicleRigidBodyDefinition ParseRigidBody(const Json& value, const std::string& path) {
     RequireExactKeys(
         value, path,
@@ -66,9 +74,7 @@ VehicleRigidBodyDefinition ParseRigidBody(const Json& value, const std::string& 
          "inertia_products_about_center_of_mass_kilogram_square_meters"});
 
     VehicleRigidBodyDefinition body;
-    body.name = RequireString(value.at("name"), path + ".name");
-    if (const auto error = FrameNameError(body.name))
-        throw std::invalid_argument(path + ".name: " + std::string(*error));
+    body.name = ParseFrameName(value, path);
     body.moves_freely_in_world =
         RequireBool(value.at("moves_freely_in_world"), path + ".moves_freely_in_world");
     body.mass_kilograms = RequireFiniteNumber(value.at("mass_kilograms"), path + ".mass_kilograms");
@@ -89,9 +95,7 @@ VehicleFixedFrameDefinition ParseFixedFrame(const Json& value, const std::string
         value, path,
         {"name", "body_name", "position_in_body_frame_meters", "rotation_in_body_frame"});
     VehicleFixedFrameDefinition frame;
-    frame.name = RequireString(value.at("name"), path + ".name");
-    if (const auto error = FrameNameError(frame.name))
-        throw std::invalid_argument(path + ".name: " + std::string(*error));
+    frame.name = ParseFrameName(value, path);
     frame.body_name = RequireString(value.at("body_name"), path + ".body_name");
     frame.position_in_body_frame_meters = RequireVector(value.at("position_in_body_frame_meters"),
                                                         path + ".position_in_body_frame_meters");
@@ -100,16 +104,32 @@ VehicleFixedFrameDefinition ParseFixedFrame(const Json& value, const std::string
     return frame;
 }
 
+VehicleAngleDrivenFrameDefinition ParseAngleDrivenFrame(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path,
+                     {"name", "parent_frame_name", "zero_position_in_parent_frame_meters",
+                      "zero_rotation_in_parent_frame", "axis_in_parent_frame", "angle_channel_name"});
+    return {ParseFrameName(value, path),
+            RequireString(value.at("parent_frame_name"), path + ".parent_frame_name"),
+            RequireVector(value.at("zero_position_in_parent_frame_meters"),
+                          path + ".zero_position_in_parent_frame_meters"),
+            RequireRotation(value.at("zero_rotation_in_parent_frame"),
+                            path + ".zero_rotation_in_parent_frame"),
+            RequireVector(value.at("axis_in_parent_frame"), path + ".axis_in_parent_frame"),
+            RequireString(value.at("angle_channel_name"), path + ".angle_channel_name")};
+}
+
+void ParseJointEnds(const Json& value, const std::string& path, auto& joint) {
+    joint.name = RequireString(value.at("name"), path + ".name");
+    joint.parent_frame_name = RequireString(value.at("parent_frame_name"), path + ".parent_frame_name");
+    joint.child_frame_name = RequireString(value.at("child_frame_name"), path + ".child_frame_name");
+}
+
 VehicleRevoluteJointDefinition ParseRevoluteJoint(const Json& value, const std::string& path) {
     RequireExactKeys(value, path,
                      {"name", "parent_frame_name", "child_frame_name", "axis_in_parent_frame",
                       "damping_newton_metre_seconds_per_radian"});
     VehicleRevoluteJointDefinition joint;
-    joint.name = RequireString(value.at("name"), path + ".name");
-    joint.parent_frame_name =
-        RequireString(value.at("parent_frame_name"), path + ".parent_frame_name");
-    joint.child_frame_name =
-        RequireString(value.at("child_frame_name"), path + ".child_frame_name");
+    ParseJointEnds(value, path, joint);
     joint.axis_in_parent_frame =
         RequireVector(value.at("axis_in_parent_frame"), path + ".axis_in_parent_frame");
     joint.damping_newton_metre_seconds_per_radian =
@@ -123,25 +143,29 @@ VehicleBallRpyJointDefinition ParseBallRpyJoint(const Json& value, const std::st
         value, path,
         {"name", "parent_frame_name", "child_frame_name", "default_roll_pitch_yaw_angles_radians"});
     VehicleBallRpyJointDefinition joint;
-    joint.name = RequireString(value.at("name"), path + ".name");
-    joint.parent_frame_name =
-        RequireString(value.at("parent_frame_name"), path + ".parent_frame_name");
-    joint.child_frame_name =
-        RequireString(value.at("child_frame_name"), path + ".child_frame_name");
+    ParseJointEnds(value, path, joint);
     joint.default_roll_pitch_yaw_angles_radians =
         RequireVector(value.at("default_roll_pitch_yaw_angles_radians"),
                       path + ".default_roll_pitch_yaw_angles_radians");
     return joint;
 }
 
+VehiclePrismaticJointDefinition ParsePrismaticJoint(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path, {"name", "parent_frame_name", "child_frame_name",
+                                   "axis_in_parent_frame", "damping_newton_seconds_per_meter"});
+    VehiclePrismaticJointDefinition joint;
+    ParseJointEnds(value, path, joint);
+    joint.axis_in_parent_frame =
+        RequireVector(value.at("axis_in_parent_frame"), path + ".axis_in_parent_frame");
+    joint.damping_newton_seconds_per_meter = RequireFiniteNumber(
+        value.at("damping_newton_seconds_per_meter"), path + ".damping_newton_seconds_per_meter");
+    return joint;
+}
+
 VehicleWeldJointDefinition ParseWeldJoint(const Json& value, const std::string& path) {
     RequireExactKeys(value, path, {"name", "parent_frame_name", "child_frame_name"});
     VehicleWeldJointDefinition joint;
-    joint.name = RequireString(value.at("name"), path + ".name");
-    joint.parent_frame_name =
-        RequireString(value.at("parent_frame_name"), path + ".parent_frame_name");
-    joint.child_frame_name =
-        RequireString(value.at("child_frame_name"), path + ".child_frame_name");
+    ParseJointEnds(value, path, joint);
     return joint;
 }
 
@@ -292,6 +316,62 @@ VehicleReferenceFrameLinearBushingDefinition ParseReferenceFrameLinearBushing(
     return element;
 }
 
+forces::ActiveTorqueCoupleDefinition ParseActiveTorqueCouple(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path,
+                     {"channel_name", "axis_provider_body_name", "driven_body_name", "reaction_body_name"});
+    return {RequireString(value.at("channel_name"), path + ".channel_name"),
+            RequireString(value.at("axis_provider_body_name"), path + ".axis_provider_body_name"),
+            RequireString(value.at("driven_body_name"), path + ".driven_body_name"),
+            RequireString(value.at("reaction_body_name"), path + ".reaction_body_name")};
+}
+
+using tyre_road_contact::Fe253Parameters;
+struct TyreParameterField {
+    const char* name;
+    double Fe253Parameters::*member;
+};
+
+constexpr TyreParameterField kTyreParameters[] = {
+    {"free_radius_meters", &Fe253Parameters::free_radius_meters},
+    {"vertical_stiffness_newtons_per_meter", &Fe253Parameters::vertical_stiffness_newtons_per_meter},
+    {"vertical_damping_newton_seconds_per_meter", &Fe253Parameters::vertical_damping_newton_seconds_per_meter},
+    {"nominal_load_newtons", &Fe253Parameters::nominal_load_newtons},
+    {"nominal_friction", &Fe253Parameters::nominal_friction},
+    {"longitudinal_slip_stiffness_newtons", &Fe253Parameters::longitudinal_slip_stiffness_newtons},
+    {"lateral_slip_stiffness_newtons", &Fe253Parameters::lateral_slip_stiffness_newtons},
+    {"lateral_stiffness_load_slope", &Fe253Parameters::lateral_stiffness_load_slope},
+    {"sliding_slip", &Fe253Parameters::sliding_slip},
+    {"sliding_force_newtons", &Fe253Parameters::sliding_force_newtons},
+    {"asymptotic_force_newtons", &Fe253Parameters::asymptotic_force_newtons},
+    {"inflation_pressure_kilopascals", &Fe253Parameters::inflation_pressure_kilopascals},
+    {"nominal_width_meters", &Fe253Parameters::nominal_width_meters},
+    {"relaxation_length_meters", &Fe253Parameters::relaxation_length_meters},
+    {"rolling_resistance_coefficient", &Fe253Parameters::rolling_resistance_coefficient},
+    {"effective_radius_coefficient", &Fe253Parameters::effective_radius_coefficient},
+    {"lateral_stiffness_newtons_per_meter", &Fe253Parameters::lateral_stiffness_newtons_per_meter},
+};
+
+Fe253Parameters ParseFe253Parameters(const Json& value, const std::string& path) {
+    std::vector<std::string_view> keys;
+    for (const auto& field : kTyreParameters)
+        keys.emplace_back(field.name);
+    RequireExactKeys(value, path, keys);
+    Fe253Parameters parameters{};
+    for (const auto& [key, member] : kTyreParameters)
+        parameters.*member = RequireFiniteNumber(value.at(key), path + "." + key);
+    return parameters;
+}
+
+forces::TyreRoadContactDefinition ParseTyreRoadContact(const Json& value, const std::string& path) {
+    RequireExactKeys(value, path,
+                     {"name", "wheel_body_name", "parameters", "longitudinal_friction", "lateral_friction"});
+    return {RequireString(value.at("name"), path + ".name"),
+            RequireString(value.at("wheel_body_name"), path + ".wheel_body_name"),
+            ParseFe253Parameters(value.at("parameters"), path + ".parameters"),
+            RequireFiniteNumber(value.at("longitudinal_friction"), path + ".longitudinal_friction"),
+            RequireFiniteNumber(value.at("lateral_friction"), path + ".lateral_friction")};
+}
+
 template <typename Element, typename Parse>
 std::vector<Element> ParseArray(const Json& root, const std::string& root_path,
                                 const std::string& key, Parse parse) {
@@ -356,11 +436,53 @@ Json EncodeForceEnds(const Element& element) {
 
 }  // namespace
 
+std::optional<std::string_view> LocalRecordNameError(std::string_view name) {
+    if (name.empty()) return "an element's name cannot be empty";
+    if (name.contains('/')) return "a local name cannot contain '/': it separates subsystem instances";
+    return {};
+}
+
+void RequireLocalRecordName(const std::string& name, const std::string& path) {
+    if (auto error = LocalRecordNameError(name))
+        throw std::invalid_argument(path + " '" + name + "': " + std::string(*error));
+}
+
+void RequireObjectAddress(std::string_view address, const std::string& path) {
+    if (address.empty() || address.front() == '/' || address.back() == '/' || address.contains("//"))
+        throw std::invalid_argument(path + " must be a relative object address with nonempty segments: '" +
+                                    std::string(address) + "'");
+}
+
+void RequireMechanicalFileNames(const Json& mechanics, const std::string& path) {
+    for (const auto& [family, rows] : mechanics.items()) {
+        if (!rows.is_array()) continue;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto at = ElementPath(path + "." + family, i);
+            for (const auto& [key, value] : rows[i].items()) {
+                if (key == "name" || key == "channel_name" || key == "angle_channel_name") {
+                    RequireLocalRecordName(value.get_ref<const std::string&>(), at + "." + key);
+                } else if (key == "body_name" || key.ends_with("_body_name") || key.ends_with("_frame_name")) {
+                    const auto& address = value.get_ref<const std::string&>();
+                    if (!address.empty()) RequireObjectAddress(address, at + "." + key);
+                }
+            }
+        }
+    }
+}
+
+Json EncodeFe253Parameters(const Fe253Parameters& parameters) {
+    Json result = Json::object();
+    for (const auto& [key, member] : kTyreParameters)
+        result[key] = parameters.*member;
+    return result;
+}
+
 VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::string& path) {
     RequireExactKeys(
         root, path,
         {"vehicle_name", "mechanical_definition_identifier", "mechanical_track_station_layout",
-         "rigid_bodies", "fixed_frames", "revolute_joints", "ball_rpy_joints", "weld_joints",
+         "rigid_bodies", "fixed_frames", "angle_driven_frames", "revolute_joints", "ball_rpy_joints",
+         "prismatic_joints", "weld_joints", "active_torque_couples", "tyre_road_contacts",
          "translational_spring_dampers", "roll_spring_damper_couples",
          "series_spring_viscous_dampers", "point_to_point_series_spring_bilinear_dampers",
          "saturated_piecewise_linear_dampers", "reference_frame_linear_bushings",
@@ -376,10 +498,14 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         ParseArray<VehicleRigidBodyDefinition>(root, path, "rigid_bodies", ParseRigidBody);
     vehicle.fixed_frames =
         ParseArray<VehicleFixedFrameDefinition>(root, path, "fixed_frames", ParseFixedFrame);
+    vehicle.angle_driven_frames = ParseArray<VehicleAngleDrivenFrameDefinition>(
+        root, path, "angle_driven_frames", ParseAngleDrivenFrame);
     vehicle.revolute_joints = ParseArray<VehicleRevoluteJointDefinition>(
         root, path, "revolute_joints", ParseRevoluteJoint);
     vehicle.ball_rpy_joints =
         ParseArray<VehicleBallRpyJointDefinition>(root, path, "ball_rpy_joints", ParseBallRpyJoint);
+    vehicle.prismatic_joints = ParseArray<VehiclePrismaticJointDefinition>(
+        root, path, "prismatic_joints", ParsePrismaticJoint);
     vehicle.weld_joints =
         ParseArray<VehicleWeldJointDefinition>(root, path, "weld_joints", ParseWeldJoint);
     vehicle.translational_spring_dampers = ParseArray<VehicleTranslationalSpringDamperDefinition>(
@@ -407,6 +533,10 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path, "point_to_point_hysteretic_springs",
         internal::ParsePointToPointHystereticSpring);
 
+    vehicle.active_torque_couples = ParseArray<forces::ActiveTorqueCoupleDefinition>(
+        root, path, "active_torque_couples", ParseActiveTorqueCouple);
+    vehicle.tyre_road_contacts = ParseArray<forces::TyreRoadContactDefinition>(
+        root, path, "tyre_road_contacts", ParseTyreRoadContact);
     return vehicle;
 }
 
@@ -436,6 +566,14 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
             {"position_in_body_frame_meters", EncodeVector(frame.position_in_body_frame_meters)},
             {"rotation_in_body_frame", EncodeRotation(frame.rotation_in_body_frame)}};
     });
+    result["angle_driven_frames"] = EncodeArray(vehicle.angle_driven_frames, [](const auto& frame) -> Json {
+        return {{"name", frame.name},
+                {"parent_frame_name", frame.parent_frame_name},
+                {"zero_position_in_parent_frame_meters", EncodeVector(frame.zero_position_in_parent_frame_meters)},
+                {"zero_rotation_in_parent_frame", EncodeRotation(frame.zero_rotation_in_parent_frame)},
+                {"axis_in_parent_frame", EncodeVector(frame.axis_in_parent_frame)},
+                {"angle_channel_name", frame.angle_channel_name}};
+    });
     result["revolute_joints"] = EncodeArray(vehicle.revolute_joints, [](const auto& joint) -> Json {
         return {{"name", joint.name},
                 {"parent_frame_name", joint.parent_frame_name},
@@ -450,6 +588,13 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"child_frame_name", joint.child_frame_name},
                 {"default_roll_pitch_yaw_angles_radians",
                  EncodeVector(joint.default_roll_pitch_yaw_angles_radians)}};
+    });
+    result["prismatic_joints"] = EncodeArray(vehicle.prismatic_joints, [](const auto& joint) -> Json {
+        return {{"name", joint.name},
+                {"parent_frame_name", joint.parent_frame_name},
+                {"child_frame_name", joint.child_frame_name},
+                {"axis_in_parent_frame", EncodeVector(joint.axis_in_parent_frame)},
+                {"damping_newton_seconds_per_meter", joint.damping_newton_seconds_per_meter}};
     });
     result["weld_joints"] = EncodeArray(vehicle.weld_joints, [](const auto& joint) -> Json {
         return {{"name", joint.name},
@@ -536,6 +681,19 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 element.hysteresis_transition_speed_meters_per_second;
             return encoded;
         });
+    result["active_torque_couples"] = EncodeArray(vehicle.active_torque_couples, [](const auto& couple) -> Json {
+        return {{"channel_name", couple.channel_name},
+                {"axis_provider_body_name", couple.axis_provider_body_name},
+                {"driven_body_name", couple.driven_body_name},
+                {"reaction_body_name", couple.reaction_body_name}};
+    });
+    result["tyre_road_contacts"] = EncodeArray(vehicle.tyre_road_contacts, [](const auto& tyre) -> Json {
+        return {{"name", tyre.name},
+                {"wheel_body_name", tyre.wheel_body_name},
+                {"parameters", EncodeFe253Parameters(tyre.parameters)},
+                {"longitudinal_friction", tyre.longitudinal_friction},
+                {"lateral_friction", tyre.lateral_friction}};
+    });
     strict_json::RequireFiniteJsonNumbers(result, path);
     return result;
 }

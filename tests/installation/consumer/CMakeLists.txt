@@ -63,6 +63,12 @@ target_compile_features(wheel_rail_contact_installation_smoke PRIVATE cxx_std_23
 target_link_libraries(wheel_rail_contact_installation_smoke
     PRIVATE ORVD::wheel_rail_contact)
 
+add_executable(tyre_road_contact_installation_smoke
+    tyre_road_contact_installation_smoke.cc)
+target_compile_features(tyre_road_contact_installation_smoke PRIVATE cxx_std_23)
+target_link_libraries(tyre_road_contact_installation_smoke
+    PRIVATE ORVD::tyre_road_contact)
+
 # Keep the vehicle force library isolated from the combined system consumer.
 # This consumer constructs and evaluates a public force element, so it proves
 # that the installed header, archive and multibody dependency closure are

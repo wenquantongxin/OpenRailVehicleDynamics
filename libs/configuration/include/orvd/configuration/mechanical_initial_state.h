@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "orvd/configuration/initial_positions.h"
@@ -18,15 +19,32 @@ struct WorldBodyInitialState {
     Eigen::Vector3d angular_velocity_in_body_radians_per_second;
 };
 
+struct PrismaticJointInitialState {
+    std::string joint_name;
+    double displacement_meters{};
+    double linear_rate_meters_per_second{};
+
+    bool operator==(const PrismaticJointInitialState&) const = default;
+};
+
+struct TyreLateralForceInitialState {
+    std::string tyre_name;
+    double lateral_force_newtons{};  // Positive along the tyre's leftward axis.
+
+    bool operator==(const TyreLateralForceInitialState&) const = default;
+};
+
 // Owns the initial joint and force records and the free bodies placed in world coordinates.
 struct MechanicalInitialState {
     std::vector<WorldBodyInitialState> free_bodies;
     std::vector<RevoluteJointStartupState> revolute_joints;
     std::vector<BallRpyJointStartupState> ball_rpy_joints;
+    std::vector<PrismaticJointInitialState> prismatic_joints;
     std::vector<SeriesSpringViscousDamperForceState> series_spring_viscous_dampers;
     std::vector<PointToPointSeriesSpringBilinearDamperForceState>
         point_to_point_series_spring_bilinear_dampers;
     std::vector<TranslationalSpringDamperNominalForce> translational_spring_dampers;
+    std::vector<TyreLateralForceInitialState> tyre_lateral_forces{};
 
     [[nodiscard]] InitialPositions PositionsInWorld() const;
     // Explicit projection hints follow contact carrier order. Omitting them

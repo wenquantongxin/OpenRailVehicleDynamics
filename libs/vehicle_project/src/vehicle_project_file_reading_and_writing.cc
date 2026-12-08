@@ -266,7 +266,7 @@ class DocumentReader {
         Expand(model, "vehicle_definition", file, "/model/vehicle_definition", "", sources,
                ReadJson);
         Expand(model, "visual_definition", file, "/model/visual_definition", "", sources, ReadJson);
-        Expand(model, "contact_declaration", file, "/model/contact_declaration",
+        Expand(model, "wheel_rail_contact_declaration", file, "/model/wheel_rail_contact_declaration",
                "from_contact_record", sources, [](const auto& path) {
                    auto record = ReadJson(path);
                    auto declaration = record.find("declaration");
@@ -323,14 +323,14 @@ class DocumentReader {
     }
 
     void ExpandRunContact(Json& contact, const fs::path& file, ProjectFileSources& sources) {
-        Expand(contact, "parameters", file, "/run/contact/parameters",
+        Expand(contact, "parameters", file, "/run/wheel_rail_contact/parameters",
                "from_contact_record", sources, [&](const auto& path) {
                    const auto& record = Contact(path);
                    return configuration::internal::EncodeContactParameters(
-                       record.wheel, record.computation, "$.run.contact.parameters");
+                       record.wheel, record.computation, "$.run.wheel_rail_contact.parameters");
                });
         Expand(contact, "rail_profile_vertical_datum", file,
-               "/run/contact/rail_profile_vertical_datum", "from_resolved_startup", sources,
+               "/run/wheel_rail_contact/rail_profile_vertical_datum", "from_resolved_startup", sources,
                [&](const auto& path) {
                    const auto datum =
                        RailProfileVerticalDatum::FromResolvedStartup(Startup(path));
@@ -345,9 +345,9 @@ class DocumentReader {
                                 bool has_run, const fs::path& file,
                                 const std::string& address,
                                 std::vector<SubsystemContactDefaults>& defaults) {
-        bool has_contact = model.contact_declaration.has_value();
+        bool has_contact = model.wheel_rail_contact_declaration.has_value();
         VisitSubsystemInstances(model, [&](const auto& child, const auto&) {
-            has_contact = has_contact || child.model.contact_declaration.has_value();
+            has_contact = has_contact || child.model.wheel_rail_contact_declaration.has_value();
         });
         if (!has_contact)
             return;
@@ -357,8 +357,8 @@ class DocumentReader {
             const auto run_file =
                 Expand(document, "run", file, "/run", "", run_sources, ReadJson).value_or(file);
             auto& run = document.at("run");
-            if (!run.at("contact").is_null()) {
-                auto& contact = run.at("contact");
+            if (!run.at("wheel_rail_contact").is_null()) {
+                auto& contact = run.at("wheel_rail_contact");
                 ExpandRunContact(contact, run_file, run_sources);
                 auto settings = internal::DecodeProjectContactSettings(contact);
                 SubsystemContactDefaults::Parameters parameters{std::move(settings.wheel),
@@ -369,7 +369,7 @@ class DocumentReader {
                 return;
             }
         }
-        if (model.contact_declaration) {
+        if (model.wheel_rail_contact_declaration) {
             SubsystemContactDefaults local{address, {}, {}, {}};
             for (const auto& resource : sources.resources) {
                 if (resource.import == "from_contact_record") {
@@ -408,7 +408,7 @@ class DocumentReader {
                            configuration::LoadTrackCrossSectionFromJsonFile(path), "$");
                    });
         }
-        if (auto contact = run.find("contact"); contact != run.end())
+        if (auto contact = run.find("wheel_rail_contact"); contact != run.end())
             ExpandRunContact(*contact, run_file, sources_);
         auto settings = WithResourceLocations(
             sources_, [&] { return internal::DecodeProjectRunSettings(run); });
@@ -487,9 +487,9 @@ namespace {
 bool StartupBindingMatches(const SubsystemDefinition& model, const ProjectFileSources& sources) {
     const auto& mechanical = model.vehicle_definition;
     const auto same_carrier_binding = [&](const auto& binding) {
-        if (!model.contact_declaration)
+        if (!model.wheel_rail_contact_declaration)
             return false;
-        const auto& carriers = model.contact_declaration->carriers;
+        const auto& carriers = model.wheel_rail_contact_declaration->carriers;
         const auto row =
             std::ranges::find(carriers, binding.first,
                               &configuration::VehicleContactCarrierDeclaration::body_name);
@@ -676,18 +676,19 @@ VehicleProject EditableProject(ProjectDocument document) {
         project.gravitational_acceleration_meters_per_second_squared =
             run.gravitational_acceleration_meters_per_second_squared;
         project.track = std::move(run.track);
+        project.joint_reactions = std::move(run.joint_reactions);
         project.initial_state.load_condition_identifier = std::move(run.load_condition_identifier);
     }
-    if (model.contact_declaration && document.run && document.run->contact) {
-        auto& contact = *document.run->contact;
+    if (model.wheel_rail_contact_declaration && document.run && document.run->wheel_rail_contact) {
+        auto& contact = *document.run->wheel_rail_contact;
         project.contact_record = ProjectContactRecord{
-            {std::move(*model.contact_declaration), std::move(contact.wheel),
+            {std::move(*model.wheel_rail_contact_declaration), std::move(contact.wheel),
              std::move(contact.computation)},
             std::move(contact.rail_profile_vertical_datum)};
-    } else if (model.contact_declaration) {
-        project.unpaired_contact = std::move(*model.contact_declaration);
-    } else if (document.run && document.run->contact) {
-        project.unpaired_contact = std::move(*document.run->contact);
+    } else if (model.wheel_rail_contact_declaration) {
+        project.unpaired_contact = std::move(*model.wheel_rail_contact_declaration);
+    } else if (document.run && document.run->wheel_rail_contact) {
+        project.unpaired_contact = std::move(*document.run->wheel_rail_contact);
     }
     return project;
 }
@@ -702,7 +703,7 @@ SubsystemDefinition ProjectModel(const VehicleProject& project) {
             model.initial_state.reset();
     }
     if (const auto* declaration = RootContactDeclaration(project))
-        model.contact_declaration = *declaration;
+        model.wheel_rail_contact_declaration = *declaration;
     return model;
 }
 
@@ -714,7 +715,7 @@ std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& 
 
 ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity) {
     return {gravity, project.initial_state.load_condition_identifier, project.track,
-            RootContactSettings(project), project.simulation};
+            RootContactSettings(project), project.simulation, project.joint_reactions};
 }
 
 void WriteVehicleProjectFile(const VehicleProject& project,

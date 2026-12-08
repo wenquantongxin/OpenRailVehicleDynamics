@@ -1,5 +1,7 @@
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 
+#include "passive_simulation_metadata.h"
+
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -195,7 +197,8 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const configuration::SimulationSampleClock& sample_clock,
     std::span<const double> sample_times, const Eigen::Ref<const Eigen::MatrixXd>& dense_states,
     const std::function<void(const VehicleContactSample&,
-                             const multibody_model::MultibodyEvaluationContext&)>& consume_sample) const {
+                             system_assembly::SystemRuntimeContext&)>& consume_sample,
+    const SampleHeldInputs& held_inputs_at_sample) const {
     const auto& assembled = assembled_;
     PassiveContactSamples samples(assembled, sample_clock.sample_count(), representative_names_, world_bodies_.names());
     const auto carrier_count = carriers_.size();
@@ -237,6 +240,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     const Clock::time_point observation_begin = Clock::now();
     for (std::size_t sample = 0; sample < sample_clock.sample_count(); ++sample) {
         const double time_seconds = sample_times[sample];
+        ApplySampleHeldInputs(assembled.system(), *observation_context, held_inputs_at_sample, sample);
         assembled.system().SetTimeAndContinuousState(
             *observation_context, time_seconds,
             dense_states.col(static_cast<Eigen::Index>(sample)));
@@ -320,7 +324,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
                           &samples.before_definition_interval,
                           &samples.after_definition_interval);
         if (consume_sample) {
-            consume_sample(observation, component.context());
+            consume_sample(observation, *observation_context);
         }
     }
     samples.observation_wall_seconds =

@@ -50,6 +50,20 @@ constexpr auto InitialFields(std::type_identity<configuration::BallRpyJointStart
                 angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second}};
 }
 
+constexpr auto InitialFields(std::type_identity<configuration::PrismaticJointInitialState>) {
+    using Row = configuration::PrismaticJointInitialState;
+    return std::tuple{
+        InitialField{"joint_name", &Row::joint_name},
+        InitialField{"displacement_meters", &Row::displacement_meters},
+        InitialField{"linear_rate_meters_per_second", &Row::linear_rate_meters_per_second}};
+}
+
+constexpr auto InitialFields(std::type_identity<configuration::TyreLateralForceInitialState>) {
+    using Row = configuration::TyreLateralForceInitialState;
+    return std::tuple{InitialField{"tyre_name", &Row::tyre_name},
+                      InitialField{"lateral_force_newtons", &Row::lateral_force_newtons}};
+}
+
 constexpr auto InitialFields(
     std::type_identity<configuration::TranslationalSpringDamperNominalForce>) {
     using Row = configuration::TranslationalSpringDamperNominalForce;

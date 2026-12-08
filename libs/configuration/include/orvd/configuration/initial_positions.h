@@ -26,10 +26,16 @@ struct BallRpyJointInitialPosition {
     Eigen::Vector3d roll_pitch_yaw_angles_radians{Eigen::Vector3d::Zero()};
 };
 
+struct PrismaticJointInitialPosition {
+    std::string joint_name;
+    double displacement_meters{};
+};
+
 struct InitialPositions {
     std::vector<FreeBodyInitialPose> free_bodies;
     std::vector<RevoluteJointInitialPosition> revolute_joints;
     std::vector<BallRpyJointInitialPosition> ball_rpy_joints;
+    std::vector<PrismaticJointInitialPosition> prismatic_joints;
 };
 
 // Writes the complete named world poses and joint coordinates in model order.

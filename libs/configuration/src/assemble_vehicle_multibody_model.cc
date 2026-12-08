@@ -287,17 +287,32 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
         frames.emplace(frame.name, handle);
     }
 
+    const auto frame_handle = [&](const auto& record, const std::string& name, FrameUse use,
+                                  const char* field) {
+        const auto frame = ResolveFrameDeclaration(vehicle, name);
+        if (!frame || !frame->Allows(use))
+            throw RecordValidationError(typeid(record), record.name,
+                                        "'" + record.name + "' " + field + " " +
+                                            FrameReferenceError(use, name), field);
+        return frames.at(name);
+    };
+    for (const auto& frame : vehicle.angle_driven_frames) {
+        const auto parent = frame_handle(frame, frame.parent_frame_name,
+                                         FrameUse::kMarkerOwner, "parent_frame_name");
+        const auto handle = WithRecordLocation(typeid(frame), frame.name, [&] {
+            return model.AddAngleDrivenFrame(
+                qualified(frame.name), parent,
+                {frame.zero_rotation_in_parent_frame, frame.zero_position_in_parent_frame_meters},
+                frame.axis_in_parent_frame, qualified(frame.angle_channel_name));
+        });
+        frames.emplace(frame.name, handle);
+    }
+
     const auto add_joint = [&](const auto& joint, auto add) {
-        const auto end = [&](const std::string& name, FrameUse use, const char* field) {
-            const auto frame = ResolveFrameDeclaration(vehicle, name);
-            if (!frame || !frame->Allows(use))
-                throw RecordValidationError(typeid(joint), joint.name,
-                                            "joint '" + joint.name + "' " + field + " " +
-                                                FrameReferenceError(use, name), field);
-            return frames.at(name);
-        };
-        const auto parent = end(joint.parent_frame_name, FrameUse::kJointParent, "parent_frame_name");
-        const auto child = end(joint.child_frame_name, FrameUse::kJointChild, "child_frame_name");
+        const auto parent = frame_handle(joint, joint.parent_frame_name, FrameUse::kJointParent,
+                                         "parent_frame_name");
+        const auto child = frame_handle(joint, joint.child_frame_name, FrameUse::kJointChild,
+                                        "child_frame_name");
         WithRecordLocation(typeid(joint), joint.name, [&] { add(qualified(joint.name), parent, child); });
     };
     for (const auto& joint : vehicle.weld_joints)
@@ -312,6 +327,11 @@ void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,
     for (const auto& joint : vehicle.ball_rpy_joints)
         add_joint(joint, [&](const auto& name, FrameHandle parent, FrameHandle child) {
             model.AddBallRpyJoint(name, parent, child, joint.default_roll_pitch_yaw_angles_radians);
+        });
+    for (const auto& joint : vehicle.prismatic_joints)
+        add_joint(joint, [&](const auto& name, FrameHandle parent, FrameHandle child) {
+            model.AddPrismaticJoint(name, parent, child, joint.axis_in_parent_frame,
+                                    joint.damping_newton_seconds_per_meter);
         });
 
     // Last, so that a description whose joints are wrong fails on the joint

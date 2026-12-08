@@ -1,0 +1,4 @@
+add_executable(convert_tdx convert_tdx.cc)
+orvd_configure_first_party_target(convert_tdx)
+target_include_directories(convert_tdx PRIVATE ${PROJECT_SOURCE_DIR}/libs/configuration/internal)
+target_link_libraries(convert_tdx PRIVATE orvd_configuration nlohmann_json::nlohmann_json)

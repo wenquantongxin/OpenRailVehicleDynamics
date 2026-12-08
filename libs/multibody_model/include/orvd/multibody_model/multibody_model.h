@@ -44,8 +44,10 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -63,6 +65,18 @@ namespace orvd::multibody_model {
 /// Semantic joint family exposed by the model construction interface. Free
 /// bodies are identified separately by IsFreeBody().
 enum class JointType { kRevolute, kPrismatic, kBallRpy, kWeld };
+
+enum class MechanicalCoordinateKind {
+    kFreeQuaternion, kFreeTranslation, kRevolute, kBallRpy, kPrismatic
+};
+
+/// Positions and corresponding physical velocities in the model's q and v.
+struct MechanicalCoordinateBlock {
+    std::variant<RigidBodyHandle, JointHandle> owner;
+    MechanicalCoordinateKind kind;
+    GeneralizedPositionRange positions;
+    GeneralizedVelocityRange velocities;
+};
 
 struct WorldFrameOwner {};
 using FixedFrameOwner = std::variant<RigidBodyHandle, WorldFrameOwner>;
@@ -110,6 +124,22 @@ class MultibodyModel {
     FrameHandle AddFixedFrame(
         std::string_view name, FixedFrameOwner owner,
         const multibody_runtime::FixedFramePoseParameters& pose_in_parent);
+
+    /// Adds a fixed frame whose named angle parameter (radians) may be shared.
+    /// The parameter adds no generalized coordinates.
+    /// For angle u its rotation is Rot(axis_in_parent, u) * R_PF(0).
+    /// Its origin stays at the declared position in the parent frame.
+    FrameHandle AddAngleDrivenFrame(
+        std::string_view name, FrameHandle parent,
+        const multibody_runtime::FixedFramePoseParameters& zero_pose_in_parent,
+        const Eigen::Vector3d& axis_in_parent, std::string_view angle_parameter_name);
+
+    /// Angle parameter names in order of first use by the finalized model.
+    [[nodiscard]] std::span<const std::string> angle_parameter_names() const;
+
+    /// Sets one angle per parameter in that order in this evaluation context.
+    void SetFrameAngles(MultibodyEvaluationContext* context,
+                        std::span<const double> angles_radians) const;
 
     // --- Joints -------------------------------------------------------------
 
@@ -303,6 +333,11 @@ class MultibodyModel {
     // declared free body. The two sets do not overlap and together they cover q
     // and v exactly; a coordinate belonging to neither would be a degree of
     // freedom the model was given without being asked.
+
+    /// Free bodies in registration order, quaternion then translation, followed
+    /// by joints in registration order. Welds have no block. The returned
+    /// storage belongs to the finalized model.
+    [[nodiscard]] std::span<const MechanicalCoordinateBlock> coordinate_blocks() const;
 
     /// Where this joint's coordinates sit. A weld's are empty.
     ///
@@ -629,6 +664,14 @@ class MultibodyModel {
     /// Creates the model-bound storage reused by forward dynamics calls.
     [[nodiscard]] std::unique_ptr<ForwardDynamicsWorkspace>
     CreateForwardDynamicsWorkspace() const;
+
+    /// Computes the actual acceleration under the applied body wrenches,
+    /// gravity and joint damping, then the reaction of every declared joint
+    /// under those same loads. Includes welds, in joint registration order.
+    [[nodiscard]] std::vector<JointReaction> CalcJointReactions(
+        const MultibodyEvaluationContext& context,
+        std::span<const AppliedBodyWrench> body_wrenches,
+        ForwardDynamicsWorkspace& workspace) const;
 
     /// Computes vdot with model gravity and damping plus the stated forces.
     void CalcGeneralizedVelocityDerivatives(

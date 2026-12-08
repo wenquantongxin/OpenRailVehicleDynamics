@@ -48,7 +48,8 @@ using vehicle_project::ElementKind;
 // frame reference names a fixed frame or a rigid body, which stands for the
 // body's own frame.
 inline constexpr std::array kReferencedRigidBody{ElementKind::kRigidBody};
-inline constexpr std::array kReferencedFrame{ElementKind::kRigidBody, ElementKind::kFixedFrame};
+inline constexpr std::array kReferencedFrame{ElementKind::kRigidBody, ElementKind::kFixedFrame,
+                                              ElementKind::kAngleDrivenFrame};
 inline constexpr std::array kReferencedContactCarrier{ElementKind::kContactCarrier};
 inline constexpr std::array kReferencedRevoluteJoint{ElementKind::kRevoluteJoint};
 
@@ -263,6 +264,15 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleFixed
     });
 }
 
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleAngleDrivenFrameDefinition>) {
+    using Record = configuration::VehicleAngleDrivenFrameDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"parent_frame_name", kParentFrameTitle,
+         Reference(&Record::parent_frame_name, kReferencedRigidBody, configuration::FrameUse::kMarkerOwner)},
+    });
+}
+
 constexpr auto PropertiesOfRecord(
     std::type_identity<configuration::VehicleRevoluteJointDefinition>) {
     using Record = configuration::VehicleRevoluteJointDefinition;
@@ -297,6 +307,22 @@ constexpr auto PropertiesOfRecord(
          &Record::default_roll_pitch_yaw_angles_radians,
          {},
          kAngleAxes},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::VehiclePrismaticJointDefinition>) {
+    using Record = configuration::VehiclePrismaticJointDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"parent_frame_name", kParentFrameTitle,
+         Reference(&Record::parent_frame_name, kReferencedFrame, configuration::FrameUse::kJointParent)},
+        {"child_frame_name", kChildFrameTitle,
+         Reference(&Record::child_frame_name, kReferencedFrame, configuration::FrameUse::kJointChild)},
+        {"axis_in_parent_frame", {"Axis in parent frame", "移动轴在父坐标系中的方向"},
+         &Record::axis_in_parent_frame},
+        {"damping_newton_seconds_per_meter", {"Linear damping", "平移阻尼"},
+         &Record::damping_newton_seconds_per_meter},
     });
 }
 
@@ -492,6 +518,25 @@ constexpr auto PropertiesOfRecord(
     });
 }
 
+constexpr auto PropertiesOfRecord(std::type_identity<forces::ActiveTorqueCoupleDefinition>) {
+    using Record = forces::ActiveTorqueCoupleDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"channel_name", kNameTitle, &Record::channel_name},
+        {"axis_provider_body_name", {"Axis provider", "定轴体"}, Reference(&Record::axis_provider_body_name, kReferencedRigidBody)},
+        {"driven_body_name", {"Driven body", "受驱体"}, Reference(&Record::driven_body_name, kReferencedRigidBody)},
+        {"reaction_body_name", {"Reaction body", "反作用体"}, Reference(&Record::reaction_body_name, kReferencedRigidBody)},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<forces::TyreRoadContactDefinition>) {
+    using Record = forces::TyreRoadContactDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"wheel_body_name", {"Wheel body", "车轮刚体"},
+         Reference(&Record::wheel_body_name, kReferencedRigidBody, configuration::FrameUse::kBodyOrigin)},
+    });
+}
+
 constexpr auto PropertiesOfRecord(std::type_identity<vehicle_project::VisualBox>) {
     using Record = vehicle_project::VisualBox;
     return std::to_array<RecordProperty<Record>>({
@@ -616,6 +661,24 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::BallRpyJoint
          &Record::angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second,
          {},
          kCartesianAxes},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::PrismaticJointInitialState>) {
+    using Record = configuration::PrismaticJointInitialState;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.displacement_meters", {"Initial displacement", "初始位移"},
+         &Record::displacement_meters},
+        {"initial_state.linear_rate_meters_per_second", {"Initial linear rate", "初始线速度"},
+         &Record::linear_rate_meters_per_second},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<configuration::TyreLateralForceInitialState>) {
+    using Record = configuration::TyreLateralForceInitialState;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.lateral_force_newtons", {"Initial lateral force", "初始横向力"},
+         &Record::lateral_force_newtons},
     });
 }
 

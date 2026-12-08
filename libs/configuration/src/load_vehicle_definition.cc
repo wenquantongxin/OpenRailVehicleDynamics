@@ -12,6 +12,7 @@ VehicleDefinition LoadVehicleDefinitionFromJsonFile(
         strict_json::ReadWholeFile(configuration_path, "vehicle definition"));
     auto vehicle = internal::DecodeVehicleDefinitionFromJson(root, "$");
     internal::RequireVehicleDefinitionInvariants(vehicle, "$");
+    internal::RequireMechanicalFileNames(root, "$");
     return vehicle;
 }
 

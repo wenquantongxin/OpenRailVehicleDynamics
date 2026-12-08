@@ -16,7 +16,7 @@ async function openTrain(t: TestContext) {
   await writeFile(mechanics, await readFile(join(library, shared.model.vehicle_definition.file)));
   shared.model.vehicle_definition = { file: 'mechanics.json' };
   for (const ref of [shared.model.visual_definition, shared.model.initial_state.from_resolved_startup,
-    shared.model.contact_declaration.from_contact_record]) {
+    shared.model.wheel_rail_contact_declaration.from_contact_record]) {
     ref.data_file = 'vehicle_library/gz18/' + ref.file;
     delete ref.file;
   }

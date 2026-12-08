@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "irw_closed_topology.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 
 namespace orvd::configuration {
@@ -94,9 +94,9 @@ IrwLongitudinalCruiseEventSession::ResolveBinding(
             torque_plan->channel_name(index) != expected.interface_name ||
             torque_plan->axis_provider_body_name(index) !=
                 expected.carrier_body_name ||
-            torque_plan->wheel_body_name(index) !=
+            torque_plan->driven_body_name(index) !=
                 expected.wheel_body_name ||
-            torque_plan->reaction_frame_body_name(index) !=
+            torque_plan->reaction_body_name(index) !=
                 expected.reaction_frame_body_name) {
             Reject("contact, active torque and cruise channel " +
                    std::to_string(ordinal) +
@@ -249,9 +249,10 @@ IrwLongitudinalCruiseEventSession::ApplyInitializationUpdate(
     IrwLongitudinalCruiseEventAudit audit = ComputeCandidate(
         IrwLongitudinalCruiseEventKind::kInitialization, 0, 0.0,
         accepted_context);
-    assembled_->system().SetHeldIndependentWheelActiveTorques(
+    assembled_->system().SetHeldInputs(
         accepted_context,
-        audit.conditioning_result.actual_wheel_torques_newton_metres);
+        {.torques_newton_metres =
+             audit.conditioning_result.actual_wheel_torques_newton_metres});
     controller_state_ = audit.controller_result.next_state;
     conditioner_memory_newton_metres_ =
         audit.conditioning_result.next_drive_side_torque_memory_newton_metres;
@@ -279,9 +280,10 @@ IrwLongitudinalCruiseEventSession::ApplyPeriodicUpdate(
     IrwLongitudinalCruiseEventAudit audit = ComputeCandidate(
         IrwLongitudinalCruiseEventKind::kPeriodic,
         next_periodic_event_ordinal_, expected_time, accepted_context);
-    assembled_->system().SetHeldIndependentWheelActiveTorques(
+    assembled_->system().SetHeldInputs(
         accepted_context,
-        audit.conditioning_result.actual_wheel_torques_newton_metres);
+        {.torques_newton_metres =
+             audit.conditioning_result.actual_wheel_torques_newton_metres});
     controller_state_ = audit.controller_result.next_state;
     conditioner_memory_newton_metres_ =
         audit.conditioning_result.next_drive_side_torque_memory_newton_metres;

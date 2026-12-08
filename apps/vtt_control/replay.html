@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VTT · 连续避障回放</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.5 system-ui,sans-serif; color: #152c36; background: #f1f4f3 }
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  main { max-width: 1150px; margin: auto; padding: 24px clamp(12px,3vw,38px) 32px }
+  header, .bar, .plot-title, .map-title { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+  header { flex-wrap: wrap; margin-bottom: 16px }
+  h1,h2,h3,p { margin: 0 }
+  h1 { font-size: clamp(22px,3vw,32px); font-weight: 650 }
+  h2 { font-size: 18px }
+  h3 { font-size: 15px; font-weight: 600 }
+  header p, .map-title span, .plot-title output { font-size: 13px; color: #485f69; font-variant-numeric: tabular-nums }
+  section, article { background: white; border: 1px solid #cfdbda; border-radius: 8px }
+  .map-title, .bar, .events { padding: 12px 16px }
+  #road { display: block; width: 100%; background: #edf2eb }
+  .bar { gap: 12px; font-variant-numeric: tabular-nums }
+  input { accent-color: #14616d; min-width: 30px; flex: 1 }
+  button { padding: 6px 12px; font: inherit; border-radius: 5px; cursor: pointer }
+  #play { border: 0; background: #15495a; color: white; min-width: 5em }
+  .events { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid #e3e9e8 }
+  .events button { background: #fafbf9; border: 1px solid #cbd7d5; color: #263f49; text-align: left; font-size: 13px }
+  button:hover { filter: brightness(.94) }
+  .plots { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+  article { padding: 10px 12px 4px }
+  #force-title { margin: 20px 0 8px }
+  .force-chart { width: 100%; display: block; font: 11px system-ui,sans-serif; fill: #516972 }
+  .trace { fill: none; stroke: #126e81; stroke-width: 1.45 }
+  .cursor { stroke: #795f43; stroke-dasharray: 3 3 }
+  @media(max-width:660px) { .plots { grid-template-columns: 1fr } .bar { flex-wrap: wrap } }
+</style>
+<main>
+  <header><h1>VTT 连续避障回放</h1><p id="parameters"></p></header>
+  <section aria-labelledby="map-title">
+    <div class="map-title"><h2 id="map-title">车身与道路</h2><span>前进方向 →　道路右侧 ↓</span></div>
+    <svg id="road" role="img" aria-label="道路俯视图，行进方向向右，道路右侧向下"></svg>
+    <div class="bar">
+      <button id="play" type="button">播放</button>
+      <input id="time" type="range" step="0.001" aria-label="回放时刻">
+      <output id="clock" for="time"></output>
+    </div>
+    <div class="events" id="events" aria-label="跳至事件时刻"></div>
+  </section>
+  <h2 id="force-title">铰反力</h2>
+  <div class="plots" id="plots" aria-labelledby="force-title"></div>
+</main>
+<script id="record" type="application/json">__REPLAY_DATA__</script>
+<script>
+"use strict";
+const {times, cars, hinges, task, geometry, hinge_weight} =
+  JSON.parse(document.getElementById("record").textContent);
+const $ = id => document.getElementById(id);
+const start = times[0], end = times[times.length - 1];
+$("parameters").textContent = "EA MPC　·　铰力权重 " + hinge_weight + "　·　目标车速 " + task.target_speed_meters_per_second + " m/s";
+function svg(parent, tag, attrs) {
+  const item = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key,value] of Object.entries(attrs)) item.setAttribute(key, value);
+  parent.append(item);
+  return item;
+}
+const road = task.road_meters, circle = task.circle_meters, box = task.rectangle_meters;
+const length = task.body_length_meters, width = task.body_width_meters;
+const map = $("road"), roadWidth = road.max_x - road.min_x;
+const viewWidth = Math.min(72, roadWidth);
+svg(map, "rect", {x:road.min_x, y:road.min_y, width:roadWidth, height:road.max_y-road.min_y,
+                  fill:"#dde4e5", stroke:"#647a7c", "stroke-width":.11});
+svg(map, "line", {x1:road.min_x, x2:road.max_x, y1:0, y2:0, stroke:"white",
+                  "stroke-width":.11, "stroke-dasharray":"1.5 1.5"});
+for (let x = Math.ceil(road.min_x/10)*10; x <= road.max_x; x += 10) {
+  svg(map, "text", {x, y:road.max_y+1.3, "font-size":.8, fill:"#496359", "text-anchor":"middle"}).textContent = x+" m";
+}
+svg(map, "circle", {id:"circle", cx:circle.x, cy:circle.y, r:circle.radius,
+                    fill:"#cc611c", stroke:"#894016", "stroke-width":.1});
+svg(map, "rect", {id:"rectangle", x:box.x-box.length/2, y:box.y-box.width/2, width:box.length,
+                  height:box.width, fill:"#cc611c", stroke:"#894016", "stroke-width":.1});
+const bodies = cars.map((_, i) => {
+  const body = svg(map, "g", {class:"vehicle", "data-car":i+1});
+  svg(body, "rect", {x:-length/2, y:-width/2, width:length, height:width,
+                     fill:["#194857","#2b6172","#427585"][i], stroke:"#132f37", "stroke-width":.11});
+  svg(body, "line", {x1:length/2-.8, x2:length/2-.8, y1:-width/2+.32, y2:width/2-.32,
+                     stroke:"#d4e5e4", "stroke-width":.16});
+  svg(body, "text", {x:0, y:.45, fill:"white", "text-anchor":"middle", "font-size":1.35}).textContent = i+1;
+  return body;
+});
+const plots = [];
+for (const [j, joint] of hinges.entries()) {
+  for (const [c, name] of ["纵向","横向"].entries()) {
+    const panel = document.createElement("article");
+    const label = (j+1)+"–"+(j+2)+" 铰 · "+name;
+    panel.innerHTML = '<div class="plot-title"><h3></h3><output></output></div>';
+    panel.querySelector("h3").textContent = label;
+    $("plots").append(panel);
+    const chart = svg(panel, "svg", {class:"force-chart", viewBox:"0 0 490 120", role:"img", "aria-label":label+"反力，kN"});
+    const magnitude = Math.max(...joint.map(pair => Math.abs(pair[c])/1000));
+    const unit = magnitude ? 10 ** Math.floor(Math.log10(magnitude)) : 1;
+    const limit = Math.max(1, Math.ceil(magnitude/unit)) * unit;
+    const x = t => 39 + (t-start)/(end-start)*439;
+    const y = force => 50 - force/(1000*limit)*40;
+    for (const v of [-limit,0,limit]) {
+      const level = y(1000*v);
+      svg(chart, "line", {x1:39,x2:478,y1:level,y2:level,stroke:"#d7e0de"});
+      svg(chart, "text", {x:32,y:level+4,"text-anchor":"end"}).textContent = v;
+    }
+    for (let tick=0; tick<=4; tick++) {
+      const t=start+(end-start)*tick/4;
+      svg(chart, "text", {x:x(t),y:110,"text-anchor":"middle"}).textContent = Number(t.toFixed(3))+" s";
+    }
+    const line = joint.map((pair, i) => (i===0?"M":"L")+x(times[i]).toFixed(2)+" "+y(pair[c]).toFixed(2)).join(" ");
+    svg(chart, "path", {class:"trace",d:line});
+    const cursor = svg(chart, "line", {class:"cursor",y1:10,y2:90});
+    plots.push({joint,c,x,cursor,readout:panel.querySelector("output")});
+  }
+}
+const slider = $("time");
+slider.min = start; slider.max = end;
+let current = start, animation = null;
+function show(t) {
+  current = t;
+  slider.value = t;
+  $("clock").textContent = t.toFixed(3)+" / "+end.toFixed(3)+" s";
+  let i=0, hi=times.length-1;
+  while (hi-i>1) {
+    const mid = Math.floor((i+hi)/2);
+    if (times[mid] <= t) i=mid; else hi=mid;
+  }
+  const fraction = (t-times[i])/(times[hi]-times[i]);
+  const lerp = (a,b) => a + fraction*(b-a);
+  for (const [k, car] of cars.entries()) {
+    const pose = car[i].map((a, n) => lerp(a, car[hi][n]));
+    bodies[k].setAttribute("transform", "translate("+pose[0]+" "+pose[1]+") rotate("+pose[2]*180/Math.PI+")");
+    if (k===0) {
+      const left = Math.max(road.min_x, Math.min(road.max_x-viewWidth, pose[0]-viewWidth*.45));
+      map.setAttribute("viewBox", [left,road.min_y-1.4,viewWidth,road.max_y-road.min_y+3.6].join(" "));
+    }
+  }
+  for (const {joint,c,x,cursor,readout} of plots) {
+    cursor.setAttribute("x1",x(t)); cursor.setAttribute("x2",x(t));
+    readout.textContent = (lerp(joint[i][c],joint[hi][c])/1000).toFixed(3)+" kN";
+  }
+}
+function pause() {
+  cancelAnimationFrame(animation);
+  animation = null;
+  $("play").textContent = "播放";
+}
+function seek(t) { pause(); show(t); }
+slider.addEventListener("input", () => seek(Number(slider.value)));
+$("play").addEventListener("click", () => {
+  if (animation !== null) { pause(); return; }
+  if (current >= end) show(start);
+  const origin = performance.now(), from = current;
+  $("play").textContent = "暂停";
+  function advance(now) {
+    show(Math.min(end, from+(now-origin)/1000));
+    if (current < end) animation = requestAnimationFrame(advance); else pause();
+  }
+  animation = requestAnimationFrame(advance);
+});
+function mark(label, t) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label+" · "+t.toFixed(3)+" s";
+  button.addEventListener("click", () => seek(t));
+  $("events").append(button);
+}
+for (const [key,label] of [["circle","圆障净距"],["rectangle","矩形障碍净距"],["road","道路余量"]]) {
+  const g = geometry[key];
+  mark(label+" "+g.clearance_m.toFixed(3)+" m（第 "+g.car+" 节）",g.time_s);
+}
+if (geometry.all_cleared_at_s !== null) mark("全车过障", geometry.all_cleared_at_s);
+show(start);
+</script>
+</html>

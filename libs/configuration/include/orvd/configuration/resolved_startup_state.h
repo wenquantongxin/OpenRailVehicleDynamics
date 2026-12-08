@@ -56,11 +56,8 @@ struct FreeBodyStartupState {
     double lateral_offset_in_local_track_frame_meters{0.0};
     double vertical_offset_in_local_track_frame_meters{0.0};
     // The body origin's inertial velocity is expressed in the local track frame.
-    // This mapping is qualified for the bundled GZ18 and IRW H3 start-ups on
-    // their straight, level, zero-superelevation starting segments. Other line
-    // geometries remain accepted for research use, but this module does not
-    // claim that simply using this value reproduces the source tool's complete
-    // Joint-7 transport kinematics there.
+    // This mapping is qualified on straight, level starting segments with zero
+    // superelevation. Curved, graded and superelevated starts use the same mapping.
     Eigen::Vector3d
         body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second{
             Eigen::Vector3d::Zero()};
@@ -133,10 +130,8 @@ struct TranslationalSpringDamperNominalForce {
 // the direction is in the definition, not in the sign. Left and right are as
 // seen facing increasing track station, and the track frame's +y is right.
 //
-// `station_reference_body_name` is the rigid wheelset body for GZ18 and the
-// axle body for IRW. It provides the common longitudinal station only; it does
-// not claim that both contact wrenches act on that body. This is a constraint
-// to check, never a force to apply.
+// The reference body supplies the pair's common station. The two forces are
+// targets used to check the resolved equilibrium.
 struct WheelPairTargetSupportForces {
     std::string station_reference_body_name;
     double left_support_force_newtons{0.0};

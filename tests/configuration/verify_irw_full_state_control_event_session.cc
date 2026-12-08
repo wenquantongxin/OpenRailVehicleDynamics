@@ -12,7 +12,6 @@
 #include <Eigen/Geometry>
 
 #include "../installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_full_state_control_event_session.h"
 #include "orvd/configuration/irw_full_state_control_observation_binding.h"
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
@@ -86,10 +85,9 @@ void Run(const std::filesystem::path& vehicle_path,
         std::make_unique<orvd::wheel_rail_contact::TrackIrregularityField>(
             orvd::configuration::LoadTrackIrregularityFieldFromDataRoot(
                 data_root, "aar5_irregularity"));
-    auto input = orvd::test::ContactAssemblyInput(
+    const auto input = orvd::test::ContactAssemblyInput(
         vehicle, startup, orvd::test::ReferenceContact(data_root, "irw"),
         {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), std::move(irregularity)});
-    input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
     const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
     auto& assembled = *scenario.vehicle_system;
     auto& accepted = *scenario.initial_context;
@@ -177,7 +175,7 @@ void Run(const std::filesystem::path& vehicle_path,
             "advance was admitted before the initialization and U0 event");
 
     const Eigen::VectorXd zero_held =
-        accepted.held_independent_wheel_active_torques_newton_metres();
+        accepted.held_inputs().torques_newton_metres;
     const auto initialization = session.ApplyInitializationUpdate(accepted);
     Require(initialization.kind ==
                     IrwFullStateControlEventKind::kInitialization &&
@@ -185,8 +183,7 @@ void Run(const std::filesystem::path& vehicle_path,
                 initialization.periodic_event_ordinal == 0,
             "the first recurrence is not an initialization audit");
     Require(Equal(zero_held,
-                  accepted
-                      .held_independent_wheel_active_torques_newton_metres()),
+                  accepted.held_inputs().torques_newton_metres),
             "the initialization-only output entered the held vehicle torque");
     Require(session.controller_state().initialized &&
                 Throws([&] {
@@ -213,8 +210,7 @@ void Run(const std::filesystem::path& vehicle_path,
                      .size();
          ++wheel) {
         Require(
-            accepted
-                    .held_independent_wheel_active_torques_newton_metres()
+            accepted.held_inputs().torques_newton_metres
                         [static_cast<Eigen::Index>(wheel)] ==
                 u0.conditioning_result
                     .actual_wheel_torques_newton_metres[wheel],

@@ -543,12 +543,13 @@ struct ExpectedReference {
 
 // Who names whom, stated here from the contract independently of the tables:
 // a fixed frame names its rigid body; a joint or force element end names a
-// fixed frame or a rigid body; a contact carrier names its rigid body; a
+// body coordinate system, fixed frame or angle-driven frame; a carrier names its body; a
 // contact interface names its carrier, its wheel body and, optionally, a
 // revolute joint.
 std::map<PropertyName, ExpectedReference> ExpectedReferences() {
     const std::vector<ElementKind> body{ElementKind::kRigidBody};
-    const std::vector<ElementKind> frame{ElementKind::kRigidBody, ElementKind::kFixedFrame};
+    const std::vector<ElementKind> frame{ElementKind::kRigidBody, ElementKind::kFixedFrame,
+                                         ElementKind::kAngleDrivenFrame};
     std::map<PropertyName, ExpectedReference> references{
         {{ElementKind::kFixedFrame, "body_name"}, {body, false}},
         {{ElementKind::kContactCarrier, "body_name"}, {body, false}},

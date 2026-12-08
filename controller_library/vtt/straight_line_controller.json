@@ -1,0 +1,24 @@
+{
+  "binding": {
+    "observation_frame": "car1_cg",
+    "angle_channels": [
+      "car1_steering_front", "car1_steering_rear",
+      "car2_steering_front", "car2_steering_rear",
+      "car3_steering_front", "car3_steering_rear"
+    ],
+    "torque_channels": [
+      "car1_torque_fl", "car1_torque_fr", "car1_torque_rl", "car1_torque_rr",
+      "car2_torque_fl", "car2_torque_fr", "car2_torque_rl", "car2_torque_rr",
+      "car3_torque_fl", "car3_torque_fr", "car3_torque_rl", "car3_torque_rr"
+    ]
+  },
+  "speed_pi": {
+    "proportional_gain": 4000.0,
+    "integral_gain": 2000.0
+  },
+  "steering": {
+    "lateral_gain_radians_per_meter": 0.06,
+    "heading_gain": 1.35,
+    "limit_radians": 0.1
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "road_meters": {"min_x": -40.0, "max_x": 130.0, "min_y": -2.2, "max_y": 5.8},
+  "circle_meters": {"x": 13.700000000000001, "y": -0.7, "radius": 0.3},
+  "rectangle_meters": {"x": 30.720348197973784, "y": 4.15, "length": 4.3, "width": 1.3},
+  "body_length_meters": 8.8,
+  "body_width_meters": 2.65,
+  "reference_clearance_meters": 0.3,
+  "reference_spacing_meters": 0.1,
+  "target_speed_meters_per_second": 6.0
+}

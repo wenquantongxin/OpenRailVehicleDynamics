@@ -99,7 +99,7 @@ async function vehicleWithMissingWheel(directory: string, source: ProjectStartin
   const model = document.model;
   model.vehicle_definition.file = library('irw', model.vehicle_definition.file);
   model.initial_state.from_resolved_startup.file = library('irw', model.initial_state.from_resolved_startup.file);
-  model.contact_declaration.from_contact_record.file = contactPath;
+  model.wheel_rail_contact_declaration.from_contact_record.file = contactPath;
   model.visual_definition = null;
   const file = join(directory, 'missing_wheel.json');
   await writeFile(file, JSON.stringify(document));
@@ -899,7 +899,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   const project = async () => JSON.parse(await readFile(join(directory, name + '.vehicle_project.json'), 'utf8'));
   const empty = await project();
   assert.deepEqual(empty.model.vehicle_definition.rigid_bodies, []);
-  assert.equal(empty.run.contact, null);
+  assert.equal(empty.run.wheel_rail_contact, null);
   assert.equal(empty.run.track.irregularity, null);
 
   const first = await accepted('add_instance', firstCar) as { note: { en: string; zh: string } };
@@ -913,9 +913,9 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   assert.deepEqual(saved.model.subsystems.map((instance: { name: string }) => instance.name), ['first']);
   const bodies = saved.model.subsystems[0].model.initial_state.free_bodies;
   assert.equal(bodies.find((body: { body_name: string }) => body.body_name === 'front_bogie_frame').position_meters.x, station);
-  assert.deepEqual(saved.run.contact.parameters, { wheel: { ...wheel, profile }, computation });
+  assert.deepEqual(saved.run.wheel_rail_contact.parameters, { wheel: { ...wheel, profile }, computation });
   const startup = JSON.parse(await readFile(join(userCar, 'startup_states/moving_startup_60kmh.json'), 'utf8'));
-  assert.deepEqual(saved.run.contact.rail_profile_vertical_datum, {
+  assert.deepEqual(saved.run.wheel_rail_contact.rail_profile_vertical_datum, {
     rail_profile_identifier: startup.wheel_rail_binding.rail_profile_identifier,
     offset_meters: startup.rail_profile_reference_vertical_offset_meters,
   });
@@ -928,7 +928,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   const snapshot = join(directory, 'first-car-snapshot');
   const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };
   const document = JSON.parse(await readFile(frozen.file, 'utf8'));
-  assert.deepEqual(document.run.contact.parameters.wheel.profile, profile);
+  assert.deepEqual(document.run.wheel_rail_contact.parameters.wheel.profile, profile);
   const output = join(directory, 'first-car-results');
   execFileSync(simulate, [frozen.file, '--data-root', snapshot, '--output', output]);
   const result = await accepted('open_result', { result_directory: output }) as { has_scene: boolean };
@@ -996,7 +996,7 @@ async function checkOwnedInstances(origin: string, directory: string, simulate: 
   const sources = join(directory, 'train-sources');
   await mkdir(sources);
   const car = await json(library('gz18', 'subsystem.json'));
-  for (const ref of [car.model.initial_state.from_resolved_startup, car.model.contact_declaration.from_contact_record,
+  for (const ref of [car.model.initial_state.from_resolved_startup, car.model.wheel_rail_contact_declaration.from_contact_record,
                      car.model.visual_definition]) {
     const local = basename(ref.file);
     await copyFile(library('gz18', ref.file), join(sources, local));

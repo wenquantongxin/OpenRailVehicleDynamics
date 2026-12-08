@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/configuration/mechanical_initial_state.h"
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/configuration/track_cross_section.h"
 #include "orvd/configuration/track_geometry_record.h"
@@ -80,12 +81,14 @@ struct ProjectInitialState {
     std::vector<FreeBodyInitialState> free_bodies{};
     std::vector<configuration::RevoluteJointStartupState> revolute_joints{};
     std::vector<configuration::BallRpyJointStartupState> ball_rpy_joints{};
+    std::vector<configuration::PrismaticJointInitialState> prismatic_joints{};
     std::vector<configuration::SeriesSpringViscousDamperForceState> series_spring_viscous_dampers{};
     std::vector<configuration::PointToPointSeriesSpringBilinearDamperForceState>
         point_to_point_series_spring_bilinear_dampers{};
     std::vector<configuration::TranslationalSpringDamperNominalForce>
         translational_spring_dampers{};
     std::vector<CarrierTargetSupportForces> contact_carriers{};
+    std::vector<configuration::TyreLateralForceInitialState> tyre_lateral_forces{};
 
     [[nodiscard]] static ProjectInitialState FromResolvedStartup(
         const configuration::VehicleDefinition& vehicle,
@@ -102,8 +105,10 @@ struct ProjectInitialState {
 enum class ElementKind {
     kRigidBody,
     kFixedFrame,
+    kAngleDrivenFrame,
     kRevoluteJoint,
     kBallRpyJoint,
+    kPrismaticJoint,
     kWeldJoint,
     kTranslationalSpringDamper,
     kRollSpringDamperCouple,
@@ -115,6 +120,8 @@ enum class ElementKind {
     kPointToPointHystereticSpring,
     kContactCarrier,
     kContactInterface,
+    kTyreRoadContact,
+    kActiveTorqueCouple,
     kVisualBox,
     kVisualCylinder,
     kVisualSphere,
@@ -138,9 +145,7 @@ enum class ElementKind {
 }
 
 // One element, identified by its kind and by the name its declaring record
-// gives it. A name alone does not identify an element: GZ18's contact carriers
-// carry the names of their wheelset bodies, and IRW's contact interfaces those
-// of their wheel bodies.
+// gives it. Elements of different kinds can share the same name.
 struct ElementReference {
     ElementKind kind{ElementKind::kRigidBody};
     std::string name;
@@ -171,7 +176,7 @@ struct SubsystemInstance;
 
 struct SubsystemDefinition {
     configuration::VehicleDefinition vehicle_definition;
-    std::optional<configuration::VehicleContactDeclaration> contact_declaration;
+    std::optional<configuration::VehicleContactDeclaration> wheel_rail_contact_declaration;
     std::optional<VisualDefinition> visual_definition;
     std::optional<ProjectInitialState> initial_state;
     std::vector<ElementGroup> element_groups;
@@ -193,8 +198,9 @@ struct ProjectRunSettings {
     double gravitational_acceleration_meters_per_second_squared;
     std::string load_condition_identifier;
     std::optional<ProjectTrack> track;
-    std::optional<ProjectContactSettings> contact;
+    std::optional<ProjectContactSettings> wheel_rail_contact;
     configuration::SimulationSettings simulation;
+    std::vector<std::string> joint_reactions{};
 };
 
 struct ProjectFileSources;
@@ -280,6 +286,7 @@ struct VehicleProject {
     std::optional<ProjectTrack> track{};
     ProjectInitialState initial_state{};
     configuration::SimulationSettings simulation;
+    std::vector<std::string> joint_reactions{};
 
     // The top level of the grouping tree.
     std::vector<ElementGroup> element_groups{};

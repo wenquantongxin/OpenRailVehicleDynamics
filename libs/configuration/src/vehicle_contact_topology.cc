@@ -20,7 +20,7 @@ namespace {
 using wheel_rail_contact::WheelSide;
 
 std::string ContactDeclarationMessage(const std::string& detail) {
-    return "vehicle contact declaration: " + detail;
+    return "wheel-rail contact declaration: " + detail;
 }
 
 const std::string& RecordName(const VehicleContactCarrierDeclaration& carrier) {

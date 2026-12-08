@@ -21,10 +21,11 @@ using NamedChannels = std::map<std::string, ResultCurveChannel, std::less<>>;
 std::string ReferenceFrame(ResultColumnFrame frame, const Json& observations) {
     switch (frame) {
         case ResultColumnFrame::kScalar: return {};
-        case ResultColumnFrame::kWorld: return observations.at("reference_frame").get<std::string>();
+        case ResultColumnFrame::kWorld: return "world";
         case ResultColumnFrame::kTrack: return "track_T";
         case ResultColumnFrame::kCarrierTrack: return observations.at("force_frame").get<std::string>();
         case ResultColumnFrame::kContact: return "contact";
+        case ResultColumnFrame::kTyre: return kTyreFrame;
     }
     std::unreachable();
 }
@@ -90,6 +91,11 @@ NamedChannels StateChannels(const Json& layout) {
             add(kInternalStateColumnPrefix, block.at("internal_state_start"), "internal_force", block.at("unit"), "");
             continue;
         }
+        if (family == "tyre") {
+            add(kInternalStateColumnPrefix, block.at("internal_state_start"), "lateral_force_newtons",
+                block.at("unit"), kTyreFrame);
+            continue;
+        }
         const auto velocity_kind = block.at("physical_velocity_kind").get<std::string>();
         const auto velocity_frame = block.at("physical_velocity_expression_frame").get<std::string>();
         const auto start = block.at("physical_velocity_start").get<int>() - velocity_start;
@@ -112,7 +118,8 @@ NamedChannels StateChannels(const Json& layout) {
                 quantity = std::string("stored_quaternion_") +
                            block.at("quaternion_order").get_ref<const std::string&>().at(component);
             } else if (family == "translation") {
-                quantity = std::string("position_") + axes.at(component);
+                quantity = block.at("joint_kind") == "prismatic"
+                    ? "joint_displacement" : std::string("position_") + axes.at(component);
             } else {
                 quantity = positions == 1 ? "joint_angle" : angles.at(component);
             }
@@ -143,6 +150,8 @@ class IndexedCurveTable {
             std::span<const ResultColumn> quantities = kContactPatchColumns;
             if (table == kLinearDampersFile) quantities = kLinearDamperColumns;
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
+            if (table == kTyreObservationsFile) quantities = kTyreColumns;
+            if (table == kJointReactionsFile) quantities = kJointReactionColumns;
             for (const auto& row : index.row_keys()) {
                 for (std::size_t column = 0; column < columns.size(); ++column) {
                     const auto found = std::ranges::find(quantities, columns[column], &ResultColumn::name);
@@ -176,7 +185,7 @@ class SimulationResultCurves::Catalogue {
         if (!input) throw std::runtime_error("could not open result metadata in '" + directory.string() + "'");
         input >> metadata;
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
-                                 kLinearDampersFile, kHystereticSpringsFile}) {
+                                 kLinearDampersFile, kHystereticSpringsFile, kTyreObservationsFile, kJointReactionsFile}) {
             if (std::filesystem::exists(directory / file)) {
                 tables.emplace_back(file);
                 indexed.try_emplace(file);

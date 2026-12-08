@@ -319,13 +319,18 @@ void VerifyWorldAnchors() {
     model.rigid_bodies = {Body("left", false), Body("right", false), Body("tip", false)};
     model.fixed_frames = {{.name = "ceiling", .body_name = "world"}};
     model.weld_joints = {{.name = "hold_left", .parent_frame_name = "world", .child_frame_name = "left"},
-                         {.name = "hold_right", .parent_frame_name = "ceiling", .child_frame_name = "right"},
-                         {.name = "branch", .parent_frame_name = "left", .child_frame_name = "tip"}};
+                         {.name = "hold_right", .parent_frame_name = "ceiling", .child_frame_name = "right"}};
+    model.angle_driven_frames = {{.name = "heading", .parent_frame_name = "left", .angle_channel_name = "turn"}};
+    model.prismatic_joints = {{.name = "branch", .parent_frame_name = "heading", .child_frame_name = "tip"}};
     const auto read = [&](const std::string& name) { return ReadRigidBodyAttachment(project, name); };
     Require(read("left").held_at == ElementReference{ElementKind::kFixedFrame, "world"} &&
                 read("right").held_at == ElementReference{ElementKind::kFixedFrame, "ceiling"} &&
-                read("tip").held_at == ElementReference{ElementKind::kRigidBody, "left"},
+                read("tip").held_at == ElementReference{ElementKind::kAngleDrivenFrame, "heading"} &&
+                read("tip").joint == ElementReference{ElementKind::kPrismaticJoint, "branch"},
             "independent world anchors and the branch joint must each hold their own body");
+    Require(std::ranges::contains(read("right").frames_it_can_be_held_at,
+                                  ElementReference{ElementKind::kAngleDrivenFrame, "heading"}),
+            "a body can attach to the angle-driven frame of another branch");
     const auto candidates = read("left").frames_it_can_be_held_at;
     Require(std::ranges::contains(candidates, ElementReference{ElementKind::kRigidBody, "right"}) &&
                 !std::ranges::contains(candidates, ElementReference{ElementKind::kRigidBody, "tip"}),

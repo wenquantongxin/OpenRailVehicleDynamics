@@ -7,7 +7,6 @@
 #include <stdexcept>
 
 #include "../installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -172,7 +171,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     const auto world_report = world.CheckMechanics();
     Require(
         world_report.refusals.size() == 1 &&
-            world_report.refusals.front().reason.contains("cannot run without a line at $.run.track") &&
+            world_report.refusals.front().reason.contains("$.run.track is null") &&
             !world_report.refusals.front().subject &&
             !world_report.refusals.front().property_name && world.preview() &&
             world.preview()->project_revision == world.revision() &&
@@ -301,7 +300,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
 }
 
 void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
-                   vehicle_project::ProjectTrack track, bool actuated_reference) {
+                   vehicle_project::ProjectTrack track, int torque_count) {
     const auto files = root / "vehicle_library" / vehicle_name;
     const auto vehicle =
         configuration::LoadVehicleDefinitionFromJsonFile(files / "vehicle_definition.json");
@@ -329,20 +328,17 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
                 }),
             "vehicle has missing interfaces or no loaded contact patch");
 
-    // The reference takes the original library records directly. The project arm imports
-    // the same records into an editable model and resolves them back to assembly input.
+    // Compare the project with the same library mechanics at zero applied torque.
     const auto compare_records = [&](vehicle_project::AssembledVehicleProject& passive,
                                      const configuration::ResolvedStartupState& source,
                                      std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> field) {
-        auto input = test::ContactAssemblyInput(vehicle, source, contact,
-                                                {track.geometry, track.cross_section, std::move(field)});
-        if (actuated_reference)
-            input.active_torque_couples = configuration::IrwActiveTorqueCouples();
+        const auto input = test::ContactAssemblyInput(
+            vehicle, source, contact, {track.geometry, track.cross_section, std::move(field)});
         auto reference = configuration::AssembleMechanicalSystem(input);
         auto& context = *reference.initial_context;
-        const auto& torques = context.held_independent_wheel_active_torques_newton_metres();
-        Require(passive.vehicle_system().system().held_active_torque_count() == 0 &&
-                    torques.size() == (actuated_reference ? 8 : 0) && torques.isZero(0.0),
+        const auto& torques = context.held_inputs().torques_newton_metres;
+        Require(passive.vehicle_system().system().held_active_torque_count() == torque_count &&
+                    torques.size() == torque_count && torques.isZero(0.0),
                 "unexpected initial wheel torque channels");
         CompareMechanicalState(passive.initial_context(), context);
         RequireSameBits(Derivatives(passive.vehicle_system(), passive.initial_context()),
@@ -404,8 +400,8 @@ int main(int argc, char** argv) {
             vehicle_project::ReadVehicleProjectFile(
                 {root / "tools/vehicle_modeling_service/project_templates", "single_body"}),
             track, root);
-        VerifyContact(root, "gz18", track, false);
-        VerifyContact(root, "irw", track, true);
+        VerifyContact(root, "gz18", track, 0);
+        VerifyContact(root, "irw", track, 8);
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());
         return 1;

@@ -89,6 +89,65 @@ def check_free_fall_result(result, project):
     assert metadata["gravitational_acceleration_meters_per_second_squared"] == gravity
 
 
+def verify_joint_reactions(command, reader, template, rail_project, root, scratch):
+    table = "joint_reactions.tsv"
+    project = read_json(template)
+    unit = read_json(template)["model"]
+    project["model"]["subsystems"] = [{"name": "unit", "model": unit}]
+    mechanics = unit["vehicle_definition"]
+    mechanics["rigid_bodies"][0].update(moves_freely_in_world=False, mass_kilograms=2)
+    mechanics["weld_joints"] = [dict(name="support", parent_frame_name="world", child_frame_name="body")]
+    zero = dict(x=0, y=0, z=0)
+    mechanics["fixed_frames"] = [
+        dict(name="lever", body_name="body", position_in_body_frame_meters=dict(x=1, y=0, z=0),
+             rotation_in_body_frame={"form": "aligned_with_body"})]
+    mechanics["translational_spring_dampers"] = [
+        dict(name="preload", reference_frame_name="world", opposite_frame_name="lever",
+             stiffness_newtons_per_meter=zero, damping_newton_seconds_per_meter=zero)]
+    unit["initial_state"]["free_bodies"] = []
+    unit["initial_state"]["translational_spring_dampers"] = [
+        dict(element_name="preload", force_on_reference_end_in_reference_frame_newtons=dict(x=0, y=3, z=0))]
+    project["run"]["gravitational_acceleration_meters_per_second_squared"] = 10
+    source = scratch / "reactions.vehicle_project.json"
+    for case, document, joints in (("preloaded-weld", project, ["unit/support"]),
+                                   ("no-selection", project, []),
+                                   ("rail-reactions", read_json(rail_project), ["rev_wheel_ff_l", "rev_wheel_ff_r"])):
+        document["run"]["outputs"] = {"joint_reactions": joints}
+        document["run"]["simulation"].update(duration_nanoseconds=1_000_000, sample_period_nanoseconds=500_000,
+                                             frame_period_nanoseconds=500_000)
+        write_json(source, document)
+        output = scratch / case
+        simulate(command, source, root, output)
+        with result_reader(reader, output) as query:
+            tables = query("open_result")["tables"]
+            assert (table in tables) == (output / table).exists() == bool(joints)
+            if not joints:
+                continue
+            channels = query("list_channels", table=table)["channels"]
+            assert {(c["object"], c["quantity"]) for c in channels} == {
+                (joint, f"{kind}_{axis}_{suffix}") for joint in joints for axis in "xyz"
+                for kind, suffix in (("force", "newtons"), ("torque", "newton_metres"))}
+            for c in channels:
+                assert c["reference_frame"] == "world"
+                assert c["unit"] == ("N" if c["quantity"].startswith("force") else "N·m")
+            values = query("read_curves", table=table, channel_indices=list(range(len(channels))),
+                           start_nanoseconds=0, end_nanoseconds=1_000_000, pixel_width=3)["curves"]
+            for c, curve in zip(channels, values, strict=True):
+                points, = curve["segments"]
+                assert [t for t, value in points] == [0, 500_000, 1_000_000]
+                if case == "preloaded-weld":
+                    # The preload on the child is -3 N along y at x = 1 m. Gravity is +20 N along z.
+                    expected = {"force_y_newtons": 3, "force_z_newtons": -20, "torque_z_newton_metres": 3}
+                    assert all(abs(value - expected.get(c["quantity"], 0)) < 1e-8 for t, value in points), (c, points)
+                elif c["quantity"] == "force_z_newtons":
+                    assert all(math.isfinite(value) and abs(value) > 100 for t, value in points), (c, points)
+    for invalid in (["unit.support"], ["unit/body"], ["unit/support", "unit/support"]):
+        project["run"]["outputs"] = {"joint_reactions": invalid}
+        write_json(source, project)
+        failure = simulate(command, source, root, scratch / "invalid-reactions", success=False)
+        assert "$.run.outputs.joint_reactions" in failure.stderr and invalid[-1] in failure.stderr, failure
+
+
 def verify_hanging_spring(command, reader, template, root, scratch):
     # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
     equilibrium = 1.0 + 9.81 / 100.0
@@ -272,6 +331,44 @@ def verify_integration_methods(command, template, root, scratch):
             assert recorded["numerical_execution_contract"][budget] == 1
 
 
+def verify_tyre_tolerance(command, template, root, scratch):
+    project = read_json(template)
+    settings = project["run"]["simulation"]
+    settings["duration_nanoseconds"] = settings["sample_period_nanoseconds"]
+    field = "tyre_lateral_force_absolute_tolerance_newtons"
+    source = scratch / "wheel.vehicle_project.json"
+    output = scratch / "wheel"
+    model = project["model"]
+    body = model["initial_state"]["free_bodies"][0]
+    body["position_meters"]["z"] = -0.375
+    body["body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"]["x"] = 3.0
+    body["body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second"]["y"] = -8.0
+    model["vehicle_definition"]["tyre_road_contacts"] = [{
+        "name": "tyre", "wheel_body_name": "body", "longitudinal_friction": 1, "lateral_friction": 1,
+        "parameters": dict(free_radius_meters=0.5, vertical_stiffness_newtons_per_meter=8000,
+                           vertical_damping_newton_seconds_per_meter=0, nominal_load_newtons=1000,
+                           nominal_friction=1, longitudinal_slip_stiffness_newtons=6000,
+                           lateral_slip_stiffness_newtons=8000, lateral_stiffness_load_slope=0,
+                           sliding_slip=0.3, sliding_force_newtons=800, asymptotic_force_newtons=400,
+                           inflation_pressure_kilopascals=200, nominal_width_meters=0.2,
+                           relaxation_length_meters=0.75, rolling_resistance_coefficient=0,
+                           effective_radius_coefficient=1, lateral_stiffness_newtons_per_meter=0)}]
+    model["initial_state"]["tyre_lateral_forces"] = [{"tyre_name": "tyre", "lateral_force_newtons": 0}]
+    for tolerance in (None, -1, 1e-8):
+        if tolerance is not None:
+            settings["integration"][field] = tolerance
+        write_json(source, project)
+        if tolerance is None or tolerance <= 0:
+            failed = simulate(command, source, root, output, success=False)
+            assert "simulation_settings." + field in failed.stderr and "positive" in failed.stderr, failed
+        else:
+            simulate(command, source, root, output)
+            metadata = read_json(output / "metadata.json")
+            assert metadata["numerical_execution_contract"][field] == tolerance
+            layout = metadata["assembled_state_and_force_layout"]
+            assert layout["series_force_state_count"] == 0 and layout["tyre_lateral_force_state_count"] == 1
+
+
 def verify_refusals(command, template, root, scratch):
     broken = scratch / "draft.vehicle_project.json"
     for reason, location in (("terminal time must be positive", "simulation_settings.duration_seconds"),
@@ -375,7 +472,7 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
 
     project_file = scratch / (vehicle + ".vehicle_project.json")
     project = read_json(project_file)
-    assert project["run"]["contact"]["parameters"]["wheel"]["profile"] == profile
+    assert project["run"]["wheel_rail_contact"]["parameters"]["wheel"]["profile"] == profile
     # Save As names the vehicle and definition after its file. Compare the original asset identities too.
     identity = read_json(definition)
     for key in ("vehicle_name", "mechanical_definition_identifier"):
@@ -509,8 +606,8 @@ def verify_project_snapshots(command, service, root, project_file, scratch):
 
         assert contents(retained) == contents(disk_snapshot)
         assert contents(saved / "imports") == contents(retained / "imports")
-        contact = read_json(retained / filename)["run"]["contact"]["parameters"]
-        assert contact["wheel"]["profile"] == draft["run"]["contact"]["parameters"]["wheel"]["profile"]
+        contact = read_json(retained / filename)["run"]["wheel_rail_contact"]["parameters"]
+        assert contact["wheel"]["profile"] == draft["run"]["wheel_rail_contact"]["parameters"]["wheel"]["profile"]
         saved_result = scratch / "saved-result"
         simulate(command, saved / filename, root, saved_result)
 
@@ -541,6 +638,7 @@ def main():
         verify_hanging_spring(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
+        verify_tyre_tolerance(command, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"
         for name, executable, vehicle, line, dataset, recipe in (
             ("straight", gz18, "gz18", "straight_level_2000m", "aar6_irregularity", []),
@@ -549,6 +647,7 @@ def main():
             ("smooth", irw, "irw", curve, None, ["irw_r300_no_irregularity_v60_passive"]),
         ):
             verify_contact_case(command, service, executable, root, scratch / name, vehicle, line, dataset, recipe)
+        verify_joint_reactions(command, reader, template, scratch / "smooth/irw.vehicle_project.json", root, scratch)
         verify_track_without_contact(command, template, root, scratch)
         verify_project_snapshots(command, service, root, scratch / "smooth/irw.vehicle_project.json", scratch)
 

@@ -3,7 +3,6 @@
 #include <memory>
 #include <utility>
 
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
@@ -32,11 +31,11 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
     if (consist_path)
         vehicle_model = root.subsystems.at(0).model;
     else
-        vehicle_model.contact_declaration = std::move(record.declaration);
+        vehicle_model.wheel_rail_contact_declaration = std::move(record.declaration);
     vehicle_model.vehicle_definition =
         configuration::LoadVehicleDefinitionFromJsonFile(vehicle_definition_path);
     vehicle_model.initial_state = vehicle_project::ProjectInitialState::FromResolvedStartup(
-        vehicle_model.vehicle_definition, vehicle_model.contact_declaration.value().carriers, startup);
+        vehicle_model.vehicle_definition, vehicle_model.wheel_rail_contact_declaration.value().carriers, startup);
     if (consist_path) {
         for (auto& instance : root.subsystems) {
             instance.model = vehicle_model;
@@ -55,14 +54,11 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
         track.irregularity = std::make_shared<wheel_rail_contact::TrackIrregularityField>(
             configuration::LoadTrackIrregularityFieldFromDataRoot(data_root,
                                                                 *irregularity_identifier));
-    auto input = vehicle_project::ResolveProjectAssemblyInput(
+    return vehicle_project::ResolveProjectAssemblyInput(
         root, startup.gravitational_acceleration_meters_per_second_squared, std::move(track),
         configuration::MechanicalContactSettings{
             std::move(record.wheel), std::move(record.computation), binding.rail_profile_identifier,
             startup.rail_profile_reference_vertical_offset_meters});
-    if (vehicle == QualificationVehicle::kIrw)
-        input.active_torque_couples = configuration::IrwActiveTorqueCouples();
-    return input;
 }
 
 }  // namespace orvd::dynamics_qualification::internal

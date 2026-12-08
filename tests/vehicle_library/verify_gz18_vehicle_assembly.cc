@@ -609,7 +609,7 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
            "editing a record after model assembly cannot tear a force end's "
            "frame away from its model-owned body and application point");
 
-    const SystemAssemblyDescription description(model, *plan);
+    const SystemAssemblyDescription description(model, {.vehicle = plan.get()});
     const SystemInstance system(description);
     const CompiledSystemPlan compiled(system);
     Expect(system.continuous_state_size() == 109,

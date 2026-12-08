@@ -3,6 +3,7 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <map>
 #include <optional>
@@ -16,6 +17,7 @@
 
 namespace orvd::configuration {
 class AssembledVehicleSystem;
+struct JointReactionOutput;
 class SimulationSampleClock;
 }  // namespace orvd::configuration
 
@@ -23,10 +25,18 @@ namespace orvd::forces {
 class WheelRailContactForcePlan;
 }
 
+namespace orvd::system_assembly {
+struct HeldInputs;
+class SystemRuntimeContext;
+}
+
 namespace orvd::vehicle_simulation {
 
+// Inputs in effect when each output state was sampled, including at input events.
+using SampleHeldInputs = std::function<const system_assembly::HeldInputs&(std::size_t)>;
+
 struct IntegrationFailure;
-class PassiveContactSamples;
+class PassiveContactObservationPlan;
 class SimulationResultDirectory;
 class VehicleIntegration;
 
@@ -58,12 +68,15 @@ struct ContactPatchConvention {
 [[nodiscard]] ContactPatchConvention DescribeContactPatchConvention();
 
 // Writes the trajectory, observations and numerical accounts, then publishes the complete
-// directory. With no contact samples, observes every body in world coordinates.
+// directory. Observations use the accepted context's load and damping parameters.
+// Supply the input history when held inputs changed at events during the run.
 void PublishPassiveSimulationResult(
     SimulationResultDirectory& directory, const configuration::AssembledVehicleSystem& assembled,
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
-    const PassiveContactSamples* contact_samples, const PassiveSimulationInputs& inputs);
+    const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact,
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample = {},
+    std::span<const configuration::JointReactionOutput> joint_reactions = {});
 
 // The path is present only if this call published the failure archive.
 [[nodiscard]] std::optional<std::filesystem::path> RecordPassiveSimulationFailure(

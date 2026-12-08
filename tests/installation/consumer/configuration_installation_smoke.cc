@@ -13,7 +13,6 @@
 
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
 #include "contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_longitudinal_cruise_event_session.h"
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
 #include "orvd/configuration/load_irw_longitudinal_cruise_controller.h"
@@ -187,10 +186,9 @@ int main(int argc, char* argv[]) {
         }
         const auto section = orvd::configuration::LoadTrackCrossSectionFromJsonFile(
             std::filesystem::path(argv[4]) / "track_library/cross_sections/standard_gauge.json");
-        auto irw_input = orvd::test::ContactAssemblyInput(
+        const auto irw_input = orvd::test::ContactAssemblyInput(
             irw_vehicle, irw_startup, orvd::test::ReferenceContact(argv[4], "irw"),
             {r300, section, std::move(irw_irregularity.field)});
-        irw_input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
         const auto irw_scenario = orvd::configuration::AssembleMechanicalSystem(irw_input);
         const auto& irw_system = *irw_scenario.vehicle_system;
         auto& irw_resolved = *irw_scenario.initial_context;
@@ -223,12 +221,8 @@ int main(int argc, char* argv[]) {
             irw_resolved.generalized_positions().size() != 81 ||
             irw_resolved.generalized_velocities().size() != 74 ||
             irw_resolved.series_spring_damper_forces().size() != 14 ||
-            irw_resolved
-                    .held_independent_wheel_active_torques_newton_metres()
-                    .size() != 8 ||
-            !irw_resolved
-                 .held_independent_wheel_active_torques_newton_metres()
-                 .isZero(0.0) ||
+            irw_resolved.held_inputs().torques_newton_metres.size() != 8 ||
+            !irw_resolved.held_inputs().torques_newton_metres.isZero(0.0) ||
             irw_scenario.wheel_pair_placements.size() != 4) {
             std::fprintf(stderr,
                          "installed IRW assets did not assemble their complete "
@@ -256,8 +250,8 @@ int main(int argc, char* argv[]) {
         }
         const std::array<double, 8> installed_active_torques{
             10.0, -20.0, 30.0, -40.0, 50.0, -60.0, 70.0, -80.0};
-        irw_system.system().SetHeldIndependentWheelActiveTorques(
-            irw_resolved, installed_active_torques);
+        irw_system.system().SetHeldInputs(
+            irw_resolved, {.torques_newton_metres = installed_active_torques});
         Eigen::VectorXd irw_derivatives(169);
         irw_system.compiled_plan().CalcStateTimeDerivatives(
             irw_resolved, irw_derivatives);

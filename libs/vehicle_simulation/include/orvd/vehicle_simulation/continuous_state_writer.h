@@ -21,7 +21,7 @@ class ContinuousStateWriter final {
         const std::filesystem::path& path, const orvd::configuration::SimulationSampleClock& clock,
         std::span<const double> sample_times_seconds,
         int generalized_position_count, int generalized_velocity_count,
-        int series_force_state_count);
+        int internal_state_count);
 
     ContinuousStateWriter(const ContinuousStateWriter&) = delete;
     ContinuousStateWriter& operator=(const ContinuousStateWriter&) = delete;
@@ -47,6 +47,6 @@ void WriteContinuousStates(
     std::span<const double> sample_times_seconds,
     const Eigen::Ref<const Eigen::MatrixXd>& continuous_states,
     int generalized_position_count, int generalized_velocity_count,
-    int series_force_state_count);
+    int internal_state_count);
 
 }  // namespace orvd::vehicle_simulation

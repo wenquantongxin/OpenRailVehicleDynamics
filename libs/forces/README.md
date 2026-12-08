@@ -28,6 +28,6 @@
 `WheelRailContactForcePlan` 给出逐接触斑的纵横向力与无量纲蠕滑率，均来自产生该斑力的同次求值。
 逐斑磨耗数可按 `|Tx * gamma_x| + |Ty * gamma_y|` 计算后求和。
 
-`IndependentWheelActiveTorquePlan` 将保持转矩施加为车轮与指定反作用刚体上的等大反向力偶。
+`ActiveTorqueCouplePlan` 沿定轴体的局部 +Y 轴，向受驱体和反作用体分别施加等大反向的保持转矩。
 
 公共头位于 `include/orvd/forces/`，实现位于 `src/`。

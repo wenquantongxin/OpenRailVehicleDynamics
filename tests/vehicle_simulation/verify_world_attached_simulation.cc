@@ -108,8 +108,8 @@ void CheckRunWithNoContinuousState(const fs::path& directory) {
     vehicle_simulation::WriteContinuousStates(
         directory / "continuous_states.tsv", output, output_times, output_states, 0, 0, 0);
     const auto observations = vehicle_simulation::WriteMechanicalObservations(
-        directory, system, output, output_times, output_states);
-    Require(observations.at("body_names") == nlohmann::json::array({"block"}), "only the welded body is observed");
+        directory, system, plan, *accepted, output, output_times, output_states);
+    Require(observations.world_body_names == std::vector<std::string>{"block"}, "only the welded body is observed");
     std::ifstream state_file(directory / "continuous_states.tsv"), body_file(directory / "observations.tsv");
     std::string line;
     std::getline(state_file, line);
@@ -161,7 +161,7 @@ void CheckRunWithOnlyInternalForce() {
     elements.series_spring_viscous_dampers.push_back(
         {"relaxation", {model.world_frame()}, {model.body_frame(body)}, forces::ForceElementAxis::kLongitudinal, 8.0, 2.0});
     const forces::VehicleForcePlan force_plan(model, std::move(elements));
-    const system_assembly::SystemAssemblyDescription description(model, force_plan);
+    const system_assembly::SystemAssemblyDescription description(model, {.vehicle = &force_plan});
     const system_assembly::SystemInstance system(description);
     const system_assembly::CompiledSystemPlan plan(system);
     using configuration::OdeIntegrationMethod;

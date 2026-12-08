@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ namespace orvd::vehicle_project_editing::internal {
 [[nodiscard]] std::vector<vehicle_project::ElementReference> CollectReferringElementsUnableToName(
     const vehicle_project::VehicleProject& project, const vehicle_project::ElementReference& target,
     vehicle_project::ElementKind kind);
+
+// Run outputs address joints from the root and do not own the referenced elements.
+void UpdateJointReactionReferences(vehicle_project::VehicleProject& project, const std::string& address,
+                                   std::optional<vehicle_project::ElementKind> kind,
+                                   const std::string* replacement = nullptr);
 
 // Rewrite references in their declaring models, given the original and replacement addresses.
 void RedirectReferences(vehicle_project::VehicleProject& project,

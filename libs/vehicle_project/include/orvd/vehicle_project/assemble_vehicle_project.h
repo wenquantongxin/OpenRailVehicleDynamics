@@ -55,6 +55,7 @@ class AssembledVehicleProject {
     [[nodiscard]] const configuration::MechanicalAssemblyInput& assembly_input() const {
         return input_;
     }
+    [[nodiscard]] const auto& joint_reaction_outputs() const { return joint_reaction_outputs_; }
     [[nodiscard]] const auto& body_placements() const { return assembled_.body_placements; }
     [[nodiscard]] const auto& wheel_pair_placements() const { return assembled_.wheel_pair_placements; }
     [[nodiscard]] system_assembly::SystemRuntimeContext& initial_context() {
@@ -74,10 +75,12 @@ class AssembledVehicleProject {
   private:
     friend struct ProjectMechanicalDeclaration;
     AssembledVehicleProject(configuration::MechanicalAssemblyInput input,
-                            const track_geometry::TrackGeometry* line);
+                            const track_geometry::TrackGeometry* line,
+                            const std::vector<std::string>& joint_reactions);
     configuration::MechanicalAssemblyInput input_;
     configuration::AssembledMechanicalSystem assembled_;
     std::optional<std::array<double, 2>> track_range_;
+    std::vector<configuration::JointReactionOutput> joint_reaction_outputs_;
 };
 
 [[nodiscard]] AssembledVehicleProject AssembleVehicleProject(

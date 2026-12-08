@@ -205,6 +205,99 @@ struct DampedRotorFixture {
     }
 };
 
+struct AngleDrivenPendulum {
+    static constexpr double length = 0.8;
+    static constexpr double mass = 2.0;
+    static constexpr double unit_inertia_at_center = 0.1;
+    MultibodyModel model;
+    orvd::multibody_model::RigidBodyHandle body;
+
+    AngleDrivenPendulum(const Eigen::Vector3d& input_axis, double gravity) {
+        body = model.AddRigidBody("pendulum", MakeInertia(mass, unit_inertia_at_center));
+        const auto parent = model.AddAngleDrivenFrame(
+            "mount", model.world_frame(), {}, input_axis, "inclination");
+        orvd::multibody_runtime::FixedFramePoseParameters pin_pose;
+        pin_pose.p_PoFo_P.z() = length;
+        const auto pin = model.AddFixedFrame("pin", body, pin_pose);
+        model.AddRevoluteJoint("hinge", parent, pin, Eigen::Vector3d::UnitY(), 0.0);
+        model.SetGravityVector({0.0, 0.0, -gravity});
+        model.Finalize();
+    }
+};
+
+void CheckHeldAngleAcrossAcceptedBoundary(TestIntegrationMethod recipe) {
+    AngleDrivenPendulum pendulum(Eigen::Vector3d::UnitZ(), 0.0);
+    const SystemAssemblyDescription description(pendulum.model);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto accepted = system.CreateDefaultRuntimeContext(0.0);
+    auto sample = system.CreateDefaultRuntimeContext(0.0);
+    constexpr double theta0 = 0.42, omega = 0.7;
+    const std::array first_angle{0.63}, second_angle{-0.35};
+    system.SetContinuousState(*accepted, Eigen::Vector2d(theta0, omega));
+    system.SetHeldInputs(*accepted, {.angles_radians = first_angle});
+    auto advancer = MakeSystemAdvancer(recipe, system, plan, *accepted, MakeTolerances(2));
+
+    const auto check_interval = [&](double alpha, const std::array<double, 3>& times) {
+        const auto states = advancer->AdvanceToWithDenseStateSamples(times.back(), times);
+        system.CopyContextLocalData(*accepted, *sample);
+        const auto component_view = system.GetMultibodyComponentView(*sample, system.multibody_component());
+        const auto& context = component_view.context();
+        for (int i = 0; i < 3; ++i) {
+            system.SetTimeAndContinuousState(*sample, times[i], states.col(i));
+            const double theta = theta0 + omega * times[i];
+            const double length = pendulum.length;
+            const Eigen::Vector3d position =
+                -length * Eigen::Vector3d(std::cos(alpha) * std::sin(theta),
+                                          std::sin(alpha) * std::sin(theta), std::cos(theta));
+            const Eigen::Vector3d velocity =
+                -length * omega * Eigen::Vector3d(std::cos(alpha) * std::cos(theta),
+                                                  std::sin(alpha) * std::cos(theta), -std::sin(theta));
+            const auto actual_position = pendulum.model.CalcPoseInWorld(context, pendulum.body).translation();
+            const auto actual_velocity = pendulum.model
+                .CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(context, pendulum.body)
+                .translational_velocity_at_frame_origin_meters_per_second();
+            for (int component = 0; component < 3; ++component) {
+                Expect(std::abs(actual_position[component] - position[component]) <=
+                           1e-8 * std::abs(position[component]),
+                       "pendulum position follows the angle for this interval");
+                Expect(std::abs(actual_velocity[component] - velocity[component]) <=
+                           1e-8 * std::abs(velocity[component]),
+                       "pendulum velocity follows the angle for this interval");
+            }
+        }
+    };
+    check_interval(first_angle[0], {0.0, 0.03, 0.08});
+    system.SetHeldInputs(*accepted, {.angles_radians = second_angle});
+    advancer->SynchronizeAfterAcceptedContextChange();
+    check_interval(second_angle[0], {0.08, 0.12, 0.16});
+}
+
+void CheckHeldAngleInGravityTorque() {
+    constexpr double gravity = 9.81;
+    AngleDrivenPendulum pendulum(Eigen::Vector3d::UnitY(), gravity);
+    const SystemAssemblyDescription description(pendulum.model);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto accepted = system.CreateDefaultRuntimeContext(0.0);
+    auto trial = system.CreateDefaultRuntimeContext(0.0);
+    orvd::integrators::SystemRhsBridge rhs(system, plan, *trial, NoCallTimeAppliedForces{});
+    const Eigen::Vector2d state(0.42, 0.7);
+    system.SetContinuousState(*accepted, state);
+    for (const double alpha : {0.63, -0.75}) {
+        system.SetHeldInputs(*accepted, {.angles_radians = std::array{alpha}});
+        rhs.SynchronizeContextLocalDataFrom(*accepted);
+        Eigen::Vector2d derivative;
+        rhs.CalcTimeDerivatives(0.0, state, derivative);
+        const double inertia_at_pin = pendulum.mass *
+            (pendulum.unit_inertia_at_center + pendulum.length * pendulum.length);
+        const double acceleration =
+            -pendulum.mass * gravity * pendulum.length * std::sin(alpha + state[0]) / inertia_at_pin;
+        Expect(std::abs(derivative[1] - acceleration) <= 1e-8 * std::abs(acceleration),
+               "a new frame angle changes the gravity moment about the pin");
+    }
+}
+
 void CheckSystemIntegrationRecipeIdentity() {
     DampedRotorFixture fixture;
     const SystemAssemblyDescription description(fixture.model);
@@ -559,7 +652,7 @@ void CheckRealForcePlanAndNominalForceSynchronization(
             kSeriesDamping}};
     orvd::forces::VehicleForcePlan force_plan(model,
                                                std::move(force_elements));
-    const SystemAssemblyDescription description(model, force_plan);
+    const SystemAssemblyDescription description(model, {.vehicle = &force_plan});
     const SystemInstance system(description);
     const CompiledSystemPlan plan(system);
     auto accepted = system.CreateDefaultRuntimeContext(0.0);
@@ -713,9 +806,11 @@ void CheckForeignAcceptedContextIsRejected() {
 int main() {
     CheckAtomicAcceptedTimeAndState();
     CheckSystemIntegrationRecipeIdentity();
+    CheckHeldAngleInGravityTorque();
     for (const auto recipe :
          {TestIntegrationMethod::kCvodeBdf2,
           TestIntegrationMethod::kRadau5}) {
+        CheckHeldAngleAcrossAcceptedBoundary(recipe);
         CheckCommitAndDampingSynchronization(recipe);
         CheckDenseStateSamplingTransaction(recipe);
         CheckRealForcePlanAndNominalForceSynchronization(recipe);

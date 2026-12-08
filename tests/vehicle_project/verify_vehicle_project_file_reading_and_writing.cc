@@ -1,3 +1,5 @@
+#include <Eigen/Geometry>
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -19,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
@@ -28,6 +31,7 @@
 #include "orvd/configuration/resolved_startup_state.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
+#include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -433,6 +437,15 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     RequireReadingRefused(old_shape.dump(), directory, {"$.model.initial_state.positions", "unknown key"},
                           "the old positions object");
 
+    Json former_key = document;
+    former_key["model"]["contact_declaration"] = nullptr;
+    RequireReadingRefused(former_key.dump(), directory, {"$.model.contact_declaration", "unknown key"},
+                          "the former wheel-rail declaration key");
+    former_key = document;
+    former_key["run"]["contact"] = nullptr;
+    RequireReadingRefused(former_key.dump(), directory, {"$.run.contact", "unknown key"},
+                          "the former wheel-rail settings key");
+
     Json missing_frame = document;
     missing_frame["model"]["initial_state"].erase("reference_frame");
     RequireReadingRefused(missing_frame.dump(), directory,
@@ -440,9 +453,9 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
                           "a missing initial reference frame");
 
     Json missing_datum = document;
-    missing_datum["run"]["contact"].erase("rail_profile_vertical_datum");
+    missing_datum["run"]["wheel_rail_contact"].erase("rail_profile_vertical_datum");
     RequireReadingRefused(missing_datum.dump(), directory,
-                          {"$.run.contact.rail_profile_vertical_datum", "required"},
+                          {"$.run.wheel_rail_contact.rail_profile_vertical_datum", "required"},
                           "contact settings without a rail datum");
 
     Json unknown_key = document;
@@ -544,6 +557,96 @@ void VerifyProjectNamesAreIdentifiers(const VehicleProject& project,
         [&] { vehicle_project::WriteVehicleProjectFile(project, {directory, ""}); },
         {"vehicle project name"}, "writing a project without a name");
     Require(EntriesOf(directory) == entries, "a refused project name left something written");
+}
+
+void VerifyRoadRecordRoundtrip(const std::filesystem::path& directory) {
+    configuration::VehicleDefinition mechanics{};
+    mechanics.vehicle_name = "corner";
+    mechanics.mechanical_definition_identifier = "corner";
+    for (const char* name : {"base", "carrier", "wheel"}) {
+        mechanics.rigid_bodies.push_back({
+            .name = name, .mass_kilograms = 1.0,
+            .inertia_moments_about_center_of_mass_kilogram_square_meters = Eigen::Vector3d::Ones()});
+    }
+    mechanics.rigid_bodies.front().moves_freely_in_world = true;
+    const Eigen::Matrix3d rotation = Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX()).toRotationMatrix();
+    mechanics.angle_driven_frames.push_back(
+        {"pivot", "base", {0.1, -0.2, 0.3}, rotation, Eigen::Vector3d::UnitZ(), "steering"});
+    mechanics.prismatic_joints.push_back({"slide", "pivot", "carrier", Eigen::Vector3d::UnitZ(), 1.5});
+    mechanics.revolute_joints.push_back({"spin", "carrier", "wheel", Eigen::Vector3d::UnitY(), 0.0});
+    mechanics.active_torque_couples.push_back({"drive", "carrier", "wheel", "base"});
+    const tyre_road_contact::Fe253Parameters tyre{
+        .free_radius_meters = 0.5, .vertical_stiffness_newtons_per_meter = 800000.0,
+        .vertical_damping_newton_seconds_per_meter = 1200.0, .nominal_load_newtons = 40000.0,
+        .nominal_friction = 0.93, .longitudinal_slip_stiffness_newtons = 300000.0,
+        .lateral_slip_stiffness_newtons = 250000.0, .lateral_stiffness_load_slope = 2.5,
+        .sliding_slip = 0.3, .sliding_force_newtons = 33000.0, .asymptotic_force_newtons = 29000.0,
+        .inflation_pressure_kilopascals = 700.0, .nominal_width_meters = 0.31,
+        .relaxation_length_meters = 0.59, .rolling_resistance_coefficient = 0.015,
+        .effective_radius_coefficient = 0.5, .lateral_stiffness_newtons_per_meter = 300000.0};
+    mechanics.tyre_road_contacts.push_back({"contact", "wheel", tyre, 0.6, 0.4});
+
+    auto project = vehicle_project::MakeVehicleProject(mechanics, orvd::testing::kSimulationSettingsExample);
+    project.gravitational_acceleration_meters_per_second_squared = 9.81;
+    project.initial_state.prismatic_joints.at(0) = {"slide", 0.25, -0.4};
+    project.initial_state.tyre_lateral_forces.at(0) = {"contact", -13.0};
+    project.joint_reactions = {"spin", "slide"};
+    const VehicleProjectFileLocation location{directory, "corner"};
+    RequireReadBackAsWritten(project, location, "road contact and mechanical initial state");
+
+    const auto mechanical_file = directory / "mechanics.json";
+    const auto document = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(location)));
+    WriteBytes(mechanical_file, document.at("model").at("vehicle_definition").dump());
+    const auto loaded = configuration::LoadVehicleDefinitionFromJsonFile(mechanical_file);
+    Require(configuration_record_comparison::Same(mechanics, loaded), "standalone mechanics changed");
+
+    const auto invalid_path = directory / "invalid_channel.json";
+    for (const auto& [family, field] : {std::pair{"angle_driven_frames", "angle_channel_name"},
+                                       std::pair{"active_torque_couples", "channel_name"}}) {
+        auto invalid = document;
+        invalid["model"]["vehicle_definition"][family][0][field] = "axle/input";
+        WriteBytes(invalid_path, invalid.dump());
+        RequireRefusal<std::invalid_argument>(
+            [&] { (void)vehicle_project::ReadProjectDocument(invalid_path, directory); },
+            {family, field, "axle/input", "local name"}, "an input channel with an instance separator");
+    }
+
+    auto manifest = document;
+    const Json source{{"file", vehicle_project::VehicleProjectFilePath(location).filename().string()}};
+    const Json overrides{
+        {"prismatic_joints", {{{"target", "slide"}, {"linear_rate_meters_per_second", 0.75}}}},
+        {"tyre_lateral_forces", {{{"target", "contact"}, {"lateral_force_newtons", 27.0}}}}};
+    manifest["model"]["subsystems"] = {
+        {{"name", "left"}, {"definition", source}, {"initial_values", overrides}},
+        {{"name", "right"}, {"definition", source}, {"initial_values", Json::object()}}};
+    const auto path = directory / "pair.json";
+    WriteBytes(path, manifest.dump());
+    auto pair = vehicle_project::ReadProjectDocument(path, directory);
+    const auto run = configuration::AssembleMechanicalSystem(
+        vehicle_project::ResolveProjectAssemblyInput(pair, nullptr));
+    const auto& model = run.vehicle_system->model();
+    const auto& context = *run.initial_context;
+    const auto check_corner = [&](const std::string& scope, double rate, double lateral_force) {
+        const auto slide = model.GetJointByName(scope + ".slide");
+        const auto tyre_index = run.vehicle_system->tyre_road_contact_force_plan()->tyre_index(scope + ".contact");
+        Require(context.generalized_positions()[model.GetJointPositionRange(slide).start()] == 0.25 &&
+                    context.generalized_velocities()[model.GetJointVelocityRange(slide).start()] == rate &&
+                    context.tyre_lateral_forces()[tyre_index] == lateral_force,
+                scope + " lost its initial displacement, slide speed or tyre force");
+    };
+    check_corner("left", 0.75, 27.0);
+    check_corner("right", -0.4, -13.0);
+
+    auto& state = *pair.model.subsystems.front().model.initial_state;
+    state.prismatic_joints.front().joint_name = "spin";
+    RequireRefusal<std::invalid_argument>(
+        [&] { (void)vehicle_project::ResolveProjectAssemblyInput(pair, nullptr); },
+        {"initial_state.prismatic_joints", "left/spin"}, "a prismatic initial row naming a revolute joint");
+    state.prismatic_joints.front().joint_name = "slide";
+    state.tyre_lateral_forces.clear();
+    RequireRefusal<std::invalid_argument>(
+        [&] { (void)vehicle_project::ResolveProjectAssemblyInput(pair, nullptr); },
+        {"initial_state.tyre_lateral_forces", "left/contact"}, "a missing tyre initial row");
 }
 
 // A write that cannot complete its document leaves the file it would replace
@@ -705,7 +808,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     auto& car_model = car.at("model");
     car_model["vehicle_definition"] = library(files.vehicle_definition);
     car_model["initial_state"] = {{"from_resolved_startup", library(files.startup_state)}};
-    car_model["contact_declaration"] = {{"from_contact_record", library(files.contact_record)}};
+    car_model["wheel_rail_contact_declaration"] = {{"from_contact_record", library(files.contact_record)}};
     car_model["visual_definition"] = library(files.visual_definition);
     car_model["subsystems"] = Json::array(
         {instance("front_bogie", local("parts/bogie.json"), position("frame.local", 7.85))});
@@ -737,7 +840,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                      {"hysteresis_ratio", 0.25},
                      {"hysteresis_transition_speed_meters_per_second", 0.001}});
     const auto startup = library(files.startup_state);
-    root["run"]["contact"] = {
+    root["run"]["wheel_rail_contact"] = {
         {"parameters", {{"from_contact_record", library(files.contact_record)}}},
         {"rail_profile_vertical_datum", {{"from_resolved_startup", startup}}}};
     root["run"]["gravitational_acceleration_meters_per_second_squared"] = 3.71;
@@ -747,7 +850,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     Require(
         document.run->gravitational_acceleration_meters_per_second_squared == 3.71 &&
             document.run->load_condition_identifier == "parent_condition" &&
-            document.run->contact->rail_profile_vertical_datum ==
+            document.run->wheel_rail_contact->rail_profile_vertical_datum ==
                 vehicle.contact_record->rail_profile_vertical_datum,
         "child startup changed the parent's run, or its explicitly imported rail datum was lost");
     const auto states = ResolveSubsystemInitialStates(document.model);
@@ -776,7 +879,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     WriteProjectDocument(document, destination);
     const auto saved = Json::parse(ReadBytes(destination));
     Require(saved["model"]["subsystems"][0]["definition"] == local("../car.json") &&
-                saved["run"]["contact"] == root["run"]["contact"] &&
+                saved["run"]["wheel_rail_contact"] == root["run"]["wheel_rail_contact"] &&
                 saved["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"] == links,
             "Save As lost source references or changed parent-owned force endpoints");
     Require(ResolveSubsystemInitialStates(ReadProjectDocument(destination, data_root).model)
@@ -822,7 +925,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     const auto owned = Json::parse(ReadBytes(vehicle_project::VehicleProjectFilePath(standalone)));
     const auto binding = Json::parse(ReadBytes(files.contact_record)).at("wheel").at("profile");
     const auto expected_profile = Json::parse(ReadBytes(data_root / binding.at("profile_path").get<std::string>()));
-    const auto& owned_contact = owned.at("run").at("contact");
+    const auto& owned_contact = owned.at("run").at("wheel_rail_contact");
     Require(owned_contact.at("parameters").at("wheel").at("profile") == expected_profile &&
                 owned_contact.at("rail_profile_vertical_datum").contains("offset_meters"),
             "ordinary project save still borrows the wheel settings or rail datum from a vehicle source");
@@ -874,7 +977,7 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     const auto& stored_model = stored.at("model");
     Require(stored.at("run").is_null() &&
                 stored_model["vehicle_definition"]["rigid_bodies"][0]["mass_kilograms"] == mass &&
-                stored_model["contact_declaration"] == car_model["contact_declaration"] &&
+                stored_model["wheel_rail_contact_declaration"] == car_model["wheel_rail_contact_declaration"] &&
                 stored_model["visual_definition"] == car_model["visual_definition"] &&
                 stored_model["initial_state"] == car_model["initial_state"] &&
                 ReadBytes(source) == original_bytes,
@@ -974,6 +1077,7 @@ int main(int argc, char** argv) {
                                                   FreshDirectory(work_directory, "unfinished"));
         VerifyReadingRefusesFaultyDocuments(gz18,
                                             FreshDirectory(work_directory, "faulty_documents"));
+        VerifyRoadRecordRoundtrip(FreshDirectory(work_directory, "road_records"));
         VerifyProjectNamesAreIdentifiers(gz18, FreshDirectory(work_directory, "project_names"));
         VerifyFailedWritesLeaveTheDirectoryAsItWas(gz18,
                                                    FreshDirectory(work_directory, "failed_writes"));

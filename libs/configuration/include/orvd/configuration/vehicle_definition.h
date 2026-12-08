@@ -9,9 +9,11 @@
 #include <Eigen/Geometry>
 
 #include "orvd/configuration/point_to_point_spring_definitions.h"
+#include "orvd/forces/active_torque_couple_definition.h"
+#include "orvd/forces/tyre_road_contact_definition.h"
 #include "orvd/multibody_model/multibody_model_handles.h"
 
-// The mechanical description of one rail vehicle: the rigid bodies, the frames
+// The mechanical description of a vehicle: the rigid bodies, the frames
 // fixed to them or the world, and the relations that hold them together.
 //
 // This is a description, not a model. It says what exists and where; it does not
@@ -85,6 +87,17 @@ struct VehicleFixedFrameDefinition {
     Eigen::Matrix3d rotation_in_body_frame{Eigen::Matrix3d::Identity()};
 };
 
+// The origin stays at its zero position. The angle rotates the zero
+// orientation about the stated parent axis. Frames may share an angle.
+struct VehicleAngleDrivenFrameDefinition {
+    std::string name;
+    std::string parent_frame_name;
+    Eigen::Vector3d zero_position_in_parent_frame_meters{Eigen::Vector3d::Zero()};
+    Eigen::Matrix3d zero_rotation_in_parent_frame{Eigen::Matrix3d::Identity()};
+    Eigen::Vector3d axis_in_parent_frame{Eigen::Vector3d::UnitZ()};
+    std::string angle_channel_name;
+};
+
 // Joint ends name coordinates in a single namespace. A parent can name the
 // world origin, a body origin or a marker. The child is carried by a body.
 struct VehicleRevoluteJointDefinition {
@@ -110,6 +123,14 @@ struct VehicleBallRpyJointDefinition {
     std::string child_frame_name;
     Eigen::Vector3d default_roll_pitch_yaw_angles_radians{
         Eigen::Vector3d::Zero()};
+};
+
+struct VehiclePrismaticJointDefinition {
+    std::string name;
+    std::string parent_frame_name;
+    std::string child_frame_name;
+    Eigen::Vector3d axis_in_parent_frame{Eigen::Vector3d::UnitZ()};
+    double damping_newton_seconds_per_meter{0.0};
 };
 
 struct VehicleWeldJointDefinition {
@@ -194,11 +215,8 @@ struct VehicleReferenceFrameLinearBushingDefinition {
 
 // Free bodies providing the common station of each left/right wheel pair.
 //
-// Contact consumers use one station seed for each wheel pair. GZ18's
-// four references are rigid wheelsets, so they are also its contact bodies.
-// IRW's four references are axle bridges; its eight separately jointed wheel
-// bodies are the contact bodies and will be bound independently. This field
-// states only the shared station role and must not be read as a wrench target.
+// Both interfaces use the same initial station. Each interface declares which
+// body receives its contact wrench.
 struct VehicleMechanicalTrackStationLayoutDefinition {
     std::vector<std::string> wheel_pair_station_reference_body_names;
 };
@@ -217,8 +235,10 @@ struct VehicleDefinition {
         mechanical_track_station_layout;
     std::vector<VehicleRigidBodyDefinition> rigid_bodies;
     std::vector<VehicleFixedFrameDefinition> fixed_frames;
+    std::vector<VehicleAngleDrivenFrameDefinition> angle_driven_frames{};
     std::vector<VehicleRevoluteJointDefinition> revolute_joints;
     std::vector<VehicleBallRpyJointDefinition> ball_rpy_joints;
+    std::vector<VehiclePrismaticJointDefinition> prismatic_joints{};
     std::vector<VehicleWeldJointDefinition> weld_joints;
     std::vector<VehicleTranslationalSpringDamperDefinition>
         translational_spring_dampers;
@@ -234,6 +254,8 @@ struct VehicleDefinition {
         reference_frame_linear_bushings;
     std::vector<PointToPointLinearSpringDamperDefinition> point_to_point_linear_spring_dampers;
     std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
+    std::vector<forces::ActiveTorqueCoupleDefinition> active_torque_couples{};
+    std::vector<forces::TyreRoadContactDefinition> tyre_road_contacts{};
 };
 
 enum class FrameUse { kMarkerOwner, kJointParent, kJointChild, kForceEnd, kBodyOrigin };

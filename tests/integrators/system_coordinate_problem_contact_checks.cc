@@ -9,8 +9,10 @@
 #include <utility>
 #include <vector>
 
+#include <omp.h>
+
 #include "orvd/forces/vehicle_force_plan.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
@@ -160,7 +162,8 @@ void CheckContactIsolation(bool singular_inertia) {
         {forces::WheelRailContactInterfaceDefinition{
             "right_contact", "carrier", "wheel", contact::WheelSide::kRight,
             std::nullopt}});
-    const SystemAssemblyDescription description(model, vehicle_plan, contact_plan);
+    const SystemAssemblyDescription description(
+        model, {.vehicle = &vehicle_plan, .wheel_rail = &contact_plan});
     const SystemInstance system(description);
     const CompiledSystemPlan plan(system);
     auto accepted = system.CreateDefaultRuntimeContext(1.0);
@@ -315,7 +318,7 @@ void CheckContactIsolation(bool singular_inertia) {
     RequireHints(*trial, expected_trial_hints);
 }
 
-void CheckHeldTorqueSynchronization(bool use_newmark) {
+void CheckHeldInputSynchronization() {
     using namespace orvd::integrators;
     MultibodyModel model;
     RigidBodyInertiaParameters inertia;
@@ -325,7 +328,9 @@ void CheckHeldTorqueSynchronization(bool use_newmark) {
     const auto axis_provider = model.AddRigidBody("axis_provider", inertia);
     const auto reaction = model.AddRigidBody("reaction", inertia);
     model.DeclareFreeBody(wheel);
-    model.AddWeldJoint("fixed_axis", model.world_frame(), model.body_frame(axis_provider));
+    const auto axis_frame = model.AddAngleDrivenFrame(
+        "couple_direction", model.world_frame(), {}, Eigen::Vector3d::UnitZ(), "azimuth");
+    model.AddWeldJoint("fixed_axis", axis_frame, model.body_frame(axis_provider));
     model.AddWeldJoint("fixed_reaction", model.world_frame(), model.body_frame(reaction));
     model.SetGravityVector(Eigen::Vector3d::Zero());
     model.Finalize();
@@ -336,62 +341,99 @@ void CheckHeldTorqueSynchronization(bool use_newmark) {
         {forces::WheelRailContactInterfaceDefinition{
             "right_contact", "carrier", "wheel", contact::WheelSide::kRight,
             std::nullopt}});
-    const forces::IndependentWheelActiveTorquePlan torque_plan(
+    const forces::ActiveTorqueCouplePlan torque_plan(
         model, {{"held_spin", "axis_provider", "wheel", "reaction"}});
-    const SystemAssemblyDescription description(model, vehicle_plan, contact_plan, torque_plan);
+    const SystemAssemblyDescription description(
+        model, {.vehicle = &vehicle_plan, .wheel_rail = &contact_plan, .active_torque = &torque_plan});
     const SystemInstance system(description);
     const CompiledSystemPlan plan(system);
-    auto accepted = system.CreateDefaultRuntimeContext(0.0);
-    Eigen::VectorXd initial = TakeSnapshot(system, *accepted).physical;
-    const auto qr = model.GetFreeBodyPositionRange(wheel);
-    const auto vr = model.GetFreeBodyVelocityRange(wheel);
-    const int physical_velocity = model.num_generalized_positions() + vr.start();
-    initial.segment<4>(qr.start()) << 1.7, 0.0, 0.0, 0.0;
-    // Keep the wheel clear of the rail: the actual contact plan still projects
-    // its moving station, while the isolated spin response is analytically known.
-    initial.segment<3>(qr.start() + 4) << 14.5, 0.0, -2.0 * kRadius;
-    initial[physical_velocity + 3] = 1.0;
-    const std::array<double, 1> initial_hints{8.125};
-    system.SetTimeContinuousStateAndWheelRailProjectionHints(
-        *accepted, 0.0, initial, initial_hints);
     constexpr double h = 1.0 / 1024.0;
-    SystemIntegrationConfiguration configuration{ZhaiConfiguration{h}};
-    if (use_newmark) configuration.method = orvd::integrators::test::NewmarkSettings(h);
-    auto advancer = std::make_unique<SystemContinuousStateAdvancer>(
-        system, plan, *accepted, std::move(configuration), NoCallTimeAppliedForces{});
-    const std::array<double, 1> held_torque{20.0};
-    system.SetHeldIndependentWheelActiveTorques(*accepted, held_torque);
-    // Merely changing accepted holds must not change the backend's frozen input.
-    advancer->AdvanceTo(4.0 * h);
-    const auto before_sync = TakeSnapshot(system, *accepted);
-    Require(before_sync.physical.segment<3>(physical_velocity).norm() < 1e-13,
-            "unsynchronized accepted wheel torque leaked into the mechanical backend");
-    Require(before_sync.hints != std::vector<double>(initial_hints.begin(), initial_hints.end()),
-            "mechanical factory run did not refresh real nonempty projection history");
-    Require(accepted->held_independent_wheel_active_torques_newton_metres()[0] == 20.0,
-            "successful state publication overwrote accepted held wheel torque");
-    Require(advancer->integration_statistics().successful_internal_step_count == 4,
-            "station updates preserve successful-step accounting");
+    constexpr double angle = 0.4;
+    const auto advance = [&](SystemIntegrationMethodConfiguration method, int cvode_workers) {
+        auto accepted = system.CreateDefaultRuntimeContext(0.0);
+        Eigen::VectorXd initial = TakeSnapshot(system, *accepted).physical;
+        const auto qr = model.GetFreeBodyPositionRange(wheel);
+        const auto vr = model.GetFreeBodyVelocityRange(wheel);
+        const int physical_velocity = model.num_generalized_positions() + vr.start();
+        initial.segment<4>(qr.start()) << 1.7, 0.0, 0.0, 0.0;
+        // Keep the wheel clear of the rail: the actual contact plan still projects
+        // its moving station, while the isolated spin response is analytically known.
+        initial.segment<3>(qr.start() + 4) << 14.5, 0.0, -2.0 * kRadius;
+        initial[physical_velocity + 3] = 1.0;
+        const std::array<double, 1> initial_hints{8.125};
+        system.SetTimeContinuousStateAndWheelRailProjectionHints(
+            *accepted, 0.0, initial, initial_hints);
+        SystemContinuousStateAdvancer advancer(
+            system, plan, *accepted, SystemIntegrationConfiguration{std::move(method)},
+            NoCallTimeAppliedForces{});
+        system.SetHeldInputs(*accepted, {.angles_radians = std::array{angle},
+                                         .torques_newton_metres = std::array{20.0}});
+        advancer.AdvanceTo(4.0 * h);
+        const auto before_sync = TakeSnapshot(system, *accepted);
+        Require(before_sync.physical.segment<3>(physical_velocity).norm() < 1e-13,
+                "unsynchronized accepted inputs leaked into the backend");
+        Require(before_sync.hints != std::vector<double>(initial_hints.begin(), initial_hints.end()),
+                "the mechanical run did not refresh its projection history");
 
-    advancer->SynchronizeAfterAcceptedContextChange();
-    Require(advancer->integration_statistics().successful_internal_step_count == 0 &&
-                advancer->integration_statistics().right_hand_side_evaluation_count == 1,
-            "held-torque synchronization rebuilds initial derivatives");
-    const auto synced = TakeSnapshot(system, *accepted);
-    Require(SameBits(synced.physical, before_sync.physical) &&
-                synced.time == before_sync.time && synced.hints == before_sync.hints,
-            "backend torque synchronization changed accepted state/time/projection history");
-    advancer->AdvanceTo(8.0 * h);
-    const auto driven = TakeSnapshot(system, *accepted);
-    // Iyy = mass * unit moment = 20 kg m², so tau/Iyy = 1 rad/s².
-    Require(std::abs(driven.physical[physical_velocity + 1] - 4.0 * h) < 1e-9 &&
-                std::abs(driven.physical[physical_velocity]) < 1e-13 &&
-                std::abs(driven.physical[physical_velocity + 2]) < 1e-13,
-            "synchronized held wheel torque did not produce its real multibody spin response");
-    Require(advancer->integration_statistics().successful_internal_step_count == 4,
-            "post-synchronization steps retain correct accounting");
-    Require(accepted->held_independent_wheel_active_torques_newton_metres()[0] == 20.0,
-            "mechanical trials or accepted publication changed the held active torque");
+        const auto check_inputs = [&] {
+            return accepted->held_inputs().angles_radians[0] == angle &&
+                   accepted->held_inputs().torques_newton_metres[0] == 20.0;
+        };
+        Require(check_inputs(), "successful state publication overwrote accepted inputs");
+        if (cvode_workers == 0) {
+            Require(advancer.integration_statistics().successful_internal_step_count == 4,
+                    "station updates changed fixed-step accounting");
+        }
+        advancer.SynchronizeAfterAcceptedContextChange();
+        const auto after_sync = advancer.integration_statistics();
+        Require(after_sync.successful_internal_step_count == 0 &&
+                    after_sync.right_hand_side_evaluation_count == (cvode_workers == 0 ? 1U : 0U),
+                "joint input change did not begin a fresh integration epoch");
+        RequireUnchanged(system, *accepted, before_sync);
+
+        advancer.AdvanceTo(8.0 * h);
+        const auto driven = TakeSnapshot(system, *accepted);
+        // I = 20 kg m² about every axis. Turning the provider by angle about
+        // +Z directs the applied torque along (-sin(angle), cos(angle), 0).
+        const Eigen::Vector3d expected =
+            4.0 * h * Eigen::Vector3d(-std::sin(angle), std::cos(angle), 0.0);
+        const Eigen::Vector3d spin = driven.physical.segment<3>(physical_velocity);
+        Require(std::abs(spin.x() - expected.x()) <= 1e-8 * std::abs(expected.x()) &&
+                    std::abs(spin.y() - expected.y()) <= 1e-8 * std::abs(expected.y()) &&
+                    std::abs(spin.z()) <= 1e-8,
+                "synchronized frame angle and torque did not give the analytic spin");
+        Require(check_inputs(), "accepted publication changed the held inputs");
+        const auto work = advancer.integration_statistics();
+        if (cvode_workers != 0) {
+            Require(work.requested_dense_finite_difference_jacobian_worker_count == cvode_workers &&
+                        work.jacobian_evaluation_count > 0 &&
+                        work.linear_solver_right_hand_side_evaluation_count ==
+                            static_cast<std::uint64_t>(initial.size()) * work.jacobian_evaluation_count,
+                    "post-event CVODE did not evaluate the complete dense Jacobian");
+        } else {
+            Require(work.successful_internal_step_count == 4,
+                    "post-synchronization steps lost fixed-step accounting");
+        }
+        return std::pair{driven.physical, work};
+    };
+
+    advance(ZhaiConfiguration{h}, 0);
+    advance(orvd::integrators::test::NewmarkSettings(h), 0);
+    const auto cvode = CvodeBdf2Configuration{
+        {1e-11, Eigen::VectorXd::Constant(system.continuous_state_size(), 1e-13)}};
+    const int original_threads = omp_get_max_threads();
+    const int original_dynamic = omp_get_dynamic();
+    omp_set_dynamic(0);
+    omp_set_num_threads(1);
+    const auto [serial, serial_work] = advance(cvode, 1);
+    omp_set_num_threads(4);
+    const auto [parallel, parallel_work] = advance(cvode, 4);
+    omp_set_num_threads(original_threads);
+    omp_set_dynamic(original_dynamic);
+    Require(SameBits(serial, parallel) &&
+                serial_work.successful_internal_step_count == parallel_work.successful_internal_step_count &&
+                serial_work.nonlinear_solver_iteration_count == parallel_work.nonlinear_solver_iteration_count,
+            "parallel perturbed RHS evaluations disagreed with the serial solve after input change");
 }
 
 }  // namespace
@@ -401,7 +443,6 @@ void VerifySystemCoordinateProblemContactIsolation() {
     CheckContactIsolation(true);
 }
 
-void VerifyBasicSystemHeldTorqueSynchronization() {
-    CheckHeldTorqueSynchronization(false);
-    CheckHeldTorqueSynchronization(true);
+void VerifyBasicSystemHeldInputSynchronization() {
+    CheckHeldInputSynchronization();
 }

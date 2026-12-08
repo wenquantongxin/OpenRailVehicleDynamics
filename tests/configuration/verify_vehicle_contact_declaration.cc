@@ -125,8 +125,11 @@ std::unique_ptr<AssembledVehicleSystem> RequireDeclarationAndAssembly(
     Require(system->model().num_rigid_bodies() ==
                 static_cast<int>(declared.vehicle.rigid_bodies.size()),
             "mechanical assembly did not retain the stated bodies");
-    Require(system->contact_force_plan() == nullptr && system->active_torque_plan() == nullptr,
-            "declaration-only assembly created a runtime contact or actuation plan");
+    Require(system->contact_force_plan() == nullptr,
+            "declaration-only assembly created a runtime contact plan");
+    Require(system->system().held_active_torque_count() ==
+                static_cast<int>(declared.vehicle.active_torque_couples.size()),
+            "torque channel count differs from the mechanical declaration");
     return system;
 }
 
@@ -169,6 +172,11 @@ DeclaredVehicle RenameMechanicalObjects(DeclaredVehicle declared) {
     rename_force_ends(declared.vehicle.reference_frame_linear_bushings);
     rename_force_ends(declared.vehicle.point_to_point_linear_spring_dampers);
     rename_force_ends(declared.vehicle.point_to_point_hysteretic_springs);
+    for (auto& couple : declared.vehicle.active_torque_couples) {
+        couple.axis_provider_body_name = frame_names.at(couple.axis_provider_body_name);
+        couple.driven_body_name = frame_names.at(couple.driven_body_name);
+        couple.reaction_body_name = frame_names.at(couple.reaction_body_name);
+    }
     auto& layout = declared.vehicle.mechanical_track_station_layout;
     for (auto& body_name : layout.wheel_pair_station_reference_body_names) {
         body_name = frame_names.at(body_name);

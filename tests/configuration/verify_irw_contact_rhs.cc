@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -19,14 +20,14 @@
 #include <omp.h>
 
 #include "../installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_vehicle_definition.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_rhs_bridge.h"
 #include "orvd/multibody_model/multibody_model.h"
+#include "orvd/system_assembly/system_assembly_description.h"
 #include "standard_gauge_fixture.h"
 #include "wheel_rail_contact/allocation_probe.h"
 
@@ -68,6 +69,49 @@ void Require(bool condition, std::string_view what) {
         std::fprintf(stderr, "IRW contact RHS: %.*s\n",
                      static_cast<int>(what.size()), what.data());
         ++failures;
+    }
+}
+
+void CheckForcePlanSlices(const orvd::configuration::AssembledVehicleSystem& assembled) {
+    using orvd::system_assembly::SystemAssemblyDescription;
+    using orvd::system_assembly::SystemForcePlans;
+
+    const auto* vehicle = &assembled.force_plan();
+    const auto* contact = assembled.contact_force_plan();
+    const auto* torque = assembled.active_torque_plan();
+    const auto check = [&](SystemForcePlans plans, int vehicle_end, int contact_end, int total) {
+        const SystemAssemblyDescription description(assembled.model(), plans);
+        const orvd::system_assembly::SystemInstance system(description);
+        const auto& layout = system.body_wrench_layout();
+        Require(layout.vehicle.start == 0 && layout.vehicle.size == vehicle_end &&
+                    layout.wheel_rail.start == vehicle_end &&
+                    layout.wheel_rail.size == contact_end - vehicle_end &&
+                    layout.active_torque.start == contact_end &&
+                    layout.active_torque.size == total - contact_end &&
+                    layout.size() == total,
+                "the wrench slices must pack the selected plans in vehicle, wheel-rail, torque order");
+    };
+    check({}, 0, 0, 0);
+    check({.vehicle = vehicle}, 112, 112, 112);
+    check({.wheel_rail = contact}, 0, 8, 8);
+    check({.active_torque = torque}, 0, 0, 16);
+    check({.vehicle = vehicle, .wheel_rail = contact}, 112, 120, 120);
+    check({.vehicle = vehicle, .active_torque = torque}, 112, 112, 128);
+    check({.wheel_rail = contact, .active_torque = torque}, 0, 8, 24);
+    check({.vehicle = vehicle, .wheel_rail = contact, .active_torque = torque}, 112, 120, 136);
+
+    orvd::multibody_model::MultibodyModel other_model;
+    other_model.Finalize();
+    for (const SystemForcePlans plans : {SystemForcePlans{.vehicle = vehicle},
+                                        SystemForcePlans{.wheel_rail = contact},
+                                        SystemForcePlans{.active_torque = torque}}) {
+        bool refused = false;
+        try {
+            const SystemAssemblyDescription description(other_model, plans);
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        Require(refused, "a plan compiled against another model must be refused");
     }
 }
 
@@ -159,10 +203,9 @@ int main(int argc, char** argv) {
         const auto vehicle = LoadVehicleDefinitionFromJsonFile(argv[1]);
         const auto startup = LoadResolvedStartupStateFromJsonFile(argv[2]);
         auto line = LoadTrackGeometryRecordFromJsonFile(argv[3]);
-        auto input = orvd::test::ContactAssemblyInput(
+        const auto input = orvd::test::ContactAssemblyInput(
             vehicle, startup, orvd::test::ReferenceContact(argv[4], "irw"),
             {std::move(line), orvd::test::LoadStandardGaugeCrossSection(argv[4]), nullptr});
-        input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
         const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
         const auto& assembled = *scenario.vehicle_system;
         const auto* contact_plan = assembled.contact_force_plan();
@@ -174,6 +217,8 @@ int main(int argc, char** argv) {
         if (contact_plan == nullptr || active_torque_plan == nullptr) {
             return 1;
         }
+
+        CheckForcePlanSlices(assembled);
 
         Require(assembled.model().num_generalized_positions() ==
                         kPositionCount &&
@@ -208,13 +253,9 @@ int main(int argc, char** argv) {
                         kVelocityCount &&
                     context.series_spring_damper_forces().size() ==
                         kSeriesStateCount &&
-                    context
-                            .held_independent_wheel_active_torques_newton_metres()
-                            .size() ==
+                    context.held_inputs().torques_newton_metres.size() ==
                         static_cast<Eigen::Index>(kInterfaceCount) &&
-                    context
-                        .held_independent_wheel_active_torques_newton_metres()
-                        .isZero(0.0) &&
+                    context.held_inputs().torques_newton_metres.isZero(0.0) &&
                     context.wheel_rail_projection_station_hints_meters()
                             .size() == kCarrierCount,
                 "the resolved context has the wrong state or history size");
@@ -249,10 +290,10 @@ int main(int argc, char** argv) {
                         active_torque_plan->axis_provider_body_name(
                             static_cast<int>(ordinal)) ==
                             kCarrierNames[ordinal / 2] &&
-                        active_torque_plan->wheel_body_name(
+                        active_torque_plan->driven_body_name(
                             static_cast<int>(ordinal)) ==
                             kInterfaceNames[ordinal] &&
-                        active_torque_plan->reaction_frame_body_name(
+                        active_torque_plan->reaction_body_name(
                             static_cast<int>(ordinal)) ==
                             kReactionFrameNames[ordinal],
                     "an IRW contact or active-torque channel mapping is "
@@ -285,9 +326,7 @@ int main(int argc, char** argv) {
         active_torque_plan->CalcAppliedForces(
             component.context(),
             std::span(
-                context
-                    .held_independent_wheel_active_torques_newton_metres()
-                    .data(),
+                context.held_inputs().torques_newton_metres.data(),
                 kInterfaceCount),
             std::span(all_wrenches)
                 .subspan(kVehicleWrenchCount + kContactWrenchCount,
@@ -434,39 +473,36 @@ int main(int argc, char** argv) {
         const std::array<double, kInterfaceCount> held_torques{
             120.0, -240.0, 360.0, -480.0,
             600.0, -720.0, 840.0, -960.0};
-        assembled.system().SetHeldIndependentWheelActiveTorques(
-            context, held_torques);
+        assembled.system().SetHeldInputs(
+            context, {.torques_newton_metres = held_torques});
         Require(std::equal(
                     held_torques.begin(), held_torques.end(),
-                    context
-                        .held_independent_wheel_active_torques_newton_metres()
-                        .data()),
+                    context.held_inputs().torques_newton_metres.data()),
                 "the eight held torques were not committed together");
         const Eigen::VectorXd held_snapshot =
-            context.held_independent_wheel_active_torques_newton_metres();
-        assembled.system().SetHeldIndependentWheelActiveTorques(
-            context, held_torques);
+            context.held_inputs().torques_newton_metres;
+        assembled.system().SetHeldInputs(
+            context, {.torques_newton_metres = held_torques});
         try {
-            assembled.system().SetHeldIndependentWheelActiveTorques(
-                context,
-                std::span<const double>(held_torques).first(
-                    kInterfaceCount - 1));
+            assembled.system().SetHeldInputs(
+                context, {.torques_newton_metres =
+                              std::span<const double>(held_torques).first(kInterfaceCount - 1)});
             Require(false, "a seven-entry held-torque batch was accepted");
         } catch (const std::invalid_argument&) {
         }
-        Require(context.held_independent_wheel_active_torques_newton_metres() ==
+        Require(context.held_inputs().torques_newton_metres ==
                     held_snapshot,
                 "a rejected held-torque count partially changed the context");
         auto nonfinite_torques = held_torques;
         nonfinite_torques.back() =
             std::numeric_limits<double>::quiet_NaN();
         try {
-            assembled.system().SetHeldIndependentWheelActiveTorques(
-                context, nonfinite_torques);
+            assembled.system().SetHeldInputs(
+                context, {.torques_newton_metres = nonfinite_torques});
             Require(false, "a non-finite held-torque batch was accepted");
         } catch (const std::invalid_argument&) {
         }
-        Require(context.held_independent_wheel_active_torques_newton_metres() ==
+        Require(context.held_inputs().torques_newton_metres ==
                     held_snapshot,
                 "a rejected non-finite torque partially changed the context");
 
@@ -570,12 +606,8 @@ int main(int argc, char** argv) {
         rhs_bridge.CalcTimeDerivatives(context.time_seconds(), accepted_state,
                                        bridged_active_rhs);
         Require(bridged_active_rhs == active_compiled_rhs &&
-                    trial_context
-                            ->held_independent_wheel_active_torques_newton_metres() ==
-                        held_snapshot &&
-                    context
-                            .held_independent_wheel_active_torques_newton_metres() ==
-                        held_snapshot,
+                    trial_context->held_inputs().torques_newton_metres == held_snapshot &&
+                    context.held_inputs().torques_newton_metres == held_snapshot,
                 "accepted held torques did not reach the CVODE trial RHS "
                 "without mutating the accepted context");
 
@@ -592,17 +624,13 @@ int main(int argc, char** argv) {
                                                 copied_state_after);
         Require(copied_context->time_seconds() == 37.0 &&
                     copied_state_after == copied_state_before &&
-                    copied_context
-                            ->held_independent_wheel_active_torques_newton_metres() ==
-                        held_snapshot,
+                    copied_context->held_inputs().torques_newton_metres == held_snapshot,
                 "context-local synchronization did not copy held torques "
                 "without copying time or continuous state");
         const std::array<double, kInterfaceCount> zero_torques{};
-        assembled.system().SetHeldIndependentWheelActiveTorques(
-            context, zero_torques);
-        Require(copied_context
-                        ->held_independent_wheel_active_torques_newton_metres() ==
-                    held_snapshot,
+        assembled.system().SetHeldInputs(
+            context, {.torques_newton_metres = zero_torques});
+        Require(copied_context->held_inputs().torques_newton_metres == held_snapshot,
                 "two runtime contexts share held-torque storage");
         Eigen::VectorXd restored_rhs(kContinuousStateCount);
         assembled.compiled_plan().CalcStateTimeDerivatives(context,

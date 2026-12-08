@@ -12,6 +12,7 @@
 // there is a public way to see where a body ended up, that statement cannot be
 // checked from outside — a model with the two frames swapped builds, finalizes
 // and reports the same counts.
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -153,6 +154,76 @@ const Eigen::Vector3d kZAxis = Eigen::Vector3d::UnitZ();
 void PlaceJointPosition(const MultibodyModel& model, JointHandle joint,
                         double value, Eigen::VectorXd* positions) {
     (*positions)[model.GetJointPositionRange(joint).start()] = value;
+}
+
+void CheckAngleDrivenFrameTurnsAPrismaticAxis() {
+    MultibodyModel model;
+    FixedFramePoseParameters parent;
+    parent.R_PF = RotationAboutX(0.46);
+    parent.p_PoFo_P = Eigen::Vector3d(0.7, -0.2, 0.3);
+    const auto mount = model.AddFixedFrame(
+        "mount", orvd::multibody_model::WorldFrameOwner{}, parent);
+    FixedFramePoseParameters zero;
+    zero.R_PF = RotationAboutY(0.36);
+    zero.p_PoFo_P = Eigen::Vector3d(0.5, -0.1, 0.25);
+    const auto frame = model.AddAngleDrivenFrame("rotated", mount, zero, kZAxis, "azimuth");
+    const auto other = model.AddAngleDrivenFrame("other", model.world_frame(), {}, kXAxis, "azimuth");
+    const auto slider = model.AddRigidBody("slider", SolidishBody(1.0));
+    model.AddPrismaticJoint("slide", frame, model.body_frame(slider), kXAxis, 0.0);
+    model.Finalize();
+    ExpectTrue(model.angle_parameter_names().size() == 1 && model.num_generalized_positions() == 1 &&
+                   model.num_generalized_velocities() == 1,
+               "the two frames share one parameter and add no coordinates");
+    auto context = model.CreateDefaultContext();
+    constexpr double displacement = 0.4;
+    constexpr double speed = -0.2;
+    model.SetGeneralizedState(context.get(), Eigen::VectorXd::Constant(1, displacement),
+                              Eigen::VectorXd::Constant(1, speed));
+    const Eigen::Vector3d pivot = parent.p_PoFo_P + parent.R_PF * zero.p_PoFo_P;
+    for (const double angle : {0.0, 0.62, -0.37, 0.0}) {
+        model.SetFrameAngles(context.get(), std::array{angle});
+        ExpectPoseIs(model.CalcPoseInWorld(*context, other), RotationAboutX(angle),
+                     Eigen::Vector3d::Zero(), "the same parameter rotates the other frame about its axis");
+        const Eigen::Matrix3d rotation = parent.R_PF * RotationAboutZ(angle) * zero.R_PF;
+        const Eigen::Vector3d axis = rotation * kXAxis;
+        ExpectPoseIs(model.CalcPoseInWorld(*context, frame), rotation, pivot,
+                     "frame rotation about the declared parent axis");
+        ExpectPoseIs(model.CalcPoseInWorld(*context, slider), rotation, pivot + displacement * axis,
+                     "slider position along the rotated axis");
+        const auto velocity = model.CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(
+            *context, slider);
+        ExpectTrue(velocity.translational_velocity_at_frame_origin_meters_per_second()
+                       .isApprox(speed * axis, kFewUlps),
+                   "slider velocity along the rotated axis");
+    }
+}
+
+void CheckFrameAnglesCommitTogether() {
+    MultibodyModel model;
+    const auto first = model.AddAngleDrivenFrame("first", model.world_frame(), {}, kZAxis, "tilt");
+    const auto independent = model.AddAngleDrivenFrame(
+        "independent", model.world_frame(), {}, kXAxis, "inclination");
+    FixedFramePoseParameters zero;
+    // Each entry of R*Rᵀ-I is below the pose tolerance at zero. Near 45
+    // degrees the same error lies mostly on one axis and exceeds the tolerance.
+    zero.R_PF.topLeftCorner<2, 2>().array() += 48 * std::numeric_limits<double>::epsilon();
+    const auto second = model.AddAngleDrivenFrame("second", model.world_frame(), zero, kZAxis, "tilt");
+    model.Finalize();
+    const auto names = model.angle_parameter_names();
+    ExpectTrue(names.size() == 2 && names[0] == "tilt" && names[1] == "inclination",
+               "angle parameters follow the order their names first appear");
+    auto context = model.CreateDefaultContext();
+    model.SetFrameAngles(context.get(), std::array{0.0, 0.4});
+    ExpectTrue(RefusalMentions(
+                   [&] { model.SetFrameAngles(context.get(), std::array{0.75, -0.3}); },
+                   "second"),
+               "the invalid composed pose is diagnosed at its frame");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, first), Eigen::Matrix3d::Identity(),
+                 Eigen::Vector3d::Zero(), "the earlier frame kept its pose");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, independent), RotationAboutX(0.4),
+                 Eigen::Vector3d::Zero(), "the independent frame kept its pose");
+    ExpectPoseIs(model.CalcPoseInWorld(*context, second), zero.R_PF, Eigen::Vector3d::Zero(),
+                 "the rejected frame kept its pose");
 }
 
 void CheckJointsAtAWorldFixedFrame() {
@@ -690,6 +761,8 @@ void CheckACoordinateVectorOfTheWrongSizeIsRefused() {
 }  // namespace
 
 int main() {
+    CheckAngleDrivenFrameTurnsAPrismaticAxis();
+    CheckFrameAnglesCommitTogether();
     CheckJointsAtAWorldFixedFrame();
     CheckAChainOfStatedRelations();
     CheckANonIdentityFixedFrameRotationEntersTheChain();

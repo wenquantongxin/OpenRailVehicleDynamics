@@ -107,7 +107,7 @@ struct SystemFixture {
         model.SetGravityVector(Eigen::Vector3d::Zero());
         model.Finalize();
         forces = std::make_unique<orvd::forces::VehicleForcePlan>(model, std::move(elements));
-        const SystemAssemblyDescription description(model, *forces);
+        const SystemAssemblyDescription description(model, {.vehicle = forces.get()});
         system = std::make_unique<SystemInstance>(description);
         plan = std::make_unique<CompiledSystemPlan>(*system);
     }
@@ -529,7 +529,7 @@ void VerifyPhysicalInterpolation() {
 
 void VerifyValidationAndForeignIdentity() {
     SliderMaxwellFixture fixture;
-    const SystemAssemblyDescription other_description(fixture.model, *fixture.forces);
+    const SystemAssemblyDescription other_description(fixture.model, {.vehicle = fixture.forces.get()});
     const SystemInstance other_system(other_description);
     const CompiledSystemPlan other_plan(other_system);
     auto trial = fixture.system->CreateDefaultRuntimeContext(0.0);

@@ -23,6 +23,9 @@ void CalcInitialGeneralizedPositions(const multibody_model::MultibodyModel& mode
     for (const auto& joint : world_positions.ball_rpy_joints) {
         q.segment<3>(joint_start(joint.joint_name)) = joint.roll_pitch_yaw_angles_radians;
     }
+    for (const auto& joint : world_positions.prismatic_joints) {
+        q[joint_start(joint.joint_name)] = joint.displacement_meters;
+    }
 }
 
 }  // namespace orvd::configuration

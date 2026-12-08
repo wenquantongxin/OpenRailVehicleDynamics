@@ -426,6 +426,47 @@ void VerifyNestedAttachment(const ReferenceVehicle& gz18) {
     Require(model().vehicle_definition.weld_joints.empty(), "one undo must remove the nested weld");
 }
 
+void VerifyJointReactionSelections(const ReferenceVehicle& gz18) {
+    vehicle_project::SubsystemDefinition leaf;
+    leaf.vehicle_definition.rigid_bodies.push_back({.name = "body"});
+    leaf.vehicle_definition.prismatic_joints.push_back({"slide", "world", "body"});
+    auto project = PlacedProjectWithContact(gz18);
+    project.subsystems = {{"car", leaf}, {"car2", leaf}};
+    project.joint_reactions = {"car/slide", "car2/slide"};
+    VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
+    const auto expect = [&](std::vector<std::string> selections) {
+        Require(session.project().joint_reactions == selections, "incorrect joint reaction selection");
+    };
+    const ElementReference slide{ElementKind::kPrismaticJoint, "car/slide"};
+    const vehicle_project_editing::InstanceSubject car{"car"};
+    RequireAccepted(session.SetSubjectProperty(slide, "name", vehicle_project_editing::ElementOwnName{"guidance"}),
+                    "rename the selected prismatic joint");
+    expect({"car/guidance", "car2/slide"});
+    RequireAccepted(session.SetSubjectProperty(car, "name", vehicle_project_editing::ElementOwnName{"unit"}),
+                    "rename its instance");
+    expect({"unit/guidance", "car2/slide"});
+    session.Undo();
+    session.Undo();
+    expect({"car/slide", "car2/slide"});
+
+    RequireAccepted(session.SetRigidBodyAttachment("car/body",
+        JointAttachment{ElementKind::kWeldJoint, "lock", Ends("world", "body")}), "replace the selected joint");
+    expect({"car/lock", "car2/slide"});
+    RequireAccepted(session.SetRigidBodyAttachment("car/body", FreeInWorldAttachment{}), "release the body");
+    expect({"car2/slide"});
+    Require(!session.Undo(), "undoing an attachment change must retain an empty tree selection");
+    expect({"car/lock", "car2/slide"});
+    session.Undo();
+    Require(RequireAccepted(session.RemoveSubject(slide), "remove the joint") == std::vector{slide},
+            "removing an output's joint must not remove another element");
+    expect({"car2/slide"});
+    session.Undo();
+    RequireAccepted(session.RemoveSubject(car), "remove the instance containing the joint");
+    expect({"car2/slide"});
+    session.Undo();
+    expect({"car/slide", "car2/slide"});
+}
+
 // A new free rigid body takes the supplied initial position.
 void VerifyCreatingAFreeBody(const ReferenceVehicle& gz18) {
     VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
@@ -548,6 +589,7 @@ int main(int argc, char** argv) {
         VerifyUnattachedBody(gz18);
         VerifyConflictingBodyChangesNothing(gz18);
         VerifyNestedAttachment(gz18);
+        VerifyJointReactionSelections(gz18);
         VerifyCreatingAFreeBody(gz18);
         VerifyCreatingABodyWithAJoint(gz18);
         VerifyCreationRefusals(gz18);

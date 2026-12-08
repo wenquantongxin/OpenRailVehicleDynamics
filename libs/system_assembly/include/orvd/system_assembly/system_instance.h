@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,7 @@
 #include <Eigen/Dense>
 
 #include "orvd/multibody_model/multibody_applied_forces.h"
+#include "orvd/system_assembly/system_assembly_description.h"
 
 namespace orvd::multibody_model {
 class ForwardDynamicsWorkspace;
@@ -20,16 +22,12 @@ class MultibodyModel;
 }
 
 namespace orvd::forces {
-class IndependentWheelActiveTorquePlan;
-class VehicleForcePlan;
-class WheelRailContactForcePlan;
 class WheelRailContactForceWorkspace;
 }
 
 namespace orvd::system_assembly {
 
 class CompiledSystemPlan;
-class SystemAssemblyDescription;
 class SystemInstance;
 class SystemRuntimeContext;
 
@@ -126,11 +124,24 @@ class SystemContinuousStateRange {
     int size_{};
 };
 
+/// One angle per model angle parameter and one torque per declared couple,
+/// each in its own declaration order, held until the next input event.
+struct HeldInputs {
+    Eigen::VectorXd angles_radians;
+    Eigen::VectorXd torques_newton_metres;
+};
+
+/// Each supplied group replaces all of its channels. Omitted groups keep their values.
+struct HeldInputUpdate {
+    std::optional<std::span<const double>> angles_radians{};
+    std::optional<std::span<const double>> torques_newton_metres{};
+};
+
 /// The root runtime context for one `SystemInstance`.
 ///
 /// It owns exactly one time value, one multibody evaluation context, the
 /// force-element state that belongs to no body, and all admitted context-local
-/// data including held active torques. Its owner decides whether a particular
+/// data including the held inputs. Its owner decides whether a particular
 /// instance is the publicly accepted context or an integrator trial context.
 /// The multibody context in turn owns the G21 state store; this class does not
 /// mirror q or v. The model-bound forward-dynamics workspace and the scratch
@@ -151,8 +162,13 @@ class SystemRuntimeContext {
 
     /// Each series element's reference-end force in newtons, along its
     /// declared axis or its current endpoint line according to its family.
-    [[nodiscard]] const Eigen::VectorXd& series_spring_damper_forces() const {
-        return series_spring_damper_forces_;
+    [[nodiscard]] auto series_spring_damper_forces() const {
+        return internal_state_.head(internal_state_counts_.series_force);
+    }
+
+    /// Relaxed lateral force on each wheel along its leftward tyre axis, in newtons.
+    [[nodiscard]] auto tyre_lateral_forces() const {
+        return internal_state_.tail(internal_state_counts_.tyre_lateral_force);
     }
 
     /// The nominal force each translational element is preloaded with, three
@@ -162,12 +178,7 @@ class SystemRuntimeContext {
         return nominal_forces_;
     }
 
-    /// The already-conditioned wheel-side torques held between controller
-    /// events.  This fixed-layout context-local input is not part of [q;v;z].
-    [[nodiscard]] const Eigen::VectorXd&
-    held_independent_wheel_active_torques_newton_metres() const {
-        return held_independent_wheel_active_torques_newton_metres_;
-    }
+    [[nodiscard]] const HeldInputs& held_inputs() const { return held_inputs_; }
 
     [[nodiscard]] double time_seconds() const { return time_seconds_; }
 
@@ -189,7 +200,7 @@ class SystemRuntimeContext {
     SystemRuntimeContext(internal::SystemIdentity issuer,
                          const multibody_model::MultibodyModel& model,
                          double initial_time_seconds,
-                         int series_spring_damper_force_state_count,
+                         InternalStateCounts internal_state_counts,
                          int nominal_force_component_count,
                          int held_active_torque_count,
                          int body_wrench_count,
@@ -202,22 +213,21 @@ class SystemRuntimeContext {
         multibody_context_;
     std::unique_ptr<multibody_model::ForwardDynamicsWorkspace>
         forward_dynamics_workspace_;
-    Eigen::VectorXd series_spring_damper_forces_;
+    InternalStateCounts internal_state_counts_;
+    Eigen::VectorXd internal_state_;
     /// Context-local, written by start-up assembly and read thereafter.  It is
     /// not part of the continuous state and nothing integrates it; the system
     /// bridge explicitly copies it into its trial context so RHS evaluations
     /// nevertheless see the accepted value.
     Eigen::VectorXd nominal_forces_;
-    /// Context-local zero-order-held input. G73 only stores and applies these
-    /// values; command conditioning and event updates belong to later goals.
-    Eigen::VectorXd held_independent_wheel_active_torques_newton_metres_;
+    HeldInputs held_inputs_;
     /// The wrenches the force plan produces, sized once. It belongs to the
     /// context so that two contexts of one system never write one buffer.
     std::vector<multibody_model::AppliedBodyWrench> body_wrenches_;
     std::unique_ptr<forces::WheelRailContactForceWorkspace>
         contact_force_workspace_;
     std::vector<double> wheel_rail_projection_station_hints_meters_;
-    Eigen::VectorXd series_force_derivatives_;
+    Eigen::VectorXd internal_state_derivatives_;
     /// Scratch for the multibody facade's own [qdot; vdot], which is shorter
     /// than this system's state.  It belongs to the context and not to the
     /// frozen plan, so two contexts never write the same buffer.
@@ -261,29 +271,40 @@ class SystemInstance {
     SystemInstance(SystemInstance&&) = delete;
     SystemInstance& operator=(SystemInstance&&) = delete;
 
+    [[nodiscard]] const multibody_model::MultibodyModel& multibody_model() const {
+        return *multibody_model_;
+    }
+
     /// The vehicle's force elements, or null when the system carries none.
     [[nodiscard]] const forces::VehicleForcePlan* force_plan() const {
-        return force_plan_;
+        return force_plans_.vehicle;
     }
 
     [[nodiscard]] const forces::WheelRailContactForcePlan* contact_force_plan()
         const {
-        return contact_force_plan_;
+        return force_plans_.wheel_rail;
     }
 
-    [[nodiscard]] const forces::IndependentWheelActiveTorquePlan*
-    active_torque_plan() const {
-        return active_torque_plan_;
+    [[nodiscard]] const forces::ActiveTorqueCouplePlan* active_torque_plan() const {
+        return force_plans_.active_torque;
+    }
+
+    [[nodiscard]] const forces::TyreRoadContactForcePlan* tyre_road_contact_force_plan() const {
+        return force_plans_.tyre_road;
+    }
+
+    [[nodiscard]] const SystemBodyWrenchLayout& body_wrench_layout() const {
+        return body_wrench_layout_;
     }
 
     [[nodiscard]] int vehicle_body_wrench_count() const {
-        return vehicle_body_wrench_count_;
+        return body_wrench_layout_.vehicle.size;
     }
     [[nodiscard]] int contact_body_wrench_count() const {
-        return contact_body_wrench_count_;
+        return body_wrench_layout_.wheel_rail.size;
     }
     [[nodiscard]] int active_torque_body_wrench_count() const {
-        return active_torque_body_wrench_count_;
+        return body_wrench_layout_.active_torque.size;
     }
     [[nodiscard]] int held_active_torque_count() const {
         return held_active_torque_count_;
@@ -299,6 +320,8 @@ class SystemInstance {
     /// contiguous vector.  A size of zero says the system declared none.
     [[nodiscard]] SystemContinuousStateRange
     series_spring_damper_force_state_range() const;
+    [[nodiscard]] SystemContinuousStateRange tyre_lateral_force_state_range() const;
+    [[nodiscard]] SystemContinuousStateRange internal_state_range() const;
 
     /// Resolves a force-element name once at setup time.  Evaluation remains
     /// entirely ordinal and performs no string lookup.
@@ -380,21 +403,17 @@ class SystemInstance {
         const Eigen::Vector3d&
             nominal_force_on_reference_end_in_reference_frame_newtons) const;
 
-    /// Atomically replaces every named held independent-wheel active torque.
-    ///
-    /// The caller supplies the frozen plan order. Every entry is validated
-    /// before any write; a foreign context, wrong count or non-finite value
-    /// leaves the complete held vector unchanged.
-    void SetHeldIndependentWheelActiveTorques(
-        SystemRuntimeContext& context,
-        std::span<const double> held_wheel_torques_newton_metres) const;
+    /// Sets the supplied held inputs together at an event boundary.
+    /// A foreign context, wrong count or non-finite input leaves both groups
+    /// and their frame poses unchanged.
+    void SetHeldInputs(SystemRuntimeContext& context, HeldInputUpdate update) const;
 
     /// Copies every currently admitted item of context-local data.
     ///
     /// These are joint damping, translational-element nominal forces and held
-    /// independent-wheel active torques. Time, q, v, z, projection history and
-    /// evaluation scratch are deliberately not copied. Both context identities
-    /// are checked before any destination category is written.
+    /// inputs, including the corresponding input-frame poses. Time, q, v, z,
+    /// projection history and evaluation scratch are deliberately not copied.
+    /// Both identities are checked before any destination category is written.
     void CopyContextLocalData(const SystemRuntimeContext& source,
                               SystemRuntimeContext& destination) const;
 
@@ -411,15 +430,10 @@ class SystemInstance {
     const multibody_model::MultibodyModel* multibody_model_;
     int generalized_position_count_{};
     int generalized_velocity_count_{};
-    int series_spring_damper_force_state_count_{};
+    InternalStateCounts internal_state_counts_;
     int nominal_force_component_count_{};
-    const forces::VehicleForcePlan* force_plan_{nullptr};
-    const forces::WheelRailContactForcePlan* contact_force_plan_{nullptr};
-    const forces::IndependentWheelActiveTorquePlan* active_torque_plan_{
-        nullptr};
-    int vehicle_body_wrench_count_{};
-    int contact_body_wrench_count_{};
-    int active_torque_body_wrench_count_{};
+    SystemForcePlans force_plans_;
+    SystemBodyWrenchLayout body_wrench_layout_;
     int held_active_torque_count_{};
 };
 

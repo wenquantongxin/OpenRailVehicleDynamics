@@ -112,6 +112,7 @@ constexpr std::string_view kRecord = R"json({
       "rotation_in_body_frame": {"form": "aligned_with_body"}
     }
   ],
+  "angle_driven_frames": [],
   "revolute_joints": [
     {
       "name": "front_bogie_leading_left_axlebox_pivot_joint",
@@ -130,6 +131,7 @@ constexpr std::string_view kRecord = R"json({
         {"x": 0.1, "y": -0.2, "z": 0.3}
     }
   ],
+  "prismatic_joints": [],
   "weld_joints": [
     {
       "name": "front_carbody_interface_body_weld",
@@ -202,6 +204,8 @@ constexpr std::string_view kRecord = R"json({
         {"x": 10.0, "y": 11.0, "z": 12.0}
     }
   ],
+  "active_torque_couples": [],
+  "tyre_road_contacts": [],
   "point_to_point_linear_spring_dampers": [{
     "name":"linear_link", "reference_frame_name":"longibar_child_frame",
     "opposite_frame_name":"carbody", "nominal_length_meters":0.8,
@@ -387,6 +391,16 @@ void CheckRejections(const std::filesystem::path& path) {
         std::vector<std::string> fragments;
     };
     const std::vector<RejectionCase> cases{
+        {ReplaceOnce(valid, R"("angle_driven_frames": [])", R"("angle_driven_frames": [{
+            "name":"input_frame", "parent_frame_name":"carbody", "angle_channel_name":"part/angle",
+            "zero_position_in_parent_frame_meters":{"x":0,"y":0,"z":0},
+            "zero_rotation_in_parent_frame":{"form":"aligned_with_body"},
+            "axis_in_parent_frame":{"x":0,"y":0,"z":1}}])"),
+         {"$.angle_driven_frames[0].angle_channel_name", "part/angle", "local name"}},
+        {ReplaceOnce(valid, R"("active_torque_couples": [])", R"("active_torque_couples": [{
+            "channel_name":"part/torque", "axis_provider_body_name":"carbody",
+            "driven_body_name":"longibar", "reaction_body_name":"front_carbody_interface_body"}])"),
+         {"$.active_torque_couples[0].channel_name", "part/torque", "local name"}},
         // One nested duplicate proves this loader uses the shared strict-JSON
         // boundary. Its generic syntax, number and NUL cases are already owned
         // by that boundary's track-configuration gate; repeating them here

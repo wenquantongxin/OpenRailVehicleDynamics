@@ -127,9 +127,10 @@ IrwFullStateControlEventSession::ApplyPeriodicUpdate(
     IrwFullStateControlEventAudit audit = ComputeCandidate(
         IrwFullStateControlEventKind::kPeriodic,
         next_periodic_event_ordinal_, expected_time, accepted_context);
-    assembled_->system().SetHeldIndependentWheelActiveTorques(
+    assembled_->system().SetHeldInputs(
         accepted_context,
-        audit.conditioning_result.actual_wheel_torques_newton_metres);
+        {.torques_newton_metres =
+             audit.conditioning_result.actual_wheel_torques_newton_metres});
     controller_state_ = audit.controller_result.next_state;
     conditioner_memory_newton_metres_ =
         audit.conditioning_result.next_drive_side_torque_memory_newton_metres;

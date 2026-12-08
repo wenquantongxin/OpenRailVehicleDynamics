@@ -4,9 +4,11 @@
 #include <string>
 #include <vector>
 
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_vehicle_contact_record.h"
 #include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/make_vehicle_project_from_vehicle_definition.h"
+#include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
@@ -78,6 +80,19 @@ int main(int argc, char** argv) {
             std::fprintf(stderr,
                          "installed vehicle project did not place, check, generate and save the "
                          "vehicle it imported\n");
+            return 1;
+        }
+        const auto vtt = vehicle_project::ReadProjectDocument(
+            data_root / "vehicle_library/vtt/subsystem.json", data_root);
+        const auto assembled = configuration::AssembleMechanicalSystem(
+            vehicle_project::ResolveProjectAssemblyInput(vtt.model, 9.81, {}, {}));
+        const auto& model = assembled.vehicle_system->model();
+        const auto* torque = assembled.vehicle_system->active_torque_plan();
+        if (model.num_rigid_bodies() != 27 || model.angle_parameter_names().size() != 6 ||
+            !torque || torque->channel_count() != 12 || model.num_generalized_positions() != 37 ||
+            model.num_generalized_velocities() != 36 ||
+            assembled.vehicle_system->system().internal_state_range().size() != 12) {
+            std::fputs("installed VTT body, input or state counts differ\n", stderr);
             return 1;
         }
         std::puts("installed vehicle project smoke passed");

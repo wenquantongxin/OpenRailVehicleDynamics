@@ -209,8 +209,9 @@ template <class Edit>
 auto VehicleProjectEditingSession::EditModel(const std::string& owner, bool preserves_mechanics,
                                              Edit edit, std::optional<SelectionChange> rename) {
     auto edited = project_;
+    auto reference_change = rename;
     auto result = WithEditableModel(edited, owner, [&](auto& model) {
-        auto changed = edit(model);
+        auto changed = edit(model, reference_change);
         if (changed && preserves_mechanics && !owner.empty()) {
             const auto& before = vehicle_project::SubsystemInstanceAt(project_.subsystems, owner).model;
             internal::RestoreDefaultCubes(before.visual_definition, model);
@@ -226,13 +227,15 @@ auto VehicleProjectEditingSession::EditModel(const std::string& owner, bool pres
         return result;
     }
     Qualify(*result, owner);
-    if (rename) {
-        if (const auto* element = std::get_if<ElementReference>(&*rename->before))
-            internal::RedirectReferences(edited, *element,
-                std::get<ElementReference>(*rename->after).name);
-        else
-            internal::RedirectSubsystemReferences(edited, std::get<InstanceSubject>(*rename->before).path,
-                std::get<InstanceSubject>(*rename->after).path);
+    if (reference_change) {
+        if (const auto* element = std::get_if<ElementReference>(&*reference_change->before)) {
+            if (reference_change->after)
+                internal::RedirectReferences(edited, *element, std::get<ElementReference>(*reference_change->after).name);
+            else
+                internal::UpdateJointReactionReferences(edited, element->name, element->kind);
+        } else
+            internal::RedirectSubsystemReferences(edited, std::get<InstanceSubject>(*reference_change->before).path,
+                std::get<InstanceSubject>(*reference_change->after).path);
     }
     AdoptEdit(std::move(edited), preserves_mechanics, std::move(rename));
     return result;
@@ -245,7 +248,7 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
     const auto [owner, old_name] = OwnerAndName(subject.path);
     if (old_name == name)
         return subject;
-    const auto rename = [&](auto& model) -> std::expected<InstanceSubject, SubjectEditRefusal> {
+    const auto rename = [&](auto& model, auto&) -> std::expected<InstanceSubject, SubjectEditRefusal> {
         if (std::ranges::find(model.subsystems, name, &vehicle_project::SubsystemInstance::name) !=
             model.subsystems.end())
             return std::unexpected(SubjectEditRefusal{
@@ -282,7 +285,7 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
             rename = SelectionChange{subject, ElementReference{
                 element->kind, vehicle_project::SubsystemObjectAddress(owner, new_name->name)}};
         const ElementReference local{element->kind, name};
-        return EditModel(owner, internal::IsVisualPart(local.kind), [&](auto& model) {
+        return EditModel(owner, internal::IsVisualPart(local.kind), [&](auto& model, auto&) {
             return internal::AssignElementProperty(model, local, property_name, value)
                 .and_then([&](const ElementReference& result) {
                     return ValidateEditedElement(model, result, std::string(property_name));
@@ -305,7 +308,7 @@ std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession
             ElementReference{kind, vehicle_project::SubsystemObjectAddress(owner, name)},
             std::nullopt, std::move(*reason)});
     }
-    return EditModel(owner, internal::IsVisualPart(kind), [&](auto& model) {
+    return EditModel(owner, internal::IsVisualPart(kind), [&](auto& model, auto&) {
         return internal::CreateElement(model, kind, name, properties)
             .and_then([&](const ElementReference& element) {
                 return ValidateEditedElement(model, element, std::nullopt);
@@ -316,7 +319,7 @@ std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession
 std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession::AddRigidBody(
     const std::string& name, const PropertyValuesByName& properties,
     const RigidBodyAttachmentChoice& attachment, const std::string& owner) {
-    return EditModel(owner, false, [&](auto& model) {
+    return EditModel(owner, false, [&](auto& model, auto&) {
         return internal::CreateRigidBodyWithAttachment(model, name, properties, attachment);
     });
 }
@@ -325,8 +328,16 @@ std::expected<std::optional<ElementReference>, SubjectEditRefusal>
 VehicleProjectEditingSession::SetRigidBodyAttachment(const std::string& body_name,
                                                      const RigidBodyAttachmentChoice& attachment) {
     const auto [owner, name] = OwnerAndName(body_name);
-    return EditModel(owner, false, [&](auto& model) {
-        return internal::ChangeRigidBodyAttachment(model, name, attachment);
+    return EditModel(owner, false, [&](auto& model, auto& change) {
+        std::optional<ElementReference> previous;
+        auto changed = internal::ChangeRigidBodyAttachment(model, name, attachment, &previous);
+        if (changed && previous) {
+            Qualify(previous, owner);
+            auto next = *changed;
+            Qualify(next, owner);
+            change = SelectionChange{*previous, next};
+        }
+        return changed;
     });
 }
 
@@ -352,6 +363,7 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const PropertySubject& 
     auto edited = project_;
     std::map<std::string, std::vector<ElementReference>> by_owner;
     for (const auto& element : *removed) {
+        internal::UpdateJointReactionReferences(edited, element.name, element.kind);
         const auto [owner, name] = OwnerAndName(element.name);
         by_owner[owner].push_back({element.kind, name});
     }
@@ -368,6 +380,7 @@ VehicleProjectEditingSession::CollectRemovalConsequences(const PropertySubject& 
                 Title{.en = "The body will regain its default cube.", .zh = "刚体将恢复默认立方体。"};
     }
     if (const auto* instance = std::get_if<InstanceSubject>(&subject)) {
+        internal::UpdateJointReactionReferences(edited, instance->path, {});
         const auto [owner, name] = OwnerAndName(instance->path);
         WithEditableModel(edited, owner, [&](auto& local) {
             vehicle_project::EraseSubsystemInstance(local, name);
@@ -508,8 +521,8 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     report.coverage_statements.emplace_back(
         "Simulation timing, integration parameters and internal step budget.");
     try {
-        configuration::RequireValidSimulationSettings(
-            project_.simulation, internal::SeriesForceElementCount(project_) != 0);
+        const auto counts = internal::CountForceStates(project_);
+        configuration::RequireValidSimulationSettings(project_.simulation, counts.series != 0, counts.tyres != 0);
     } catch (const configuration::SimulationSettingsError& error) {
         report.refusals.push_back({ProjectSettings::kSimulationSettings,
                                    std::string(internal::SimulationPropertyForField(error.field)),

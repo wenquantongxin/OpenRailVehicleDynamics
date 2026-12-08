@@ -21,8 +21,11 @@ struct OdeIntegrationParameters {
     double generalized_position_absolute_tolerance;
     double generalized_velocity_absolute_tolerance;
     double series_force_absolute_tolerance_newtons;
+    // Required by the tyre lateral force state family. Zero denotes an unspecified tolerance.
+    double tyre_lateral_force_absolute_tolerance_newtons{};
     [[nodiscard]] integrators::ContinuousStateErrorTolerances MakeErrorTolerances(
-        int position_count, int velocity_count, int series_force_state_count) const;
+        int position_count, int velocity_count, int series_force_state_count,
+        int tyre_lateral_force_state_count = 0) const;
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 
@@ -75,10 +78,10 @@ class SimulationSettingsError : public std::invalid_argument {
 [[nodiscard]] std::string_view IntegrationMethodWord(const IntegrationMethod& method);
 [[nodiscard]] OdeIntegrationMethod OdeMethodFromWord(std::string_view word);
 void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
-                                       bool include_series_force_parameters);
+                                       bool has_series_force_states, bool has_tyre_states = false);
 // One uninterrupted advance covers the entire run, including any shorter final step.
 void RequireValidSimulationSettings(const SimulationSettings& settings,
-                                    bool has_series_force_states);
+                                    bool has_series_force_states, bool has_tyre_states = false);
 
 [[nodiscard]] SimulationSettings ReadSimulationSettings(const std::filesystem::path& path);
 

@@ -5,14 +5,24 @@
 
 namespace orvd::vehicle_project_editing::internal {
 
+struct ForceStateCounts {
+    std::size_t series;
+    std::size_t tyres;
+};
+
 template <typename Model>
-std::size_t SeriesForceElementCount(const Model& model) {
+ForceStateCounts CountForceStates(const Model& model) {
     const auto& definition = model.vehicle_definition;
-    auto count = definition.series_spring_viscous_dampers.size() +
-                 definition.point_to_point_series_spring_bilinear_dampers.size();
-    for (const auto& instance : model.subsystems)
-        count += SeriesForceElementCount(instance.model);
-    return count;
+    ForceStateCounts counts{
+        definition.series_spring_viscous_dampers.size() +
+            definition.point_to_point_series_spring_bilinear_dampers.size(),
+        definition.tyre_road_contacts.size()};
+    for (const auto& instance : model.subsystems) {
+        const auto child = CountForceStates(instance.model);
+        counts.series += child.series;
+        counts.tyres += child.tyres;
+    }
+    return counts;
 }
 
 std::string_view SimulationPropertyForField(std::string_view field);

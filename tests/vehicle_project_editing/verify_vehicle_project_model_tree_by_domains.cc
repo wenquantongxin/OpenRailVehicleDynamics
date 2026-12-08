@@ -145,6 +145,13 @@ std::vector<ElementReference> OutlineElements(const VehicleProject& project,
     return elements;
 }
 
+std::vector<ElementReference> ForceElementRows(const VehicleProject& project) {
+    auto elements = OutlineElements(project, kForceElementKinds);
+    for (const auto& couple : project.vehicle_definition.active_torque_couples)
+        elements.push_back({ElementKind::kActiveTorqueCouple, couple.channel_name});
+    return elements;
+}
+
 bool SameElements(std::vector<ElementReference> first, std::vector<ElementReference> second) {
     const auto order = [](const ElementReference& left, const ElementReference& right) {
         return std::pair(left.kind, left.name) < std::pair(right.kind, right.name);
@@ -396,8 +403,8 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
     const ModelTreeNode& force_elements = DomainTitled(tree, "Force elements");
     Require(
         OffersExactly(force_elements, kForceElementKinds) &&
-            ElementsOf(force_elements.children) == OutlineElements(project, kForceElementKinds) &&
-            force_elements.children.size() == OutlineElements(project, kForceElementKinds).size(),
+            ElementsOf(force_elements.children) == ForceElementRows(project) &&
+            force_elements.children.size() == ForceElementRows(project).size(),
         vehicle_name +
             ": the force elements are not one list in outline order offering "
             "every force element kind");
@@ -519,7 +526,7 @@ void VerifyTreeFollowsEdits(const ReferenceVehicle& gz18) {
             "creating a force element was refused");
     const std::vector<ModelTreeNode> after_creation = tree();
     Require(ElementsOf(DomainTitled(after_creation, "Force elements").children) ==
-                    OutlineElements(session.project(), kForceElementKinds) &&
+                    ForceElementRows(session.project()) &&
                 RowOf(after_creation, spring) != nullptr,
             "a created force element is not in the one list of force elements");
 
@@ -682,7 +689,7 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     Require(nested.size() == 1 && nested.front().subject == PropertySubject{InstanceSubject{"first/inner"}},
             "the nested instance is missing or has the wrong address");
     const auto& contents = nested.front().children;
-    const auto name = leaf.contact_declaration->carriers.front().carrier_name;
+    const auto name = leaf.wheel_rail_contact_declaration->carriers.front().carrier_name;
     Require(RowOf(contents, {ElementKind::kRigidBody, "first/inner/" + name}) &&
                 RowOf(contents, {ElementKind::kContactCarrier, "first/inner/" + name}) &&
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),

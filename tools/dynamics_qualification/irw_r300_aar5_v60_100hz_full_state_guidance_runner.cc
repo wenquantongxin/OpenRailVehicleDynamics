@@ -37,7 +37,7 @@
 #include "orvd/configuration/load_irw_full_state_wheel_speed_guidance_controller.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_wheel_drive_torque_command_conditioner.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_model/multibody_applied_forces.h"
@@ -847,7 +847,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
         observation_clock, observation_times_seconds,
         assembled.model().num_generalized_positions(),
         assembled.model().num_generalized_velocities(),
-        assembled.force_plan().series_spring_damper_force_state_count());
+        assembled.system().internal_state_range().size());
     state_writer.Append(0, integration_initial_state);
     summary.data_and_metadata_write_wall_seconds +=
         ElapsedSeconds(state_writer_begin, Clock::now());

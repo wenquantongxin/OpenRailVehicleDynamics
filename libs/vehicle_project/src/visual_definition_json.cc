@@ -271,9 +271,9 @@ ProjectVisuals CollectProjectVisuals(const SubsystemDefinition& model) {
                 visuals.wheel_sections.push_back({definition, {}});
                 section = std::prev(visuals.wheel_sections.end());
             }
-            if (definition.contact_declaration) {
+            if (definition.wheel_rail_contact_declaration) {
                 auto& interfaces = section->interfaces;
-                for (const auto& interface : definition.contact_declaration->interfaces)
+                for (const auto& interface : definition.wheel_rail_contact_declaration->interfaces)
                     interfaces.push_back(SubsystemObjectAddress(path, interface.interface_name));
             }
         }

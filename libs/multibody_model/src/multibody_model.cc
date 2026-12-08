@@ -1,5 +1,6 @@
 #include "orvd/multibody_model/multibody_model.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -54,8 +55,9 @@ internal::ModelIdentity NextModelIdentity() {
 }
 
 /// The pose as the rigid tree wants it, from the pose as the model states it.
-drake::math::RigidTransform<double> ToRigidTransform(
-    const multibody_runtime::FixedFramePoseParameters& pose) {
+drake::math::RigidTransform<double> CheckedFramePose(
+    const multibody_runtime::FixedFramePoseParameters& pose, const std::string& name) {
+    multibody_runtime::ThrowIfNotAValidFixedFramePose(pose, "frame '" + name + "'");
     return drake::math::RigidTransform<double>(
         drake::math::RotationMatrix<double>(pose.R_PF), pose.p_PoFo_P);
 }
@@ -268,6 +270,27 @@ class MultibodyModel::Implementation {
     std::vector<drake::multibody::FrameIndex> tree_frame_;
     std::vector<drake::multibody::JointIndex> tree_joint_;
     std::vector<JointType> joint_kind_;
+    std::vector<MechanicalCoordinateBlock> coordinate_blocks_;
+
+    struct AngleDrivenFrame {
+        const drake::multibody::FixedOffsetFrame<double>& frame;
+        multibody_runtime::FixedFramePoseParameters zero_pose;
+        Eigen::Vector3d axis_in_parent;
+        std::size_t parameter_index;
+    };
+    std::vector<std::string> angle_parameter_names_;
+    std::vector<AngleDrivenFrame> angle_driven_frames_;
+
+    struct FrameAngle {
+        std::string_view name;
+        Eigen::Vector3d axis_in_parent;
+    };
+
+    FrameHandle RegisterFixedFrame(
+        std::string_view name, FrameHandle parent,
+        const multibody_runtime::FixedFramePoseParameters& pose_in_parent,
+        const std::optional<FrameAngle>& angle = std::nullopt);
+    void BuildCoordinateBlocks();
 };
 
 MultibodyModel::MultibodyModel()
@@ -339,50 +362,61 @@ FrameHandle MultibodyModel::body_frame(RigidBodyHandle body) const {
 FrameHandle MultibodyModel::AddFixedFrame(
     std::string_view name, FixedFrameOwner owner,
     const multibody_runtime::FixedFramePoseParameters& pose_in_parent) {
-    Implementation& model = *implementation_;
-    model.ThrowIfNotBuildable("add a fixed frame");
+    implementation_->ThrowIfNotBuildable("add a fixed frame");
+    const auto* body = std::get_if<RigidBodyHandle>(&owner);
+    return implementation_->RegisterFixedFrame(
+        name, body ? body_frame(*body) : world_frame(), pose_in_parent);
+}
+
+FrameHandle MultibodyModel::Implementation::RegisterFixedFrame(
+    std::string_view name, FrameHandle parent,
+    const multibody_runtime::FixedFramePoseParameters& pose_in_parent,
+    const std::optional<FrameAngle>& angle) {
     const std::string frame_name(name);
     if (frame_name.empty()) {
         Reject("a frame needs a name");
     }
-    if (model.frame_by_name_.contains(frame_name)) {
+    if (frame_by_name_.contains(frame_name)) {
         Reject("there is already a frame named '" + frame_name + "'");
     }
-    const auto* body = std::get_if<RigidBodyHandle>(&owner);
-    const int parent = HandleOrdinal(body ? body_frame(*body) : world_frame());
+    const int parent_ordinal =
+        Resolve(parent, static_cast<int>(frame_names_.size()), "frame");
 
     // The whole pose is validated and never repaired. The same first-party
     // validator guards context writes, so Debug and Release accept exactly the
     // same finite translations and rotations.
-    multibody_runtime::ThrowIfNotAValidFixedFramePose(
-        pose_in_parent, "frame '" + frame_name + "'");
     const auto& tree_frame =
-        model.tree_.AddFrame<drake::multibody::FixedOffsetFrame>(
-            frame_name, model.tree_.get_frame(model.tree_frame_[parent]),
-            ToRigidTransform(pose_in_parent));
+        tree_.AddFrame<drake::multibody::FixedOffsetFrame>(
+            frame_name, tree_.get_frame(tree_frame_[parent_ordinal]),
+            CheckedFramePose(pose_in_parent, frame_name));
 
-    const int ordinal = static_cast<int>(model.frame_names_.size());
-    model.frame_names_.push_back(frame_name);
-    model.frame_by_name_.emplace(frame_name, ordinal);
-    model.frame_body_.push_back(model.frame_body_[parent]);
-    model.tree_frame_.push_back(tree_frame.index());
-    return model.MakeHandle<FrameHandle>(ordinal);
+    const int ordinal = static_cast<int>(frame_names_.size());
+    frame_names_.push_back(frame_name);
+    frame_by_name_.emplace(frame_name, ordinal);
+    frame_body_.push_back(frame_body_[parent_ordinal]);
+    tree_frame_.push_back(tree_frame.index());
+    if (angle) {
+        const auto found = std::ranges::find(angle_parameter_names_, angle->name);
+        const auto index = static_cast<std::size_t>(found - angle_parameter_names_.begin());
+        if (found == angle_parameter_names_.end()) {
+            angle_parameter_names_.emplace_back(angle->name);
+        }
+        angle_driven_frames_.push_back({tree_frame, pose_in_parent, angle->axis_in_parent, index});
+    }
+    return MakeHandle<FrameHandle>(ordinal);
 }
-
-// --- Joints ------------------------------------------------------------------
 
 namespace {
 
-/// The direction a joint moves along or about, checked before it is used.
+/// Validates and normalizes a direction before the element is registered.
 Eigen::Vector3d RequireUsableAxis(const Eigen::Vector3d& axis,
-                                  const std::string& joint_name) {
+                                  const std::string& element) {
     if (!axis.allFinite()) {
-        Reject("joint '" + joint_name + "' was given an axis that is not finite");
+        Reject(element + " was given an axis that is not finite");
     }
     const double scale = axis.cwiseAbs().maxCoeff();
     if (scale == 0.0) {
-        Reject("joint '" + joint_name +
-               "' was given a zero axis, which is not a direction and cannot be "
+        Reject(element + " was given a zero axis, which is not a direction and cannot be "
                "made into one");
     }
     // Dividing by the largest component first keeps the norm in [1, sqrt(3)].
@@ -394,6 +428,53 @@ Eigen::Vector3d RequireUsableAxis(const Eigen::Vector3d& axis,
 
 }  // namespace
 
+FrameHandle MultibodyModel::AddAngleDrivenFrame(
+    std::string_view name, FrameHandle parent,
+    const multibody_runtime::FixedFramePoseParameters& zero_pose_in_parent,
+    const Eigen::Vector3d& axis_in_parent, std::string_view angle_parameter_name) {
+    implementation_->ThrowIfNotBuildable("add an angle-driven frame");
+    if (angle_parameter_name.empty()) {
+        Reject("frame '" + std::string(name) + "' needs an angle parameter name");
+    }
+    const auto axis = RequireUsableAxis(axis_in_parent, "frame '" + std::string(name) + "'");
+    return implementation_->RegisterFixedFrame(
+        name, parent, zero_pose_in_parent, Implementation::FrameAngle{angle_parameter_name, axis});
+}
+
+std::span<const std::string> MultibodyModel::angle_parameter_names() const {
+    implementation_->ThrowIfNotFinalized("read angle parameter names");
+    return implementation_->angle_parameter_names_;
+}
+
+void MultibodyModel::SetFrameAngles(MultibodyEvaluationContext* context,
+                                    std::span<const double> angles_radians) const {
+    const Implementation& model = *implementation_;
+    model.ThrowIfNotFinalized("set frame angles");
+    Implementation::RequireOwnContext(model, context, "write frame angles into");
+    if (angles_radians.size() != model.angle_parameter_names_.size()) {
+        Reject("the number of angles differs from the number of declared angle parameters");
+    }
+    // Each composed rotation must pass the state's pose check before any
+    // frame moves. Keep those same matrices for the writes.
+    std::vector<drake::math::RigidTransformd> poses;
+    poses.reserve(model.angle_driven_frames_.size());
+    for (const auto& binding : model.angle_driven_frames_) {
+        const double angle = angles_radians[binding.parameter_index];
+        if (!std::isfinite(angle)) Reject("a frame angle is not finite");
+        auto pose = binding.zero_pose;
+        pose.R_PF = Eigen::AngleAxisd(angle, binding.axis_in_parent) *
+                    binding.zero_pose.R_PF;
+        poses.push_back(CheckedFramePose(pose, binding.frame.name()));
+    }
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+        model.tree_.SetFixedFramePoseInParentFrame(
+            &context->implementation_->mutable_tree_context(),
+            model.angle_driven_frames_[i].frame, poses[i]);
+    }
+}
+
+// --- Joints ------------------------------------------------------------------
+
 JointHandle MultibodyModel::AddRevoluteJoint(
     std::string_view name, FrameHandle parent, FrameHandle child,
     const Eigen::Vector3d& axis_in_parent,
@@ -403,7 +484,7 @@ JointHandle MultibodyModel::AddRevoluteJoint(
     const std::string joint_name(name);
     const auto [parent_body, child_body] =
         model.PrepareRelation(parent, child, joint_name);
-    const Eigen::Vector3d axis = RequireUsableAxis(axis_in_parent, joint_name);
+    const Eigen::Vector3d axis = RequireUsableAxis(axis_in_parent, "joint '" + joint_name + "'");
     if (!std::isfinite(damping_newton_metre_seconds_per_radian) ||
         damping_newton_metre_seconds_per_radian < 0.0) {
         Reject("revolute joint '" + joint_name +
@@ -433,7 +514,7 @@ JointHandle MultibodyModel::AddPrismaticJoint(
     const std::string joint_name(name);
     const auto [parent_body, child_body] =
         model.PrepareRelation(parent, child, joint_name);
-    const Eigen::Vector3d axis = RequireUsableAxis(axis_in_parent, joint_name);
+    const Eigen::Vector3d axis = RequireUsableAxis(axis_in_parent, "joint '" + joint_name + "'");
     if (!std::isfinite(damping_newton_seconds_per_metre) ||
         damping_newton_seconds_per_metre < 0.0) {
         Reject("prismatic joint '" + joint_name +
@@ -562,6 +643,49 @@ void MultibodyModel::SetGravityVector(const Eigen::Vector3d& g_W) {
 
 // --- Finalization ------------------------------------------------------------
 
+void MultibodyModel::Implementation::BuildCoordinateBlocks() {
+    using Kind = MechanicalCoordinateKind;
+    const auto reject_shape = [](const std::string& name, const auto& joint) {
+        Reject("'" + name + "' of type " + joint.type_name() +
+               " has unsupported coordinate dimensions: q=" + std::to_string(joint.num_positions()) +
+               ", v=" + std::to_string(joint.num_velocities()));
+    };
+    for (int i = 1; i < static_cast<int>(body_names_.size()); ++i) {
+        if (!is_free_[i]) continue;
+        const auto& joint = tree_.get_joint(free_body_tree_joint_[i]);
+        if (joint.num_positions() != 7 || joint.num_velocities() != 6) {
+            reject_shape(body_names_[i], joint);
+        }
+        const auto body = MakeHandle<RigidBodyHandle>(i);
+        const int q = joint.position_start();
+        const int v = joint.velocity_start();
+        coordinate_blocks_.push_back({body, Kind::kFreeQuaternion,
+            MakeRange<GeneralizedPositionRange>(q, 4), MakeRange<GeneralizedVelocityRange>(v, 3)});
+        coordinate_blocks_.push_back({body, Kind::kFreeTranslation,
+            MakeRange<GeneralizedPositionRange>(q + 4, 3), MakeRange<GeneralizedVelocityRange>(v + 3, 3)});
+    }
+    for (int i = 0; i < static_cast<int>(joint_names_.size()); ++i) {
+        const auto& joint = tree_.get_joint(tree_joint_[i]);
+        const auto classify = [&](int size, std::optional<Kind> kind) {
+            if (joint.num_positions() != size || joint.num_velocities() != size) {
+                reject_shape(joint.name(), joint);
+            }
+            if (kind) {
+                coordinate_blocks_.push_back({MakeHandle<JointHandle>(i), *kind,
+                    MakeRange<GeneralizedPositionRange>(joint.position_start(), size),
+                    MakeRange<GeneralizedVelocityRange>(joint.velocity_start(), size)});
+            }
+        };
+        switch (joint_kind_[i]) {
+            case JointType::kRevolute:  classify(1, Kind::kRevolute); break;
+            case JointType::kBallRpy:   classify(3, Kind::kBallRpy); break;
+            case JointType::kPrismatic: classify(1, Kind::kPrismatic); break;
+            case JointType::kWeld:      classify(0, std::nullopt); break;
+            default: reject_shape(joint.name(), joint);
+        }
+    }
+}
+
 void MultibodyModel::Finalize() {
     Implementation& model = *implementation_;
     model.ThrowIfNotBuildable("finalize the model");
@@ -623,7 +747,7 @@ void MultibodyModel::Finalize() {
     }
 
     model.tree_.Finalize();
-
+    model.BuildCoordinateBlocks();
     model.finalization_failed_ = false;
     model.finalized_ = true;
 }
@@ -774,11 +898,15 @@ bool MultibodyModel::IsFreeBody(RigidBodyHandle body) const {
 }
 
 // --- Coordinates -------------------------------------------------------------
-//
+
+std::span<const MechanicalCoordinateBlock> MultibodyModel::coordinate_blocks() const {
+    implementation_->ThrowIfNotFinalized("read the mechanical coordinate blocks");
+    return implementation_->coordinate_blocks_;
+}
+
 // A weld reports a start with a zero length. That start is where its
 // coordinates would have begun, which is a legitimate place to take an empty
 // block from and is not a coordinate belonging to anything.
-
 GeneralizedPositionRange MultibodyModel::GetJointPositionRange(
     JointHandle joint) const {
     const Implementation& model = *implementation_;
@@ -1508,9 +1636,7 @@ const Eigen::VectorXd& MultibodyModel::EvaluateForwardDynamics(
 
     const auto& tree_context = context.implementation_->tree_context();
     auto& computation = *workspace.implementation_;
-    model.tree_.CalcForceElementsContribution(
-        tree_context, model.tree_.EvalPositionKinematics(tree_context),
-        model.tree_.EvalVelocityKinematics(tree_context), &computation.forces_);
+    AssembleModelAppliedForces(model.tree_, tree_context, &computation.forces_);
 
     for (const AppliedBodyWrench& wrench : body_wrenches) {
         const int body_ordinal = HandleOrdinal(wrench.body);
@@ -1553,6 +1679,43 @@ const Eigen::VectorXd& MultibodyModel::EvaluateForwardDynamics(
     model.tree_.CalcArticulatedBodyAccelerations(
         tree_context, computation.aba_force_, &computation.acceleration_);
     return computation.acceleration_.get_vdot();
+}
+
+std::vector<JointReaction> MultibodyModel::CalcJointReactions(
+    const MultibodyEvaluationContext& context,
+    std::span<const AppliedBodyWrench> body_wrenches,
+    ForwardDynamicsWorkspace& workspace) const {
+    const auto& vdot = EvaluateForwardDynamics(context, body_wrenches, {}, {}, workspace);
+    const auto& forces = workspace.implementation_->forces_;
+    auto& scratch = *context.implementation_;
+    const auto& tree_context = scratch.tree_context();
+    auto& reactions = scratch.mutable_reactions();
+    Eigen::VectorXd required_generalized_forces(vdot.size());
+    implementation_->tree_.CalcInverseDynamics(
+        tree_context, vdot, forces.body_forces(), forces.generalized_forces(),
+        &scratch.mutable_accelerations(), &reactions, &required_generalized_forces);
+
+    std::vector<JointReaction> result;
+    result.reserve(implementation_->tree_joint_.size());
+    for (const auto& joint_index : implementation_->tree_joint_) {
+        const auto& joint = implementation_->tree_.get_joint(joint_index);
+        const auto& mobilizer = joint.GetMobilizerInUse();
+        const auto& mobod = mobilizer.mobod();
+        const auto& child_frame = joint.frame_on_child();
+        const auto& outboard_frame = mobilizer.outboard_frame();
+        auto wrench = reactions[mobod.index()];
+        if (outboard_frame.index() != child_frame.index()) {
+            const Eigen::Vector3d offset_in_world =
+                child_frame.CalcPoseInWorld(tree_context).translation() -
+                outboard_frame.CalcPoseInWorld(tree_context).translation();
+            wrench.ShiftInPlace(offset_in_world);
+        }
+        if (mobod.is_reversed()) wrench = -wrench;
+        result.push_back({implementation_->MakeHandle<JointHandle>(
+                              static_cast<int>(result.size())),
+                          wrench.translational(), wrench.rotational()});
+    }
+    return result;
 }
 
 void MultibodyModel::CalcGeneralizedVelocityDerivatives(

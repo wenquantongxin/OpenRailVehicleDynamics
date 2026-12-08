@@ -1,0 +1,151 @@
+#include "passive_simulation_metadata.h"
+
+#include <iomanip>
+#include <limits>
+#include <optional>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "orvd/configuration/assembled_vehicle_system.h"
+#include "orvd/configuration/simulation_sample_clock.h"
+#include "orvd/forces/tyre_road_contact_force_plan.h"
+#include "orvd/scene_observation/body_state.h"
+#include "orvd/system_assembly/compiled_system_plan.h"
+#include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "orvd/vehicle_simulation/spring_observations.h"
+#include "simulation_result_columns.h"
+
+namespace orvd::vehicle_simulation {
+
+nlohmann::json WorldBodyObservationContract(const std::vector<std::string>& names) {
+    return {{"file", kObservationsFile},
+            {"row_join_key", kObservationJoinKey},
+            {"body_names", names},
+            {"reference_frame", "world"},
+            {"orientation", "world_from_body_wxyz"}};
+}
+
+namespace {
+
+std::ofstream OpenSampleTable(const std::filesystem::path& path) {
+    auto output = OpenSimulationResultFile(path);
+    output << std::setprecision(std::numeric_limits<double>::max_digits10);
+    WriteSampleColumns(output);
+    return output;
+}
+
+class TyreTable {
+ public:
+    TyreTable(const std::filesystem::path& directory, const forces::TyreRoadContactForcePlan& plan)
+        : plan_(plan), values_(plan.tyre_count()), output_(OpenSampleTable(directory / kTyreObservationsFile)) {
+        output_ << '\t' << kElementNameColumn;
+        WriteQuantityColumns(output_, kTyreColumns);
+        output_ << '\n';
+    }
+
+    void Sample(std::size_t index, std::uint64_t nanoseconds, double seconds,
+                const multibody_model::MultibodyEvaluationContext& context,
+                const Eigen::Ref<const Eigen::VectorXd>& lateral_forces) {
+        plan_.CalcObservations(context, lateral_forces, values_);
+        for (int tyre = 0; tyre < plan_.tyre_count(); ++tyre) {
+            const auto& value = values_[tyre];
+            output_ << index << '\t' << nanoseconds << '\t' << seconds << '\t' << plan_.tyre_name(tyre)
+                    << '\t' << value.normal_force_newtons << '\t' << value.longitudinal_force_newtons
+                    << '\t' << value.longitudinal_slip << '\t' << value.sideslip_tangent
+                    << '\t' << value.travel_angle_radians << '\t' << value.spin_radians_per_second << '\n';
+        }
+    }
+
+    void Close() { output_.close(); }
+
+ private:
+    const forces::TyreRoadContactForcePlan& plan_;
+    std::vector<forces::TyreRoadContactObservation> values_;
+    std::ofstream output_;
+};
+
+}  // namespace
+
+void ApplySampleHeldInputs(const system_assembly::SystemInstance& system,
+                           system_assembly::SystemRuntimeContext& context,
+                           const SampleHeldInputs& inputs, std::size_t sample) {
+    if (!inputs) return;
+    const auto& value = inputs(sample);
+    system.SetHeldInputs(context, {
+        .angles_radians = std::span(value.angles_radians.data(), value.angles_radians.size()),
+        .torques_newton_metres = std::span(value.torques_newton_metres.data(), value.torques_newton_metres.size())});
+}
+
+MechanicalObservations WriteMechanicalObservations(
+    const std::filesystem::path& directory, const system_assembly::SystemInstance& system,
+    const system_assembly::CompiledSystemPlan& plan, const system_assembly::SystemRuntimeContext& accepted,
+    const configuration::SimulationSampleClock& clock, std::span<const double> times,
+    const Eigen::Ref<const Eigen::MatrixXd>& states, const PassiveContactObservationPlan* wheel_rail,
+    const SampleHeldInputs& held_inputs_at_sample, std::span<const configuration::JointReactionOutput> joints) {
+    std::optional<TyreTable> tyres;
+    if (const auto* tyre_plan = system.tyre_road_contact_force_plan())
+        tyres.emplace(directory, *tyre_plan);
+
+    std::ofstream reactions;
+    if (!joints.empty()) {
+        reactions = OpenSampleTable(directory / kJointReactionsFile);
+        reactions << '\t' << kElementNameColumn;
+        WriteQuantityColumns(reactions, kJointReactionColumns);
+        reactions << '\n';
+    }
+    const auto sample_loads = [&](std::size_t index, std::uint64_t ns, double seconds,
+                                  system_assembly::SystemRuntimeContext& context) {
+        if (tyres) {
+            const auto component = system.GetMultibodyComponentView(context, system.multibody_component());
+            tyres->Sample(index, ns, seconds, component.context(), context.tyre_lateral_forces());
+        }
+        if (!joints.empty()) {
+            const auto all = plan.CalcJointReactions(context);
+            for (const auto& joint : joints) {
+                const auto& wrench = all[joint.reaction_index];
+                reactions << index << '\t' << ns << '\t' << seconds << '\t' << joint.address;
+                for (double value : wrench.force_in_world_newtons) reactions << '\t' << value;
+                for (double value : wrench.torque_in_world_newton_metres) reactions << '\t' << value;
+                reactions << '\n';
+            }
+        }
+    };
+
+    MechanicalObservations result;
+    if (wheel_rail) {
+        result.wheel_rail.emplace(wheel_rail->Replay(accepted, clock, times, states,
+            [&](const VehicleContactSample& sample, system_assembly::SystemRuntimeContext& context) {
+                sample_loads(sample.sample_index, sample.time_nanoseconds, sample.time_seconds, context);
+            }, held_inputs_at_sample));
+    } else {
+        auto context = system.CreateDefaultRuntimeContext(0.0);
+        system.CopyContextLocalData(accepted, *context);
+        const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
+        scene_observation::BodyStateSampler bodies(component.model());
+        SpringObservationSamples springs(system.force_plan(), times.size());
+        auto output = OpenSampleTable(directory / kObservationsFile);
+        for (const auto& name : bodies.names())
+            WriteQuantityColumns(output, kWorldBodyColumns, name);
+        output << '\n';
+        for (std::size_t i = 0; i < times.size(); ++i) {
+            ApplySampleHeldInputs(system, *context, held_inputs_at_sample, i);
+            system.SetTimeAndContinuousState(*context, times[i], states.col(static_cast<Eigen::Index>(i)));
+            const auto ns = clock.TargetTimeNanoseconds(i);
+            sample_loads(i, ns, times[i], *context);
+            springs.Sample(i, ns, times[i], component.context());
+            output << i << '\t' << ns << '\t' << times[i];
+            for (const auto& body : bodies.Sample(component.context()))
+                WriteWorldBodyState(output, body);
+            output << '\n';
+        }
+        output.close();
+        springs.WriteTables(directory);
+        result.world_body_names = bodies.names();
+    }
+    if (tyres) tyres->Close();
+    if (reactions.is_open()) reactions.close();
+    return result;
+}
+
+}  // namespace orvd::vehicle_simulation

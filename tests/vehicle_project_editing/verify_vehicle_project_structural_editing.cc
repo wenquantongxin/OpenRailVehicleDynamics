@@ -257,6 +257,11 @@ std::vector<ElementReference> ExpectedRemovalOfBody(const VehicleProject& projec
             taken.push_back({ElementKind::kContactInterface, interface.interface_name});
         }
     }
+    for (const auto& couple : vehicle.active_torque_couples) {
+        if (couple.driven_body_name == body || couple.axis_provider_body_name == body ||
+            couple.reaction_body_name == body)
+            taken.push_back({ElementKind::kActiveTorqueCouple, couple.channel_name});
+    }
     if (project.visual_definition) {
         for (const auto& box : project.visual_definition->boxes) {
             if (box.body_name == body)
@@ -425,6 +430,11 @@ void SubstituteBodyName(configuration::VehicleDefinition& vehicle, const std::st
     substitute_ends(vehicle.reference_frame_linear_bushings);
     substitute_ends(vehicle.point_to_point_linear_spring_dampers);
     substitute_ends(vehicle.point_to_point_hysteretic_springs);
+    for (auto& couple : vehicle.active_torque_couples) {
+        substitute(couple.axis_provider_body_name);
+        substitute(couple.driven_body_name);
+        substitute(couple.reaction_body_name);
+    }
     auto& layout = vehicle.mechanical_track_station_layout;
     std::ranges::for_each(layout.wheel_pair_station_reference_body_names, substitute);
 }
@@ -883,7 +893,16 @@ void VerifyNestedRename() {
     auto& car = SubsystemInstanceAt(root.subsystems, "train/car_2").model;
     const ElementReference body{ElementKind::kRigidBody, "body"};
     const ElementReference carrier{ElementKind::kContactCarrier, "body"};
-    car.contact_declaration.emplace().carriers.push_back({.carrier_name = "body", .body_name = "body"});
+    car.vehicle_definition.angle_driven_frames.push_back(
+        {.name = "heading", .parent_frame_name = "body", .angle_channel_name = "turn"});
+    car.vehicle_definition.rigid_bodies.push_back({.name = "wheel"});
+    car.vehicle_definition.rigid_bodies.push_back({.name = "base"});
+    car.vehicle_definition.active_torque_couples.push_back(
+        {.channel_name = "drive", .axis_provider_body_name = "body", .driven_body_name = "wheel",
+         .reaction_body_name = "base"});
+    car.vehicle_definition.tyre_road_contacts.push_back({.name = "tyre", .wheel_body_name = "body",
+        .parameters = {}, .longitudinal_friction = 1.0, .lateral_friction = 1.0});
+    car.wheel_rail_contact_declaration.emplace().carriers.push_back({.carrier_name = "body", .body_name = "body"});
     car.initial_state.emplace().free_bodies.push_back({.body_name = "body"});
     car.element_groups.push_back({.name = "members", .members = {body, carrier}});
     VehicleProjectEditingSession session(std::move(root), {});
@@ -918,9 +937,12 @@ void VerifyNestedRename() {
     RequireAccepted(session.SetSubjectProperty(ElementReference{body.kind, "train/car_2/body"},
                                               "name", ElementOwnName{"body.new"}), "rename the nested body");
     const auto& edited = SubsystemInstanceAt(session.project().subsystems, "train/car_2").model;
-    const auto& declared = edited.contact_declaration->carriers.front();
+    const auto& declared = edited.wheel_rail_contact_declaration->carriers.front();
     Require(declared.body_name == "body.new" && declared.carrier_name == "body" &&
                 edited.vehicle_definition.fixed_frames.front().body_name == "body.new" &&
+                edited.vehicle_definition.angle_driven_frames.front().parent_frame_name == "body.new" &&
+                edited.vehicle_definition.active_torque_couples.front().axis_provider_body_name == "body.new" &&
+                edited.vehicle_definition.tyre_road_contacts.front().wheel_body_name == "body.new" &&
                 edited.initial_state->free_bodies.front().body_name == "body.new" &&
                 edited.visual_definition->spheres.front().body_name == "body.new" &&
                 edited.element_groups.front().members ==

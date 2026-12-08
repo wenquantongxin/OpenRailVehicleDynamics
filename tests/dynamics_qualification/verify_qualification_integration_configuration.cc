@@ -121,6 +121,14 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                     ode_request.maximum_internal_steps_per_advance == 5000000,
                 "explicit ODE payload changed during parsing");
         const auto metadata = dq::RequestMetadata(ode_request);
+        const char* tyre_field = "tyre_lateral_force_absolute_tolerance_newtons";
+        auto with_tyre = ode_json;
+        with_tyre[tyre_field] = 1e-8;
+        Write(path, with_tyre.dump());
+        const auto tyre_request = dq::ReadIntegrationConfiguration(path);
+        Require(!dq::RequestMetadata(tyre_request).contains(tyre_field) &&
+                    dq::RequestMetadata(tyre_request, true).at(tyre_field) == 1e-8,
+                "metadata must report the tyre tolerance only for an active tyre family");
         Require(metadata.at("integrator_recipe_identifier") == method,
                 "explicit ODE request lost its method identity");
         for (const char* field : {"relative_tolerance", "generalized_position_absolute_tolerance",

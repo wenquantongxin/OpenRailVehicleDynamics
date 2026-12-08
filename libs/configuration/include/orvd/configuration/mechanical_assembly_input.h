@@ -11,7 +11,6 @@
 #include "orvd/configuration/track_geometry_record.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/wheel_rail_contact/track_irregularity_field.h"
 
 namespace orvd::configuration {
@@ -28,10 +27,12 @@ struct MechanicalAssemblyBlock {
     std::vector<std::variant<WorldBodyInitialState, FreeBodyStartupState>> free_bodies;
     std::vector<RevoluteJointStartupState> revolute_joints;
     std::vector<BallRpyJointStartupState> ball_rpy_joints;
+    std::vector<PrismaticJointInitialState> prismatic_joints;
     std::vector<SeriesSpringViscousDamperForceState> series_spring_viscous_dampers;
     std::vector<PointToPointSeriesSpringBilinearDamperForceState>
         point_to_point_series_spring_bilinear_dampers;
     std::vector<TranslationalSpringDamperNominalForce> translational_spring_dampers;
+    std::vector<TyreLateralForceInitialState> tyre_lateral_forces{};
     std::vector<WheelPairTargetSupportForces> wheel_pair_target_support_forces;
 };
 
@@ -55,8 +56,6 @@ struct MechanicalAssemblyInput {
     double gravitational_acceleration_meters_per_second_squared;
     std::optional<MechanicalAssemblyTrack> track;
     std::optional<MechanicalContactSettings> contact;
-    // Held wheel torques supplied by the run recipe, in controller channel order.
-    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples;
 };
 
 }  // namespace orvd::configuration

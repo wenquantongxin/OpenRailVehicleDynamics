@@ -6,13 +6,11 @@
 #include <stdexcept>
 #include <string>
 
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_model/forward_dynamics_workspace.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_model.h"
-#include "orvd/system_assembly/system_assembly_description.h"
 
 namespace orvd::system_assembly {
 namespace {
@@ -31,7 +29,7 @@ internal::SystemIdentity NextSystemIdentity() {
 SystemRuntimeContext::SystemRuntimeContext(
     internal::SystemIdentity issuer,
     const multibody_model::MultibodyModel& model, double initial_time_seconds,
-    int series_spring_damper_force_state_count,
+    InternalStateCounts internal_state_counts,
     int nominal_force_component_count, int held_active_torque_count,
     int body_wrench_count,
     const forces::WheelRailContactForcePlan* contact_force_plan)
@@ -39,11 +37,11 @@ SystemRuntimeContext::SystemRuntimeContext(
       time_seconds_(initial_time_seconds),
       multibody_context_(model.CreateDefaultContext()),
       forward_dynamics_workspace_(model.CreateForwardDynamicsWorkspace()),
-      series_spring_damper_forces_(
-          Eigen::VectorXd::Zero(series_spring_damper_force_state_count)),
+      internal_state_counts_(internal_state_counts),
+      internal_state_(Eigen::VectorXd::Zero(internal_state_counts.size())),
       nominal_forces_(Eigen::VectorXd::Zero(nominal_force_component_count)),
-      held_independent_wheel_active_torques_newton_metres_(
-          Eigen::VectorXd::Zero(held_active_torque_count)),
+      held_inputs_{Eigen::VectorXd::Zero(static_cast<Eigen::Index>(model.angle_parameter_names().size())),
+                   Eigen::VectorXd::Zero(held_active_torque_count)},
       body_wrenches_(static_cast<std::size_t>(body_wrench_count)),
       contact_force_workspace_(contact_force_plan != nullptr
                                    ? contact_force_plan->CreateWorkspace()
@@ -52,8 +50,7 @@ SystemRuntimeContext::SystemRuntimeContext(
           contact_force_plan != nullptr
               ? static_cast<std::size_t>(contact_force_plan->carrier_count())
               : 0U),
-      series_force_derivatives_(
-          Eigen::VectorXd::Zero(series_spring_damper_force_state_count)),
+      internal_state_derivatives_(Eigen::VectorXd::Zero(internal_state_counts.size())),
       multibody_state_time_derivatives_(
           model.num_generalized_positions() +
           model.num_generalized_velocities()) {
@@ -116,17 +113,11 @@ SystemInstance::SystemInstance(const SystemAssemblyDescription& description)
       multibody_model_(&description.multibody_model()),
       generalized_position_count_(description.generalized_position_count()),
       generalized_velocity_count_(description.generalized_velocity_count()),
-      series_spring_damper_force_state_count_(
-          description.series_spring_damper_force_state_count()),
+      internal_state_counts_(description.internal_state_counts()),
       nominal_force_component_count_(
           description.nominal_force_component_count()),
-      force_plan_(description.force_plan()),
-      contact_force_plan_(description.contact_force_plan()),
-      active_torque_plan_(description.active_torque_plan()),
-      vehicle_body_wrench_count_(description.vehicle_body_wrench_count()),
-      contact_body_wrench_count_(description.contact_body_wrench_count()),
-      active_torque_body_wrench_count_(
-          description.active_torque_body_wrench_count()),
+      force_plans_(description.force_plans()),
+      body_wrench_layout_(description.body_wrench_layout()),
       held_active_torque_count_(description.held_active_torque_count()) {}
 
 MultibodyComponentIndex SystemInstance::multibody_component() const {
@@ -146,80 +137,86 @@ SystemContinuousStateRange SystemInstance::generalized_velocities_state_range()
 
 SystemContinuousStateRange
 SystemInstance::series_spring_damper_force_state_range() const {
-    return SystemContinuousStateRange(
-        generalized_position_count_ + generalized_velocity_count_,
-        series_spring_damper_force_state_count_);
+    return {internal_state_range().start(), internal_state_counts_.series_force};
+}
+
+SystemContinuousStateRange SystemInstance::tyre_lateral_force_state_range() const {
+    return {internal_state_range().start() + internal_state_counts_.series_force,
+            internal_state_counts_.tyre_lateral_force};
+}
+
+SystemContinuousStateRange SystemInstance::internal_state_range() const {
+    return {generalized_position_count_ + generalized_velocity_count_, internal_state_counts_.size()};
 }
 
 TranslationalSpringDamperIndex
 SystemInstance::GetTranslationalSpringDamperIndexByName(
     std::string_view name) const {
-    if (force_plan_ == nullptr) {
+    if (force_plans_.vehicle == nullptr) {
         Reject("this system has no vehicle force plan, so it has no "
                "translational spring-damper named slots");
     }
     return TranslationalSpringDamperIndex(
-        identity_, force_plan_->FindTranslationalSpringDamperOrdinal(name));
+        identity_, force_plans_.vehicle->FindTranslationalSpringDamperOrdinal(name));
 }
 
 SeriesSpringViscousDamperIndex
 SystemInstance::GetSeriesSpringViscousDamperIndexByName(
     std::string_view name) const {
-    if (force_plan_ == nullptr) {
+    if (force_plans_.vehicle == nullptr) {
         Reject("this system has no vehicle force plan, so it has no series "
                "spring-viscous damper named slots");
     }
     return SeriesSpringViscousDamperIndex(
-        identity_, force_plan_->FindSeriesSpringViscousDamperOrdinal(name));
+        identity_, force_plans_.vehicle->FindSeriesSpringViscousDamperOrdinal(name));
 }
 
 PointToPointSeriesSpringBilinearDamperIndex
 SystemInstance::GetPointToPointSeriesSpringBilinearDamperIndexByName(
     std::string_view name) const {
-    if (force_plan_ == nullptr) {
+    if (force_plans_.vehicle == nullptr) {
         Reject("this system has no vehicle force plan, so it has no "
                "point-to-point series spring-bilinear damper named slots");
     }
     return PointToPointSeriesSpringBilinearDamperIndex(
         identity_,
-        force_plan_->FindPointToPointSeriesSpringBilinearDamperOrdinal(name));
+        force_plans_.vehicle->FindPointToPointSeriesSpringBilinearDamperOrdinal(name));
 }
 
 SystemContinuousStateRange
 SystemInstance::series_spring_damper_force_state_range(
     SeriesSpringViscousDamperIndex element) const {
-    if (element.system_identity_ != identity_ || force_plan_ == nullptr ||
+    if (element.system_identity_ != identity_ || force_plans_.vehicle == nullptr ||
         element.ordinal_ < 0 ||
-        element.ordinal_ >= force_plan_->series_spring_viscous_damper_count()) {
+        element.ordinal_ >= force_plans_.vehicle->series_spring_viscous_damper_count()) {
         Reject("the series spring-viscous damper index belongs to a different "
                "system or names no element of this system");
     }
     return SystemContinuousStateRange(
-        generalized_position_count_ + generalized_velocity_count_ +
-            element.ordinal_,
+        series_spring_damper_force_state_range().start() + element.ordinal_,
         1);
 }
 
 SystemContinuousStateRange
 SystemInstance::series_spring_damper_force_state_range(
     PointToPointSeriesSpringBilinearDamperIndex element) const {
-    if (element.system_identity_ != identity_ || force_plan_ == nullptr ||
+    if (element.system_identity_ != identity_ || force_plans_.vehicle == nullptr ||
         element.ordinal_ < 0 ||
         element.ordinal_ >=
-            force_plan_->point_to_point_series_spring_bilinear_damper_count()) {
+            force_plans_.vehicle->point_to_point_series_spring_bilinear_damper_count()) {
         Reject("the point-to-point series spring-bilinear damper index belongs "
                "to a different system or names no element of this system");
     }
     return SystemContinuousStateRange(
-        generalized_position_count_ + generalized_velocity_count_ +
-            force_plan_->series_spring_viscous_damper_count() +
+        series_spring_damper_force_state_range().start() +
+            force_plans_.vehicle->series_spring_viscous_damper_count() +
             element.ordinal_,
         1);
 }
 
 int SystemInstance::continuous_state_size() const {
     return generalized_position_count_ + generalized_velocity_count_ +
-           series_spring_damper_force_state_count_;
+           internal_state_counts_.size();
 }
 
 std::unique_ptr<SystemRuntimeContext>
@@ -229,11 +226,8 @@ SystemInstance::CreateDefaultRuntimeContext(double initial_time_seconds) const {
     }
     return std::unique_ptr<SystemRuntimeContext>(new SystemRuntimeContext(
         identity_, *multibody_model_, initial_time_seconds,
-        series_spring_damper_force_state_count_, nominal_force_component_count_,
-        held_active_torque_count_,
-        vehicle_body_wrench_count_ + contact_body_wrench_count_ +
-            active_torque_body_wrench_count_,
-        contact_force_plan_));
+        internal_state_counts_, nominal_force_component_count_,
+        held_active_torque_count_, body_wrench_layout_.size(), force_plans_.wheel_rail));
 }
 
 void SystemInstance::CopyContinuousState(
@@ -252,9 +246,7 @@ void SystemInstance::CopyContinuousState(
         context.generalized_positions();
     output.segment(generalized_position_count_, generalized_velocity_count_) =
         context.generalized_velocities();
-    output.segment(generalized_position_count_ + generalized_velocity_count_,
-                   series_spring_damper_force_state_count_) =
-        context.series_spring_damper_forces_;
+    output.tail(internal_state_counts_.size()) = context.internal_state_;
 }
 
 void SystemInstance::SetContinuousState(
@@ -282,20 +274,16 @@ void SystemInstance::SetTimeAndContinuousState(
     // The force state is checked before the model is asked to write anything.
     // The model validates and refuses atomically on its own account, so once
     // both checks have passed neither write can leave the other half stale.
-    const auto series_forces = continuous_state.segment(
-        generalized_position_count_ + generalized_velocity_count_,
-        series_spring_damper_force_state_count_);
-    if (!series_forces.allFinite()) {
-        Reject(
-            "a series spring-damper force state entry is not finite; nothing "
-            "was written");
+    const auto internal_state = continuous_state.tail(internal_state_counts_.size());
+    if (!internal_state.allFinite()) {
+        Reject("an internal force state entry is not finite; nothing was written");
     }
     multibody_model_->SetGeneralizedState(
         context.multibody_context_.get(),
         continuous_state.segment(0, generalized_position_count_),
         continuous_state.segment(generalized_position_count_,
                                  generalized_velocity_count_));
-    context.series_spring_damper_forces_ = series_forces;
+    context.internal_state_ = internal_state;
     context.time_seconds_ = time_seconds;
 }
 
@@ -307,8 +295,8 @@ void SystemInstance::SetTimeContinuousStateAndWheelRailProjectionHints(
         Reject("the runtime context belongs to a different system");
     }
     const std::size_t expected_count =
-        contact_force_plan_ != nullptr
-            ? static_cast<std::size_t>(contact_force_plan_->carrier_count())
+        force_plans_.wheel_rail != nullptr
+            ? static_cast<std::size_t>(force_plans_.wheel_rail->carrier_count())
             : 0U;
     if (projection_station_hints_meters.size() != expected_count) {
         Reject("the wheel-rail projection history has " +
@@ -335,10 +323,10 @@ void SystemInstance::UpdateWheelRailProjectionStationHints(
     if (context.issuer_ != identity_) {
         Reject("the runtime context belongs to a different system");
     }
-    if (contact_force_plan_ == nullptr) {
+    if (force_plans_.wheel_rail == nullptr) {
         return;
     }
-    contact_force_plan_->CalcProjectionStationHints(
+    force_plans_.wheel_rail->CalcProjectionStationHints(
         *context.multibody_context_, *context.contact_force_workspace_,
         context.wheel_rail_projection_station_hints_meters_,
         context.wheel_rail_projection_station_hints_meters_);
@@ -364,30 +352,36 @@ void SystemInstance::SetNominalForce(
         nominal_force_on_reference_end_in_reference_frame_newtons;
 }
 
-void SystemInstance::SetHeldIndependentWheelActiveTorques(
-    SystemRuntimeContext& context,
-    std::span<const double> held_wheel_torques_newton_metres) const {
+void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,
+                                   HeldInputUpdate update) const {
     if (context.issuer_ != identity_) {
         Reject("the runtime context belongs to a different system");
     }
-    if (held_wheel_torques_newton_metres.size() !=
-        static_cast<std::size_t>(held_active_torque_count_)) {
-        Reject("the held independent-wheel active torque input has " +
-               std::to_string(held_wheel_torques_newton_metres.size()) +
-               " entries, but this system has " +
-               std::to_string(held_active_torque_count_) +
-               " active torque channels; nothing was written");
-    }
-    for (double torque : held_wheel_torques_newton_metres) {
-        if (!std::isfinite(torque)) {
-            Reject("a held independent-wheel active torque is not finite; "
-                   "nothing was written");
+    if (update.torques_newton_metres) {
+        const auto torques = *update.torques_newton_metres;
+        if (torques.size() != static_cast<std::size_t>(held_active_torque_count_)) {
+            Reject("the held torque input has " + std::to_string(torques.size()) +
+                   " entries, but this system has " +
+                   std::to_string(held_active_torque_count_) + " torque channels");
+        }
+        for (double torque : torques) {
+            if (!std::isfinite(torque)) {
+                Reject("a held torque is not finite");
+            }
         }
     }
-    std::copy(held_wheel_torques_newton_metres.begin(),
-              held_wheel_torques_newton_metres.end(),
-              context
-                  .held_independent_wheel_active_torques_newton_metres_.begin());
+    // The model validates the entire angle group before changing any frame.
+    if (update.angles_radians) {
+        multibody_model_->SetFrameAngles(context.multibody_context_.get(),
+                                         *update.angles_radians);
+        std::copy(update.angles_radians->begin(), update.angles_radians->end(),
+                  context.held_inputs_.angles_radians.begin());
+    }
+    if (update.torques_newton_metres) {
+        std::copy(update.torques_newton_metres->begin(),
+                  update.torques_newton_metres->end(),
+                  context.held_inputs_.torques_newton_metres.begin());
+    }
 }
 
 void SystemInstance::CopyContextLocalData(
@@ -400,8 +394,11 @@ void SystemInstance::CopyContextLocalData(
     multibody_model_->CopyJointDampingParameters(
         *source.multibody_context_, destination.multibody_context_.get());
     destination.nominal_forces_ = source.nominal_forces_;
-    destination.held_independent_wheel_active_torques_newton_metres_ =
-        source.held_independent_wheel_active_torques_newton_metres_;
+    const auto& inputs = source.held_inputs();
+    SetHeldInputs(destination, {
+        .angles_radians = std::span(inputs.angles_radians.data(), inputs.angles_radians.size()),
+        .torques_newton_metres = std::span(inputs.torques_newton_metres.data(),
+                                           inputs.torques_newton_metres.size())});
 }
 
 MultibodyComponentView SystemInstance::GetMultibodyComponentView(

@@ -69,8 +69,6 @@ struct ResolvedTrackIrregularityField {
 /// specification and seeds. A generated station series is cropped to its two
 /// placement boundary knots before spline construction, so the field wrapper
 /// provides exact zero displacement and slope outside the active domain.
-/// Both paths return the same immutable field type consumed by the IRW and
-/// GZ18 scenario factories.
 [[nodiscard]] ResolvedTrackIrregularityField ResolveTrackIrregularityField(
     const std::filesystem::path& data_root,
     const TrackIrregularityFieldSource& source);

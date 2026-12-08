@@ -6,7 +6,7 @@
     "cross_section": {"data_file": "track_library/cross_sections/standard_gauge.json"},
     "irregularity": null
   },
-  "contact": {
+  "wheel_rail_contact": {
     "parameters": {"from_contact_record": {"data_file": "vehicle_library/gz18/contact_record.json"}},
     "rail_profile_vertical_datum": {"from_resolved_startup": {"data_file": "vehicle_library/gz18/startup_states/moving_startup_60kmh.json"}}
   },

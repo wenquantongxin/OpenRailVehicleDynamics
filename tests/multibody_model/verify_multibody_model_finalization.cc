@@ -361,14 +361,45 @@ void CheckMixedJointsAndAFreeBody() {
         model.AddRigidBody("welded", SolidishBody(1.0));
     const RigidBodyHandle floating =
         model.AddRigidBody("floating", SolidishBody(1.0));
-    model.AddRevoluteJoint("world_to_hinged", model.world_frame(),
-                           model.body_frame(hinged), kZAxis, 0.0);
-    model.AddPrismaticJoint("hinged_to_sliding", model.body_frame(hinged),
-                            model.body_frame(sliding), kXAxis, 0.0);
+    const auto tip = model.AddRigidBody("tip", SolidishBody(1.0));
+    const auto hinge = model.AddRevoluteJoint("world_to_hinged", model.world_frame(),
+                                              model.body_frame(hinged), kZAxis, 0.0);
+    const auto slide = model.AddPrismaticJoint("hinged_to_sliding", model.body_frame(hinged),
+                                               model.body_frame(sliding), kXAxis, 0.0);
     model.AddWeldJoint("sliding_to_welded", model.body_frame(sliding),
                        model.body_frame(welded));
+    const auto ball = model.AddBallRpyJoint("welded_to_tip", model.body_frame(welded),
+                                            model.body_frame(tip), Eigen::Vector3d::Zero());
     model.DeclareFreeBody(floating);
-    ExpectScenario(&model, "mixed joints", 9, 8);
+    ExpectScenario(&model, "mixed joints", 12, 11);
+
+    // Match every classified range to the independent tiling checked by ExpectScenario.
+    using Kind = orvd::multibody_model::MechanicalCoordinateKind;
+    const auto blocks = model.coordinate_blocks();
+    ExpectEqual("one block per moving joint and two for the free body",
+                static_cast<int>(blocks.size()), 5);
+    if (blocks.size() != 5) return;
+    const int q = model.GetFreeBodyPositionRange(floating).start();
+    const int v = model.GetFreeBodyVelocityRange(floating).start();
+    const auto check_free = [&](int index, Kind kind, int q_start, int nq, int v_start) {
+        const auto& block = blocks[index];
+        ExpectTrue(block.kind == kind && std::get<RigidBodyHandle>(block.owner) == floating &&
+                       block.positions.start() == q_start && block.positions.size() == nq &&
+                       block.velocities.start() == v_start && block.velocities.size() == 3,
+                   "free body block has its own positions and physical velocities");
+    };
+    check_free(0, Kind::kFreeQuaternion, q, 4, v);
+    check_free(1, Kind::kFreeTranslation, q + 4, 3, v + 3);
+    const auto check_joint = [&](int index, Kind kind, JointHandle joint) {
+        const auto& block = blocks[index];
+        ExpectTrue(block.kind == kind && std::get<JointHandle>(block.owner) == joint &&
+                       block.positions == model.GetJointPositionRange(joint) &&
+                       block.velocities == model.GetJointVelocityRange(joint),
+                   "joint block follows registration order and covers its actual q/v ranges");
+    };
+    check_joint(2, Kind::kRevolute, hinge);
+    check_joint(3, Kind::kPrismatic, slide);
+    check_joint(4, Kind::kBallRpy, ball);
 }
 
 void CheckARelationStatedTowardsTheWorld() {
@@ -544,6 +575,8 @@ void CheckQueriesNeedAFinalizedModel() {
                "lookup by name before finalization is refused");
     ExpectTrue(WasRefused([&] { (void)model.GetFreeBodyPositionRange(body); }),
                "a coordinate range before finalization is refused");
+    ExpectTrue(WasRefused([&] { (void)model.coordinate_blocks(); }),
+               "the coordinate classification requires a finalized model");
     ExpectTrue(WasRefused([&] { (void)model.CreateDefaultContext(); }),
                "creating a context before finalization is refused");
 }

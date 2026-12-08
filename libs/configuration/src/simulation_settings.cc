@@ -1,8 +1,9 @@
 #include "orvd/configuration/simulation_settings.h"
 
-#include <span>
+#include <format>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "integration_parameter_fields.h"
 #include "orvd/configuration/simulation_sample_clock.h"
@@ -16,28 +17,34 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
     {OdeIntegrationMethod::kRadau5, integrators::method_words::kRadau5},
 };
 
-void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states) {
-    const auto absolute_fields = std::span(internal::kOdeTolerances).subspan(1);
+void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states,
+                               bool has_tyre_states) {
     try {
         // One entry per active family suffices to check its scalar and locate a refusal.
-        const auto tolerances = method.MakeErrorTolerances(1, 1, has_series_force_states ? 1 : 0);
+        const auto tolerances = method.MakeErrorTolerances(1, 1, has_series_force_states, has_tyre_states);
         if (method.method == OdeIntegrationMethod::kRadau5)
             integrators::RequireValidRadau5Tolerances(tolerances);
     } catch (const integrators::ToleranceParameterError& error) {
-        const auto field = error.absolute_entry ? absolute_fields[*error.absolute_entry].name
-                                                : internal::kOdeTolerances.front().name;
-        throw SimulationSettingsError(std::string(field), error.what());
+        std::vector fields{internal::kPositionTolerance, internal::kVelocityTolerance};
+        if (has_series_force_states) fields.push_back(internal::kForceTolerance);
+        if (has_tyre_states) fields.push_back(internal::kTyreTolerance);
+        const auto field = error.absolute_entry ? fields.at(static_cast<std::size_t>(*error.absolute_entry))
+                                               : internal::kRelativeTolerance;
+        throw SimulationSettingsError(field.name, std::format("{} (value {})", error.what(), method.*field.member));
     }
 }
 
 }  // namespace
 
 integrators::ContinuousStateErrorTolerances OdeIntegrationParameters::MakeErrorTolerances(
-    int position_count, int velocity_count, int series_force_state_count) const {
-    Eigen::VectorXd absolute(position_count + velocity_count + series_force_state_count);
+    int position_count, int velocity_count, int series_force_state_count,
+    int tyre_lateral_force_state_count) const {
+    const int mechanical_size = position_count + velocity_count;
+    Eigen::VectorXd absolute(mechanical_size + series_force_state_count + tyre_lateral_force_state_count);
     absolute.head(position_count).setConstant(generalized_position_absolute_tolerance);
     absolute.segment(position_count, velocity_count).setConstant(generalized_velocity_absolute_tolerance);
-    absolute.tail(series_force_state_count).setConstant(series_force_absolute_tolerance_newtons);
+    absolute.segment(mechanical_size, series_force_state_count).setConstant(series_force_absolute_tolerance_newtons);
+    absolute.tail(tyre_lateral_force_state_count).setConstant(tyre_lateral_force_absolute_tolerance_newtons);
     return {relative_tolerance, std::move(absolute)};
 }
 
@@ -68,23 +75,23 @@ std::string internal::NewtonParameterPath(std::string_view family, std::string_v
 }
 
 void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
-                                       bool include_series_force_parameters) {
+                                       bool has_series_force_states, bool has_tyre_states) {
     if (parameters.maximum_internal_steps_per_advance == 0)
         throw SimulationSettingsError("maximum_internal_steps_per_advance",
                                       "advance budget must be positive");
     std::visit(
-        [include_series_force_parameters](const auto& method) {
+        [has_series_force_states, has_tyre_states](const auto& method) {
             if constexpr (requires { method.step_size_nanoseconds; }) {
                 if (method.step_size_nanoseconds == 0)
                     throw SimulationSettingsError("step_size_nanoseconds",
                                                   "step size must be positive");
             } else {
-                RequireValidOdeTolerances(method, include_series_force_parameters);
+                RequireValidOdeTolerances(method, has_series_force_states, has_tyre_states);
             }
             if constexpr (std::is_same_v<std::decay_t<decltype(method)>,
                                          NewmarkIntegrationParameters>) {
                 try {
-                    integrators::RequireValidNewtonParameters(method.newton, include_series_force_parameters);
+                    integrators::RequireValidNewtonParameters(method.newton, has_series_force_states);
                 } catch (const integrators::NewtonParameterError& error) {
                     throw SimulationSettingsError(
                         internal::NewtonParameterPath(error.family, error.field), error.what());
@@ -95,7 +102,7 @@ void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
 }
 
 void RequireValidSimulationSettings(const SimulationSettings& settings,
-                                    bool has_series_force_states) {
+                                    bool has_series_force_states, bool has_tyre_states) {
     std::uint64_t duration;
     try {
         duration =
@@ -110,7 +117,7 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
     if (settings.frame_period_nanoseconds <= 0)
         throw SimulationSettingsError("frame_period_nanoseconds",
                                       "playback frame interval must be positive");
-    RequireValidIntegrationParameters(settings.integration, has_series_force_states);
+    RequireValidIntegrationParameters(settings.integration, has_series_force_states, has_tyre_states);
     std::visit(
         [&](const auto& method) {
             if constexpr (requires { method.step_size_nanoseconds; }) {

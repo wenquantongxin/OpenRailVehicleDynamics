@@ -21,6 +21,7 @@ void VisitMechanicalJointFamilies(Visit visit) {
     visit(&cfg::VehicleDefinition::weld_joints);
     visit(&cfg::VehicleDefinition::revolute_joints);
     visit(&cfg::VehicleDefinition::ball_rpy_joints);
+    visit(&cfg::VehicleDefinition::prismatic_joints);
 }
 
 template <typename Visit>
@@ -39,10 +40,10 @@ void VisitMechanicalForceFamilies(Visit visit) {
 // endpoint must match its source address even if another address gives the same dotted name.
 class ObjectNames {
   public:
-    void Declare(const std::string& address) {
+    void Declare(const std::string& address, bool shared = false) {
         const auto [found, inserted] =
             solver_names_.emplace(cfg::SolverObjectName(address), address);
-        if (!inserted)
+        if (!inserted && !(shared && found->second == address))
             throw std::invalid_argument("object addresses '" + found->second + "' and '" + address +
                                         "' both declare solver name '" + found->first + "'");
     }
@@ -64,10 +65,14 @@ class ObjectNames {
         RequireDeclared(address, {record_type, address, {}});
     }
 
+    bool Contains(const std::string& address) const {
+        const auto found = solver_names_.find(cfg::SolverObjectName(address));
+        return found != solver_names_.end() && found->second == address;
+    }
+
   private:
     void RequireDeclared(const std::string& address, const cfg::internal::RecordLocation& owner) const {
-        const auto found = solver_names_.find(cfg::SolverObjectName(address));
-        if (found == solver_names_.end() || found->second != address)
+        if (!Contains(address))
             throw cfg::internal::RecordValidationError(
                 owner.record_type, owner.record_name,
                 "'" + owner.record_name + "' " + owner.field_name + " refers to undeclared object '" +
@@ -76,8 +81,17 @@ class ObjectNames {
     std::map<std::string, std::string> solver_names_;
 };
 
+std::string LocalObjectAddress(const std::string& path, const std::string& name,
+                           const cfg::internal::RecordLocation& owner) {
+    if (auto error = ProjectLocalNameError(name))
+        throw cfg::internal::RecordValidationError(owner.record_type, owner.record_name,
+            "'" + owner.record_name + "' " + owner.field_name + " '" + name + "': " +
+                std::string(*error), owner.field_name);
+    return SubsystemObjectAddress(path, name);
+}
+
 struct AssemblyNames {
-    ObjectNames frames, joints, forces, carriers, interfaces;
+    ObjectNames frames, joints, forces, carriers, interfaces, tyres, angle_channels;
 
     std::map<std::string, const cfg::VehicleDefinition*> models;
 
@@ -109,8 +123,22 @@ struct AssemblyNames {
         };
         const auto& mechanics = definition.vehicle_definition;
         models.emplace(scope, &mechanics);
-        declare(mechanics.rigid_bodies, frames, &cfg::VehicleRigidBodyDefinition::name);
-        declare(mechanics.fixed_frames, frames, &cfg::VehicleFixedFrameDefinition::name);
+        const auto declare_frames = [&](const auto& records) {
+            for (const auto& record : records) {
+                const auto address = SubsystemObjectAddress(scope, record.name);
+                if (auto error = cfg::FrameNameError(record.name))
+                    throw cfg::internal::RecordValidationError(typeid(record), address,
+                        "'" + address + "' name: " + std::string(*error), "name");
+                frames.Declare(address);
+            }
+        };
+        declare_frames(mechanics.rigid_bodies);
+        declare_frames(mechanics.fixed_frames);
+        declare_frames(mechanics.angle_driven_frames);
+        for (const auto& frame : mechanics.angle_driven_frames) {
+            angle_channels.Declare(LocalObjectAddress(scope, frame.angle_channel_name,
+                {typeid(frame), SubsystemObjectAddress(scope, frame.name), "angle_channel_name"}), true);
+        }
         const auto declare_family = [&](auto member, ObjectNames& names) {
             const auto& records = mechanics.*member;
             using Record = typename std::remove_cvref_t<decltype(records)>::value_type;
@@ -118,7 +146,8 @@ struct AssemblyNames {
         };
         VisitMechanicalJointFamilies([&](auto member) { declare_family(member, joints); });
         VisitMechanicalForceFamilies([&](auto member) { declare_family(member, forces); });
-        if (const auto& contact = definition.contact_declaration) {
+        declare_family(&cfg::VehicleDefinition::tyre_road_contacts, tyres);
+        if (const auto& contact = definition.wheel_rail_contact_declaration) {
             declare(contact->carriers, carriers,
                     &cfg::VehicleContactCarrierDeclaration::carrier_name);
             declare(contact->interfaces, interfaces,
@@ -145,13 +174,38 @@ void CollectDefinitions(const SubsystemDefinition& model, const std::string& pat
 // Other records keep their declaration order within each block.
 bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition& connections,
                       const AssemblyNames& names, const std::string& path) {
-    bool has_records = !mechanics.rigid_bodies.empty() || !mechanics.fixed_frames.empty();
+    bool has_records = !mechanics.rigid_bodies.empty() || !mechanics.fixed_frames.empty() ||
+                       !mechanics.angle_driven_frames.empty() || !mechanics.active_torque_couples.empty() ||
+                       !mechanics.tyre_road_contacts.empty();
     for (auto& body : mechanics.rigid_bodies)
         body.name = SubsystemObjectAddress(path, body.name);
     for (auto& frame : mechanics.fixed_frames) {
         frame.name = SubsystemObjectAddress(path, frame.name);
         frame.body_name = names.Frame(path, frame.body_name, {typeid(frame), frame.name, "body_name"},
                                       cfg::FrameUse::kMarkerOwner);
+    }
+    for (auto& frame : mechanics.angle_driven_frames) {
+        frame.name = SubsystemObjectAddress(path, frame.name);
+        frame.parent_frame_name = names.Frame(path, frame.parent_frame_name,
+            {typeid(frame), frame.name, "parent_frame_name"}, cfg::FrameUse::kMarkerOwner);
+        frame.angle_channel_name = SubsystemObjectAddress(path, frame.angle_channel_name);
+    }
+    for (auto& tyre : mechanics.tyre_road_contacts) {
+        tyre.name = LocalObjectAddress(path, tyre.name,
+            {typeid(tyre), SubsystemObjectAddress(path, tyre.name), "name"});
+        tyre.wheel_body_name = names.Frame(path, tyre.wheel_body_name,
+            {typeid(tyre), tyre.name, "wheel_body_name"}, cfg::FrameUse::kBodyOrigin);
+    }
+    for (auto& couple : mechanics.active_torque_couples) {
+        couple.channel_name = LocalObjectAddress(path, couple.channel_name,
+            {typeid(couple), SubsystemObjectAddress(path, couple.channel_name), "channel_name"});
+        const auto body = [&](const std::string& name, const char* field) {
+            return names.Frame(path, name, {typeid(couple), couple.channel_name, field},
+                               cfg::FrameUse::kBodyOrigin);
+        };
+        couple.axis_provider_body_name = body(couple.axis_provider_body_name, "axis_provider_body_name");
+        couple.driven_body_name = body(couple.driven_body_name, "driven_body_name");
+        couple.reaction_body_name = body(couple.reaction_body_name, "reaction_body_name");
     }
     VisitMechanicalJointFamilies([&](auto family) {
         for (auto& joint : mechanics.*family) {
@@ -234,6 +288,10 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
         take(state.revolute_joints, names.joints, &cfg::RevoluteJointStartupState::joint_name);
     block.ball_rpy_joints =
         take(state.ball_rpy_joints, names.joints, &cfg::BallRpyJointStartupState::joint_name);
+    block.prismatic_joints =
+        take(state.prismatic_joints, names.joints, &cfg::PrismaticJointInitialState::joint_name);
+    block.tyre_lateral_forces =
+        take(state.tyre_lateral_forces, names.tyres, &cfg::TyreLateralForceInitialState::tyre_name);
     block.series_spring_viscous_dampers =
         take(state.series_spring_viscous_dampers, names.forces,
              &cfg::SeriesSpringViscousDamperForceState::element_name);
@@ -259,11 +317,18 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
 }
 
 cfg::MechanicalAssemblyInput ResolveBlocks(const SubsystemDefinition& root_model,
-                                          std::optional<std::vector<ResolvedSubsystemInitialState>> states) {
+                                          std::optional<std::vector<ResolvedSubsystemInitialState>> states,
+                                          std::span<const std::string> joint_reactions = {}) {
     cfg::MechanicalAssemblyInput input{};
     AssemblyNames names;
     std::vector<ScopedDefinition> ordered;
     CollectDefinitions(root_model, "", names, ordered);
+    for (std::size_t i = 0; i < joint_reactions.size(); ++i) {
+        const auto& address = joint_reactions[i];
+        if (!names.joints.Contains(address))
+            throw std::invalid_argument("$.run.outputs.joint_reactions[" + std::to_string(i) +
+                                        "]: '" + address + "' is not a declared joint address");
+    }
     std::map<std::string, ProjectInitialState> states_by_path;
     if (states) {
         for (auto& [path, state] : *states)
@@ -273,7 +338,7 @@ cfg::MechanicalAssemblyInput ResolveBlocks(const SubsystemDefinition& root_model
         cfg::MechanicalAssemblyBlock block{};
         block.instance_path = path;
         block.mechanics = model.vehicle_definition;
-        block.contact = model.contact_declaration;
+        block.contact = model.wheel_rail_contact_declaration;
         const bool has_local_mechanics =
             ResolveMechanics(block.mechanics, input.connections, names, path);
         ResolveContact(block, names);
@@ -341,18 +406,17 @@ configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     if (!document.run)
         throw std::invalid_argument("$.run: mechanical assembly requires root run settings");
     const auto& run = *document.run;
-    std::optional<cfg::MechanicalAssemblyTrack> track;
+    auto input = ResolveBlocks(document.model, ResolveSubsystemInitialStates(document.model),
+                               run.joint_reactions);
+    input.gravitational_acceleration_meters_per_second_squared = run.gravitational_acceleration_meters_per_second_squared;
     if (run.track)
-        track.emplace(run.track->geometry, run.track->cross_section, std::move(irregularity));
-    std::optional<cfg::MechanicalContactSettings> contact;
-    if (run.contact) {
-        const auto& datum = run.contact->rail_profile_vertical_datum;
-        contact.emplace(run.contact->wheel, run.contact->computation, datum.rail_profile_identifier,
-                        datum.offset_meters);
+        input.track.emplace(run.track->geometry, run.track->cross_section, std::move(irregularity));
+    if (const auto& settings = run.wheel_rail_contact) {
+        const auto& datum = settings->rail_profile_vertical_datum;
+        input.contact.emplace(settings->wheel, settings->computation, datum.rail_profile_identifier,
+                              datum.offset_meters);
     }
-    return ResolveProjectAssemblyInput(document.model,
-                                       run.gravitational_acceleration_meters_per_second_squared,
-                                       std::move(track), std::move(contact));
+    return input;
 }
 
 configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(

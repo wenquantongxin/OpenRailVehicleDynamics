@@ -40,8 +40,7 @@ struct WheelSpinScalarBinding {
 /// axes and maps it into the body through the carrier's fixed profile basis.
 /// This is exact for a rigid wheelset, whose wheel body is the carrier, and for
 /// an independently rotating wheel joined to its carrier by a revolute joint
-/// about the profile lateral axis with coincident frames at zero angle, which
-/// is the relation the closed IRW assembly validates.
+/// about the profile lateral axis with coincident frames at zero angle.
 struct SceneWheelPlacement {
     std::string interface_name;
     std::string wheel_body_name;

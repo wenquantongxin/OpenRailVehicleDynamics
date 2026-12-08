@@ -34,14 +34,16 @@ void DecodeNumbers(const Json& object, const std::string& path, auto& record, co
         record.*member = RequireFiniteNumber(object.at(name), path + "." + std::string(name));
 }
 
-void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
+void VisitIntegrationMethodFields(const IntegrationParameters& parameters, bool include_tyre_tolerance,
                                   const detail::IntegrationParameterSink& write) {
     write({"maximum_internal_steps_per_advance"},
           static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
     std::visit([&](const auto& method) {
         if constexpr (requires { method.relative_tolerance; }) {
-            for (const auto& [name, member] : internal::kOdeTolerances)
+            for (const auto& [name, member] : internal::kRequiredOdeTolerances)
                 write({name}, method.*member);
+            if (include_tyre_tolerance && method.*internal::kTyreTolerance.member != 0.0)
+                write({internal::kTyreTolerance.name}, method.*internal::kTyreTolerance.member);
         } else {
             write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
             if constexpr (requires { method.newton; }) {
@@ -106,8 +108,12 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
         } catch (const std::invalid_argument& error) {
             throw std::invalid_argument(path + ".method: " + error.what());
         }
-        DecodeNumbers(object, path, method, kOdeTolerances,
-                      {"method", "maximum_internal_steps_per_advance"});
+        std::vector<std::string_view> keys{"method", "maximum_internal_steps_per_advance"};
+        if (const auto tyre = object.find(kTyreTolerance.name); tyre != object.end()) {
+            keys.push_back(kTyreTolerance.name);
+            method.*kTyreTolerance.member = RequireFiniteNumber(*tyre, path + "." + kTyreTolerance.name);
+        }
+        DecodeNumbers(object, path, method, kRequiredOdeTolerances, std::move(keys));
     }
     result.maximum_internal_steps_per_advance =
         ReadInteger<std::size_t>(object.at("maximum_internal_steps_per_advance"),
@@ -117,7 +123,7 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
 
 Json EncodeIntegrationParameters(const IntegrationParameters& parameters) {
     Json object{{"method", IntegrationMethodWord(parameters.method)}};
-    VisitIntegrationMethodFields(parameters, detail::FieldsInIntegrationRecord(object));
+    VisitIntegrationMethodFields(parameters, true, detail::FieldsInIntegrationRecord(object));
     return object;
 }
 
@@ -146,8 +152,8 @@ SimulationSettings DecodeSimulationSettings(const Json& object, const std::strin
 }  // namespace internal
 
 void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameters,
-                                          const IntegrationParameterSink& write) {
-    VisitIntegrationMethodFields(parameters, write);
+                                          const IntegrationParameterSink& write, bool has_tyre_states) {
+    VisitIntegrationMethodFields(parameters, has_tyre_states, write);
     write({"integrator_recipe_identifier"}, IntegrationMethodWord(parameters.method));
     std::visit([&](const auto& method) {
         if constexpr (requires { method.step_size_nanoseconds; }) {

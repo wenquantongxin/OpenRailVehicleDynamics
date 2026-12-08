@@ -62,18 +62,9 @@ struct ClaimedRange {
     std::string owner;
 };
 
-// The claimed ranges must tile the vector: no coordinate claimed twice, none
-// left unclaimed.
-//
-// For a vehicle whose every free body and every coordinate-carrying joint owns
-// exactly one range, this follows from the name checks above, and no record can
-// make it fail — it is a structural guard, not a gate a mutation of the record
-// could trip. It stays because the implication runs through the model's
-// arrangement, not through anything stated here: an element that ever owned two
-// ranges, or a family whose ranges were not disjoint, would be caught here and
-// nowhere else.
+// Every coordinate must have exactly one initial value.
 void RequireExactCover(std::vector<ClaimedRange> claims, int total,
-                       const std::string& what) {
+                       const std::string& what, const auto& owner_at) {
     std::sort(claims.begin(), claims.end(),
               [](const ClaimedRange& left, const ClaimedRange& right) {
                   return left.start < right.start;
@@ -88,17 +79,12 @@ void RequireExactCover(std::vector<ClaimedRange> claims, int total,
                    std::to_string(claim.start) +
                    ", which another element already claims");
         }
-        if (claim.start > next) {
-            Reject(what + " index " + std::to_string(next) +
-                   " is claimed by no element of this start-up state, so a "
-                   "coordinate would keep its default value");
-        }
+        if (claim.start > next) break;
         next = claim.start + claim.size;
     }
     if (next != total) {
-        Reject(what + " has " + std::to_string(total) +
-               " entries but the start-up state's named entities cover only " +
-               std::to_string(next));
+        Reject("no start-up state for '" + std::string(owner_at(next)) + "' at " +
+               what + " index " + std::to_string(next));
     }
 }
 
@@ -255,12 +241,14 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
     }
 
     MechanicalInitialState mechanical{
-        {},
-        startup_state.revolute_joint_startup_states,
-        startup_state.ball_rpy_joint_startup_states,
-        startup_state.series_spring_viscous_damper_force_states,
-        startup_state.point_to_point_series_spring_bilinear_damper_force_states,
-        startup_state.translational_spring_damper_nominal_forces};
+        .free_bodies = {},
+        .revolute_joints = startup_state.revolute_joint_startup_states,
+        .ball_rpy_joints = startup_state.ball_rpy_joint_startup_states,
+        .prismatic_joints = {},
+        .series_spring_viscous_dampers = startup_state.series_spring_viscous_damper_force_states,
+        .point_to_point_series_spring_bilinear_dampers =
+            startup_state.point_to_point_series_spring_bilinear_damper_force_states,
+        .translational_spring_dampers = startup_state.translational_spring_damper_nominal_forces};
     for (const auto& body : startup_state.free_body_startup_states) {
         const auto& velocity =
             body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
@@ -307,6 +295,9 @@ InitialPositions MechanicalInitialState::PositionsInWorld() const {
         positions.ball_rpy_joints.push_back(
             {joint.joint_name, joint.roll_pitch_yaw_angles_radians});
     }
+    for (const auto& joint : prismatic_joints) {
+        positions.prismatic_joints.push_back({joint.joint_name, joint.displacement_meters});
+    }
     return positions;
 }
 
@@ -340,36 +331,39 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
         continuous_state.segment<3>(start + 3) = body.origin_velocity_in_world_meters_per_second;
     }
 
-    const auto claim_joint = [&](const std::string& name, int count, const char* description) {
+    using multibody_model::JointType;
+    const auto claim_joint = [&](const std::string& name, JointType type, const char* kind) {
         const auto handle = model.GetJointByName(name);
+        if (model.GetJointType(handle) != type) {
+            Reject("the " + std::string(kind) + " start-up state names '" + name +
+                   "', which is not a " + kind + " joint");
+        }
         const auto positions = model.GetJointPositionRange(handle);
         const auto velocities = model.GetJointVelocityRange(handle);
-        if (positions.size() != count || velocities.size() != count) {
-            Reject("'" + name + "' has " + std::to_string(positions.size()) +
-                   " generalized positions and " + std::to_string(velocities.size()) +
-                   " generalized velocities, but a " + description);
-        }
         claim_coordinates(name, positions, velocities);
         return position_count + velocities.start();
     };
     for (const auto& joint : revolute_joints) {
-        const int start =
-            claim_joint(joint.joint_name, 1, "revolute start-up state states one of each");
+        const int start = claim_joint(joint.joint_name, JointType::kRevolute, "revolute");
         continuous_state[start] = joint.angular_rate_radians_per_second;
     }
     for (const auto& joint : ball_rpy_joints) {
-        const int start =
-            claim_joint(joint.joint_name, 3, "Ball-RPY start-up state states three of each");
+        const int start = claim_joint(joint.joint_name, JointType::kBallRpy, "Ball-RPY");
         continuous_state.segment<3>(start) =
             joint.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second;
     }
 
-    const int force_state_start = position_count + velocity_count;
+    for (const auto& joint : prismatic_joints) {
+        const int start = claim_joint(joint.joint_name, JointType::kPrismatic, "prismatic");
+        continuous_state[start] = joint.linear_rate_meters_per_second;
+    }
+
+    const auto series_range = instance.series_spring_damper_force_state_range();
     std::vector<ClaimedRange> force_state_claims;
     const auto place_series_force = [&](const auto& element, auto index) {
         const auto range = instance.series_spring_damper_force_state_range(index);
         force_state_claims.push_back(
-            {range.start() - force_state_start, range.size(), element.element_name});
+            {range.start() - series_range.start(), range.size(), element.element_name});
         continuous_state[range.start()] = element.reference_end_axial_force_newtons;
     };
     for (const auto& element : series_spring_viscous_dampers) {
@@ -389,12 +383,39 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
             element.force_on_reference_end_in_reference_frame_newtons);
     }
 
-    // The three blocks must be covered exactly, with nothing claimed twice
+    // Each family must be covered exactly, with nothing claimed twice
     // and nothing left at a default.
-    RequireExactCover(position_claims, position_count, "generalized position");
-    RequireExactCover(velocity_claims, velocity_count, "generalized velocity");
-    RequireExactCover(force_state_claims, instance.continuous_state_size() - force_state_start,
-                      "series force state");
+    using multibody_model::MechanicalCoordinateBlock;
+    const auto coordinate_owner = [&](auto member, int index) {
+        const auto blocks = model.coordinate_blocks();
+        const auto block = std::ranges::find_if(blocks, [&](const auto& candidate) {
+            const auto range = candidate.*member;
+            return range.start() <= index && index < range.start() + range.size();
+        });
+        if (const auto* body = std::get_if<multibody_model::RigidBodyHandle>(&block->owner))
+            return model.GetRigidBodyName(*body);
+        return model.GetJointName(std::get<multibody_model::JointHandle>(block->owner));
+    };
+    RequireExactCover(position_claims, position_count, "generalized position", [&](int i) {
+        return coordinate_owner(&MechanicalCoordinateBlock::positions, i);
+    });
+    RequireExactCover(velocity_claims, velocity_count, "generalized velocity", [&](int i) {
+        return coordinate_owner(&MechanicalCoordinateBlock::velocities, i);
+    });
+    RequireExactCover(force_state_claims, series_range.size(),
+                      "series force state", [&](int i) { return system.force_plan().series_force_name(i); });
+
+    const auto tyre_range = instance.tyre_lateral_force_state_range();
+    const auto* tyres = system.tyre_road_contact_force_plan();
+    std::vector<ClaimedRange> tyre_claims;
+    for (const auto& state : tyre_lateral_forces) {
+        if (!tyres) Reject("no tyre road contact named '" + state.tyre_name + "'");
+        const int ordinal = tyres->tyre_index(state.tyre_name);
+        tyre_claims.push_back({ordinal, 1, state.tyre_name});
+        continuous_state[tyre_range.start() + ordinal] = state.lateral_force_newtons;
+    }
+    RequireExactCover(tyre_claims, tyre_range.size(), "tyre lateral force state",
+                      [&](int i) { return tyres->tyre_name(i); });
 
     CalcInitialGeneralizedPositions(model, PositionsInWorld(),
                                     continuous_state.head(position_count));

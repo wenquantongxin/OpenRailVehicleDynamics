@@ -5,6 +5,8 @@
       "mechanical_definition_identifier": "gz18_three_car",
       "mechanical_track_station_layout": {"wheel_pair_station_reference_body_names": []},
       "rigid_bodies": [], "fixed_frames": [],
+      "angle_driven_frames": [], "prismatic_joints": [],
+      "active_torque_couples": [], "tyre_road_contacts": [],
       "revolute_joints": [], "ball_rpy_joints": [], "weld_joints": [],
       "translational_spring_dampers": [], "roll_spring_damper_couples": [],
       "point_to_point_series_spring_bilinear_dampers": [], "series_spring_viscous_dampers": [],
@@ -31,7 +33,7 @@
         }
       ]
     },
-    "contact_declaration": null, "visual_definition": null, "initial_state": null,
+    "wheel_rail_contact_declaration": null, "visual_definition": null, "initial_state": null,
     "element_groups": [],
     "subsystems": [
       {

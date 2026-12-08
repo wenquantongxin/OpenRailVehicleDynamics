@@ -6,6 +6,15 @@
 
 namespace orvd::configuration::internal {
 
+// Torque roles reference the origins of bodies declared in this mechanical block.
+void RequireActiveTorqueBodyReferences(const VehicleDefinition& vehicle,
+                                      const forces::ActiveTorqueCoupleDefinition& couple,
+                                      const std::string& path);
+
+void RequireTyreBodyReference(const VehicleDefinition& vehicle,
+                              const forces::TyreRoadContactDefinition& tyre,
+                              const std::string& path);
+
 // Checks identities, declared references, force names and station layout before
 // assembly. Finite unfinished records may be encoded without this check.
 void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehicle,

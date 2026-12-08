@@ -12,15 +12,15 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/multibody_model/multibody_frame_spatial_velocity.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/multibody_runtime/multibody_physical_parameters.h"
 
 namespace {
 
-using orvd::forces::IndependentWheelActiveTorqueCoupleDefinition;
-using orvd::forces::IndependentWheelActiveTorquePlan;
+using orvd::forces::ActiveTorqueCoupleDefinition;
+using orvd::forces::ActiveTorqueCouplePlan;
 using orvd::multibody_model::AppliedBodyWrench;
 using orvd::multibody_model::MultibodyModel;
 using orvd::multibody_model::RigidBodyHandle;
@@ -68,20 +68,20 @@ bool SameWrench(const AppliedBodyWrench& left,
 struct Fixture {
     MultibodyModel model;
     RigidBodyHandle provider;
-    RigidBodyHandle wheel;
-    RigidBodyHandle frame;
+    RigidBodyHandle driven;
+    RigidBodyHandle reaction;
     std::unique_ptr<orvd::multibody_model::MultibodyEvaluationContext> context;
 
     Fixture() {
         orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
         inertia.mass_kilograms = 320.0;
         inertia.unit_inertia_moments = Eigen::Vector3d(0.45, 0.37, 0.29);
-        provider = model.AddRigidBody("axle_bridge", inertia);
-        wheel = model.AddRigidBody("independent_wheel", inertia);
-        frame = model.AddRigidBody("bogie_frame", inertia);
+        provider = model.AddRigidBody("axis_provider", inertia);
+        driven = model.AddRigidBody("driven_body", inertia);
+        reaction = model.AddRigidBody("reaction_body", inertia);
         model.DeclareFreeBody(provider);
-        model.DeclareFreeBody(wheel);
-        model.DeclareFreeBody(frame);
+        model.DeclareFreeBody(driven);
+        model.DeclareFreeBody(reaction);
         model.Finalize();
         context = model.CreateDefaultContext();
         SetState();
@@ -98,7 +98,7 @@ struct Fixture {
             (Eigen::AngleAxisd(0.23, Eigen::Vector3d::UnitZ()) *
              Eigen::AngleAxisd(-0.15, Eigen::Vector3d::UnitX()))
                 .toRotationMatrix()};
-        const std::array<RigidBodyHandle, 3> bodies{provider, wheel, frame};
+        const std::array<RigidBodyHandle, 3> bodies{provider, driven, reaction};
         Eigen::VectorXd positions =
             Eigen::VectorXd::Zero(model.num_generalized_positions());
         for (std::size_t ordinal = 0; ordinal < bodies.size(); ++ordinal) {
@@ -131,18 +131,18 @@ struct Fixture {
 int main() {
     try {
         Fixture fixture;
-        IndependentWheelActiveTorquePlan plan(
+        ActiveTorqueCouplePlan plan(
             fixture.model,
-            {IndependentWheelActiveTorqueCoupleDefinition{
-                .channel_name = "wheel_front_left",
-                .axis_provider_body_name = "axle_bridge",
-                .wheel_body_name = "independent_wheel",
-                .reaction_frame_body_name = "bogie_frame"}});
+            {ActiveTorqueCoupleDefinition{
+                .channel_name = "drive",
+                .axis_provider_body_name = "axis_provider",
+                .driven_body_name = "driven_body",
+                .reaction_body_name = "reaction_body"}});
         Require(plan.channel_count() == 1 && plan.body_wrench_count() == 2 &&
-                    plan.channel_name(0) == "wheel_front_left" &&
-                    plan.axis_provider_body_name(0) == "axle_bridge" &&
-                    plan.wheel_body_name(0) == "independent_wheel" &&
-                    plan.reaction_frame_body_name(0) == "bogie_frame",
+                    plan.channel_name(0) == "drive" &&
+                    plan.axis_provider_body_name(0) == "axis_provider" &&
+                    plan.driven_body_name(0) == "driven_body" &&
+                    plan.reaction_body_name(0) == "reaction_body",
                 "the named three-body channel was not frozen");
 
         constexpr double kTorque = 1375.25;
@@ -154,23 +154,23 @@ int main() {
                 .rotation() *
             Eigen::Vector3d::UnitY();
         const Eigen::Vector3d expected_moment = kTorque * axis_in_world;
-        Require(wrenches[0].body == fixture.wheel &&
-                    wrenches[1].body == fixture.frame &&
+        Require(wrenches[0].body == fixture.driven &&
+                    wrenches[1].body == fixture.reaction &&
                     wrenches[0].expressed_in_frame ==
                         fixture.model.world_frame() &&
                     wrenches[1].expressed_in_frame ==
                         fixture.model.world_frame() &&
                     wrenches[0].point_position_in_body_frame_meters.isZero() &&
                     wrenches[1].point_position_in_body_frame_meters.isZero(),
-                "the pure couple did not act on the wheel and bogie-frame "
+                "the pure couple did not act on the driven and reaction body "
                 "origins");
         RequireNear(wrenches[0].torque_about_point_newton_metres,
                     expected_moment, 2.0e-12,
-                    "the wheel did not receive positive torque about the "
-                    "axle-bridge +Y axis");
+                    "the driven body did not receive positive torque about the "
+                    "provider +Y axis");
         RequireNear(wrenches[1].torque_about_point_newton_metres,
                     -expected_moment, 2.0e-12,
-                    "the bogie frame did not receive the reaction torque");
+                    "the reaction body did not receive the reaction torque");
         Require(wrenches[0].force_newtons.isZero() &&
                     wrenches[1].force_newtons.isZero() &&
                     (wrenches[0].torque_about_point_newton_metres +
@@ -178,25 +178,25 @@ int main() {
                         .isZero(2.0e-12),
                 "the active source is not a zero-resultant pure couple");
 
-        const auto wheel_velocity =
+        const auto driven_velocity =
             fixture.model
                 .CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(
-                    *fixture.context, fixture.wheel);
-        const auto frame_velocity =
+                    *fixture.context, fixture.driven);
+        const auto reaction_velocity =
             fixture.model
                 .CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(
-                    *fixture.context, fixture.frame);
+                    *fixture.context, fixture.reaction);
         const double wrench_power =
             wrenches[0].torque_about_point_newton_metres.dot(
-                wheel_velocity.angular_velocity_radians_per_second()) +
+                driven_velocity.angular_velocity_radians_per_second()) +
             wrenches[1].torque_about_point_newton_metres.dot(
-                frame_velocity.angular_velocity_radians_per_second());
+                reaction_velocity.angular_velocity_radians_per_second());
         const double expected_power =
             kTorque * axis_in_world.dot(
-                          wheel_velocity.angular_velocity_radians_per_second() -
-                          frame_velocity.angular_velocity_radians_per_second());
+                          driven_velocity.angular_velocity_radians_per_second() -
+                          reaction_velocity.angular_velocity_radians_per_second());
         Require(std::abs(wrench_power - expected_power) <= 2.0e-12,
-                "the couple virtual power is not torque times wheel-frame "
+                "the couple virtual power is not torque times the bodies' "
                 "relative angular speed about the provider axis");
 
         const std::array<AppliedBodyWrench, 2> sentinels = wrenches;
@@ -233,6 +233,6 @@ int main() {
     if (failures != 0) {
         return 1;
     }
-    std::puts("independent-wheel active torque plan verified");
+    std::puts("active torque couple plan verified");
     return 0;
 }

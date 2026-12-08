@@ -253,13 +253,10 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         sampled_states.conservativeResize(Eigen::NoChange, samples.output_columns.size());
     }
     const auto times = clock.MakeSampleTimesSeconds();
-    std::optional<vehicle_simulation::PassiveContactSamples> contact;
-    if (observation_plan)
-        contact.emplace(observation_plan->Replay(*context, clock, times, sampled_states));
     WriteProgress({{"phase", "publication"}, {"accepted_time_seconds", context->time_seconds()}});
     vehicle_simulation::PublishPassiveSimulationResult(
-        result, assembled, clock, times, sampled_states, integration,
-        contact ? &*contact : nullptr, inputs);
+        result, assembled, clock, times, sampled_states, integration, *context,
+        observation_plan ? &*observation_plan : nullptr, inputs, {}, snapshot->joint_reaction_outputs());
     WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", times.size()}, {"output_directory", paths.output.string()}});
     return 0;

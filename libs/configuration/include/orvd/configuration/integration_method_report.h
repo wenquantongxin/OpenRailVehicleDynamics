@@ -12,7 +12,7 @@ using IntegrationParameterScalar = std::variant<double, std::uint64_t, int, std:
 using IntegrationParameterSink = std::function<void(std::initializer_list<std::string_view>,
                                                     IntegrationParameterScalar)>;
 void VisitIntegrationMethodReport(const IntegrationParameters& parameters,
-                                  const IntegrationParameterSink& write);
+                                  const IntegrationParameterSink& write, bool has_tyre_states);
 
 template <class Report>
 auto FieldsInIntegrationRecord(Report& report) {
@@ -29,8 +29,9 @@ auto FieldsInIntegrationRecord(Report& report) {
 // Adds the resolved method's named scalar fields (including nested Newton scales)
 // to a run report. The caller owns the destination and its output format.
 template <class Report>
-void EncodeIntegrationMethodReport(Report& report, const IntegrationParameters& parameters) {
-    detail::VisitIntegrationMethodReport(parameters, detail::FieldsInIntegrationRecord(report));
+void EncodeIntegrationMethodReport(Report& report, const IntegrationParameters& parameters,
+                                   bool has_tyre_states = false) {
+    detail::VisitIntegrationMethodReport(parameters, detail::FieldsInIntegrationRecord(report), has_tyre_states);
 }
 
 }  // namespace orvd::configuration

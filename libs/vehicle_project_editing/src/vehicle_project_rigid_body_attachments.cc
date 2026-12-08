@@ -201,12 +201,13 @@ class BodiesRelatedByJoints {
     }
 
   private:
-    // The frame a relating joint's end names: the body of that name, or else
-    // the fixed frame of that name.
     [[nodiscard]] ElementReference FrameNamed(const std::string& frame_name) const {
-        return {PlaceOfBody(frame_name).has_value() ? ElementKind::kRigidBody
-                                                    : ElementKind::kFixedFrame,
-                frame_name};
+        if (PlaceOfBody(frame_name))
+            return {ElementKind::kRigidBody, frame_name};
+        if (std::ranges::contains(mechanical_.angle_driven_frames, frame_name,
+                                  &configuration::VehicleAngleDrivenFrameDefinition::name))
+            return {ElementKind::kAngleDrivenFrame, frame_name};
+        return {ElementKind::kFixedFrame, frame_name};
     }
 
     // The body at the other end of `joint` from `body`, when one end is on it.
@@ -235,7 +236,7 @@ class BodiesRelatedByJoints {
     std::vector<std::size_t> group_;
 };
 
-// `body`'s own frame and its fixed frames.
+// The owner's origin and the frames declared on it.
 std::vector<ElementReference> FramesOn(const auto& project, const std::string& body) {
     std::vector<ElementReference> frames{{configuration::IsWorldFrameName(body)
                                               ? ElementKind::kFixedFrame : ElementKind::kRigidBody, body}};
@@ -244,6 +245,10 @@ std::vector<ElementReference> FramesOn(const auto& project, const std::string& b
         if (frame.body_name == body) {
             frames.push_back({ElementKind::kFixedFrame, frame.name});
         }
+    }
+    for (const auto& frame : project.vehicle_definition.angle_driven_frames) {
+        if (frame.parent_frame_name == body)
+            frames.push_back({ElementKind::kAngleDrivenFrame, frame.name});
     }
     return frames;
 }
@@ -364,11 +369,13 @@ RigidBodyAttachment ReadRigidBodyAttachment(const VehicleProject& project,
 }
 
 RigidBodyAttachmentDescription DescribeRigidBodyAttachment() {
+    static constexpr std::array choices{ElementKind::kRevoluteJoint, ElementKind::kBallRpyJoint,
+                                        ElementKind::kWeldJoint};
     return {.title = {.en = "Attachment", .zh = "挂接"},
             .free_title = {.en = "6 DOF", .zh = "六自由度"},
             .joint_title = {.en = "Joint", .zh = "铰"},
             .held_at_title = {.en = "Held at", .zh = "挂接在"},
-            .joint_kinds = internal::kJointKinds,
+            .joint_kinds = choices,
             .body_end_property = kBodyEndProperty,
             .other_end_property = kOtherEndProperty,
             .free_only_properties = kFreeOnlyProperties};

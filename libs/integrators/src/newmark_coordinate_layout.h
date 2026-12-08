@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vector>
+#include <span>
 
 #include "basic_mechanical_integration_configuration.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -10,9 +10,8 @@ namespace orvd::integrators::internal {
 // Validate before evaluating dynamics. Force scales apply only to force states.
 void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int series_force_state_count);
 
-// Immutable coordinate semantics derived from finalized model handles. The
-// owner has already verified that nz is the system's declared series-force
-// range; this layout never infers physics from names or vector dimensions.
+// Expand Newton scales over the finalized model's coordinate blocks and the
+// system's series-force range. The model outlives this view.
 class NewmarkCoordinateLayout final {
    public:
     NewmarkCoordinateLayout(const multibody_model::MultibodyModel& model,
@@ -23,15 +22,9 @@ class NewmarkCoordinateLayout final {
         const Eigen::Ref<const Eigen::VectorXd>& reference_q) const;
 
    private:
-    enum class Family { kTranslation, kAngle, kQuaternion };
-    struct Block {
-        int start;
-        int size;
-        Family family;
-    };
     int nq_;
     int nz_;
-    std::vector<Block> blocks_;
+    std::span<const multibody_model::MechanicalCoordinateBlock> blocks_;
 };
 
 }  // namespace orvd::integrators::internal

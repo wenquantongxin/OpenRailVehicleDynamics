@@ -51,12 +51,16 @@ MechanicalInitialState PlaceMechanicalInitialState(
                              initial.revolute_joints);
         AppendInitialRecords(block.ball_rpy_joints, &BallRpyJointStartupState::joint_name,
                              initial.ball_rpy_joints);
+        AppendInitialRecords(block.prismatic_joints, &PrismaticJointInitialState::joint_name,
+                             initial.prismatic_joints);
         AppendInitialRecords(block.series_spring_viscous_dampers,
                              &SeriesSpringViscousDamperForceState::element_name,
                              initial.series_spring_viscous_dampers);
         AppendInitialRecords(block.point_to_point_series_spring_bilinear_dampers,
                              &PointToPointSeriesSpringBilinearDamperForceState::element_name,
                              initial.point_to_point_series_spring_bilinear_dampers);
+        AppendInitialRecords(block.tyre_lateral_forces, &TyreLateralForceInitialState::tyre_name,
+                             initial.tyre_lateral_forces);
         AppendInitialRecords(block.translational_spring_dampers,
                              &TranslationalSpringDamperNominalForce::element_name,
                              initial.translational_spring_dampers);

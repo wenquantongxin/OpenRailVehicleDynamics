@@ -30,23 +30,27 @@ import shutil
 import subprocess
 import sys
 
-ELEMENT_KINDS = [
-    "rigid_body", "fixed_frame", "revolute_joint", "ball_rpy_joint", "weld_joint",
+FORCE_ELEMENT_KINDS = (
     "translational_spring_damper", "roll_spring_damper_couple", "series_spring_viscous_damper",
     "point_to_point_series_spring_bilinear_damper", "saturated_piecewise_linear_damper",
     "reference_frame_linear_bushing", "point_to_point_linear_spring_damper",
-    "point_to_point_hysteretic_spring", "contact_carrier", "contact_interface",
+    "point_to_point_hysteretic_spring",
+)
+CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
+ELEMENT_KINDS = [
+    "rigid_body", "fixed_frame", "angle_driven_frame",
+    "revolute_joint", "ball_rpy_joint", "prismatic_joint", "weld_joint",
+    *FORCE_ELEMENT_KINDS, *CONTACT_ELEMENT_KINDS,
+    "tyre_road_contact", "active_torque_couple",
     "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
-CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 WORLD_ORIGIN = {"kind": "fixed_frame", "name": "world", "builtin": True,
                 "title": {"en": "World origin", "zh": "世界原点"}}
-FORCE_ELEMENT_KINDS = set(ELEMENT_KINDS[5:13])
 # The preview lists, each with the element kinds its drawings show.
 DRAWING_LIST_KINDS = {
     "rigid_bodies": {"rigid_body"}, "fixed_frames": {"fixed_frame"},
     "revolute_joints": {"revolute_joint"}, "ball_rpy_joints": {"ball_rpy_joint"},
-    "weld_joints": {"weld_joint"}, "force_elements": FORCE_ELEMENT_KINDS,
+    "weld_joints": {"weld_joint"}, "force_elements": set(FORCE_ELEMENT_KINDS),
     "wheels": {"contact_interface"},
 }
 DRAWN_ELEMENT_KINDS = set().union(*DRAWING_LIST_KINDS.values())
@@ -71,7 +75,7 @@ SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
                   "alignment", "longitudinal_level", "gauge_narrowing", "track_roll"]
 NODE_FIELDS = {"key", "title", "subject", "provided", "note", "creates", "attaches", "actions", "children"}
-JOINT_KINDS = ELEMENT_KINDS[2:5]
+JOINT_KINDS = ["revolute_joint", "ball_rpy_joint", "weld_joint"]
 POSITION = "initial_state.position_meters"
 ORIENTATION = "initial_state.rotation_reference_from_body"
 VELOCITY = "initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second"
@@ -600,7 +604,7 @@ def verify_attachments(service_command, gz18, irw):
         assert is_title(attachment["summary"]), attachment
         assert attachment["note"] is None or is_title(attachment["note"]), attachment
         assert attachment["frames_on_body"][0] == body(name), attachment
-        assert all(frame["kind"] in ("rigid_body", "fixed_frame")
+        assert all(frame["kind"] in ("rigid_body", "fixed_frame", "angle_driven_frame")
                    for frame in attachment["frames_on_body"] +
                    attachment["frames_it_can_be_held_at"]), attachment
         return attachment
@@ -822,7 +826,7 @@ def verify_project_track(service_command, vehicle, work_directory):
     service.accepted("open_vehicle_project", **location)
     assert line_length() == length + 7.5
 
-    datum = saved["run"]["contact"]["rail_profile_vertical_datum"]
+    datum = saved["run"]["wheel_rail_contact"]["rail_profile_vertical_datum"]
     assert datum["rail_profile_identifier"] == section["rail_profile"]["profile_identifier"]
     saved["run"]["track"]["geometry"] = json.loads(curve.read_text())
     saved["run"]["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
@@ -834,7 +838,7 @@ def verify_project_track(service_command, vehicle, work_directory):
     assert datum["rail_profile_identifier"] in refusal["message"] and "another_rail" in refusal["message"]
     service.accepted("save_vehicle_project")
     reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
-    assert reopened["run"]["contact"]["rail_profile_vertical_datum"] == datum
+    assert reopened["run"]["wheel_rail_contact"]["rail_profile_vertical_datum"] == datum
     service.finish()
 
 
@@ -1482,10 +1486,10 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     edited = json.loads(source.read_text())
     assert edited["run"] is None
     for field, kind in (("initial_state", "from_resolved_startup"),
-                        ("contact_declaration", "from_contact_record")):
+                        ("wheel_rail_contact_declaration", "from_contact_record")):
         assert edited["model"][field][kind] == vehicle["model"][field][kind]
     assert "right.front" in [row["interface_name"] for row in
-                             edited["model"]["contact_declaration"]["value"]["interfaces"]]
+                             edited["model"]["wheel_rail_contact_declaration"]["value"]["interfaces"]]
 
     template = templates / "empty_rail.vehicle_project.json"
     start = {"file": str(source), "run_template_path": str(template),
@@ -1506,16 +1510,16 @@ def verify_example_model(service, templates, vehicle_directory, projects):
         frame = next(row for row in model["initial_state"]["free_bodies"]
                      if row["body_name"] == "front_bogie_frame")
         assert frame["position_meters"]["x"] == 8.0
-        assert "right.front" in [row["interface_name"] for row in model["contact_declaration"]["interfaces"]]
+        assert "right.front" in [row["interface_name"] for row in model["wheel_rail_contact_declaration"]["interfaces"]]
     startup = json.loads((car / "startup_states/moving_startup_60kmh.json").read_text())
     for settings in (new["run"], composed["run"]):
-        assert settings["contact"]["parameters"]["wheel"]["profile"] == profile
-        datum = settings["contact"]["rail_profile_vertical_datum"]
+        assert settings["wheel_rail_contact"]["parameters"]["wheel"]["profile"] == profile
+        datum = settings["wheel_rail_contact"]["rail_profile_vertical_datum"]
         assert datum["offset_meters"] == startup["rail_profile_reference_vertical_offset_meters"]
         assert settings["load_condition_identifier"] == startup["load_condition_identifier"]
 
     # A mechanical example gets the complete run environment even without wheel-rail settings.
-    edited["model"]["contact_declaration"] = None
+    edited["model"]["wheel_rail_contact_declaration"] = None
     initial = edited["model"]["initial_state"]["value"]
     initial["contact_carriers"] = []
     edited["model"]["initial_state"] = initial
@@ -1526,7 +1530,7 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     expected = json.loads(template.read_text())["run"]
     expected["simulation"] = json.loads((templates / "gz18.simulation.json").read_text())
     assert saved["run"] == expected
-    assert saved["model"]["contact_declaration"] is None
+    assert saved["model"]["wheel_rail_contact_declaration"] is None
 
 
 def verify_visual_assets(service, arguments, projects, expected_count):
@@ -1749,8 +1753,8 @@ def main():
     suspension_kind = {prop["name"]: prop for prop in described["translational_spring_damper"]}
     assert suspension_kind["stiffness_newtons_per_meter"]["value_kind"] == "vector3"
     assert suspension_kind["name"]["value_kind"] == "element_name"
-    assert suspension_kind["reference_frame_name"]["referenced_kinds"] == ["rigid_body",
-                                                                          "fixed_frame"]
+    assert suspension_kind["reference_frame_name"]["referenced_kinds"] == [
+        "rigid_body", "fixed_frame", "angle_driven_frame"]
     rigid_body_kind = {prop["name"]: prop for prop in described["rigid_body"]}
     assert rigid_body_kind[POSITION]["value_kind"] == "vector3"
     # Whether a rigid body moves freely is its attachment, not a property.

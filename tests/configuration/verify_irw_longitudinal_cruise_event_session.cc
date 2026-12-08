@@ -11,7 +11,6 @@
 #include <Eigen/Core>
 
 #include "../installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/irw_longitudinal_cruise_event_session.h"
 #include "orvd/configuration/load_irw_longitudinal_cruise_controller.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
@@ -101,10 +100,9 @@ void Run(const std::filesystem::path& vehicle_path,
         orvd::configuration::LoadResolvedStartupStateFromJsonFile(
             startup_path);
     auto line = orvd::configuration::LoadTrackGeometryRecordFromJsonFile(line_path);
-    auto input = orvd::test::ContactAssemblyInput(
+    const auto input = orvd::test::ContactAssemblyInput(
         vehicle, startup, orvd::test::ReferenceContact(data_root, "irw"),
         {std::move(line), orvd::test::LoadStandardGaugeCrossSection(data_root), nullptr});
-    input.active_torque_couples = orvd::configuration::IrwActiveTorqueCouples();
     const auto scenario = orvd::configuration::AssembleMechanicalSystem(input);
     auto& assembled = *scenario.vehicle_system;
     auto& accepted = *scenario.initial_context;
@@ -159,7 +157,7 @@ void Run(const std::filesystem::path& vehicle_path,
             "the eight-wheel arithmetic mean is not the 60 km/h observation");
 
     const Eigen::VectorXd zero_held =
-        accepted.held_independent_wheel_active_torques_newton_metres();
+        accepted.held_inputs().torques_newton_metres;
     const auto u0 = session.ApplyInitializationUpdate(accepted);
     Require(u0.kind == IrwLongitudinalCruiseEventKind::kInitialization &&
                 u0.periodic_event_ordinal == 0 &&
@@ -174,16 +172,14 @@ void Run(const std::filesystem::path& vehicle_path,
             "U0 did not brake the slightly overspeed resolved startup state");
     RequireCommonRequest(u0);
     Require(!Equal(zero_held,
-                   accepted
-                       .held_independent_wheel_active_torques_newton_metres()),
+                   accepted.held_inputs().torques_newton_metres),
             "U0 did not enter the accepted held-torque state");
     for (std::size_t wheel = 0;
          wheel < u0.conditioning_result.actual_wheel_torques_newton_metres
                      .size();
          ++wheel) {
         Require(
-            accepted
-                    .held_independent_wheel_active_torques_newton_metres()
+            accepted.held_inputs().torques_newton_metres
                         [static_cast<Eigen::Index>(wheel)] ==
                 u0.conditioning_result
                     .actual_wheel_torques_newton_metres[wheel] &&
@@ -194,7 +190,7 @@ void Run(const std::filesystem::path& vehicle_path,
             "overspeed startup state");
     }
     const Eigen::VectorXd held_u0 =
-        accepted.held_independent_wheel_active_torques_newton_metres();
+        accepted.held_inputs().torques_newton_metres;
     const auto controller_state_u0 = session.controller_state();
     const auto conditioner_memory_u0 =
         session.conditioner_memory_newton_metres();
@@ -205,14 +201,14 @@ void Run(const std::filesystem::path& vehicle_path,
                     (void)session.ApplyInitializationUpdate(accepted);
                 }) &&
                 Equal(held_u0,
-                      accepted.held_independent_wheel_active_torques_newton_metres()) &&
+                      accepted.held_inputs().torques_newton_metres) &&
                 Equal(controller_state_u0, session.controller_state()) &&
                 Equal(conditioner_memory_u0,
                       session.conditioner_memory_newton_metres()),
             "U0 was not committed exactly once");
     Require(Throws([&] { (void)session.ApplyPeriodicUpdate(accepted); }) &&
                 Equal(held_u0,
-                      accepted.held_independent_wheel_active_torques_newton_metres()) &&
+                      accepted.held_inputs().torques_newton_metres) &&
                 Equal(controller_state_u0, session.controller_state()) &&
                 Equal(conditioner_memory_u0,
                       session.conditioner_memory_newton_metres()),

@@ -670,11 +670,9 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         const auto& nominal_constants =
             personality_->pose_constants(interface.side);
 
-        // The active GZ18/WRL personality selects the wheel cross-section in
-        // two stages. The shared carrier station supplies the alignment slope
-        // that corrects yaw; that corrected yaw then selects the side-specific
-        // effective profile station. The field remains expressed in its
-        // original Track-T station and is never shifted with the vehicle.
+        // The alignment slope at the shared carrier station corrects yaw.
+        // The corrected yaw selects the side-specific effective profile
+        // station in the irregularity field's original Track-T coordinates.
         double lateral_slope_at_shared = 0.0;
         if (const auto* field = IrregularityOnLineAt(line_, track_irregularity_.get(),
                                                      carrier.track_station_meters)) {

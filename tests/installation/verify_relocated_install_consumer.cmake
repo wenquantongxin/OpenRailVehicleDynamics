@@ -388,6 +388,7 @@ run_installed_consumer(configuration_installation_smoke
 run_installed_consumer(track_geometry_installation_smoke)
 run_installed_consumer(track_irregularity_installation_smoke)
 run_installed_consumer(wheel_rail_contact_installation_smoke)
+run_installed_consumer(tyre_road_contact_installation_smoke)
 run_installed_consumer(forces_installation_smoke)
 run_installed_consumer(scene_record_installation_smoke)
 run_installed_consumer(scene_stream_installation_smoke)
@@ -434,6 +435,10 @@ run_checked("reading a time window with the relocated result command"
     "${PYTHON_EXECUTABLE}" "${INSTALLATION_SOURCE_DIR}/read_free_fall_window.py"
     "${relocated_prefix}/${INSTALL_BINDIR}/orvd_read_simulation_results${EXECUTABLE_SUFFIX}"
     "${project_simulation_result}")
+
+run_checked("running closed-loop control from the relocated installation"
+    "${PYTHON_EXECUTABLE}" -B "${installed_data_root}/vtt_control/vtt_control.py"
+    run --output "${WORK_ROOT}/vtt-control")
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")

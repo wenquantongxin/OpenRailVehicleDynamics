@@ -2753,6 +2753,7 @@
       }
     }
   ],
+  "angle_driven_frames": [],
   "revolute_joints": [
     {
       "name": "rev_wheel_ff_l",
@@ -2925,6 +2926,7 @@
       }
     }
   ],
+  "prismatic_joints": [],
   "weld_joints": [
     {
       "name": "weld_dum_front",
@@ -3727,5 +3729,56 @@
     }
   ],
   "point_to_point_linear_spring_dampers": [],
-  "point_to_point_hysteretic_springs": []
+  "point_to_point_hysteretic_springs": [],
+  "active_torque_couples": [
+    {
+      "channel_name": "wheel_ff_l",
+      "axis_provider_body_name": "axlebridge_ff",
+      "driven_body_name": "wheel_ff_l",
+      "reaction_body_name": "frame_front"
+    },
+    {
+      "channel_name": "wheel_ff_r",
+      "axis_provider_body_name": "axlebridge_ff",
+      "driven_body_name": "wheel_ff_r",
+      "reaction_body_name": "frame_front"
+    },
+    {
+      "channel_name": "wheel_fr_l",
+      "axis_provider_body_name": "axlebridge_fr",
+      "driven_body_name": "wheel_fr_l",
+      "reaction_body_name": "frame_front"
+    },
+    {
+      "channel_name": "wheel_fr_r",
+      "axis_provider_body_name": "axlebridge_fr",
+      "driven_body_name": "wheel_fr_r",
+      "reaction_body_name": "frame_front"
+    },
+    {
+      "channel_name": "wheel_rf_l",
+      "axis_provider_body_name": "axlebridge_rf",
+      "driven_body_name": "wheel_rf_l",
+      "reaction_body_name": "frame_rear"
+    },
+    {
+      "channel_name": "wheel_rf_r",
+      "axis_provider_body_name": "axlebridge_rf",
+      "driven_body_name": "wheel_rf_r",
+      "reaction_body_name": "frame_rear"
+    },
+    {
+      "channel_name": "wheel_rr_l",
+      "axis_provider_body_name": "axlebridge_rr",
+      "driven_body_name": "wheel_rr_l",
+      "reaction_body_name": "frame_rear"
+    },
+    {
+      "channel_name": "wheel_rr_r",
+      "axis_provider_body_name": "axlebridge_rr",
+      "driven_body_name": "wheel_rr_r",
+      "reaction_body_name": "frame_rear"
+    }
+  ],
+  "tyre_road_contacts": []
 }

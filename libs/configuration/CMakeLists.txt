@@ -23,6 +23,8 @@ add_library(orvd_configuration STATIC
     src/load_track_geometry.cc
     src/load_vehicle_contact_record.cc
     src/load_vehicle_definition.cc
+    src/load_vtt_ea_mpc.cc
+    src/load_vtt_straight_line_controller.cc
     src/load_wheel_drive_torque_command_conditioner.cc
     src/point_to_point_spring_definitions_json.cc
     src/point_to_point_spring_definition_validation.cc
@@ -42,6 +44,9 @@ add_library(orvd_configuration STATIC
     src/vehicle_definition_inertia.cc
     src/vehicle_definition_json_reading_and_writing.cc
     src/vehicle_definition_validation.cc
+    src/vtt_control_channel_order.cc
+    src/vtt_control_event_session.cc
+    src/vtt_ea_mpc_event_session.cc
     src/wheel_rail_contact_personality_assembly.cc)
 
 orvd_configure_first_party_target(orvd_configuration)

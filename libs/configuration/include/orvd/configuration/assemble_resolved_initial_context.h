@@ -21,10 +21,7 @@ struct ResolvedBodyPlacement {
 //
 // The station is the free body's track station. Wheel observations use the same value.
 //
-// The station reference is the rigid wheelset body for GZ18 and the axle body
-// for IRW. It does not say which rigid bodies receive the contact wrenches.
-// The two forces travel beside the station so independent arrays cannot fall
-// out of step.
+// The station and its two support-force targets belong to the same pair.
 struct ResolvedWheelPairPlacement {
     std::string station_reference_body_name;
     double track_station_meters{0.0};
@@ -117,13 +114,10 @@ class ResolvedInitialContext {
 // that less true.
 //
 // Every free body must have one finite station. It may lie inside the finite
-// definition interval declared by the base-track asset or on TrackGeometry's native straight
-// continuation beyond either boundary. The bundled GZ18 demonstration is
-// qualified on straight, level, zero-superelevation track; this general
-// research entry point deliberately also accepts a body or a wheelset on
-// curved, graded or superelevated track. Such a modified start is assembled by
-// the stated formulas but is not claimed to reproduce the source tool's
-// complete type-7 railway-joint transport kinematics.
+// definition interval declared by the base-track asset or on TrackGeometry's
+// native straight continuation beyond either boundary. The velocity mapping
+// is qualified on straight, level track with zero superelevation. Curved,
+// graded or superelevated starts use the same mapping.
 //
 // Call this before constructing a `SystemContinuousStateAdvancer` on the
 // returned context. An advancer copies the state and the context-local

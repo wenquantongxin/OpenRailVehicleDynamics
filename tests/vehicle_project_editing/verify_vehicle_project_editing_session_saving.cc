@@ -328,7 +328,7 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     const vehicle_project::ProjectFileReference no_datum{false, folder / "no-rail-datum.json"};
     std::ofstream(no_datum.path) << R"({"model":{
         "vehicle_definition":{"data_file":"vehicle_library/gz18/vehicle_definition.json"},
-        "contact_declaration":{"from_contact_record":{"data_file":"vehicle_library/gz18/contact_record.json"}},
+        "wheel_rail_contact_declaration":{"from_contact_record":{"data_file":"vehicle_library/gz18/contact_record.json"}},
         "visual_definition":null,"initial_state":null,"element_groups":[],"subsystems":[]
     },"run":null})";
     for (const auto& [reference, field] :

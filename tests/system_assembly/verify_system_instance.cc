@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -7,8 +8,9 @@
 
 #include <Eigen/Dense>
 
-#include "orvd/multibody_model/multibody_model.h"
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
+#include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
 #include "orvd/system_assembly/system_instance.h"
@@ -274,7 +276,7 @@ struct SeriesFixture {
 void CheckOneTransactionOverEveryBlock() {
     const SeriesFixture fixture;
     const SystemAssemblyDescription description(fixture.mechanism.model,
-                                                fixture.plan);
+                                                {.vehicle = &fixture.plan});
     const SystemInstance system(description);
     Expect(system.continuous_state_size() == 5,
            "the state is q, v and the one series force");
@@ -364,7 +366,7 @@ void CheckNamedForceSlotsAndContextLocalDataCopy() {
             orvd::forces::ForceElementAxis::kLateral, 4.0e5, 9.0e3}};
     const orvd::forces::VehicleForcePlan plan(fixture.model,
                                                std::move(elements));
-    const SystemAssemblyDescription description(fixture.model, plan);
+    const SystemAssemblyDescription description(fixture.model, {.vehicle = &plan});
     const SystemInstance system(description);
     const auto nominal_slot =
         system.GetTranslationalSpringDamperIndexByName("named_translation");
@@ -449,6 +451,58 @@ void CheckNamedForceSlotsAndContextLocalDataCopy() {
            "a foreign-source refusal leaves the destination unchanged");
 }
 
+void CheckHeldInputUpdatesAndIsolation() {
+    MultibodyModel model;
+    for (const auto name : {"axis", "driven", "reaction"}) {
+        model.DeclareFreeBody(model.AddRigidBody(name, MakeInertia(1.0)));
+    }
+    const auto frame = model.AddAngleDrivenFrame(
+        "reference", model.world_frame(), {}, Eigen::Vector3d::UnitZ(), "azimuth");
+    model.Finalize();
+    const orvd::forces::ActiveTorqueCouplePlan torque_plan(
+        model, {{"couple", "axis", "driven", "reaction"}});
+    const SystemAssemblyDescription description(model,
+                                                {.active_torque = &torque_plan});
+    const SystemInstance system(description);
+    auto source = system.CreateDefaultRuntimeContext(0.0);
+    auto other = system.CreateDefaultRuntimeContext(2.0);
+    auto check = [&](SystemRuntimeContext& context, double angle, double torque) {
+        const auto& inputs = context.held_inputs();
+        Expect(inputs.angles_radians[0] == angle &&
+                   inputs.torques_newton_metres[0] == torque,
+               "both held input groups have their expected values");
+        const auto component =
+            system.GetMultibodyComponentView(context, system.multibody_component());
+        const auto pose = model.CalcPoseInWorld(component.context(), frame);
+        ExpectNear(pose.rotation()(1, 0), std::sin(angle),
+                   "the held angle is applied to this context's fixed frame");
+    };
+    check(*source, 0.0, 0.0);
+    system.SetHeldInputs(*source, {.angles_radians = std::array{0.3},
+                                   .torques_newton_metres = std::array{6.0}});
+    check(*source, 0.3, 6.0);
+    check(*other, 0.0, 0.0);
+    system.CopyContextLocalData(*source, *other);
+    check(*other, 0.3, 6.0);
+    system.SetHeldInputs(*source, {.angles_radians = std::array{-0.5}});
+    check(*source, -0.5, 6.0);
+    system.SetHeldInputs(*source, {.torques_newton_metres = std::array{-4.0}});
+    check(*source, -0.5, -4.0);
+    check(*other, 0.3, 6.0);
+
+    const auto invalid = std::array{std::numeric_limits<double>::quiet_NaN()};
+    ExpectInvalidArgument([&] {
+        system.SetHeldInputs(*source, {.angles_radians = std::array{1.0},
+                                       .torques_newton_metres = invalid});
+    }, "a rejected torque leaves the companion angle untouched");
+    check(*source, -0.5, -4.0);
+    ExpectInvalidArgument([&] {
+        system.SetHeldInputs(*source, {.angles_radians = invalid,
+                                       .torques_newton_metres = std::array{2.0}});
+    }, "a rejected angle leaves the companion torque untouched");
+    check(*source, -0.5, -4.0);
+}
+
 void CheckMixedSeriesStateRangesAndRhs() {
     const Fixture fixture;
     auto elements = MakeSeriesFixtureForceElements(fixture);
@@ -460,7 +514,7 @@ void CheckMixedSeriesStateRangesAndRhs() {
             1000.0, 100.0, 10.0, 20.0}};
     const orvd::forces::VehicleForcePlan force_plan(fixture.model,
                                                   std::move(elements));
-    const SystemAssemblyDescription description(fixture.model, force_plan);
+    const SystemAssemblyDescription description(fixture.model, {.vehicle = &force_plan});
     const SystemInstance system(description);
     const auto linear_index =
         system.GetSeriesSpringViscousDamperIndexByName("test_series");
@@ -549,6 +603,7 @@ int main() {
     CheckContextLocalDampingAndIsolation();
     CheckOneTransactionOverEveryBlock();
     CheckNamedForceSlotsAndContextLocalDataCopy();
+    CheckHeldInputUpdatesAndIsolation();
     CheckMixedSeriesStateRangesAndRhs();
     if (failure_count != 0) {
         std::printf("%d system instance checks failed\n", failure_count);

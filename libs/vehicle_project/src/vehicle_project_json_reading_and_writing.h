@@ -5,7 +5,7 @@
 //
 // In model, vehicle_definition gives the local mechanics and visual_definition the shapes.
 // Either may be inline or a file reference. visual_definition may also be null.
-// contact_declaration lists carriers and interfaces. initial_state gives local defaults
+// wheel_rail_contact_declaration lists carriers and interfaces. initial_state gives local defaults
 // with reference_frame set to "world" or "track". Each may be inline, a typed import or null.
 // element_groups is an array of display groups. subsystems is an ordered array of instances.
 // A saved instance contains name and model. Source manifests may instead declare a
@@ -18,7 +18,7 @@
 // An edited local declaration or initial state in a pure manifest keeps its typed source
 // for wheel and rail defaults and stores its model data in value alongside that reference.
 // A saved project stores the resolved wheel profile, including its original point arrays,
-// in run.contact.parameters.wheel.profile.
+// in run.wheel_rail_contact.parameters.wheel.profile.
 //
 // Object addresses use '/' between segments. Element and instance names exclude '/'.
 // Force endpoints start at the definition owning the force. Each target in initial_values

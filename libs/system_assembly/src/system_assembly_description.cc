@@ -2,7 +2,8 @@
 
 #include <stdexcept>
 
-#include "orvd/forces/independent_wheel_active_torque_plan.h"
+#include "orvd/forces/active_torque_couple_plan.h"
+#include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -10,104 +11,57 @@
 namespace orvd::system_assembly {
 
 SystemAssemblyDescription::SystemAssemblyDescription(
-    const multibody_model::MultibodyModel& model)
-    : multibody_model_(&model) {
-    if (!model.is_finalized()) {
+    std::reference_wrapper<const multibody_model::MultibodyModel> model,
+    SystemForcePlans plans)
+    : model_(model.get()), force_plans_(plans) {
+    if (!model_.is_finalized()) {
         throw std::logic_error(
             "SystemAssemblyDescription requires a finalized multibody model");
     }
-    generalized_position_count_ = model.num_generalized_positions();
-    generalized_velocity_count_ = model.num_generalized_velocities();
-}
 
-SystemAssemblyDescription::SystemAssemblyDescription(
-    const multibody_model::MultibodyModel& model,
-    const forces::VehicleForcePlan& force_plan)
-    : SystemAssemblyDescription(model) {
-    if (&force_plan.model() != &model) {
-        throw std::invalid_argument(
-            "SystemAssemblyDescription: the force plan was compiled against a "
-            "different multibody model");
-    }
-    force_plan_ = &force_plan;
-    series_spring_damper_force_state_count_ =
-        force_plan.series_spring_damper_force_state_count();
-    nominal_force_component_count_ = force_plan.nominal_force_component_count();
-    vehicle_body_wrench_count_ = force_plan.body_wrench_count();
-}
-
-SystemAssemblyDescription::SystemAssemblyDescription(
-    const multibody_model::MultibodyModel& model,
-    const forces::VehicleForcePlan& vehicle_force_plan,
-    const forces::WheelRailContactForcePlan& contact_force_plan)
-    : SystemAssemblyDescription(model, vehicle_force_plan) {
-    if (&contact_force_plan.model() != &model) {
-        throw std::invalid_argument(
-            "SystemAssemblyDescription: the wheel-rail contact force plan "
-            "was compiled against a different multibody model");
-    }
-    contact_force_plan_ = &contact_force_plan;
-    contact_body_wrench_count_ = contact_force_plan.body_wrench_count();
-}
-
-SystemAssemblyDescription::SystemAssemblyDescription(
-    const multibody_model::MultibodyModel& model,
-    const forces::VehicleForcePlan& vehicle_force_plan,
-    const forces::WheelRailContactForcePlan& contact_force_plan,
-    const forces::IndependentWheelActiveTorquePlan& active_torque_plan)
-    : SystemAssemblyDescription(model, vehicle_force_plan,
-                                contact_force_plan) {
-    if (&active_torque_plan.model() != &model) {
-        throw std::invalid_argument(
-            "SystemAssemblyDescription: the independent-wheel active torque "
-            "plan was compiled against a different multibody model");
-    }
-    active_torque_plan_ = &active_torque_plan;
-    active_torque_body_wrench_count_ =
-        active_torque_plan.body_wrench_count();
-    held_active_torque_count_ = active_torque_plan.channel_count();
+    int offset = 0;
+    const auto slice = [&](const auto* plan) -> BodyWrenchSlice {
+        if (plan == nullptr) return {offset, 0};
+        if (&plan->model() != &model_) {
+            throw std::invalid_argument(
+                "SystemAssemblyDescription: the force plan was compiled against a "
+                "different multibody model");
+        }
+        const BodyWrenchSlice range{offset, plan->body_wrench_count()};
+        offset += range.size;
+        return range;
+    };
+    body_wrench_layout_ = {slice(plans.vehicle), slice(plans.wheel_rail),
+                           slice(plans.active_torque), slice(plans.tyre_road)};
+    internal_state_counts_ = {
+        plans.vehicle ? plans.vehicle->series_spring_damper_force_state_count() : 0,
+        plans.tyre_road ? plans.tyre_road->tyre_count() : 0};
 }
 
 const multibody_model::MultibodyModel&
 SystemAssemblyDescription::multibody_model() const {
-    return *multibody_model_;
+    return model_;
 }
 
 int SystemAssemblyDescription::generalized_position_count() const {
-    return generalized_position_count_;
+    return model_.num_generalized_positions();
 }
 
 int SystemAssemblyDescription::generalized_velocity_count() const {
-    return generalized_velocity_count_;
-}
-
-int SystemAssemblyDescription::series_spring_damper_force_state_count() const {
-    return series_spring_damper_force_state_count_;
+    return model_.num_generalized_velocities();
 }
 
 int SystemAssemblyDescription::nominal_force_component_count() const {
-    return nominal_force_component_count_;
-}
-
-int SystemAssemblyDescription::vehicle_body_wrench_count() const {
-    return vehicle_body_wrench_count_;
-}
-
-int SystemAssemblyDescription::contact_body_wrench_count() const {
-    return contact_body_wrench_count_;
-}
-
-int SystemAssemblyDescription::active_torque_body_wrench_count() const {
-    return active_torque_body_wrench_count_;
+    return force_plans_.vehicle ? force_plans_.vehicle->nominal_force_component_count() : 0;
 }
 
 int SystemAssemblyDescription::held_active_torque_count() const {
-    return held_active_torque_count_;
+    return force_plans_.active_torque ? force_plans_.active_torque->channel_count() : 0;
 }
 
 int SystemAssemblyDescription::state_time_derivative_size() const {
-    return generalized_position_count_ + generalized_velocity_count_ +
-           series_spring_damper_force_state_count_;
+    return generalized_position_count() + generalized_velocity_count() +
+           internal_state_counts_.size();
 }
 
 }  // namespace orvd::system_assembly

@@ -22,7 +22,8 @@ struct ResolvedIntegrationConfiguration final {
 
 [[nodiscard]] configuration::IntegrationParameters ReadIntegrationConfiguration(
     const std::filesystem::path& path);
-[[nodiscard]] nlohmann::json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request);
+[[nodiscard]] nlohmann::json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request,
+                                              bool has_tyre_states = false);
 
 // Resolves scenario defaults and physical tolerances into the public contract.
 // The library binds Newton scale families to the model; the tool records only

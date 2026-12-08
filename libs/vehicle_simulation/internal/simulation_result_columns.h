@@ -11,6 +11,9 @@ namespace orvd::vehicle_simulation {
 
 inline constexpr char kObservationsFile[] = "observations.tsv";
 inline constexpr char kContinuousStatesFile[] = "continuous_states.tsv";
+inline constexpr char kTyreObservationsFile[] = "tyre_observations.tsv";
+inline constexpr char kJointReactionsFile[] = "joint_reactions.tsv";
+inline constexpr char kTyreFrame[] = "tyre_forward_left_up";
 inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
 inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampers.tsv";
 inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
@@ -24,7 +27,7 @@ inline constexpr char kPositionColumnPrefix[] = "q.";
 inline constexpr char kVelocityColumnPrefix[] = "v.";
 inline constexpr char kInternalStateColumnPrefix[] = "z.";
 
-enum class ResultColumnFrame { kScalar, kWorld, kTrack, kCarrierTrack, kContact };
+enum class ResultColumnFrame { kScalar, kWorld, kTrack, kCarrierTrack, kContact, kTyre };
 
 // Column names are complete quantities. In a wide table the owner precedes
 // the final dot; its own name can contain dots. Arrays are in TSV order.
@@ -78,6 +81,21 @@ inline constexpr ResultColumn kContactPatchColumns[]{
     {"force_on_wheel_in_carrier_track_frame_x_newtons", "N", ResultColumnFrame::kCarrierTrack},
     {"force_on_wheel_in_carrier_track_frame_y_newtons", "N", ResultColumnFrame::kCarrierTrack},
     {"force_on_wheel_in_carrier_track_frame_z_newtons", "N", ResultColumnFrame::kCarrierTrack}};
+// The parent acts on the child. Components use world axes; moments are about the child joint origin.
+inline constexpr ResultColumn kJointReactionColumns[]{
+    {"force_x_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_y_newtons", "N", ResultColumnFrame::kWorld},
+    {"force_z_newtons", "N", ResultColumnFrame::kWorld},
+    {"torque_x_newton_metres", "N·m", ResultColumnFrame::kWorld},
+    {"torque_y_newton_metres", "N·m", ResultColumnFrame::kWorld},
+    {"torque_z_newton_metres", "N·m", ResultColumnFrame::kWorld}};
+inline constexpr ResultColumn kTyreColumns[]{
+    {"normal_force_newtons", "N", ResultColumnFrame::kTyre},
+    {"longitudinal_force_newtons", "N", ResultColumnFrame::kTyre},
+    {"longitudinal_slip", "1", ResultColumnFrame::kTyre},
+    {"sideslip_tangent", "1", ResultColumnFrame::kTyre},
+    {"travel_angle_radians", "rad", ResultColumnFrame::kTyre},
+    {"spin_radians_per_second", "rad/s", ResultColumnFrame::kTyre}};
 inline constexpr ResultColumn kElementLength{"length_meters", "m"};
 inline constexpr ResultColumn kElementLengthRate{"length_rate_meters_per_second", "m/s"};
 inline constexpr ResultColumn kSpringForce{"spring_force_newtons", "N"};

@@ -11,6 +11,7 @@
 #include "record_validation_error.h"
 #include "track_initial_pose.h"
 #include "vehicle_definition_invariants.h"
+#include "vehicle_definition_validation.h"
 #include "vehicle_instance_assembly.h"
 #include "wheel_rail_contact_personality_assembly.h"
 
@@ -78,6 +79,8 @@ VehicleBinding CaptureBinding(const VehicleDefinition& vehicle,
 struct DeclaredMechanics {
     std::unique_ptr<multibody_model::MultibodyModel> model;
     std::unique_ptr<forces::VehicleForcePlan> forces;
+    std::unique_ptr<forces::ActiveTorqueCouplePlan> torques;
+    std::unique_ptr<forces::TyreRoadContactForcePlan> tyres;
     std::vector<VehicleInstanceBinding> bindings;
     std::optional<VehicleContactTopology> contact;
 };
@@ -89,6 +92,8 @@ DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
     const internal::SolverName solver_name = SolverObjectName;
     std::vector<VehicleInstanceBinding> bindings;
     std::optional<VehicleContactTopology> topology;
+    std::vector<forces::ActiveTorqueCoupleDefinition> torque_couples;
+    std::vector<forces::TyreRoadContactDefinition> tyres;
     for (const auto& block : input.blocks) {
         if (block.contact) {
             auto part = BuildVehicleContactTopology(block.mechanics, *block.contact);
@@ -97,9 +102,23 @@ DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
             std::ranges::move(part.carriers, std::back_inserter(topology->carriers));
             std::ranges::move(part.interfaces, std::back_inserter(topology->interfaces));
         }
-        internal::RequireVehicleMechanicalTrackStationLayoutInvariants(
-            block.mechanics, block.instance_path.empty() ? "vehicle definition" : block.instance_path);
+        const std::string origin =
+            block.instance_path.empty() ? "vehicle definition" : block.instance_path;
+        internal::RequireVehicleMechanicalTrackStationLayoutInvariants(block.mechanics, origin);
         internal::AppendVehicleMultibodyModel(block.mechanics, solver_name, *model);
+        for (const auto& torque : block.mechanics.active_torque_couples) {
+            internal::RequireActiveTorqueBodyReferences(block.mechanics, torque, origin);
+            torque_couples.push_back({solver_name(torque.channel_name),
+                                      solver_name(torque.axis_provider_body_name),
+                                      solver_name(torque.driven_body_name),
+                                      solver_name(torque.reaction_body_name)});
+        }
+        for (auto tyre : block.mechanics.tyre_road_contacts) {
+            internal::RequireTyreBodyReference(block.mechanics, tyre, origin);
+            tyre.name = solver_name(std::move(tyre.name));
+            tyre.wheel_body_name = solver_name(std::move(tyre.wheel_body_name));
+            tyres.push_back(std::move(tyre));
+        }
         if (!block.mechanics.rigid_bodies.empty()) {
             bindings.push_back(
                 {solver_name(block.instance_path), CaptureBinding(block.mechanics, solver_name)});
@@ -111,7 +130,15 @@ DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
         internal::AppendVehicleForceElements(block.mechanics, solver_name, *model, elements);
     internal::AppendVehicleForceElements(input.connections, solver_name, *model, elements);
     auto force_plan = std::make_unique<forces::VehicleForcePlan>(*model, std::move(elements));
-    return {std::move(model), std::move(force_plan), std::move(bindings), std::move(topology)};
+    std::unique_ptr<forces::ActiveTorqueCouplePlan> torque_plan;
+    if (!torque_couples.empty())
+        torque_plan =
+            std::make_unique<forces::ActiveTorqueCouplePlan>(*model, std::move(torque_couples));
+    std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_plan;
+    if (!tyres.empty())
+        tyre_plan = std::make_unique<forces::TyreRoadContactForcePlan>(*model, std::move(tyres));
+    return {std::move(model), std::move(force_plan), std::move(torque_plan), std::move(tyre_plan),
+            std::move(bindings), std::move(topology)};
 }
 
 }  // namespace
@@ -125,36 +152,23 @@ AssembledVehicleSystem::AssembledVehicleSystem(
     std::unique_ptr<multibody_model::MultibodyModel> model,
     std::unique_ptr<forces::VehicleForcePlan> force_plan,
     std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
-    std::vector<forces::IndependentWheelActiveTorqueCoupleDefinition> active_torque_couples,
+    std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan,
+    std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan,
     std::vector<VehicleInstanceBinding> instance_bindings,
     std::optional<VehicleContactTopology> checked_contact_topology)
     : model_(std::move(model)),
       force_plan_(std::move(force_plan)),
       contact_force_plan_(std::move(contact_force_plan)),
+      active_torque_plan_(std::move(active_torque_plan)),
+      tyre_road_contact_force_plan_(std::move(tyre_road_contact_force_plan)),
       instance_bindings_(std::move(instance_bindings)),
       checked_contact_topology_(std::move(checked_contact_topology)) {
-    const auto make_system = [&](const auto&... additional_plans) {
-        const system_assembly::SystemAssemblyDescription description(*model_, *force_plan_,
-                                                                     additional_plans...);
-        return std::make_unique<system_assembly::SystemInstance>(description);
-    };
-    if (!active_torque_couples.empty()) {
-        for (auto& torque : active_torque_couples) {
-            torque.channel_name = SolverObjectName(std::move(torque.channel_name));
-            torque.axis_provider_body_name =
-                SolverObjectName(std::move(torque.axis_provider_body_name));
-            torque.wheel_body_name = SolverObjectName(std::move(torque.wheel_body_name));
-            torque.reaction_frame_body_name =
-                SolverObjectName(std::move(torque.reaction_frame_body_name));
-        }
-        active_torque_plan_ = std::make_unique<forces::IndependentWheelActiveTorquePlan>(
-            *model_, std::move(active_torque_couples));
-        system_ = make_system(*contact_force_plan_, *active_torque_plan_);
-    } else if (contact_force_plan_) {
-        system_ = make_system(*contact_force_plan_);
-    } else {
-        system_ = make_system();
-    }
+    const system_assembly::SystemAssemblyDescription description(
+        *model_, {.vehicle = force_plan_.get(),
+                  .wheel_rail = contact_force_plan_.get(),
+                  .active_torque = active_torque_plan_.get(),
+                  .tyre_road = tyre_road_contact_force_plan_.get()});
+    system_ = std::make_unique<system_assembly::SystemInstance>(description);
     compiled_plan_ = std::make_unique<system_assembly::CompiledSystemPlan>(*system_);
 }
 
@@ -164,18 +178,19 @@ std::unique_ptr<AssembledVehicleSystem> AssembleMechanicalDeclaration(
     const MechanicalAssemblyInput& input) {
     auto parts = BuildDeclaration(input);
     return std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
-        std::move(parts.model), std::move(parts.forces), nullptr, {},
-        std::move(parts.bindings), std::move(parts.contact)));
+        std::move(parts.model), std::move(parts.forces), nullptr, std::move(parts.torques),
+        std::move(parts.tyres), std::move(parts.bindings), std::move(parts.contact)));
 }
 
 std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
-    const VehicleDefinition& vehicle, double gravity, const VehicleContactDeclaration* contact) {
+    const VehicleDefinition& vehicle, double gravity,
+    const VehicleContactDeclaration* wheel_rail_contact_declaration) {
     MechanicalAssemblyInput input{};
     input.gravitational_acceleration_meters_per_second_squared = gravity;
     auto& block = input.blocks.emplace_back();
     block.mechanics = vehicle;
-    if (contact)
-        block.contact = *contact;
+    if (wheel_rail_contact_declaration)
+        block.contact = *wheel_rail_contact_declaration;
     return AssembleMechanicalDeclaration(input);
 }
 
@@ -205,7 +220,7 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
         }
         if (!input.contact)
             throw std::invalid_argument(
-                "$.run.contact: contact settings are required for the declared contact");
+                "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
         const auto& settings = *input.contact;
         auto bound = AssembleWheelRailContact(
             settings.wheel, settings.computation, settings.rail_profile_identifier,
@@ -217,7 +232,7 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
     }
     return std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
         std::move(parts.model), std::move(parts.forces), std::move(contact_plan),
-        input.active_torque_couples, std::move(parts.bindings)));
+        std::move(parts.torques), std::move(parts.tyres), std::move(parts.bindings)));
 }
 
 }  // namespace orvd::configuration

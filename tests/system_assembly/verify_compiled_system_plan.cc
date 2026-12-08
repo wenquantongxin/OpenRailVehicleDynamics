@@ -4,9 +4,11 @@
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 #include <Eigen/Dense>
 
+#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
@@ -190,6 +192,72 @@ void CheckStaticEvaluationAndStatePurity() {
                "each accepted context is evaluated through its own state");
 }
 
+void CheckStateDerivativeWithoutBodyWrenches() {
+    MultibodyModel model;
+    orvd::multibody_runtime::FixedFramePoseParameters pose;
+    pose.p_PoFo_P = Eigen::Vector3d::UnitX();
+    const auto anchor = model.AddFixedFrame("anchor", orvd::multibody_model::WorldFrameOwner{}, pose);
+    const auto body = model.AddRigidBody("body", MakeInertia());
+    model.AddWeldJoint("support", model.world_frame(), model.body_frame(body));
+    model.Finalize();
+
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.series_spring_viscous_dampers.push_back({
+        "series", {model.world_frame()}, {anchor}, orvd::forces::ForceElementAxis::kLongitudinal,
+        8.0, 2.0});
+    const orvd::forces::VehicleForcePlan vehicle(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &vehicle});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    system.SetContinuousState(*context, Eigen::VectorXd::Constant(1, 3.0));
+
+    Eigen::VectorXd derivatives(1);
+    plan.CalcStateTimeDerivatives(*context, derivatives);
+    Expect(system.body_wrench_layout().size() == 0,
+           "a series element between two world frames has no body wrenches");
+    ExpectNear(derivatives[0], -12.0,
+               "the internal force relaxes at -k*z/c even with an empty wrench slice");
+}
+
+void CheckJointReactionAtCurrentSpringForce() {
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("body", MakeInertia());
+    const auto weld = model.AddWeldJoint("support", model.world_frame(),
+                                         model.body_frame(body));
+    model.SetGravityVector({0.0, 0.0, -10.0});
+    orvd::multibody_runtime::FixedFramePoseParameters offset;
+    offset.p_PoFo_P = Eigen::Vector3d::UnitX();
+    const auto mount = model.AddFixedFrame("mount", body, offset);
+    model.Finalize();
+
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.series_spring_viscous_dampers.push_back({
+        "spring", {model.world_frame()}, {mount}, orvd::forces::ForceElementAxis::kLateral,
+        8.0, 2.0});
+    const orvd::forces::VehicleForcePlan springs(model, std::move(elements));
+    const SystemAssemblyDescription description(model, {.vehicle = &springs});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+
+    // The opposite end receives -F along Y at x=1 m. Query directly after
+    // each state change, without a derivative trial to populate a force cache.
+    for (const double spring_force : {3.0, -7.0}) {
+        system.SetContinuousState(*context, Eigen::VectorXd::Constant(1, spring_force));
+        const auto reactions = plan.CalcJointReactions(*context);
+        Expect(reactions.size() == 1 && reactions.front().joint == weld,
+               "a fixed support has a reaction despite having no joint coordinates");
+        const auto& reaction = reactions.at(0);
+        Expect((reaction.force_in_world_newtons -
+                Eigen::Vector3d(0.0, spring_force, 20.0)).norm() < 1e-12,
+               "the support balances gravity and the current spring load");
+        Expect((reaction.torque_in_world_newton_metres -
+                Eigen::Vector3d(0.0, 0.0, spring_force)).norm() < 1e-12,
+               "the support moment balances the current offset spring load");
+    }
+}
+
 void CheckForeignContextRefusal() {
     Fixture fixture;
     const SystemAssemblyDescription first_description(fixture.model);
@@ -217,6 +285,8 @@ void CheckForeignContextRefusal() {
 int main() {
     CheckStaticEvaluationAndStatePurity();
     CheckForeignContextRefusal();
+    CheckJointReactionAtCurrentSpringForce();
+    CheckStateDerivativeWithoutBodyWrenches();
     if (failure_count != 0) {
         std::printf("%d compiled system plan checks failed\n", failure_count);
         return 1;

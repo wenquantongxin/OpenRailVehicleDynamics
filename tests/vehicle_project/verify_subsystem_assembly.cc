@@ -196,7 +196,7 @@ void VerifyMixedCoordinates(ProjectDocument car, SubsystemDefinition cube) {
                           rotation * Eigen::Vector3d{0, position.y(), position.z()},
                       Eigen::Quaterniond(rotation) * body.rotation_reference_from_body);
     }
-    const auto& declaration = *car.model.contact_declaration;
+    const auto& declaration = *car.model.wheel_rail_contact_declaration;
     Require(contact.carrier_count() == static_cast<int>(declaration.carriers.size()) &&
                 contact.interface_count() == static_cast<int>(declaration.interfaces.size()),
             "world instance changed the contact topology");
@@ -230,7 +230,7 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     outer.model.subsystems.at(0).model.initial_state->free_bodies.at(0).position_meters.x() = 307.85;
     parent.model.subsystems = {std::move(outer)};
     parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
-    parent.run->contact.reset();
+    parent.run->wheel_rail_contact.reset();
     const auto assembled =
         AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto frame = configuration::BuildTrackGeometry(parent.run->track->geometry)
@@ -268,11 +268,69 @@ void RequirePropertyRefusal(const ProjectDocument& document, const fs::path& roo
                 std::string(property));
 }
 
+void VerifyInstanceAngleChannels(ProjectDocument project) {
+    SubsystemDefinition mount;
+    auto& mechanics = mount.vehicle_definition;
+    mechanics.vehicle_name = "mount";
+    mechanics.mechanical_definition_identifier = "mount";
+    mechanics.angle_driven_frames.push_back(
+        {.name = "pivot", .parent_frame_name = "world", .angle_channel_name = "angle"});
+    project.model.subsystems = {Instance("west", mount), Instance("east", mount)};
+
+    const auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(project, nullptr));
+    const auto& model = assembled.vehicle_system->model();
+    const auto& system = assembled.vehicle_system->system();
+    auto& context = *assembled.initial_context;
+    const auto names = model.angle_parameter_names();
+    Require(names.size() == 2 && names[0] == "west.angle" && names[1] == "east.angle",
+            "angle channel order or instance scope differs from the declarations");
+    const std::array angles{0.375, -0.625};
+    system.SetHeldInputs(context, {.angles_radians = angles});
+    const auto view = system.GetMultibodyComponentView(context, system.multibody_component());
+    const std::array frames{"west.pivot", "east.pivot"};
+    for (std::size_t i = 0; i < angles.size(); ++i) {
+        const auto pose = model.CalcPoseInWorld(view.context(), model.GetFrameByName(frames[i]));
+        const Eigen::Vector3d expected(std::cos(angles[i]), std::sin(angles[i]), 0.0);
+        Require((pose.rotation() * Eigen::Vector3d::UnitX() - expected).norm() <= 1e-8,
+                "same-named angle parameters in two instances must act independently");
+    }
+
+    auto& west = project.model.subsystems.front().model.vehicle_definition;
+    auto& pivot = west.angle_driven_frames.front();
+    pivot.name = "world";
+    RequireRefusal(project, {"west/world", "world"});
+    pivot.name = "pivot";
+    pivot.angle_channel_name = "west/angle";
+    RequireRefusal(project, {"angle_channel_name", "west/angle", "local name"});
+    pivot.angle_channel_name = "angle";
+    project.model.vehicle_definition.angle_driven_frames.push_back(
+        {.name = "duplicate", .parent_frame_name = "body", .angle_channel_name = "west.angle"});
+    RequireRefusal(project, {"west.angle", "west/angle"});
+    project.model.vehicle_definition.angle_driven_frames.clear();
+    auto slider = project.model.vehicle_definition.rigid_bodies.front();
+    slider.name = "slider";
+    slider.moves_freely_in_world = false;
+    west.rigid_bodies.push_back(slider);
+    west.prismatic_joints.push_back({"lift", "pivot", "slider"});
+    RequireRefusal(project, {"initial_state.prismatic_joints", "west/lift"});
+}
+
 void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     parent.run->track.reset();
-    parent.run->contact.reset();
+    parent.run->wheel_rail_contact.reset();
     auto& model = parent.model;
     model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    auto& vehicle = cube.vehicle_definition;
+    auto child = vehicle.rigid_bodies.front();
+    child.moves_freely_in_world = false;
+    for (const char* name : {"rotor", "tip"}) {
+        child.name = name;
+        vehicle.rigid_bodies.push_back(child);
+    }
+    vehicle.revolute_joints.push_back({"hinge", "body", "rotor"});
+    vehicle.ball_rpy_joints.push_back({"pivot", "rotor", "tip"});
+    cube.initial_state->revolute_joints.push_back({"hinge"});
+    cube.initial_state->ball_rpy_joints.push_back({"pivot"});
     model.subsystems = {Instance("left", cube)};
     cube.initial_state->free_bodies.front().position_meters.x() = 2.0;
     model.subsystems.push_back(Instance("right.x", std::move(cube)));
@@ -290,17 +348,48 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
                 ContinuousState(system, *assembled.initial_context)[force.start()] == 37.0,
             "a parent-owned series force lost its initial value or added a vehicle instance");
 
-    const auto layout = nlohmann::json::parse(vehicle_simulation::SerializeContinuousStateLayout(
-        system, ContinuousState(system, *assembled.initial_context)));
+    auto initial = ContinuousState(system, *assembled.initial_context);
+    const auto quaternion_start = [&](const char* name) {
+        const auto& multibody = system.model();
+        return multibody.GetFreeBodyPositionRange(multibody.GetRigidBodyByName(name)).start();
+    };
+    initial[quaternion_start("left.body")] = 2.0;
+    initial[quaternion_start("right.x.body")] = 3.0;
+    const auto layout = nlohmann::json::parse(
+        vehicle_simulation::SerializeContinuousStateLayout(system, initial));
     const auto& blocks = layout.at("coordinate_blocks");
-    const auto state = std::ranges::find_if(blocks, [](const auto& block) {
-        return block.at("owner") == "link" && block.at("family") == "force";
-    });
-    Require(state != blocks.end() && state->at("internal_state_start") == 1 &&
-                state->at("physical_state_start") == force.start() &&
-                state->at("internal_state_start") ==
+    const auto& norms = layout.at("initial_quaternion_norms");
+    const auto require_block = [&](int i, const std::string& owner, const char* kind) {
+        const auto& block = blocks.at(i);
+        Require(block.at("owner") == owner && block.at("joint_kind") == kind,
+                "unexpected coordinate block for " + owner);
+    };
+    Require(blocks.size() == 10 && norms.size() == 2, "subsystem coordinate block or norm count");
+    for (int i = 0; i < 2; ++i) {
+        const std::string prefix = i == 0 ? "left." : "right.x.";
+        require_block(2 * i, prefix + "body", "free_quaternion");
+        require_block(2 * i + 1, prefix + "body", "free_translation");
+        require_block(4 + 2 * i, prefix + "hinge", "revolute");
+        require_block(5 + 2 * i, prefix + "pivot", "ball_rpy");
+        const auto& ball = blocks.at(5 + 2 * i);
+        Require(ball.at("physical_velocity_kind") == "angular_velocity" &&
+                    ball.at("physical_velocity_expression_frame") == "parent_joint_frame",
+                "Ball-RPY velocity must be physical angular velocity in its parent frame");
+        const auto& orientation = blocks.at(2 * i);
+        Require(norms.at(i).at("body_name") == prefix + "body" &&
+                    norms.at(i).at("coordinate_start") == orientation.at("coordinate_start") &&
+                    norms.at(i).at("initial_norm") == 2.0 + i &&
+                    orientation.at("scale_multiplier") == 2.0 + i,
+                "subsystem lost its stored quaternion norm");
+    }
+    require_block(8, "first", "series_force");
+    require_block(9, "link", "series_force");
+    const auto& state = blocks.back();
+    Require(state.at("family") == "force" && state.at("internal_state_start") == 1 &&
+                state.at("physical_state_start") == force.start() &&
+                state.at("internal_state_start") ==
                     force.start() - mechanics.series_spring_damper_force_state_range().start() &&
-                state->at("size") == 1 && state->at("unit") == "N",
+                state.at("size") == 1 && state.at("unit") == "N",
             "parent-owned series force lost its state index or unit in the result layout");
 
     // This address has the same dotted spelling as the real endpoint, but a different owner.
@@ -322,7 +411,7 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
     RequirePropertyRefusal(parent, root, {vehicle_project::ElementKind::kRigidBody, "platform.x/body"},
                            "mass_kilograms");
     auto invalid_station = car;
-    auto& carriers = invalid_station.contact_declaration->carriers;
+    auto& carriers = invalid_station.wheel_rail_contact_declaration->carriers;
     carriers.back().body_name = carriers.front().body_name;
     const auto source = "train/" + carriers.back().carrier_name;
     parent.model.subsystems = {Instance("train", std::move(invalid_station))};
@@ -330,10 +419,10 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
                            "body_name");
 
     auto invalid_load = car;
-    auto& carrier = invalid_load.contact_declaration->carriers.front();
+    auto& carrier = invalid_load.wheel_rail_contact_declaration->carriers.front();
     auto& support = *std::ranges::find(invalid_load.initial_state->contact_carriers, carrier.carrier_name,
                                       &vehicle_project::CarrierTargetSupportForces::carrier_name);
-    for (auto& interface : invalid_load.contact_declaration->interfaces)
+    for (auto& interface : invalid_load.wheel_rail_contact_declaration->interfaces)
         if (interface.carrier_name == carrier.carrier_name)
             interface.carrier_name = "projection";
     carrier.carrier_name = support.carrier_name = "projection";
@@ -347,7 +436,7 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
     RequireRefusal(parent, {"train/front_leading_wheelset", "track"});
 
     parent.run->track.reset();
-    parent.run->contact.reset();
+    parent.run->wheel_rail_contact.reset();
     cube.initial_state->reference_frame = InitialStateReferenceFrame::kTrack;
     parent.model.subsystems = {Instance("platform", cube)};
     RequireRefusal(parent, {"platform/body", "track"});
@@ -387,6 +476,7 @@ int main(int argc, char** argv) {
         VerifyEquivalentDocuments(car, train, root);
         VerifyMixedCoordinates(car, cube.model);
         VerifyNestedStation(train, cube.model);
+        VerifyInstanceAngleChannels(cube);
         VerifyParentForceState(train, cube.model);
         VerifyLocations(train, car.model, cube.model, root);
     } catch (const std::exception& error) {

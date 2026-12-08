@@ -38,8 +38,10 @@ namespace orvd::vehicle_project {
 inline constexpr std::array kElementKinds{
     ElementKind::kRigidBody,
     ElementKind::kFixedFrame,
+    ElementKind::kAngleDrivenFrame,
     ElementKind::kRevoluteJoint,
     ElementKind::kBallRpyJoint,
+    ElementKind::kPrismaticJoint,
     ElementKind::kWeldJoint,
     ElementKind::kTranslationalSpringDamper,
     ElementKind::kRollSpringDamperCouple,
@@ -51,6 +53,8 @@ inline constexpr std::array kElementKinds{
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kContactCarrier,
     ElementKind::kContactInterface,
+    ElementKind::kTyreRoadContact,
+    ElementKind::kActiveTorqueCouple,
     ElementKind::kVisualBox,
     ElementKind::kVisualCylinder,
     ElementKind::kVisualSphere,
@@ -124,6 +128,17 @@ struct ElementKindRecords<ElementKind::kFixedFrame> {
 };
 
 template <>
+struct ElementKindRecords<ElementKind::kAngleDrivenFrame> {
+    using Record = configuration::VehicleAngleDrivenFrameDefinition;
+    static constexpr std::string_view kKindDescription = "angle-driven frame";
+    static constexpr std::string_view kKindWord = "angle_driven_frame";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.angle_driven_frames;
+    }
+};
+
+template <>
 struct ElementKindRecords<ElementKind::kRevoluteJoint>
     : NamedInitialRecords<&ProjectInitialState::revolute_joints,
                           &configuration::RevoluteJointStartupState::joint_name> {
@@ -151,6 +166,20 @@ struct ElementKindRecords<ElementKind::kBallRpyJoint>
     static constexpr std::string Record::* kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
         return &project.vehicle_definition.ball_rpy_joints;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kPrismaticJoint>
+    : NamedInitialRecords<&ProjectInitialState::prismatic_joints,
+                          &configuration::PrismaticJointInitialState::joint_name> {
+    using Record = configuration::VehiclePrismaticJointDefinition;
+    static constexpr char kInitialRecordsKey[] = "prismatic_joints";
+    static constexpr std::string_view kKindDescription = "prismatic joint";
+    static constexpr std::string_view kKindWord = "prismatic_joint";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.prismatic_joints;
     }
 };
 
@@ -278,7 +307,7 @@ struct ElementKindRecords<ElementKind::kContactCarrier>
         return declaration ? &declaration->carriers : nullptr;
     }
     static auto* Records(ConstOrMutableSubsystem auto& model) {
-        return model.contact_declaration ? &model.contact_declaration->carriers : nullptr;
+        return model.wheel_rail_contact_declaration ? &model.wheel_rail_contact_declaration->carriers : nullptr;
     }
 };
 
@@ -293,7 +322,32 @@ struct ElementKindRecords<ElementKind::kContactInterface> {
         return declaration ? &declaration->interfaces : nullptr;
     }
     static auto* Records(ConstOrMutableSubsystem auto& model) {
-        return model.contact_declaration ? &model.contact_declaration->interfaces : nullptr;
+        return model.wheel_rail_contact_declaration ? &model.wheel_rail_contact_declaration->interfaces : nullptr;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kTyreRoadContact>
+    : NamedInitialRecords<&ProjectInitialState::tyre_lateral_forces,
+                          &configuration::TyreLateralForceInitialState::tyre_name> {
+    using Record = forces::TyreRoadContactDefinition;
+    static constexpr char kInitialRecordsKey[] = "tyre_lateral_forces";
+    static constexpr std::string_view kKindDescription = "tyre road contact";
+    static constexpr std::string_view kKindWord = "tyre_road_contact";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.tyre_road_contacts;
+    }
+};
+
+template <>
+struct ElementKindRecords<ElementKind::kActiveTorqueCouple> {
+    using Record = forces::ActiveTorqueCoupleDefinition;
+    static constexpr std::string_view kKindDescription = "active torque couple";
+    static constexpr std::string_view kKindWord = "active_torque_couple";
+    static constexpr std::string Record::* kElementName = &Record::channel_name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.active_torque_couples;
     }
 };
 
@@ -353,10 +407,14 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kRigidBody>{});
         case ElementKind::kFixedFrame:
             return visitor(ElementKindRecords<ElementKind::kFixedFrame>{});
+        case ElementKind::kAngleDrivenFrame:
+            return visitor(ElementKindRecords<ElementKind::kAngleDrivenFrame>{});
         case ElementKind::kRevoluteJoint:
             return visitor(ElementKindRecords<ElementKind::kRevoluteJoint>{});
         case ElementKind::kBallRpyJoint:
             return visitor(ElementKindRecords<ElementKind::kBallRpyJoint>{});
+        case ElementKind::kPrismaticJoint:
+            return visitor(ElementKindRecords<ElementKind::kPrismaticJoint>{});
         case ElementKind::kWeldJoint:
             return visitor(ElementKindRecords<ElementKind::kWeldJoint>{});
         case ElementKind::kTranslationalSpringDamper:
@@ -380,6 +438,10 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kContactCarrier>{});
         case ElementKind::kContactInterface:
             return visitor(ElementKindRecords<ElementKind::kContactInterface>{});
+        case ElementKind::kTyreRoadContact:
+            return visitor(ElementKindRecords<ElementKind::kTyreRoadContact>{});
+        case ElementKind::kActiveTorqueCouple:
+            return visitor(ElementKindRecords<ElementKind::kActiveTorqueCouple>{});
         case ElementKind::kVisualBox:
             return visitor(ElementKindRecords<ElementKind::kVisualBox>{});
         case ElementKind::kVisualCylinder:
