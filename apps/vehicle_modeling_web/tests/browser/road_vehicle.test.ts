@@ -6,7 +6,7 @@ import type { BoxGeometry, CylinderGeometry, Mesh } from 'three';
 
 import { modelingBrowser, observeRenderedScene, type RenderedCanvas } from './modeling_browser.ts';
 
-test('the road vehicle starting point displays the three VTT bodies and twelve wheels, passes its check and runs', async t => {
+test('the road vehicle starting point displays the three VTT bodies and twelve wheels, passes its check and plots tyre forces after the run', async t => {
   const { page, origin } = await modelingBrowser(t);
   await observeRenderedScene(page);
   await page.goto(origin);
@@ -33,4 +33,16 @@ test('the road vehicle starting point displays the three VTT bodies and twelve w
   await job.getByText('Completed', { exact: true }).waitFor();
   const directory = await job.locator('code').innerText();
   assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '2001 samples\n');
+
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  for (const [table, title] of [
+    ['tyre_observations.tsv', 'Normal force 法向力'],
+    ['continuous_states.tsv', 'Lateral force 横向力'],
+  ] as const) {
+    await page.getByRole('combobox', { name: 'Table 数据表' }).selectOption(table);
+    await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('car1_fl_tyre');
+    await page.getByRole('checkbox', { name: title }).check();
+    await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
+    await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
+  }
 });
