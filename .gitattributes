@@ -5,5 +5,7 @@ external/drake_mbtree/LICENSE.TXT whitespace=-trailing-space
 # by platform-specific end-of-line conversion.
 vehicle_library/**/reference_models/simpack/**/*.spck -text whitespace=-trailing-space
 vehicle_library/**/reference_models/simpack/**/*.subvar -text whitespace=-trailing-space
+vehicle_library/**/reference_models/simpack/**/*.tdx -text whitespace=-trailing-space
+vehicle_library/**/reference_models/simpack/**/*.trm -text whitespace=-trailing-space
 vehicle_library/**/reference_models/simpack/**/*.STL binary
 *.png filter=lfs diff=lfs merge=lfs -text

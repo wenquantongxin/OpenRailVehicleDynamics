@@ -1,0 +1,63 @@
+**HEADER
+RELEASE   Release of TYDEX-Format                 1.3
+MEASID    SIMPACK Similarity Test Parameters      -
+SUPPLIER  Data Supplier                           SIMPACK AG
+DATE      Date                                    09/09/99
+CLCKTIME  Clocktime                               16:00
+
+**COMMENTS
+FE253 research tire, adopted from the bounded 20261103 curve mapping.
+Lateral anchors: ROADVIEW D3.6 Table 20, not a complete model reproduction.
+Nominal longitudinal stiffness: Miller, Advanced Braking Systems for Heavy
+Vehicles, equation 3.9 at 45000 N. Not measured VTT tire calibration.
+Native plots at 45000 N verify lateral gradient 342000 N/rad and sampled
+peak 37846.1 N. Working-range and load-scaling deviations are documented in
+experiments/gpu_controller/protocols/simat_tire.md. Geometry, pressure and
+vertical parameters remain unchanged. Lateral relaxation is configured on
+each FE253 force element, not in this TDX file.
+
+**MODELDEFINITION
+MODELREF  SIMPACK Pacejka Similarity    Training    SIMPACK
+
+**MODELPARAMETERS 16
+ovalldia  Overall Diameter              m         1.0
+fkrr      Factor for kin. roll. Radius  -         1.0
+cz        Vertical Stiffness            N/m       820102.653
+dz        Vertical Damping              Ns/m      80000.0
+crr       Rolling Resistance Coeff.     -         0.0
+nomwidth  Nominal Section Width         m         0.250
+inflpres  Inflation Pressure            kPa       500.0
+cy        Lateral Stiffness             N/m       0.0
+F_z0      Nominal vertical Load         N         45000
+mu_0      Nominal Friction Coefficient  -         0.83999999999999997
+C_sigx0   Gradient of Fx(sx) for sx=0   N         298257.77444735856
+!         Gradient of the nominal
+!         longitudinal Force F_x over
+!         the longitudinal Slip sigma_x
+!         (for alpha=0) at sigma_x = 0
+C_sigy0   Gradient of Fy(sy) for sy=0   N         342000
+!         Gradient of the nominal
+!         lateral Force F_y over the
+!         lateral Slip sigma_y
+!         at sigma_y = 0
+sig_sly   Lateral Gliding Slip          -         0.33060664456543626
+!         Lateral Slip of the nominal
+!         lateral Force F_y over the
+!         lateral Slip sigma_y at which
+!         there is complete Gliding
+F_sly     Lateral Gliding Force sy=syg  N         31075.700024209389
+!         Lateral Force at which 
+!         sigma_y = sig_sly
+F_infy    Lateral Gliding Force sy=inf  N         14433.932167794917
+!         Lateral Force for
+!         sigma_y => inf
+dC_sigy0  Derivative of Gradient Fy(sy) -         6.1559999999999997
+!         Derivative of the Gradient
+!         C_sigy of the lateral Force
+!         Fy over the lateral Slip
+!         sigma_y w.r.t. the vertical
+!         Force F_z for F_z = F_z0
+
+**MODELEND
+
+**END
