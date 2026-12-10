@@ -2,11 +2,11 @@
 
 # 线路几何与轨道坐标系
 
-本篇说明 ORVD 线路层 `orvd::track_geometry` 的几何模型与算法：沿站位铺开的标量剖面、由曲率与竖向剖面积分得到的三维中心线、轨道惯性系与两个随线路移动的坐标系、有限定义区间之外的切线延长，以及空间点到中心线的局部分支投影。公式要么直接对应源码中的计算，要么给出该计算所依据的数学定义；最后以一张紧凑映射表连接理论对象与实现位置。
+本篇说明 ORVD 线路层 `orvd::track_geometry` 的几何模型与算法：沿站位铺开的标量剖面、由曲率与竖向剖面积分得到的三维中心线、轨道惯性系与两个随线路移动的坐标系、有限定义区间之外的切线延长、空间点到中心线的局部分支投影、投影站位的速率，以及以线路坐标陈述刚体位姿与速度的换算。公式要么直接对应源码中的计算，要么给出该计算所依据的数学定义；最后以一张紧凑映射表连接理论对象与实现位置。
 
 ## 1. 范围
 
-本篇建模的对象是 [`libs/track_geometry`](../../../libs/track_geometry/README.md) 中的标量剖面 `TrackScalarProfile`（平面曲率与超高共用同一表示）、线路 `TrackGeometry`、位姿与运动学量 `TrackFramePose` 与 `TrackFrameKinematics`，以及局部分支投影 `TrackStationProjection`。重点是这些对象表达的物理量、解析关系和数值离散，不展开配置文件格式或调用接口清单。
+本篇建模的对象是 [`libs/track_geometry`](../../../libs/track_geometry/README.md) 中的标量剖面 `TrackScalarProfile`（平面曲率与超高共用同一表示）、线路 `TrackGeometry`、位姿与运动学量 `TrackFramePose` 与 `TrackFrameKinematics`，以及局部分支投影 `TrackStationProjection`。重点是这些对象表达的物理量、解析关系和数值离散，不展开配置文件格式或调用接口清单。第 3.7、3.8 节是建立在这些对象之上的两条几何关系，由上层模块实现，位置见第 5 节。
 
 本篇明确不做的事：竖向剖面 `TrackVerticalProfile` 的恒坡段、抛物线竖曲线与圆弧竖曲线公式见 [`TRACK_VERTICAL_PROFILE_MODELLING.md`](TRACK_VERTICAL_PROFILE_MODELLING.md)，本篇只写它进入中心线与轨型系的方式；轨道不平顺不属于线路几何，见 [`TRACK_IRREGULARITY_SPECTRA.md`](../track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.md)；轮轨位姿归约如何消费 `TrackFrameKinematics` 属于 [`WHEEL_RAIL_POSE_REDUCTION.md`](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。投影种子的时间推进与回滚属于动力学和数值方法，本篇只讨论单次几何投影。
 
@@ -37,6 +37,9 @@
 | $\mathbf p$、$f(s)$ | 待投影的空间点；投影目标函数，README 中记作 objective | `EvaluateObjectiveDerivatives` |
 | $\tau$、$\ell_0$、$\beta$ | 一阶残差的相对容差、绝对尺度地板与由二者构成的残差门 | `kObjectiveGradientRelativeTolerance`、常数 `1.0`、`gradient_bound` |
 | $s_{\text{seed}}$ | 调用方提供的分支种子站位 | `branch_seed_track_station_meters` |
+| $\boldsymbol\rho$、$D$ | 空间点在其投影站位轨型系中的坐标；该点的纵向惯性速度与站位速率之比，见第 3.7 节 | `CompleteCarrierKinematics` |
+| $B$、$s_B$、$y_B$、$z_B$、$\boldsymbol\rho_B$ | 以线路坐标陈述的刚体及其体系；体原点的站位，它在 $T(s_B)$ 中的横向与竖向偏置，以及 $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$ | `FreeBodyStartupState` |
+| $\mathsf q_{TB}$、$\mathbf v_{IBo\_T}$ | 与 $R_{TB}$ 对应的单位四元数；体原点相对 I 的速度在 $T(s_B)$ 中的表达，分量为 $v_{x,B},v_{y,B},v_{z,B}$，与剖面值 $v(s)$ 无关 | `FreeBodyStartupState` |
 
 ## 3. 模型
 
@@ -187,6 +190,54 @@ $$
 
 $\tau$ 是 `kObjectiveGradientRelativeTolerance`，值为 `1.0e-10`。残差门随距离缩放，因为 $f'$ 的量纲是长度；源码中的数值常数 `1.0` 在 SI 坐标中对应 $\ell_0=1\,\mathrm m$，给零距离处留下同量纲的绝对地板。$f''>0$ 排除距离的驻点是极大值的情形，例如点位于圆曲线曲率中心之外时。该模型有意只描述局部分支：调用方给出能标识当前分支的站位种子 $s_{\text{seed}}$，本层不做全线最近点搜索、不扫描节点、不改选远处的根；原因与算法见第 4.4 节。
 
+### 3.7 投影站位的速率
+
+空间点 $\mathbf p$ 随时间运动，$s$ 是它的投影站位。记它在 $T(s)$ 中的坐标为 $\boldsymbol\rho=R_{IT}^{\mathsf T}(\mathbf p-\mathbf C(s))$。驻点条件 $f'(s)=0$ 与 $\mathbf C'=\sqrt{1+g^2}\,\mathbf x_T$（$\mathbf x_T=R_{IT}\mathbf e_1=\mathbf x_0$）给出 $\mathbf e_1^{\mathsf T}\boldsymbol\rho=0$：点位于其投影站位的横截面内。对 $\mathbf p=\mathbf C(s)+R_{IT}(s)\boldsymbol\rho$ 求时间导数，并用第 3.4 节的 $dR_{IT}/ds=\operatorname{skew}(\boldsymbol\omega_{IT})R_{IT}$：
+
+$$
+\dot{\mathbf p}=\dot s\left(\mathbf C'(s)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho\right)+R_{IT}\dot{\boldsymbol\rho}.
+$$
+
+换到 $T$ 并取纵向分量，$\mathbf e_1^{\mathsf T}\dot{\boldsymbol\rho}=0$，得
+
+$$
+\mathbf e_1^{\mathsf T}R_{IT}^{\mathsf T}\dot{\mathbf p}=D\,\dot s,
+\qquad
+D=\sqrt{1+g^{2}}+\mathbf e_1^{\mathsf T}\left(\boldsymbol\omega_{IT\_T}\times\boldsymbol\rho\right),
+\qquad
+\boldsymbol\omega_{IT\_T}=R_{IT}^{\mathsf T}\boldsymbol\omega_{IT}.
+$$
+
+点的惯性速度沿轨型系纵轴的分量等于 $D$ 乘以站位速率。$D$ 的第一项来自 $\lVert\mathbf C'\rVert$，第二项是轨型系每米转动带来的运输项；在无纵坡的平面曲线上 $D=1-\kappa\,(\rho_y\cos\phi-\rho_z\sin\phi)$，即一减去曲率与该点相对中心线的水平横向偏距之积，超高为零时为 $1-\kappa\rho_y$。由 $\mathbf C''=(\sqrt{1+g^2})'\,\mathbf x_T+\sqrt{1+g^2}\,\boldsymbol\omega_{IT}\times\mathbf x_T$ 与 $\mathbf e_1^{\mathsf T}\boldsymbol\rho=0$，第 3.6 节的二阶导满足
+
+$$
+f''(s)=\sqrt{1+g^{2}}\;D,
+$$
+
+所以 $D$ 与投影的正则性条件 $f''>0$ 同号：正则投影处站位速率 $\dot s=\mathbf e_1^{\mathsf T}R_{IT}^{\mathsf T}\dot{\mathbf p}/D$ 有定义，其符号即行进方向。以上推导在 $\boldsymbol\omega_{IT}$ 连续处成立；在 $\boldsymbol\omega_{IT}$ 不连续的拼接处，$D$、$f''$ 与 $\dot s$ 取单侧值：竖向剖面未设接缝的段界见 [`TRACK_VERTICAL_PROFILE_MODELLING.md`](TRACK_VERTICAL_PROFILE_MODELLING.md) 第 5.1 节，定义区间与切线延长相接处见第 4.5 节。
+
+### 3.8 线路坐标下的刚体位姿与速度
+
+线路坐标以一个站位和该处的轨型系陈述刚体 B 的位姿与惯性速度。给定量为：体原点的站位 $s_B$；体原点在 $T(s_B)$ 中的横向偏置 $y_B$ 与竖向偏置 $z_B$，向右、向下为正；相对轨型系的姿态 $R_{TB}$，以单位四元数 $\mathsf q_{TB}$ 给出；体原点相对 I 的速度在 $T(s_B)$ 中的分量 $\mathbf v_{IBo\_T}=(v_{x,B},v_{y,B},v_{z,B})^{\mathsf T}$。下标的写法与四元数的分量顺序按[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)第 4.1、4.2 节。刚体在 I 中的位姿与速度为
+
+$$
+R_{IB}=R_{IT}(s_B)\,R_{TB},
+\qquad
+\mathsf q_{IB}=\mathsf q_{IT}(s_B)\,\mathsf q_{TB},
+\qquad
+\mathbf p_{IoBo\_I}=\mathbf C(s_B)+R_{IT}(s_B)\,\boldsymbol\rho_B,
+\qquad
+\mathbf v_{IBo\_I}=R_{IT}(s_B)\,\mathbf v_{IBo\_T},
+$$
+
+其中 $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$，$\mathsf q_{IT}(s_B)$ 是与 $R_{IT}(s_B)$ 对应的单位四元数。$R_{IT}(s_B)$ 与 $\mathbf C(s_B)$ 取自该体自身站位处完整的轨型系，含航向、纵坡与超高；站位落在定义区间之外时取第 3.5 节的切线延长。曲线、坡道与超高上使用同一组公式；$\mathsf q_{IB}$ 是两个单位四元数之积，仍是单位四元数。以体系分量给出的角速度 $\boldsymbol\omega_{IB\_B}$ 与线路无关，不经本节换算。
+
+偏置没有纵向分量，体原点位于其自身站位的横截面内：$\mathbf p_{IoBo\_I}-\mathbf C(s_B)$ 与 $\mathbf C'(s_B)$ 正交，$s_B$ 是第 3.6 节目标函数的驻点，$f''(s_B)>0$ 时就是体原点的投影站位。
+
+速度的换算是换基，不含运输项：$\mathbf v_{IBo\_T}$ 是相对 I 的速度，只是写在局部轨型系的基里。相对一个随体沿线路移动的轨型系的速度才需要按第 3.7 节补上 $\dot s_B\big(\mathbf C'(s_B)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho_B\big)$，角速度补上 $\dot s_B\,\boldsymbol\omega_{IT}$。因此在曲线上，跟随曲线的摇头角速度须包含在给定的 $\boldsymbol\omega_{IB\_B}$ 之内。$v_{x,B}$ 也不是站位速率：按第 3.7 节，$v_{x,B}=D\,\dot s_B$，$D$ 在 $\boldsymbol\rho=\boldsymbol\rho_B$ 处取值；在水平、无超高、曲率为 $\kappa$ 的曲线上 $v_{x,B}=(1-\kappa y_B)\dot s_B$。
+
+在平直、无超高的线路上，$R_{IT}=\mathbf 1$、$\mathbf C(s)=(s-s_{\min},0,0)^{\mathsf T}$，各式退化为 $R_{IB}=R_{TB}$、$\mathbf p_{IoBo\_I}=(s_B-s_{\min},y_B,z_B)^{\mathsf T}$。在一般线路上，两个刚体各自的 $T(s_{B_1})$ 与 $T(s_{B_2})$ 不同，即使 $R_{TB_1}=R_{TB_2}$，其相对姿态 $R_{B_1B_2}=R_{TB_1}^{\mathsf T}R_{IT}(s_{B_1})^{\mathsf T}R_{IT}(s_{B_2})R_{TB_2}$ 也由两站位之间的线路决定。
+
 ## 4. 算法
 
 ### 4.1 标量剖面的构造与求值
@@ -288,7 +339,7 @@ $$
 
 实现混合了解析计算与受控数值近似。标量剖面的值、导数、积分与航向为片内解析计算；常曲率水平位移采用半角弦形式以避免相消；变曲率面板使用固定八点 Gauss–Legendre 求积；节点位置采用 Neumaier 补偿求和。三剖面的共同终点只吸收可由浮点累加解释的末位差，$\lvert u\rvert<b$ 则通过解析片极值判定。局部投影用带绝对地板的尺度化残差和严格的 $f''>0$ 条件，并把迭代次数固定为至多两次。因而中心线水平位置与投影根是数值近似，剖面多项式及其解析积分不是。
 
-非光滑点如下。Hermite 混合段两端：值与一阶导连续，二阶导通常跳变；退化的 $\Delta v=0$ 段或端部二阶导恰好匹配的相邻段是例外。无接缝的段界：值连续，一阶导连续且为零，二阶导可跳变；两常值段等值交界处完全光滑。接缝窗口端点位于其边界数据所取原段的内部时，值、一阶导、二阶导连续，三阶导可跳变；端点与完整剖面的定义端点重合时，同一结论按域内单侧意义成立。若半窗恰好覆盖该原段，使窗口端点同时落在另一处无接缝原始段界，则装配后的剖面在那里一般只到 $C^1$，二阶导可以跳变。定义边界：$\mathbf C$ 与 $\mathbf C'$ 连续、$R_{IT}$ 连续，但 $\kappa$、$g'$、$u'$ 在边界外侧取零，因此 $\mathbf C''$ 与 $\boldsymbol\omega_{IT}$ 在边界处可跳变。片查找在片界处取右侧片、在终点取最后一片，所以导数查询在这些站位返回单侧值。$\phi=\arcsin(u/b)$ 的导数在 $\lvert u\rvert\to b$ 时无界，因而模型限定在 $\lvert u\rvert<b$。
+非光滑点如下。Hermite 混合段两端：值与一阶导连续，二阶导通常跳变；退化的 $\Delta v=0$ 段或端部二阶导恰好匹配的相邻段是例外。曲率与超高剖面无接缝的段界：值连续，一阶导连续且为零，二阶导可跳变；两常值段等值交界处完全光滑。接缝窗口端点位于其边界数据所取原段的内部时，值、一阶导、二阶导连续，三阶导可跳变；端点与完整剖面的定义端点重合时，同一结论按域内单侧意义成立。若半窗恰好覆盖该原段，使窗口端点同时落在另一处无接缝原始段界，则装配后的剖面在那里一般只到 $C^1$，二阶导可以跳变。定义边界：$\mathbf C$ 与 $\mathbf C'$ 连续、$R_{IT}$ 连续，但 $\kappa$、$g'$、$u'$ 在边界外侧取零，因此 $\mathbf C''$ 与 $\boldsymbol\omega_{IT}$ 在边界处可跳变。片查找在片界处取右侧片、在终点取最后一片，所以导数查询在这些站位返回单侧值。$\phi=\arcsin(u/b)$ 的导数在 $\lvert u\rvert\to b$ 时无界，因而模型限定在 $\lvert u\rvert<b$。
 
 复杂度：剖面的一次求值或积分是对片起点的二分加 Horner，即 $O(\log P)$，$P$ 为片数；一次中心线位置是对节点的二分 $O(\log N)$ 加一次闭式或八次航向求值；一次 `EvaluateTrackFrame` 是常数个剖面查询加一次位置；一次投影至多三次目标导数求值。构造期为 $O(N)$ 个面板位移加 $O(P)$ 次极值搜索。
 
@@ -306,6 +357,8 @@ $$
 | 有限域外的三维切线延长 | `TrackGeometry::CenterlinePositionInInertialMeters` 与其内部的 `CenterlinePositionUnchecked` | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | 距离目标的一、二阶导与 Newton 投影 | `EvaluateObjectiveDerivatives`、`ProjectPointOntoSeededBranch` | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | 竖向剖面的解析量 | `TrackVerticalProfile` | [`track_vertical_profile.cc`](../../../libs/track_geometry/src/track_vertical_profile.cc) |
+| 投影站位的速率 | `WheelRailContactForcePlan::CompleteCarrierKinematics` | [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
+| 线路坐标换成 I 中的位姿与速度 | `PlaceBodyOnTrack`、`PlaceMechanicalInitialState` | [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc)、[`assemble_mechanical_system.cc`](../../../libs/configuration/src/assemble_mechanical_system.cc) |
 
 ## 6. 理论假设与适用范围
 
@@ -316,3 +369,4 @@ $$
 - 有限定义区间之外采用端点三维切线延长。这是人为选定的几何延拓，并非由区间内曲率、纵坡或超高的解析式唯一推出。
 - 空间点投影是由种子标识的局部分支问题，不是全线最近点问题。至多两次 Newton 校正假设种子已处于一个满足 $f''>0$ 的正则极小根的局部吸引域；该吸引域尚无统一解析半径。
 - 光滑阶由片型及窗口端点所处的原始拓扑共同决定：Hermite 混合端点通常为 $C^1$；五次接缝与其取数原段在普通窗口端点达到 $C^2$，但半窗铺满原段时可能在更外侧原始段界仅为 $C^1$。定义边界的切线延长保持 $\mathbf C$ 与 $\mathbf C'$ 连续，但 $\mathbf C''$ 和轨型系旋转率可以跳变。
+- 线路坐标只在给定的时刻把刚体贴合到线路：位姿取自该体自身站位的完整轨型系，速度是给定的惯性量，线路不因此成为约束。站位只需有限，可以落在切线延长上。同一组线路坐标放到不同的线路区段，给出的体间相对位姿不同；只有在平直、无超高的线路上，全部站位同加一个常数才保持体间相对位姿。

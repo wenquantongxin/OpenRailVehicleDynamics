@@ -2,11 +2,11 @@
 
 # Line geometry and track frames
 
-This document describes the geometric model and algorithms of the ORVD line layer `orvd::track_geometry`: scalar profiles laid out along track station, the three-dimensional centerline obtained by integrating curvature and the vertical profile, the track inertial frame and two frames that ride along the line, tangent continuation outside the finite definition interval and local branch projection of a point onto the centerline. Each formula either corresponds directly to a source computation or states its mathematical definition; a compact table at the end connects the theoretical objects to their implementation sites.
+This document describes the geometric model and algorithms of the ORVD line layer `orvd::track_geometry`: scalar profiles laid out along track station, the three-dimensional centerline obtained by integrating curvature and the vertical profile, the track inertial frame and two frames that ride along the line, tangent continuation outside the finite definition interval, local branch projection of a point onto the centerline, the rate of the projected station, and the conversion of a rigid body's pose and velocity stated in track coordinates. Each formula either corresponds directly to a source computation or states its mathematical definition; a compact table at the end connects the theoretical objects to their implementation sites.
 
 ## 1. Scope
 
-The objects modelled here are the scalar profile `TrackScalarProfile` under [`libs/track_geometry`](../../../libs/track_geometry/README.md) (planar curvature and superelevation share one representation), the line `TrackGeometry`, the pose and kinematics quantities `TrackFramePose` and `TrackFrameKinematics` and local branch projection represented by `TrackStationProjection`. The emphasis is on their physical quantities, analytic relations and numerical discretization; configuration-file formats and interface catalogs are outside the scope.
+The objects modelled here are the scalar profile `TrackScalarProfile` under [`libs/track_geometry`](../../../libs/track_geometry/README.md) (planar curvature and superelevation share one representation), the line `TrackGeometry`, the pose and kinematics quantities `TrackFramePose` and `TrackFrameKinematics` and local branch projection represented by `TrackStationProjection`. The emphasis is on their physical quantities, analytic relations and numerical discretization; configuration-file formats and interface catalogs are outside the scope. Sections 3.7 and 3.8 are two geometric relations built on these objects and implemented by higher modules; Section 5 locates them.
 
 This document deliberately leaves out the constant-grade, parabolic-vertical-curve and circular-vertical-curve formulas of `TrackVerticalProfile`, which are derived in [`TRACK_VERTICAL_PROFILE_MODELLING.en.md`](TRACK_VERTICAL_PROFILE_MODELLING.en.md); only the way that profile enters the centerline and track frame is treated here. Track irregularity is not line geometry; see [`TRACK_IRREGULARITY_SPECTRA.en.md`](../track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.en.md). How wheel-rail pose reduction consumes `TrackFrameKinematics` belongs to [`WHEEL_RAIL_POSE_REDUCTION.en.md`](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md). Time advancement and rollback of projection seeds belong to dynamics and numerical methods; this document treats only one geometric projection.
 
@@ -37,6 +37,9 @@ Only the notation this document adds is listed below; for $s$, $\psi$, $\kappa$,
 | $\mathbf p$, $f(s)$ | The point in space to project; the projection objective, written objective in the README | `EvaluateObjectiveDerivatives` |
 | $\tau$, $\ell_0$, $\beta$ | Relative tolerance of the first-derivative residual, its absolute scale floor and the resulting residual bound | `kObjectiveGradientRelativeTolerance`, constant `1.0`, `gradient_bound` |
 | $s_{\text{seed}}$ | Branch seed station supplied by the caller | `branch_seed_track_station_meters` |
+| $\boldsymbol\rho$, $D$ | Coordinates of a point in the track frame of its projected station; ratio of the point's longitudinal inertial velocity to the station rate, see Section 3.7 | `CompleteCarrierKinematics` |
+| $B$, $s_B$, $y_B$, $z_B$, $\boldsymbol\rho_B$ | A rigid body stated in track coordinates and its body frame; the station of its origin, the lateral and vertical offsets of the origin in $T(s_B)$, and $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$ | `FreeBodyStartupState` |
+| $\mathsf q_{TB}$, $\mathbf v_{IBo\_T}$ | Unit quaternion corresponding to $R_{TB}$; velocity of the body origin relative to I expressed in $T(s_B)$, with components $v_{x,B},v_{y,B},v_{z,B}$, unrelated to the profile value $v(s)$ | `FreeBodyStartupState` |
 
 ## 3. Model
 
@@ -187,6 +190,54 @@ $$
 
 Here $\tau$ is `kObjectiveGradientRelativeTolerance`, whose value is `1.0e-10`. The residual bound scales with distance because $f'$ has units of length; the numeric constant `1.0` in the SI-coordinate implementation represents $\ell_0=1\,\mathrm m$ and provides a dimensionally consistent absolute floor at zero distance. Requiring $f''>0$ excludes the case where the distance stationary point is a maximum, for instance when the point lies beyond the curvature center of a circular curve. The model deliberately describes only a local branch: the caller supplies a station seed $s_{\text{seed}}$ that identifies the current branch, and this layer performs no whole-line closest-point search, scans no nodes and never reselects a distant root; the reasons and the algorithm are in Section 4.4.
 
+### 3.7 Rate of the projected station
+
+Let a point $\mathbf p$ move in time with projected station $s$, and write its coordinates in $T(s)$ as $\boldsymbol\rho=R_{IT}^{\mathsf T}(\mathbf p-\mathbf C(s))$. The stationarity condition $f'(s)=0$ and $\mathbf C'=\sqrt{1+g^2}\,\mathbf x_T$, with $\mathbf x_T=R_{IT}\mathbf e_1=\mathbf x_0$, give $\mathbf e_1^{\mathsf T}\boldsymbol\rho=0$: the point lies in the cross-section of its projected station. Differentiating $\mathbf p=\mathbf C(s)+R_{IT}(s)\boldsymbol\rho$ in time and using $dR_{IT}/ds=\operatorname{skew}(\boldsymbol\omega_{IT})R_{IT}$ of Section 3.4,
+
+$$
+\dot{\mathbf p}=\dot s\left(\mathbf C'(s)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho\right)+R_{IT}\dot{\boldsymbol\rho}.
+$$
+
+Taking this into $T$ and keeping the longitudinal component, with $\mathbf e_1^{\mathsf T}\dot{\boldsymbol\rho}=0$, gives
+
+$$
+\mathbf e_1^{\mathsf T}R_{IT}^{\mathsf T}\dot{\mathbf p}=D\,\dot s,
+\qquad
+D=\sqrt{1+g^{2}}+\mathbf e_1^{\mathsf T}\left(\boldsymbol\omega_{IT\_T}\times\boldsymbol\rho\right),
+\qquad
+\boldsymbol\omega_{IT\_T}=R_{IT}^{\mathsf T}\boldsymbol\omega_{IT}.
+$$
+
+The component of the point's inertial velocity along the longitudinal axis of the track frame equals $D$ times the station rate. The first term of $D$ comes from $\lVert\mathbf C'\rVert$ and the second is the transport term produced by the track frame's rotation per metre; on a planar curve without grade $D=1-\kappa\,(\rho_y\cos\phi-\rho_z\sin\phi)$, one minus the curvature times the horizontal lateral offset of the point from the centerline, which is $1-\kappa\rho_y$ at zero superelevation. From $\mathbf C''=(\sqrt{1+g^2})'\,\mathbf x_T+\sqrt{1+g^2}\,\boldsymbol\omega_{IT}\times\mathbf x_T$ and $\mathbf e_1^{\mathsf T}\boldsymbol\rho=0$, the second derivative of Section 3.6 satisfies
+
+$$
+f''(s)=\sqrt{1+g^{2}}\;D,
+$$
+
+so $D$ has the sign of the regularity condition $f''>0$ of the projection: at a regular projection the station rate $\dot s=\mathbf e_1^{\mathsf T}R_{IT}^{\mathsf T}\dot{\mathbf p}/D$ is defined, and its sign is the direction of travel. The derivation holds where $\boldsymbol\omega_{IT}$ is continuous; at a junction where $\boldsymbol\omega_{IT}$ is discontinuous, $D$, $f''$ and $\dot s$ take one-sided values: for a boundary of the vertical profile without a seam see Section 5.1 of [`TRACK_VERTICAL_PROFILE_MODELLING.en.md`](TRACK_VERTICAL_PROFILE_MODELLING.en.md), and for the junction of the defined interval with its tangent extension see Section 4.5.
+
+### 3.8 Pose and velocity of a rigid body in track coordinates
+
+Track coordinates state the pose and inertial velocity of a rigid body B by a station and the track frame there. The given quantities are: the station $s_B$ of the body origin; the lateral offset $y_B$ and vertical offset $z_B$ of the body origin in $T(s_B)$, positive to the right and downward; the attitude $R_{TB}$ relative to the track frame, given as the unit quaternion $\mathsf q_{TB}$; and the components $\mathbf v_{IBo\_T}=(v_{x,B},v_{y,B},v_{z,B})^{\mathsf T}$, in $T(s_B)$, of the velocity of the body origin relative to I. Subscripts and the quaternion component order follow Sections 4.1 and 4.2 of [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md). The pose and velocity of the body in I are
+
+$$
+R_{IB}=R_{IT}(s_B)\,R_{TB},
+\qquad
+\mathsf q_{IB}=\mathsf q_{IT}(s_B)\,\mathsf q_{TB},
+\qquad
+\mathbf p_{IoBo\_I}=\mathbf C(s_B)+R_{IT}(s_B)\,\boldsymbol\rho_B,
+\qquad
+\mathbf v_{IBo\_I}=R_{IT}(s_B)\,\mathbf v_{IBo\_T},
+$$
+
+where $\boldsymbol\rho_B=(0,y_B,z_B)^{\mathsf T}$ and $\mathsf q_{IT}(s_B)$ is the unit quaternion corresponding to $R_{IT}(s_B)$. $R_{IT}(s_B)$ and $\mathbf C(s_B)$ come from the complete track frame at the body's own station, with heading, grade and superelevation; for a station outside the definition interval the tangent continuation of Section 3.5 is used. Curves, grades and superelevation use the same formulas; $\mathsf q_{IB}$ is the product of two unit quaternions and hence a unit quaternion. The angular velocity $\boldsymbol\omega_{IB\_B}$, given in body-frame components, does not depend on the line and is not converted here.
+
+The offset has no longitudinal component, so the body origin lies in the cross-section of its own station: $\mathbf p_{IoBo\_I}-\mathbf C(s_B)$ is orthogonal to $\mathbf C'(s_B)$, $s_B$ is a stationary point of the objective of Section 3.6, and it is the projected station of the body origin when $f''(s_B)>0$.
+
+The velocity conversion is a change of basis without a transport term: $\mathbf v_{IBo\_T}$ is a velocity relative to I, merely written in the basis of the local track frame. Only a velocity relative to a track frame moving with the body along the line would need, by Section 3.7, the addition of $\dot s_B\big(\mathbf C'(s_B)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho_B\big)$, and an angular velocity that of $\dot s_B\,\boldsymbol\omega_{IT}$. On a curve, a yaw rate that follows the curve must therefore be contained in the given $\boldsymbol\omega_{IB\_B}$. Nor is $v_{x,B}$ the station rate: by Section 3.7, $v_{x,B}=D\,\dot s_B$ with $D$ evaluated at $\boldsymbol\rho=\boldsymbol\rho_B$; on a level curve without superelevation and with curvature $\kappa$, $v_{x,B}=(1-\kappa y_B)\dot s_B$.
+
+On a straight, level line without superelevation, $R_{IT}=\mathbf 1$ and $\mathbf C(s)=(s-s_{\min},0,0)^{\mathsf T}$, and the formulas reduce to $R_{IB}=R_{TB}$ and $\mathbf p_{IoBo\_I}=(s_B-s_{\min},y_B,z_B)^{\mathsf T}$. On a general line the frames $T(s_{B_1})$ and $T(s_{B_2})$ of two bodies differ, so even with $R_{TB_1}=R_{TB_2}$ their relative attitude $R_{B_1B_2}=R_{TB_1}^{\mathsf T}R_{IT}(s_{B_1})^{\mathsf T}R_{IT}(s_{B_2})R_{TB_2}$ is set by the line between the two stations.
+
 ## 4. Algorithm
 
 ### 4.1 Constructing and evaluating a scalar profile
@@ -288,7 +339,7 @@ The algorithm defines no finite window around the seed and does not require the 
 
 The implementation combines analytic computations with controlled numerical approximations. Scalar-profile values, derivatives, integrals and heading are analytic within each piece. Constant-curvature horizontal displacement uses the half-angle chord to avoid cancellation; varying-curvature panels use fixed eight-point Gauss–Legendre quadrature; node positions use Neumaier compensated summation. A common profile end absorbs only floating-point accumulation differences, while $\lvert u\rvert<b$ is assessed through extrema of the analytic pieces. Local projection uses a scaled residual with an absolute floor, the strict condition $f''>0$ and at most two corrections. Centerline horizontal position and the projection root are therefore numerical approximations; the piece polynomials and their analytic integrals are not.
 
-The non-smooth points are the following. At the two ends of a Hermite blend, value and first derivative are continuous while the second derivative generally jumps; a degenerate $\Delta v=0$ segment or an adjacent segment whose end second derivative happens to match is an exception. At a boundary without a seam, value is continuous, the first derivative is continuous and zero, and the second derivative may jump; a junction of equal constants is entirely smooth. When a seam-window endpoint lies inside the raw segment that supplies its boundary data, value, first derivative and second derivative are continuous there while the third may jump. The same conclusion holds in the one-sided sense within the profile when the endpoint coincides with a definition endpoint of the complete profile. If a half-window exactly covers that raw segment and its endpoint also lies on a further raw boundary without a seam, the assembled profile is generally only $C^1$ there and its second derivative may jump. At a definition boundary, $\mathbf C$, $\mathbf C'$ and $R_{IT}$ are continuous, but $\kappa$, $g'$ and $u'$ become zero outside, so $\mathbf C''$ and $\boldsymbol\omega_{IT}$ may jump. Piece lookup selects the right-hand piece at an interior boundary and the last piece at the end, so derivative queries return one-sided values there. The derivative of $\phi=\arcsin(u/b)$ is unbounded as $\lvert u\rvert\to b$, hence the model is restricted to $\lvert u\rvert<b$.
+The non-smooth points are the following. At the two ends of a Hermite blend, value and first derivative are continuous while the second derivative generally jumps; a degenerate $\Delta v=0$ segment or an adjacent segment whose end second derivative happens to match is an exception. At a boundary without a seam of the curvature or superelevation profile, value is continuous, the first derivative is continuous and zero, and the second derivative may jump; a junction of equal constants is entirely smooth. When a seam-window endpoint lies inside the raw segment that supplies its boundary data, value, first derivative and second derivative are continuous there while the third may jump. The same conclusion holds in the one-sided sense within the profile when the endpoint coincides with a definition endpoint of the complete profile. If a half-window exactly covers that raw segment and its endpoint also lies on a further raw boundary without a seam, the assembled profile is generally only $C^1$ there and its second derivative may jump. At a definition boundary, $\mathbf C$, $\mathbf C'$ and $R_{IT}$ are continuous, but $\kappa$, $g'$ and $u'$ become zero outside, so $\mathbf C''$ and $\boldsymbol\omega_{IT}$ may jump. Piece lookup selects the right-hand piece at an interior boundary and the last piece at the end, so derivative queries return one-sided values there. The derivative of $\phi=\arcsin(u/b)$ is unbounded as $\lvert u\rvert\to b$, hence the model is restricted to $\lvert u\rvert<b$.
 
 Complexity: one profile evaluation or integral is a binary search over the piece starts plus Horner, that is $O(\log P)$ for $P$ pieces; one centerline position is a binary search over the nodes, $O(\log N)$, plus one closed form or eight heading evaluations; one `EvaluateTrackFrame` is a constant number of profile queries plus one position; one projection is at most three objective-derivative evaluations. Construction is $O(N)$ panel displacements plus $O(P)$ extremum searches.
 
@@ -306,6 +357,8 @@ The table locates only the implementations that carry the central mathematical r
 | Three-dimensional tangent continuation outside the finite domain | `TrackGeometry::CenterlinePositionInInertialMeters` and the `CenterlinePositionUnchecked` it calls | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | First and second derivatives of the distance objective and Newton projection | `EvaluateObjectiveDerivatives`, `ProjectPointOntoSeededBranch` | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | Analytic quantities of the vertical profile | `TrackVerticalProfile` | [`track_vertical_profile.cc`](../../../libs/track_geometry/src/track_vertical_profile.cc) |
+| Rate of the projected station | `WheelRailContactForcePlan::CompleteCarrierKinematics` | [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
+| Track coordinates to pose and velocity in I | `PlaceBodyOnTrack`, `PlaceMechanicalInitialState` | [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc), [`assemble_mechanical_system.cc`](../../../libs/configuration/src/assemble_mechanical_system.cc) |
 
 ## 6. Theoretical assumptions and range of applicability
 
@@ -316,3 +369,4 @@ The table locates only the implementations that carry the central mathematical r
 - Outside the finite definition interval, the model uses the endpoint three-dimensional tangent. This is a chosen geometric continuation, not a unique consequence of the curvature, grade or superelevation formulas inside the interval.
 - Spatial-point projection is a seeded local-branch problem, not a whole-line closest-point problem. At most two Newton corrections assume that the seed already lies in the local attraction region of a regular minimum with $f''>0$; no uniform analytic radius for that region is available.
 - Smoothness follows both the piece type and the raw topology at a window endpoint. Hermite blend endpoints are generally $C^1$. A quintic seam is $C^2$ with its source raw segment at an ordinary window endpoint, but may be only $C^1$ at a further raw boundary when its half-window consumes that segment. Tangent continuation preserves $\mathbf C$ and $\mathbf C'$ at a definition boundary, while $\mathbf C''$ and the track-frame rotation rate may jump.
+- Track coordinates fit a rigid body to the line at the stated instant only: the pose comes from the complete track frame at the body's own station and the velocity is a given inertial quantity, so the line does not become a constraint. A station need only be finite and may lie on the tangent continuation. One set of track coordinates placed on different stretches of line gives different relative poses between bodies; only on a straight, level line without superelevation does adding one constant to all stations preserve them.

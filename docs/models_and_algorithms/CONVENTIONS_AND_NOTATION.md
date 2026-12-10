@@ -18,6 +18,8 @@
 
 惯性系 I 固定在线路起点：`+x` 指向起点处站位增加方向，`+y` 指向面向站位增加方向时的右侧，`+z` 向下，三轴构成右手系。重力沿 `+z`。代码定义见 [`track_inertial_frame.h`](../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h)。
 
+没有线路的模型以同一右手系为世界系：`+z` 向下，重力沿 `+z`。路面与轮胎的接触轴系见[轮胎—路面接触：Pacejka 相似模型](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 3 节。
+
 以站位 $s$ 参数化中心线 $\mathbf C(s)$，航向为 $\psi(s)$，向上纵坡为 $g(s)$：
 
 $$
@@ -241,7 +243,9 @@ x=\begin{bmatrix}q\\v\\z\end{bmatrix},\qquad
 \dot x=\begin{bmatrix}N(q)v\\\dot v\\\dot z\end{bmatrix}
 $$
 
-$q$、$v$ 是多体广义位置和速度；$z$ 汇集定轴串联弹簧—黏性阻尼及点对点串联弹簧—双斜率阻尼的内力状态，单位为 N。时间、投影种子和控制器保持量单独存储。
+$q$、$v$ 是多体广义位置和速度。$z$ 汇集内变量：力律含有随时间演化的内部状态时，该状态是 $z$ 的分量，其含义、正号与演化方程由定义该力律的篇章给出。本库的内变量都是力，单位为 N。
+
+时间、投影种子与保持输入单独存储。保持输入在相邻两次输入事件之间取常值，不参与连续状态的积分。
 
 ### 5.2 扳手的取矩点与表达系
 
@@ -321,7 +325,9 @@ $\tau_{\mathrm{gravity}}$ 和 $\tau_{\mathrm{damping}}$ 表示施加在系统上
 | 扳手 | wrench | `SpatialWrench` |
 | 广义位置 | generalized position | `q` |
 | 广义速度 | generalized velocity | `v` |
-| 内部力状态 | internal force state | `z` |
+| 内变量 | internal variable | `z` |
+| 轮胎—路面接触 | tyre-road contact | `TyreRoadContactForcePlan` |
+| 松弛长度 | relaxation length | `relaxation_length_meters` |
 | 质量矩阵 | mass matrix | `CalcGeneralizedMassMatrix` |
 | 逆动力学 | inverse dynamics | `CalcRequiredGeneralizedForces` |
 | 前向动力学 | forward dynamics | `CalcGeneralizedVelocityDerivatives` |

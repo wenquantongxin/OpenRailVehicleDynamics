@@ -157,7 +157,7 @@ At every branch boundary — the origin, each interior node, the saturation end 
 
 ### 3.3 Writing the wrenches
 
-From $F(u)$ the vector $\mathbf f_A=F(u)\,\mathbf e_j$ is formed, a three-vector whose only nonzero component is the $j$-th; it is premultiplied by $R_{IA}$ to give $\mathbf f_I$ and handed, together with $\mathbf d_I$ and the body-fixed points of the two origins, to the routine that writes the endpoint force pair, which produces the two load entries $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ and $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$ of the first item of Section 5.2 of the shared chapter. This path is the same one the translational and series families use; the family adds no load term of its own.
+From $F(u)$ the vector $\mathbf f_A=F(u)\,\mathbf e_j$ is formed, a three-vector whose only nonzero component is the $j$-th; it is premultiplied by $R_{IA}$ to give $\mathbf f_I$ and handed, together with $\mathbf d_I$ and the body-fixed points of the two origins, to the routine that writes the endpoint force pair, which writes them as in the first item of Section 5.2 of the shared chapter: the load at the $\mathcal A$ end is $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ and that at the $\mathcal C$ end is $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$. This path is the same one the translational and series families use; the family adds no load term of its own.
 
 ## 4. Mathematical properties and conditions of applicability
 
@@ -180,5 +180,5 @@ From $F(u)$ the vector $\mathbf f_A=F(u)\,\mathbf e_j$ is formed, a three-vector
 | Public entry point of the scalar law $F(u)$ | `VehicleForcePlan::SaturatedPiecewiseLinearDamperForce`, in [`vehicle_force_plan.h`](../../../libs/forces/include/orvd/forces/vehicle_force_plan.h) |
 | Selecting the $j$-th component of $\mathbf u_A$, forming $\mathbf f_A$ and taking it to I | The saturated-family branch within `VehicleForcePlan::CalcAppliedForces`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | One-shot evaluation of the relative motion $\mathbf u_A$, $\mathbf d_I$, $R_{IA}$ | `CalcRelativeMotion`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| Endpoint force pair with the reference-end support moment | `EmitTranslationalWrenchPair`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| Endpoint force pair with the reference-end support moment | `VehicleForcePlan::CalcAppliedForces`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Load entry and body-fixed point | `AppliedBodyWrench`, `BodyFixedPoint`, in [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |

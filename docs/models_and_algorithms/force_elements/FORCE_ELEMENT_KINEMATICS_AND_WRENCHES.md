@@ -10,6 +10,8 @@
 
 参考端坐标系 A 与对端坐标系 C 分别固定在刚体 $\mathcal A$ 与 $\mathcal C$ 上，原点为安装点 $A_o$ 与 $C_o$。连接坐标系的姿态与原点可独立于所在刚体的体坐标系。I 为惯性系，旋转矩阵 $R_{IA}$ 将 A 中的分量变换到 I。
 
+任一端也可以固定在世界上。该端的速度与角速度为零，第 2 节的相对运动与第 4 节的功率关系照常成立；该端的载荷由世界承受，不进入多体方程。
+
 本构可以沿参考架的坐标轴，也可以沿两安装点的瞬时连线定义。两种方向由各力元分别声明。
 
 ### 1.2 记号表
@@ -206,7 +208,7 @@ $$
 =-\mathbf f_A\cdot\mathbf u_A.
 $$
 
-相对位移 $\mathbf d_A$ 与力 $\mathbf f_A$ 功率共轭。若弹性力为储能梯度 $\mathbf f_{\mathrm{el}}=\partial\mathcal V/\partial\mathbf d_A$，其向两体输送的功率为 $-\dot{\mathcal V}$；光滑弹性律的可积性要求 $\partial f_{\mathrm{el},i}/\partial d_{A,j}=\partial f_{\mathrm{el},j}/\partial d_{A,i}$。
+若弹性力为储能梯度 $\mathbf f_{\mathrm{el}}=\partial\mathcal V/\partial\mathbf d_A$，其向两体输送的功率为 $-\dot{\mathcal V}$；光滑弹性律的可积性要求 $\partial f_{\mathrm{el},i}/\partial d_{A,j}=\partial f_{\mathrm{el},j}/\partial d_{A,i}$。
 
 ### 4.3 纯力偶对
 
@@ -216,7 +218,7 @@ $$
 =-\mathbf m_A\cdot\boldsymbol\omega_{rel,A}.
 $$
 
-物理力偶与相对角速度功率共轭。若以角坐标表示功率，其变换遵循[多体动力学](../vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节的速率映射与共轭力矩关系。
+物理力偶与相对角速度功率共轭。若以角坐标表示功率，其变换遵循[多体动力学](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节的速率映射与共轭力矩关系。
 
 ### 4.4 轴向力对
 
@@ -254,16 +256,16 @@ $$
 - **纯力偶**：侧滚元采用第 3.3 节的形式。
 - **沿连线力对**：沿两安装点连线作用的点对点轴向元件采用第 3.4 节的形式。
 
-参考架衬套叠加前两种形式。每个元件向两刚体各给出一条合成扳手。
+参考架衬套叠加前两种形式。每个元件向每个刚体端给出一条合成扳手。
 
 ### 5.3 状态导数装配
 
-两类串联元件在同次本构求值中给出载荷和内力导数。系统状态按 $[q;v;z]$ 组织，$z$ 汇集各串联元件以 N 为单位的力状态，完整导数为 $[N(q)v;\dot v;\dot z]$。
+两类串联元件在同次本构求值中给出载荷和内力导数。这些内力是系统状态 $[q;v;z]$ 中 $z$ 的分量，以 N 计；完整导数为 $[N(q)v;\dot v;\dot z]$。
 
 ## 6. 数学性质与适用条件
 
 - **变形基准。** 相对运动以安装点的位置和姿态为基准。元件的无力状态由其本构和初始内力确定；平动元的名义力作为本构常量参与求值。
-- **端点。** 两端安装在不同的受力刚体上。点对点方向要求 $l>0$；参考架形式在两点重合时仍有定义。
+- **端点。** 两端是两个不同的连接坐标系。点对点方向要求 $l>0$；参考架形式在两点重合时仍有定义。
 - **参考架。** 各向异性系数的方向随参考架运动。交换两端同时改变表达系、运输项和支承矩归属，因此参考端的选取属于本构定义。
 - **轴向运动。** 运输项在连线方向的投影为零。点对点元件交换两端后，$l,\dot l$ 保持，方向向量反向，物理载荷保持。
 - **转动。** 物理角速度由两刚体运动确定，直接用作速率输入时不引入角坐标奇点；角坐标的速率映射有其坐标适用域。
@@ -273,8 +275,7 @@ $$
 | 理论对象 | 主要实现 |
 |---|---|
 | 端点和力元类型 | `ForceElementEnd`、`VehicleForceElementCollection`，见 [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| 相对运动与成对载荷 | `CalcRelativeMotion`、`EmitTranslationalWrenchPair`、`VehicleForcePlan::CalcAppliedForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 纯力偶 | `internal::EmitCoupleWrenchPair`，见 [body_wrench_pair.h](../../../libs/forces/src/body_wrench_pair.h) |
+| 相对运动与成对载荷 | `CalcRelativeMotion`、`VehicleForcePlan::CalcAppliedForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 位姿、相对空间速度与作用点 | `MultibodyModel` 的相应查询，见 [multibody_model.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | 扳手表示 | `AppliedBodyWrench`，见 [multibody_applied_forces.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | 完整状态导数 | `CompiledSystemPlan::CalcStateTimeDerivatives`，见 [compiled_system_plan.cc](../../../libs/system_assembly/src/compiled_system_plan.cc) |

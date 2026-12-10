@@ -2,7 +2,7 @@
 
 # Roll spring-damper couple
 
-This chapter defines and derives the roll spring-damper couple. The element responds only to the relative roll of its two ends: it reads one dimensionless roll measure from the relative attitude $R_{AC}$ and one rate component from the relative angular velocity $\boldsymbol\omega_{rel,A}$, combines them linearly into a moment about the first axis of the reference end and applies that moment to the two rigid bodies as a pair of equal and opposite pure couples. The connection frames, the relative motion, the three wrench-application schemes and the power identities are derived in [Force-element kinematics and spatial wrenches](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md), referred to below as the shared chapter; this chapter adopts its notation and results and writes down only what belongs to this family: its definition, derivation, implementation and properties. The type and the constitutive constants of the family are `RollSpringDamperCouple` in [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h). The law is evaluated in the roll-family branch of `VehicleForcePlan::CalcAppliedForces` in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc). The pure couple pair is written by `internal::EmitCoupleWrenchPair` in [`body_wrench_pair.h`](../../../libs/forces/src/body_wrench_pair.h).
+This chapter defines and derives the roll spring-damper couple. The element responds only to the relative roll of its two ends: it reads one dimensionless roll measure from the relative attitude $R_{AC}$ and one rate component from the relative angular velocity $\boldsymbol\omega_{rel,A}$, combines them linearly into a moment about the first axis of the reference end and applies that moment to the two rigid bodies as a pair of equal and opposite pure couples. The connection frames, the relative motion, the three wrench-application schemes and the power identities are derived in [Force-element kinematics and spatial wrenches](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md), referred to below as the shared chapter; this chapter adopts its notation and results and writes down only what belongs to this family: its definition, derivation, implementation and properties. The type and the constitutive constants of the family are `RollSpringDamperCouple` in [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h). The law is evaluated and the pure couple pair written in the roll-family branch of `VehicleForcePlan::CalcAppliedForces` in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc).
 
 ## 1. Objects and notation
 
@@ -131,7 +131,7 @@ $$
 
 Neither quantity is the roll angle $\phi$ of this decomposition or its derivative $\dot\phi$: for $\theta=\psi=0$ they reduce to $(\sin\phi,\dot\phi)$, the first still being a sine rather than the angle itself and replaceable by $\phi$ only to first order in small angles; a different composition order gives different expressions. The model uses no such set of angles; they occur only in this comparison.
 
-The couple $m\,\mathbf e_1$ is a physical moment about $\mathbf a_1$, paired with $\omega_{rel,A,1}$ in the power expression. For a generalized moment conjugate to angular coordinates, the physical moment follows from the transpose of the angular-rate map; the derivation is in Section 3.2 of [Multibody equations of motion](../vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md).
+The couple $m\,\mathbf e_1$ is a physical moment about $\mathbf a_1$, paired with $\omega_{rel,A,1}$ in the power expression. For a generalized moment conjugate to angular coordinates, the physical moment follows from the transpose of the angular-rate map; the derivation is in Section 3.2 of [Multibody equations of motion](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md).
 
 ### 2.5 Rotation into the inertial frame and the pure couple pair
 
@@ -194,7 +194,7 @@ The moment is evaluated as $m=k\,\sigma+c\,\omega_{rel,A,1}$ and taken to I as $
 
 ### 3.3 Writing the pure couple pair
 
-With the reference-end origin as the positive end and the opposite-end origin as the negative end, two loads expressed in I are written:
+With the reference-end origin as the positive end and the opposite-end origin as the negative end, the loads at the two ends, expressed in I and written as in Section 5.2 of the shared chapter, are
 
 $$
 \left(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf m_I,\ \mathbf 0\right),
@@ -235,6 +235,6 @@ whose two bracketed terms vanish identically when $\theta=\psi=0$; for small $\t
 | One-shot evaluation of the relative motion $R_{AC}$, $\boldsymbol\omega_{rel,A}$, $R_{IA}$ | `CalcRelativeMotion` within `VehicleForcePlan::CalcAppliedForces`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Contract of the relative angular velocity $\boldsymbol\omega_{rel,A}$ | `MultibodyModel::CalcFrameSpatialVelocityRelativeToFrameExpressedInFrame`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | Evaluation of $\sigma$, $\omega_{rel,A,1}$ and $m$, and formation of $\mathbf m_I$ | The roll-family branch of `VehicleForcePlan::CalcAppliedForces`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| Writing the pure couple pair | `internal::EmitCoupleWrenchPair`, in [`body_wrench_pair.h`](../../../libs/forces/src/body_wrench_pair.h) |
+| Writing the pure couple pair | `VehicleForcePlan::CalcAppliedForces`, in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Load entry and body-fixed point | `AppliedBodyWrench`, `BodyFixedPoint`, in [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | Reduction of loads to the body origin and entry into forward dynamics | `MultibodyModel::CalcStateTimeDerivatives`, in [`multibody_model.cc`](../../../libs/multibody_model/src/multibody_model.cc) |

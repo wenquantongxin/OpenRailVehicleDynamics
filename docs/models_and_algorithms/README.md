@@ -2,7 +2,7 @@
 
 # 理论模型与计算算法
 
-本目录解释 ORVD 所采用的轨道车辆理论、数学模型与计算算法，并把公式中的量对应到实际代码。它不是软件使用指南，也不承担接口、配置、测试、异常、实验或性能验收说明。
+本目录解释 ORVD 所采用的理论、数学模型与计算算法，并把公式中的量对应到实际代码。它不是软件使用指南，也不承担接口、配置、测试、异常、实验或性能验收说明。
 
 ## 与技术文档的边界
 
@@ -23,11 +23,12 @@
 
 | 分类 | 内容 |
 |---|---|
-| `track_geometry/` | 线路平纵断面、超高、轨道坐标系、站位投影和竖向剖面 |
+| `track_geometry/` | 线路平纵断面、超高、轨道坐标系、站位投影、线路坐标和竖向剖面 |
 | `track_irregularity_spectra/` | 轨道不平顺的四个分量、AAR 与 ERRI 谱、有限频带、随机实现与左右轨施加 |
 | `wheel_rail_contact/` | 型面与插值、位姿归约、接触几何、法向力、蠕滑、Kalker 系数、FASTSIM、扳手组装与接触力计划运动学 |
+| `tyre_road_contact/` | 接触轴系、法向力、滑移、参考曲线与相似缩放、横向松弛和轮心扳手 |
 | `force_elements/` | 连接运动学与扳手、平动弹簧—阻尼、侧滚力偶、定轴与点对点串联元件、点对点迟滞弹簧、饱和阻尼及参考架衬套 |
-| `vehicle_dynamics/` | 整车多体动力学方程、铰接体前向动力学、完整右端装配与起动状态构造 |
+| `multibody_dynamics/` | 多体动力学方程、铰接体前向动力学、完整右端装配与起动状态构造 |
 | `numerical_methods/` | 时间积分、隐式非线性迭代、误差控制与稳定性 |
 
 ## 理论文档形式
@@ -50,7 +51,7 @@
 
 ### 线路几何
 
-- [线路几何与轨道坐标系](track_geometry/TRACK_GEOMETRY_AND_FRAMES.md)：标量剖面、Bloss/Hermite 曲率过渡、五次接缝、平面积分、轨型系、切线延长与局部站位投影。
+- [线路几何与轨道坐标系](track_geometry/TRACK_GEOMETRY_AND_FRAMES.md)：标量剖面、Bloss/Hermite 曲率过渡、五次接缝、平面积分、轨型系、切线延长、局部站位投影及其站位速率，以及线路坐标下的刚体位姿与速度。
 - [轨道竖向剖面建模及其三维耦合](track_geometry/TRACK_VERTICAL_PROFILE_MODELLING.md)：恒坡段、PL2、CIR、竖向接缝及其与平面线形和超高的三维耦合。
 
 ### 轨道不平顺
@@ -69,6 +70,10 @@
 - [单轮接触模型组装与成对扳手](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.md)：接触链的物理组装、材料参考点、轮侧作用点、坐标变换与成对扳手。
 - [轮轨接触力计划的运动学装配](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)：载体站位的局部分支投影与种子、轨型系中的位姿与速率、去自转的几何姿态、两类载体的接口运动学、型面刚体运动与不平顺取样、钢轨型面放置，以及逐斑扳手合成为作用于车轮刚体的一条等效体扳手。
 
+### 轮胎—路面接触
+
+- [轮胎—路面接触：Pacejka 相似模型](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)：接触轴系与正号、线性法向力与有效滚动半径、理论滑移、参考曲线与滑移刚度上限、载荷与摩擦的相似缩放、联合滑移、拖距、横向力的一阶松弛，以及作用于轮心的扳手。
+
 ### 力元
 
 - [力元连接运动学与空间扳手](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)：两端相对位置、相对姿态、含运输项的相对速度与相对角速度，三种成对扳手施加方式、换点规则、功率恒等式与组织原则。
@@ -80,10 +85,10 @@
 - [点对点串联弹簧—双斜率阻尼力元](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)：连线运动学、双斜率阻尼及反解、内力方程、分段松弛、储能与耗散。
 - [点对点迟滞弹簧](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)：上下包络、速度过渡、端点载荷、储能与耗散、循环耗能与速率依赖。
 
-### 整车动力学
+### 多体动力学
 
-- [整车多体动力学方程](vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)：刚体树与广义坐标、四元数与 Ball-RPY 的速率映射、空间速度与体扳手到体原点的搬移、功率共轭与广义力、动力学方程与质量矩阵的按需装配、铰接体前向动力学的三趟递推与完整右端的装配。
-- [起动状态装配](vehicle_dynamics/STARTUP_STATE_ASSEMBLY.md)：起动记录给出的物理初始量、站位三项之和与各体站位处完整轨型系中的姿态与位置、惯性速度的换基与公共自转生成规则、关节坐标与串联内力，以及名义力、钢轨型面竖向基准等配套的非状态量。
+- [多体动力学方程](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)：刚体树与广义坐标、四元数与 Ball-RPY 的速率映射、空间速度与体扳手到体原点的搬移、功率共轭与广义力、动力学方程与质量矩阵的按需装配、铰反力、铰接体前向动力学的三趟递推与完整右端的装配。
+- [起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)：给定的物理初始量、自由体的位姿与速度、关节坐标与内变量的初值，以及名义力、重力与保持输入等配套的非状态量。
 
 ### 数值方法
 

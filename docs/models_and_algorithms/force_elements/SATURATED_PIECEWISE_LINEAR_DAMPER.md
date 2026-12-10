@@ -157,7 +157,7 @@ $$
 
 ### 3.3 扳手的写出
 
-由 $F(u)$ 组成 $\mathbf f_A=F(u)\,\mathbf e_j$，即只有第 $j$ 分量非零的三维向量；左乘 $R_{IA}$ 得 $\mathbf f_I$，连同 $\mathbf d_I$ 与两端原点的刚体固定点交给端点力对的写入例程，按共用篇第 5.2 节第一条写出两条载荷 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ 与 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$。这一路径与平动族、串联族相同，本族不带任何额外的载荷项。
+由 $F(u)$ 组成 $\mathbf f_A=F(u)\,\mathbf e_j$，即只有第 $j$ 分量非零的三维向量；左乘 $R_{IA}$ 得 $\mathbf f_I$，连同 $\mathbf d_I$ 与两端原点的刚体固定点交给端点力对的写入例程，按共用篇第 5.2 节第一条写出：$\mathcal A$ 端的载荷是 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$，$\mathcal C$ 端的是 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$。这一路径与平动族、串联族相同，本族不带任何额外的载荷项。
 
 ## 4. 数学性质与适用条件
 
@@ -180,5 +180,5 @@ $$
 | 标量律 $F(u)$ 的公开入口 | `VehicleForcePlan::SaturatedPiecewiseLinearDamperForce`，见 [`vehicle_force_plan.h`](../../../libs/forces/include/orvd/forces/vehicle_force_plan.h) |
 | 取 $\mathbf u_A$ 的第 $j$ 分量、组成 $\mathbf f_A$ 并转入 I | `VehicleForcePlan::CalcAppliedForces` 内的饱和族分支，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 相对运动 $\mathbf u_A$、$\mathbf d_I$、$R_{IA}$ 的一次求取 | `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 端点力对与参考端支承矩 | `EmitTranslationalWrenchPair`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 端点力对与参考端支承矩 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 载荷条目与刚体固定点 | `AppliedBodyWrench`、`BodyFixedPoint`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |

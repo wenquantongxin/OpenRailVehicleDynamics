@@ -2,7 +2,7 @@
 
 # 侧滚弹簧—阻尼力偶
 
-本篇定义并推导侧滚弹簧—阻尼力偶。这个力元只对两端的相对侧滚作出反应：它从相对姿态 $R_{AC}$ 读取一个无量纲的滚转度量，从相对角速度 $\boldsymbol\omega_{rel,A}$ 读取一个速率分量，把二者线性组合成绕参考端第一轴的力矩，再以一对等大反向的纯力偶施加于两个刚体。两端坐标系、相对运动、三种扳手施加方式与功率恒等式的推导见[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)（下称共用篇），本篇沿用其记号与结论，只写本族自己的定义、推导、实现与性质。本族的类型与本构常数是 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 中的 `RollSpringDamperCouple`。本构求值是 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 中 `VehicleForcePlan::CalcAppliedForces` 的侧滚族分支。纯力偶对由 [`body_wrench_pair.h`](../../../libs/forces/src/body_wrench_pair.h) 中的 `internal::EmitCoupleWrenchPair` 写出。
+本篇定义并推导侧滚弹簧—阻尼力偶。这个力元只对两端的相对侧滚作出反应：它从相对姿态 $R_{AC}$ 读取一个无量纲的滚转度量，从相对角速度 $\boldsymbol\omega_{rel,A}$ 读取一个速率分量，把二者线性组合成绕参考端第一轴的力矩，再以一对等大反向的纯力偶施加于两个刚体。两端坐标系、相对运动、三种扳手施加方式与功率恒等式的推导见[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)（下称共用篇），本篇沿用其记号与结论，只写本族自己的定义、推导、实现与性质。本族的类型与本构常数是 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 中的 `RollSpringDamperCouple`。本构求值与纯力偶对的写出是 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 中 `VehicleForcePlan::CalcAppliedForces` 的侧滚族分支。
 
 ## 1. 对象与记号
 
@@ -131,7 +131,7 @@ $$
 
 两个量都不是这一分解的滚转角 $\phi$ 及其导数 $\dot\phi$：$\theta=\psi=0$ 时它们退化为 $(\sin\phi,\dot\phi)$，第一个量仍是正弦而非角本身，只在小角一阶近似下才可换成 $\phi$；换用别的分解顺序会得到别的表达式。模型不使用任何一组这样的角，它们只出现在这一对照中。
 
-力偶 $m\,\mathbf e_1$ 是绕 $\mathbf a_1$ 的物理力矩，在功率中与 $\omega_{rel,A,1}$ 配对。角坐标共轭的广义力矩经角速率映射的转置形成物理力矩，其推导见[多体动力学](../vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节。
+力偶 $m\,\mathbf e_1$ 是绕 $\mathbf a_1$ 的物理力矩，在功率中与 $\omega_{rel,A,1}$ 配对。角坐标共轭的广义力矩经角速率映射的转置形成物理力矩，其推导见[多体动力学](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节。
 
 ### 2.5 转入惯性系与纯力偶对
 
@@ -194,7 +194,7 @@ $$
 
 ### 3.3 纯力偶对的写出
 
-以参考端原点为正端、对端原点为负端，写入两条在 I 中表达的载荷：
+以参考端原点为正端、对端原点为负端，两端的载荷在 I 中表达，按共用篇第 5.2 节写出：
 
 $$
 \left(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf m_I,\ \mathbf 0\right),
@@ -235,6 +235,6 @@ $$
 | 相对运动 $R_{AC}$、$\boldsymbol\omega_{rel,A}$、$R_{IA}$ 的一次求取 | `VehicleForcePlan::CalcAppliedForces` 内的 `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 相对角速度 $\boldsymbol\omega_{rel,A}$ 的契约 | `MultibodyModel::CalcFrameSpatialVelocityRelativeToFrameExpressedInFrame`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | $\sigma$、$\omega_{rel,A,1}$、$m$ 的求值与 $\mathbf m_I$ 的形成 | `VehicleForcePlan::CalcAppliedForces` 的侧滚族分支，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 纯力偶对的写出 | `internal::EmitCoupleWrenchPair`，见 [`body_wrench_pair.h`](../../../libs/forces/src/body_wrench_pair.h) |
+| 纯力偶对的写出 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 载荷条目与刚体固定点 | `AppliedBodyWrench`、`BodyFixedPoint`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | 载荷换点到刚体原点并进入前向动力学 | `MultibodyModel::CalcStateTimeDerivatives`，见 [`multibody_model.cc`](../../../libs/multibody_model/src/multibody_model.cc) |

@@ -10,6 +10,8 @@ This chapter derives the relative motion of two attachment frames, paired loads 
 
 The reference frame A and opposite frame C are fixed to bodies $\mathcal A$ and $\mathcal C$, with attachment points $A_o$ and $C_o$ as their origins. An attachment frame may have its own position and attitude relative to its body frame. I is inertial; $R_{IA}$ maps components from A to I.
 
+Either end may instead be fixed to the world. Its velocity and angular velocity are then zero, so the relative motion of Section 2 and the power relations of Section 4 hold unchanged; the load at that end is carried by the world and does not enter the multibody equations.
+
 A constitutive law may act along reference-frame axes or along the instantaneous line between the attachments. Each element states its choice.
 
 ### 1.2 Notation
@@ -206,7 +208,7 @@ $$
 =-\mathbf f_A\cdot\mathbf u_A.
 $$
 
-Relative displacement $\mathbf d_A$ and force $\mathbf f_A$ are power-conjugate. For an elastic force given by a storage gradient $\mathbf f_{\mathrm{el}}=\partial\mathcal V/\partial\mathbf d_A$, the power delivered to the bodies is $-\dot{\mathcal V}$; integrability of a smooth elastic law requires $\partial f_{\mathrm{el},i}/\partial d_{A,j}=\partial f_{\mathrm{el},j}/\partial d_{A,i}$.
+For an elastic force given by a storage gradient $\mathbf f_{\mathrm{el}}=\partial\mathcal V/\partial\mathbf d_A$, the power delivered to the bodies is $-\dot{\mathcal V}$; integrability of a smooth elastic law requires $\partial f_{\mathrm{el},i}/\partial d_{A,j}=\partial f_{\mathrm{el},j}/\partial d_{A,i}$.
 
 ### 4.3 Pure couple pair
 
@@ -216,7 +218,7 @@ $$
 =-\mathbf m_A\cdot\boldsymbol\omega_{rel,A}.
 $$
 
-A physical couple is power-conjugate to relative angular velocity. Its angular-coordinate representation follows the rate map and conjugate-moment relation in Section 3.2 of [Multibody equations of motion](../vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md).
+A physical couple is power-conjugate to relative angular velocity. Its angular-coordinate representation follows the rate map and conjugate-moment relation in Section 3.2 of [Multibody equations of motion](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md).
 
 ### 4.4 Axial force pair
 
@@ -254,16 +256,16 @@ The two poses give $\mathbf d_I,\mathbf d_A,R_{AC}$; the relative spatial veloci
 - **Pure couple**: the roll element uses Section 3.3.
 - **Axial force pair**: point-to-point axial elements acting along the attachment line use Section 3.4.
 
-The reference-frame bushing combines the first two forms. Each element supplies one combined wrench to each body.
+The reference-frame bushing combines the first two forms. Each element supplies one combined wrench to each end that lies on a body.
 
 ### 5.3 State-derivative assembly
 
-Both series families produce loads and internal-force derivatives in the same constitutive evaluation. The system state is $[q;v;z]$, with $z$ collecting the series force states in N, and its full derivative is $[N(q)v;\dot v;\dot z]$.
+Both series families produce loads and internal-force derivatives in the same constitutive evaluation. These internal forces, in N, are components of $z$ in the system state $[q;v;z]$, whose full derivative is $[N(q)v;\dot v;\dot z]$.
 
 ## 6. Mathematical properties and domain
 
 - **Deformation datum.** Relative motion is measured from the attachment positions and attitudes. The unloaded state follows from the constitutive law and initial internal force; a translational element's nominal force enters as a constitutive constant.
-- **Endpoints.** Attachments belong to distinct load-bearing bodies. A point-to-point direction requires $l>0$; reference-frame forms remain defined at coincident points.
+- **Endpoints.** The two ends are two distinct attachment frames. A point-to-point direction requires $l>0$; reference-frame forms remain defined at coincident points.
 - **Reference frame.** Anisotropic coefficient directions move with the reference frame. Exchanging the ends changes the expression frame, transport term and support-moment allocation, so the reference-end choice is part of the constitutive definition.
 - **Axial motion.** The transport term projects to zero along the line of centers. Exchanging the ends of a point-to-point element preserves $l,\dot l$, reverses the direction and preserves the physical loads.
 - **Rotation.** Physical angular velocity follows from body motion and introduces no angular-coordinate singularity when used directly as a rate input; angular-coordinate rate maps have their own coordinate domains.
@@ -273,8 +275,7 @@ Both series families produce loads and internal-force derivatives in the same co
 | Theoretical object | Principal implementation |
 |---|---|
 | Endpoints and element types | `ForceElementEnd`, `VehicleForceElementCollection`, in [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| Relative motion and paired loads | `CalcRelativeMotion`, `EmitTranslationalWrenchPair`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
-| Pure couple | `internal::EmitCoupleWrenchPair`, in [body_wrench_pair.h](../../../libs/forces/src/body_wrench_pair.h) |
+| Relative motion and paired loads | `CalcRelativeMotion`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Poses, relative spatial velocity and attachment points | Corresponding queries of `MultibodyModel`, in [multibody_model.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | Wrench representation | `AppliedBodyWrench`, in [multibody_applied_forces.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | Full state derivative | `CompiledSystemPlan::CalcStateTimeDerivatives`, in [compiled_system_plan.cc](../../../libs/system_assembly/src/compiled_system_plan.cc) |

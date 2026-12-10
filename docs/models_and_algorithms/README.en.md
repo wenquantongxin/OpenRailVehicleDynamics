@@ -2,7 +2,7 @@
 
 # Theoretical models and computational algorithms
 
-This directory explains the rail-vehicle theory, mathematical models and computational algorithms adopted by ORVD, and maps quantities in the equations to their implementation in code. It is not a software user guide and does not carry API, configuration, test, exception, experiment or performance-qualification material.
+This directory explains the theory, mathematical models and computational algorithms adopted by ORVD, and maps quantities in the equations to their implementation in code. It is not a software user guide and does not carry API, configuration, test, exception, experiment or performance-qualification material.
 
 ## Boundary with technical documentation
 
@@ -23,11 +23,12 @@ A theory document may state a model's mathematical assumptions and conditions of
 
 | Category | Content |
 |---|---|
-| `track_geometry/` | horizontal and vertical alignment, superelevation, track frames, station projection and vertical profiles |
+| `track_geometry/` | horizontal and vertical alignment, superelevation, track frames, station projection, track coordinates and vertical profiles |
 | `track_irregularity_spectra/` | the four irregularity components, AAR and ERRI spectra, finite bands, random realization and placement on the two rails |
 | `wheel_rail_contact/` | profiles and interpolation, pose reduction, contact geometry, normal force, creepage, Kalker coefficients, FASTSIM, wrench assembly and contact-force-plan kinematics |
+| `tyre_road_contact/` | contact axes, normal force, slip, reference curve and similarity scaling, lateral relaxation and the wrench at the wheel centre |
 | `force_elements/` | connection kinematics and wrenches, translational springs and dampers, roll couples, fixed-axis and point-to-point series elements, point-to-point hysteretic springs, saturated damping and reference-frame bushings |
-| `vehicle_dynamics/` | multibody equations of motion, articulated-body forward dynamics, assembly of the complete right-hand side, and startup state construction |
+| `multibody_dynamics/` | multibody equations of motion, articulated-body forward dynamics, assembly of the complete right-hand side, and startup state construction |
 | `numerical_methods/` | time integration, implicit nonlinear iteration, error control and stability |
 
 ## Form of a theory document
@@ -50,7 +51,7 @@ All documents share [Conventions and notation](CONVENTIONS_AND_NOTATION.en.md).
 
 ### Line geometry
 
-- [Line geometry and track frames](track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md): scalar profiles, the Bloss/Hermite curvature transition, quintic seams, planar integration, track frames, tangent continuation and local station projection.
+- [Line geometry and track frames](track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md): scalar profiles, the Bloss/Hermite curvature transition, quintic seams, planar integration, track frames, tangent continuation, local station projection and its station rate, and the pose and velocity of a rigid body in track coordinates.
 - [Track vertical profile modelling and its three-dimensional coupling](track_geometry/TRACK_VERTICAL_PROFILE_MODELLING.en.md): constant-grade segments, PL2, CIR, vertical seams and their coupling with horizontal alignment and superelevation.
 
 ### Track irregularity
@@ -69,6 +70,10 @@ All documents share [Conventions and notation](CONVENTIONS_AND_NOTATION.en.md).
 - [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md): physical assembly of the contact chain, material reference point, wheel-side application point, coordinate transformations and the paired wrench.
 - [Contact force plan kinematics](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md): seeded local-branch projection of the carrier station, pose and rates in the track frame, the spin-free geometric attitude, interface kinematics of the two carrier types, rigid motion of the profile and irregularity sampling, rail-profile placement, and combination of the per-patch wrenches into one equivalent body wrench acting on the wheel body.
 
+### Tyre-road contact
+
+- [Tyre-road contact: the Pacejka similarity model](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.en.md): contact axes and signs, linear normal force and effective rolling radius, theoretical slip, reference curve and the slip-stiffness bound, similarity scaling with load and friction, combined slip, pneumatic trail, first-order relaxation of the lateral force, and the wrench acting at the wheel centre.
+
 ### Force elements
 
 - [Force-element kinematics and spatial wrenches](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md): relative position, relative attitude, relative velocity with transport term and relative angular velocity of the two ends, the three paired-wrench application schemes, reduction-point rules, power identities and the organizing principle.
@@ -80,10 +85,10 @@ All documents share [Conventions and notation](CONVENTIONS_AND_NOTATION.en.md).
 - [Point-to-point series spring–bilinear damper](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md): attachment-line kinematics, bilinear damping and its inverse, force-state equation, piecewise relaxation, storage and dissipation.
 - [Point-to-point hysteretic spring](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md): upper and lower envelopes, speed transition, attachment loads, storage and dissipation, cycle dissipation and rate dependence.
 
-### Vehicle dynamics
+### Multibody dynamics
 
-- [Multibody equations of motion](vehicle_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md): rigid-body tree and generalized coordinates, rate maps of quaternions and the Ball-RPY joint, spatial velocities and the shift of body wrenches to the body origin, power conjugacy and generalized forces, equations of motion and on-demand assembly of the mass matrix, the three-pass articulated-body forward dynamics and assembly of the complete right-hand side.
-- [Startup state assembly](vehicle_dynamics/STARTUP_STATE_ASSEMBLY.en.md): the physically meaningful initial quantities of a startup record, the station as a sum of three terms and attitude and position in the complete track frame at each body's station, change of basis of inertial velocities and the common-spin generation rule, joint coordinates and series internal forces, and accompanying non-state quantities such as nominal forces and the rail-profile vertical datum.
+- [Multibody equations of motion](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md): rigid-body tree and generalized coordinates, rate maps of quaternions and the Ball-RPY joint, spatial velocities and the shift of body wrenches to the body origin, power conjugacy and generalized forces, equations of motion and on-demand assembly of the mass matrix, joint reactions, the three-pass articulated-body forward dynamics and assembly of the complete right-hand side.
+- [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md): the given physical initial quantities, pose and velocities of free bodies, joint coordinates and initial values of the internal variables, and the accompanying non-state quantities: nominal forces, gravity and held inputs.
 
 ### Numerical methods
 

@@ -124,4 +124,4 @@ $$
 | 理论对象 | 实现 |
 |---|---|
 | 两端与三组对角系数 | `ReferenceFrameLinearBushing`，见 [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| 相对运动、支承矩与阻尼力偶 | `CalcRelativeMotion`、`EmitTranslationalWrenchPair`、`VehicleForcePlan::CalcAppliedForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 相对运动、支承矩与阻尼力偶 | `CalcRelativeMotion`、`VehicleForcePlan::CalcAppliedForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |

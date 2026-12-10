@@ -64,7 +64,7 @@ $$
 2. 轨底坡系 $T_c$ 是钢轨横截面的自身轴系，用来表达轮、轨型面基准之间的横竖分离。
 3. 局部切向钢轨系 $T_\ell$ 还包含方向与高低不平顺斜率，用来度量配对滚转。
 
-三者不能合一。接触几何在轨底坡横截面比较两条型面曲线，而公法线与冲角必须相对钢轨的真实局部切向方向定义。
+三者不能合一。接触几何在轨底坡横截面比较两条型面曲线，而公法线与冲角必须相对本模型采用的钢轨局部切向方向定义。
 
 ### 3.2 受保护的斜率角与配对摇头
 
@@ -131,7 +131,7 @@ $$
 r=r_0\cos\theta_\epsilon.
 $$
 
-选用俯仰投影修正时采用上式；未选用时取 $r=r_0$。小斜率下，忽略投影会引入约 $r_0\theta_\epsilon^2/2$ 的虚假轮轨分离。
+选用俯仰投影修正时采用上式；未选用时取 $r=r_0$。俯仰角 $\theta_\epsilon$ 接近零时，忽略投影会引入约 $r_0\theta_\epsilon^2/2$ 的虚假轮轨分离。
 
 ### 3.5 轮、轨型面基准
 
@@ -177,7 +177,7 @@ $$
 \begin{bmatrix}\ell_c\\v_c\end{bmatrix}.
 $$
 
-编码矩阵 $\begin{bmatrix}\cos\varphi&\sin\varphi\\ \sin\varphi&-\cos\varphi\end{bmatrix}$ 的行列式为 $-1$ 且自乘为单位阵，所以接触几何可用同一表达式解码回 $(\ell_c,v_c)$。$d_z^{\uparrow}$ 向上为正；负的 $d_z^{\uparrow}$ 因而表示更深的几何穿透。
+编码矩阵 $\begin{bmatrix}\cos\varphi&\sin\varphi\\ \sin\varphi&-\cos\varphi\end{bmatrix}$ 的行列式为 $-1$ 且自乘为单位阵，所以接触几何可用同一表达式解码回 $(\ell_c,v_c)$。$d_z^{\uparrow}$ 向上为正。
 
 ### 3.7 固定几何量
 
@@ -193,7 +193,7 @@ y_r^{\mathrm L}=-\left(\frac{G}{2}+\delta_{\mathrm L}\right),
 \phi_r^{\mathrm L}=+\phi_c.
 $$
 
-每一侧先把作者轨型点按相应的 $\mp\phi_c$ 滚转，再按滚转后的横坐标排序并依次连成分段线性折线；$\delta_{\mathrm R}$ 或 $\delta_{\mathrm L}$ 由该折线与测量线的向轨道中心一侧交点确定。由此，轨距定义不依赖后续选择的型面插值器。只有镜像对称轨型或等价的交点对称条件成立时，才能进一步写成 $\delta_{\mathrm R}=\delta_{\mathrm L}=\delta$。$z_r$ 给出轨型面的竖向参考偏置，$\sigma$ 按左右侧取相反符号，$r_0$ 与接触几何中的标称半径保持同一物理含义。
+每一侧先把作者轨型点按相应的 $\mp\phi_c$ 滚转，再按滚转后的横坐标排序并依次连成分段线性折线；$\delta_{\mathrm R}$ 或 $\delta_{\mathrm L}$ 由该折线与测量线的向轨道中心一侧交点确定。由此，轨距定义不依赖后续选择的型面插值器。只有镜像对称轨型或等价的交点对称条件成立时，才能进一步写成 $\delta_{\mathrm R}=\delta_{\mathrm L}=\delta$。$z_r$ 是轨型面原点在 $T$ 中的竖向基准，一个沿 $+z_T$ 的有符号给定长度，左右两侧取同一个值：正值把钢轨型面下移，负值上移；它在整个运行期间不变，改变它就改变每一时刻的轮轨相对位姿。$\sigma$ 按左右侧取相反符号，$r_0$ 与接触几何中的标称半径保持同一物理含义。
 
 ### 3.8 纵向原点
 
@@ -345,5 +345,6 @@ $$
 | X-Z-Y 姿态解析与速率映射 | `ResolveRollYawPitch` 与 `ResolveRollYawPitchRates`，见 [roll_yaw_pitch.cc](../../../libs/wheel_rail_contact/src/roll_yaw_pitch.cc) |
 | 四分量不平顺场 | `TrackIrregularityField`，见 [track_irregularity_field.cc](../../../libs/wheel_rail_contact/src/track_irregularity_field.cc) |
 | 轨距面与左右轨基准 | `ComputeRailGaugeDatum`，见 [rail_gauge_datum.cc](../../../libs/wheel_rail_contact/src/rail_gauge_datum.cc) |
+| 竖向基准 $z_r$ 进入每侧的固定几何量 | `MakePoseConstants`，见 [wheel_rail_contact_personality_assembly.cc](../../../libs/configuration/src/wheel_rail_contact_personality_assembly.cc)；`WheelRailPoseConstants`，见 [wheel_rail_pose.h](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) |
 | 有效站位、型面放置与输入形成 | `WheelRailContactForcePlan::CalcAppliedForces`，见 [wheel_rail_contact_force_plan.cc](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
 | 四标量的下游解码 | `ContactGeometrySolver::Solve`，见 [contact_geometry.cc](../../../libs/wheel_rail_contact/src/contact_geometry.cc) |

@@ -2,7 +2,7 @@
 
 # 串联弹簧—黏性阻尼力元
 
-本篇是力元本构文档中的一族，说明一个线性弹簧与一个线性黏性阻尼器串联、沿参考端坐标系某一根轴作用的力元。串联使二者共享同一个力而变形各异，力因此不再是相对运动的代数函数，而是一个一阶内部状态。本篇由串联的同力条件与变形相加条件推出 Maxwell 内力方程，定义松弛时间，给出阶跃与正弦激励下的解析响应，说明这个力状态如何进入系统连续状态的 $z$ 块、其导数如何与两条载荷在同一次求值中给出，并证明本族满足[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 4.5 节的组织原则。两端相对运动、三种扳手施加方式与功率恒等式均在该共用篇推得，本篇只引用不重推。元件类型见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 的 `SeriesSpringViscousDamper`；本构求值与状态导数在 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 的 `VehicleForcePlan::CalcAppliedForces` 中形成。
+本篇是力元本构文档中的一族，说明一个线性弹簧与一个线性黏性阻尼器串联、沿参考端坐标系某一根轴作用的力元。串联使二者共享同一个力而变形各异，力因此不再是相对运动的代数函数，而是一个一阶内部状态。本篇由串联的同力条件与变形相加条件推出 Maxwell 内力方程，定义松弛时间，给出阶跃与正弦激励下的解析响应，说明这个力状态如何进入系统连续状态的 $z$ 块、其导数如何与载荷在同一次求值中给出，并证明本族满足[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 4.5 节的组织原则。两端相对运动、三种扳手施加方式与功率恒等式均在该共用篇推得，本篇只引用不重推。元件类型见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 的 `SeriesSpringViscousDamper`；本构求值与状态导数在 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 的 `VehicleForcePlan::CalcAppliedForces` 中形成。
 
 ## 1. 对象与记号
 
@@ -204,18 +204,11 @@ $$
 
 ### 3.3 扳手的写出
 
-$\mathbf f_I=F\,R_{IA}\mathbf e_j$ 与 $\mathbf d_I$ 交给共用篇第 5.2 节的第一条路径，写出 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ 与 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$ 两条载荷。这与[三向平动弹簧—阻尼力元](TRANSLATIONAL_SPRING_DAMPER.md)的写出路径相同，区别只在 $\mathbf f_A$ 由状态给出且只有一个非零分量。
+$\mathbf f_I=F\,R_{IA}\mathbf e_j$ 与 $\mathbf d_I$ 按共用篇第 5.2 节的第一条路径写出：$\mathcal A$ 端的载荷是 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$，$\mathcal C$ 端的是 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$。这与[三向平动弹簧—阻尼力元](TRANSLATIONAL_SPRING_DAMPER.md)的写出路径相同，区别只在 $\mathbf f_A$ 由状态给出且只有一个非零分量。
 
 ### 3.4 与系统状态和积分器的衔接
 
-在 $[q;v;z]$ 中，每个定轴串联元件和每个[点对点串联元件](POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)各占 $z$ 的一个力分量，单位为 N。完整状态导数为
-
-$$
-\frac{d}{dt}\begin{bmatrix}q\\v\\z\end{bmatrix}
-=\begin{bmatrix}N(q)\,v\\ \dot v(q,v,z)\\ \dot z(q,v,z)\end{bmatrix}
-$$
-
-装配：力元求值一次性给出全部载荷与 $\dot z$；多体层把载荷按共用篇第 3.5 节换点到刚体原点并解前向动力学得到 $\dot v$；系统装配层把 $[N(q)v;\dot v]$ 与 $\dot z$ 拼接。$\dot v$ 对 $z$ 的依赖来自 $\mathbf f_A=F\,\mathbf e_j$，$\dot z$ 对 $v$ 的依赖来自 $u$，本族的内力导数对力状态的依赖是对角的，每个元件的对角元为 $-1/\tau_{\mathrm r}$。积分器把 $F$ 当作与 $q$、$v$ 同等的状态分量推进，初值问题因此需要 $F(t_0)$：它不能由 $(q,v)$ 代数确定，是初始状态的一部分。$z$ 块在各积分方法中的位置见[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)第 1.1 节。
+在 $[q;v;z]$ 中，每个定轴串联元件占 $z$ 的一个力分量 $F$，单位为 N；本族的求值给出它的导数 $\dot F$。$\dot v$ 对 $F$ 的依赖来自 $\mathbf f_A=F\,\mathbf e_j$，$\dot F$ 对 $v$ 的依赖来自 $u$，本族的内力导数对力状态的依赖是对角的，每个元件的对角元为 $-1/\tau_{\mathrm r}$。积分器把 $F$ 当作与 $q$、$v$ 同等的状态分量推进，初值问题因此需要 $F(t_0)$：它不能由 $(q,v)$ 代数确定，是初始状态的一部分。$z$ 块在各积分方法中的位置见[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)第 1.1 节。
 
 ## 4. 数学性质与适用条件
 
@@ -236,8 +229,8 @@ $$
 | 元件类型：两端、作用轴、$k$ 与 $c$ | `SeriesSpringViscousDamper`、`ForceElementAxis`，见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
 | 相对运动记录，$u$ 取自其中 $\mathbf u_A$ 的第 $j$ 个分量 | `VehicleForcePlan::CalcAppliedForces` 内的 `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 状态导数 $\dot F=k\,u-(k/c)F$ 与代数输出 $\mathbf f_A=F\,\mathbf e_j$ | `VehicleForcePlan::CalcAppliedForces` 的串联族分支，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 端点力对与参考端支承矩 | `VehicleForcePlan::CalcAppliedForces` 内的 `EmitTranslationalWrenchPair`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 端点力对与参考端支承矩 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 求值契约：$F$ 为输入、$\dot F$ 为输出、每元件一个状态分量 | `VehicleForcePlan::CalcAppliedForces`、`VehicleForcePlan::series_spring_damper_force_state_count`，见 [`vehicle_force_plan.h`](../../../libs/forces/include/orvd/forces/vehicle_force_plan.h) |
-| $z$ 块在 $[q;v;z]$ 中的区间 | `SystemInstance::series_spring_damper_force_state_range`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| 串联内力在 $[q;v;z]$ 中的区间 | `SystemInstance::series_spring_damper_force_state_range`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | 载荷与 $\dot z$ 拼成完整状态导数 | `CompiledSystemPlan::CalcStateTimeDerivatives`，见 [`compiled_system_plan.cc`](../../../libs/system_assembly/src/compiled_system_plan.cc) |
 | 载荷条目 | `AppliedBodyWrench`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |

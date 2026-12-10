@@ -1,0 +1,150 @@
+[中文](STARTUP_STATE_ASSEMBLY.md)
+
+# Startup state assembly
+
+This chapter constructs the initial continuous state $y_0=[q_0;v_0;z_0]$ from prescribed physical quantities and describes the accompanying non-state quantities. [Multibody equations of motion](MULTIBODY_EQUATIONS_OF_MOTION.en.md), called the multibody chapter below, defines the complete right-hand side; [Time-integration methods](../numerical_methods/TIME_INTEGRATION_METHODS.en.md), the time-integration chapter, advances this initial value. Assembly consists of assignment of the supplied initial quantities and changes of basis.
+
+## 1. Scope and notation
+
+### 1.1 Objects
+
+Inputs are the assembled multibody system with its load sources and the given initial quantities. The output is $y_0=[q_0;v_0;z_0]$ at $t_0=0$ with its accompanying non-state quantities. Following Section 5.1 of [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md), each free body contributes seven positions and six velocities and each joint contributes its own coordinates and rates; $z_0$ consists of the initial values of the internal variables.
+
+The initial quantities may be given in groups, each covering one part of the model; taken together, they cover every state component exactly once.
+
+This chapter states the initial state of a free body in world quantities. A model with a line may state a free body in track coordinates instead, which Section 3.8 of [Line geometry and track frames](../track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md) converts to the same set of world quantities.
+
+The initial quantities are given. How equilibrium poses, preloads and rates are obtained is outside this chapter, which describes how they enter the state and the parameters.
+
+### 1.2 Notation
+
+| Symbol | Meaning | Source |
+|---|---|---|
+| I, B, F, M | Inertial frame, the world frame W of the multibody chapter; body frame of a free body; parent and child frames of a joint | Conventions §2.1, §4.3 |
+| $\mathsf q_{IB}$ | Unit quaternion corresponding to $R_{IB}$, component order $(w,x,y,z)$ | Conventions §4.2 |
+| $\mathbf p_{IoBo\_I}$ | Position of the body origin in I | Conventions §4.1 |
+| $\boldsymbol\omega_{IB\_B}$, $\boldsymbol\omega_{IB\_I}$ | Angular velocity of B relative to I, expressed in B or in I | Conventions §4.1 |
+| $\mathbf v_{IBo\_I}$ | Velocity of the body origin relative to I, expressed in I | Conventions §4.1 |
+| $\theta_j$, $\dot\theta_j$ | Angle and rate of revolute joint $j$ | Multibody chapter §2.1 |
+| $d_j$, $\dot d_j$ | Displacement and rate of prismatic joint $j$ | Multibody chapter §2.1 |
+| $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, $\boldsymbol\omega_{FM\_F}$ | The three angles of a Ball-RPY joint and the angular velocity of the child frame relative to the parent frame, expressed in the parent frame | Conventions §4.3 |
+| $F_i$ | Internal force of series element $i$, the axial force on its reference end | Section 2 |
+| $\mathbf f_0$ | Nominal force of a translational element, expressed in its reference-end frame | Translational chapter §2.3 |
+| $g$, $\mathbf g_I$ | Magnitude of gravitational acceleration and the gravity vector $g\,\mathbf e_z^I$ | Conventions §2.1; multibody chapter §2.4 |
+| $[q;v;z]$, $y_0$, $N(q)$ | Continuous state, its initial value and the position-derivative map | Conventions §5.1; time-integration chapter §1.1 |
+
+### 1.3 Relation to the conventions and to the other chapters
+
+Frame, rotation-matrix and angular-velocity subscripts follow Section 4.1 of the conventions: $R_{IB}$ takes body-frame components to components in I, $\boldsymbol\omega_{IB\_B}$ is the angular velocity of B relative to I expressed in B, and $\mathbf v_{IBo\_I}$ is the velocity of the origin of B relative to I expressed in I. The series and translational chapters are [Series spring–viscous damper](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) and [Translational spring–damper](../force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md). Sans-serif $\mathsf q$ is a unit quaternion, not the generalized position $q$. $g$ denotes only the magnitude of gravitational acceleration, as in Section 2.4 of the multibody chapter. $F_i$ follows the force state $F$ of the series chapter.
+
+## 2. The given initial quantities
+
+This section states the given initial quantities in terms of physical quantities.
+
+**Every free body $B$.** The attitude $R_{IB}$, given as the unit quaternion $\mathsf q_{IB}$; the position $\mathbf p_{IoBo\_I}$ of the body origin; the inertial velocity $\mathbf v_{IBo\_I}$ of the body origin, expressed in I; the inertial angular velocity $\boldsymbol\omega_{IB\_B}$, expressed in B.
+
+**Every revolute joint $j$.** The angle $\theta_j$ and the rate $\dot\theta_j$.
+
+**Every prismatic joint $j$.** The displacement $d_j$ and the rate $\dot d_j$, positive along the joint axis.
+
+**Every Ball-RPY joint.** The three angles $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, composed as $R_{FM}=R_z(\mathrm{yaw})R_y(\mathrm{pitch})R_x(\mathrm{roll})$ by Section 4.3 of the conventions; and the angular velocity $\boldsymbol\omega_{FM\_F}$ of the child frame M relative to the parent frame F, expressed in F. A weld joint has no coordinates and no initial quantities.
+
+**Every internal variable.** Its initial value, with the unit and sign given by the force law that defines it. The internal force $F_i$ of series element $i$ is in N: a [fixed-axis element](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) is positive along the stated axis of its reference frame; a [point-to-point element](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) is positive in tension, from the reference end toward the opposite end.
+
+**Every three-axis translational spring–damper.** The nominal force $\mathbf f_0$: a constant vector acting on the reference end and expressed in the reference-end frame, whose meaning is given in Section 2.3 of [Translational spring–damper](../force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md).
+
+**Quantities common to the whole model.** The magnitude $g$ of gravitational acceleration.
+
+The table below collects the frames in which the initial quantities are stated and where the assembly puts them.
+
+| Initial quantity | Stated in | Destination |
+|---|---|---|
+| $\mathsf q_{IB}$, $\mathbf p_{IoBo\_I}$ | I | Free-body segment of $q_0$ (Section 3.1) |
+| $\boldsymbol\omega_{IB\_B}$ | B | Free-body segment of $v_0$ (Section 3.2) |
+| $\mathbf v_{IBo\_I}$ | I | Free-body segment of $v_0$ (Section 3.2) |
+| $\theta_j$, $\dot\theta_j$; $d_j$, $\dot d_j$ | Joint axis | Single-axis joint segments of $q_0$ and $v_0$ (Section 4.1) |
+| $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, $\boldsymbol\omega_{FM\_F}$ | F | Ball-RPY segments of $q_0$ and $v_0$ (Section 4.2) |
+| Initial values of the internal variables | Defined by the owning force law | $z_0$ (Section 4.3) |
+| $\mathbf f_0$ | Reference-end frame | Context parameter (Section 5.1) |
+| $g$ | I | Model constant (Section 5.2) |
+
+## 3. Free bodies
+
+### 3.1 Pose
+
+$\mathsf q_{IB}$ and $\mathbf p_{IoBo\_I}$ enter the body's segment of $q_0$ directly. The four quaternion components are written in the order $(w,x,y,z)$, and the position-derivative map of Section 3.1 of the multibody chapter uses the quaternion as stored.
+
+### 3.2 Velocities
+
+The inertial angular velocity is given in body-frame components, and the assembly takes it to I:
+
+$$
+\boldsymbol\omega_{IB\_I}=R_{IB}\,\boldsymbol\omega_{IB\_B}.
+$$
+
+The three components of $\boldsymbol\omega_{IB\_I}$ enter the first three places of the body's segment of $v_0$ and are the angular-velocity part of the free-body generalized velocity of Section 2.1 of the multibody chapter; $\mathbf v_{IBo\_I}$ takes the given value and enters the last three places. Both are velocities relative to I, and the formula above is only a change of basis.
+
+## 4. Joint coordinates and internal variables
+
+### 4.1 Single-axis joints
+
+The generalized position of revolute joint $j$ is the angle $\theta_j$ about the joint axis and its generalized velocity is the rate $\dot\theta_j$; the generalized position of a prismatic joint is the displacement $d_j$ along the joint axis and its generalized velocity is the rate $\dot d_j$ (Section 2.1 of the multibody chapter). All four take the given values directly. A rate is the relative rate of the child frame with respect to the parent frame along the joint axis: when a part hangs by a revolute joint about the spin axis on a spinning body and is to be non-spinning in I, its relative rate cancels that body's axial rotation rate, a relation the given values themselves satisfy.
+
+### 4.2 Ball-RPY joints and weld joints
+
+The three generalized positions of a Ball-RPY joint are the three given angles $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, composed as $R_{FM}=R_z(\mathrm{yaw})R_y(\mathrm{pitch})R_x(\mathrm{roll})$ by Section 4.3 of the conventions; its three generalized velocities are the given $\boldsymbol\omega_{FM\_F}$, the physical angular velocity of the child frame relative to the parent frame, expressed in the parent frame. It is not the time derivative of the three angles: the two are related by the configuration-dependent map of Section 3.2 of the multibody chapter, which is singular at $\cos(\mathrm{pitch})=0$; the assembly does not evaluate that map and writes both groups exactly as given. A weld joint has no generalized coordinates; the pose of its child frame relative to its parent frame is a constant of the model.
+
+### 4.3 Internal variables and $z_0$
+
+Each component of the $z$ block is one internal variable whose initial value is the given one; every initial value is an independent initial quantity and evolves from then on by the state equation of its force law, given in the chapter that defines the internal variable.
+
+### 4.4 Composition of the initial value
+
+Collecting Sections 3 and 4,
+
+$$
+q_0=\Big[\ \{\mathsf q_{IB};\ \mathbf p_{IoBo\_I}\}_{B}\ ;\ \{\theta_j\}\ ;\ \{d_j\}\ ;\ \{(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})\}\ \Big],
+\qquad
+v_0=\Big[\ \{\boldsymbol\omega_{IB\_I};\ \mathbf v_{IBo\_I}\}_{B}\ ;\ \{\dot\theta_j\}\ ;\ \{\dot d_j\}\ ;\ \{\boldsymbol\omega_{FM\_F}\}\ \Big],
+$$
+
+where the braces denote filling each segment by name; the position of a segment within the vector belongs to the model and is not prescribed by this chapter. $y_0=[q_0;v_0;z_0]$ is written together with the time $t_0=0$ into a fresh runtime context and becomes the initial condition $y(t_0)=y_0$ of the initial-value problem of Section 1.1 of the time-integration chapter.
+
+## 5. Accompanying non-state quantities
+
+### 5.1 Nominal forces
+
+The nominal force $\mathbf f_0$ of each three-axis translational element is written into the parameters of the runtime context, not into the state: it is read at every right-hand-side evaluation, never integrated, and the integrator's trial context copies the same set of values. Its mathematical role is given in Section 2.3 of the translational chapter: it is the value of the elastic part at coincident origins and the only term of the law that can move the force-free configuration away from coincident origins. The given $\mathbf f_0$ therefore changes the force-displacement relation of each translational element without changing $y_0$.
+
+### 5.2 Gravity
+
+Assembly is given only the magnitude of gravity: $\mathbf g_I=g\,\mathbf e_z^I$ with $g>0$, directed along $+z$ of I (Section 2.1 of the conventions); the multibody layer itself accepts any constant vector (Section 2.4 of the multibody chapter). The initial values of the internal variables and the nominal forces are one set of quantities obtained under one value of $g$, and the equilibrium they describe presupposes that the model takes this $g$. $g$ is a model constant and does not belong to $y_0$.
+
+### 5.3 Held inputs
+
+By Section 5.1 of the conventions a held input is constant between consecutive input events and is not integrated. Held inputs live in the runtime context and have no given initial quantities: they are all zero in a fresh context and are written by input events from then on.
+
+## 6. Mathematical properties and conditions of applicability
+
+- **Kinematic consistency.** $\mathsf q_{IB}$ is a unit quaternion and $R_{IB}$ a proper rotation; the overall sign of the quaternion carries no physics, $\pm\mathsf q_{IB}$ giving the same $R_{IB}$. Each free-body segment of $v_0$ is an angular velocity and an origin velocity expressed in I, the same definition as the free-body generalized velocity of Section 2.1 of the multibody chapter, so $\dot q_0=N(q_0)v_0$ is defined directly and no projection or normalization is needed at startup.
+- **Velocities are given independently.** Joint rates and free-body velocities are mutually independent initial quantities, and the assembly imposes no kinematic relation among them, a rolling relation included; the equations of motion contain no rolling constraint either, so spin and translation are coupled from $t_0$ on by the complete dynamics.
+- **Initial loads.** Forces at $t_0$ follow from the force laws evaluated at $(q_0,v_0,z_0)$ with the nominal forces. The resulting $\dot v(t_0)$ determines the initial mechanical transient; the internal variables evolve by their respective state equations.
+- **Domain.** $\lVert\mathsf q_{IB}\rVert=1$. The three angles of a Ball-RPY joint are themselves unrestricted, but $\cos(\mathrm{pitch})=0$ makes $N(q)$ singular and the integration cannot start there (Section 3.2 of the multibody chapter).
+- **Quantities outside $y_0$.** The time $t_0$, the nominal forces and the held inputs live in the context and not in the continuous state, consistent with Section 5.1 of the conventions.
+
+## 7. Source mapping
+
+| Theoretical object | Main implementation |
+|---|---|
+| Initial quantities given in groups | `MechanicalAssemblyBlock`, in [`mechanical_assembly_input.h`](../../../libs/configuration/include/orvd/configuration/mechanical_assembly_input.h) |
+| Initial quantities of free bodies and prismatic joints | `WorldBodyInitialState`, `PrismaticJointInitialState`, in [`mechanical_initial_state.h`](../../../libs/configuration/include/orvd/configuration/mechanical_initial_state.h) |
+| Initial quantities of revolute joints, Ball-RPY joints, series internal forces and nominal forces | `RevoluteJointStartupState`, `BallRpyJointStartupState`, `SeriesSpringViscousDamperForceState`, `PointToPointSeriesSpringBilinearDamperForceState`, `TranslationalSpringDamperNominalForce`, in [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
+| Formation of $\boldsymbol\omega_{IB\_I}$, the joint rates and $z_0$; exact cover of the state ranges | `MechanicalInitialState::MakeInitialRuntimeContext`, in [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
+| Writing poses and joint coordinates by name into the segments of $q_0$ | `CalcInitialGeneralizedPositions`, in [`initial_positions.h`](../../../libs/configuration/include/orvd/configuration/initial_positions.h) |
+| Assembly of the system together with its initial context | `AssembleMechanicalSystem`, in [`assemble_mechanical_system.h`](../../../libs/configuration/include/orvd/configuration/assemble_mechanical_system.h) |
+| Component order within a free-body segment | `MultibodyModel::GetFreeBodyPositionRange`, `MultibodyModel::GetFreeBodyVelocityRange`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
+| Position of the $z$ block within the state | `SystemInstance::internal_state_range`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| Writing $y_0$ and $t_0$ into the runtime context | `SystemInstance::SetTimeAndContinuousState`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| Nominal force $\mathbf f_0$ as a context parameter | `SystemInstance::SetNominalForce`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| Held inputs and their writing | `HeldInputs`, `SystemInstance::SetHeldInputs`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| Gravity direction and the model's gravity constant | `GravitationalAccelerationInInertial`, in [`track_inertial_frame.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h); `MultibodyModel::gravity_vector`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |

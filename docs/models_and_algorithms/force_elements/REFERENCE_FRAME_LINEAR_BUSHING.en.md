@@ -124,4 +124,4 @@ The absorbed power therefore consists of the change in elastic storage and dampi
 | Theoretical object | Implementation |
 |---|---|
 | Endpoints and three sets of diagonal coefficients | `ReferenceFrameLinearBushing`, in [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| Relative motion, support moment and damping couple | `CalcRelativeMotion`, `EmitTranslationalWrenchPair`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
+| Relative motion, support moment and damping couple | `CalcRelativeMotion`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |

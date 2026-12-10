@@ -64,7 +64,7 @@ The reduction deliberately distinguishes three frames:
 2. The rail-cant frame $T_c$ is the rail cross-section's own frame and expresses the lateral and vertical separation of the wheel and rail profile datums.
 3. The local tangential rail frame $T_\ell$ additionally contains the alignment and vertical irregularity slopes and is the reference for pair roll.
 
-These frames cannot be merged. Contact geometry compares two profile curves in the canted rail cross-section, whereas the common normal and angle of attack must be defined relative to the actual local rail tangent.
+These frames cannot be merged. Contact geometry compares two profile curves in the canted rail cross-section, whereas the common normal and angle of attack must be defined relative to the local rail tangent this model adopts.
 
 ### 3.2 Protected slope angles and pair yaw
 
@@ -131,7 +131,7 @@ $$
 r=r_0\cos\theta_\epsilon.
 $$
 
-When pitch projection is selected, the expression above is used; without that correction, $r=r_0$. For a small slope, omitting the projection introduces a spurious separation of approximately $r_0\theta_\epsilon^2/2$.
+When pitch projection is selected, the expression above is used; without that correction, $r=r_0$. For a pitch angle $\theta_\epsilon$ near zero, omitting the projection introduces a spurious separation of approximately $r_0\theta_\epsilon^2/2$.
 
 ### 3.5 Wheel and rail profile datums
 
@@ -177,7 +177,7 @@ $$
 \begin{bmatrix}\ell_c\\v_c\end{bmatrix}.
 $$
 
-The encoding matrix $\begin{bmatrix}\cos\varphi&\sin\varphi\\ \sin\varphi&-\cos\varphi\end{bmatrix}$ has determinant $-1$ and squares to the identity, so contact geometry decodes $(\ell_c,v_c)$ with the same expression. The sign of $d_z^{\uparrow}$ is upward-positive; a more negative $d_z^{\uparrow}$ therefore represents deeper geometric penetration.
+The encoding matrix $\begin{bmatrix}\cos\varphi&\sin\varphi\\ \sin\varphi&-\cos\varphi\end{bmatrix}$ has determinant $-1$ and squares to the identity, so contact geometry decodes $(\ell_c,v_c)$ with the same expression. The sign of $d_z^{\uparrow}$ is upward-positive.
 
 ### 3.7 Fixed geometry
 
@@ -193,7 +193,7 @@ y_r^{\mathrm L}=-\left(\frac{G}{2}+\delta_{\mathrm L}\right),
 \phi_r^{\mathrm L}=+\phi_c.
 $$
 
-For each side, the authored rail-profile points are first rolled by the corresponding $\mp\phi_c$, sorted by their rolled lateral coordinate and connected in that sorted order as a piecewise-linear polyline. The center-facing intersection of this polyline with the measurement line determines $\delta_{\mathrm R}$ or $\delta_{\mathrm L}$. The gauge definition is therefore independent of the profile interpolant chosen later. It can be reduced to $\delta_{\mathrm R}=\delta_{\mathrm L}=\delta$ only for a mirror-symmetric profile or an equivalent symmetry of the selected intersections. The quantity $z_r$ is the vertical profile reference offset, $\sigma$ changes sign between sides and $r_0$ has the same physical meaning as the nominal radius used by contact geometry.
+For each side, the authored rail-profile points are first rolled by the corresponding $\mp\phi_c$, sorted by their rolled lateral coordinate and connected in that sorted order as a piecewise-linear polyline. The center-facing intersection of this polyline with the measurement line determines $\delta_{\mathrm R}$ or $\delta_{\mathrm L}$. The gauge definition is therefore independent of the profile interpolant chosen later. It can be reduced to $\delta_{\mathrm R}=\delta_{\mathrm L}=\delta$ only for a mirror-symmetric profile or an equivalent symmetry of the selected intersections. The quantity $z_r$ is the vertical datum of the rail-profile origin in $T$, a given signed length along $+z_T$ with one value for both sides: a positive value lowers the rail profile and a negative one raises it; it is constant over the whole run, and changing it changes the relative wheel-rail pose at every instant. $\sigma$ changes sign between sides and $r_0$ has the same physical meaning as the nominal radius used by contact geometry.
 
 ### 3.8 Longitudinal origin
 
@@ -345,5 +345,6 @@ The reduction itself contains a constant number of trigonometric operations, dot
 | X-Z-Y attitude resolution and rate map | `ResolveRollYawPitch` and `ResolveRollYawPitchRates`, in [roll_yaw_pitch.cc](../../../libs/wheel_rail_contact/src/roll_yaw_pitch.cc) |
 | Four-component irregularity field | `TrackIrregularityField`, in [track_irregularity_field.cc](../../../libs/wheel_rail_contact/src/track_irregularity_field.cc) |
 | Gauge face and left/right rail datums | `ComputeRailGaugeDatum`, in [rail_gauge_datum.cc](../../../libs/wheel_rail_contact/src/rail_gauge_datum.cc) |
+| Vertical datum $z_r$ entering the fixed geometry of each side | `MakePoseConstants`, in [wheel_rail_contact_personality_assembly.cc](../../../libs/configuration/src/wheel_rail_contact_personality_assembly.cc); `WheelRailPoseConstants`, in [wheel_rail_pose.h](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) |
 | Effective station, profile placement and input construction | `WheelRailContactForcePlan::CalcAppliedForces`, in [wheel_rail_contact_force_plan.cc](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
 | Downstream decoding of the four scalars | `ContactGeometrySolver::Solve`, in [contact_geometry.cc](../../../libs/wheel_rail_contact/src/contact_geometry.cc) |

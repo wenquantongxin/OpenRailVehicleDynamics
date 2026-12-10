@@ -1,40 +1,141 @@
 # configuration
 
-本模块从显式路径加载 JSON，形成线路、车辆、轮轨配置、控制参数与起动状态的类型化对象。
-加载器校验必需字段、物理单位与取值范围，拒绝未知字段。
-`nlohmann/json` 保持在实现内部，公共接口使用 C++ 类型。
+本模块把人写的配置读成类型化的 C++ 值，并把这些值装配成可推进的系统、初始上下文与控制事件会话。
+JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目标为 `ORVD::configuration`。
 
-## 资产与装配
+## 职责
 
-线路记录形成不可变的 `TrackGeometry`。曲率、超高与纵坡分别由常值段和过渡段描述。
+- **加载。** 线路、轨道横断面、不平顺、型面、车辆定义、轮轨接触记录、起动状态、仿真设置，以及控制器与执行器参数。
+- **机械装配。** 由机械定义建立多体模型、各载荷计划、系统实例与编译计划。
+- **初始状态。** 把具名初始量写成完整的 `[q;v;z]` 与配套参数，交出初始上下文。
+- **控制事件会话。** 把控制器、执行器与已装配的系统绑定成按事件提交的事务。
 
-轨道不平顺可使用已存储空间场，或由完整 PSD 规格和显式随机种子生成。
-`ResolveTrackIrregularityField` 返回统一的空间场；生成路径同时给出频带、布置及通道种子元数据。
+初始量是给定量：本模块不求平衡，不解预载，也不做时间推进。
 
-车辆记录形成 `VehicleDefinition` 值，描述刚体、固定架、关节和类型化力元。调用方可显式修改该值，
-再装配独立的多体模型。固定架旋转以同向形式或 `body <- frame` 矩阵给出。
+## 加载
 
-编组记录给出同车型、同朝向的车辆实例、相对站位和类型化力元。各实例复用单车装配，共享线路与轮轨配置。
-车辆记录采用局部坐标架名，编组记录采用实例限定的完整架名；两者共用力元解析与装配。
+每个加载入口从调用方给出的路径读起，返回自有的值。车辆定义里的轮胎可以显式引用一个参数文件，路径相对于声明它的文件，加载时一并读入。没有路径搜索、环境变量替换和默认值补全，也不保留文档对象。
+每类记录有自己的必填键。重复或未知的键，缺失的必填键，错误的类型，binary64 表示不了的数，以及记录自身的数值不变量，都在这里拒绝。
+需要第二个对象才能判断的事留给装配：加载器不知道一辆车有几个自由体，也不看线路。
+返回的记录是可改的值，调用方可以先修改再装配；装配入口因此重新检查这些不变量。
 
-`AssembledVehicleSystem` 持有模型、力元计划、系统实例与编译计划，并保留启动装配需要的名称绑定。
-定轴串联元件与点对点串联元件分别按名称解析，内部力统一以 N 为单位。
+| 对象 | 入口 | 结果 |
+|---|---|---|
+| 线路 | `LoadTrackGeometryRecordFromJsonFile`、`BuildTrackGeometry`、`LoadTrackGeometryFromJsonFile` | `TrackGeometryRecord`、`TrackGeometry` |
+| 轨道横断面 | `LoadTrackCrossSectionFromJsonFile` | `TrackCrossSection` |
+| 轨道不平顺 | `LoadTrackIrregularityFieldFromDataRoot`、`ImportDelimitedTrackIrregularity`、`ResolveTrackIrregularityField` | `TrackIrregularityField`、`ResolvedTrackIrregularityField` |
+| 型面 | `LoadProfilePointsFromJsonFile`、`WriteProfilePointsToJsonFile` | `ProfilePoints` |
+| 车辆定义 | `LoadVehicleDefinitionFromJsonFile` | `VehicleDefinition` |
+| 轮胎参数 | `LoadFe253ParametersFromJsonFile` | `Fe253Parameters` |
+| 轮轨接触记录 | `LoadVehicleContactRecordFromJsonFile` | `VehicleContactRecord` |
+| 起动状态 | `LoadResolvedStartupStateFromJsonFile` | `ResolvedStartupState` |
+| 仿真设置 | `ReadSimulationSettings` | `SimulationSettings` |
 
-## 起动状态
+线路记录形成不可变的 `TrackGeometry`，曲率、超高与纵坡各由常值段和过渡段描述。
+不平顺可以取自库中已存储的空间场、导入的数据包，或由完整的 PSD 规格与显式随机种子生成；`ResolveTrackIrregularityField` 对各种来源返回同一种空间场，生成的场另带生成元数据。
 
-`AssembleResolvedInitialContext` 将具名初始量换算并写入完整 `[q;v;z]`，在建立系统推进器前调用。
-装配先校验模型绑定、重力、名称覆盖及量纲，再形成上下文。
+## 机械装配
 
-自由体位姿写在各体站位处的局部轨道系中；实际站位由运行给定的布局参考站位、实例站位偏移及记录中该体相对所属车辆布局零点的站位相加得到。
-回转副保存角度与速率，Ball-RPY 保存角坐标及父系表达的物理相对角速度。
+`VehicleDefinition` 是机械定义的值记录：刚体、固定坐标系、输入转角坐标系、回转副、Ball-RPY 球铰、移动副、焊接副、各族力元、主动转矩力偶与轮胎—路面接触。
+它陈述有什么、在哪里，不含状态。坐标系名 `world` 留给世界；关节的父端与力元的两端可以接在世界上。输入转角坐标系的父系须是一个刚体的体坐标系或世界系。
 
-起动记录可显式给出轮转速，也可声明由共同速度和有效滚动半径生成的公共自转关系。
-两类串联元件各有具名初始力，按已解析索引覆盖 `z`；平动力元名义力和钢轨型面基准偏移写入配套参数。
+装配有两个入口：
+
+- `AssembleVehicleSystem` 装配一份机械定义；附带的轮轨接触声明只作拓扑检查。
+- `AssembleMechanicalSystem` 装配一份 `MechanicalAssemblyInput`。其中每个 `MechanicalAssemblyBlock` 是一个子系统实例，带自己的机械定义、可选的接触声明与初始量；`connections` 收纳两端伸入下级实例的力元；重力、可选的线路与接触设置由整份输入共用。记录与端点使用完整的对象地址，求解器及其输出使用 `SolverObjectName` 给出的点分名，根对象没有实例前缀。
+
+`AssembleMechanicalDeclaration` 只检查机械与接触声明，不放置刚体，也不读接触资产。
+`PlaceMechanicalInitialState` 只把已给出的初始坐标放到世界中，初始量尚未给齐的草稿也可以放置。
+
+`AssembledVehicleSystem` 按依赖顺序持有多体模型、力元计划、可选的轮轨接触力计划、主动转矩力偶计划、轮胎—路面接触力计划、系统实例与编译计划，并按相反顺序释放。
+它不可复制，不可移动，必须比由它创建的每个运行上下文、每个持有这种上下文的初始化结果和每个推进它的积分器存活得久。
+机械定义在装配时读取一次，此后对定义的修改不影响已装配的系统；系统另保留各实例的名称集合，供起动状态核对。
+
+轮轨接触声明由 `BuildVehicleContactTopology` 对照机械定义检查：每个载体是一个不同的自由体，左右各带一个接口；刚性轮对的接口作用于载体自身，独立车轮的接口指名连接载体与车轮的回转副。
+`AssembleGz18WheelRailContact` 与 `AssembleIrwWheelRailContact` 从显式数据根装配两种已安装的接触配置，各自持有左右两侧的接触模型与固定几何量。
+
+## 初始状态
+
+初始量的物理含义与换算见[起动状态装配](../../docs/models_and_algorithms/multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)；线路坐标见[线路几何与轨道坐标系](../../docs/models_and_algorithms/track_geometry/TRACK_GEOMETRY_AND_FRAMES.md)第 3.8 节。
+
+| 初始量 | 记录 |
+|---|---|
+| 自由体，世界坐标 | `WorldBodyInitialState` |
+| 自由体，线路坐标 | `FreeBodyStartupState` |
+| 回转副、Ball-RPY 球铰、移动副 | `RevoluteJointStartupState`、`BallRpyJointStartupState`、`PrismaticJointInitialState` |
+| 串联元件内力 | `SeriesSpringViscousDamperForceState`、`PointToPointSeriesSpringBilinearDamperForceState` |
+| 轮胎横向力 | `TyreLateralForceInitialState` |
+| 三向平动元件名义力 | `TranslationalSpringDamperNominalForce` |
+| 轮对目标轮载 | `WheelPairTargetSupportForces` |
+
+两条路径得到初始上下文：
+
+- `AssembleMechanicalSystem` 按块读取上表的初始量。自由体可以逐个采用世界坐标或线路坐标，线路坐标要求输入带线路。结果 `AssembledMechanicalSystem` 含系统、借用该系统的初始上下文、线路坐标刚体的站位，以及各轮对的站位与目标轮载。
+- `AssembleResolvedInitialContext` 把一份 `ResolvedStartupState` 写到已装配的系统上。这份记录以线路坐标给出全部自由体，并声明它所对应的车辆、轮轨对象、载荷工况、重力与钢轨型面竖向基准偏移。结果 `ResolvedInitialContext` 持有上下文和只读的配套事实。记录里没有移动副与轮胎横向力，带这两族状态的系统走 `AssembleMechanicalSystem`。
+
+`MechanicalInitialState::MakeInitialRuntimeContext` 是两条路径共用的写入步骤：位姿、关节坐标与内变量按名称写入 `[q;v;z]`，名义力写入上下文参数。
 目标轮载随装配结果保留，供初态核对使用。
 
-## 控制参数
+装配遵守以下规则：
 
-车轮转矩调理记录给出速度节点、牵引和再生限值、变化率及方向参数，形成不可变的调理器。
-控制记忆和事件时钟由调用方持有。
+- 全部检查先于任何写入；失败不留下写了一半的上下文。
+- 名称恰好覆盖：每个状态分量有且只有一个初始量，名义力与三向平动元件一一对应，目标轮载与轮轨载体一一对应。
+- 轮轨载体的刚体采用线路坐标，初始纵向速度为正；目标轮载严格为正。
+- 站位须有限，可以落在线路定义区间之外的切线延长上。
+- `AssembleResolvedInitialContext` 依次检查记录自身的不变量、标识与重力、名称与线路；重力按相等比较。
+- 初始上下文先于 `SystemContinuousStateAdvancer` 建立，推进器在构造时复制状态与上下文参数。
+
+## 仿真设置与采样时钟
+
+`SimulationSettings` 以整数纳秒给出仿真时长、采样周期与回放帧周期，并带一份 `IntegrationParameters`：方法及其参数，加一次推进的内部步数上限。
+方法是三者之一：`OdeIntegrationParameters`（BDF2、BDF5 或 Radau5，相对容差与按物理量分族的绝对容差；轮胎横向力一族在系统没有轮胎状态时可以省略，有轮胎状态时须为正值）、`NewmarkIntegrationParameters`（步长与 Newton 尺度）、`ZhaiIntegrationParameters`（步长）。
+`RequireValidSimulationSettings` 对照系统是否带串联内力与轮胎横向力检查整份设置；定步长方法另要求步数上限容得下整段时长。
+`EncodeIntegrationMethodReport` 把解析后的方法参数写进调用方的运行报告。
+
+`SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加；终点目标与最后一个样本因此是同一个 binary64 值。
+
+## 控制
+
+加载入口把参数文件读成不可变的控制器或执行器：
+
+| 对象 | 入口 |
+|---|---|
+| 车轮转矩调理器 | `LoadWheelDriveTorqueCommandConditionerFromJsonFile` |
+| IRW 全状态轮速导向控制器 | `LoadIrwFullStateWheelSpeedGuidanceControllerFromJsonFile` |
+| IRW 纵向巡航控制器 | `LoadIrwLongitudinalCruiseControllerFromJsonFile` |
+| VTT 直线控制器 | `LoadVttStraightLineControllerFromJsonFile` |
+| VTT EA MPC 控制器与车轮执行器限值 | `LoadVttEaMpcFromJsonFile` |
+
+VTT 的两个参数文件同时给出绑定：观测坐标系、六个转角通道与十二个转矩通道的名称，EA MPC 另含十二个轮胎。
+
+事件会话把控制器绑定到一个已装配的系统：
+
+| 会话 | 事件 | 写入的保持输入 |
+|---|---|---|
+| `IrwFullStateControlEventSession` | 100 Hz；起始另有一次初始化 | 八个车轮转矩 |
+| `IrwLongitudinalCruiseEventSession` | 100 Hz；起始另有一次初始化 | 八个车轮转矩 |
+| `VttStraightLineEventSession` | 100 Hz | 六个转角与十二个转矩 |
+| `VttEaMpcEventSession` | 200 Hz 执行，偶数次事件取新的控制决策 | 六个转角与十二个转矩 |
+
+发布保持输入时，四个会话遵守同一个顺序：
+
+1. 接受态的时刻等于下一个事件时刻时，更新调用读取该上下文，计算指令，并把保持输入与控制记忆一并提交。
+2. 提交之后推进被挂起，直到调用方在积分后端完成构造或同步后调用 `ConfirmBackendSynchronized`。
+3. `RequireReadyToAdvance` 在推进前确认这一点。
+
+会话持有控制器与执行器的记忆；保持输入只属于被接受的 `SystemRuntimeContext`。已装配的系统必须比会话存活得久，传入的上下文只需在该次调用期间有效，并属于同一个系统。
+`IrwFullStateControlObservationBinding` 是 IRW 全状态会话读取车轴刚体与车轮速率的唯一绑定。
+
+两种 IRW 会话在零时刻的调用顺序不同：
+
+- `IrwFullStateControlEventSession`：`ApplyInitializationUpdate` 只推进控制器与调理器两份记忆，不发布转矩，也不等待同步。随后在同一时刻调用第 0 次 `ApplyPeriodicUpdate`，由它发布转矩，之后才调用 `ConfirmBackendSynchronized`；在两次更新之间确认同步会被拒绝。
+- `IrwLongitudinalCruiseEventSession`：`ApplyInitializationUpdate` 即发布转矩并等待同步，第一次周期更新在 10 ms。
+
+## 失败行为
+
+- 文件打不开或读不出时抛 `std::runtime_error`。
+- `SimulationSampleClock` 按索引取采样时刻，索引越界时抛 `std::out_of_range`。
+- 事件会话拒绝时刻不等于事件时刻的更新，也拒绝相位不符的调用：IRW 会话一律抛 `std::invalid_argument`，VTT 会话对相位不符抛 `std::logic_error`。
+- 本模块其余的拒绝都是 `std::invalid_argument`，诊断指出 JSON 路径或记录名称，适用时带出违规的数值。`SimulationSettingsError` 另带字段名；`SampleClockError` 指出是终止时刻还是采样周期。
 
 公共头位于 `include/orvd/configuration/`，实现位于 `src/`。

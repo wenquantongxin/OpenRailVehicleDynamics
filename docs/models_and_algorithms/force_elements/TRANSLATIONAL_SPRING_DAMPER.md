@@ -2,13 +2,13 @@
 
 # 三向平动弹簧—阻尼力元
 
-本篇给出三向平动弹簧—阻尼力元的本构律、成对扳手、功率恒等式、储能与耗散，以及对角本构在空间表达中的姿态依赖。该族在参考端坐标系的三个轴上各放一对并联的线性弹簧与黏性阻尼，再加一个逐实例给定的名义力，把参考端所受的力写成相对位置与相对速度的仿射函数，并按端点力对加参考端支承矩的方式施加到两个刚体上。两端的相对运动、三种扳手施加方式与功率恒等式已在[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)（下称共用篇）中推导，本篇直接引用，只推导本族自己的部分。类型定义见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 的 `TranslationalSpringDamper`；本构求值见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 的 `VehicleForcePlan::CalcAppliedForces`，成对扳手由同一文件中的 `EmitTranslationalWrenchPair` 写出。
+本篇给出三向平动弹簧—阻尼力元的本构律、成对扳手、功率恒等式、储能与耗散，以及对角本构在空间表达中的姿态依赖。该族在参考端坐标系的三个轴上各放一对并联的线性弹簧与黏性阻尼，再加一个逐实例给定的名义力，把参考端所受的力写成相对位置与相对速度的仿射函数，并按端点力对加参考端支承矩的方式施加到两个刚体上。两端的相对运动、三种扳手施加方式与功率恒等式已在[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)（下称共用篇）中推导，本篇直接引用，只推导本族自己的部分。类型定义见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 的 `TranslationalSpringDamper`；本构求值与成对扳手的写出见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 的 `VehicleForcePlan::CalcAppliedForces`。
 
 ## 1. 对象与记号
 
 ### 1.1 力元、两端与参考端
 
-力元连接参考端坐标系 A 与对端坐标系 C，二者分别固定在两个不同的刚体 $\mathcal A$ 与 $\mathcal C$ 上，见共用篇第 1.1 节。本族的全部本构常数——三轴刚度 $\mathbf k$、三轴阻尼 $\mathbf c$ 与名义力 $\mathbf f_0$——都在 A 中陈述，得到的力也是作用于参考端的力；对端所受的力是它的相反数。变形度量是共用篇第 2.1 节的相对位置 $\mathbf d_A$，速度输入是共用篇第 2.3 节含运输项的相对速度 $\mathbf u_A=\dot{\mathbf d}_A$。本族不读取相对姿态 $R_{AC}$ 与相对角速度 $\boldsymbol\omega_{rel,A}$，也不携带内部状态。
+力元连接参考端坐标系 A 与对端坐标系 C，见共用篇第 1.1 节。本族的全部本构常数——三轴刚度 $\mathbf k$、三轴阻尼 $\mathbf c$ 与名义力 $\mathbf f_0$——都在 A 中陈述，得到的力也是作用于参考端的力；对端所受的力是它的相反数。变形度量是共用篇第 2.1 节的相对位置 $\mathbf d_A$，速度输入是共用篇第 2.3 节含运输项的相对速度 $\mathbf u_A=\dot{\mathbf d}_A$。本族不读取相对姿态 $R_{AC}$ 与相对角速度 $\boldsymbol\omega_{rel,A}$，也不携带内部状态。
 
 ### 1.2 记号表
 
@@ -213,11 +213,11 @@ $$
 
 ### 3.2 本构求值
 
-$\mathbf f_A$ 由 $\mathbf k\circ\mathbf d_A$、$\mathbf c\circ\mathbf u_A$ 与本实例的 $\mathbf f_0$ 相加得到。$\mathbf f_0$ 作为实例参数，与状态一同传入求值：每个实例占三个分量，在 A 中表达、作用于参考端，求值时只读，不被积分。求值没有任何分支，也不改写任何历史量。本族不向连续状态的 $z$ 块贡献分量，$z$ 块汇集[定轴串联元件](SERIES_SPRING_VISCOUS_DAMPER.md)与[点对点串联元件](POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)的内力状态，见[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)第 1.1 节。
+$\mathbf f_A$ 由 $\mathbf k\circ\mathbf d_A$、$\mathbf c\circ\mathbf u_A$ 与本实例的 $\mathbf f_0$ 相加得到。$\mathbf f_0$ 作为实例参数，与状态一同传入求值：每个实例占三个分量，在 A 中表达、作用于参考端，求值时只读，不被积分。求值没有任何分支，也不改写任何历史量。本族不向连续状态的 $z$ 块贡献分量，见[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)第 1.1 节。
 
 ### 3.3 扳手写出
 
-先算 $\mathbf f_I=R_{IA}\mathbf f_A$，再按共用篇第 5.2 节的端点力对路径写两条载荷：给 $\mathcal A$ 的 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ 与给 $\mathcal C$ 的 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$，表达系都是 I。支承矩在 I 中由 $\mathbf d_I$ 与 $\mathbf f_I$ 叉乘得到。多体层随后把两条载荷各自换点到所在刚体的原点，再并入前向动力学，见共用篇第 3.5 节与第 5.3 节。
+先算 $\mathbf f_I=R_{IA}\mathbf f_A$，再按共用篇第 5.2 节的端点力对路径写出载荷：给 $\mathcal A$ 的 $(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf d_I\times\mathbf f_I,\ \mathbf f_I)$ 与给 $\mathcal C$ 的 $(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ \mathbf 0,\ -\mathbf f_I)$，表达系都是 I；固定在世界上的一端不写出载荷（共用篇第 1.1 节）。支承矩在 I 中由 $\mathbf d_I$ 与 $\mathbf f_I$ 叉乘得到。多体层随后把每条载荷换点到所在刚体的原点，再并入前向动力学，见共用篇第 3.5 节与第 5.3 节。
 
 ## 4. 数学性质与适用条件
 
@@ -228,7 +228,7 @@ $\mathbf f_A$ 由 $\mathbf k\circ\mathbf d_A$、$\mathbf c\circ\mathbf u_A$ 与�
 - **主轴随参考端转动。** 刚度与阻尼主轴、名义力方向都固定在刚体 $\mathcal A$ 上。参考端的选择与参考端坐标系的姿态都是本构的一部分，互换两端或改变 A 的姿态一般得到不同的元件。各向同性只消除系数矩阵对姿态的依赖：名义力为零时，各向同性弹性部分是中心力、支承矩为零、对互换两端不变；各向同性阻尼部分仍以含运输项的 $\mathbf u_A$ 为输入，互换两端后运输项由 $\boldsymbol\omega_C$ 形成，载荷一般不同（第 2.8 节）。
 - **本构线性不等于系统贡献线性。** 在 A 中，$\partial\mathbf f_A/\partial\mathbf d_A=\operatorname{diag}(\mathbf k)$ 与 $\partial\mathbf f_A/\partial\mathbf u_A=\operatorname{diag}(\mathbf c)$ 是常矩阵；但 $\mathbf d_A$、$\mathbf u_A$ 通过 $R_{IA}$ 依赖 $\mathcal A$ 的姿态，支承矩 $\mathbf d\times\mathbf f$ 又随位形变化，所以本族对系统切线刚度与切线阻尼的贡献依赖位形，含几何刚度项。
 - **名义力的作用域。** $\mathbf f_0$ 是常量，只在刚度为正的轴上等价于零力位移；在刚度为零且 $f_{0,i}\neq0$ 的轴上它是随 A 转动的常值力，其势能沿该轴无下界。
-- **两端必须在不同刚体上。** 见共用篇第 6 节；两端同在一个刚体时 $\mathbf u_A=\mathbf 0$、$\mathbf d_A$ 为常量，成对扳手落在同一刚体上而无净效应。
+- **端点。** 两端是两个不同的连接坐标系（共用篇第 6 节）；两端同在一个刚体时 $\mathbf u_A=\mathbf 0$、$\mathbf d_A$ 为常量，成对扳手落在同一刚体上而无净效应。
 - **适用对象。** 本族描述三个主方向固定在参考端刚体上、三个分量彼此独立作用的平动弹簧—阻尼，适合刚度主轴随一个刚体转动的连接；需要沿连线作用的一维元件时，只有各向同性纯弹簧特例与之相符。
 
 ## 5. 源码映射
@@ -239,7 +239,7 @@ $\mathbf f_A$ 由 $\mathbf k\circ\mathbf d_A$、$\mathbf c\circ\mathbf u_A$ 与�
 | 求值入口与 $\mathbf f_0$ 的输入契约（每实例三个分量，在 A 中表达、作用于参考端） | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.h`](../../../libs/forces/include/orvd/forces/vehicle_force_plan.h) |
 | 相对运动 $\mathbf d_A$、$\mathbf u_A$、$\mathbf d_I$、$R_{IA}$ 的一次求取 | `VehicleForcePlan::CalcAppliedForces` 内的 `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 本构 $\mathbf f_A=\mathbf k\circ\mathbf d_A+\mathbf c\circ\mathbf u_A+\mathbf f_0$ 的求值 | `VehicleForcePlan::CalcAppliedForces` 的平动族分支，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 端点力对与参考端支承矩的写出 | `VehicleForcePlan::CalcAppliedForces` 内的 `EmitTranslationalWrenchPair`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 端点力对与参考端支承矩的写出 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 名义力 $\mathbf f_0$ 的逐实例陈述 | `SystemInstance::SetNominalForce`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | 相对空间速度的契约，平动分量含运输项 | `MultibodyModel::CalcFrameSpatialVelocityRelativeToFrameExpressedInFrame`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | 载荷条目与刚体固定点 | `AppliedBodyWrench`、`BodyFixedPoint`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |

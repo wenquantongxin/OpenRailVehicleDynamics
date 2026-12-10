@@ -18,6 +18,8 @@ Letters identify frames. A rotation $R_{AB}$ transforms components from frame B 
 
 The inertial frame I is fixed at the start of the line: `+x` points along increasing station there, `+y` points to the right of an observer facing increasing station, and `+z` points downward; the axes form a right-handed frame. Gravity acts along `+z`. The code definition is in [`track_inertial_frame.h`](../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h).
 
+A model without a line takes the same right-handed frame as its world frame: `+z` points downward and gravity acts along `+z`. The road and the contact axes of a tyre are in Section 3 of [Tyre-road contact: the Pacejka similarity model](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.en.md).
+
 Let the centerline $\mathbf C(s)$ be parameterized by station $s$, with heading $\psi(s)$ and upward grade $g(s)$:
 
 $$
@@ -241,7 +243,9 @@ x=\begin{bmatrix}q\\v\\z\end{bmatrix},\qquad
 \dot x=\begin{bmatrix}N(q)v\\\dot v\\\dot z\end{bmatrix}
 $$
 
-$q$ and $v$ are multibody generalized positions and velocities; $z$ collects the internal force states of fixed-axis series spring–viscous dampers and point-to-point series spring–bilinear dampers, in N. Time, projection seeds and held controller quantities are stored separately.
+$q$ and $v$ are multibody generalized positions and velocities. $z$ collects the internal variables: where a force law has an internal state that evolves in time, that state is a component of $z$, and its meaning, sign and evolution equation are given by the chapter that defines the law. All internal variables in the library are forces, in N.
+
+Time, projection seeds and held inputs are stored separately. A held input is constant between consecutive input events and is not integrated with the continuous state.
 
 ### 5.2 Wrench reduction point and expressed-in frame
 
@@ -321,7 +325,9 @@ The letter $N$ has two established uses: in the multibody and numerical chain it
 | 扳手 | wrench | `SpatialWrench` |
 | 广义位置 | generalized position | `q` |
 | 广义速度 | generalized velocity | `v` |
-| 内部力状态 | internal force state | `z` |
+| 内变量 | internal variable | `z` |
+| 轮胎—路面接触 | tyre-road contact | `TyreRoadContactForcePlan` |
+| 松弛长度 | relaxation length | `relaxation_length_meters` |
 | 质量矩阵 | mass matrix | `CalcGeneralizedMassMatrix` |
 | 逆动力学 | inverse dynamics | `CalcRequiredGeneralizedForces` |
 | 前向动力学 | forward dynamics | `CalcGeneralizedVelocityDerivatives` |
