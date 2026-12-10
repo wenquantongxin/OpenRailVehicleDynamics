@@ -56,8 +56,10 @@ void ValidateConfig(const WheelDriveTorqueCommandConditionerConfig& config) {
                           config.sample_period_seconds);
     RequireFinitePositive("drive_ratio", config.drive_ratio);
     RequireFinitePositive("drive_efficiency", config.drive_efficiency);
-    RequireFinitePositive("request_deadband_newton_metres",
-                          config.request_deadband_newton_metres);
+    if (!std::isfinite(config.request_deadband_newton_metres) ||
+        config.request_deadband_newton_metres < 0.0) {
+        Reject("request_deadband_newton_metres must be finite and nonnegative");
+    }
     RequireFinitePositive(
         "wheel_angular_speed_direction_threshold_radians_per_second",
         config.wheel_angular_speed_direction_threshold_radians_per_second);

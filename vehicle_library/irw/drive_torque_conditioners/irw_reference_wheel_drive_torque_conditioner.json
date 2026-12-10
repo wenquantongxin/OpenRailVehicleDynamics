@@ -3,7 +3,7 @@
   "sample_period_seconds": 0.01,
   "drive_ratio": 2.789473684210526,
   "drive_efficiency": 1.0,
-  "request_deadband_newton_metres": 0.5,
+  "request_deadband_newton_metres": 0.0,
   "wheel_angular_speed_direction_threshold_radians_per_second": 0.1,
   "forward_wheel_angular_speed_sign": -1.0,
   "drive_speed_nodes_revolutions_per_minute": [

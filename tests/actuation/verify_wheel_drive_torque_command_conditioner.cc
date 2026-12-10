@@ -620,7 +620,7 @@ void CheckStrictAssetAndLoader(const std::filesystem::path& asset_path,
                 config.sample_period_seconds == 0.01 &&
                 config.drive_ratio == 53.0 / 19.0 &&
                 config.drive_efficiency == 1.0 &&
-                config.request_deadband_newton_metres == 0.5 &&
+                config.request_deadband_newton_metres == 0.0 &&
                 config
                         .wheel_angular_speed_direction_threshold_radians_per_second ==
                     0.1 &&
@@ -640,7 +640,31 @@ void CheckStrictAssetAndLoader(const std::filesystem::path& asset_path,
                     std::optional<double>(100.0),
             "the active IRW conditioner tables drifted");
 
+    const WheelDriveTorqueChannelValues requested{0.0, 0.1, -0.1};
+    WheelDriveTorqueChannelValues speeds{};
+    speeds.fill(40.0);
+    const WheelDriveTorqueChannelValues previous{};
+    const auto result = conditioner.Step(requested, speeds, previous);
+    Require(result.actual_wheel_torques_newton_metres[0] == 0.0 &&
+                result.wheel_dynamic_torque_limits_newton_metres[0] == 0.0 &&
+                result.limit_flags[0] == WheelDriveTorqueLimitFlag::kNone,
+            "an exact zero request must stay neutral with a zero deadband");
+    RequireRoundoffClose(result.actual_wheel_torques_newton_metres[1],
+                         requested[1],
+                         "zero deadband changed a small positive request");
+    RequireRoundoffClose(result.actual_wheel_torques_newton_metres[2],
+                         requested[2],
+                         "zero deadband changed a small negative request");
+
     const std::string valid_document = Read(asset_path);
+    ExpectInvalid(
+        scratch_path, valid_document,
+        [](std::string source) {
+            return ReplaceOnce(std::move(source),
+                               "\"request_deadband_newton_metres\": 0.0",
+                               "\"request_deadband_newton_metres\": -0.1");
+        },
+        "request_deadband_newton_metres must be finite and nonnegative");
     ExpectInvalid(
         scratch_path, valid_document,
         [](std::string source) {
