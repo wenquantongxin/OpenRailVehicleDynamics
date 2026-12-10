@@ -4,7 +4,8 @@
 
 namespace orvd::configuration {
 
-// Frame names are local to a vehicle record or qualified in a consist record.
+// Frame names are local to a mechanical definition; a connection between
+// subsystem instances gives full object addresses.
 struct PointToPointLinearSpringDamperDefinition {
     std::string name;
     std::string reference_frame_name;

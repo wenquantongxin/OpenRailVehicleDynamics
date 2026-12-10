@@ -59,7 +59,8 @@
 //   element        {"kind": "<element kind>", "name": "<slash-separated object address>"}
 //                  The world origin also carries "builtin": true and its bilingual title.
 //   element kind   one of, in this order: rigid_body, fixed_frame,
-//                  revolute_joint, ball_rpy_joint, weld_joint,
+//                  angle_driven_frame, revolute_joint, ball_rpy_joint,
+//                  prismatic_joint, weld_joint,
 //                  translational_spring_damper, roll_spring_damper_couple,
 //                  series_spring_viscous_damper,
 //                  point_to_point_series_spring_bilinear_damper,
@@ -67,7 +68,8 @@
 //                  reference_frame_linear_bushing,
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, contact_carrier,
-//                  contact_interface
+//                  contact_interface, tyre_road_contact, active_torque_couple,
+//                  visual_box, visual_cylinder, visual_sphere, visual_axes
 //   settings word  one of gravity, vehicle_identity, initial_conditions, simulation_settings,
 //                  wheel, contact_computation, track_geometry, track_cross_section,
 //                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
@@ -85,9 +87,11 @@
 //                  components to a components
 //
 // Name spaces
-//   Rigid bodies and fixed frames share one name space, in which "world" is
-//   taken as well; the three joint kinds share one; the eight force element
-//   kinds share one; contact carriers and contact interfaces have one each.
+//   Rigid bodies, fixed frames and angle-driven frames share one name space,
+//   in which "world" is taken as well; the four joint kinds share one; the
+//   eight force element kinds share one; the four visual part kinds share one;
+//   contact carriers, contact interfaces, tyre-road contacts and active torque
+//   couples have one each.
 //   No two elements of one name space have the same name, while elements of
 //   different name spaces may: a wheelset body and its contact carrier, for
 //   instance.
@@ -96,8 +100,9 @@
 //   A subject's properties are named by its record members'
 //   own names, which state meaning and unit. An element kind's list holds its
 //   record's members. A rigid body's leaves out whether it moves freely in the
-//   world, which its attachment states. Initial values appear alongside
-//   the bodies, joints, force elements and contact carriers that own them. Settings list their
+//   world, which its attachment states. A tyre-road contact's also holds its
+//   tyre parameters' members. Initial values appear alongside the bodies, joints,
+//   force elements, contact carriers and tyre-road contacts that own them. Settings list their
 //   record's members, a member of a record held inside under the holding
 //   member's name, a dot and its own (friction.static_coefficient):
 //     gravity              the gravitational acceleration the project is
@@ -112,6 +117,9 @@
 //     wheel, contact_computation  wheel and computational settings in the contact record
 //     track_geometry       line parameters
 //     track_cross_section  rail profile, gauge, measuring depth and rail cant
+//     track_irregularity   the irregularity source (read-only)
+//     spectrum_parameters  station grid, placement and realization seed of a generated field
+//     alignment, longitudinal_level, gauge_narrowing, track_roll  one irregularity channel each
 //   A property is described as
 //     {"name": "<name>", "title": <title>, "value_kind": "<value kind>", "editable": <bool>,
 //      "section": <title> or null,
@@ -168,8 +176,8 @@
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the cross section's track_gauge_meters,
 //   gauge_measuring_depth_meters and rail_cant_radians (sets the cant for positioning and contact),
-//   and the contact computation's profile_origin_mode are editable, the gravity also while the
-//   project states none; the rest is read-only. A numeric settings value is judged no further than
+//   the contact computation's profile_origin_mode, the simulation settings but for the output
+//   interval, and the spectrum parameters are editable, the gravity also while the project states none; the rest is read-only. A numeric settings value is judged no further than
 //   being finite: check judges gravity, line geometry and the laid rail profile.
 //
 // Commands
@@ -239,7 +247,8 @@
 //            "can_add_instance": true (on a subsystem list),
 //            "owner": "<instance path>" (on nested rows offering creation),
 //            "children": [<node>, ...]}
-//     Selecting a settings row offers its actions. Each has a command and bilingual title.
+//     Selecting a settings row or a tyre-road contact offers its actions. Each has a command and
+//     bilingual title.
 //     A choice action has a parameter and options [{label, value}, ...]. An upload action
 //     has fields with name, bilingual title, kind (text, file, files), required flag and
 //     accepted filename extensions. The project as a model tree is made from its records whatever
@@ -249,9 +258,13 @@
 //                       views are not provided
 //       Bodies          every rigid body with its markers and visual parts;
 //                       items naming a missing body are under "Owner not found"
+//       World markers   the world origin and the fixed frames on the world
+//       Angle-driven frames  one list, in outline order
 //       Joints          one list of the joints, in outline order
-//       Force elements  one list of the force elements, in outline order
+//       Force elements  one list of the force elements, in outline order, then
+//                       the active torque couples
 //       Constraints     not provided
+//       Tyre-road       the tyre-road contacts, each offering replace_tyre_parameters
 //       Wheel-rail      the wheel and contact computation settings and
 //                       the contact carriers, each with the contact interfaces
 //                       naming it; interfaces naming a carrier the project does
@@ -260,6 +273,8 @@
 //       Track           line geometry with its profile tables, cross section and irregularity
 //                       with its spectrum parameters and channels, or unconfigured
 //       Subsystems      instance rows in declaration order, each with its local domains and instances
+//     A model-only project has no Globals, Constraints or Track, and Wheel-rail only with a
+//     contact declaration.
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
 //     Element and instance rows have no title and show their local name; a list of several kinds shows
@@ -326,8 +341,10 @@
 //     rotation whose record holds no rotation has a value and is editable, a
 //     reference that names none is null and editable, and so is the gravity of
 //     a project that states none. Refused for wheel and
-//     contact_computation while the project has no contact record, and for track_geometry
-//     or track_cross_section while it has no track. Sequence subjects also
+//     contact_computation while the project has no contact record, for track_geometry,
+//     track_cross_section and the irregularity settings while it has no track, and for
+//     spectrum_parameters without a spectrum source. can_remove is true for an instance and for
+//     an element other than the world origin and visual axes. Sequence subjects also
 //     return sequence_table. A graph returns plot_subject, shared by all rows of its table.
 //     attachment is null but for a rigid body, whose attachment is read from
 //     the records alone, whatever check would say of them. A joint relates two
@@ -375,6 +392,12 @@
 //   channel. File arguments carry {name, text}. The model tree describes each command's fields and
 //   choices.
 //
+//   replace_tyre_parameters  {"element_name": "<tyre-road contact address>",
+//                             "parameters_path": "<path>"}
+//     result: {}
+//     Replaces the contact's tyre parameters with those of the parameter file, as one edit.
+//     Refused when no tyre-road contact has that address.
+//
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
 //     result: {}
@@ -409,9 +432,10 @@
 //     set_property reads and checks it. properties is required and may be
 //     empty: it may leave any property out, except a reference that cannot
 //     name none, and cannot hold the element's own name or a property that is
-//     not editable. The name is refused as a rename's would be. A contact kind
-//     needs the project to have a contact record. A joint kind is refused: a
-//     joint is created only as a rigid body's attachment. attachment is
+//     not editable. The name is refused as a rename's would be. contact_carrier
+//     and contact_interface need the project to have a contact record. A joint
+//     kind is refused: a joint is created only as a rigid body's attachment.
+//     visual_axes is refused: axes follow their body. attachment is
 //     required for a rigid body and refused for every other kind; a new rigid
 //     body is attached as set_attachment attaches one, in the same edit, a
 //     joint's end on the body naming the new body and left out of the joint's
@@ -549,8 +573,10 @@
 //                   "nominal_rolling_radius_meters": <number>}, ...]}}
 //     Every drawing names the element it shows, by kind and name. The kind is
 //     the one the drawing's list implies, a force element's being one of the
-//     force-element kinds. Each rigid body, fixed frame, joint, force element
-//     and contact interface has one drawing.
+//     eight force-element kinds. Each rigid body, fixed frame, revolute, Ball-RPY
+//     and weld joint, force element and contact interface has one drawing;
+//     angle-driven frames, prismatic joints, tyre-road contacts and active
+//     torque couples have none.
 //     The latest mechanically valid preview. project_revision is the
 //     revision it was computed from; when it is below the response's revision,
 //     the preview shows an older project. Poses use the world frame. With a line, each free body

@@ -166,7 +166,7 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
         Reject("a contact-enabled system already owns the line used by its wheel-rail force plan");
     }
     const MultibodyModel& model = system.model();
-    // All instances in a consist share the mechanical definition.
+    // The record states one vehicle identity, checked against the first instance's.
     const VehicleBinding& binding = system.instance_bindings().front().binding;
     if (startup_state.vehicle_binding.vehicle_name != binding.vehicle_name) {
         Reject("the record was resolved for vehicle '" +

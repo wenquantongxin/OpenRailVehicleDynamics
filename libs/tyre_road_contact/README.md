@@ -64,38 +64,10 @@
 
 摩擦因子没有极点的条件是 $F_s/F_0$ 介于 $F_\infty/F_s$ 与 $1$ 之间（含两端），或 $F_\infty=F_s$；两个滑移刚度、$\sigma_s$、$p$、$w$ 与 $\ell$ 须为正。核不检查这些条件。
 
-## 参数文件与转换
+## 参数文件
 
 参数文件是只含上表十七个键的 JSON，由 `configuration` 的 `LoadFe253ParametersFromJsonFile` 读取；车辆定义里的轮胎可以内联这组参数，也可以引用这样一个文件。库中的例子是 [`vtt_reference_tyre.json`](../../vehicle_library/vtt/tyre_properties/vtt_reference_tyre.json)。
-
-[`tools/tyre_conversion`](../../tools/tyre_conversion/convert_tdx.cc) 的 `convert_tdx` 把 TYDEX 参数文件转成这种 JSON：
-
-```text
-convert_tdx <input.tdx> <relaxation_length_meters> <output.json>
-```
-
-它读取 `**MODELPARAMETERS` 段，每行取键、单位与末尾的数值。松弛长度不在参数文件里，由命令行给出。
-
-| JSON 字段 | 参数文件的键 | 要求的单位 | 换算 |
-|---|---|---|---|
-| `free_radius_meters` | `ovalldia` | m | 直径取半 |
-| `effective_radius_coefficient` | `fkrr` | - | |
-| `vertical_stiffness_newtons_per_meter` | `cz` | N/m | |
-| `vertical_damping_newton_seconds_per_meter` | `dz` | Ns/m | |
-| `nominal_load_newtons` | `F_z0` | N | |
-| `nominal_friction` | `mu_0` | - | |
-| `longitudinal_slip_stiffness_newtons` | `C_sigx0` | N | |
-| `lateral_slip_stiffness_newtons` | `C_sigy0` | N | |
-| `lateral_stiffness_load_slope` | `dC_sigy0` | - | |
-| `sliding_slip` | `sig_sly` | - | |
-| `sliding_force_newtons` | `F_sly` | N | |
-| `asymptotic_force_newtons` | `F_infy` | N | |
-| `inflation_pressure_kilopascals` | `inflpres` | kPa | |
-| `nominal_width_meters` | `nomwidth` | m | |
-| `rolling_resistance_coefficient` | `crr` | - | |
-| `lateral_stiffness_newtons_per_meter` | `cy` | N/m | |
-
-缺键、重复的键、单位与上表不符或数值不是有限数时，转换失败并以状态 1 退出；参数个数不对时打印用法并以状态 2 退出。
+由 TYDEX 参数文件转换成这种 JSON，见 [`tools/tyre_conversion`](../../tools/tyre_conversion/README.md)。
 
 ## 失败行为
 
