@@ -437,6 +437,94 @@ void VerifyRemovingBodies(const ReferenceVehicle& gz18, const ReferenceVehicle& 
     }
 }
 
+void VerifyRemovingLastContactCarrier(const ReferenceVehicle& gz18) {
+    VehicleProjectEditingSession session(PlacedProjectWithContact(gz18), ORVD_TEST_DATA_ROOT);
+    const auto& carriers = gz18.contact_record.declaration.carriers;
+    for (std::size_t index = 0; index + 1 < carriers.size(); ++index) {
+        const ElementReference carrier{ElementKind::kContactCarrier, carriers[index].carrier_name};
+        RequireAccepted(session.RemoveSubject(carrier), "remove a carrier before the last one");
+    }
+    const ElementReference last{ElementKind::kContactCarrier, carriers.back().carrier_name};
+    const VehicleProject before = session.project();
+    const auto revision = session.revision();
+    Require(!before.vehicle_definition.mechanical_track_station_layout
+                 .wheel_pair_station_reference_body_names.empty(),
+            "the fixture must exercise a mechanical station list shadowed by the declaration");
+    const auto impact = RequireAccepted(session.CollectRemovalConsequences(last),
+                                        "preview removal of the last carrier");
+    Require(session.revision() == revision && SameProject(before, session.project()),
+            "previewing the last carrier removal changed the project");
+    Require(RequireAccepted(session.RemoveSubject(last), "remove the last carrier") ==
+                impact.removed_elements && session.revision() == revision + 1,
+            "removing the last carrier must commit the confirmed effects in one edit");
+
+    const VehicleProject after = session.project();
+    const auto settings = vehicle_project::RootContactSettings(after);
+    Require(!RootContactDeclaration(after) && settings &&
+                Same(settings->wheel, before.contact_record->definition.wheel) &&
+                Same(settings->computation, before.contact_record->definition.computation) &&
+                settings->rail_profile_vertical_datum == before.contact_record->rail_profile_vertical_datum,
+            "removing the last carrier must remove the declaration and keep shared settings");
+    Require(after.vehicle_definition.mechanical_track_station_layout
+                .wheel_pair_station_reference_body_names.empty() &&
+                after.initial_state.contact_carriers.empty() &&
+                Same(before.vehicle_definition.rigid_bodies, after.vehicle_definition.rigid_bodies),
+            "removing the last carrier must clear its station list and target loads while keeping the bodies");
+    session.Undo();
+    Require(SameProject(before, session.project()), "one undo must restore the declaration and station list");
+    session.Redo();
+    Require(SameProject(after, session.project()), "one redo must clear the declaration and station list again");
+}
+
+void VerifyRemovingLastInstanceContactCarrier(const ReferenceVehicle& gz18) {
+    VehicleProject project = PlacedProjectWithContact(gz18);
+    const auto car = ProjectModel(project);
+    project.subsystems = {{"first", car}, {"second", car}};
+    VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
+    for (const auto& carrier : car.wheel_rail_contact_declaration->carriers) {
+        const ElementReference element{ElementKind::kContactCarrier, "first/" + carrier.carrier_name};
+        RequireAccepted(session.RemoveSubject(element), "remove an instance's carrier");
+    }
+    const auto& edited = session.project();
+    const auto& first = SubsystemInstanceAt(edited.subsystems, "first").model;
+    const auto& second = SubsystemInstanceAt(edited.subsystems, "second").model;
+    Require(!first.wheel_rail_contact_declaration &&
+                first.vehicle_definition.mechanical_track_station_layout
+                    .wheel_pair_station_reference_body_names.empty() &&
+                first.initial_state && first.initial_state->contact_carriers.empty(),
+            "removing the last instance carrier must clear its local declaration and station list");
+    Require(SameProject(project, edited) && second.wheel_rail_contact_declaration &&
+                Same(*car.wheel_rail_contact_declaration, *second.wheel_rail_contact_declaration) &&
+                Same(car.vehicle_definition, second.vehicle_definition),
+            "removing an instance's carriers must keep the root and sibling unchanged");
+}
+
+void VerifyRemovingWithIncompleteContact(const ReferenceVehicle& gz18) {
+    VehicleProject project = PlacedProjectWithContact(gz18);
+    const auto& interface = gz18.contact_record.declaration.interfaces.front();
+    const ElementReference interface_element{ElementKind::kContactInterface, interface.interface_name};
+    VehicleProjectEditingSession missing_side(project, ORVD_TEST_DATA_ROOT);
+    RequireAccepted(missing_side.RemoveSubject(interface_element), "remove one side of a carrier");
+    editing_verification::RequireCheckRefusal(
+        missing_side.CheckMechanics(), "requires one left and one right interface",
+        ElementReference{ElementKind::kContactCarrier, interface.carrier_name});
+
+    project.contact_record->definition.declaration = {};
+    project.initial_state.contact_carriers.clear();
+    VehicleProjectEditingSession empty(project, ORVD_TEST_DATA_ROOT);
+    const ElementReference damper{ElementKind::kTranslationalSpringDamper,
+                                  gz18.definition.translational_spring_dampers.front().name};
+    RequireAccepted(empty.RemoveSubject(damper), "remove a damper beside an already empty declaration");
+    editing_verification::RequireCheckRefusal(
+        empty.CheckMechanics(), "at least one carrier with left and right interfaces is required", std::nullopt);
+
+    project.contact_record->definition.declaration.interfaces.push_back(interface);
+    VehicleProjectEditingSession orphan(std::move(project), ORVD_TEST_DATA_ROOT);
+    RequireAccepted(orphan.RemoveSubject(interface_element), "remove the last orphan interface");
+    Require(!RootContactDeclaration(orphan.project()),
+            "removing the last orphan interface must remove the declaration it emptied");
+}
+
 // Group memberships follow their elements by kind: renaming GZ18's first
 // wheelset body renames its membership but not that of its contact carrier of
 // the same name, and removing a frame drops its membership and keeps the
@@ -1103,6 +1191,9 @@ int main(int argc, char** argv) {
         VerifyTyreParameterEdit(gz18);
         VerifyInitialRecordsFollowEdits(gz18);
         VerifyRemovingBodies(gz18, irw);
+        VerifyRemovingLastContactCarrier(gz18);
+        VerifyRemovingLastInstanceContactCarrier(gz18);
+        VerifyRemovingWithIncompleteContact(gz18);
         VerifyRenamingARigidBody(gz18);
         VerifyRenamingTheCarBody(gz18);
         VerifyGroupsFollowElements(gz18);

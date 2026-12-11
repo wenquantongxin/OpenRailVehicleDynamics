@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
@@ -74,6 +75,9 @@ std::expected<std::vector<ElementReference>, SubjectEditRefusal> CollectElements
 }
 
 void RemoveElements(VehicleProject& project, std::span<const ElementReference> elements) {
+    const auto* contact = RootContactDeclaration(project);
+    const bool had_contact_elements =
+        contact && (!contact->carriers.empty() || !contact->interfaces.empty());
     const auto before = BodiesWithWheelPositions(project);
     for (const ElementReference& element : elements) {
         vehicle_project::VisitElementKind(
@@ -91,6 +95,16 @@ void RemoveElements(VehicleProject& project, std::span<const ElementReference> e
                 RemoveVisualCarrierBinding(*project.visual_definition, body_name);
             }
         }
+    }
+    if (had_contact_elements && contact->carriers.empty() && contact->interfaces.empty()) {
+        if (auto settings = vehicle_project::RootContactSettings(project))
+            project.unpaired_contact = std::move(*settings);
+        else
+            project.unpaired_contact = std::monostate{};
+        project.contact_record.reset();
+        // The declaration superseded the mechanical station list while it was present.
+        project.vehicle_definition.mechanical_track_station_layout
+            .wheel_pair_station_reference_body_names.clear();
     }
 }
 

@@ -1466,6 +1466,21 @@ def verify_instance_preview(service, root, templates, projects):
     service.accepted("undo")
     assert contact_rows() == original
 
+    for carrier in (element for element in original if element["kind"] == "contact_carrier"):
+        service.accepted("remove_element", element=carrier)
+    assert not contact_rows()
+    service.accepted("save_vehicle_project")
+    saved = json.loads(copy.read_text())
+    assert saved["model"]["wheel_rail_contact_declaration"] == {
+        **source_car["model"]["wheel_rail_contact_declaration"], "value": None}
+    assert not saved["model"]["vehicle_definition"]["mechanical_track_station_layout"][
+        "wheel_pair_station_reference_body_names"]
+    service.accepted("open_vehicle_project", file=str(copy))
+    nodes = service.accepted("get_model_tree")["result"]["nodes"]
+    assert all(row["key"] != "wheel_rail" for row in nodes)
+    service.accepted("save_vehicle_project")
+    assert json.loads(copy.read_text()) == saved
+
 
 def verify_example_model(service, templates, vehicle_directory, projects):
     """Edit both typed fields in a user's example, then start and compose runnable projects."""
@@ -1532,6 +1547,71 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     expected["simulation"] = json.loads((templates / "gz18.simulation.json").read_text())
     assert saved["run"] == expected
     assert saved["model"]["wheel_rail_contact_declaration"] is None
+
+
+def verify_rebuild_after_removing_root_bodies(service, templates, library, projects):
+    service.accepted("new_project_from_example", file=str(library / "subsystem.json"),
+                     run_template_path=str(templates / "empty_rail.vehicle_project.json"),
+                     simulation_settings_path=str(templates / "gz18.simulation.json"))
+
+    def tree_keys():
+        nodes = service.accepted("get_model_tree")["result"]["nodes"]
+        return {row["key"] for row, _ in rows_of(nodes)}
+
+    name = "rebuilt_gz18"
+    file = projects / f"{name}.vehicle_project.json"
+    service.accepted("save_vehicle_project_as", directory=str(projects), name=name)
+    original_run = json.loads(file.read_text())["run"]
+    assert original_run["wheel_rail_contact"] is not None
+    assert "contact_carriers" in tree_keys()
+    outline = service.accepted("get_outline")["result"]
+    bodies = [element for element in outline["elements"] if element["kind"] == "rigid_body"]
+    assert len(bodies) == 17
+    for body in bodies:
+        impact = service.accepted("get_removal_consequences", element=body)
+        removed = service.accepted("remove_element", element=body)
+        assert removed["result"] == impact["result"] and removed["revision"] == impact["revision"] + 1
+
+    assert not service.accepted("get_outline")["result"]["elements"]
+    cleared_tree = tree_keys()
+    assert {"wheel", "contact_computation"} <= cleared_tree and "contact_carriers" not in cleared_tree
+    service.accepted("undo")
+    assert "contact_carriers" in tree_keys()
+    service.accepted("redo")
+    assert tree_keys() == cleared_tree
+    service.accepted("save_vehicle_project")
+    cleared = json.loads(file.read_text())
+    assert cleared["model"]["wheel_rail_contact_declaration"] is None
+    assert cleared["run"] == original_run
+
+    train = json.loads((library / "consists/three_car.json").read_text())["model"]
+    for instance in train["subsystems"]:
+        car = instance["name"]
+        added = service.accepted("add_instance", name=car,
+                                 definition={"file": str(library / "subsystem.json")})
+        assert "note" not in added["result"]
+        for placement in instance["initial_values"]["free_bodies"]:
+            subject = {"element": {"kind": "rigid_body", "name": f"{car}/{placement['target']}"}}
+            fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
+            position = next(field["value"] for field in fields if field["name"] == POSITION)
+            service.accepted("set_property", subject=subject, property=POSITION,
+                             value=[placement["position_meters"]["x"], *position[1:]])
+
+    for coupler in train["vehicle_definition"]["point_to_point_hysteretic_springs"]:
+        service.accepted("add_element", kind="point_to_point_hysteretic_spring", name=coupler["name"],
+                         properties={key: value for key, value in coupler.items() if key != "name"})
+
+    expected_sections = {f"contact_carriers:{instance['name']}" for instance in train["subsystems"]}
+    rebuilt_tree = tree_keys()
+    assert expected_sections <= rebuilt_tree and "contact_carriers" not in rebuilt_tree
+    report = service.accepted("check")["result"]
+    assert report["passed"], report
+    service.accepted("save_vehicle_project")
+    assert json.loads(file.read_text())["run"] == original_run
+    service.accepted("open_vehicle_project", directory=str(projects), name=name)
+    assert tree_keys() == rebuilt_tree
+    report = service.accepted("check")["result"]
+    assert report["passed"], report
 
 
 def verify_visual_assets(service, arguments, projects, expected_count):
@@ -2014,6 +2094,7 @@ def main():
     for arguments, count in ((gz18, 50), (irw, 78)):
         verify_visual_assets(service, arguments, work_directory, count)
     verify_example_model(service, templates, vehicle_library / "gz18", work_directory)
+    verify_rebuild_after_removing_root_bodies(service, templates, vehicle_library / "gz18", work_directory)
     verify_visual_editing(service, templates)
     verify_visual_references(service, gz18, work_directory)
     verify_instance_preview(service, vehicle_library.parent, templates, work_directory / "subsystems")
