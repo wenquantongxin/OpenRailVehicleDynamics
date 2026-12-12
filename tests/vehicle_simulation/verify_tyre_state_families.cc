@@ -1,8 +1,9 @@
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <span>
 #include <stdexcept>
-#include <string>
 #include <variant>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
@@ -29,7 +30,10 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
         block.mechanics.fixed_frames.push_back({"anchor", "world", Eigen::Vector3d::UnitX()});
         block.mechanics.series_spring_viscous_dampers.push_back(
             {"series", "world", "anchor", "longitudinal", 10.0, 2.0});
+        block.mechanics.series_spring_viscous_dampers.push_back(
+            {"second", "world", "anchor", "longitudinal", 14.0, 2.0});
         block.series_spring_viscous_dampers.push_back({"series", 5.0});
+        block.series_spring_viscous_dampers.push_back({"second", -3.0});
     }
     const auto speed = block.prismatic_joints.front().linear_rate_meters_per_second;
     const auto length = block.mechanics.tyre_road_contacts.front().parameters.relaxation_length_meters;
@@ -46,12 +50,13 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
     const auto tyres = system.tyre_lateral_force_state_range();
     const auto z = system.internal_state_range();
     const auto& layout = system.internal_state_layout();
+    const int series_count = with_series_force ? 2 : 0;
     Require(nq == 9 && nv == 8 && layout.series_force.start == 0 &&
-                layout.series_force.size == int(with_series_force) &&
-                layout.tyre_lateral_force.start == int(with_series_force) &&
+                layout.series_force.size == series_count &&
+                layout.tyre_lateral_force.start == series_count &&
                 layout.tyre_lateral_force.size == int(with_tyre) && layout.size() == z.size(),
             "local slices must start at the origin of z");
-    Require(series.start() == nq + nv && series.size() == int(with_series_force) &&
+    Require(series.start() == nq + nv && series.size() == series_count &&
                 tyres.start() == series.start() + series.size() && tyres.size() == int(with_tyre) &&
                 z.start() == series.start() && z.size() == series.size() + tyres.size() &&
                 system.continuous_state_size() == nq + nv + z.size(),
@@ -60,7 +65,6 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
     const configuration::OdeIntegrationParameters ode{
         configuration::OdeIntegrationMethod::kCvodeBdf5, 1e-9, 1e-11, 2e-11,
         with_series_force ? 3e-6 : 0.0, with_tyre ? 4e-5 : 0.0};
-    configuration::RequireValidIntegrationParameters({ode, 1000}, with_series_force, with_tyre);
     const auto config = vehicle_simulation::MakeVehicleIntegrationConfiguration({ode, 1000}, system);
     const auto& absolute = std::get<integrators::CvodeBdf5Configuration>(config.method)
                                .tolerances.component_absolute_tolerances();
@@ -70,6 +74,28 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
                 (absolute.segment(series.start(), series.size()).array() == 3e-6).all() &&
                 (absolute.segment(tyres.start(), tyres.size()).array() == 4e-5).all(),
             "the component tolerances must follow q, v, series force and tyre lateral force");
+
+    const auto check_setting = [&](const auto& settings, bool active, const char* field) {
+        try {
+            (void)vehicle_simulation::MakeVehicleIntegrationConfiguration({settings, 1000}, system);
+            Require(!active, "invalid scale accepted for an active state family");
+        } catch (const configuration::SimulationSettingsError& error) {
+            Require(active && error.field == field, "wrong field in scale refusal");
+        }
+    };
+    for (double value : {0.0, -1.0}) {
+        auto trial = ode;
+        trial.series_force_absolute_tolerance_newtons = value;
+        check_setting(trial, with_series_force, "series_force_absolute_tolerance_newtons");
+        trial = ode;
+        trial.tyre_lateral_force_absolute_tolerance_newtons = value;
+        check_setting(trial, with_tyre, "tyre_lateral_force_absolute_tolerance_newtons");
+    }
+    auto radau = ode;
+    radau.method = configuration::OdeIntegrationMethod::kRadau5;
+    radau.relative_tolerance = 2e-15;
+    radau.tyre_lateral_force_absolute_tolerance_newtons = 1e308;
+    check_setting(radau, with_tyre, "tyre_lateral_force_absolute_tolerance_newtons");
 
     auto& accepted = *assembled.initial_context;
     const auto& plan = assembled.vehicle_system->compiled_plan();
@@ -90,6 +116,8 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
             const double rate = -5.0 * series_force;
             Require(forces[0] == series_force && std::abs(derivative[series.start()] - rate) <= 1e-8 * std::abs(rate),
                     "series force or derivative is in the wrong slot");
+            Require(forces[1] == -3.0 && derivative[series.start() + 1] == 21.0,
+                    "second series force or derivative is in the wrong slot");
         }
         if (with_tyre) {
             const double rate = -std::abs(speed) * fy / length;
@@ -100,33 +128,61 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
     check(*trial, 7.0, -13.0);
     check(accepted, 5.0, 100.0);
 
-    if (!with_tyre) return;
-    auto radau = ode;
-    radau.method = configuration::OdeIntegrationMethod::kRadau5;
-    radau.relative_tolerance = 2e-15;
-    radau.tyre_lateral_force_absolute_tolerance_newtons = 1e308;
-    try {
-        configuration::RequireValidIntegrationParameters({radau, 1000}, with_series_force, true);
-        throw std::runtime_error("Radau5 accepted an overflowing transformed tolerance");
-    } catch (const configuration::SimulationSettingsError& error) {
-        Require(error.field == "tyre_lateral_force_absolute_tolerance_newtons",
-                "the tolerance error must identify the tyre field with or without series forces");
-    }
+    const integrators::CoordinateNewtonScales mechanical{1e-10, 1e-10, 1e-9, 1};
+    configuration::NewmarkIntegrationParameters newmark{
+        1'000'000, {12, mechanical, mechanical, mechanical, {1e-9, 2e-9, 10}}};
+    check_setting(newmark, with_tyre, "newton.scales.tyre.correction");
+    newmark.newton.tyre = {3e-9, 4e-9, 30000};
+    const auto resolved = vehicle_simulation::MakeVehicleIntegrationConfiguration({newmark, 1000}, system);
+    const auto& solver = std::get<integrators::NewmarkConfiguration>(resolved.method).nonlinear_solver;
+    const auto check_scales = [&](const Eigen::VectorXd& values, double force, double tyre) {
+        Require(values.size() == z.size() &&
+                    (values.head(series_count).array() == force).all() &&
+                    (values.tail(tyres.size()).array() == tyre).all(),
+                "internal Newton scales must follow the two state families");
+    };
+    check_scales(solver.internal_state_correction_scales, 1e-9, 3e-9);
+    check_scales(solver.internal_state_residual_scales, 2e-9, 4e-9);
+    check_scales(solver.internal_state_reference_scales, 10, 30000);
 
-    const std::array<integrators::SystemIntegrationMethodConfiguration, 2> methods{
-        integrators::NewmarkConfiguration{1e-3, {}}, integrators::ZhaiConfiguration{1e-3}};
-    for (const auto& method : methods) {
-        const auto name = std::holds_alternative<integrators::NewmarkConfiguration>(method) ? "newmark" : "zhai";
-        try {
-            integrators::SystemContinuousStateAdvancer advancer(
-                system, plan, accepted, integrators::SystemIntegrationConfiguration{method},
-                integrators::NoCallTimeAppliedForces{});
-        } catch (const std::invalid_argument& error) {
-            Require(error.what() == std::string(name) + " does not support tyre lateral force states",
-                    "the refusal must identify the integration method and tyre lateral force family");
-            continue;
+    // Fixed endpoints and pure rolling give three independent exponential decays.
+    constexpr double end = 0.1;
+    Eigen::VectorXd exact(z.size());
+    if (with_series_force) exact.head<2>() << 5 * std::exp(-5 * end), -3 * std::exp(-7 * end);
+    if (with_tyre) exact[series_count] = 100 * std::exp(-speed * end / length);
+    system.CopyContinuousState(accepted, state);
+    for (bool implicit : {true, false}) {
+        Eigen::ArrayXd previous;
+        for (std::uint64_t steps : {100, 200, 400}) {
+            newmark.step_size_nanoseconds = 100'000'000 / steps;
+            configuration::IntegrationParameters parameters{newmark, 1000};
+            if (!implicit) parameters.method = configuration::ZhaiIntegrationParameters{newmark.step_size_nanoseconds};
+            const auto integrate = [&](std::span<const double> times) {
+                auto context = system.CreateDefaultRuntimeContext(0.0);
+                system.SetContinuousState(*context, state);
+                vehicle_simulation::VehicleIntegration run(
+                    vehicle_simulation::MakeVehicleIntegrationConfiguration(parameters, system),
+                    *assembled.vehicle_system, *context, end, [](const auto&) {});
+                const auto samples = run.Advance(end, times);
+                Eigen::VectorXd result(state.size());
+                system.CopyContinuousState(*context, result);
+                Require(samples.col(0) == state && samples.col(samples.cols() - 1) == result &&
+                            run.ledger().total_statistics().successful_internal_step_count == steps,
+                        "dense endpoints and accepted steps must follow the requested grid");
+                return result;
+            };
+            const auto result = integrate(std::array{0.0, end});
+            if (steps == 100)
+                Require(integrate(std::array{0.0, 0.0005, 0.06525, end}) == result,
+                        "interior samples must not alter the trajectory");
+            const auto error = (result.tail(z.size()) - exact).array().abs();
+            Require((error < 1e-3).all(), "incorrect relaxation trajectory");
+            if (previous.size()) {
+                const auto ratio = previous / error;
+                Require((ratio > 3.8 && ratio < 4.2).all(), "relaxation must converge at second order");
+            }
+            previous = error;
         }
-        throw std::runtime_error(std::string(name) + " accepted tyre lateral force states");
     }
 }
 }  // namespace

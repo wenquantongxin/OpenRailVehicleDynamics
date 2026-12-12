@@ -1,5 +1,6 @@
 #include "orvd/configuration/simulation_settings.h"
 
+#include <cmath>
 #include <format>
 #include <type_traits>
 #include <utility>
@@ -81,12 +82,26 @@ void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
             }
             if constexpr (std::is_same_v<std::decay_t<decltype(method)>,
                                          NewmarkIntegrationParameters>) {
+                const auto& solver = method.newton;
                 try {
-                    integrators::RequireValidNewtonParameters(method.newton, has_series_force_states);
+                    integrators::RequireValidNewtonCoordinates(
+                        solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
                 } catch (const integrators::NewtonParameterError& error) {
                     throw SimulationSettingsError(
                         internal::NewtonParameterPath(error.family, error.field), error.what());
                 }
+                using namespace internal::newton_fields;
+                const auto check_scales = [&](const auto& family) {
+                    const auto& scales = solver.*family.member;
+                    for (const auto& [name, member] : kForceScales) {
+                        const double value = scales.*member;
+                        if (!std::isfinite(value) || value <= 0)
+                            throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
+                                std::format("scale must be positive and finite (value {})", value));
+                    }
+                };
+                if (has_series_force_states) check_scales(kForce);
+                if (has_tyre_states) check_scales(kTyre);
             }
         },
         parameters.method);

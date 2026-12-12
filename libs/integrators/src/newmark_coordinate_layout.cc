@@ -30,17 +30,25 @@ const auto& ScaleFamily(multibody_model::MechanicalCoordinateKind kind) {
 
 }  // namespace
 
-void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int series_force_state_count) {
+void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int nz) {
     RequirePositive(configuration.nominal_step_size_seconds, "nominal_step_size_seconds");
-    RequireValidNewtonParameters(configuration.nonlinear_solver, series_force_state_count != 0);
+    const auto& solver = configuration.nonlinear_solver;
+    RequireValidNewtonCoordinates(solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
+    const auto validate = [nz](const Eigen::VectorXd& scales, const char* field) {
+        if (scales.size() != nz)
+            throw NewtonParameterError("", field, " must have one entry per internal state");
+        if (!scales.allFinite() || (scales.array() <= 0.0).any())
+            throw NewtonParameterError("", field, " must be positive and finite");
+    };
+    validate(solver.internal_state_correction_scales, "internal_state_correction_scales");
+    validate(solver.internal_state_residual_scales, "internal_state_residual_scales");
+    validate(solver.internal_state_reference_scales, "internal_state_reference_scales");
 }
 
-NewmarkCoordinateLayout::NewmarkCoordinateLayout(
-    const multibody_model::MultibodyModel& model, int series_force_state_size)
-    : nq_(model.num_generalized_positions()), nz_(series_force_state_size),
-      blocks_(model.coordinate_blocks()) {
+NewmarkCoordinateLayout::NewmarkCoordinateLayout(const multibody_model::MultibodyModel& model, int nz)
+    : nq_(model.num_generalized_positions()), nz_(nz), blocks_(model.coordinate_blocks()) {
     if (nq_ <= 0 || nz_ < 0 || nq_ > std::numeric_limits<int>::max() - nz_) {
-        throw std::invalid_argument("Newmark coordinate layout: invalid coordinate or series-force size");
+        throw std::invalid_argument("Newmark coordinate layout: invalid coordinate or internal state size");
     }
 }
 
@@ -79,9 +87,9 @@ NewmarkCoreConfiguration NewmarkCoordinateLayout::Expand(
         put(expanded.acceleration_residual_scales, kAccelerationResidual);
         put(expanded.unknown_reference_scales, kAccelerationReference);
     }
-    expanded.internal_state_correction_scales = Eigen::VectorXd::Constant(nz_, solver.force.correction);
-    expanded.internal_state_residual_scales = Eigen::VectorXd::Constant(nz_, solver.force.residual);
-    expanded.unknown_reference_scales.tail(nz_).setConstant(solver.force.reference);
+    expanded.internal_state_correction_scales = solver.internal_state_correction_scales;
+    expanded.internal_state_residual_scales = solver.internal_state_residual_scales;
+    expanded.unknown_reference_scales.tail(nz_) = solver.internal_state_reference_scales;
     return result;
 }
 

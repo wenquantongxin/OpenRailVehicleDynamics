@@ -14,6 +14,7 @@
 #include "newmark_core.h"
 #include "newmark_coordinate_layout.h"
 #include "system_coordinate_problem.h"
+#include "system_integration_test_configuration.h"
 #include "zhai_continuous_state_advancer.h"
 #include "zhai_core.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -100,10 +101,7 @@ struct SimpleSystem {
 template <typename Adapter>
 auto ConfigurationFor(const SystemCoordinateProblem& problem, double h) {
     if constexpr (std::is_same_v<Adapter, NewmarkContinuousStateAdvancer>) {
-        static_cast<void>(problem);
-        return NewmarkConfiguration{h, {12, {1e-12, 1e-12, 1e-12, 1.0},
-            {1e-12, 1e-12, 1e-12, 1.0}, {1e-12, 1e-12, 1e-12, 1.0},
-            {1e-12, 1e-12, 1.0}}};
+        return orvd::integrators::test::NewmarkSettings(h, problem.internal_state_size(), 1e-12);
     } else {
         return ZhaiConfiguration{h};
     }

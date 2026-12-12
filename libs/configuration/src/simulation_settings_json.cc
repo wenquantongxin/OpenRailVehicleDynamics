@@ -9,7 +9,7 @@
 namespace orvd::configuration {
 namespace {
 using namespace strict_json;
-using namespace integrators::newton_fields;
+using namespace internal::newton_fields;
 
 template <class Integer>
 Integer ReadInteger(const Json& value, const std::string& path) {
@@ -34,7 +34,7 @@ void DecodeNumbers(const Json& object, const std::string& path, auto& record, co
         record.*member = RequireFiniteNumber(object.at(name), path + "." + std::string(name));
 }
 
-void VisitIntegrationMethodFields(const IntegrationParameters& parameters, bool include_tyre_tolerance,
+void VisitIntegrationMethodFields(const IntegrationParameters& parameters, bool include_tyre_parameters,
                                   const detail::IntegrationParameterSink& write) {
     write({"maximum_internal_steps_per_advance"},
           static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
@@ -42,7 +42,7 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters, bool 
         if constexpr (requires { method.relative_tolerance; }) {
             for (const auto& [name, member] : internal::kRequiredOdeTolerances)
                 write({name}, method.*member);
-            if (include_tyre_tolerance && method.*internal::kTyreTolerance.member != 0.0)
+            if (include_tyre_parameters && method.*internal::kTyreTolerance.member != 0.0)
                 write({internal::kTyreTolerance.name}, method.*internal::kTyreTolerance.member);
         } else {
             write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
@@ -56,6 +56,8 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters, bool 
                 for (const auto& [name, member] : kCoordinateFamilies)
                     scales(name, method.newton.*member, kCoordinateScales);
                 scales(kForce.name, method.newton.force, kForceScales);
+                if (include_tyre_parameters && method.newton.tyre != ForceNewtonScales{})
+                    scales(kTyre.name, method.newton.tyre, kForceScales);
             }
         }
     }, parameters.method);
@@ -93,8 +95,13 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
             method.newton.maximum_iterations = ReadInteger<int>(
                 newton.at(kMaximumIterations.name), newton_path + "." + kMaximumIterations.name);
             const auto& scales = newton.at("scales");
-            RequireExactKeys(scales, newton_path + ".scales",
-                             {kTranslation.name, kAngle.name, kQuaternion.name, kForce.name});
+            std::vector<std::string_view> keys{kTranslation.name, kAngle.name, kQuaternion.name, kForce.name};
+            if (const auto tyre = scales.find(kTyre.name); tyre != scales.end()) {
+                keys.push_back(kTyre.name);
+                DecodeNumbers(*tyre, newton_path + ".scales." + kTyre.name,
+                              method.newton.tyre, kForceScales);
+            }
+            RequireExactKeys(scales, newton_path + ".scales", keys);
             for (const auto& [name, member] : kCoordinateFamilies)
                 DecodeNumbers(scales.at(name), newton_path + ".scales." + std::string(name),
                               method.newton.*member, kCoordinateScales);

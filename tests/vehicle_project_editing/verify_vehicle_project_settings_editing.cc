@@ -232,9 +232,34 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
 
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"newmark"}),
                                           "select Newmark");
-    const auto readings = vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
-    Require(std::ranges::none_of(readings, [&](const auto& reading) { return reading.description.name == field; }),
-            "Newmark shows an ODE tolerance");
+    const auto require_hidden = [&](std::string_view prefix) {
+        const auto readings = vehicle_project_editing::ReadSubjectProperties(session.project(), settings);
+        Require(std::ranges::none_of(readings, [&](const auto& reading) {
+                    return reading.description.name.starts_with(prefix);
+                }), "unexpected setting " + std::string(prefix));
+    };
+    require_hidden(field);
+    require_hidden("newton.scales.force.");
+    const std::string reference = "newton.scales.tyre.reference";
+    Require(NumberOf(session.project(), settings, "newton.scales.tyre.correction") == 1e-8 &&
+                NumberOf(session.project(), settings, "newton.scales.tyre.residual") == 1e-8 &&
+                NumberOf(session.project(), settings, reference) == 3e4,
+            "incorrect Newmark tyre presets");
+    editing_verification::RequireCheckPasses(session, "Newmark with tyre presets");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, reference, 0.0),
+                                          "set a draft tyre scale");
+    constexpr auto tyre = vehicle_project::ElementKind::kTyreRoadContact;
+    for (const auto& name : vehicle_project_editing::CollectElementNames(session.project(), tyre))
+        editing_verification::RequireAccepted(session.RemoveSubject(vehicle_project::ElementReference{tyre, name}),
+                                              "remove " + name);
+    require_hidden("newton.scales.tyre.");
+    editing_verification::RequireCheckPasses(session, "no remaining tyres");
+    session.Undo();
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, reference);
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"zhai"}),
+                                          "select Zhai");
+    require_hidden("newton.");
+    editing_verification::RequireCheckPasses(session, "Zhai with a tyre");
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"cvode_bdf5"}),
                                           "return to ODE");
     Require(NumberOf(session.project(), settings, field) == 0.0,

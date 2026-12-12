@@ -210,9 +210,8 @@ int main() {
                 1.0e-10, Eigen::VectorXd::Constant(2, 1.0e-12));
         };
         constexpr double h = 1e-4;
-        const NewmarkConfiguration newmark{h, {12,
-            {1e-11, 1e-11, 1e-11, 1.0}, {1e-11, 1e-11, 1e-11, 1.0},
-            {1e-11, 1e-11, 1e-11, 1.0}, {1e-11, 1e-11, 1.0}}};
+        const CoordinateNewtonScales scales{1e-11, 1e-11, 1e-11, 1.0};
+        const NewmarkConfiguration newmark{h, {12, scales, scales, scales, {}, {}, {}}};
         const std::array<SystemIntegrationMethodConfiguration, 5> methods{
             CvodeBdf2Configuration{tolerances()}, CvodeBdf5Configuration{tolerances()},
             Radau5Configuration{tolerances()}, newmark, ZhaiConfiguration{h}};

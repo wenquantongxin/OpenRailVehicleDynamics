@@ -193,7 +193,7 @@ std::string_view SimulationPropertyForField(std::string_view field) {
 
 std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
 SimulationSettingsProperties() {
-    using namespace integrators::newton_fields;
+    using namespace configuration::internal::newton_fields;
     using namespace configuration::internal;
     using Selection = SettingsSelection<Record, std::string_view>;
     constexpr auto step = [](auto& settings) -> auto& {
@@ -280,6 +280,12 @@ SimulationSettingsProperties() {
             {"Series force residual (N)", "串联内力残差尺度 (N)"})),
         ForSeriesForceStates(NewtonScale<kForce, kReference>(
             {"Series force reference (N)", "串联内力参考尺度 (N)"})),
+        ForTyreStates(NewtonScale<kTyre, kCorrection>(
+            {"Tyre lateral force correction (N)", "轮胎横向力修正尺度 (N)"})),
+        ForTyreStates(NewtonScale<kTyre, kResidual>(
+            {"Tyre lateral force residual (N)", "轮胎横向力残差尺度 (N)"})),
+        ForTyreStates(NewtonScale<kTyre, kReference>(
+            {"Tyre lateral force reference (N)", "轮胎横向力参考尺度 (N)"})),
     });
     return properties;
 }

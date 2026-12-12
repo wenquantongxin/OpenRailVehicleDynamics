@@ -418,7 +418,7 @@ void CheckHeldInputSynchronization() {
     };
 
     advance(ZhaiConfiguration{h}, 0);
-    advance(orvd::integrators::test::NewmarkSettings(h), 0);
+    advance(orvd::integrators::test::NewmarkSettings(h, system.internal_state_range().size()), 0);
     const auto cvode = CvodeBdf2Configuration{
         {1e-11, Eigen::VectorXd::Constant(system.continuous_state_size(), 1e-13)}};
     const int original_threads = omp_get_max_threads();

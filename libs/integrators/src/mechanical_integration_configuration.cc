@@ -13,23 +13,23 @@ NewtonParameterError::NewtonParameterError(std::string scale_family, std::string
       family(std::move(scale_family)),
       field(std::move(member)) {}
 
-void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver,
-                                  bool include_series_force_parameters) {
+void RequireValidNewtonCoordinates(int maximum_iterations,
+                                   const CoordinateNewtonScales& translation,
+                                   const CoordinateNewtonScales& angle,
+                                   const CoordinateNewtonScales& quaternion) {
     using namespace newton_fields;
-    if (solver.maximum_iterations < 1)
+    if (maximum_iterations < 1)
         throw NewtonParameterError("", kMaximumIterations.name, " must be positive");
-    const auto validate_scales = [&](const auto& family, const auto& fields) {
-        const auto& scales = solver.*family.member;
-        for (const auto& [name, member] : fields) {
+    const auto validate = [](const char* family, const CoordinateNewtonScales& scales) {
+        for (const auto& [name, member] : kCoordinateScales) {
             const double value = scales.*member;
             if (!std::isfinite(value) || value <= 0)
-                throw NewtonParameterError(family.name, name, " must be positive and finite");
+                throw NewtonParameterError(family, name, " must be positive and finite");
         }
     };
-    for (const auto& family : kCoordinateFamilies)
-        validate_scales(family, kCoordinateScales);
-    if (include_series_force_parameters)
-        validate_scales(kForce, kForceScales);
+    validate(kTranslation.name, translation);
+    validate(kAngle.name, angle);
+    validate(kQuaternion.name, quaternion);
 }
 
 }  // namespace orvd::integrators

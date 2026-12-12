@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_vtt_ea_mpc.h"
@@ -40,7 +41,8 @@ bool Equal(const ctl::VttControlCommand& a, const ctl::VttControlCommand& b) {
     return a.angles_radians == b.angles_radians && a.torques_newton_metres == b.torques_newton_metres;
 }
 
-void Run(const std::filesystem::path& data, const std::filesystem::path& parameters) {
+void Run(const std::filesystem::path& data, const std::filesystem::path& parameters,
+         const cfg::IntegrationMethod& method) {
     const auto document = vp::ReadProjectDocument(data / "vehicle_library/vtt/subsystem.json", data);
     auto input = vp::ResolveProjectAssemblyInput(document.model, 9.81, {}, {});
     auto& mechanics = input.blocks.front().mechanics;
@@ -137,17 +139,34 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
 
     update(0);
     ExpectRefusal([&] { (void)session.ApplyUpdate(ctx, path, target_speed); }, "synchron");
-    const cfg::IntegrationParameters ode{cfg::OdeIntegrationParameters{
-        cfg::OdeIntegrationMethod::kCvodeBdf5, 1e-7, 1e-8, 1e-8, 1e-6, 1e-3},
-        orvd::integrators::kDefaultMaximumInternalStepsPerAdvance};
-    sim::VehicleIntegration integration(sim::MakeVehicleIntegrationConfiguration(ode, system),
-                                       assembly, ctx, 1, [](const auto&) {});
+    const bool coordinate = !std::holds_alternative<cfg::OdeIntegrationParameters>(method);
+    const auto config = sim::MakeVehicleIntegrationConfiguration(
+        {method, orvd::integrators::kDefaultMaximumInternalStepsPerAdvance}, system);
+    sim::VehicleIntegration integration(config, assembly, ctx, .030, [](const auto&) {});
     session.ConfirmBackendSynchronized();
 
     for (unsigned tick = 1; tick <= 6; ++tick) {
         session.RequireReadyToAdvance();
         const std::array times{ctx.time_seconds(), session.next_event_time_seconds()};
-        integration.Advance(times.back(), times);
+        if (coordinate && tick == 2) {
+            // Compare the retried synchronization and an intra-step sample with a fresh,
+            // endpoint-only advance from the same accepted state and actuator inputs.
+            system.CopyContinuousState(ctx, state);
+            system.SetTimeAndContinuousState(*probe, times.front(), state);
+            system.CopyContextLocalData(ctx, *probe);
+            sim::VehicleIntegration fresh(config, assembly, *probe, .030, [](const auto&) {});
+            const auto reference = fresh.Advance(times.back(), times);
+            const auto& work = integration.ledger().total_statistics();
+            const auto before = work.successful_internal_step_count;
+            const std::array dense_times{times.front(), times.front() + 12.5e-6, times.back()};
+            const auto dense = integration.Advance(times.back(), dense_times);
+            Require(dense.col(1).allFinite() && dense.col(2) == reference.col(1) &&
+                        work.successful_internal_step_count - before ==
+                            fresh.ledger().total_statistics().successful_internal_step_count,
+                    "synchronization retry or dense sampling changed the accepted steps");
+        } else {
+            integration.Advance(times.back(), times);
+        }
         if (tick == 6) break;
         if (tick == 2) {
             // Reject a non-finite candidate at the held-input write, after the controller has run.
@@ -158,23 +177,28 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
             ExpectRefusal([&] { session.RequireReadyToAdvance(); }, "committed");
         }
         update(tick);
-        const auto synchronize = [&](auto sync_backend) {
-            sync_backend();
-            session.ConfirmBackendSynchronized();
-        };
-        if (tick == 1) {
-            ExpectRefusal([&] { synchronize([] { throw std::runtime_error("injected synchronization failure"); }); },
-                          "injected synchronization failure");
-            // A failed backend synchronization leaves this commit pending. Retry it without another Advance.
+        if (coordinate && tick == 1) {
+            // Lift the free body so the real backend fails while refreshing tyre forces.
+            system.CopyContinuousState(ctx, state);
+            auto lifted = state;
+            const auto& model = assembly.model();
+            lifted[model.GetFreeBodyPositionRange(model.GetRigidBodyByName("car1")).start() + 6] -= 1.;
+            system.SetContinuousState(ctx, lifted);
+            ExpectRefusal([&] { integration.Synchronize(); }, "normal force must be positive");
             ExpectRefusal([&] { session.RequireReadyToAdvance(); }, "synchron");
             ExpectRefusal([&] { (void)session.ApplyUpdate(ctx, path, target_speed); }, "synchron");
+            const std::array blocked{ctx.time_seconds(), session.next_event_time_seconds()};
+            ExpectRefusal([&] { integration.Advance(blocked.back(), blocked); }, "synchronize");
             Require(ctx.time_seconds() == times.back(), "failed synchronization advanced time");
             check_held(ctx.held_inputs(), previous);
+            system.SetContinuousState(ctx, state);
         }
-        synchronize([&] { integration.Synchronize(); });
+        integration.Synchronize();
+        session.ConfirmBackendSynchronized();
     }
     (void)session.Observe(ctx);
-    Require(decisions == 3 && ctx.time_seconds() == .030 && session.next_event_time_seconds() == ctx.time_seconds(),
+    Require(decisions == 3 && integration.ledger().epoch_count() == 6 &&
+                ctx.time_seconds() == .030 && session.next_event_time_seconds() == ctx.time_seconds(),
             "terminal sample must not submit a command");
 }
 }  // namespace
@@ -182,7 +206,12 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
 int main(int argc, char** argv) {
     try {
         if (argc != 3) throw std::invalid_argument("expected data root and controller parameters");
-        Run(argv[1], argv[2]);
+        Run(argv[1], argv[2], cfg::OdeIntegrationParameters{
+            cfg::OdeIntegrationMethod::kCvodeBdf5, 1e-7, 1e-8, 1e-8, 1e-6, 1e-3});
+        constexpr orvd::integrators::CoordinateNewtonScales scales{1e-8, 1e-7, 1e-6, 10};
+        Run(argv[1], argv[2], cfg::NewmarkIntegrationParameters{
+            25'000, {12, scales, scales, scales, {}, {1e-8, 1e-8, 3e4}}});
+        Run(argv[1], argv[2], cfg::ZhaiIntegrationParameters{25'000});
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());

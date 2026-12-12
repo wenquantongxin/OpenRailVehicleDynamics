@@ -50,10 +50,11 @@ auto OdeConfiguration(configuration::OdeIntegrationMethod method,
         {configuration::OdeIntegrationParameters{method, 1e-10, 1e-10, 1e-10, 1e-9}, 10000}, system);
 }
 
-std::array<integrators::SystemIntegrationMethodConfiguration, 2> MechanicalMethods() {
+std::array<integrators::SystemIntegrationMethodConfiguration, 2> MechanicalMethods(int nz) {
     const integrators::CoordinateNewtonScales scales{1, 1, 1, 1};
-    const integrators::NewmarkNewtonConfiguration newton{12, scales, scales, scales, {1, 1, 1}};
-    return {integrators::NewmarkConfiguration{0.01, newton}, integrators::ZhaiConfiguration{0.01}};
+    const auto ones = Eigen::VectorXd::Ones(nz);
+    return {integrators::NewmarkConfiguration{0.01, {12, scales, scales, scales, ones, ones, ones}},
+            integrators::ZhaiConfiguration{0.01}};
 }
 
 std::vector<double> ReadRow(std::istream& input) {
@@ -93,7 +94,7 @@ void CheckRunWithNoContinuousState(const fs::path& directory) {
             work.at("integration_statistics").at("successful_internal_step_count") == 0 &&
             work.at("total_right_hand_side_evaluation_count") == 0 &&
             run.timings().total_wall_seconds() == 0, "clock samples record no numerical work");
-    for (auto method : MechanicalMethods()) {
+    for (auto method : MechanicalMethods(system.internal_state_range().size())) {
         auto context = system.CreateDefaultRuntimeContext(0.0);
         VehicleIntegration mechanical(integrators::SystemIntegrationConfiguration{std::move(method)},
                                       system, plan, *context, stop, no_failure_archive);
@@ -181,7 +182,7 @@ void CheckRunWithOnlyInternalForce() {
                     "a series element between world and a stationary body follows Maxwell relaxation");
         }
     }
-    for (auto method : MechanicalMethods()) {
+    for (auto method : MechanicalMethods(system.internal_state_range().size())) {
         const auto* name = std::holds_alternative<integrators::NewmarkConfiguration>(method) ? "newmark" : "zhai";
         auto context = system.CreateDefaultRuntimeContext(0.0);
         bool statistics_unavailable = false;

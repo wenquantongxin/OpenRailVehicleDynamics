@@ -7,15 +7,14 @@
 
 namespace orvd::integrators::internal {
 
-// Validate before evaluating dynamics. Force scales apply only to force states.
-void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int series_force_state_count);
+// Validate before evaluating dynamics.
+void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int nz);
 
-// Expand Newton scales over the finalized model's coordinate blocks and the
-// system's series-force range. The model outlives this view.
+// Expand Newton scales over the finalized model's coordinate blocks and
+// append the internal-state scales in z order. The model outlives this view.
 class NewmarkCoordinateLayout final {
    public:
-    NewmarkCoordinateLayout(const multibody_model::MultibodyModel& model,
-                            int series_force_state_size);
+    NewmarkCoordinateLayout(const multibody_model::MultibodyModel& model, int nz);
 
     [[nodiscard]] NewmarkCoreConfiguration Expand(
         const NewmarkConfiguration& configuration,

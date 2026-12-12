@@ -155,7 +155,7 @@ void CheckTerminalFailures() {
 }  // namespace
 
 int main() {
-    if (test::RunBasicCoordinateAdvancerContract<NewmarkContinuousStateAdvancer>() != 0) return 1;
+    if (RunBasicCoordinateAdvancerContract<NewmarkContinuousStateAdvancer>() != 0) return 1;
     try {
         CheckRecoveryClockAndPublication();
         CheckTerminalFailures();

@@ -3,6 +3,9 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+
+#include <Eigen/Core>
+
 #include "orvd/integrators/system_integration_configuration.h"
 
 namespace orvd::integrators::test {
@@ -26,10 +29,9 @@ inline SystemIntegrationMethodConfiguration OdeMethod(
         default: throw std::invalid_argument("test requires an ODE method");
     }
 }
-inline NewmarkConfiguration NewmarkSettings(double h, double scale = 1e-11) {
-    return {h, {12, {scale, scale, scale, 1.0},
-                    {scale, scale, scale, 1.0},
-                    {scale, scale, scale, 1.0},
-                    {scale, scale, 1.0}}};
+inline NewmarkConfiguration NewmarkSettings(double h, int nz, double scale = 1e-11) {
+    const CoordinateNewtonScales coordinate{scale, scale, scale, 1.0};
+    const auto internal = Eigen::VectorXd::Constant(nz, scale);
+    return {h, {12, coordinate, coordinate, coordinate, internal, internal, Eigen::VectorXd::Ones(nz)}};
 }
 }  // namespace orvd::integrators::test

@@ -26,12 +26,30 @@ auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
 integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const configuration::IntegrationParameters& parameters,
     const system_assembly::SystemInstance& system) {
+    const auto& states = system.internal_state_layout();
+    configuration::RequireValidIntegrationParameters(
+        parameters, states.series_force.size != 0, states.tyre_lateral_force.size != 0);
     const auto budget = parameters.maximum_internal_steps_per_advance;
     if (const auto* newmark = std::get_if<configuration::NewmarkIntegrationParameters>(
             &parameters.method)) {
         const double step_seconds = configuration::IntegrationStepSeconds(newmark->step_size_nanoseconds);
+        const auto& solver = newmark->newton;
+        using Scales = configuration::ForceNewtonScales;
+        const auto expand = [&](double Scales::*member) {
+            Eigen::VectorXd values(states.size());
+            const auto fill = [&](auto range, double scale) {
+                values.segment(range.start, range.size).setConstant(scale);
+            };
+            fill(states.series_force, solver.force.*member);
+            fill(states.tyre_lateral_force, solver.tyre.*member);
+            return values;
+        };
         return integrators::SystemIntegrationConfiguration{
-            integrators::NewmarkConfiguration{step_seconds, newmark->newton}, budget};
+            integrators::NewmarkConfiguration{
+                step_seconds, {solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion,
+                               expand(&Scales::correction), expand(&Scales::residual),
+                               expand(&Scales::reference)}},
+            budget};
     }
     if (const auto* zhai = std::get_if<configuration::ZhaiIntegrationParameters>(
             &parameters.method)) {

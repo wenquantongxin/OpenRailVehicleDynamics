@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <string>
 
+#include <Eigen/Core>
+
 namespace orvd::integrators {
 
 /// Dimensional Newton scales, not local integration error tolerances.
@@ -15,15 +17,6 @@ struct CoordinateNewtonScales final {
     double acceleration_reference{};
 
     bool operator==(const CoordinateNewtonScales&) const = default;
-};
-
-/// Scales for series spring-damper force states, all in N.
-struct SeriesForceNewtonScales final {
-    double correction{};
-    double residual{};
-    double reference{};
-
-    bool operator==(const SeriesForceNewtonScales&) const = default;
 };
 
 struct NewmarkNewtonConfiguration final {
@@ -38,9 +31,11 @@ struct NewmarkNewtonConfiguration final {
     /// supplied state, so rounding may change the reference and expanded scales.
     /// The reference and scales are committed together only on success.
     CoordinateNewtonScales quaternion;
-    /// Series spring-damper internal forces. Unused when there are no force states.
-    SeriesForceNewtonScales force;
-    bool operator==(const NewmarkNewtonConfiguration&) const = default;
+    /// Each vector has one positive finite scale per component of z, in that
+    /// component's units. All three are empty when z is empty.
+    Eigen::VectorXd internal_state_correction_scales;
+    Eigen::VectorXd internal_state_residual_scales;
+    Eigen::VectorXd internal_state_reference_scales;
 };
 
 // A parameter's name follows its member through validation, file I/O and editing.
@@ -58,8 +53,6 @@ inline constexpr IntegrationParameterField kTranslation{
 inline constexpr IntegrationParameterField kAngle{"angle", &NewmarkNewtonConfiguration::angle};
 inline constexpr IntegrationParameterField kQuaternion{
     "quaternion", &NewmarkNewtonConfiguration::quaternion};
-inline constexpr IntegrationParameterField kForce{"force", &NewmarkNewtonConfiguration::force};
-inline constexpr std::array kCoordinateFamilies{kTranslation, kAngle, kQuaternion};
 
 inline constexpr IntegrationParameterField kPositionCorrection{
     "position_correction", &CoordinateNewtonScales::position_correction};
@@ -71,14 +64,6 @@ inline constexpr IntegrationParameterField kAccelerationReference{
     "acceleration_reference", &CoordinateNewtonScales::acceleration_reference};
 inline constexpr std::array kCoordinateScales{
     kPositionCorrection, kVelocityCorrection, kAccelerationResidual, kAccelerationReference};
-
-inline constexpr IntegrationParameterField kCorrection{
-    "correction", &SeriesForceNewtonScales::correction};
-inline constexpr IntegrationParameterField kResidual{
-    "residual", &SeriesForceNewtonScales::residual};
-inline constexpr IntegrationParameterField kReference{
-    "reference", &SeriesForceNewtonScales::reference};
-inline constexpr std::array kForceScales{kCorrection, kResidual, kReference};
 }  // namespace newton_fields
 
 // A declared Newton parameter, with its scale family when it belongs to one.
@@ -88,8 +73,10 @@ struct NewtonParameterError : std::invalid_argument {
     std::string field;
 };
 
-void RequireValidNewtonParameters(const NewmarkNewtonConfiguration& solver,
-                                  bool include_series_force_parameters);
+void RequireValidNewtonCoordinates(int maximum_iterations,
+                                   const CoordinateNewtonScales& translation,
+                                   const CoordinateNewtonScales& angle,
+                                   const CoordinateNewtonScales& quaternion);
 
 struct NewmarkConfiguration final {
     /// Positive finite nominal and maximum step size, in seconds.

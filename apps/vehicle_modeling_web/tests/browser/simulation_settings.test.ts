@@ -27,6 +27,7 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
   assert.equal(await page.locator('[data-property^="newton.scales.force."]').count(), 0);
+  assert.equal(await page.locator('[data-property^="newton.scales.tyre."]').count(), 0);
   const duration = page.locator('[data-property="duration_seconds"] input');
   await duration.fill('20');
   await duration.press('Enter');
@@ -57,4 +58,35 @@ test('both kinds of series force element link to the settings for all their inte
   const section = panel.locator('.property-section').filter({ has: page.getByRole('heading', { name: /作用于全部 14 个串联力元的内力状态/ }) });
   await section.getByText('Series force correction (N)', { exact: true }).waitFor();
   assert.equal(await section.getByRole('textbox').count(), 3);
+});
+
+test('a partial Newmark tyre draft reopens with the missing scale located for editing', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /VTT/ }).click();
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
+  await page.locator('[data-property="method"] select').selectOption('newmark');
+  await page.getByText('Tyre lateral force residual (N)', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: /作用于全部 12 个轮胎的横向力状态/ }).waitFor();
+  const scales = page.locator('[data-property^="newton.scales.tyre."] input');
+  const values = () => scales.evaluateAll(inputs => inputs.map(input => Number((input as HTMLInputElement).value)));
+  assert.deepEqual(await values(), [1e-8, 1e-8, 3e4]);
+  const residual = page.locator('[data-property="newton.scales.tyre.residual"] input');
+  await residual.fill('0');
+  await residual.press('Enter');
+  await page.getByRole('button', { name: /Check failed/ }).waitFor();
+  await page.getByRole('button', { name: 'Save as 另存为', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save as' });
+  await save.getByRole('textbox').fill('tyre_scales');
+  await save.getByRole('button', { name: 'Save 保存' }).click();
+  await save.waitFor({ state: 'detached' });
+
+  await page.goto(`${origin}/?project=tyre_scales`);
+  await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
+  await page.locator('[data-property="newton.scales.tyre.residual"] input:focus').waitFor();
+  assert.deepEqual(await values(), [1e-8, 0, 3e4]);
+  await residual.fill('2e-8');
+  await residual.press('Enter');
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
 });

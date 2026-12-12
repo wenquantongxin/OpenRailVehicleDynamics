@@ -257,8 +257,8 @@ Configuration Settings(Recipe recipe, const SystemFixture& fixture, double h,
                        std::size_t budget = 1000000) {
     if (recipe == Recipe::kZhai) return Configuration{ZhaiConfiguration{h}, budget};
     Expect(recipe == Recipe::kNewmark, "test requires a basic mechanical recipe");
-    static_cast<void>(fixture);
-    return Configuration{orvd::integrators::test::NewmarkSettings(h), budget};
+    const int nz = fixture.system->internal_state_range().size();
+    return Configuration{orvd::integrators::test::NewmarkSettings(h, nz), budget};
 }
 
 std::unique_ptr<SystemContinuousStateAdvancer> Make(
@@ -521,10 +521,11 @@ void CheckRpyFailureTransaction(Recipe recipe) {
 void CheckNewmarkRealRecovery() {
     SliderMaxwellFixture fixture;
     const auto initial = fixture.ExactPhysicalState(0.0);
-    auto configuration = orvd::integrators::test::NewmarkSettings(0.125, 0.01);
+    const int nz = fixture.system->internal_state_range().size();
+    auto configuration = orvd::integrators::test::NewmarkSettings(0.125, nz, 0.01);
     configuration.nonlinear_solver.maximum_iterations = 1;
     configuration.nonlinear_solver.translation.acceleration_residual = 1e-7;
-    configuration.nonlinear_solver.force.residual = 1e-7;
+    configuration.nonlinear_solver.internal_state_residual_scales.setConstant(1e-7);
     auto trial = fixture.system->CreateDefaultRuntimeContext(0.0);
     orvd::integrators::internal::SystemCoordinateProblem problem(
         *fixture.system, *fixture.plan, *trial, NoCallTimeAppliedForces{});
@@ -662,6 +663,66 @@ void CheckOrders(const std::vector<double>& errors, const std::string& label) {
     }
 }
 
+void CheckZhaiPeriodicRestart() {
+    SystemFixture oscillator;
+    auto& model = oscillator.model;
+    const auto mass = model.AddRigidBody("mass", Inertia());
+    const auto frame = model.body_frame(mass);
+    model.AddPrismaticJoint("slide", model.world_frame(), frame, Eigen::Vector3d::UnitX(), 0.0);
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.translational_spring_dampers.push_back(
+        {"spring", {model.world_frame()}, {frame}, Eigen::Vector3d::UnitX(), Eigen::Vector3d::Zero()});
+    oscillator.Finish(std::move(elements));
+
+    // q'' = -q. Each column starts with empty history. At h = 1 the physical
+    // state (q,v) is also the dimensionless state (q,hv).
+    auto state = oscillator.system->CreateDefaultRuntimeContext(0.0);
+    const auto start = [&](const Eigen::Vector2d& initial, double h) {
+        oscillator.system->SetTimeAndContinuousState(*state, 0.0, initial);
+        return Make(oscillator, *state, Settings(Recipe::kZhai, oscillator, h));
+    };
+    for (const int steps : {1, 3, 6}) {
+        Eigen::Matrix2d period;
+        for (int column = 0; column < 2; ++column) {
+            auto advancer = start(Eigen::Vector2d::Unit(column), 1.0);
+            advancer->AdvanceTo(steps);
+            period.col(column) = Physical(oscillator, *state);
+        }
+        Near(period.determinant(), 1.5, 1e-14, "one startup per period expands phase area");
+        if (steps == 3) {
+            Eigen::Matrix2d expected;
+            expected << -1, 0, -0.25, -1.5;
+            Near((period - expected).norm(), 0, 1e-14, "three-step Zhai period matrix");
+        }
+    }
+    const Eigen::Vector2d initial(0, 1);
+    {
+        auto advancer = start(initial, 1.0);
+        const auto samples = advancer->AdvanceToWithDenseStateSamples(6, std::array{0., 3., 6.});
+        Expect(samples.col(2) == Eigen::Vector2d(0, 1.5), "sampling must preserve Zhai history");
+    }
+    for (bool restart : {false, true}) {
+        auto advancer = start(initial, 1.0);
+        advancer->AdvanceTo(3);
+        if (restart) advancer->SynchronizeAfterAcceptedContextChange();
+        advancer->AdvanceTo(6);
+        Expect(Physical(oscillator, *state) == Eigen::Vector2d(0, restart ? 2.25 : 1.5),
+               "only explicit synchronization may restart equal steps");
+    }
+
+    // Fixed event times and horizon, refining only the integration grid.
+    std::vector<double> errors;
+    for (int steps : {16, 32, 64, 128}) {
+        auto advancer = start(initial, 0.5 / steps);
+        for (int i = 1; i <= 4; ++i) {
+            advancer->AdvanceTo(0.5 * i);
+            if (i < 4) advancer->SynchronizeAfterAcceptedContextChange();
+        }
+        errors.push_back((Physical(oscillator, *state) - Eigen::Vector2d(std::sin(2.), std::cos(2.))).norm());
+    }
+    CheckOrders(errors, "periodically restarted Zhai oscillator");
+}
+
 void CheckRealFactoryConvergence(Recipe recipe, const std::string& name) {
     constexpr double end = 1.0;
     FreeTopFixture top;
@@ -743,6 +804,7 @@ int main() {
         }
         CheckNewmarkRealRecovery();
         CheckNewmarkFailureClassification();
+        CheckZhaiPeriodicRestart();
         VerifyBasicSystemHeldInputSynchronization();
         std::cout << "basic system continuous-state advancer checks passed\n";
         return 0;

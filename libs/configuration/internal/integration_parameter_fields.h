@@ -25,6 +25,32 @@ inline constexpr integrators::IntegrationParameterField kTyreTolerance{
 inline constexpr std::array kRequiredOdeTolerances{
     kRelativeTolerance, kPositionTolerance, kVelocityTolerance, kForceTolerance};
 
+namespace newton_fields {
+using integrators::IntegrationParameterField;
+using integrators::newton_fields::kAccelerationReference;
+using integrators::newton_fields::kAccelerationResidual;
+using integrators::newton_fields::kCoordinateScales;
+using integrators::newton_fields::kPositionCorrection;
+using integrators::newton_fields::kVelocityCorrection;
+
+inline constexpr IntegrationParameterField kMaximumIterations{
+    integrators::newton_fields::kMaximumIterations.name, &NewmarkNewtonParameters::maximum_iterations};
+inline constexpr IntegrationParameterField kTranslation{
+    integrators::newton_fields::kTranslation.name, &NewmarkNewtonParameters::translation};
+inline constexpr IntegrationParameterField kAngle{
+    integrators::newton_fields::kAngle.name, &NewmarkNewtonParameters::angle};
+inline constexpr IntegrationParameterField kQuaternion{
+    integrators::newton_fields::kQuaternion.name, &NewmarkNewtonParameters::quaternion};
+inline constexpr std::array kCoordinateFamilies{kTranslation, kAngle, kQuaternion};
+
+inline constexpr IntegrationParameterField kForce{"force", &NewmarkNewtonParameters::force};
+inline constexpr IntegrationParameterField kTyre{"tyre", &NewmarkNewtonParameters::tyre};
+inline constexpr IntegrationParameterField kCorrection{"correction", &ForceNewtonScales::correction};
+inline constexpr IntegrationParameterField kResidual{"residual", &ForceNewtonScales::residual};
+inline constexpr IntegrationParameterField kReference{"reference", &ForceNewtonScales::reference};
+inline constexpr std::array kForceScales{kCorrection, kResidual, kReference};
+}  // namespace newton_fields
+
 [[nodiscard]] std::string NewtonParameterPath(std::string_view family, std::string_view field);
 
 }  // namespace orvd::configuration::internal

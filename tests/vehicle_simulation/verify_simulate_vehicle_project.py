@@ -235,15 +235,20 @@ def check_project_scene(directory, project):
     return scene, rows
 
 
+def coordinate_parameters(root, method):
+    configuration = root / "tools/dynamics_qualification/integration_configurations"
+    parameters = read_json(configuration / (method + "_explicit_trial.json"))
+    del parameters["schema_version"]
+    return parameters
+
+
 def verify_integration_methods(command, template, root, scratch):
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
         project = read_json(template)
         settings = project["run"]["simulation"]
         fixed_step = method in ("newmark", "zhai")
         if fixed_step:
-            configuration = root / "tools/dynamics_qualification/integration_configurations"
-            integration = read_json(configuration / (method + "_explicit_trial.json"))
-            del integration["schema_version"]
+            integration = coordinate_parameters(root, method)
             if method == "newmark":
                 integration["newton"]["scales"]["force"] = {"correction": 0, "residual": -1, "reference": 0}
             settings["integration"] = integration
@@ -370,26 +375,39 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
             layout = metadata["assembled_state_and_force_layout"]
             assert layout["series_force_state_count"] == 0 and layout["tyre_lateral_force_state_count"] == 1
 
-    # A free body has seven positions and six velocities before the two internal states.
+    # The tyre follows both series forces, after seven positions and six velocities.
     model["vehicle_definition"]["series_spring_viscous_dampers"] = [
-        dict(name="series", reference_frame_name="world", opposite_frame_name="body", axis="longitudinal",
-             series_stiffness_newtons_per_meter=10, series_damping_newton_seconds_per_meter=2)]
+        dict(name=name, reference_frame_name="world", opposite_frame_name="body", axis="longitudinal",
+             series_stiffness_newtons_per_meter=10, series_damping_newton_seconds_per_meter=2)
+        for name in ("first", "second")]
     model["initial_state"]["series_spring_viscous_dampers"] = [
-        dict(element_name="series", reference_end_axial_force_newtons=7)]
+        dict(element_name="first", reference_end_axial_force_newtons=7),
+        dict(element_name="second", reference_end_axial_force_newtons=-3)]
     model["initial_state"]["tyre_lateral_forces"][0]["lateral_force_newtons"] = -13
-    write_json(source, project)
-    mixed = scratch / "mixed-states"
-    simulate(command, source, root, mixed)
-    layout = read_json(mixed / "metadata.json")["numerical_execution_contract"]["coordinate_layout"]
-    assert [(b["owner"], b["internal_state_start"], b["physical_state_start"])
-            for b in layout["coordinate_blocks"] if "internal_state_start" in b] == [
-        ("series", 0, 13), ("tyre", 1, 14)]
-    with result_reader(reader, mixed) as query:
-        table = "continuous_states.tsv"
-        channels = query("list_channels", table=table)["channels"]
-        assert [(c["column_name"], c["object"], c["quantity"]) for c in channels[13:]] == [
-            ("z.0", "series", "internal_force"), ("z.1", "tyre", "lateral_force_newtons")]
-        assert query("read_sample", table=table, channel_indices=[13, 14], time_nanoseconds=0)["values"] == [7, -13]
+    for method in (settings["integration"]["method"], "newmark", "zhai"):
+        mixed = scratch / ("mixed-" + method)
+        if method in ("newmark", "zhai"):
+            settings["integration"] = coordinate_parameters(root, method)
+        if method == "newmark":
+            write_json(source, project)
+            failed = simulate(command, source, root, mixed, success=False)
+            assert "simulation_settings.newton.scales.tyre.correction" in failed.stderr, failed
+            settings["integration"]["newton"]["scales"]["tyre"] = dict(correction=1e-8, residual=2e-8, reference=3e4)
+        write_json(source, project)
+        simulate(command, source, root, mixed)
+        contract = read_json(mixed / "metadata.json")["numerical_execution_contract"]
+        assert all(contract[k] == v for k, v in settings["integration"].items() if k != "method")
+        assert [(b["owner"], b["internal_state_start"], b["physical_state_start"])
+                for b in contract["coordinate_layout"]["coordinate_blocks"] if "internal_state_start" in b] == [
+            ("first", 0, 13), ("second", 1, 14), ("tyre", 2, 15)]
+        with result_reader(reader, mixed) as query:
+            table = "continuous_states.tsv"
+            channels = query("list_channels", table=table)["channels"]
+            assert [(c["column_name"], c["object"], c["quantity"]) for c in channels[13:]] == [
+                ("z.0", "first", "internal_force"), ("z.1", "second", "internal_force"),
+                ("z.2", "tyre", "lateral_force_newtons")]
+            assert query("read_sample", table=table, channel_indices=[13, 14, 15],
+                         time_nanoseconds=0)["values"] == [7, -3, -13]
 
 
 def verify_refusals(command, template, root, scratch):

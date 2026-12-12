@@ -50,22 +50,12 @@ void ValidateConfiguration(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
     system_assembly::SystemRuntimeContext& accepted) {
-    // Scalar checks precede model binding and every backend/worker allocation.
+    // Check method parameters before model binding and backend allocation.
     const auto z = system.internal_state_range();
-    const int series_count = system.series_spring_damper_force_state_range().size();
-    const int tyre_count = system.tyre_lateral_force_state_range().size();
     std::visit([&](const auto& method) {
         using Method = std::decay_t<decltype(method)>;
-        if constexpr (!requires { method.tolerances; }) {
-            if (tyre_count != 0) {
-                constexpr auto name = std::is_same_v<Method, NewmarkConfiguration>
-                    ? method_words::kNewmark : method_words::kZhai;
-                throw std::invalid_argument(std::string(name) +
-                                            " does not support tyre lateral force states");
-            }
-        }
         if constexpr (std::is_same_v<Method, NewmarkConfiguration>) {
-            internal::ValidateNewmarkConfiguration(method, series_count);
+            internal::ValidateNewmarkConfiguration(method, z.size());
         } else if constexpr (std::is_same_v<Method, ZhaiConfiguration>) {
             if (!std::isfinite(method.step_size_seconds) || method.step_size_seconds <= 0.0) {
                 throw std::invalid_argument("zhai.step_size_seconds must be positive and finite");
@@ -80,7 +70,7 @@ void ValidateConfiguration(
     const auto v = system.generalized_velocities_state_range();
     if (q.start() != 0 || q.size() != model.num_generalized_positions() ||
         v.start() != q.size() || v.size() != model.num_generalized_velocities() ||
-        z.start() != q.size() + v.size() || z.size() != series_count + tyre_count ||
+        z.start() != q.size() + v.size() ||
         z.start() + z.size() != system.continuous_state_size()) {
         throw std::invalid_argument("system integration: unsupported continuous_state layout");
     }
@@ -114,7 +104,7 @@ void ValidateConfiguration(
                 throw std::invalid_argument("system integration: initial coordinate rates must be finite");
             }
             if constexpr (std::is_same_v<Method, NewmarkConfiguration>) {
-                const internal::NewmarkCoordinateLayout layout(model, series_count);
+                const internal::NewmarkCoordinateLayout layout(model, z.size());
                 (void)layout.Expand(method, positions);
             }
         }

@@ -99,13 +99,15 @@ struct Fixture {
     }
 };
 
-NewmarkConfiguration Configuration() {
+NewmarkConfiguration Configuration(int nz = 1) {
     NewmarkConfiguration result;
     result.nominal_step_size_seconds = 0.001;
     result.nonlinear_solver.translation = {1e-8, 2e-8, 3e-8, 4.0};
     result.nonlinear_solver.angle = {5e-8, 6e-8, 7e-8, 8.0};
     result.nonlinear_solver.quaternion = {9e-8, 10e-8, 11e-8, 12.0};
-    result.nonlinear_solver.force = {13e-8, 14e-8, 15.0};
+    result.nonlinear_solver.internal_state_correction_scales = Eigen::VectorXd::Constant(nz, 13e-8);
+    result.nonlinear_solver.internal_state_residual_scales = Eigen::VectorXd::Constant(nz, 14e-8);
+    result.nonlinear_solver.internal_state_reference_scales = Eigen::VectorXd::Constant(nz, 15.0);
     return result;
 }
 
@@ -124,12 +126,28 @@ void CheckBlock(const NewmarkCoreConfiguration& expanded, int start, int size,
     }
 }
 
+void CheckInternalScales(const NewmarkCoreConfiguration& expanded, int nq,
+                         const NewmarkNewtonConfiguration& input) {
+    const auto& solver = expanded.nonlinear_solver;
+    const auto nz = input.internal_state_reference_scales.size();
+    Expect(solver.internal_state_correction_scales.size() == nz &&
+           solver.internal_state_residual_scales.size() == nz &&
+           solver.unknown_reference_scales.size() == nq + nz &&
+           solver.internal_state_correction_scales == input.internal_state_correction_scales &&
+           solver.internal_state_residual_scales == input.internal_state_residual_scales &&
+           solver.unknown_reference_scales.tail(nz) == input.internal_state_reference_scales,
+           "internal scales must follow the component order of z");
+}
+
 void VerifyLayoutAndTypes() {
     Fixture fixture;
-    const auto input = Configuration();
+    auto input = Configuration(2);
+    input.nonlinear_solver.internal_state_correction_scales[1] = 16e-5;
+    input.nonlinear_solver.internal_state_residual_scales[1] = 17e-5;
+    input.nonlinear_solver.internal_state_reference_scales[1] = 18e3;
     const int nq = fixture.model.num_generalized_positions();
     const auto physical = fixture.State();
-    NewmarkCoordinateLayout layout(fixture.model, 1);
+    NewmarkCoordinateLayout layout(fixture.model, 2);
     const auto expanded = layout.Expand(input, physical.head(nq));
     Expect(expanded.nonlinear_solver.position_correction_scales.size() == nq,
            "all coordinate ranges covered");
@@ -148,10 +166,7 @@ void VerifyLayoutAndTypes() {
     check_joint(fixture.revolute, JointType::kRevolute, input.nonlinear_solver.angle);
     check_joint(fixture.ball, JointType::kBallRpy, input.nonlinear_solver.angle);
     check_joint(fixture.weld, JointType::kWeld, input.nonlinear_solver.angle);
-    Expect(expanded.nonlinear_solver.internal_state_correction_scales[0] == input.nonlinear_solver.force.correction &&
-           expanded.nonlinear_solver.internal_state_residual_scales[0] == input.nonlinear_solver.force.residual &&
-           expanded.nonlinear_solver.unknown_reference_scales[nq] == input.nonlinear_solver.force.reference,
-           "force scales do not fill all three internal-state blocks");
+    CheckInternalScales(expanded, nq, input.nonlinear_solver);
 
     Fixture foreign;
     Reject([&] { (void)fixture.model.GetJointType(foreign.slider); }, "foreign joint handle accepted");
@@ -171,16 +186,11 @@ void VerifyLayoutAndTypes() {
     underflow.nonlinear_solver.quaternion.velocity_correction = std::numeric_limits<double>::denorm_min();
     Reject([&] { (void)layout.Expand(underflow, small_reference); }, "expanded scale underflow accepted");
 
-    Fixture empty(false);
-    const auto empty_state = empty.State();
-    auto unused_invalid = input;
-    unused_invalid.nonlinear_solver.force = {0.0, -1.0, std::numeric_limits<double>::infinity()};
-    const auto empty_expanded = NewmarkCoordinateLayout(empty.model, 0).Expand(unused_invalid, empty_state.head(nq));
-    Expect(empty_expanded.nonlinear_solver.internal_state_residual_scales.size() == 0 &&
-           empty_expanded.nonlinear_solver.unknown_reference_scales.size() == nq,
-           "empty internal-state layout rejected");
-    Reject([&] { (void)layout.Expand(unused_invalid, physical.head(nq)); },
-           "invalid scales accepted for a nonempty force state");
+    const auto empty = Configuration(0);
+    NewmarkCoordinateLayout empty_layout(fixture.model, 0);
+    CheckInternalScales(empty_layout.Expand(empty, physical.head(nq)), nq, empty.nonlinear_solver);
+    Reject([&] { (void)empty_layout.Expand(input, physical.head(nq)); },
+           "nonempty scales accepted without internal states");
 
     // All geometry families are validated even when a scalar oscillator uses
     // only a revolute coordinate.
@@ -189,7 +199,7 @@ void VerifyLayoutAndTypes() {
     scalar.AddRevoluteJoint("joint", scalar.world_frame(), scalar.body_frame(rotor), Eigen::Vector3d::UnitZ(), 0.0);
     scalar.Finalize();
     for (auto family : {&NewmarkNewtonConfiguration::translation, &NewmarkNewtonConfiguration::quaternion}) {
-        auto invalid = input;
+        auto invalid = empty;
         (invalid.nonlinear_solver.*family).position_correction = 0.0;
         Reject([&] { (void)NewmarkCoordinateLayout(scalar, 0).Expand(invalid, Eigen::VectorXd::Zero(1)); },
                "unused coordinate family allowed zero");
@@ -211,6 +221,7 @@ void VerifyReferenceScaleTransaction() {
     changed[first] = -4.0;
     changed[second] = 5.0;
     advancer.ReinitializeAfterExternalChange(0.2, changed);
+    CheckInternalScales(advancer.expanded_configuration(), problem.coordinate_size(), config.nonlinear_solver);
     CheckBlock(advancer.expanded_configuration(), first, 4, config.nonlinear_solver.quaternion, 4.0);
     CheckBlock(advancer.expanded_configuration(), second, 4, config.nonlinear_solver.quaternion, 5.0);
     Eigen::VectorXd endpoint(state.size());
@@ -226,6 +237,7 @@ void VerifyReferenceScaleTransaction() {
     try { advancer.ReinitializeAfterExternalChange(0.4, failing); }
     catch (const std::exception&) { failed = true; }
     Expect(failed, "overflowing physical initialization unexpectedly succeeded");
+    CheckInternalScales(advancer.expanded_configuration(), problem.coordinate_size(), config.nonlinear_solver);
     advancer.CopyCurrentState(endpoint);
     Expect((endpoint.array() == accepted.array()).all() && advancer.current_time_seconds() == 0.201,
            "failed synchronization published a new endpoint");
@@ -256,6 +268,20 @@ void VerifyPublicBoundary() {
     };
     // This physical state fails on its first RHS. Configuration refusals below
     // must therefore occur before any attempted initialization evaluation.
+    for (auto member : {&NewmarkNewtonConfiguration::internal_state_correction_scales,
+                        &NewmarkNewtonConfiguration::internal_state_residual_scales,
+                        &NewmarkNewtonConfiguration::internal_state_reference_scales}) {
+        auto trial = Configuration();
+        auto& scales = trial.nonlinear_solver.*member;
+        const auto attempt = [&] { (void)construct(SystemIntegrationConfiguration(trial)); };
+        for (double value : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+            scales[0] = value;
+            Reject(attempt, "invalid internal scale accepted before RHS");
+        }
+        scales.resize(0);
+        Reject(attempt, "missing internal scale accepted before RHS");
+    }
     auto invalid = Configuration();
     invalid.nonlinear_solver.translation.position_correction = 0.0;
     Reject([&] { (void)construct(SystemIntegrationConfiguration(invalid)); },
@@ -320,11 +346,10 @@ void VerifyPublicBoundary() {
 
     Fixture empty(false);
     auto empty_context = empty.system->CreateDefaultRuntimeContext(0.0);
-    invalid = Configuration();
-    invalid.nonlinear_solver.force.reference = 0.0;
+    const auto no_internal_state = Configuration(0);
     SystemContinuousStateAdvancer empty_advancer(*empty.system, *empty.plan, *empty_context,
-        SystemIntegrationConfiguration(invalid), NoCallTimeAppliedForces{});
-    empty_advancer.AdvanceTo(invalid.nominal_step_size_seconds);
+        SystemIntegrationConfiguration(no_internal_state), NoCallTimeAppliedForces{});
+    empty_advancer.AdvanceTo(no_internal_state.nominal_step_size_seconds);
 
     // Compare a real ABA exception with the one crossing the system boundary:
     // neither its dynamic type nor original message may be recategorized.
@@ -348,7 +373,7 @@ void VerifyPublicBoundary() {
     bool unchanged = false;
     try {
         SystemContinuousStateAdvancer rejected(*singular.system, *singular.plan, *singular_context,
-            SystemIntegrationConfiguration(Configuration()), NoCallTimeAppliedForces{});
+            SystemIntegrationConfiguration(no_internal_state), NoCallTimeAppliedForces{});
     } catch (const std::exception& error) {
         unchanged = std::type_index(typeid(error)) == expected_type && error.what() == expected_message;
     }

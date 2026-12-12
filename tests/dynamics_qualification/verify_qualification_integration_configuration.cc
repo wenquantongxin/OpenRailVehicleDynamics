@@ -87,7 +87,23 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = good; altered["newton"]["quaternion_scale_convention"] = "reference_norm_multiple"; bad(altered);
     altered = good; altered["newton"]["scales"].erase("angle"); bad(altered);
     altered = good; altered["newton"]["scales"]["quaternion"]["position_correction"] = 0; bad(altered);
+    altered = good; altered["newton"]["scales"]["force"].erase("residual"); bad(altered);
     altered = good; altered["newton"]["scales"]["force"]["residual"] = "0.01"; bad(altered);
+    altered = good;
+    altered["newton"]["scales"]["force"] = {{"correction", 0}, {"residual", -1}, {"reference", 0}};
+    Write(path, altered.dump());
+    Require(dq::RequestMetadata(dq::ReadIntegrationConfiguration(path)).at("newton") == altered.at("newton"),
+            "parsing must preserve force scales before the system is known");
+    altered = good;
+    auto& tyre = altered["newton"]["scales"]["tyre"];
+    tyre = {{"correction", 1e-8}, {"residual", 2e-8}, {"reference", 3e4}};
+    Write(path, altered.dump());
+    const auto tyre_newmark = dq::ReadIntegrationConfiguration(path);
+    Require(dq::RequestMetadata(tyre_newmark).at("newton") == good.at("newton") &&
+                dq::RequestMetadata(tyre_newmark, true).at("newton") == altered.at("newton"),
+            "only active tyres should add Newton scales to the report");
+    tyre["reference"] = "30000"; bad(altered);
+    tyre.erase("reference"); bad(altered);
     altered = good; altered["newton"]["scales"]["angle"]["physical_velocity"] = 1; bad(altered);
     altered = Read(zhai_path); altered["newton"] = good.at("newton"); bad(altered);
     Write(path, R"({"schema_version":1,"method":"zhai","method":"newmark","step_size_nanoseconds":1})");
@@ -129,11 +145,26 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         Require(!dq::RequestMetadata(tyre_request).contains(tyre_field) &&
                     dq::RequestMetadata(tyre_request, true).at(tyre_field) == 1e-8,
                 "metadata must report the tyre tolerance only for an active tyre family");
+        with_tyre[tyre_field] = "1e-8"; bad(with_tyre);
+        for (const double value : {0.0, -1.0}) {
+            altered = ode_json;
+            altered["series_force_absolute_tolerance_newtons"] = value;
+            altered[tyre_field] = value;
+            Write(path, altered.dump());
+            const auto parsed = dq::ReadIntegrationConfiguration(path);
+            const auto& tolerances = std::get<orvd::configuration::OdeIntegrationParameters>(parsed.method);
+            Require(tolerances.series_force_absolute_tolerance_newtons == value &&
+                        tolerances.tyre_lateral_force_absolute_tolerance_newtons == value,
+                    "parsing must preserve internal state tolerances before the system is known");
+        }
         Require(metadata.at("integrator_recipe_identifier") == method,
                 "explicit ODE request lost its method identity");
         for (const char* field : {"relative_tolerance", "generalized_position_absolute_tolerance",
                                  "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"}) {
             altered = ode_json; altered.erase(field); bad(altered);
+            altered = ode_json; altered[field] = "1e-12"; bad(altered);
+            altered = ode_json; altered[field] = true; bad(altered);
+            if (std::string_view(field) == "series_force_absolute_tolerance_newtons") continue;
             if (std::string_view(field) != "relative_tolerance" ||
                 std::string_view(method) == "radau5") {
                 altered = ode_json;
@@ -141,8 +172,6 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                 bad(altered);
             }
             altered = ode_json; altered[field] = -1; bad(altered);
-            altered = ode_json; altered[field] = "1e-12"; bad(altered);
-            altered = ode_json; altered[field] = true; bad(altered);
         }
         altered = ode_json; altered["step_size_nanoseconds"] = 12500; bad(altered);
         altered = ode_json; altered["newton"] = good.at("newton"); bad(altered);
@@ -230,9 +259,16 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     CheckScales(newmark.newton.translation, scales.translation);
     CheckScales(newmark.newton.angle, scales.angle);
     CheckScales(newmark.newton.quaternion, scales.quaternion);
-    Require(scales.force.correction == 0.02 && scales.force.residual == 0.03 &&
-                scales.force.reference == 40000,
-            "public force family differs from the declared tool request");
+    const auto check_internal = [nz](const Eigen::VectorXd& values, double expected) {
+        Require(values.size() == nz && (values.array() == expected).all(),
+                "Newmark scales must cover the assembled internal state");
+    };
+    check_internal(scales.internal_state_correction_scales, 0.02);
+    check_internal(scales.internal_state_residual_scales, 0.03);
+    check_internal(scales.internal_state_reference_scales, 40000);
+    Require(resolved.metadata.at("newton").at("scales").at("force") ==
+                Json{{"correction", 0.02}, {"residual", 0.03}, {"reference", 40000}},
+            "metadata must retain the declared force scales even with no internal states");
     for (const char* name : {"relative_tolerance", "generalized_position_absolute_tolerance",
                             "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons",
                             "maximum_bdf_order"}) {
@@ -342,12 +378,36 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
             "no-option ODE defaults changed");
     Require(scenario_default.metadata.at("coordinate_layout") == layout,
             "scenario-default ODE lost the shared layout");
+    const auto check_series_field = [&](const auto& selected, const auto& fallback, std::string_view field) {
+        try {
+            (void)dq::ResolveIntegrationConfiguration(selected, *assembled, initial, fallback);
+            Require(empty_force_state, "nonpositive scale accepted for active series forces");
+        } catch (const std::invalid_argument& error) {
+            Require(!empty_force_state && std::string_view(error.what()).contains(field),
+                    "qualification refusal must name the active series force field");
+        }
+    };
+    auto trial_newmark = request;
+    auto& force = std::get<orvd::configuration::NewmarkIntegrationParameters>(trial_newmark.method).newton.force;
+    force = {0, 1, 1};
+    check_series_field(trial_newmark, defaults, "newton.scales.force.correction");
+    force = {1, -1, 1};
+    check_series_field(trial_newmark, defaults, "newton.scales.force.residual");
+    force = {1, 1, 0};
+    check_series_field(trial_newmark, defaults, "newton.scales.force.reference");
+    auto trial_defaults = defaults;
+    trial_defaults.series_force_absolute_tolerance_newtons = -1.0;
+    check_series_field(std::nullopt, trial_defaults, "series_force_absolute_tolerance_newtons");
     for (const auto method : {orvd::configuration::OdeIntegrationMethod::kCvodeBdf2,
                               orvd::configuration::OdeIntegrationMethod::kCvodeBdf5,
                               orvd::configuration::OdeIntegrationMethod::kRadau5}) {
         const orvd::configuration::IntegrationParameters explicit_request{
             orvd::configuration::OdeIntegrationParameters{method, 2e-11, 3e-12, 4e-12, 5e-9},
             5000000};
+        auto trial = explicit_request;
+        std::get<orvd::configuration::OdeIntegrationParameters>(trial.method)
+            .series_force_absolute_tolerance_newtons = 0.0;
+        check_series_field(trial, defaults, "series_force_absolute_tolerance_newtons");
         const auto explicit_result = dq::ResolveIntegrationConfiguration(
             explicit_request, *assembled, initial, defaults);
         Require(explicit_result.configuration.maximum_internal_steps_per_advance == 5000000 &&

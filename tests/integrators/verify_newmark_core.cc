@@ -276,6 +276,72 @@ void VerifyTrapezoidalInternalState() {
     }
 }
 
+void VerifyRelaxationPredictor() {
+    CallbackProblem relaxation(1, 1,
+        [](double, ConstVector, ConstVector, ConstVector z, MutableVector b, MutableVector g) {
+            b[0] = 0;
+            g[0] = -4 * z[0];
+        });
+    // The Euler predictor has zero correction and residual -(4h)^2 z / 2.
+    // Keep the correction scale fixed and vary only the residual scale.
+    std::vector<double> errors;
+    for (int steps : {16, 32, 64, 128}) {
+        const double h = 0.25 / steps;
+        for (bool loose : {true, false}) {
+            auto config = Configuration(relaxation, h);
+            config.nonlinear_solver.internal_state_residual_scales[0] = loose ? 1e-2 : 1e-11;
+            NewmarkCore core(relaxation, config, relaxation.InitialState(0, 0, 1));
+            int predictors = 0;
+            for (int i = 0; i < steps; ++i) {
+                const auto before = core.integration_statistics().nonlinear_solver_iteration_count;
+                Expect(core.AdvanceOneStep() == NewmarkCore::StepResult::kAccepted,
+                       "linear relaxation must converge");
+                if (core.integration_statistics().nonlinear_solver_iteration_count == before) ++predictors;
+            }
+            Expect(predictors == (loose ? steps : 0), "incorrect number of accepted Euler predictors");
+            const double actual = ReadState(core, relaxation).z[0];
+            const double factor = loose ? 1 - 4 * h : (1 - 2 * h) / (1 + 2 * h);
+            ExpectNear(actual, std::pow(factor, steps), 2e-13, "relaxation recurrence");
+            if (!loose) errors.push_back(std::abs(actual - std::exp(-1.0)));
+        }
+    }
+    CheckOrders(errors, "converged trapezoidal relaxation");
+}
+
+void VerifyInternalStateUnits() {
+    // Both states drive the mechanics and respond to its motion. Represent
+    // z = D x, changing the units of the two components independently.
+    const auto trajectory = [](const Eigen::Vector2d& units) {
+        CallbackProblem coupled(1, 2,
+            [&](double, ConstVector q, ConstVector s, ConstVector z, MutableVector b, MutableVector g) {
+                const Eigen::Vector2d x = z.cwiseQuotient(units);
+                b[0] = -q[0] + x[0] - x[1];
+                g[0] = units[0] * (-3 * x[0] - s[0]);
+                g[1] = units[1] * (-5 * x[1] + 2 * s[0]);
+            });
+        auto config = Configuration(coupled, 0.01);
+        auto& solver = config.nonlinear_solver;
+        solver.internal_state_correction_scales = 1e-10 * units;
+        solver.internal_state_residual_scales = 1e-11 * units;
+        solver.unknown_reference_scales.tail<2>() = units;
+        auto initial = coupled.InitialState(0.4, -0.5);
+        initial.z = units.cwiseProduct(Eigen::Vector2d(1.0, -0.75));
+        NewmarkCore core(coupled, config, initial);
+        Eigen::MatrixXd result(4, 100);
+        for (int i = 0; i < result.cols(); ++i) {
+            Expect(core.AdvanceOneStep() == NewmarkCore::StepResult::kAccepted,
+                   "rescaled coupled solve must converge");
+            const auto state = ReadState(core, coupled);
+            result.col(i) << state.q, state.s, state.z.cwiseQuotient(units);
+        }
+        return result;
+    };
+    const auto reference = trajectory(Eigen::Vector2d::Ones());
+    const auto converted = trajectory(Eigen::Vector2d(1e-3, 1e3));
+    ExpectNear((converted - reference).cwiseAbs().maxCoeff(), 0, 1e-12,
+               "changes of internal-state units must preserve the full trajectory");
+}
+
 void VerifyAcceptedDerivativeAndProjectionRefresh() {
     CallbackProblem problem(1, 1,
         [](double, ConstVector q, ConstVector, ConstVector z, MutableVector b, MutableVector g) {
@@ -706,6 +772,8 @@ int main() {
     try {
         VerifyBasicFormulasAndConvergence();
         VerifyTrapezoidalInternalState();
+        VerifyRelaxationPredictor();
+        VerifyInternalStateUnits();
         VerifyAcceptedDerivativeAndProjectionRefresh();
         VerifyFullQuaternionResidualBeforeProjection();
         VerifyFailedReinitializationTransaction();

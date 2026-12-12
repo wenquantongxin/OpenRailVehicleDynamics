@@ -29,7 +29,9 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
         object["maximum_internal_steps_per_advance"] =
             integrators::kDefaultMaximumInternalStepsPerAdvance;
     auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
-    RequireValidIntegrationParameters(parameters, /*has_series_force_states=*/true);
+    // Only the assembled system determines which internal state scales apply.
+    RequireValidIntegrationParameters(parameters, /*has_series_force_states=*/false,
+                                      /*has_tyre_states=*/false);
     return parameters;
 }
 
@@ -67,8 +69,12 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     if (!request) {
         configuration::EncodeIntegrationMethodReport(metadata, selected, has_tyre_states);
     }
-    return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),
-            std::move(metadata)};
+    try {
+        return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),
+                std::move(metadata)};
+    } catch (const configuration::SimulationSettingsError& error) {
+        Invalid(error.field + ": " + error.what());
+    }
 }
 
 }  // namespace orvd::dynamics_qualification

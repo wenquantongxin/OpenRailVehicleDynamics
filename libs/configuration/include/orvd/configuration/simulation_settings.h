@@ -26,9 +26,26 @@ struct OdeIntegrationParameters {
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 
+struct ForceNewtonScales {
+    double correction{};
+    double residual{};
+    double reference{};
+    bool operator==(const ForceNewtonScales&) const = default;
+};
+
+struct NewmarkNewtonParameters {
+    int maximum_iterations{12};
+    integrators::CoordinateNewtonScales translation;
+    integrators::CoordinateNewtonScales angle;
+    integrators::CoordinateNewtonScales quaternion;
+    ForceNewtonScales force;  // Series element internal forces, in N.
+    ForceNewtonScales tyre{};  // Tyre lateral forces, in N. All zeros denote unspecified scales.
+    bool operator==(const NewmarkNewtonParameters&) const = default;
+};
+
 struct NewmarkIntegrationParameters {
     std::uint64_t step_size_nanoseconds{};
-    integrators::NewmarkNewtonConfiguration newton;
+    NewmarkNewtonParameters newton;
     bool operator==(const NewmarkIntegrationParameters&) const = default;
 };
 

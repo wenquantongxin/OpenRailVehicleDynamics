@@ -7,13 +7,13 @@ bool SelectSimulationMethod(configuration::SimulationSettings& settings, std::st
     if (configuration::IntegrationMethodWord(method) == word)
         return false;
 
-    // Switching presets from the full-window evaluation in
+    // Step size and mechanical scales from the full-window evaluation in
     // docs/performance/integrator_evaluations/LINUX_X86_64_SINGLE_THREAD.md.
     constexpr std::uint64_t nominal_step_ns = 12'500;
     if (word == integrators::method_words::kNewmark) {
         constexpr integrators::CoordinateNewtonScales scales{1e-8, 1e-7, 1e-6, 10};
         method = configuration::NewmarkIntegrationParameters{
-            nominal_step_ns, {12, scales, scales, scales, {0.01, 0.01, 1e5}}};
+            nominal_step_ns, {12, scales, scales, scales, {0.01, 0.01, 1e5}, {1e-8, 1e-8, 3e4}}};
     } else if (word == integrators::method_words::kZhai) {
         method = configuration::ZhaiIntegrationParameters{nominal_step_ns};
     } else {
