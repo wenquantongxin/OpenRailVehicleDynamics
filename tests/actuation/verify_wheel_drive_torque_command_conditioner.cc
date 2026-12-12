@@ -86,7 +86,6 @@ WheelDriveTorqueCommandConditionerConfig MakeConfig() {
     config.sample_period_seconds = 0.01;
     config.drive_ratio = 2.0;
     config.drive_efficiency = 0.5;
-    config.request_deadband_newton_metres = 0.5;
     config.wheel_angular_speed_direction_threshold_radians_per_second = 0.1;
     config.forward_wheel_angular_speed_sign = -1.0;
     for (std::size_t index = 0;
@@ -115,14 +114,14 @@ bool Has(WheelDriveTorqueLimitFlag value, WheelDriveTorqueLimitFlag flag) {
 
 void CheckEightDistinctBranches() {
     const WheelDriveTorqueCommandConditioner conditioner(MakeConfig());
-    WheelDriveTorqueChannelValues requested{50.0, -50.0, -40.0, -40.0,
-                                             0.5, 500.0, 80.0, -80.0};
+    WheelDriveTorqueChannelValues requested{0.5, -0.5, -40.0, -40.0,
+                                             0.0, 500.0, 80.0, -80.0};
     WheelDriveTorqueChannelValues speeds{
         WheelSpeedForDriveRpm(250.0), WheelSpeedForDriveRpm(250.0),
         0.0, WheelSpeedForDriveRpm(1001.0),
         WheelSpeedForDriveRpm(250.0), WheelSpeedForDriveRpm(250.0),
         WheelSpeedForDriveRpm(250.0), WheelSpeedForDriveRpm(250.0)};
-    WheelDriveTorqueChannelValues previous{50.0, -50.0, 40.0, 40.0,
+    WheelDriveTorqueChannelValues previous{0.0, 0.0, 40.0, 40.0,
                                             100.0, 115.0, 0.0, 5.0};
     const auto requested_before = requested;
     const auto speeds_before = speeds;
@@ -136,7 +135,7 @@ void CheckEightDistinctBranches() {
     RequireRoundoffClose(
         result.wheel_dynamic_torque_limits_newton_metres[0], 115.0,
         "traction interpolation did not use its source table");
-    RequireNear(result.actual_wheel_torques_newton_metres[0], 50.0, 0.0,
+    RequireNear(result.actual_wheel_torques_newton_metres[0], requested[0], 0.0,
                 "traction interpolation changed an unconstrained request");
     Require(result.limit_flags[0] == WheelDriveTorqueLimitFlag::kNone,
             "unconstrained traction reported a limit");
@@ -144,7 +143,7 @@ void CheckEightDistinctBranches() {
     RequireRoundoffClose(
         result.wheel_dynamic_torque_limits_newton_metres[1], 215.0,
         "regeneration interpolation did not use its source table");
-    RequireNear(result.actual_wheel_torques_newton_metres[1], -50.0, 0.0,
+    RequireNear(result.actual_wheel_torques_newton_metres[1], requested[1], 0.0,
                 "regeneration changed an unconstrained request");
 
     RequireNear(result.actual_wheel_torques_newton_metres[2], -40.0, 0.0,
@@ -171,14 +170,12 @@ void CheckEightDistinctBranches() {
 
     RequireRoundoffClose(
         result.actual_wheel_torques_newton_metres[4], 80.0,
-        "the inclusive request deadband did not slew the previous torque "
-        "toward zero");
+        "a zero request did not slew the previous torque toward zero");
     Require(result.wheel_dynamic_torque_limits_newton_metres[4] == 0.0 &&
                 result.next_drive_side_torque_memory_newton_metres[4] == 80.0 &&
                 result.limit_flags[4] ==
                     WheelDriveTorqueLimitFlag::kSlewLimited,
-            "the inclusive request deadband did not retain rate-limited "
-            "memory and diagnostics");
+            "a zero request did not retain rate-limited memory and diagnostics");
 
     RequireRoundoffClose(
         result.actual_wheel_torques_newton_metres[5], 115.0,
@@ -470,10 +467,8 @@ void CheckDeadbandDecayOutsideTheSpeedTable() {
     WheelDriveTorqueChannelValues requested{};
     WheelDriveTorqueChannelValues speeds{};
     WheelDriveTorqueChannelValues previous{};
-    requested[0] = 0.5;
     speeds[0] = WheelSpeedForDriveRpm(1001.0);
     previous[0] = 40.0;
-    requested[1] = -0.5;
     speeds[1] = WheelSpeedForDriveRpm(50.0);
     previous[1] = -40.0;
     requested[2] = 80.0;
