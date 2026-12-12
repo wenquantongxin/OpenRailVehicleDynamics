@@ -23,9 +23,6 @@ struct OdeIntegrationParameters {
     double series_force_absolute_tolerance_newtons;
     // Required by the tyre lateral force state family. Zero denotes an unspecified tolerance.
     double tyre_lateral_force_absolute_tolerance_newtons{};
-    [[nodiscard]] integrators::ContinuousStateErrorTolerances MakeErrorTolerances(
-        int position_count, int velocity_count, int series_force_state_count,
-        int tyre_lateral_force_state_count = 0) const;
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 

@@ -55,8 +55,10 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     // Every force source once, into disjoint fixed slices of the context's own
     // buffer. Stateful plans also fill their own slice of the internal derivative.
     const auto& layout = system_->body_wrench_layout();
-    auto& zdot = context.internal_state_derivatives_;
-    const auto counts = context.internal_state_counts_;
+    const auto& states = system_->internal_state_layout();
+    const auto zdot = [&](InternalStateSlice slice) {
+        return context.internal_state_derivatives_.segment(slice.start, slice.size);
+    };
     const auto wrenches = [&](BodyWrenchSlice slice) {
         return std::span(context.body_wrenches_).subspan(
             static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size));
@@ -65,7 +67,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
         vehicle->CalcAppliedForces(
             component.context(), context.series_spring_damper_forces(),
             context.nominal_forces_, wrenches(layout.vehicle),
-            zdot.head(counts.series_force));
+            zdot(states.series_force));
     }
     if (const auto* wheel_rail = system_->wheel_rail_contact_force_plan()) {
         wheel_rail->CalcAppliedForces(
@@ -80,7 +82,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     }
     if (const auto* tyres = system_->tyre_road_contact_force_plan()) {
         tyres->CalcAppliedForces(component.context(), context.tyre_lateral_forces(),
-                                 wrenches(layout.tyre_road), zdot.tail(counts.tyre_lateral_force));
+                                 wrenches(layout.tyre_road), zdot(states.tyre_lateral_force));
     }
     return component;
 }

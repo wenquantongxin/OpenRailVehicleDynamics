@@ -19,15 +19,18 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
 
 void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states,
                                bool has_tyre_states) {
+    // A draft needs one scalar per active field, independent of the assembled state layout.
+    std::vector fields{internal::kPositionTolerance, internal::kVelocityTolerance};
+    if (has_series_force_states) fields.push_back(internal::kForceTolerance);
+    if (has_tyre_states) fields.push_back(internal::kTyreTolerance);
+    Eigen::VectorXd absolute(fields.size());
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        absolute[i] = method.*fields[i].member;
     try {
-        // One entry per active family suffices to check its scalar and locate a refusal.
-        const auto tolerances = method.MakeErrorTolerances(1, 1, has_series_force_states, has_tyre_states);
+        const integrators::ContinuousStateErrorTolerances tolerances(method.relative_tolerance, std::move(absolute));
         if (method.method == OdeIntegrationMethod::kRadau5)
             integrators::RequireValidRadau5Tolerances(tolerances);
     } catch (const integrators::ToleranceParameterError& error) {
-        std::vector fields{internal::kPositionTolerance, internal::kVelocityTolerance};
-        if (has_series_force_states) fields.push_back(internal::kForceTolerance);
-        if (has_tyre_states) fields.push_back(internal::kTyreTolerance);
         const auto field = error.absolute_entry ? fields.at(static_cast<std::size_t>(*error.absolute_entry))
                                                : internal::kRelativeTolerance;
         throw SimulationSettingsError(field.name, std::format("{} (value {})", error.what(), method.*field.member));
@@ -35,18 +38,6 @@ void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_
 }
 
 }  // namespace
-
-integrators::ContinuousStateErrorTolerances OdeIntegrationParameters::MakeErrorTolerances(
-    int position_count, int velocity_count, int series_force_state_count,
-    int tyre_lateral_force_state_count) const {
-    const int mechanical_size = position_count + velocity_count;
-    Eigen::VectorXd absolute(mechanical_size + series_force_state_count + tyre_lateral_force_state_count);
-    absolute.head(position_count).setConstant(generalized_position_absolute_tolerance);
-    absolute.segment(position_count, velocity_count).setConstant(generalized_velocity_absolute_tolerance);
-    absolute.segment(mechanical_size, series_force_state_count).setConstant(series_force_absolute_tolerance_newtons);
-    absolute.tail(tyre_lateral_force_state_count).setConstant(tyre_lateral_force_absolute_tolerance_newtons);
-    return {relative_tolerance, std::move(absolute)};
-}
 
 SimulationSettingsError::SimulationSettingsError(std::string name, std::string reason)
     : std::invalid_argument(std::move(reason)), field(std::move(name)) {}

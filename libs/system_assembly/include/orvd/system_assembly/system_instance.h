@@ -163,12 +163,14 @@ class SystemRuntimeContext {
     /// Each series element's reference-end force in newtons, along its
     /// declared axis or its current endpoint line according to its family.
     [[nodiscard]] auto series_spring_damper_forces() const {
-        return internal_state_.head(internal_state_counts_.series_force);
+        const auto slice = internal_state_layout_.series_force;
+        return internal_state_.segment(slice.start, slice.size);
     }
 
     /// Relaxed lateral force on each wheel along its leftward tyre axis, in newtons.
     [[nodiscard]] auto tyre_lateral_forces() const {
-        return internal_state_.tail(internal_state_counts_.tyre_lateral_force);
+        const auto slice = internal_state_layout_.tyre_lateral_force;
+        return internal_state_.segment(slice.start, slice.size);
     }
 
     /// The nominal force each translational element is preloaded with, three
@@ -200,7 +202,7 @@ class SystemRuntimeContext {
     SystemRuntimeContext(internal::SystemIdentity issuer,
                          const multibody_model::MultibodyModel& model,
                          double initial_time_seconds,
-                         InternalStateCounts internal_state_counts,
+                         SystemInternalStateLayout internal_state_layout,
                          int nominal_force_component_count,
                          int held_active_torque_count,
                          int body_wrench_count,
@@ -213,7 +215,7 @@ class SystemRuntimeContext {
         multibody_context_;
     std::unique_ptr<multibody_model::ForwardDynamicsWorkspace>
         forward_dynamics_workspace_;
-    InternalStateCounts internal_state_counts_;
+    SystemInternalStateLayout internal_state_layout_;
     Eigen::VectorXd internal_state_;
     /// Context-local, written by start-up assembly and read thereafter.  It is
     /// not part of the continuous state and nothing integrates it; the system
@@ -295,6 +297,10 @@ class SystemInstance {
 
     [[nodiscard]] const SystemBodyWrenchLayout& body_wrench_layout() const {
         return body_wrench_layout_;
+    }
+
+    [[nodiscard]] const SystemInternalStateLayout& internal_state_layout() const {
+        return internal_state_layout_;
     }
 
     [[nodiscard]] int vehicle_body_wrench_count() const {
@@ -430,7 +436,7 @@ class SystemInstance {
     const multibody_model::MultibodyModel* multibody_model_;
     int generalized_position_count_{};
     int generalized_velocity_count_{};
-    InternalStateCounts internal_state_counts_;
+    SystemInternalStateLayout internal_state_layout_;
     int nominal_force_component_count_{};
     SystemForcePlans force_plans_;
     SystemBodyWrenchLayout body_wrench_layout_;

@@ -4,7 +4,6 @@
 
 #include "integration_statistics_json.h"
 #include "integration_timing.h"
-#include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
@@ -43,16 +42,16 @@ void PublishPassiveSimulationResult(
     Json metadata = PassiveRunMetadata(inputs, assembled, sampled_states.col(0));
     const int positions = assembled.model().num_generalized_positions();
     const int velocities = assembled.model().num_generalized_velocities();
-    const int series = assembled.force_plan().series_spring_damper_force_state_count();
+    const auto& states = assembled.system().internal_state_layout();
     const auto* contact = assembled.wheel_rail_contact_force_plan();
     metadata["assembled_state_and_force_layout"] = {
         {"generalized_position_count", positions},
         {"generalized_velocity_count", velocities},
-        {"series_force_state_count", series},
+        {"series_force_state_count", states.series_force.size},
         {"vehicle_body_wrench_count", assembled.force_plan().body_wrench_count()},
         {"contact_body_wrench_count", contact ? contact->body_wrench_count() : 0}};
-    if (const auto* tyres = assembled.tyre_road_contact_force_plan()) {
-        metadata["assembled_state_and_force_layout"]["tyre_lateral_force_state_count"] = tyres->tyre_count();
+    if (assembled.tyre_road_contact_force_plan()) {
+        metadata["assembled_state_and_force_layout"]["tyre_lateral_force_state_count"] = states.tyre_lateral_force.size;
     }
     metadata["continuous_state_observation_contract"] =
         ContinuousStateObservationContract(clock);
@@ -95,7 +94,7 @@ void PublishPassiveSimulationResult(
     {
         ScopedIntegrationTimer timer(write_seconds);
         WriteContinuousStates(working / kContinuousStatesFile, clock, sample_times,
-                              sampled_states, positions, velocities, assembled.system().internal_state_range().size());
+                              sampled_states, positions, velocities, states.size());
         WriteJsonResult(working / "metadata.json", metadata);
     }
     Json performance{{"integration_work", IntegrationWorkToJson(integration.ledger())},

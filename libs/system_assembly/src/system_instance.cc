@@ -29,7 +29,7 @@ internal::SystemIdentity NextSystemIdentity() {
 SystemRuntimeContext::SystemRuntimeContext(
     internal::SystemIdentity issuer,
     const multibody_model::MultibodyModel& model, double initial_time_seconds,
-    InternalStateCounts internal_state_counts,
+    SystemInternalStateLayout internal_state_layout,
     int nominal_force_component_count, int held_active_torque_count,
     int body_wrench_count,
     const forces::WheelRailContactForcePlan* contact_force_plan)
@@ -37,8 +37,8 @@ SystemRuntimeContext::SystemRuntimeContext(
       time_seconds_(initial_time_seconds),
       multibody_context_(model.CreateDefaultContext()),
       forward_dynamics_workspace_(model.CreateForwardDynamicsWorkspace()),
-      internal_state_counts_(internal_state_counts),
-      internal_state_(Eigen::VectorXd::Zero(internal_state_counts.size())),
+      internal_state_layout_(internal_state_layout),
+      internal_state_(Eigen::VectorXd::Zero(internal_state_layout.size())),
       nominal_forces_(Eigen::VectorXd::Zero(nominal_force_component_count)),
       held_inputs_{Eigen::VectorXd::Zero(static_cast<Eigen::Index>(model.angle_parameter_names().size())),
                    Eigen::VectorXd::Zero(held_active_torque_count)},
@@ -50,7 +50,7 @@ SystemRuntimeContext::SystemRuntimeContext(
           contact_force_plan != nullptr
               ? static_cast<std::size_t>(contact_force_plan->carrier_count())
               : 0U),
-      internal_state_derivatives_(Eigen::VectorXd::Zero(internal_state_counts.size())),
+      internal_state_derivatives_(Eigen::VectorXd::Zero(internal_state_layout.size())),
       multibody_state_time_derivatives_(
           model.num_generalized_positions() +
           model.num_generalized_velocities()) {
@@ -113,7 +113,7 @@ SystemInstance::SystemInstance(const SystemAssemblyDescription& description)
       multibody_model_(&description.multibody_model()),
       generalized_position_count_(description.generalized_position_count()),
       generalized_velocity_count_(description.generalized_velocity_count()),
-      internal_state_counts_(description.internal_state_counts()),
+      internal_state_layout_(description.internal_state_layout()),
       nominal_force_component_count_(
           description.nominal_force_component_count()),
       force_plans_(description.force_plans()),
@@ -137,16 +137,17 @@ SystemContinuousStateRange SystemInstance::generalized_velocities_state_range()
 
 SystemContinuousStateRange
 SystemInstance::series_spring_damper_force_state_range() const {
-    return {internal_state_range().start(), internal_state_counts_.series_force};
+    const auto slice = internal_state_layout_.series_force;
+    return {internal_state_range().start() + slice.start, slice.size};
 }
 
 SystemContinuousStateRange SystemInstance::tyre_lateral_force_state_range() const {
-    return {internal_state_range().start() + internal_state_counts_.series_force,
-            internal_state_counts_.tyre_lateral_force};
+    const auto slice = internal_state_layout_.tyre_lateral_force;
+    return {internal_state_range().start() + slice.start, slice.size};
 }
 
 SystemContinuousStateRange SystemInstance::internal_state_range() const {
-    return {generalized_position_count_ + generalized_velocity_count_, internal_state_counts_.size()};
+    return {generalized_position_count_ + generalized_velocity_count_, internal_state_layout_.size()};
 }
 
 TranslationalSpringDamperIndex
@@ -216,7 +217,7 @@ SystemInstance::series_spring_damper_force_state_range(
 
 int SystemInstance::continuous_state_size() const {
     return generalized_position_count_ + generalized_velocity_count_ +
-           internal_state_counts_.size();
+           internal_state_layout_.size();
 }
 
 std::unique_ptr<SystemRuntimeContext>
@@ -226,7 +227,7 @@ SystemInstance::CreateDefaultRuntimeContext(double initial_time_seconds) const {
     }
     return std::unique_ptr<SystemRuntimeContext>(new SystemRuntimeContext(
         identity_, *multibody_model_, initial_time_seconds,
-        internal_state_counts_, nominal_force_component_count_,
+        internal_state_layout_, nominal_force_component_count_,
         held_active_torque_count_, body_wrench_layout_.size(), force_plans_.wheel_rail));
 }
 
@@ -246,7 +247,7 @@ void SystemInstance::CopyContinuousState(
         context.generalized_positions();
     output.segment(generalized_position_count_, generalized_velocity_count_) =
         context.generalized_velocities();
-    output.tail(internal_state_counts_.size()) = context.internal_state_;
+    output.tail(internal_state_layout_.size()) = context.internal_state_;
 }
 
 void SystemInstance::SetContinuousState(
@@ -274,7 +275,7 @@ void SystemInstance::SetTimeAndContinuousState(
     // The force state is checked before the model is asked to write anything.
     // The model validates and refuses atomically on its own account, so once
     // both checks have passed neither write can leave the other half stale.
-    const auto internal_state = continuous_state.tail(internal_state_counts_.size());
+    const auto internal_state = continuous_state.tail(internal_state_layout_.size());
     if (!internal_state.allFinite()) {
         Reject("an internal force state entry is not finite; nothing was written");
     }

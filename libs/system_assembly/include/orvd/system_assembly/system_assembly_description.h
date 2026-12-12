@@ -50,11 +50,19 @@ struct SystemBodyWrenchLayout {
     [[nodiscard]] int size() const { return tyre_road.start + tyre_road.size; }
 };
 
-struct InternalStateCounts {
-    int series_force{};
-    int tyre_lateral_force{};
+/// Offsets are relative to z, also used for zdot.
+struct InternalStateSlice {
+    int start{};
+    int size{};
 
-    [[nodiscard]] int size() const { return series_force + tyre_lateral_force; }
+    [[nodiscard]] int end() const { return start + size; }
+};
+
+struct SystemInternalStateLayout {
+    InternalStateSlice series_force;
+    InternalStateSlice tyre_lateral_force;
+
+    [[nodiscard]] int size() const { return tyre_lateral_force.end(); }
 };
 
 class SystemAssemblyDescription {
@@ -82,9 +90,11 @@ class SystemAssemblyDescription {
     /// Sizes of the distinct continuous-state blocks, in state order.
     [[nodiscard]] int generalized_position_count() const;
     [[nodiscard]] int generalized_velocity_count() const;
-    [[nodiscard]] InternalStateCounts internal_state_counts() const { return internal_state_counts_; }
+    [[nodiscard]] const SystemInternalStateLayout& internal_state_layout() const {
+        return internal_state_layout_;
+    }
     [[nodiscard]] int series_spring_damper_force_state_count() const {
-        return internal_state_counts_.series_force;
+        return internal_state_layout_.series_force.size;
     }
 
     /// Three components per translational element, all zero until a resolved
@@ -100,7 +110,7 @@ class SystemAssemblyDescription {
     const multibody_model::MultibodyModel& model_;
     SystemForcePlans force_plans_;
     SystemBodyWrenchLayout body_wrench_layout_;
-    InternalStateCounts internal_state_counts_;
+    SystemInternalStateLayout internal_state_layout_;
 };
 
 }  // namespace orvd::system_assembly

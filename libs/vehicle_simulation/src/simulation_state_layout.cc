@@ -21,7 +21,6 @@ nlohmann::json ContinuousStateLayout(
     const auto qr = system.generalized_positions_state_range();
     const auto vr = system.generalized_velocities_state_range();
     const auto zr = system.internal_state_range();
-    const auto series = system.series_spring_damper_force_state_range();
     Json blocks = Json::array();
     Json norms = Json::array();
     for (const auto& block : model.coordinate_blocks()) {
@@ -75,18 +74,19 @@ nlohmann::json ContinuousStateLayout(
         }
         blocks.push_back(std::move(description));
     }
-    for (int index = 0; index < series.size(); ++index) {
-        blocks.push_back({{"owner", system.force_plan()->series_force_name(index)},
+    const auto& states = system.internal_state_layout();
+    for (int i = 0; i < states.series_force.size; ++i) {
+        const int start = states.series_force.start + i;
+        blocks.push_back({{"owner", system.force_plan()->series_force_name(i)},
                           {"family", "force"}, {"joint_kind", "series_force"},
-                          {"internal_state_start", index}, {"physical_state_start", zr.start() + index},
+                          {"internal_state_start", start}, {"physical_state_start", zr.start() + start},
                           {"size", 1}, {"unit", "N"}});
     }
-    const auto tyres = system.tyre_lateral_force_state_range();
-    for (int i = 0; i < tyres.size(); ++i) {
-        const int start = tyres.start() + i;
+    for (int i = 0; i < states.tyre_lateral_force.size; ++i) {
+        const int start = states.tyre_lateral_force.start + i;
         blocks.push_back({{"owner", system.tyre_road_contact_force_plan()->tyre_name(i)},
-                          {"family", "tyre"}, {"internal_state_start", start - zr.start()},
-                          {"physical_state_start", start}, {"size", 1}, {"unit", "N"}});
+                          {"family", "tyre"}, {"internal_state_start", start},
+                          {"physical_state_start", zr.start() + start}, {"size", 1}, {"unit", "N"}});
     }
     return Json{
         {"physical_positions", {{"start", qr.start()}, {"size", qr.size()}}},

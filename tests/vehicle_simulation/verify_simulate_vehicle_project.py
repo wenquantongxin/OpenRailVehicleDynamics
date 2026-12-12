@@ -333,7 +333,7 @@ def verify_integration_methods(command, template, root, scratch):
             assert recorded["numerical_execution_contract"][budget] == 1
 
 
-def verify_tyre_tolerance(command, template, root, scratch):
+def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scratch):
     project = read_json(template)
     settings = project["run"]["simulation"]
     settings["duration_nanoseconds"] = settings["sample_period_nanoseconds"]
@@ -369,6 +369,27 @@ def verify_tyre_tolerance(command, template, root, scratch):
             assert metadata["numerical_execution_contract"][field] == tolerance
             layout = metadata["assembled_state_and_force_layout"]
             assert layout["series_force_state_count"] == 0 and layout["tyre_lateral_force_state_count"] == 1
+
+    # A free body has seven positions and six velocities before the two internal states.
+    model["vehicle_definition"]["series_spring_viscous_dampers"] = [
+        dict(name="series", reference_frame_name="world", opposite_frame_name="body", axis="longitudinal",
+             series_stiffness_newtons_per_meter=10, series_damping_newton_seconds_per_meter=2)]
+    model["initial_state"]["series_spring_viscous_dampers"] = [
+        dict(element_name="series", reference_end_axial_force_newtons=7)]
+    model["initial_state"]["tyre_lateral_forces"][0]["lateral_force_newtons"] = -13
+    write_json(source, project)
+    mixed = scratch / "mixed-states"
+    simulate(command, source, root, mixed)
+    layout = read_json(mixed / "metadata.json")["numerical_execution_contract"]["coordinate_layout"]
+    assert [(b["owner"], b["internal_state_start"], b["physical_state_start"])
+            for b in layout["coordinate_blocks"] if "internal_state_start" in b] == [
+        ("series", 0, 13), ("tyre", 1, 14)]
+    with result_reader(reader, mixed) as query:
+        table = "continuous_states.tsv"
+        channels = query("list_channels", table=table)["channels"]
+        assert [(c["column_name"], c["object"], c["quantity"]) for c in channels[13:]] == [
+            ("z.0", "series", "internal_force"), ("z.1", "tyre", "lateral_force_newtons")]
+        assert query("read_sample", table=table, channel_indices=[13, 14], time_nanoseconds=0)["values"] == [7, -13]
 
 
 def verify_refusals(command, template, root, scratch):
@@ -640,7 +661,7 @@ def main():
         verify_hanging_spring(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
-        verify_tyre_tolerance(command, template, root, scratch)
+        verify_tyre_tolerance_and_state_columns(command, reader, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"
         for name, executable, vehicle, line, dataset, recipe in (
             ("straight", gz18, "gz18", "straight_level_2000m", "aar6_irregularity", []),

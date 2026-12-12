@@ -33,9 +33,10 @@ SystemAssemblyDescription::SystemAssemblyDescription(
     };
     body_wrench_layout_ = {slice(plans.vehicle), slice(plans.wheel_rail),
                            slice(plans.active_torque), slice(plans.tyre_road)};
-    internal_state_counts_ = {
-        plans.vehicle ? plans.vehicle->series_spring_damper_force_state_count() : 0,
-        plans.tyre_road ? plans.tyre_road->tyre_count() : 0};
+    internal_state_layout_.series_force = {
+        0, plans.vehicle ? plans.vehicle->series_spring_damper_force_state_count() : 0};
+    internal_state_layout_.tyre_lateral_force = {
+        internal_state_layout_.series_force.end(), plans.tyre_road ? plans.tyre_road->tyre_count() : 0};
 }
 
 const multibody_model::MultibodyModel&
@@ -61,7 +62,7 @@ int SystemAssemblyDescription::held_active_torque_count() const {
 
 int SystemAssemblyDescription::state_time_derivative_size() const {
     return generalized_position_count() + generalized_velocity_count() +
-           internal_state_counts_.size();
+           internal_state_layout_.size();
 }
 
 }  // namespace orvd::system_assembly

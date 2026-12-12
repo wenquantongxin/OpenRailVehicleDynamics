@@ -40,13 +40,16 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
             integrators::ZhaiConfiguration{step_seconds}, budget};
     }
     const auto& ode = std::get<configuration::OdeIntegrationParameters>(parameters.method);
+    Eigen::VectorXd absolute(system.continuous_state_size());
+    const auto fill = [&](system_assembly::SystemContinuousStateRange range, double value) {
+        absolute.segment(range.start(), range.size()).setConstant(value);
+    };
+    fill(system.generalized_positions_state_range(), ode.generalized_position_absolute_tolerance);
+    fill(system.generalized_velocities_state_range(), ode.generalized_velocity_absolute_tolerance);
+    fill(system.series_spring_damper_force_state_range(), ode.series_force_absolute_tolerance_newtons);
+    fill(system.tyre_lateral_force_state_range(), ode.tyre_lateral_force_absolute_tolerance_newtons);
     return integrators::SystemIntegrationConfiguration{
-        MakeOdeMethodConfiguration(
-            ode.method, ode.MakeErrorTolerances(system.generalized_positions_state_range().size(),
-                                                system.generalized_velocities_state_range().size(),
-                                                system.series_spring_damper_force_state_range().size(),
-                                                system.tyre_lateral_force_state_range().size())),
-        budget};
+        MakeOdeMethodConfiguration(ode.method, {ode.relative_tolerance, std::move(absolute)}), budget};
 }
 
 VehicleIntegration::VehicleIntegration(
