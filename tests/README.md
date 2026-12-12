@@ -1,157 +1,82 @@
 # tests
 
-| 目录 | 内容 |
+这里存放 ORVD 的模块测试、跨实现比较和安装包测试。多数测试按被测模块分目录。CTest 的测试名、程序和运行参数见[测试登记](CMakeLists.txt)。
+
+## 运行
+
+按[构建说明](../docs/build_and_install/README.md)启用 `BUILD_TESTING` 并完成构建。使用 `release` 预设时，可在仓库根目录列出测试、单独运行一项或运行全集。
+
+```bash
+ctest --preset release -N                    # 列出本次构建登记的测试
+ctest --preset release -R '^verify_fe253$'   # 单独运行轮胎力律测试
+ctest --preset release                      # 运行该预设的全部测试
+```
+
+自选构建目录时，将 `--preset release` 换为 `--test-dir <构建目录> --output-on-failure`。测试程序按退出状态报告成败，失败输出给出未满足的条件。`BUILD_TESTING=OFF` 时跳过本测试目录。建模网页的界面与浏览器测试由应用自己的 [npm 脚本](../apps/vehicle_modeling_web/package.json)运行。
+
+## 按问题找测试
+
+| 验证问题 | 测试位置 |
 |---|---|
-| `toolchain/` | 工具链自检：Eigen 运算与 C++23 能力 |
-| `contract/` | 模型中立场景与观测语义，以及其自检 |
-| `comparison/` | 必需观测集合与容差判定（判定方独占） |
-| `configuration/` | 人工编写 JSON 的严格加载边界，以及线路与车型的类型化转换 |
-| `vehicle_library/` | GZ18 车型记录、通用装配器、拓扑与动力学口径 |
-| `topology/` | vendored topology 的索引与顺序结构契约 |
-| `math/` | 四个 double 位姿组合函数的代数与输出重叠契约 |
-| `multibody_model/` | 程序化建模门面的加入期语义、最终化、运动学、质量矩阵、逆/前向动力学与外力 |
-| `multibody_runtime/` | 多体状态、版本隔离、类型化缓存、刚性树全对象链接与最小模型契约 |
-| `system_assembly/` | 不可变系统描述、唯一状态所有权与静态求值/事件计划 |
-| `orvd_candidate/` | ORVD 候选观测端及其已构建产物的共享 Drake 动态闭包检查 |
-| `drake_reference/` | Drake 参考发射器、跨进程比较与缓存失效语义探针，默认不构建 |
-| `installation/` | 安装前缀迁移、各自独立的 `find_package` 消费者、五种积分方法、场景资源读写、可移植状态流、车辆工程读写与编辑及共享 Drake 依赖判别 |
-| `unit/` | 逐模块单元测试 |
+| 编译环境、浮点选项和头文件能否独立使用 | [工具链](toolchain/)、[刚体树适配头编译检查](header_diagnostics/) |
+| 刚体和关节怎样编号，位姿、速度和力是否算对 | [拓扑](topology/)、[位姿代数](math/)、[多体模型](multibody_model/) |
+| 状态由谁持有，缓存何时重算，试算状态怎样提交 | [多体运行时](multibody_runtime/)、[系统装配](system_assembly/)、[积分器](integrators/) |
+| 线路、接触和力元能否重现各自的几何与力学关系 | [线路几何](track_geometry/)、[轨道不平顺](track_irregularity/)、[轮轨](wheel_rail_contact/)、[轮胎](tyre_road_contact/)、[力元](forces/) |
+| 两个独立实现对同一场景的观测是否在容差内一致 | [场景与观测定义](contract/)、[ORVD](orvd_candidate/)、[Drake](drake_reference/)、[比较程序](comparison/) |
+| 控制器给出什么指令，执行器实际施加什么 | [控制器](control/)、[执行器](actuation/) |
+| 怎样从配置建立模型与初态，绑定参数并处理控制事件 | [配置与装配](configuration/) |
+| 工程能否编辑、装配、运行，结果能否读回 | [工程读写与装配](vehicle_project/)、[工程编辑与建模服务](vehicle_project_editing/)、[工程仿真与结果](vehicle_simulation/) |
+| 整车模型与应用能否组合运行 | [GZ18 与 IRW 车辆装配](vehicle_library/)、[整车动力学工况](dynamics_qualification/)、[VTT 控制应用的净距、铰力指标与回放](vtt_control/) |
+| 场景中的刚体与观测能否记录、读回 | [场景观测](scene_observation/)、[场景记录](scene_record/) |
+| 搬移安装目录后能否编译调用程序、运行已安装的命令 | [安装与重定位](installation/) |
 
-测试由 CTest 注册。`BUILD_TESTING=OFF` 时整个测试树不进入构建。
+## 物理量怎样判定
 
-## 判定方式
+本地数值测试用解析解、力学恒等式或独立的数值计算建立期望值。测量对象决定比较方法。
 
-测试以**退出码**判定，失败时在现场打印足以定位的诊断。
-
-数值测试依据解析解、代数恒等式或独立参考判定。
-
-## 观测语义
-
-判定方按物理量纲区分角度、单位四元数分量、平移、力和力矩，并为近零量使用各自单位的
-绝对限。混合自由度按分量保留 N 与 N·m 的区分，不把两者折叠成一种量。
-
-跨实现比较物理观测时，旋转不逐元素比较：九个元素差不合成有意义的姿态误差。矩阵元素
-只作传输，由判定方把完整旋转作为 SO(3) 元素检查和比较。位姿组合的代数单测是另一类
-契约：它直接逐元素验证矩阵乘法定义，并使用表示精度量级的界限。
+- **位姿。** 比较两个物理姿态时，先检查两个矩阵都是旋转矩阵，再求相对转角。[位姿组合测试](math/verify_double_pose_composition_contract.cc)检验矩阵乘法，按定义逐元素比较。四个组合函数都允许输出与输入共用存储，期望值须在函数覆盖输入之前算好。
+- **速度与加速度。** [空间速度测试](multibody_model/verify_multibody_model_spatial_kinematics.cc)从刚体运动、换点和换系关系求期望值。[微分运动学测试](multibody_model/verify_multibody_model_differential_kinematics.cc)用位姿的中心差分逐列核对雅可比矩阵，用空间速度的中心差分核对加速度。在相同的位姿和速度下改变广义加速度，空间加速度的变化还应等于雅可比矩阵乘以广义加速度的变化。
+- **质量矩阵。** [质量矩阵测试](multibody_model/verify_multibody_model_mass_matrix.cc)从各刚体的质量、惯量和运动独立计算总动能。每次只让一个广义速度分量取单位值，可求得对角项。让两个分量同时取单位值，再减去两次单独运动的动能，可求得耦合项。矩阵对称性另行核对，因为动能对反对称部分不敏感。
+- **站位投影。** 空间点到线路的连线可以在距离取极大值时也垂直于切线。[投影测试](track_geometry/verify_track_station_projection.cc)在弯道上分别构造极小点和极大点，检验程序是否按距离平方的二阶条件选取局部极小点。
+- **力元与接触。** [力元测试](forces/verify_vehicle_force_elements.cc)检查两端载荷、功率和耗散。[轮胎力律测试](tyre_road_contact/verify_fe253.cc)检查纯滚动、滑移反向，以及整体平移、旋转车轮与路面后轮心载荷是否随之正确变换。[单轮仿真](vehicle_simulation/verify_single_wheel_simulation.cc)从结果文件读回横向力状态，与指数衰减解析解比较。
 
 ## 跨进程比较
 
-参考发射器只产出观测名称与原始数值；物理量类别、必需观测集合与容差判决由判定方独占。
+两个程序分别用 ORVD 和 Drake 计算同一场景，输出具名观测和拓扑信息。[比较程序](comparison/observation_comparator.h)核对必需观测是否齐全、拓扑数量是否相等。设标量的参照值为 $r$，该物理量的绝对误差限为 $a$，则允许的绝对差为 $\max(10^{-8}|r|,a)$。这样即使参照值为零，也能按被测量的单位判定。混合自由度的广义力按分量区分 N 与 N·m，姿态按相对转角比较，限值为 `1e-8 rad`。
 
-Drake 是迁移期的比较参照，不是本项目交付物的依赖，因此
-`ORVD_BUILD_DRAKE_REFERENCE_TESTS` 默认关闭，开启还需要宿主支持 POSIX 进程原语。在按
-[平台手册](../docs/build_and_install/README.md)准备好同一工具链的依赖后，可用 `drake-reference`
-预设启用；ORVD 依赖与 Drake 的位置均由 `CMAKE_PREFIX_PATH` 提供，仓库不写入机器路径：
+[跨进程测试](drake_reference/verify_cross_process_observation_comparison.cc)先运行两次 Drake 参照，核对观测传输，并用已知扰动检验比较程序。随后比较 ORVD 与 Drake 在同一高耦合模型上的结果。该模型包含运动的安装座、反向分支、串联关节和自由体，分动态、近零两组激励。从位姿、速度映射和微分运动学，比到质量矩阵、速度偏置、重力与阻尼、外力作用下的广义力、加速度和完整状态导数。这里检验两种实现在约定观测上的一致性，其他拓扑的解析与性质检查由本地测试承担。详见[动力学验证决策](../docs/adr/0004-focused-dynamics-qualification.md)。
+
+这组比较默认关闭。当前参照测试要求 POSIX 进程接口和 Drake 1.54.0。下例中的编译器和依赖目录取本机的实际安装路径。
 
 ```bash
 cmake --preset drake-reference \
   -DCMAKE_CXX_COMPILER=/absolute/path/to/cxx \
   "-DCMAKE_PREFIX_PATH=/absolute/path/to/orvd-dependencies;/absolute/path/to/drake"
 cmake --build --preset drake-reference
-ctest --preset drake-reference --output-on-failure
+ctest --preset drake-reference
 ```
 
-管道测试用两个独立 Drake 进程检查传输、解析与判定，并确认能识别注入的扰动。
-ORVD 与 Drake 的比较覆盖位置、空间运动学、微分运动学、质量矩阵、逆动力学/力元与外力/前向动力学；
-参考端和候选端使用不同的可执行文件。
+## 状态推进与数值方法
 
-空间速度的长期解析测试不从另一条被测查询制造期望值，而是直接使用刚体关系、点移公式和坐标
-变换计算。跨进程比较另行覆盖所有场景刚体的角速度与刚体原点平移速度、具名的三坐标系相对
-速度以及速度状态回读。内部缓存测试用提交重算次数区分「被标为过期」与「查询时真的重算」。
+**缓存何时重算。** [ORVD 缓存测试](multibody_runtime/verify_multibody_cache_evaluation.cc)分别观察状态改变后哪些条目过期，以及随后一次查询实际重算了哪些条目。[Drake 参照测试](drake_reference/verify_drake_multibody_kinematics_cache_invalidation.cc)读取位置、速度缓存的序号，核对重复查询、整段状态访问和不同上下文之间的隔离。
 
-微分运动学的本地解析测试逐列用公共位姿中心差分核对刚体固定点 Jacobian，并以
-`A(vdot)-A(0)=J·vdot` 核对显式加速度。跨进程端使用独立于上下文速度、分量两两不同的稠密
-速度探针比较正映射与每个刚体质心处的 `J·probe`，并用不是由正映射生成的独立 qdot 比较逆
-映射；完整 Jacobian 的列序与符号由本地逐列有限差分验证。
+**哪个状态可见。** [连续状态与右端测试](integrators/verify_system_rhs_bridge.cc)往返读写广义位置和广义速度，并给各分量不同的容差以检查顺序。求导使用独立的试算上下文。若试算或状态校验失败，调用者仍能读到原来的接受态。[系统推进测试](integrators/verify_system_continuous_state_advancer.cc)用阻尼解析解、名义力与串联内力检查推进结果，以及修改接受态后显式同步的效果。[轮胎状态族测试](vehicle_simulation/verify_tyre_state_families.cc)核对串联内力与轮胎横向力在完整状态中的范围和各自的容差。
 
-质量矩阵的公共解析测试不调用第二条质量矩阵实现制造期望值，而是从每个刚体的公共位姿、刚体
-原点空间速度、偏心质心和中心惯量组装动能，再用基向量与两两和的极化恒等式恢复完整算子。内部
-测试另将复合刚体算法逐列与预分配逆动力学交叉，并让公共刚体顺序不同于森林 Mobod 顺序。跨进程
-要求集逐列覆盖全部广义力响应，按每个输出行分别保留 N 与 N·m 的量纲。
+**一步积分怎样核对。** [连续状态推进测试](integrators/continuous_state_advancer_contract.cc)以自由落体和线性振子检查端点与步内插值，用显含时间的方程检查求导时刻。求导发生致命错误后，测试核对原异常、最后接受的时间与状态、旧插值区间失效，以及重新初始化后的恢复。[Radau5 测试](integrators/verify_radau5_core.cc)另查刚性问题、Newton 迭代的接受边界、差分列的重试和误差范数。对接近奇异的实矩阵、复矩阵，分别检验线性方程的残差及相对于解析解的误差。[Newmark](integrators/verify_newmark_core.cc) 和 [Zhai](integrators/verify_zhai_core.cc) 用解析解和逐次减半的步长检查二阶收敛。
 
-持续在线漂移门只运行一个高耦合场景：旋转且平移的安装座、反向转动分支、串联关节和显式自由体共同出现，并分别施加动态与近零激励。单转动、单移动和混合焊接模型的解析/性质资格保留在快速的本地测试中，不在跨进程套件重复构造一份慢速矩阵；证据分工见 [ADR-0004](../docs/adr/0004-focused-dynamics-qualification.md)。在线要求链在质量矩阵之后严格追加速度偏置、重力、阻尼、所需广义力、前向广义加速度和完整状态导数；任一必需观测缺失即失败。
+**哪些结果应逐位一致。** 对同一可执行程序，[GZ18](dynamics_qualification/verify_gz18_straight_aar6_v60_passive_dense_output_and_publication.cc) 与 [IRW](dynamics_qualification/verify_irw_r300_v60_passive_and_100hz_full_state_guidance.cc) 的短时测试以串行运行为基准，改变并行工作线程数，核对状态表、物理观测、接触斑、终态与数值统计。跨工具链的数值结果使用相应物理容差。[浮点编译检查](toolchain/verify_strict_floating_point_qualification.py)另行检验配置和实际编译选项，拒绝 `-ffast-math` 一类改变浮点语义的设置，允许控制融合乘加的选项。
 
-## 参考缓存语义
+## 安装包与重定位
 
-Drake 缓存测试检查重复求值不重算、整段可变 `q/v` 访问使位置与速度缓存共同过期、
-过期条目按需重算及 Context 隔离。序号按「不变」或「严格递增」判定。
+[重定位测试](installation/verify_relocated_install_consumer.cmake)把产品装到临时前缀，整体搬移，再从独立目录用 `find_package(OpenRailVehicleDynamics CONFIG REQUIRED)` 构建并运行调用程序。运行内容按接口分组，完整目标名见[消费方构建文件](installation/consumer/CMakeLists.txt)。
 
-## 位姿组合契约
-
-`math/verify_double_pose_composition_contract` 链接**真实符号**
-`drake::math::internal::Compose*`，逐一检查四条定义式，并覆盖声明允许的四种输出重叠形态：
-输出独立、输出别名第一个输入、输出别名第二个输入、三个实参同为一个对象。
-
-期望值一律先用裸 Eigen 按定义算出，且在调用之前算出——输出别名输入的调用会覆盖掉本该
-读取期望值的那份数据。
-
-代数测试的容差按表示精度的小倍数和参与量级缩放；跨实现物理量比较使用对应的物理容差。
-
-## 连续状态推进桥
-
-测试使用两个不同运行期维数的模型核对 `[q; v]` 双向映射，逐项互异的绝对容差原样保留。RHS 持有专用试算上下文，与已接受上下文隔离；合法试算与静态计划一致，非法状态不改接受态或调用方导数输出；异系计划在取得试算状态前即拒绝。桥使用无调用期外力配置。
-
-CVODE 后端测试以自由落体与线性振子对照解析解，一维非自治方程检查回调时间，最近成功内步检查密集输出区间；RHS 抛出后验证原异常类型、公开端点不变、旧密集输出失效、继续推进被封锁，并经显式重初始化恢复。
-
-系统推进测试以单自由度阻尼解析解参数化验证系统桥、CVODE BDF2、Radau5 与同一套接受提交；外部重写 q/v 和关节阻尼后，显式同步使所选后端与试算上下文共同进入下一段且不影响接受上下文。质量与惯量为零的转动支路触发 ABA RHS 失败，接受时间和状态不发布、再次推进被封锁、重初始化后可重新进入 RHS。非法完整状态验证“时间 + `[q;v]`”拒绝原子性。
-
-`[q;v;z]` 测试以车辆力元计划验证具名标称力与串联力状态。力元名称只在
-设置阶段解析为系统绑定的强类型索引；右端热路径仍用冻结序号。解析纵切同时核对标称力产生的
-分段常加速度与串联元的指数衰减，确认关节阻尼和标称力都由统一入口同步到所选后端的试算上下文；
-同一系统事务合同分别覆盖 CVODE BDF2 与 Radau5。
-
-## 积分器资格接缝
-
-Radau5 核心测试除刚性、稠密输出和异常分类外，还直接复用生产 Newton 判定，锁定默认 `NIT=7`
-时第 6 次预测的 `dyth<1` 接受与 `dyth==1` 拒绝边界；四维串行 Jacobian 基线另锁定一列一任务、
-中间列 recoverable 只缩放并重试该列、fatal 不继续求后续列、RHS 计数分区和端点原子性。正常调用测试覆盖五种方法的显式配置、场景默认值、三个 CLI 的位置参数与选项、
-完整状态输出和原子发布。两种机械方法在 GZ18 被动、IRW 被动与受控分支各保留一个短窗冒烟；
-公开入口的自由刚体、Ball-RPY 和运动 Maxwell 解析用例保留二阶收敛断言。
-独立工具链测试证明干净 Release 配置可通过，并让 `-ffast-math`、`-Ofast`、有限数学假设及
-已知等价选项失败；目录级 `-ffp-model=fast`、响应文件中的危险选项和不透明响应文件也会在最终编译
-命令处被拒绝，可读的安全相对响应文件则通过。测试还锁定不执行编译启动器的生成器和既存启动器链
-必须在配置期响亮失败。该 v1 合同是浮点安全类别而非跨构建逐位身份：编译器默认 contraction、
-`-ffp-contract=fast/off` 与融合乘加均允许；两个显式 contraction 选项都必须通过配置审计和最终编译
-启动器的真实构建正例。跨编译器／目标构建使用各测试明确的数值容差；同一二进制在不同固定槽 worker 数
-下仍必须逐位一致。
-
-独立正确性回归另覆盖每次正长度调用的一次性 stop 吸附及拒步后不重复吸附、持续阶段／误差修正
-recoverable 的原异常因果、recoverable 后独立真奇异的优先级、非有限 shift／矩阵／分解分类、正负
-大状态的有符号可表示 Jacobian 扰动，以及缩放平方和范数；Newton 修正与误差 WRMS 由两个定向
-大尺度场景分别证明不会因先平方而假溢出。适配器测试验证自定义 recoverable 类型、
-输出 sentinel、端点、稠密区间、统计、失败封锁和成功重初始化；系统事务测试另要求 accepted
-投影历史更新后 Radau5 重建线性化。局部线路投影测试覆盖尺度化残差、严格正二阶条件、至多两次
-Newton 校正、定义边界延长和非法输入。
-实／复近奇异资格通过源码树专用接缝直接复用生产矩阵形成、分解和求解，以三个逐级缩小谱隙检查
-相对后向残差、解析前向误差界和仓外官方 DECSOL oracle；测试不向产品加入条件数阈值。
-
-真实 GZ18 与 IRW 被动/100 Hz 控制短窗把现有全串行运行作为 correctness oracle，再要求
-4/8/12/16/32-worker 的完整
-`continuous_states.tsv`、物理观测、接触斑、终态及数值统计保持一致。完整状态表按整数纳秒时钟无损
-保存 `[q;v;z]`；几何测试按旋转误差核对姿态，不直接相减 raw quaternion／Euler 坐标。
-
-## 安装消费者
-
-安装测试先把当前构建安装到临时前缀，再整体迁移该前缀；随后从独立源码目录仅通过
-`find_package(OpenRailVehicleDynamics CONFIG REQUIRED)` 构建下表所列的正常消费者：
-
-| 消费者 | 实际运行内容 |
+| 接口 | 搬移后实际验证的行为 |
 |---|---|
-| `orvd_installation_smoke` | 阻尼转子分别用 CVODE BDF2／BDF5、Radau5、Newmark、Zhai 推进并对照解析解；线路、Ball-RPY 映射及数值失败合同 |
-| `configuration_installation_smoke` | 仅链接配置目标，加载已安装的线路、车型、启动状态及关联资产 |
-| `track_geometry_installation_smoke` | 仅链接线路目标并执行公共几何计算 |
-| `track_irregularity_installation_smoke` | 仅链接不平顺目标并执行空间实现生成 |
-| `wheel_rail_contact_installation_smoke` | 仅链接轮轨接触目标并执行公共接触入口 |
-| `forces_installation_smoke` | 仅链接力元目标并构造、求值公共力元 |
-| `scene_stream_installation_smoke` | 仅链接可移植状态流库，编码、分包、解析报头并解码状态正文 |
-| `scene_record_installation_smoke` | 从单刚体模型采样，写入临时场景记录，再读取并核对刚体名称和位置 |
-| `vehicle_project_installation_smoke` | 仅链接车辆工程目标，围绕单刚体车辆定义建立工程，导入起动位置并分组，检查后生成车辆定义，再存入工程目录、列出并读回 |
-| `vehicle_project_editing_installation_smoke` | 仅链接车辆工程编辑目标，修改刚体初始位置，检查并核对绘制位置后撤销；从模型树读到该刚体并设置重力加速度 |
+| 系统与积分 | 用 CVODE BDF2、BDF5、Radau5、Newmark 和 Zhai 推进阻尼转子，对照解析解，并检查球铰坐标映射与数值失败行为。 |
+| 配置与线路 | 从安装目录加载线路、车辆与初态。线路几何与不平顺库各自独立调用。 |
+| 接触与力元 | 分别调用轮轨接触、轮胎稳态力和力元接口，各程序单独链接所用模块。 |
+| 场景记录与状态流 | 写入并读回刚体场景记录，检查状态流的编码、分包、报头和正文解码。 |
+| 工程与编辑 | 保存并重开工程，从随包数据装配车辆，检查刚体初值修改、预览、撤销和树中属性。 |
+| 仿真与结果 | 写出、发布并读回状态表，核对失败记录，并从已安装工程命令生成的自由落体结果中读取指定时间窗。 |
 
-每个消费者必须实际执行且退出码为零；日志逐项记录运行和通过结果。安装元数据不得含原安装前缀、
-源码路径或 `/opt`。这些程序统一用现有 CMake 平台运行期依赖检查器检查动态闭包，普通未解析
-依赖和共享 Drake 均明确失败。另一个已实际装载 Drake marker 共享库的程序是阳性对照：它本身须
-正常退出，对它运行的依赖检查器则须返回非零，且诊断中明确指出共享 Drake 依赖。测试夹具显式复用当前构建实际采用的
-Eigen、fmt 与 SUNDIALS 配置目录，
-因此同样适用于依赖位于自定义离线目录的开发环境；安装元数据另行钉住 fmt 查找不得受 `PATH`
-上其他工具链污染。
+搬移后的任务命令和结果命令各自实际运行，VTT 控制入口也从该安装完成一次闭环运行。测试检查 CMake 元数据中有无残留的源码路径与原安装前缀，并用[动态依赖检查](installation/verify_runtime_dependencies.cmake)检查未解析依赖和共享 Drake 库。另一个程序刻意加载带 Drake 标识的共享库，验证检查器确实能检出这种依赖。

@@ -2,94 +2,97 @@
 
 # Theoretical models and computational algorithms
 
-This directory explains the theory, mathematical models and computational algorithms adopted by ORVD, and maps quantities in the equations to their implementation in code. It is not a software user guide and does not carry API, configuration, test, exception, experiment or performance-qualification material.
+Given the current state and inputs, force elements and contact models supply loads, the multibody equations give accelerations, and time integration advances the full state. The control chapter explains how to choose the next input from the current state and a reference.
 
-## Boundary with technical documentation
-
-| Directory | Responsibility |
-|---|---|
-| `models_and_algorithms/` | physical models, coordinates and signs, mathematical derivations, discrete algorithms, theoretical approximations and their implementation in code |
-| `engineering/` | development methods, model comparisons and engineering rules |
-| module `README.md` files | module responsibilities, interfaces, configuration, ownership and failure behaviour |
-| `adr/` | architecture decisions, module boundaries and interface choices |
-| `performance/` | caches, workspaces, parallel scheduling, hardware use, timing and optimization qualification |
-| `planning/` | implementation order, migration records and project decisions |
-
-Computational acceleration belongs here only when it changes the mathematical computation itself, such as an algebraically equivalent transformation, a reduction in the complexity of a discrete algorithm or a controlled approximation with an error budget. Cache keys, memory reuse, thread scheduling, allocation behaviour and machine timing belong to technical documentation.
-
-A theory document may state a model's mathematical assumptions and conditions of applicability, but it does not define the model through test coverage, experimental cases or qualification results. Theory not yet implemented in code is marked **Theory only**. Implemented material must state the formula and discretization actually used by ORVD.
+All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en.md) for axis directions, poses and states, the point about which a moment is taken, and the frame in which it is expressed.
 
 ## Published topics
 
-| Category | Content |
+| Topic | Questions covered |
 |---|---|
-| `track_geometry/` | horizontal and vertical alignment, superelevation, track frames, station projection, track coordinates and vertical profiles |
-| `track_irregularity_spectra/` | the four irregularity components, AAR and ERRI spectra, finite bands, random realization and placement on the two rails |
-| `wheel_rail_contact/` | profiles and interpolation, pose reduction, contact geometry, normal force, creepage, Kalker coefficients, FASTSIM, wrench assembly and contact-force-plan kinematics |
-| `tyre_road_contact/` | contact axes, normal force, slip, reference curve and similarity scaling, lateral relaxation and the wrench at the wheel centre |
-| `force_elements/` | connection kinematics and wrenches, translational springs and dampers, roll couples, fixed-axis and point-to-point series elements, point-to-point hysteretic springs, saturated damping and reference-frame bushings |
-| `multibody_dynamics/` | multibody equations of motion, articulated-body forward dynamics, assembly of the complete right-hand side, and startup state construction |
-| `numerical_methods/` | time integration, implicit nonlinear iteration, error control and stability |
-
-## Form of a theory document
-
-- A Chinese primary document and its English namesake marked `.en` before the extension are stored together, carry equivalent content and link to each other on the first line.
-- GitHub Markdown is the publication format; inline mathematics uses `$...$` and display mathematics uses standalone `$$` blocks.
-- Structure follows the subject, but scope and implementation status, notation, theoretical model, computational algorithm, code realization and theoretical assumptions must be identifiable.
-- “Code realization” explains how the equations become the core data structures, functions and evaluation order. It is not an API list, configuration reference, exception catalogue or test index.
-- A constant appears only when it defines part of a model or algorithm, and its mathematical role must be explained; a table of source literals is not a configuration reference.
-- When a theoretical source must be named, link the original paper, monograph or authoritative review briefly at the relevant point in the text. No central or per-document bibliography is maintained for now. Source code proves what ORVD adopts; it does not replace the theory's provenance.
-- Test evidence, experimental results, qualification records, timing results, commit history and migration process do not belong in this directory.
-
-All documents share [Conventions and notation](CONVENTIONS_AND_NOTATION.en.md).
+| [Multibody dynamics](#multibody-dynamics) | How is the initial state specified? Given the current state and loads, how are accelerations and joint reactions calculated? |
+| [Numerical methods](#numerical-methods) | How is the solution at later times obtained from the initial state and the equations of motion? |
+| [Control](#control) | How can a controller track a reference output using a model of the system when the inputs are constrained? |
+| [Force elements](#force-elements) | How does relative motion between two attachment frames generate forces and moments? |
+| [Tyre-road contact](#tyre-road-contact) | What loads act at the wheel centre when a tyre rolls and slips on a flat road? |
+| [Line geometry](#line-geometry) | How do position and orientation vary with station along the line, and how is a point in space projected onto the line? |
+| [Track irregularity](#track-irregularity) | How are deviations of the two rails from their nominal geometry described and sampled from spatial spectra? |
+| [Wheel-rail contact](#wheel-rail-contact) | Where do wheel and rail touch, how large are the contact patches, and what load does each patch exert on the wheel? |
 
 ## Document index
 
-### Shared basis
-
-- [Conventions and notation](CONVENTIONS_AND_NOTATION.en.md): the track inertial frame and the track frame, signs, station and arc length, pose, state blocks, wrenches and core Chinese-English terminology.
-
-### Line geometry
-
-- [Line geometry and track frames](track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md): scalar profiles, the Bloss/Hermite curvature transition, quintic seams, planar integration, track frames, tangent continuation, local station projection and its station rate, and the pose and velocity of a rigid body in track coordinates.
-- [Track vertical profile modelling and its three-dimensional coupling](track_geometry/TRACK_VERTICAL_PROFILE_MODELLING.en.md): constant-grade segments, PL2, CIR, vertical seams and their coupling with horizontal alignment and superelevation.
-
-### Track irregularity
-
-- [Track-irregularity spectra and their spatial random realization](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.en.md): irregularity components and units, AAR and ERRI B176 spectra, finite band and variance, random-phase realization, spatial envelope and placement on the two rails.
-
-### Wheel-rail contact
-
-- [Profiles and interpolants](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.en.md): side resolution of profiles, natural cubic splines, shape-preserving cubic interpolation, arc length, equal-arc-length resampling and the rail gauge datum.
-- [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md): reduction of a three-dimensional wheelset state to four pose scalars, local frames, irregularity inputs and X-Z-Y attitude resolution.
-- [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md): visible outline, envelope, contact islands, per-island quadrature, common-normal and contact-frame angles, and the three-dimensional longitudinal chord.
-- [Normal contact force](wheel_rail_contact/NORMAL_CONTACT_FORCE.en.md): equal-area circular segment, equivalent penetration, the Hertz solution, elliptic integral, damping and longitudinal baseline.
-- [Creepages and the contact frame](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.en.md): contact frame, reference speed, the three creepages, normal approach speed and rolling-radius convention.
-- [Kalker linear creepage coefficients](wheel_rail_contact/KALKER_COEFFICIENTS.en.md): finite coefficient tables, interpolation in Poisson ratio, interpolation in semi-axis ratio and slender-ellipse asymptotics.
-- [Tangential contact force: FASTSIM strip marching](wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.en.md): strip marching, stress accumulation, pressure distribution, adhesion-slip boundary, spin refinement and the falling friction law.
-- [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md): physical assembly of the contact chain, material reference point, wheel-side application point, coordinate transformations and the paired wrench.
-- [Contact force plan kinematics](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md): seeded local-branch projection of the carrier station, pose and rates in the track frame, the spin-free geometric attitude, interface kinematics of the two carrier types, rigid motion of the profile and irregularity sampling, rail-profile placement, and combination of the per-patch wrenches into one equivalent body wrench acting on the wheel body.
-
-### Tyre-road contact
-
-- [Tyre-road contact: the Pacejka similarity model](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.en.md): contact axes and signs, linear normal force and effective rolling radius, theoretical slip, reference curve and the slip-stiffness bound, similarity scaling with load and friction, combined slip, pneumatic trail, first-order relaxation of the lateral force, and the wrench acting at the wheel centre.
-
-### Force elements
-
-- [Force-element kinematics and spatial wrenches](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md): relative position, relative attitude, relative velocity with transport term and relative angular velocity of the two ends, the three paired-wrench application schemes, reduction-point rules, power identities and the organizing principle.
-- [Three-axis translational spring-damper element](force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md): parallel spring-damper pairs on the three reference-end axes with a nominal force, endpoint force pair with support moment, stored energy and dissipation, and the attitude dependence of the diagonal law in space.
-- [Roll spring-damper couple](force_elements/ROLL_SPRING_DAMPER_COUPLE.en.md): matrix-entry roll measure, relative-angular-velocity component, pure couple pair, stored energy under pure roll and properties under coupled rotation.
-- [Series spring-viscous-damper element](force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md): Maxwell force equation, relaxation time, analytical responses and the coupling of the force state to the system continuous state.
-- [Odd-symmetric saturated piecewise-linear damper](force_elements/SATURATED_PIECEWISE_LINEAR_DAMPER.en.md): piecewise-linear force curve on the non-negative half-axis, constant continuation beyond the last node, odd extension, consequences of the three domain requirements and the dissipation potential.
-- [Reference-frame linear bushing](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.en.md): reference-frame displacement and velocity, physical angular-velocity damping, attachment loads, support moment and power balance.
-- [Point-to-point series spring–bilinear damper](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md): attachment-line kinematics, bilinear damping and its inverse, force-state equation, piecewise relaxation, storage and dissipation.
-- [Point-to-point hysteretic spring](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md): upper and lower envelopes, speed transition, attachment loads, storage and dissipation, cycle dissipation and rate dependence.
-
 ### Multibody dynamics
 
-- [Multibody equations of motion](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md): rigid-body tree and generalized coordinates, rate maps of quaternions and the Ball-RPY joint, spatial velocities and the shift of body wrenches to the body origin, power conjugacy and generalized forces, equations of motion and on-demand assembly of the mass matrix, joint reactions, the three-pass articulated-body forward dynamics and assembly of the complete right-hand side.
-- [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md): the given physical initial quantities, pose and velocities of free bodies, joint coordinates and initial values of the internal variables, and the accompanying non-state quantities: nominal forces, gravity and held inputs.
+- The chapter on [multibody equations of motion](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md) relates body forces and moments to the generalized forces of a rigid-body tree and uses the articulated-body algorithm to solve for acceleration. It also covers joint reactions and the complete state derivative.
+- [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md) builds the initial state from free-body poses and velocities, joint coordinates and rates, and the internal variables of force laws. It identifies the accompanying quantities supplied separately, including gravity, nominal forces and held inputs.
 
 ### Numerical methods
 
-- [BDF, Radau5, Newmark and Zhai time-integration methods](numerical_methods/TIME_INTEGRATION_METHODS.en.md): the first-order state equation and the coordinate second-order form; discrete formulas of BDF and Radau5 and formation of the finite-difference Jacobian; the classical reference theory of Newmark and Zhai and their coordinate forms in ORVD, including scaled Newton iteration, endpoint projection, bounded step recovery and self-starting; error and stability; and the time grid, sampling interpolation and synchronization shared by the coordinate-form methods.
+- The chapter on [BDF, Radau5, Newmark and Zhai time integration](numerical_methods/TIME_INTEGRATION_METHODS.en.md) gives the discretizations, accuracy, stability and within-step sampling of the four methods. BDF and Radau5 advance first-order state equations. Newmark and Zhai use the second-order equations of motion in coordinates.
+
+### Control
+
+- [Linear model predictive control with input constraints](control/CONSTRAINED_LINEAR_MPC.en.md) predicts future outputs from the current state and solves for a sequence of inputs subject to bounds on their amplitudes and increments. The controller applies the first command and solves again at the next sample.
+
+### Force elements
+
+- [Force-element kinematics and spatial wrenches](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md) establishes the relative motion of the two attachment frames, the rules for shifting a moment to another point, and the power relations shared by the force elements.
+- [Three-axis translational spring-damper element](force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md) computes forces from relative displacements and rates along the three reference-frame axes and explains the roles of the nominal force and the support moment at the reference end.
+- [Roll spring-damper couple](force_elements/ROLL_SPRING_DAMPER_COUPLE.en.md) extracts a roll measure from the relative orientation of the ends. This measure and the relative angular velocity about the roll axis determine a pair of equal and opposite moments.
+- [Series spring-viscous-damper element](force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) uses the common axial force in a spring and viscous damper connected in series to derive the internal-force equation of the Maxwell element, its relaxation time and its analytical response.
+- [Odd-symmetric saturated piecewise-linear damper](force_elements/SATURATED_PIECEWISE_LINEAR_DAMPER.en.md) constructs the response at negative velocities from the positive-velocity curve and explains force saturation beyond the last node and the resulting dissipation.
+- [Reference-frame linear bushing](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.en.md) defines translational elasticity, translational damping and rotational damping in the reference attachment frame and calculates the forces and moments at both ends.
+- [Point-to-point series spring–bilinear damper](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) transmits an axial force along the line between its attachments. The extension rate and the two-slope damper law determine how fast the internal force changes.
+- [Point-to-point hysteretic spring](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md) relates extension to the upper and lower force envelopes, uses the extension rate to describe the transition between loading and unloading, and examines the energy dissipated over a cycle.
+
+### Tyre-road contact
+
+- [Tyre-road contact: the Pacejka similarity model](tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.en.md) derives normal load and slip from wheel motion and scales a reference curve to obtain steady forces. Lateral-force relaxation, pneumatic trail and rolling resistance enter the resultant force and moment at the wheel centre.
+
+### Line geometry
+
+- [Line geometry and track frames](track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md) constructs the centreline and its moving frame from the horizontal alignment, vertical profile and superelevation. It explains how to project a point onto the line, find the rate of its projected station and express rigid-body motion in track coordinates.
+- [Track vertical profile modelling and its three-dimensional coupling](track_geometry/TRACK_VERTICAL_PROFILE_MODELLING.en.md) joins constant grades with parabolic and circular vertical curves and shows how the profile, horizontal curvature and superelevation together determine the three-dimensional centreline and track frame.
+
+### Track irregularity
+
+- [Track-irregularity spectra and their spatial random realization](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.en.md) gives the AAR and ERRI spectra and their finite-band sampling methods. It then shows how lateral, vertical, gauge and roll irregularities determine the position and orientation of each rail.
+
+### Wheel-rail contact
+
+#### From profiles to contact patches
+
+- [Profiles and interpolants](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.en.md) covers the construction of interpolants from measured profile points, wheel-profile resampling by arc length and the determination of the rail gauge datum.
+- [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md) reduces a three-dimensional pose to the roll, yaw, lateral offset and vertical raise needed by the contact geometry. It describes how irregularities enter these four quantities.
+- [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md) identifies patches from the profiles and their relative pose and determines the location, size, penetration and local orientation of each patch.
+
+#### Normal and tangential forces on a patch
+
+- [Normal contact force](wheel_rail_contact/NORMAL_CONTACT_FORCE.en.md) converts profile overlap into equivalent penetration, obtains the elastic force from the Hertz relation and uses the normal approach speed to account for damping.
+- [Creepages and the contact frame](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.en.md) expresses relative motion in the contact frame to obtain longitudinal, lateral and spin creepage and the normal approach speed.
+- The chapter on [Kalker linear creepage coefficients](wheel_rail_contact/KALKER_COEFFICIENTS.en.md) explains how to obtain the coefficients for the tangential model from Poisson's ratio and the semi-axis ratio of the contact ellipse, including the slender-ellipse limit.
+- [Tangential contact force: FASTSIM strip marching](wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.en.md) computes tangential stresses along strips in the patch, distinguishes adhesion and slip, and integrates the stresses to obtain longitudinal and lateral force.
+
+#### Loads on the wheel and rail
+
+- [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md) combines the normal and tangential forces on each patch, distinguishes the rail material reference point from the point of application on the wheel, and gives the forces and moments on both sides.
+- [Contact force plan kinematics](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md) obtains motion and irregularity inputs for each wheel-rail interface from the multibody state, then shifts the patch loads to the wheel-body origin and sums them.
+
+## Boundary with technical documentation
+
+Theory chapters explain how the equations follow from their assumptions, where they apply and how ORVD evaluates them. Algebraic equivalence, algorithmic complexity and approximation error belong with the derivation. Use the guides below for implementation, verification and design decisions.
+
+| What to look up | Where to find it |
+|---|---|
+| Module responsibilities, interfaces, configuration, state ownership and failure behaviour | [Module guide index](../README.md#模型与接口) |
+| Parameters and channels for a particular task, running an application and viewing its results | [Application guides](../README.md#构建与使用) |
+| Test criteria, model comparisons, experimental results and engineering rules | [Tests](../../tests/README.md), [engineering guides](../engineering/), [experiments](../../experiments/) |
+| Caching, parallel scheduling, memory use and timing | [Performance documentation](../performance/README.md) |
+| Architectural decisions, implementation sequence and migration records | [Architecture decisions](../adr/README.md), [planning documents](../planning/) |
+
+## Form of a theory document
+
+- Define the physical quantities, frames and notation before the derivation. Describe general dynamics, time integration and control over the range of systems to which each method applies. State assumptions about tyre slip or wheel and rail profiles in the corresponding contact model.
+- For an implemented model, give the formulas, discretization and evaluation order actually used and identify the corresponding data structures or functions. Explain the physical or mathematical meaning of constants in the model or algorithm. Mark theory awaiting implementation as **Theory only**.
+- Link the original paper, book or authoritative review alongside the derivation. Link to source code to show how ORVD implements the method.
+- Keep equivalent Chinese and English versions side by side and link them on the first line. Add `.en` before the English file extension. Use GitHub Markdown with `$...$` for inline mathematics and separate `$$` blocks for display mathematics.
