@@ -24,7 +24,7 @@
 `Fe253ContactResult` 给出一次求值的全部结果：
 
 - 作用于车轮的力，以及关于轮心的力矩，均在世界系表达；
-- 轮心到接地点的向量；
+- 从轮心指向合力等效作用点的向量；
 - 横向力的变化率；
 - 法向力、外倾角、轮心高度、压缩量及其变化率、有效滚动半径；
 - 自转角速度、轮心的纵向与横向速度、行进角；
@@ -34,7 +34,7 @@
 
 ## 参数
 
-`Fe253Parameters` 的十七个量都是必填的有限数。
+`Fe253Parameters` 包含下列十七个参数。
 
 | 字段 | 符号 | 单位 | 含义 |
 |---|---|---|---|
@@ -44,8 +44,8 @@
 | `vertical_damping_newton_seconds_per_meter` | $d_z$ | N·s/m | 竖向阻尼 |
 | `nominal_load_newtons` | $F_{z0}$ | N | 参考曲线所对应的法向载荷 |
 | `nominal_friction` | $\mu_0$ | — | 参考曲线所对应的摩擦系数；名义摩擦力为 $F_0=\mu_0F_{z0}$ |
-| `longitudinal_slip_stiffness_newtons` | $C_x$ | N | 名义载荷下纵向力在零滑移处的斜率 |
-| `lateral_slip_stiffness_newtons` | $C_y$ | N | 名义载荷下横向力在零滑移处的斜率 |
+| `longitudinal_slip_stiffness_newtons` | $C_x$ | N | 名义载荷下的纵向滑移刚度参数 |
+| `lateral_slip_stiffness_newtons` | $C_y$ | N | 名义载荷下的横向滑移刚度参数 |
 | `lateral_stiffness_load_slope` | $C_y'$ | — | 横向滑移刚度对法向力的斜率；纵向刚度按同一比例变化 |
 | `sliding_slip` | $\sigma_s$ | — | 参考曲线的滑动滑移 |
 | `sliding_force_newtons` | $F_s$ | N | 滑动力参数，见下 |
@@ -54,19 +54,20 @@
 | `nominal_width_meters` | $w$ | m | 名义宽度，用于估计接地半长 |
 | `relaxation_length_meters` | $\ell$ | m | 横向松弛长度 |
 | `rolling_resistance_coefficient` | $f_r$ | — | 滚动阻力系数 |
-| `lateral_stiffness_newtons_per_meter` | $c_y$ | N/m | 胎体横向刚度；取零表示不计接地点的胎体横移 |
+| `lateral_stiffness_newtons_per_meter` | $c_y$ | N/m | 胎体横向刚度，取零时不计胎体横移 |
 
 三处需要按公式理解：
 
-- **零滑移斜率有上限。** 两个滑移刚度都以 $3F_0/\sigma_s$ 为上限，填入的值超过上限时取上限。
+- **滑移刚度。** 两个滑移刚度参数均以 $3F_0/\sigma_s$ 为上限。参考曲线的零点斜率还取决于摩擦因子在原点的值。
 - **滑动力与渐近力两个参数经摩擦因子起作用。** 一般情形下参考曲线在 $\sigma_s$ 处取 $F_s$，大滑移处趋于 $F_0F_\infty/F_s$，渐近力参数不是渐近力本身；其余情形见[理论篇](../../docs/models_and_algorithms/tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 6.1 节。
 - **路面摩擦系数直接给出。** 调用时给的两个摩擦系数就是路面的纵向与横向摩擦系数，力的幅值以 $\mu F_z$ 为尺度；它们不是对 $\mu_0$ 的倍率。
 
-摩擦因子没有极点的条件是 $F_s/F_0$ 介于 $F_\infty/F_s$ 与 $1$ 之间（含两端），或 $F_\infty=F_s$；两个滑移刚度、$\sigma_s$、$p$、$w$ 与 $\ell$ 须为正。核不检查这些条件。
+调用方须保证 $F_0$、两个滑移刚度、$\sigma_s$、$p$、$w$ 与 $\ell$ 为正，且 $F_s\ne0$。摩擦因子没有极点的条件是 $F_s/F_0$ 介于 $F_\infty/F_s$ 与 $1$ 之间（含两端），或 $F_\infty=F_s$。计算核不检查这些参数条件。
 
 ## 参数文件
 
-参数文件是只含上表十七个键的 JSON，由 `configuration` 的 `LoadFe253ParametersFromJsonFile` 读取；车辆定义里的轮胎可以内联这组参数，也可以引用这样一个文件。库中的例子是 [`vtt_reference_tyre.json`](../../vehicle_library/vtt/tyre_properties/vtt_reference_tyre.json)。
+车辆定义可以内嵌这组参数，也可以引用独立的 JSON 文件。两种写法在加载时都要求键集与上表完全一致，且各值均为有限数。加载与装配不校验上述物理适用条件。
+独立文件由 `configuration` 的 `LoadFe253ParametersFromJsonFile` 读取，示例见 [`vtt_reference_tyre.json`](../../vehicle_library/vtt/tyre_properties/vtt_reference_tyre.json)。
 由 TYDEX 参数文件转换成这种 JSON，见 [`tools/tyre_conversion`](../../tools/tyre_conversion/README.md)。
 
 ## 失败行为
@@ -75,7 +76,7 @@
 
 - 法向力不为正。法向力是弹簧力与阻尼力之和，压缩量为负时也可以为正，核不另判几何接触；
 - 纵向速度为零；
-- 纵向滑移等于 −1，即车轮不转。
+- 纵向滑移等于 −1，此时轮缘速度 $\Omega r_e$ 为零。
 
 核不做截断或修补：法向力不会被置零，滑移也不会被限幅。
 

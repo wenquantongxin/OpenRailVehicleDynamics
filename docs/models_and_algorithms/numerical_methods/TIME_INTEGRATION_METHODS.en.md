@@ -62,7 +62,9 @@ This form is natural for Euclidean coordinates in which displacement, velocity a
 
 ### 1.3 Coordinate second-order form
 
-In ORVD, Newmark and Zhai act on the second-order equation of the configuration coordinates. Define the coordinate velocity and the coordinate acceleration
+The transformation below gives second-order equations for the configuration coordinates and retains the first-order equations for the internal variables $z$. ORVD's Newmark and Zhai solvers require mechanical coordinates. The [current implementation](../../../libs/integrators/README.md#公共调用) supports only the forces in series elements as internal variables.
+
+Define the coordinate velocity and the coordinate acceleration
 
 $$
 s=\dot q=N(q)v,
@@ -567,7 +569,7 @@ Initialization does not repair an invalid state: the coordinate velocity of a qu
 | Newmark average acceleration | Coordinate second-order $(q,s,z)$ | 2 | Implicit, full Newton | Underlying trapezoidal scheme is A-stable; no algorithmic dissipation for undamped oscillators | One-step endpoint derivatives |
 | Zhai | Coordinate second-order $(q,s,z)$ | 2 | Explicit | Conditionally stable | Two-step acceleration history |
 
-The orders and stability properties in the table refer to the underlying schemes under the conditions stated in their respective sections. BDF and Radau5 consume ORVD's complete first-order right-hand side directly; Newmark and Zhai consume the same right-hand side through the coordinate bridge of section 1.3. All five method options are selected explicitly through the public system-integration configuration; the library has no implicit default method.
+The orders and stability properties in the table refer to the underlying schemes under the conditions stated in their respective sections. Within their respective ranges of applicability, BDF and Radau5 solve the first-order system directly, while Newmark and Zhai solve the same equations of motion after the change of coordinates in section 1.3. The public system-integration configuration requires an explicit choice among the five options. The library has no implicit default method.
 
 | Theoretical object | Main implementation |
 |---|---|

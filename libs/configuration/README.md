@@ -14,10 +14,11 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 
 ## 加载
 
-每个加载入口从调用方给出的路径读起，返回自有的值。车辆定义里的轮胎可以显式引用一个参数文件，路径相对于声明它的文件，加载时一并读入。没有路径搜索、环境变量替换和默认值补全，也不保留文档对象。
-每类记录有自己的必填键。重复或未知的键，缺失的必填键，错误的类型，binary64 表示不了的数，以及记录自身的数值不变量，都在这里拒绝。
-需要第二个对象才能判断的事留给装配：加载器不知道一辆车有几个自由体，也不看线路。
-返回的记录是可改的值，调用方可以先修改再装配；装配入口因此重新检查这些不变量。
+加载器从调用方给出的路径读取文件，不搜索其他目录，也不替换环境变量。车辆定义引用的轮胎参数文件以声明文件所在目录为基准，加载时一并读入。
+
+读取 JSON 时，加载器拒绝重复键、未知键、缺失的必填键和类型错误。读入 `double` 的数须为有限值，其中整数须能用 binary64 精确表示。其他取值条件按记录类型检查。
+
+返回的记录独立于原始文档，调用方可以在装配前修改。装配时按传入的记录解析对象引用，检查记录之间的一致性。
 
 | 对象 | 入口 | 结果 |
 |---|---|---|
@@ -26,7 +27,7 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 | 轨道不平顺 | `LoadTrackIrregularityFieldFromDataRoot`、`ImportDelimitedTrackIrregularity`、`ResolveTrackIrregularityField` | `TrackIrregularityField`、`ResolvedTrackIrregularityField` |
 | 型面 | `LoadProfilePointsFromJsonFile`、`WriteProfilePointsToJsonFile` | `ProfilePoints` |
 | 车辆定义 | `LoadVehicleDefinitionFromJsonFile` | `VehicleDefinition` |
-| 轮胎参数 | `LoadFe253ParametersFromJsonFile` | `Fe253Parameters` |
+| [轮胎参数](../tyre_road_contact/README.md#参数) | `LoadFe253ParametersFromJsonFile` | `Fe253Parameters` |
 | 轮轨接触记录 | `LoadVehicleContactRecordFromJsonFile` | `VehicleContactRecord` |
 | 起动状态 | `LoadResolvedStartupStateFromJsonFile` | `ResolvedStartupState` |
 | 仿真设置 | `ReadSimulationSettings` | `SimulationSettings` |

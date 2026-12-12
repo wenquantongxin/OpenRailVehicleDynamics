@@ -31,7 +31,7 @@ The world frame, units and the writing of wrenches follow [Conventions and notat
 | $\kappa$, $\tan\alpha$ | Longitudinal slip; tangent of the sideslip angle | — |
 | $\sigma_x$, $\sigma_y$, $\sigma$ | Longitudinal and lateral theoretical slips and their resultant | — |
 | $F_{z0}$, $\mu_0$, $F_0$ | Nominal load, nominal friction coefficient and nominal friction force $F_0=\mu_0F_{z0}$ | N, —, N |
-| $C_x$, $C_y$, $C_y'$ | Longitudinal and lateral slip stiffnesses at the nominal load; slope of the lateral slip stiffness with load | N, N, — |
+| $C_x$, $C_y$, $C_y'$ | Longitudinal and lateral slip stiffness parameters at the nominal load, slope of the lateral slip stiffness with load | N, N, — |
 | $\sigma_s$, $F_s$, $F_\infty$ | Sliding slip of the reference curve, the sliding-force parameter and the asymptotic-force parameter | —, N, N |
 | $\mu_x$, $\mu_y$ | Longitudinal and lateral friction coefficients of the road | — |
 | $\Phi(s)$ | Reference curve | N |
@@ -144,7 +144,7 @@ F_0, & y>1,
 a_1=\frac{\bar C_y\,\sigma_s}{F_0},\quad a_2=3-2a_1,\quad a_3=a_1-2.
 $$
 
-$\bar C_y$ is the lateral slip stiffness after the cap of Section 6.2. The three coefficients make the curve leave the origin with slope $\bar C_y$ and reach $F_0$ with zero slope at $y=1$. The friction factor describes the fall of friction as slip grows:
+As a function of slip magnitude $\lvert s\rvert$, the base curve has an initial slope equal to the capped lateral slip stiffness $\bar C_y$ of Section 6.2. At $y=1$ it reaches $F_0$ with zero slope. The friction factor $m(y)$ describes how friction varies with slip. Its general form is
 
 $$
 m(y)=\frac{P+R\,y}{P+y},
@@ -174,7 +174,9 @@ $$
 \bar C_x=\min\left(C_x,\ \frac{3F_0}{\sigma_s}\right).
 $$
 
-The bound $3F_0/\sigma_s$ is the brush-model relation $\sigma_s=3\mu F_z/C$ between sliding slip and stiffness; at the bound $a_1=3$ and the base curve becomes $F_0\left(1-(1-y)^{3}\right)$, the force-slip relation of the brush model. The lateral slip stiffness varies linearly with the normal force and the longitudinal one in the same proportion:
+The bound $3F_0/\sigma_s$ follows from the brush-model relation $\sigma_s=3\mu F_z/C$ between sliding slip and stiffness. When the lateral slip stiffness reaches this bound, $a_1=3$ and the cubic part of the base curve reduces to the brush-model expression $F_0\left(1-(1-y)^{3}\right)$.
+
+The lateral slip stiffness varies linearly with normal force. The longitudinal stiffness varies in the same proportion, giving
 
 $$
 C_y(F_z)=\bar C_y+C_y'\,(F_z-F_{z0}),
@@ -186,7 +188,7 @@ $$
 
 ### 6.3 Similarity scaling and combined slip
 
-The forces at any normal force and road friction come from the same reference curve: the magnitude is scaled by the friction-force limit, and the slip by the ratio of stiffness to friction-force limit. Each direction has its own equivalent slip, both with the resultant slip $\sigma$ as argument:
+The longitudinal and lateral directions share the reference curve $\Phi$ and have friction force scales $\mu_xF_z$ and $\mu_yF_z$, respectively. The ratio of slip stiffness to force scale in each direction determines how the resultant slip $\sigma$ maps to the two equivalent slips
 
 $$
 s_y=\lambda\,\frac{F_0}{\mu_yF_z}\,\sigma,
@@ -194,7 +196,7 @@ s_y=\lambda\,\frac{F_0}{\mu_yF_z}\,\sigma,
 s_x=\frac{\bar C_x}{\bar C_y}\,\lambda\,\frac{F_0}{\mu_xF_z}\,\sigma.
 $$
 
-The longitudinal direction has no reference curve of its own; it uses the lateral one with the slip multiplied by the ratio of the two stiffnesses. The steady-state forces are resolved along the direction of the resultant slip:
+Evaluating the reference curve at $s_x$ and $s_y$ and applying the respective force scales and slip direction components gives the longitudinal and lateral steady-state forces
 
 $$
 F_x^{\mathrm{ss}}=d\,\operatorname{sgn}(\kappa)\,\frac{\lvert\sigma_x\rvert}{\sigma}\,\frac{\mu_xF_z}{F_0}\,\bigl\lvert\Phi(s_x)\bigr\rvert,
@@ -202,7 +204,9 @@ F_x^{\mathrm{ss}}=d\,\operatorname{sgn}(\kappa)\,\frac{\lvert\sigma_x\rvert}{\si
 F_y^{\mathrm{ss}}=d\,\frac{\sigma_y}{\sigma}\,\frac{\mu_yF_z}{F_0}\,\Phi(s_y).
 $$
 
-Both forces vanish at $\sigma=0$. At small slip $\Phi(s)\approx\Phi'(0)\,s$; with $\Phi'(0)=\bar C_y$ the two expressions reduce to $F_x^{\mathrm{ss}}\approx d\,C_x(F_z)\,\sigma_x$ and $F_y^{\mathrm{ss}}\approx d\,C_y(F_z)\,\sigma_y$: the slope at the origin is the load-dependent slip stiffness and does not depend on road friction; for $P=0$ both slopes are further multiplied by $\lvert R\rvert$. At large slip the magnitudes of the two forces are set by $\mu_xF_z$ and $\mu_yF_z$. In forward travel $d=1$, the longitudinal force has the sign of $\kappa$; for $1+\kappa>0$ and $\Phi(s_y)>0$ the lateral force opposes the lateral sliding velocity.
+Both forces vanish at $\sigma=0$. The scaling can differ between directions, so the resultant steady-state force in the road plane need not be parallel to the slip vector $(\sigma_x,\sigma_y)$. In forward travel $d=1$ and a nonzero longitudinal force has the sign of $\kappa$. When $1+\kappa>0$ and $\Phi(s_y)>0$, the steady-state lateral force opposes the lateral sliding velocity.
+
+At small slip, $\Phi(s)\approx\Phi'(0)\,s$. If $\Phi'(0)=\bar C_y$, then $F_x^{\mathrm{ss}}\approx d\,C_x(F_z)\,\sigma_x$ and $F_y^{\mathrm{ss}}\approx d\,C_y(F_z)\,\sigma_y$. In the $P=0$ branch, both slopes acquire an additional factor of $\lvert R\rvert$. At a given load the slopes at the origin are independent of the road friction coefficients.
 
 ### 6.4 Pneumatic trail
 
@@ -236,15 +240,15 @@ $F_y$ is in N, positive along $\mathbf e_y$, and is a component of the $z$ of Se
 
 ## 8. Wrench at the wheel centre
 
-The position of the contact point relative to the wheel centre is
+The model uses an effective point of application to compute the moment of the resultant tyre force about the wheel centre. The vector from the wheel centre to this point is
 
 $$
 \mathbf r_c=\left(r_e\tan\gamma+\frac{F_y^{\mathrm{ss}}}{c_y}\right)\mathbf e_y-r_e\,\mathbf n.
 $$
 
-The contact point lies $r_e$ below the wheel centre; camber shifts it by $r_e\tan\gamma$ along $\mathbf e_y$, and the lateral compliance of the carcass shifts it by a further $F_y^{\mathrm{ss}}/c_y$; $c_y=0$ denotes no carcass shift, and the term is then zero. Camber enters the model only through this shift and changes neither the normal force nor the slip forces.
+The offset from the wheel centre along $-\mathbf n$ is the effective rolling radius $r_e$. The signed distance of the point from the road plane is therefore $h-r_e=(k_r-1)\delta$, positive along $\mathbf n$. Camber and carcass deformation together determine the offset along $\mathbf e_y$. For $c_y=0$ the model omits the carcass shift, leaving only the camber term in parentheses.
 
-The force acting at the contact point consists of the steady-state longitudinal force, the relaxed lateral force and the normal force:
+Adding the steady-state longitudinal force, the relaxed lateral force and the normal force gives the resultant force at this point
 
 $$
 \mathbf F=F_x^{\mathrm{ss}}\,\mathbf e_x+F_y\,\mathbf e_y+F_z\,\mathbf n.
@@ -278,7 +282,7 @@ Each tyre writes one body wrench and one state derivative. The tyres are evaluat
 - **Smoothness.** The base curve is continuous in value and first derivative at $y=1$; the trail reaches zero at $x=1$ with a triple zero. $d=\operatorname{sgn}(v_x)$ changes only at the excluded zero speed.
 - **Friction factor.** In the last case of Section 6.1, $P>0$ means that $f$ lies strictly between $R$ and $1$; the friction factor then has no pole and varies monotonically from $1$ to $R$. For $P<0$ it has a pole at $y=-P$, and such parameters do not describe a usable force-slip curve.
 - **Load similarity.** The slip stiffness varies linearly with the normal force and $C_y(F_z)>0$ must be kept. The relaxation length and the sliding slip of the trail do not vary with load.
-- **Camber.** Camber produces no lateral force and does not correct the deflection; it only shifts the contact point.
+- **Camber.** Camber only shifts the effective point of application laterally. It produces no additional lateral force and does not alter the deflection.
 - **Relaxation.** Only the lateral force carries a state. The aligning moment uses the relaxed lateral force; the trail and the carcass shift use the steady-state quantities at the current slip.
 - **Direction of travel.** In reverse travel the steady-state forces, the aligning moment and the rolling-resistance moment change sign through $d$, and the relaxation rate uses $\lvert v_x\rvert$.
 
