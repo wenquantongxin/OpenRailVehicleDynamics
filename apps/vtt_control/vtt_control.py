@@ -40,7 +40,7 @@ def replay(directory):
     (directory / "replay.html").write_text(template.replace("__REPLAY_DATA__", data), encoding="utf-8")
 
 
-def run(output, controller, hinge_weight):
+def run(output, controller, hinge_weight, integration_config):
     if output.exists():
         raise FileExistsError(f"output directory already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -51,7 +51,10 @@ def run(output, controller, hinge_weight):
             controller = work / "ea_mpc.json"
             write_json(controller, parameters)
         result = work / "result"
-        subprocess.run([COMMAND, VEHICLE, controller, TASK, result], check=True)
+        command = [COMMAND, VEHICLE, controller, TASK, result]
+        if integration_config is not None:
+            command.extend(["--integration-config", integration_config])
+        subprocess.run(command, check=True)
         replay(result)
         result.rename(output)
 
@@ -63,12 +66,13 @@ def main():
     simulate.add_argument("--output", type=Path, required=True, help="new result directory")
     simulate.add_argument("--controller", type=Path, default=CONTROLLER, help="complete EA MPC parameter file")
     simulate.add_argument("--hinge-weight", type=float, help="override prediction.hinge_force_weight")
+    simulate.add_argument("--integration-config", type=Path, help="integration settings JSON (default: CVODE BDF5)")
     playback = commands.add_parser("replay", help="rebuild summary.json and replay.html from a saved run")
     playback.add_argument("directory", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "run":
-            run(args.output, args.controller, args.hinge_weight)
+            run(args.output, args.controller, args.hinge_weight, args.integration_config)
             directory = args.output
         else:
             directory = args.directory

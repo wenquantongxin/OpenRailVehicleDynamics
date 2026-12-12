@@ -436,9 +436,34 @@ run_checked("reading a time window with the relocated result command"
     "${relocated_prefix}/${INSTALL_BINDIR}/orvd_read_simulation_results${EXECUTABLE_SUFFIX}"
     "${project_simulation_result}")
 
+set(vtt_app "${installed_data_root}/vtt_control")
+foreach(method IN ITEMS cvode_bdf2 radau5 newmark zhai)
+    file(READ "${vtt_app}/integration_configurations/${method}.json" example)
+    string(JSON selected GET "${example}" method)
+    if(NOT selected STREQUAL method)
+        message(FATAL_ERROR "the installed ${method} example selects ${selected}")
+    endif()
+endforeach()
 run_checked("running closed-loop control from the relocated installation"
-    "${PYTHON_EXECUTABLE}" -B "${installed_data_root}/vtt_control/vtt_control.py"
-    run --output "${WORK_ROOT}/vtt-control")
+    "${PYTHON_EXECUTABLE}" -B "${vtt_app}/vtt_control.py" run --output "${WORK_ROOT}/vtt-control")
+file(READ "${WORK_ROOT}/vtt-control/integration.json" integration)
+string(JSON selected GET "${integration}" method)
+string(JSON budget GET "${integration}" maximum_internal_steps_per_advance)
+if(NOT selected STREQUAL "cvode_bdf5" OR NOT budget EQUAL 1000000)
+    message(FATAL_ERROR "unexpected default integration settings: ${integration}")
+endif()
+
+# Reuse the recorded settings with one required tolerance removed.
+set(tyre_tolerance tyre_lateral_force_absolute_tolerance_newtons)
+string(JSON incomplete REMOVE "${integration}" "${tyre_tolerance}")
+file(WRITE "${WORK_ROOT}/incomplete.json" "${incomplete}")
+execute_process(
+    COMMAND "${PYTHON_EXECUTABLE}" -B "${vtt_app}/vtt_control.py" run
+            --integration-config "${WORK_ROOT}/incomplete.json" --output "${WORK_ROOT}/rejected"
+    RESULT_VARIABLE status ERROR_VARIABLE diagnostic)
+if(status EQUAL 0 OR EXISTS "${WORK_ROOT}/rejected" OR NOT diagnostic MATCHES "${tyre_tolerance}")
+    message(FATAL_ERROR "expected rejection of the missing tyre tolerance: ${diagnostic}")
+endif()
 
 find_single_executable(drake_probe_executable drake_loading_probe
                        "${consumer_build}")

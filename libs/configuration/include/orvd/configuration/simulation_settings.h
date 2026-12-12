@@ -99,4 +99,9 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
 
 [[nodiscard]] SimulationSettings ReadSimulationSettings(const std::filesystem::path& path);
 
+// A standalone file contains the same integration object as the simulation settings.
+[[nodiscard]] IntegrationParameters ReadIntegrationConfiguration(const std::filesystem::path& path);
+void WriteIntegrationConfiguration(const std::filesystem::path& path,
+                                   const IntegrationParameters& parameters);
+
 }  // namespace orvd::configuration

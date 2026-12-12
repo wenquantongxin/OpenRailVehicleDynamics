@@ -56,11 +56,13 @@ const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepte
  */
 const propertyNames = ['duration_seconds', 'sample_period_seconds', 'frame_period_seconds', 'maximum_internal_steps_per_advance',
   'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
-  'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons', 'newton.maximum_iterations',
+  'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons',
+  'tyre_lateral_force_absolute_tolerance_newtons', 'newton.maximum_iterations',
   ...['translation', 'angle', 'quaternion'].flatMap((family) =>
     ['position_correction', 'velocity_correction', 'acceleration_residual', 'acceleration_reference']
       .map((field) => `newton.scales.${family}.${field}`)),
-  ...['correction', 'residual', 'reference'].map((field) => `newton.scales.force.${field}`),
+  ...['force', 'tyre'].flatMap((family) =>
+    ['correction', 'residual', 'reference'].map((field) => `newton.scales.${family}.${field}`)),
   'minimum_wavelength_meters', 'maximum_wavelength_meters', 'frequency_count', 'realization_seed',
   'station_grid.start_meters', 'station_grid.end_meters', 'station_grid.spacing_meters', 'placement.start_meters', 'placement.end_meters',
   'placement.fade_in_length_meters', 'placement.fade_out_length_meters', 'library_identifier', 'manifest_path',
@@ -108,6 +110,7 @@ const titles = [
   ['Position absolute tolerance', '广义位置绝对容差'],
   ['Velocity absolute tolerance', '广义速度绝对容差'],
   ['Series force absolute tolerance (N)', '串联内力绝对容差 (N)'],
+  ['Tyre lateral force absolute tolerance (N)', '轮胎横向力绝对容差 (N)'],
   ['Nominal step size (s)', '名义步长 (s)'],
   ['Maximum Newton iterations', 'Newton 迭代上限'],
   ['Translation position correction (m)', '平动位置修正尺度 (m)'],
@@ -125,6 +128,9 @@ const titles = [
   ['Series force correction (N)', '串联内力修正尺度 (N)'],
   ['Series force residual (N)', '串联内力残差尺度 (N)'],
   ['Series force reference (N)', '串联内力参考尺度 (N)'],
+  ['Tyre lateral force correction (N)', '轮胎横向力修正尺度 (N)'],
+  ['Tyre lateral force residual (N)', '轮胎横向力残差尺度 (N)'],
+  ['Tyre lateral force reference (N)', '轮胎横向力参考尺度 (N)'],
   ['Generate from spectrum', '按谱生成'], ['Spectrum parameters', '谱参数'], ['Random seed', '随机种子'],
   ['Spectrum components', '谱分量'], ['Spectrum transitions', '谱过渡区间'], ['Transition interval', '过渡区间'],
   ['Spectrum', '谱种类与等级'], ['AAR5', 'AAR5'], ['AAR6', 'AAR6'],

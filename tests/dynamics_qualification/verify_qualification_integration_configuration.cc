@@ -12,11 +12,13 @@
 #include <vector>
 
 #include "orvd/configuration/load_vehicle_definition.h"
+#include "orvd/configuration/simulation_settings.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "qualification_integration_configuration.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
 
 namespace {
+namespace cfg = orvd::configuration;
 namespace dq = orvd::dynamics_qualification;
 namespace ci = orvd::integrators;
 using Json = nlohmann::json;
@@ -54,10 +56,21 @@ Json ExplicitOdeDocument(const char* method) {
 
 
 void Parsing(const std::filesystem::path& examples, const std::filesystem::path& work) {
+    const auto round_trip = [&](const cfg::IntegrationParameters& parameters, Json fields) {
+        const auto file = work / "integration.json";
+        cfg::WriteIntegrationConfiguration(file, parameters);
+        fields.erase("schema_version");
+        Require(Read(file) == fields, "standalone integration fields differ from the project record");
+        Require(cfg::ReadIntegrationConfiguration(file) == parameters,
+                "integration round trip changed parameters");
+    };
     const auto newmark_path = examples / "newmark_explicit_trial.json";
     const auto zhai_path = examples / "zhai_explicit_trial.json";
     const auto newmark = dq::ReadIntegrationConfiguration(newmark_path);
     const auto zhai = dq::ReadIntegrationConfiguration(zhai_path);
+    round_trip(zhai, Read(zhai_path));
+    Reject([&] { static_cast<void>(cfg::ReadIntegrationConfiguration(zhai_path)); },
+           "standalone integration file accepted a qualification-only key");
     Require(std::holds_alternative<orvd::configuration::NewmarkIntegrationParameters>(newmark.method), "Newmark tag was lost");
     Require(std::holds_alternative<orvd::configuration::ZhaiIntegrationParameters>(zhai.method), "Zhai tag was lost");
     Require(std::get<orvd::configuration::NewmarkIntegrationParameters>(newmark.method).step_size_nanoseconds == 25000,
@@ -99,6 +112,7 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     tyre = {{"correction", 1e-8}, {"residual", 2e-8}, {"reference", 3e4}};
     Write(path, altered.dump());
     const auto tyre_newmark = dq::ReadIntegrationConfiguration(path);
+    round_trip(tyre_newmark, altered);
     Require(dq::RequestMetadata(tyre_newmark).at("newton") == good.at("newton") &&
                 dq::RequestMetadata(tyre_newmark, true).at("newton") == altered.at("newton"),
             "only active tyres should add Newton scales to the report");
@@ -124,6 +138,10 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Require(dq::ReadIntegrationConfiguration(path).maximum_internal_steps_per_advance ==
                 ci::kDefaultMaximumInternalStepsPerAdvance,
             "default common budget changed");
+    altered.erase("schema_version");
+    Write(path, altered.dump());
+    Reject([&] { static_cast<void>(cfg::ReadIntegrationConfiguration(path)); },
+           "standalone integration file accepted a missing step budget");
     for (const char* method : {"cvode_bdf2", "cvode_bdf5", "radau5"}) {
         const auto ode_json = ExplicitOdeDocument(method);
         Write(path, ode_json.dump());
@@ -142,6 +160,7 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         with_tyre[tyre_field] = 1e-8;
         Write(path, with_tyre.dump());
         const auto tyre_request = dq::ReadIntegrationConfiguration(path);
+        round_trip(tyre_request, with_tyre);
         Require(!dq::RequestMetadata(tyre_request).contains(tyre_field) &&
                     dq::RequestMetadata(tyre_request, true).at(tyre_field) == 1e-8,
                 "metadata must report the tyre tolerance only for an active tyre family");

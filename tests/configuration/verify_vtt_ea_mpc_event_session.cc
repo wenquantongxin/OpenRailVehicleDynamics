@@ -143,6 +143,8 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
     const auto config = sim::MakeVehicleIntegrationConfiguration(
         {method, orvd::integrators::kDefaultMaximumInternalStepsPerAdvance}, system);
     sim::VehicleIntegration integration(config, assembly, ctx, .030, [](const auto&) {});
+    Require(integration.method_identifier() == cfg::IntegrationMethodWord(method),
+            "integration backend differs from the selected method");
     session.ConfirmBackendSynchronized();
 
     for (unsigned tick = 1; tick <= 6; ++tick) {
@@ -206,8 +208,9 @@ void Run(const std::filesystem::path& data, const std::filesystem::path& paramet
 int main(int argc, char** argv) {
     try {
         if (argc != 3) throw std::invalid_argument("expected data root and controller parameters");
-        Run(argv[1], argv[2], cfg::OdeIntegrationParameters{
-            cfg::OdeIntegrationMethod::kCvodeBdf5, 1e-7, 1e-8, 1e-8, 1e-6, 1e-3});
+        using Ode = cfg::OdeIntegrationMethod;
+        for (const auto method : {Ode::kCvodeBdf2, Ode::kCvodeBdf5, Ode::kRadau5})
+            Run(argv[1], argv[2], cfg::OdeIntegrationParameters{method, 1e-7, 1e-8, 1e-8, 1e-6, 1e-3});
         constexpr orvd::integrators::CoordinateNewtonScales scales{1e-8, 1e-7, 1e-6, 10};
         Run(argv[1], argv[2], cfg::NewmarkIntegrationParameters{
             25'000, {12, scales, scales, scales, {}, {1e-8, 1e-8, 3e4}}});

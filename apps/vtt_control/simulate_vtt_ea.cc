@@ -8,12 +8,14 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_vtt_ea_mpc.h"
+#include "orvd/configuration/simulation_settings.h"
 #include "orvd/control/vtt_ea_reference_path.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
@@ -101,7 +103,8 @@ void WriteSample(std::ostream& csv, double time, const cfg::VttEaSample& sample,
     csv << '\n';
 }
 
-void Run(const fs::path& subsystem, const fs::path& parameters, const fs::path& scenario, const fs::path& output) {
+void Run(const fs::path& subsystem, const fs::path& parameters, const fs::path& scenario,
+         const fs::path& output, const cfg::IntegrationParameters& integration_parameters) {
     sim::SimulationResultDirectory results(output);
     const auto& directory = results.working_path();
     fs::copy_file(parameters, directory / "ea_mpc.json");
@@ -111,6 +114,8 @@ void Run(const fs::path& subsystem, const fs::path& parameters, const fs::path& 
     const auto input = project::ResolveProjectAssemblyInput(document.model, 9.81, {}, {});
     auto assembled = cfg::AssembleMechanicalSystem(input);
     const auto& assembly = *assembled.vehicle_system;
+    auto configuration = sim::MakeVehicleIntegrationConfiguration(integration_parameters, assembly.system());
+    cfg::WriteIntegrationConfiguration(directory / "integration.json", integration_parameters);
     auto& accepted = *assembled.initial_context;
     const auto asset = cfg::LoadVttEaMpcFromJsonFile(directory / "ea_mpc.json");
     const auto task = ReadTask(directory / "task.json", asset.controller.hinge_distance_meters);
@@ -144,13 +149,9 @@ void Run(const fs::path& subsystem, const fs::path& parameters, const fs::path& 
     };
 
     constexpr double duration = 16.0;
-    const cfg::IntegrationParameters integration_parameters{
-        cfg::OdeIntegrationParameters{cfg::OdeIntegrationMethod::kCvodeBdf5, 1e-13, 1e-14, 1e-14, {}, 1e-9},
-        orvd::integrators::kDefaultMaximumInternalStepsPerAdvance};
     commit();
     sim::VehicleIntegration integration(
-        sim::MakeVehicleIntegrationConfiguration(integration_parameters, assembly.system()), assembly, accepted,
-        duration, [](const auto& error) {
+        std::move(configuration), assembly, accepted, duration, [](const auto& error) {
             std::cerr << error.phase << " failed at " << error.last_accepted_time_seconds << " s\n";
         });
     session.ConfirmBackendSynchronized();
@@ -174,13 +175,20 @@ void Run(const fs::path& subsystem, const fs::path& parameters, const fs::path& 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 5) {
-        std::cerr << "usage: orvd_simulate_vtt_ea SUBSYSTEM.json EA_MPC.json TASK.json OUTPUT_DIR\n";
+    if (argc != 5 && !(argc == 7 && std::string_view(argv[5]) == "--integration-config")) {
+        std::cerr << "usage: orvd_simulate_vtt_ea SUBSYSTEM.json EA_MPC.json TASK.json OUTPUT_DIR"
+                     " [--integration-config PATH]\n";
         return 2;
     }
     try {
-        Run(argv[1], argv[2], argv[3], argv[4]);
+        const cfg::IntegrationParameters defaults{
+            cfg::OdeIntegrationParameters{cfg::OdeIntegrationMethod::kCvodeBdf5, 1e-13, 1e-14, 1e-14, {}, 1e-9},
+            orvd::integrators::kDefaultMaximumInternalStepsPerAdvance};
+        Run(argv[1], argv[2], argv[3], argv[4], argc == 7 ? cfg::ReadIntegrationConfiguration(argv[6]) : defaults);
         return 0;
+    } catch (const cfg::SimulationSettingsError& error) {
+        std::cerr << error.field << ": " << error.what() << '\n';
+        return 1;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

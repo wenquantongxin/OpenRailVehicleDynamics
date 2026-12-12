@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import type { Page } from 'playwright-core';
 
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
 
@@ -60,13 +61,60 @@ test('both kinds of series force element link to the settings for all their inte
   assert.equal(await section.getByRole('textbox').count(), 3);
 });
 
-test('a partial Newmark tyre draft reopens with the missing scale located for editing', async (t) => {
+async function openVttSettings(t: TestContext) {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
   await page.getByRole('button', { name: /VTT/ }).click();
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
-  await page.locator('[data-property="method"] select').selectOption('newmark');
+  const duration = page.locator('[data-property="duration_seconds"] input');
+  await duration.fill('0.1');
+  await duration.press('Enter');
+  await page.locator('[data-property="duration_seconds"] input:read-write').waitFor();
+  return { page, origin, method: page.locator('[data-property="method"] select') };
+}
+
+async function runVtt(page: Page, method: string) {
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  const job = page.getByRole('region', { name: 'Job 任务' });
+  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByText('Completed', { exact: true }).waitFor();
+  const directory = await job.locator('code').innerText();
+  assert.equal(await readFile(join(directory, 'COMPLETE'), 'utf8'), '201 samples\n');
+  const settings = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8')).numerical_execution_contract;
+  const performance = JSON.parse(await readFile(join(directory, 'performance.json'), 'utf8'));
+  assert.equal(settings.integrator_recipe_identifier, method);
+  assert.equal(performance.integrator_recipe_identifier, method);
+
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  await page.getByRole('combobox', { name: 'Table 数据表' }).selectOption('continuous_states.tsv');
+  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('car1_fl_tyre');
+  await page.getByRole('checkbox', { name: 'Lateral force 横向力' }).check();
+  await page.getByRole('img', { name: 'Lateral force 横向力' }).locator('polyline').waitFor({ state: 'attached' });
+  await page.getByRole('region', { name: 'Playback 回放' }).locator('canvas').waitFor();
+  const jump = page.getByRole('spinbutton', { name: /Jump to time/ });
+  for (const time of [0, 0.05, 0.1]) {
+    await jump.fill(String(time));
+    await jump.press('Enter');
+    await page.getByLabel('Frame time (s) 帧时刻 (s)').getByText(`${time} s`, { exact: true }).waitFor();
+  }
+  return settings;
+}
+
+test('switching from BDF2 to BDF5 preserves the tyre tolerance through the run', async t => {
+  const { page, method } = await openVttSettings(t);
+  const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input');
+  assert.equal(await method.inputValue(), 'cvode_bdf2');
+  assert.equal(await tolerance.inputValue(), '0.1');
+  await method.selectOption('cvode_bdf5');
+  await page.locator('[data-property="method"] select:enabled').waitFor();
+  assert.equal(await tolerance.inputValue(), '0.1');
+  assert.equal((await runVtt(page, 'cvode_bdf5')).tyre_lateral_force_absolute_tolerance_newtons, 0.1);
+});
+
+test('a reopened Newmark draft locates the missing tyre residual scale and runs with the edited value', async t => {
+  const { page, origin, method } = await openVttSettings(t);
+  await method.selectOption('newmark');
   await page.getByText('Tyre lateral force residual (N)', { exact: true }).waitFor();
   await page.getByRole('heading', { name: /作用于全部 12 个轮胎的横向力状态/ }).waitFor();
   const scales = page.locator('[data-property^="newton.scales.tyre."] input');
@@ -88,5 +136,30 @@ test('a partial Newmark tyre draft reopens with the missing scale located for ed
   assert.deepEqual(await values(), [1e-8, 0, 3e4]);
   await residual.fill('2e-8');
   await residual.press('Enter');
-  await page.getByRole('button', { name: /Check passed/ }).waitFor();
+  const settings = await runVtt(page, 'newmark');
+  assert.equal(settings.step_size_nanoseconds, 12_500);
+  assert.deepEqual(settings.newton.scales.tyre, { correction: 1e-8, residual: 2e-8, reference: 3e4 });
+});
+
+test('Zhai advances the tyres without ODE tolerances or Newton scales', async t => {
+  const { page, method } = await openVttSettings(t);
+  await method.selectOption('zhai');
+  assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
+  assert.equal(await page.locator('[data-property="maximum_internal_steps_per_advance"] input').inputValue(), '1000000');
+  assert.equal(await page.locator('[data-property^="newton."], [data-property*="tolerance"]').count(), 0);
+  assert.equal((await runVtt(page, 'zhai')).step_size_nanoseconds, 12_500);
+});
+
+test('returning from Zhai to Radau5 locates the unset tyre tolerance and runs with the supplied value', async t => {
+  const { page, method } = await openVttSettings(t);
+  await method.selectOption('zhai');
+  await page.locator('[data-property="step_size_seconds"] input').waitFor();
+  await method.selectOption('radau5');
+  await page.getByRole('button', { name: /Check failed/ }).waitFor();
+  await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
+  const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input:focus');
+  assert.equal(await tolerance.inputValue(), '0');
+  await tolerance.fill('0.05');
+  await tolerance.press('Enter');
+  assert.equal((await runVtt(page, 'radau5')).tyre_lateral_force_absolute_tolerance_newtons, 0.05);
 });

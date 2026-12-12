@@ -176,5 +176,16 @@ SimulationSettings ReadSimulationSettings(const std::filesystem::path& path) {
         ParseStrictJson(ReadWholeFile(path, "simulation settings")), "$");
 }
 
+IntegrationParameters ReadIntegrationConfiguration(const std::filesystem::path& path) {
+    return internal::DecodeIntegrationParameters(
+        ParseStrictJson(ReadWholeFile(path, "integration configuration")), "$");
+}
+
+void WriteIntegrationConfiguration(const std::filesystem::path& path,
+                                   const IntegrationParameters& parameters) {
+    const auto object = internal::EncodeIntegrationParameters(parameters);
+    RequireFiniteJsonNumbers(object, "$");
+    WriteJsonFile(path, object, 2);
+}
 
 }  // namespace orvd::configuration

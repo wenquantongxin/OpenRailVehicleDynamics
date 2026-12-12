@@ -11,3 +11,4 @@ configure_file(vtt_control.py vtt_control.py @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/vtt_control.py" vtt_metrics.py replay.html
     DESTINATION "${app_directory}")
 install(FILES scenarios/04_continuous_obstacles.json DESTINATION "${app_directory}/scenarios")
+install(DIRECTORY integration_configurations DESTINATION "${app_directory}" FILES_MATCHING PATTERN "*.json")
