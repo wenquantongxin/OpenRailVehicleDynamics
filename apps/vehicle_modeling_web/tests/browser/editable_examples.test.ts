@@ -41,7 +41,7 @@ test('edits to the example files are used for both new and imported trains', asy
   const gz18 = 'Bogie vehicle with rigid wheelsets 刚性轮对转向架车辆';
   const train = 'Three-car train 三车编组';
   const railExamples = [gz18, train, 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆'];
-  const vtt = 'Three-section articulated rubber-tyred vehicle 三节铰接胶轮车';
+  const vtt = 'Three-module virtual track train 三模块虚拟轨道列车';
   const cards = start.locator('.open-choice .choice-title');
   assert.deepEqual(await cards.allTextContents(), [
     'Single rigid body 单个刚体', 'Empty rail project 空轨道工程', ...railExamples, 'Empty road project 空路面工程', vtt,

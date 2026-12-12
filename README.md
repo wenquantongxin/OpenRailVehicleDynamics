@@ -8,37 +8,71 @@
 
 [![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue)](LICENSE) ![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C) ![CMake 3.24+](https://img.shields.io/badge/CMake-3.24%2B-064F8C) ![Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
 
-<img src="apps/scene_viewer_web/screenshots/irw_r300_overview.png" width="900" alt="ORVD scene viewer replaying a recorded ORVD simulation of an IRW vehicle on an R300 curve">
+<img src="apps/vehicle_modeling_web/screenshots/gz18_three_car_r300_modeling.png" width="900" alt="The ORVD modeller showing a three-car GZ18 train on a 300 m radius curve, with the model tree on the left and leading carbody properties on the right">
 
 </div>
 
 **OpenRailVehicleDynamics** (ORVD) connects 3-D track, track irregularity, wheel–rail contact, the multibody vehicle, suspension and actuation, sampled control and time integration into one transparent computational chain. Users assemble a complete vehicle from JSON definitions and compute carbody and wheelset motion, per-wheel contact patches, three-component wheel–rail forces, creepages and control events.
 
+ORVD also supports road train dynamics, including vehicle body motion, tyre forces and reactions at articulation joints. Users can combine rigid bodies, joints and force elements to model general mechanical systems and analyse their motion and loads.
+
 ## Core capabilities
 
 | Area | Capability |
 |---|---|
-| Multibody vehicle | Rigid-body tree assembly, position and velocity kinematics, mass matrix, inverse and forward dynamics and external-force projection; translational spring–damper, series spring–viscous damper, point-to-point series spring–bilinear damper, saturating piecewise damper, roll element, reference-frame linear bushing, gravity and the wheel–rail force and moment channels |
+| Rigid bodies and force elements | Tree assembly of rigid bodies and joints, position and velocity kinematics, mass matrix, inverse and forward dynamics, external-force projection and joint reactions. Translational spring–damper, series spring–viscous damper, point-to-point series spring–bilinear damper, saturating piecewise damper, roll element, reference-frame linear bushing, active torque couples, gravity and contact forces and moments |
 | Track and irregularity | Horizontal curvature, superelevation, constant grade, parabolic and circular vertical curves, quintic joints and their 3-D coupling, local station projection and boundary tangent extension; frozen spatial point sequences and reproducible AAR5/AAR6 spatial spectra, AAR5/AAR6 lateral, vertical, gauge and roll irregularities, and ERRI low lateral and vertical irregularities |
 | Wheel–rail contact | Equal-arc-length profile preprocessing, wheel and rail profile interpolation, multi-patch contact geometry, EEC normal force, Kalker coefficients, FASTSIM tangential forces and per-patch creepages |
-| Control and actuation | Full-state wheel-speed guidance, longitudinal cruise control and torque shaping; periodic control events committed atomically on the accepted state |
+| Tyre–road contact | Vertical tyre deflection and normal force, combined longitudinal and lateral slip, lateral force relaxation, self-aligning moment and rolling resistance |
+| Control and actuation | Full-state wheel-speed guidance, longitudinal cruise control, torque shaping, model predictive control and allocation of steering angles and wheel torques. Periodic control events are committed atomically on the accepted state |
 | Time integration | CVODE BDF2/BDF5, Radau5, Newmark with bounded step recovery, Zhai; unified strongly typed configuration, advancement to target times, within-step sampling and accepted-state transactions |
 | Efficient computation | OpenMP parallel evaluation of the wheel–rail contacts with fixed-slot publication and no cross-wheel floating-point reduction, so results do not depend on the worker count; column-parallel dense finite-difference Jacobian for CVODE |
-| Integration and display | Assembly from JSON definitions, relocatable CMake installation, position-independent static archives, offline dependency source bundles; `scene_observation` sampling, `scene_record` records and resources, `scene_stream` encoding, `state_stream` UDP sending and 3-D replay in the browser |
+| Integration and display | Assembly from JSON definitions, relocatable CMake installation, position-independent static archives and offline dependency source bundles. Sampling with `scene_observation`, records and resources with `scene_record`, encoding with `scene_stream` and UDP transmission with `state_stream`. Browser-based modelling, project checks, time histories and 3-D replay |
+
+ORVD evaluates loads from the current state, computes generalised accelerations by forward dynamics and integrates the equations of motion to update the configuration, velocities and internal variables. Calculations use double precision, with dense output for states at sample times. Dashed arrows show optional control loops. The controller samples the system and updates commands at control events. The commands remain constant between events.
+
+**Rail vehicle simulation**
 
 ```mermaid
 flowchart LR
-  A[Vehicle, track and controller JSON] --> B[3-D track and irregularity]
-  B --> C[Wheel–rail contact]
-  A --> D[Multibody vehicle and force elements]
-  C --> D
-  D --> E[Time integration]
-  E --> G[Vehicle states, contact patches and wheel–rail forces]
-  G -->|sampling| F[Sampled control and torque shaping]
-  F -->|external input| D
+  T[3-D track and irregularities] --> C[Wheel–rail contact]
+  S[Current state] --> C
+  C -->|Forces and moments| D[Vehicle and suspension dynamics]
+  S --> D
+  S -.-> U[Sampled control and actuation]
+  U -.->|Wheel torques| D
+  D -->|Time integration| N[Updated state]
 ```
 
-The whole chain runs on double-precision states. The track layer provides 3-D attitude and station, the wheel–rail layer turns profiles and track excitation into contact patches and forces, the multibody layer forms the continuous-state right-hand side, and time integration advances the state with dense output; periodic control events are committed atomically on the accepted state before the next dynamics segment. The track library covers tangent track, circular curves of several radii, and lines that combine horizontal curvature, superelevation and a vertical profile; IRW passive scenarios cover several speed levels from 60 to 200 km/h and can be combined with AAR5, AAR6 and ERRI low irregularities.
+Track geometry gives the track orientation at the station of each wheel. Wheel and rail profiles, track irregularities and wheel motion determine the location and forces of each contact patch. The track library covers tangent track, circular curves of several radii, and lines that combine horizontal curvature, superelevation and a vertical profile. IRW passive scenarios cover several speed levels from 60 to 200 km/h and can be combined with AAR5, AAR6 and ERRI low irregularities.
+
+**Road vehicle simulation**
+
+```mermaid
+flowchart LR
+  T[Tyre and road parameters] --> C[Tyre–road contact]
+  S[Current state] --> C
+  C -->|Forces and moments| D[Vehicle and suspension dynamics]
+  S --> D
+  S -.-> U[Sampled control and actuation]
+  U -.->|Steering angles and wheel torques| D
+  D -->|Time integration| N[Updated state]
+```
+
+The tyre model computes deflection and slip from the motion of each wheel relative to the road, then uses the road friction coefficients to determine tyre forces and moments. Lateral force is an internal variable integrated alongside the vehicle motion. It relaxes towards its steady-state value as the wheel rolls.
+
+**General mechanical system simulation**
+
+```mermaid
+flowchart LR
+  M[Rigid bodies, joints and force elements] --> K[Kinematics and loads]
+  S[Current state] --> K
+  K --> D[Forward dynamics]
+  D -->|Time integration| N[Updated state]
+  D -->|Inverse dynamics| R[Joint reaction forces and moments]
+```
+
+Joints connect rigid bodies. Force elements such as springs and dampers apply loads in response to the relative motion of their ends. To obtain joint reaction forces and moments, ORVD uses the accelerations from forward dynamics and the same applied loads in an inverse dynamics calculation.
 
 ## Vehicle-level validation
 
@@ -160,7 +194,15 @@ target_link_libraries(my_vehicle_simulation PRIVATE ORVD::integrators)
 <details>
 <summary><strong>Targets exported by the installation</strong></summary>
 
-14 product module targets organised by dependency level: `control`, `actuation`, `track_geometry`, `track_irregularity`, `wheel_rail_contact`, `configuration`, `multibody_runtime`, `multibody_model`, `forces`, `system_assembly`, `integrators`, plus `scene_observation` (rigid-body world-state sampling, wheel placement and track sampling), `scene_record` (portable scene records and resource bundles) and `scene_stream` (portable OSTS encoding and decoding) for 3-D observation; add the `ORVD::` namespace when linking. The vendored rigid multibody tree they depend on is installed alongside as a position-independent static archive.
+The installation exports 18 product module targets. Use the `ORVD::` namespace when linking.
+
+- **Control and actuation** — `control`, `actuation`
+- **Track and contact** — `track_geometry`, `track_irregularity`, `wheel_rail_contact`, `tyre_road_contact`
+- **Dynamics and integration** — `multibody_runtime`, `multibody_model`, `forces`, `system_assembly`, `integrators`
+- **Projects and simulation** — `configuration`, `vehicle_project`, `vehicle_project_editing`, `vehicle_simulation`
+- **3-D observation** — `scene_observation` (rigid-body world-state sampling, wheel placement and track sampling), `scene_record` (portable scene records and resource bundles) and `scene_stream` (portable OSTS encoding and decoding)
+
+The vendored rigid multibody tree they depend on is installed alongside as a position-independent static archive.
 
 </details>
 
@@ -173,8 +215,8 @@ Dependency installation, offline builds, tests and consumption commands for Linu
 | Category | Entry | Content |
 |---|---|---|
 | Product libraries | [`libs/`](libs/) | Installable C++ product modules and public headers |
-| Assets | [`vehicle_library/`](vehicle_library/), [`track_library/`](track_library/), [`controller_library/`](controller_library/) | GZ18 and IRW mechanical models, moving startups, wheel profiles, actuation and reference models; track geometry, rail profiles and track irregularities; IRW full-state guidance, cruise control and torque shaping parameters |
-| Applications | [`apps/`](apps/) | Scene viewer |
+| Assets | [`vehicle_library/`](vehicle_library/), [`track_library/`](track_library/), [`controller_library/`](controller_library/) | GZ18, IRW and VTT mechanical models, initial states, wheel profiles, tyre parameters, actuation and reference models. Track geometry, rail profiles and track irregularities. Parameters for IRW full-state guidance, cruise control and torque shaping, and for VTT straight-line control and path tracking |
+| Applications | [`apps/`](apps/) | [Web modeller](apps/vehicle_modeling_web/README.md), [scene viewer](apps/scene_viewer_web/README.md), [Closed-loop control of virtual track trains](apps/vtt_control/README.md) |
 | Tools | [`tools/`](tools/) | Dynamics qualification, profile conversion, packaging, source boundary and UDP state stream |
 | Experiments | [`experiments/`](experiments/) | Reusable experiment orchestration, result extraction and plotting examples |
 | Tests | [`tests/`](tests/) | Analytical, property, cross-implementation, installation and platform tests |

@@ -4,41 +4,75 @@
 
 [English](README.md) · **简体中文**
 
-**首款面向轨道车辆的开源 C++ 动力学计算平台**
+**首款源码公开的 C++ 轨道车辆动力学计算平台**
 
 [![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue)](LICENSE) ![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C) ![CMake 3.24+](https://img.shields.io/badge/CMake-3.24%2B-064F8C) ![Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
 
-<img src="apps/scene_viewer_web/screenshots/irw_r300_overview.png" width="900" alt="ORVD 场景查看器回放 IRW 车辆通过 R300 曲线的 ORVD 仿真记录">
+<img src="apps/vehicle_modeling_web/screenshots/gz18_three_car_r300_modeling.png" width="900" alt="ORVD 建模界面中的 GZ18 三车编组与半径 300 m 的曲线，左侧为模型树，右侧为首车车体属性">
 
 </div>
 
 **OpenRailVehicleDynamics**（ORVD）将三维线路、轨道不平顺、轮轨接触、车辆多体系统、悬挂与作动、采样控制和时间积分连接为一条透明的计算链。用户以 JSON 定义装配完整车辆，计算车体与轮对运动、逐轮接触斑、三向轮轨力、蠕滑率和控制事件。
 
+ORVD 也支持道路列车的动力学分析，可计算车体运动、轮胎力和铰接反力。用户还可以用刚体、关节和力元建立一般机械系统的模型，分析其运动和受力。
+
 ## 核心能力
 
 | 领域 | 能力 |
 |---|---|
-| 多体车辆 | 刚体树装配、位置／速度运动学、质量矩阵、逆／前向动力学与外力投影；平动弹簧阻尼、串联弹簧黏性阻尼、点对点串联弹簧双斜率阻尼、饱和分段阻尼、侧滚元、参考架线性衬套、重力与轮轨力和力矩 |
+| 刚体与力元 | 刚体与关节的树形装配、位置／速度运动学、质量矩阵、逆／前向动力学、外力投影与关节反力。平动弹簧阻尼、串联弹簧黏性阻尼、点对点串联弹簧双斜率阻尼、饱和分段阻尼、侧滚元、参考架线性衬套、主动转矩力偶、重力及接触力和力矩 |
 | 线路与不平顺 | 平面曲率、超高、恒坡、抛物线与圆弧竖曲线、五次接缝及其三维耦合，局部站位投影与边界切线延长；冻结空间点列与可复核的 AAR5／AAR6 空间谱，AAR5／AAR6 横向、竖向、轨距与侧滚不平顺，ERRI low 横／垂向不平顺 |
 | 轮轨接触 | 等弧长型面预处理、轮轨外形插值、多接触斑几何、EEC 法向力、Kalker 系数、FASTSIM 切向力与逐斑蠕滑率 |
-| 控制与作动 | 全状态轮速导向、纵向巡航控制与转矩整形；周期控制事件在接受态上原子提交 |
+| 轮胎—路面接触 | 轮胎垂向变形与法向力、纵横向联合滑移、横向力松弛、回正力矩与滚动阻力 |
+| 控制与作动 | 全状态轮速导向、纵向巡航控制、转矩整形、模型预测控制、转角与轮端转矩分配。周期控制事件在接受态上原子提交 |
 | 时间积分 | CVODE BDF2／BDF5、Radau5、带有界缩步恢复的 Newmark、Zhai；统一强类型配置、目标时刻推进、步内采样与接受态事务 |
 | 高效计算 | 各轮轨接触的 OpenMP 并行求值，固定槽发布、无跨轮浮点归约，结果不随工作者数量变化；CVODE 稠密差分 Jacobian 按列并行 |
-| 集成与展示 | JSON 定义装配、可重定位 CMake 安装、位置无关静态归档、离线依赖源码包；`scene_observation` 采样、`scene_record` 记录与资源、`scene_stream` 编码、`state_stream` UDP 发送、浏览器三维回放 |
+| 集成与展示 | JSON 定义装配、可重定位 CMake 安装、位置无关静态归档、离线依赖源码包。`scene_observation` 采样、`scene_record` 记录与资源、`scene_stream` 编码、`state_stream` UDP 发送。浏览器建模、工程检查、结果曲线与三维回放 |
+
+ORVD 根据当前状态计算各项载荷，由前向动力学求得广义加速度，再通过时间积分更新系统的位形、速度和内变量。计算采用双精度，积分器通过稠密输出给出采样时刻的状态。图中虚线表示可选的控制回路。控制器在事件时刻采样并更新指令，指令在相邻事件之间保持不变。
+
+**轨道车辆的计算流程**
 
 ```mermaid
 flowchart LR
-  A[车型、线路与控制器 JSON] --> B[三维轨道与不平顺]
-  B --> C[轮轨接触]
-  A --> D[多体车辆与力元]
-  C --> D
-  D --> E[时间积分]
-  E --> G[车辆状态、接触斑与轮轨力]
-  G -->|采样| F[采样控制与转矩整形]
-  F -->|外部输入| D
+  T[三维线路与不平顺] --> C[轮轨接触]
+  S[当前状态] --> C
+  C -->|轮轨力与力矩| D[车辆与悬挂动力学]
+  S --> D
+  S -.-> U[采样控制与作动]
+  U -.->|轮端转矩| D
+  D -->|时间积分| N[更新后的状态]
 ```
 
-整条计算链以双精度状态运行。线路层负责三维姿态和站位，轮轨层把型面与轨道激励转换为接触斑及作用力，多体层形成连续状态右端，时间积分完成推进与稠密输出；周期控制事件在接受态上原子提交，再进入下一段动力学。线路库覆盖直线、多种半径的圆曲线，以及同时包含平面曲线、超高和竖向剖面的线路；IRW 被动场景覆盖 60–200 km/h 的多个速度等级，可组合 AAR5、AAR6 与 ERRI low 不平顺。
+线路几何给出车轮所在站位的轨道姿态。结合轮轨型面、不平顺与车轮运动，可以确定各接触斑的位置和受力。线路库覆盖直线、多种半径的圆曲线，以及同时包含平面曲线、超高和竖向剖面的线路。IRW 被动场景覆盖 60–200 km/h 的多个速度等级，可组合 AAR5、AAR6 与 ERRI low 不平顺。
+
+**道路车辆的计算流程**
+
+```mermaid
+flowchart LR
+  T[轮胎与路面参数] --> C[轮胎—路面接触]
+  S[当前状态] --> C
+  C -->|轮胎力与力矩| D[车辆与悬挂动力学]
+  S --> D
+  S -.-> U[采样控制与作动]
+  U -.->|转角与轮端转矩| D
+  D -->|时间积分| N[更新后的状态]
+```
+
+轮胎模型根据车轮相对路面的运动计算轮胎变形与滑移，结合路面摩擦系数求出轮胎力和力矩。横向力作为内变量与车辆运动一同求解，随车轮滚动逐渐趋近稳态值。
+
+**一般机械系统的计算流程**
+
+```mermaid
+flowchart LR
+  M[刚体、关节与力元] --> K[运动学与载荷计算]
+  S[当前状态] --> K
+  K --> D[前向动力学]
+  D -->|时间积分| N[更新后的状态]
+  D -->|逆动力学| R[关节反力与反力矩]
+```
+
+刚体通过关节连接，弹簧、阻尼器等力元根据两端的相对运动产生载荷。求关节反力与反力矩时，将前向动力学求得的加速度和同一组载荷代入逆动力学。
 
 ## 整车验证
 
@@ -160,7 +194,15 @@ target_link_libraries(my_vehicle_simulation PRIVATE ORVD::integrators)
 <details>
 <summary><strong>安装包导出的目标</strong></summary>
 
-按依赖层级组织的 14 个产品模块目标：`control`、`actuation`、`track_geometry`、`track_irregularity`、`wheel_rail_contact`、`configuration`、`multibody_runtime`、`multibody_model`、`forces`、`system_assembly`、`integrators`，以及面向三维观察的 `scene_observation`（刚体世界状态采样、车轮放置与线路采样）、`scene_record`（场景记录与资源包读写）和 `scene_stream`（可移植 OSTS 编解码）；使用时添加 `ORVD::` 命名空间。它们依赖的 vendored 刚体多体树一并安装为位置无关静态归档。
+安装包导出 18 个产品模块目标，使用时添加 `ORVD::` 命名空间。
+
+- **控制与作动** — `control`、`actuation`
+- **线路与接触** — `track_geometry`、`track_irregularity`、`wheel_rail_contact`、`tyre_road_contact`
+- **动力学与积分** — `multibody_runtime`、`multibody_model`、`forces`、`system_assembly`、`integrators`
+- **工程与仿真** — `configuration`、`vehicle_project`、`vehicle_project_editing`、`vehicle_simulation`
+- **三维观察** — `scene_observation`（刚体世界状态采样、车轮放置与线路采样）、`scene_record`（场景记录与资源包读写）和 `scene_stream`（可移植 OSTS 编解码）
+
+它们依赖的 vendored 刚体多体树一并安装为位置无关静态归档。
 
 </details>
 
@@ -173,8 +215,8 @@ Linux、Windows 与 macOS 的依赖安装、离线构建、测试及消费命令
 | 类别 | 入口 | 内容 |
 |---|---|---|
 | 产品库 | [`libs/`](libs/) | 可安装的 C++ 产品模块与公共头 |
-| 资产 | [`vehicle_library/`](vehicle_library/)、[`track_library/`](track_library/)、[`controller_library/`](controller_library/) | GZ18、IRW 机械模型、移动启动、轮型、作动与参考模型；线路几何、钢轨型面与轨道不平顺；IRW 全状态导向、巡航控制与转矩整形参数 |
-| 应用 | [`apps/`](apps/) | 场景查看器 |
+| 资产 | [`vehicle_library/`](vehicle_library/)、[`track_library/`](track_library/)、[`controller_library/`](controller_library/) | GZ18、IRW 与 VTT 机械模型、起动状态、车轮型面、轮胎参数、作动与参考模型。线路几何、钢轨型面与轨道不平顺。IRW 全状态导向、巡航控制与转矩整形参数，VTT 直线控制与路径跟踪参数 |
+| 应用 | [`apps/`](apps/) | [网页建模](apps/vehicle_modeling_web/README.md)、[场景查看器](apps/scene_viewer_web/README.md)、[虚拟轨道列车的闭环控制](apps/vtt_control/README.md) |
 | 工具 | [`tools/`](tools/) | 动力学资格、型面转换、打包、源码边界与 UDP 状态流 |
 | 实验 | [`experiments/`](experiments/) | 可复用的实验编排、结果提取与绘图示例 |
 | 测试 | [`tests/`](tests/) | 解析、性质、跨实现、安装和平台测试 |

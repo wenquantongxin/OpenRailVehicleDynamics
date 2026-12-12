@@ -77,8 +77,8 @@
     },
     {
       "name": "VTT",
-      "title": { "en": "Three-section articulated rubber-tyred vehicle", "zh": "三节铰接胶轮车" },
-      "description": { "en": "Three sections connected by two ball joints, with twelve tyres.", "zh": "三节车体由两个球铰相连，共十二个轮胎。" },
+      "title": { "en": "Three-module virtual track train", "zh": "三模块虚拟轨道列车" },
+      "description": { "en": "Three modules connected by two ball joints, with twelve tyres in total.", "zh": "三个模块由两个球铰相连，共十二个轮胎。" },
       "category": { "en": "Road vehicle", "zh": "道路车辆" },
       "source": {
         "example": {

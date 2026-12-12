@@ -41,6 +41,7 @@ __pycache__/
 *.bin
 *.png
 !/apps/scene_viewer_web/screenshots/irw_r300_overview.png
+!/apps/vehicle_modeling_web/screenshots/gz18_three_car_r300_modeling.png
 !/docs/figures/gz18/gz18_aar6_20s_wheel_force_response.png
 !/docs/figures/gz18/gz18_aar6_20s_wheelset_response.png
 !/docs/figures/gz18/gz18_r300_aar5_50s_wheel_force_response.png
