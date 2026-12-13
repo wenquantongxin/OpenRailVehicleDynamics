@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 
 import { modelingBrowser, openMessages } from './modeling_browser.ts';
+
+function numericValues(inputs: Locator) {
+  return inputs.evaluateAll(fields => fields.map(field => {
+    const value = (field as HTMLInputElement).value;
+    return value === '' ? null : Number(value);
+  }));
+}
 
 test('the settings panel saves the frame interval in nanoseconds and locates a method budget refusal', async (t) => {
   const { page, origin, directory } = await modelingBrowser(t);
@@ -43,7 +50,7 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   assert.equal(await method.inputValue(), 'newmark');
 });
 
-test('both kinds of series force element link to the settings for all their internal states', async (t) => {
+test('both kinds of series force element link to shared settings preserved when switching methods', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);
   await page.getByRole('button', { name: /IRW/ }).click();
@@ -55,10 +62,18 @@ test('both kinds of series force element link to the settings for all their inte
     await panel.getByRole('heading', { name: /作用于全部 14 个串联力元的内力状态/ }).waitFor();
     await panel.locator('[data-property="series_force_absolute_tolerance_newtons"] input').waitFor();
   }
-  await panel.locator('[data-property="method"] select').selectOption('newmark');
+  const method = panel.locator('[data-property="method"] select');
+  const tolerances = panel.locator('[data-property*="tolerance"] input');
+  const initial = await numericValues(tolerances);
+  assert.deepEqual(initial, [1e-6, 1e-6, 1e-5, 1e-6]);
+  await method.selectOption('newmark');
   const section = panel.locator('.property-section').filter({ has: page.getByRole('heading', { name: /作用于全部 14 个串联力元的内力状态/ }) });
   await section.getByText('Series force correction (N)', { exact: true }).waitFor();
-  assert.equal(await section.getByRole('textbox').count(), 3);
+  assert.deepEqual(await numericValues(section.getByRole('textbox')), [null, null, null]);
+  await method.selectOption('cvode_bdf2');
+  await section.locator('[data-property="series_force_absolute_tolerance_newtons"] input').waitFor();
+  assert.deepEqual(await numericValues(tolerances), initial);
+  await page.getByRole('button', { name: /Check passed/ }).waitFor();
 });
 
 async function openVttSettings(t: TestContext) {
@@ -71,7 +86,7 @@ async function openVttSettings(t: TestContext) {
   await duration.fill('0.1');
   await duration.press('Enter');
   await page.locator('[data-property="duration_seconds"] input:read-write').waitFor();
-  return { page, origin, method: page.locator('[data-property="method"] select') };
+  return { page, method: page.locator('[data-property="method"] select') };
 }
 
 async function runVtt(page: Page, method: string) {
@@ -114,27 +129,41 @@ test('switching from BDF2 to BDF5 preserves the tyre tolerance through the run',
 });
 
 test('a reopened Newmark draft locates the zero tyre residual scale and runs with the edited value', async t => {
-  const { page, origin, method } = await openVttSettings(t);
+  const { page, method } = await openVttSettings(t);
   await method.selectOption('newmark');
   await page.getByText('Tyre lateral force residual (N)', { exact: true }).waitFor();
   await page.getByRole('heading', { name: /作用于全部 12 个轮胎的横向力状态/ }).waitFor();
   const scales = page.locator('[data-property^="newton.scales.tyre."] input');
-  const values = () => scales.evaluateAll(inputs => inputs.map(input => Number((input as HTMLInputElement).value)));
-  assert.deepEqual(await values(), [1e-8, 1e-8, 3e4]);
+  assert.deepEqual(await numericValues(scales), [null, null, null]);
+  for (const [name, value] of Object.entries({ correction: '1e-8', residual: '0', reference: '30000' })) {
+    const input = page.locator(`[data-property="newton.scales.tyre.${name}"] input`);
+    await input.fill(value);
+    await input.press('Enter');
+  }
   const residual = page.locator('[data-property="newton.scales.tyre.residual"] input');
-  await residual.fill('0');
-  await residual.press('Enter');
-  await page.getByRole('button', { name: /Check failed/ }).waitFor();
+  await page.locator('[data-property="method"] select:enabled').waitFor();
   await page.getByRole('button', { name: 'Save as 另存为', exact: true }).click();
   const save = page.getByRole('dialog', { name: 'Save as' });
   await save.getByRole('textbox').fill('tyre_scales');
   await save.getByRole('button', { name: 'Save 保存' }).click();
   await save.waitFor({ state: 'detached' });
 
-  await page.goto(`${origin}/?project=tyre_scales`);
+  await page.getByRole('button', { name: /New \/ Open/ }).click();
+  await page.getByRole('button', { name: 'tyre_scales', exact: true }).click();
+  await page.getByRole('region', { name: 'New or open' }).waitFor({ state: 'hidden' });
   await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
   await page.locator('[data-property="newton.scales.tyre.residual"] input:focus').waitFor();
-  assert.deepEqual(await values(), [1e-8, 0, 3e4]);
+  assert.deepEqual(await numericValues(scales), [1e-8, 0, 3e4]);
+
+  // Only the saved Newmark settings belong to the new session.
+  await method.selectOption('radau5');
+  await page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input').waitFor();
+  await (await openMessages(page)).getByRole('button', { name: /positive tolerance/ }).click();
+  const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input:focus');
+  assert.equal(await tolerance.inputValue(), '');
+  await method.selectOption('newmark');
+  await residual.waitFor();
+  assert.deepEqual(await numericValues(scales), [1e-8, 0, 3e4]);
   await residual.fill('2e-8');
   await residual.press('Enter');
   const settings = await runVtt(page, 'newmark');
@@ -152,16 +181,14 @@ test('Zhai advances the tyres without ODE tolerances or Newton scales', async t 
   assert.equal((await runVtt(page, 'zhai')).step_size_nanoseconds, 12_500);
 });
 
-test('returning from Zhai to Radau5 locates the unset tyre tolerance and runs with the supplied value', async t => {
+test('switching from BDF2 through Zhai to Radau5 restores the edited tyre tolerance', async t => {
   const { page, method } = await openVttSettings(t);
+  const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input');
+  await tolerance.fill('0.05');
+  await tolerance.press('Enter');
   await method.selectOption('zhai');
   await page.locator('[data-property="step_size_seconds"] input').waitFor();
   await method.selectOption('radau5');
-  await page.getByRole('button', { name: /Check failed/ }).waitFor();
-  await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
-  const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input:focus');
-  assert.equal(await tolerance.inputValue(), '');
-  await tolerance.fill('0.05');
-  await tolerance.press('Enter');
+  assert.equal(await tolerance.inputValue(), '0.05');
   assert.equal((await runVtt(page, 'radau5')).tyre_lateral_force_absolute_tolerance_newtons, 0.05);
 });

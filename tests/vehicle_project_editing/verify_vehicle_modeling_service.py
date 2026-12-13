@@ -331,6 +331,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     frame_period = "frame_period_seconds"
     tolerances = ["relative_tolerance", "generalized_position_absolute_tolerance",
                   "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"]
+    force_scales = {"newton.scales.force.correction": 0.01, "newton.scales.force.residual": 0.02,
+                    "newton.scales.force.reference": 1e5}
 
     def values():
         rows = service.accepted("get_properties", subject=subject)["result"]["properties"]
@@ -338,6 +340,14 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
 
     def edit(name, value):
         return service.accepted("set_property", subject=subject, property=name, value=value)
+
+    def select_for_run(method):
+        edit("method", method)
+        if method == "newmark":
+            for name, value in force_scales.items():
+                edit(name, value)
+        elif method != "zhai":
+            edit("series_force_absolute_tolerance_newtons", 0.25)
 
     def check(field=None):
         report = service.accepted("check")["result"]
@@ -351,6 +361,9 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         assert [start[name] for name in tolerances] == expected
         assert (start[duration], start[period], start[frame_period], start[budget], start["method"]) == (
             "1", "0.0005", "0.05", "1000000", "cvode_bdf2")
+        edit("method", "newmark")
+        edit("method", "cvode_bdf2")
+        assert values() == start
 
     service.accepted("new_project_from_template", directory=str(templates), name="single_body")
     cube = values()
@@ -382,11 +395,27 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         for name, expected in zip(("position_correction", "velocity_correction", "acceleration_residual",
                                    "acceleration_reference"), (1e-8, 1e-7, 1e-6, 10)):
             assert initial[f"newton.scales.{family}.{name}"] == expected
-    assert [initial[f"newton.scales.force.{k}"] for k in ("correction", "residual", "reference")] == [0.01, 0.01, 1e5]
+    assert all(initial[key] is None for key in force_scales)
+    check("newton.scales.force.correction")
     service.accepted("undo")
     assert values() == before_switch
     service.accepted("redo")
     assert values() == initial
+    # A partially filled draft survives a switch, but edits undone before switching do not.
+    edit("newton.scales.force.correction", 0)
+    edit("newton.scales.force.residual", 0.02)
+    partial = values()
+    edit("method", "zhai")
+    edit("method", "newmark")
+    assert values() == partial
+    edit("newton.scales.force.reference", 500)
+    service.accepted("undo")
+    service.accepted("undo")
+    assert values()["method"] == "zhai"
+    edit("method", "newmark")
+    assert values() == partial
+    edit("newton.scales.force.correction", 0.01)
+    edit("newton.scales.force.reference", 1e5)
     edit(duration, "20")
     check(budget)
     preview = service.accepted("get_preview")
@@ -407,11 +436,19 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     check()
     edit(budget, "1")
     check(budget)
+    edit(step, "0.000025")
+    edit("method", "newmark")
+    assert values()[step] == "0.000012499"
+    assert all(values()[key] == value for key, value in force_scales.items())
+    edit("method", "zhai")
+    assert values()[step] == "0.000025"
     edit(step, "0.0000125")
     edit(budget, "1599999")
     check(budget)
     edit("method", "radau5")
-    assert all(values()[name] == original[name] for name in tolerances)
+    restored = values()
+    assert restored["method"] == "radau5" and [restored[name] for name in tolerances] == changed
+    assert restored[budget] == "1599999" and restored[duration] == "20"
     check()
     edit("relative_tolerance", -0.125)
     check("relative_tolerance")
@@ -443,13 +480,18 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     assert stored["run"]["simulation"]["duration_nanoseconds"] == 9007199254740993
     assert stored["run"]["simulation"]["frame_period_nanoseconds"] == 1_000_000_001
     assert stored["run"]["simulation"]["integration"]["step_size_nanoseconds"] == 12500
+    edit("method", "cvode_bdf2")
+    assert values()["relative_tolerance"] == -0.125  # Save As keeps the session history.
     service.accepted("open_vehicle_project", **location)
     assert values() == draft
     check(duration)
-    # Round-trip the active fields of each method, including its edited numerical parameters.
     edit(duration, "1")
+    edit("method", "cvode_bdf2")
+    assert values()[tolerances[-1]] is None  # Reopening starts a new session.
+    check(tolerances[-1])
+    # Round-trip the active fields of each method, including its edited numerical parameters.
     for method in ("cvode_bdf2", "cvode_bdf5", "radau5", "newmark", "zhai"):
-        edit("method", method)
+        select_for_run(method)
         if method == "newmark":
             for key in [key for key in values() if key.startswith("newton.scales.")]:
                 edit(key, 2 * values()[key])
@@ -471,7 +513,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         ("zhai", step, "0"),
         ("zhai", budget, "0"),
     ):
-        edit("method", method)
+        select_for_run(method)
         previous = values()[field]
         edit(field, invalid)
         check(field)
@@ -481,7 +523,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         check(field)
         edit(field, previous)
     for method in ("cvode_bdf2", "cvode_bdf5"):
-        edit("method", method)
+        select_for_run(method)
         edit("relative_tolerance", 0)
         check()
     edit("method", "radau5")

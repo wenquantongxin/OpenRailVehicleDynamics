@@ -276,8 +276,10 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
             internal::AssignSettingsProperty(edited, *settings, property_name, value);
         if (!changed)
             return std::unexpected(changed.error());
-        if (*changed)
+        if (*changed) {
+            RestoreMethodParameters(edited.simulation.integration.method);
             AdoptEdit(std::move(edited), *settings == ProjectSettings::kSimulationSettings);
+        }
         return subject;
     }
     if (element) {

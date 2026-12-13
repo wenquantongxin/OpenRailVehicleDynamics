@@ -207,6 +207,12 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
     const std::initializer_list<std::string_view> scales{
         "newton.scales.force.correction", "newton.scales.force.residual", "newton.scales.force.reference"};
     check_fields(elements.size(), scales);
+    for (const auto field : scales)
+        Require(!ReadingOf(session.project(), settings, field).value, "unexpected series force preset");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.correction", 0.01),
+                                          "set force correction scale");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.residual", 0.01),
+                                          "set force residual scale");
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.reference", 0.0),
                                           "set a draft force scale");
     for (const auto& element : elements)
@@ -240,12 +246,16 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
     };
     require_hidden(field);
     require_hidden("newton.scales.force.");
+    const std::string correction = "newton.scales.tyre.correction";
+    const std::string residual = "newton.scales.tyre.residual";
     const std::string reference = "newton.scales.tyre.reference";
-    Require(NumberOf(session.project(), settings, "newton.scales.tyre.correction") == 1e-8 &&
-                NumberOf(session.project(), settings, "newton.scales.tyre.residual") == 1e-8 &&
-                NumberOf(session.project(), settings, reference) == 3e4,
-            "incorrect Newmark tyre presets");
-    editing_verification::RequireCheckPasses(session, "Newmark with tyre presets");
+    for (const auto& name : {correction, residual, reference})
+        Require(!ReadingOf(session.project(), settings, name).value, "unexpected tyre force preset");
+    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, correction);
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, correction, 1e-8), "set correction");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, residual, 1e-8), "set residual");
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, reference, 3e4), "set reference");
+    editing_verification::RequireCheckPasses(session, "Newmark with supplied tyre scales");
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, reference, 0.0),
                                           "set a draft tyre scale");
     constexpr auto tyre = vehicle_project::ElementKind::kTyreRoadContact;
@@ -263,7 +273,7 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"cvode_bdf5"}),
                                           "return to ODE");
     Require(!ReadingOf(session.project(), settings, field).value,
-            "a newly selected ODE method must leave the tyre tolerance unset");
+            "returning to ODE must preserve an unset tyre tolerance");
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, field);
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, field, 1e-9),
                                           "set tyre lateral force tolerance");

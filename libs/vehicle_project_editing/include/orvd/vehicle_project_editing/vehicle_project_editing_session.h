@@ -355,6 +355,7 @@ class VehicleProjectEditingSession {
         bool preserves_mechanics;
         std::optional<SelectionChange> selection;
     };
+    void RestoreMethodParameters(configuration::IntegrationMethod& selected) const;
     std::optional<PropertySubject> RestoreHistory(bool undo, std::optional<PropertySubject> selected);
 
     std::optional<std::filesystem::path> source_file_;
