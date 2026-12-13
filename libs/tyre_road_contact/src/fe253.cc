@@ -10,6 +10,18 @@
 namespace orvd::tyre_road_contact {
 namespace {
 
+struct FrictionRatios {
+    FrictionRatios(const Fe253Parameters& parameters, double nominal_friction_force)
+        : sliding(parameters.sliding_force_newtons / nominal_friction_force),
+          tail(parameters.asymptotic_force_newtons / parameters.sliding_force_newtons) {}
+
+    bool IsUnity() const { return sliding == 1.0 || tail == 1.0; }
+    double PoleParameter() const { return (sliding - tail) / (1.0 - sliding); }
+
+    double sliding;
+    double tail;
+};
+
 double ReferenceForce(double slip, const Fe253Parameters& parameters,
                       double nominal_friction_force, double capped_lateral_stiffness) {
     const double y = std::abs(slip) / parameters.sliding_slip;
@@ -23,17 +35,15 @@ double ReferenceForce(double slip, const Fe253Parameters& parameters,
     }
     base *= std::copysign(1.0, slip);
 
-    const double sliding_ratio = parameters.sliding_force_newtons / nominal_friction_force;
-    const double tail_ratio =
-        parameters.asymptotic_force_newtons / parameters.sliding_force_newtons;
-    if (sliding_ratio == 1.0 || tail_ratio == 1.0) {
+    const FrictionRatios ratios(parameters, nominal_friction_force);
+    if (ratios.IsUnity()) {
         return base;
     }
-    const double pole_parameter = (sliding_ratio - tail_ratio) / (1.0 - sliding_ratio);
+    const double pole_parameter = ratios.PoleParameter();
     if (pole_parameter == 0.0) {
-        return base * std::abs(tail_ratio);
+        return base * std::abs(ratios.tail);
     }
-    return base * (pole_parameter + tail_ratio * y) / (pole_parameter + y);
+    return base * (pole_parameter + ratios.tail * y) / (pole_parameter + y);
 }
 
 double PneumaticTrail(const Fe253Parameters& parameters, double normal_force,
@@ -50,6 +60,31 @@ double PneumaticTrail(const Fe253Parameters& parameters, double normal_force,
 }
 
 }  // namespace
+
+void RequireValidFe253Parameters(const Fe253Parameters& parameters) {
+    const auto positive = [](const char* name, double value) {
+        if (!std::isfinite(value) || value <= 0.0)
+            throw std::invalid_argument(std::format("{} must be finite and positive, got {}", name, value));
+    };
+    const double nominal_force = parameters.nominal_friction * parameters.nominal_load_newtons;
+    positive("nominal_friction * nominal_load_newtons", nominal_force);
+    positive("lateral_slip_stiffness_newtons", parameters.lateral_slip_stiffness_newtons);
+    positive("sliding_slip", parameters.sliding_slip);
+    positive("sliding_force_newtons", parameters.sliding_force_newtons);
+    positive("inflation_pressure_kilopascals", parameters.inflation_pressure_kilopascals);
+    positive("nominal_width_meters", parameters.nominal_width_meters);
+    positive("relaxation_length_meters", parameters.relaxation_length_meters);
+
+    const FrictionRatios ratios(parameters, nominal_force);
+    if (ratios.IsUnity()) return;
+    const double pole_parameter = ratios.PoleParameter();
+    if (!std::isfinite(pole_parameter) || pole_parameter < 0.0)
+        throw std::invalid_argument(std::format(
+            "friction factor requires finite P >= 0, got {} (sliding_force_newtons {}, "
+            "asymptotic_force_newtons {}, nominal friction force {} N)",
+            pole_parameter, parameters.sliding_force_newtons, parameters.asymptotic_force_newtons,
+            nominal_force));
+}
 
 Fe253SteadyResult CalcFe253Steady(
     const Fe253Parameters& parameters, double longitudinal_friction, double lateral_friction,

@@ -60,6 +60,15 @@ void CheckTyreDiagnostics() {
         if (std::string_view(error.what()).find("axle.left") == std::string_view::npos) throw;
     }
     block.tyre_lateral_forces.push_back({"axle.left", 100.0});
+    auto invalid = input;
+    invalid.blocks.front().mechanics.tyre_road_contacts.front().parameters.relaxation_length_meters = 0.0;
+    try {
+        (void)configuration::AssembleMechanicalSystem(invalid);
+        throw std::runtime_error("zero relaxation length was accepted at assembly");
+    } catch (const std::invalid_argument& error) {
+        const std::string_view message(error.what());
+        if (!message.contains("axle.left") || !message.contains("relaxation_length_meters")) throw;
+    }
     block.prismatic_joints.front().linear_rate_meters_per_second = 0;
     const auto run = configuration::AssembleMechanicalSystem(input);
     auto& system = *run.vehicle_system;

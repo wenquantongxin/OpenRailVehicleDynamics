@@ -16,6 +16,7 @@ using orvd::tyre_road_contact::CalcFe253Contact;
 using orvd::tyre_road_contact::CalcFe253Steady;
 using orvd::tyre_road_contact::Fe253Parameters;
 using orvd::tyre_road_contact::Fe253WheelMotion;
+using orvd::tyre_road_contact::RequireValidFe253Parameters;
 
 void CheckClose(double actual, double expected, const char* quantity) {
     if (!(std::abs(actual - expected) <= 1e-12 * std::max(std::abs(expected), 1e-3))) {
@@ -51,20 +52,34 @@ constexpr Fe253Parameters kTyre{
     .lateral_stiffness_newtons_per_meter = 0.0,
 };
 
-void CheckCurveBranches() {
-    // 20261207_fe253_cap_probes/tdx/fz0_30k_fsl18900_finf23625.tdx
+void CheckStiffnessCap() {
     auto capped = kTyre;
     capped.nominal_load_newtons = 30000.0;
     capped.longitudinal_slip_stiffness_newtons = 387735.10678156617;
     capped.lateral_slip_stiffness_newtons = 376200.00000000006;
     capped.sliding_force_newtons = 18900.0;
-    capped.asymptotic_force_newtons = 23625.0;
+    capped.asymptotic_force_newtons = 9450.0;
+    RequireValidFe253Parameters(capped);
 
+    // Both stiffnesses exceed 3 F0 / sliding_slip. At half sliding slip the
+    // cubic gives 7/8 of F0 and the friction factor (P = 1, R = 1/2) is 5/6.
+    const double sx = 0.3 * capped.sliding_slip;
+    const double sy = 0.4 * capped.sliding_slip;
+    const auto mixed = CalcFe253Steady(capped, 0.84, 0.84, 30000, 1, sx / (1 - sx), -sy / (1 - sx));
+    const double force = 25200.0 * (7.0 / 8) * (5.0 / 6);
+    CheckClose(mixed.longitudinal_force_newtons, 0.6 * force, "capped longitudinal stiffness");
+    CheckClose(mixed.lateral_force_newtons, 0.8 * force, "capped lateral stiffness");
+    const auto tail = CalcFe253Steady(capped, 0.84, 0.84, 30000, 1, 0, -2 * capped.sliding_slip);
+    CheckClose(tail.lateral_force_newtons, 25200.0 * 2 / 3, "capped sliding force");
+}
+
+void CheckCurveBranches() {
     // 20261206_fe253_probes/tdx/fsl_equal_finf.tdx
     auto flat_tail = kTyre;
     flat_tail.lateral_slip_stiffness_newtons = 343005.8102705646;
     flat_tail.sliding_force_newtons = 31075.70002420939;
     flat_tail.asymptotic_force_newtons = flat_tail.sliding_force_newtons;
+    RequireValidFe253Parameters(flat_tail);
 
     // Independent fe253_steady.py values: forces(kappa, atan(sideslip_tangent), load,
     // tyre, mu_x, mu_y) times sign(speed), with aligning_moment(..., lateral_force).
@@ -74,11 +89,7 @@ void CheckCurveBranches() {
         double longitudinal_force, lateral_force, trail_times_force;
     };
     const CurvePoint points[] = {
-        {capped, 45000, 1, 0.002, 0.003, 1, 1,
-         634.59046065719383, 951.88569098579103, 56.081831912916122},
         {flat_tail, 45000, 1, 0, kTyre.sliding_slip, 0.84, 0.84, 0, 37800, 0},
-        {capped, 30000, 1, 0.02, 0.64, 0.84, 0.84, 2905.1777398940098, -92965.687676608315, 0},
-        {capped, 30000, 1, 0.02, 0.70, 0.84, 0.84, 5594.339049006855, 195801.86671523991, 0},
         {kTyre, 45000, 1, 0.03, 0.045, 0.4, 0.9,
          5977.3127037611894, 12369.899010096935, 555.27035329906892},
         {kTyre, 45000, 1, -1.5, 0.045, 1, 1,
@@ -103,10 +114,19 @@ void CheckCurveBranches() {
         auto special = kTyre;
         special.sliding_force_newtons = sliding_fraction * plateau;
         special.asymptotic_force_newtons = 0.5 * special.sliding_force_newtons;
+        RequireValidFe253Parameters(special);
         const auto tail = CalcFe253Steady(special, 0.84, 0.84, 45000, 1, 0, -1);
         // f = R gives P = 0 and m = |R|; f = 1 gives m = 1 before P is formed.
         CheckClose(tail.lateral_force_newtons, sliding_fraction * plateau, "friction factor");
     }
+
+    // A rising friction factor (1 < f < R) is also free of poles.
+    auto rising = kTyre;
+    rising.sliding_force_newtons = 1.5 * plateau;
+    rising.asymptotic_force_newtons = 2 * rising.sliding_force_newtons;
+    RequireValidFe253Parameters(rising);
+    const auto tail = CalcFe253Steady(rising, 0.84, 0.84, 45000, 1, 0, -2 * rising.sliding_slip);
+    CheckClose(tail.lateral_force_newtons, plateau * 5 / 3, "rising friction factor");
 
     const auto left = CalcFe253Steady(kTyre, 0.4, 0.9, 45000, 8, 0.24, -0.36);
     const auto right = CalcFe253Steady(kTyre, 0.4, 0.9, 45000, 8, 0.24, 0.36);
@@ -231,9 +251,9 @@ void CheckContactGeometryAndRelaxation() {
                 "transformed moment");
 }
 
-void CheckDomain(double load, double speed, double excess_speed, std::string_view reason) {
+void ExpectDomainError(std::string_view reason, auto evaluate) {
     try {
-        (void)CalcFe253Steady(kTyre, 1, 1, load, speed, excess_speed, 0);
+        evaluate();
     } catch (const std::invalid_argument& error) {
         if (std::string_view(error.what()).find(reason) != std::string_view::npos) {
             return;
@@ -243,16 +263,42 @@ void CheckDomain(double load, double speed, double excess_speed, std::string_vie
     throw std::runtime_error("expected FE 253 domain rejection");
 }
 
+void CheckParameterDomain() {
+    const auto reject_zero = [](double Fe253Parameters::*member, std::string_view name) {
+        auto tyre = kTyre;
+        tyre.*member = 0.0;
+        ExpectDomainError(name, [&] { RequireValidFe253Parameters(tyre); });
+    };
+    reject_zero(&Fe253Parameters::nominal_load_newtons, "nominal_load_newtons");
+    reject_zero(&Fe253Parameters::nominal_friction, "nominal_friction");
+    reject_zero(&Fe253Parameters::lateral_slip_stiffness_newtons, "lateral_slip_stiffness_newtons");
+    reject_zero(&Fe253Parameters::sliding_slip, "sliding_slip");
+    reject_zero(&Fe253Parameters::sliding_force_newtons, "sliding_force_newtons");
+    reject_zero(&Fe253Parameters::inflation_pressure_kilopascals, "inflation_pressure_kilopascals");
+    reject_zero(&Fe253Parameters::nominal_width_meters, "nominal_width_meters");
+    reject_zero(&Fe253Parameters::relaxation_length_meters, "relaxation_length_meters");
+
+    auto tyre = kTyre;
+    tyre.longitudinal_slip_stiffness_newtons = 0.0;
+    RequireValidFe253Parameters(tyre);  // Only the lateral stiffness divides the slip scaling.
+    tyre.nominal_load_newtons = 30000.0;
+    tyre.sliding_force_newtons = 18900.0;
+    tyre.asymptotic_force_newtons = 23625.0;
+    ExpectDomainError("got -2", [&] { RequireValidFe253Parameters(tyre); });
+}
+
 }  // namespace
 
 int main() {
     try {
+        CheckParameterDomain();
+        CheckStiffnessCap();
         CheckCurveBranches();
         CheckRollingResistance();
         CheckContactGeometryAndRelaxation();
-        CheckDomain(-1, 8, 0, "normal force");
-        CheckDomain(45000, 0, 0, "longitudinal speed");
-        CheckDomain(45000, 8, -8, "longitudinal slip");
+        ExpectDomainError("normal force", [] { (void)CalcFe253Steady(kTyre, 1, 1, -1, 8, 0, 0); });
+        ExpectDomainError("longitudinal speed", [] { (void)CalcFe253Steady(kTyre, 1, 1, 45000, 0, 0, 0); });
+        ExpectDomainError("longitudinal slip", [] { (void)CalcFe253Steady(kTyre, 1, 1, 45000, 8, -8, 0); });
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

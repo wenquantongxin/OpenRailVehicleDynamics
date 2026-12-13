@@ -23,6 +23,7 @@ int main() {
         .effective_radius_coefficient = 1.0,
         .lateral_stiffness_newtons_per_meter = 0.0,
     };
+    RequireValidFe253Parameters(parameters);
     const auto steady =
         CalcFe253Steady(parameters, 1.0, 1.0, parameters.nominal_load_newtons, 8.0, 0.0, 0.0);
     if (steady.longitudinal_force_newtons != 0.0 || steady.lateral_force_newtons != 0.0 ||

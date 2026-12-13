@@ -21,6 +21,11 @@ TyreRoadContactForcePlan::TyreRoadContactForcePlan(
                                         tyre.name + "'");
         if (!(tyre.longitudinal_friction > 0.0 && tyre.lateral_friction > 0.0))
             throw std::invalid_argument("tyre '" + tyre.name + "': road friction coefficients must be positive");
+        try {
+            tyre_road_contact::RequireValidFe253Parameters(tyre.parameters);
+        } catch (const std::invalid_argument& error) {
+            throw std::invalid_argument("tyre '" + tyre.name + "': " + error.what());
+        }
         const auto wheel = model_.GetRigidBodyByName(tyre.wheel_body_name);
         tyres_.push_back({std::move(tyre), wheel});
     }

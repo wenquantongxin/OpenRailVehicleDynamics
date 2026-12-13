@@ -24,6 +24,9 @@ struct Fe253Parameters {
     double lateral_stiffness_newtons_per_meter;
 };
 
+// Check once before evaluating the force law with a fixed parameter set.
+void RequireValidFe253Parameters(const Fe253Parameters& parameters);
+
 struct Fe253WheelMotion {
     Eigen::Vector3d plane_point_to_center_world_meters;
     Eigen::Vector3d center_velocity_world_meters_per_second;

@@ -6,7 +6,7 @@
 
 ## 职责与所有权
 
-核是两个无状态的函数。它不认识多体模型，不持有任何状态，也不保存上次的结果。
+两个求值函数只使用本次传入的参数和状态，不依赖多体模型。
 
 - 横向力状态由调用方持有：核读入当前值，返回它的导数。
 - 路面由调用方给出：核接受任意单位法向与平面上一点，水平路面的选择在 [`forces`](../forces/README.md) 的轮胎—路面接触力计划里。
@@ -16,6 +16,7 @@
 
 | 入口 | 输入 | 输出 |
 |---|---|---|
+| `RequireValidFe253Parameters` | `Fe253Parameters` | 参数不满足力律的适用条件时抛出 `std::invalid_argument` |
 | `CalcFe253Contact` | `Fe253Parameters`、两个摩擦系数、`Fe253WheelMotion`、路面的上法向、当前横向力 | `Fe253ContactResult` |
 | `CalcFe253Steady` | `Fe253Parameters`、两个摩擦系数、法向力、纵向速度、轮缘速度与纵向速度之差、横向速度 | `Fe253SteadyResult` |
 
@@ -62,11 +63,14 @@
 - **滑动力与渐近力两个参数经摩擦因子起作用。** 一般情形下参考曲线在 $\sigma_s$ 处取 $F_s$，大滑移处趋于 $F_0F_\infty/F_s$，渐近力参数不是渐近力本身；其余情形见[理论篇](../../docs/models_and_algorithms/tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 6.1 节。
 - **路面摩擦系数直接给出。** 调用时给的两个摩擦系数就是路面的纵向与横向摩擦系数，力的幅值以 $\mu F_z$ 为尺度；它们不是对 $\mu_0$ 的倍率。
 
-调用方须保证 $F_0$、两个滑移刚度、$\sigma_s$、$p$、$w$ 与 $\ell$ 为正，且 $F_s\ne0$。摩擦因子没有极点的条件是 $F_s/F_0$ 介于 $F_\infty/F_s$ 与 $1$ 之间（含两端），或 $F_\infty=F_s$。计算核不检查这些参数条件。
+装配时，轮胎接触力计划对每条接触调用一次 `RequireValidFe253Parameters`。直接使用计算核时，在确定参数后调用一次即可。
+
+- 名义摩擦力 $F_0$、横向滑移刚度参数 $C_y$、$\sigma_s$、$F_s$、$p$、$w$ 与 $\ell$ 须为有限正数。纵向滑移刚度 $C_x$ 不作分母，可以为零。
+- 摩擦因子在所有非负滑移幅值上须无极点。令 $f=F_s/F_0$、$R=F_\infty/F_s$。当 $f=1$ 或 $R=1$ 时因子恒为 1。其余情形要求 $P=(f-R)/(1-f)$ 有限且非负，$P=0$ 时取常数 $\lvert R\rvert$。
 
 ## 参数文件
 
-车辆定义可以内嵌这组参数，也可以引用独立的 JSON 文件。两种写法在加载时都要求键集与上表完全一致，且各值均为有限数。加载与装配不校验上述物理适用条件。
+车辆定义可以内嵌这组参数，也可以引用独立的 JSON 文件。两种写法在加载时都要求键集与上表完全一致，且各值均为有限数。
 独立文件由 `configuration` 的 `LoadFe253ParametersFromJsonFile` 读取，示例见 [`vtt_reference_tyre.json`](../../vehicle_library/vtt/tyre_properties/vtt_reference_tyre.json)。
 由 TYDEX 参数文件转换成这种 JSON，见 [`tools/tyre_conversion`](../../tools/tyre_conversion/README.md)。
 
