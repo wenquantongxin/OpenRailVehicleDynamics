@@ -119,8 +119,7 @@
         "generalized_velocity_absolute_tolerance": 1e-06,
         "maximum_internal_steps_per_advance": 1000000,
         "method": "cvode_bdf2",
-        "relative_tolerance": 1e-06,
-        "series_force_absolute_tolerance_newtons": 0.1
+        "relative_tolerance": 1e-06
       },
       "sample_period_nanoseconds": 500000
     },

@@ -35,7 +35,8 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
     return parameters;
 }
 
-Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request, bool has_tyre_states) {
+Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request,
+                     const system_assembly::SystemInternalStateLayout& states) {
     Json result{{"integration_configuration_schema_version", 1},
                 {"maximum_internal_steps_per_advance",
                  integrators::kDefaultMaximumInternalStepsPerAdvance}};
@@ -46,7 +47,7 @@ Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& 
           "step_size_seconds", "newton"})
         result[field] = nullptr;
     if (request) {
-        configuration::EncodeIntegrationMethodReport(result, *request, has_tyre_states);
+        configuration::EncodeIntegrationMethodReport(result, *request, states);
     }
     return result;
 }
@@ -57,8 +58,8 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     const Eigen::Ref<const Eigen::VectorXd>& initial_physical_state,
     const configuration::OdeIntegrationParameters& scenario_defaults) {
     const auto& system = assembled.system();
-    const bool has_tyre_states = system.tyre_lateral_force_state_range().size() != 0;
-    Json metadata = RequestMetadata(request, has_tyre_states);
+    const auto& states = system.internal_state_layout();
+    Json metadata = RequestMetadata(request, states);
     if (initial_physical_state.size() != system.continuous_state_size() ||
         !initial_physical_state.allFinite())
         Invalid("invalid initial physical state size or value");
@@ -67,7 +68,7 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     const auto selected = request.value_or(configuration::IntegrationParameters{
         scenario_defaults, integrators::kDefaultMaximumInternalStepsPerAdvance});
     if (!request) {
-        configuration::EncodeIntegrationMethodReport(metadata, selected, has_tyre_states);
+        configuration::EncodeIntegrationMethodReport(metadata, selected, states);
     }
     try {
         return {vehicle_simulation::MakeVehicleIntegrationConfiguration(selected, system),

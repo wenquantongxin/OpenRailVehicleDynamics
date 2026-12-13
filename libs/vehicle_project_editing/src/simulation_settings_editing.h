@@ -27,6 +27,6 @@ ForceStateCounts CountForceStates(const Model& model) {
 
 std::string_view SimulationPropertyForField(std::string_view field);
 
-bool SelectSimulationMethod(configuration::SimulationSettings& settings, std::string_view method);
+bool SelectSimulationMethod(vehicle_project::VehicleProject& project, std::string_view method);
 
 }  // namespace orvd::vehicle_project_editing::internal

@@ -1,4 +1,5 @@
 """Run saved projects through the installed command's public file and process interfaces."""
+import copy
 import csv
 from contextlib import contextmanager
 import filecmp
@@ -292,7 +293,13 @@ def verify_integration_methods(command, template, root, scratch):
         numerical = read_json(result / "metadata.json")["numerical_execution_contract"]
         performance = read_json(result / "performance.json")
         assert numerical["integrator_recipe_identifier"] == performance["integrator_recipe_identifier"] == method
-        assert all(numerical[key] == value for key, value in integration.items() if key != "method")
+        expected = copy.deepcopy(integration)
+        if method == "newmark":
+            del expected["newton"]["scales"]["force"]
+        elif not fixed_step:
+            del expected["series_force_absolute_tolerance_newtons"]
+            assert "series_force_absolute_tolerance_newtons" not in numerical
+        assert all(numerical[key] == value for key, value in expected.items() if key != "method")
         work = performance["integration_work"]["integration_statistics"]
         assert work["successful_internal_step_count"] > 0
         if fixed_step:
@@ -384,6 +391,7 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
         dict(element_name="first", reference_end_axial_force_newtons=7),
         dict(element_name="second", reference_end_axial_force_newtons=-3)]
     model["initial_state"]["tyre_lateral_forces"][0]["lateral_force_newtons"] = -13
+    settings["integration"]["series_force_absolute_tolerance_newtons"] = 0.1
     for method in (settings["integration"]["method"], "newmark", "zhai"):
         mixed = scratch / ("mixed-" + method)
         if method in ("newmark", "zhai"):

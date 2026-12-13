@@ -23,7 +23,8 @@ inline constexpr integrators::IntegrationParameterField kTyreTolerance{
     "tyre_lateral_force_absolute_tolerance_newtons",
     &OdeIntegrationParameters::tyre_lateral_force_absolute_tolerance_newtons};
 inline constexpr std::array kRequiredOdeTolerances{
-    kRelativeTolerance, kPositionTolerance, kVelocityTolerance, kForceTolerance};
+    kRelativeTolerance, kPositionTolerance, kVelocityTolerance};
+inline constexpr std::array kInternalOdeTolerances{kForceTolerance, kTyreTolerance};
 
 namespace newton_fields {
 using integrators::IntegrationParameterField;
@@ -45,6 +46,7 @@ inline constexpr std::array kCoordinateFamilies{kTranslation, kAngle, kQuaternio
 
 inline constexpr IntegrationParameterField kForce{"force", &NewmarkNewtonParameters::force};
 inline constexpr IntegrationParameterField kTyre{"tyre", &NewmarkNewtonParameters::tyre};
+inline constexpr std::array kInternalFamilies{kForce, kTyre};
 inline constexpr IntegrationParameterField kCorrection{"correction", &ForceNewtonScales::correction};
 inline constexpr IntegrationParameterField kResidual{"residual", &ForceNewtonScales::residual};
 inline constexpr IntegrationParameterField kReference{"reference", &ForceNewtonScales::reference};

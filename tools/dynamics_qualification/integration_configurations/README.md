@@ -20,7 +20,7 @@ a nonnegative relative tolerance. Radau5 requires a value greater than `1e-15`.
 |---|---|---|
 | `generalized_position_absolute_tolerance` | Yes | Always |
 | `generalized_velocity_absolute_tolerance` | Yes | Always |
-| `series_force_absolute_tolerance_newtons` | Yes | When series force states are present |
+| `series_force_absolute_tolerance_newtons` | No | When series force states are present |
 | `tyre_lateral_force_absolute_tolerance_newtons` | No | When tyre lateral force states are present |
 
 ## Newmark and Zhai
@@ -47,7 +47,6 @@ integrator multiplies the quaternion scales by each free body's stored
 quaternion norm at the last successful initialization or synchronization.
 
 For internal states, `newton.scales.force` covers series forces and
-`newton.scales.tyre` covers tyre lateral forces. Always include `force`.
-The reader accepts a missing `tyre` group. Each group supplied must
-contain `correction`, `residual` and `reference`, all in N. After assembly,
-each family present in the system requires all three values to be positive.
+`newton.scales.tyre` covers tyre lateral forces. Each family present in
+the system requires three finite positive values in N for a run,
+`correction`, `residual` and `reference`. Omit groups for absent families.

@@ -449,11 +449,11 @@ struct SettingsRecords;
 
 template <>
 struct SettingsRecords<ProjectSettings::kSimulationSettings> {
-    using Record = configuration::SimulationSettings;
+    using Record = vehicle_project::VehicleProject;
     static constexpr std::string_view kSettingsWord = "simulation_settings";
     static constexpr std::string_view kSettingsDescription = "simulation settings";
     static auto* RecordIn(vehicle_project::ConstOrMutableVehicleProject auto& project) {
-        return &project.simulation;
+        return &project;
     }
 };
 
@@ -574,7 +574,7 @@ template <typename Records>
 inline constexpr auto kSettingsProperties =
     PropertiesOfSettingsRecord(std::type_identity<typename Records::Record>{});
 
-[[nodiscard]] std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
+[[nodiscard]] std::span<const SettingsRecordProperty<vehicle_project::VehicleProject>>
 SimulationSettingsProperties();
 
 template <>

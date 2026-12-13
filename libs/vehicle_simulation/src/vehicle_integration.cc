@@ -35,10 +35,10 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
         const double step_seconds = configuration::IntegrationStepSeconds(newmark->step_size_nanoseconds);
         const auto& solver = newmark->newton;
         using Scales = configuration::ForceNewtonScales;
-        const auto expand = [&](double Scales::*member) {
+        const auto expand = [&](auto member) {
             Eigen::VectorXd values(states.size());
-            const auto fill = [&](auto range, double scale) {
-                values.segment(range.start, range.size).setConstant(scale);
+            const auto fill = [&](auto range, const auto& scale) {
+                if (range.size) values.segment(range.start, range.size).setConstant(*scale);
             };
             fill(states.series_force, solver.force.*member);
             fill(states.tyre_lateral_force, solver.tyre.*member);
@@ -64,8 +64,10 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     };
     fill(system.generalized_positions_state_range(), ode.generalized_position_absolute_tolerance);
     fill(system.generalized_velocities_state_range(), ode.generalized_velocity_absolute_tolerance);
-    fill(system.series_spring_damper_force_state_range(), ode.series_force_absolute_tolerance_newtons);
-    fill(system.tyre_lateral_force_state_range(), ode.tyre_lateral_force_absolute_tolerance_newtons);
+    if (states.series_force.size)
+        fill(system.series_spring_damper_force_state_range(), *ode.series_force_absolute_tolerance_newtons);
+    if (states.tyre_lateral_force.size)
+        fill(system.tyre_lateral_force_state_range(), *ode.tyre_lateral_force_absolute_tolerance_newtons);
     return integrators::SystemIntegrationConfiguration{
         MakeOdeMethodConfiguration(ode.method, {ode.relative_tolerance, std::move(absolute)}), budget};
 }

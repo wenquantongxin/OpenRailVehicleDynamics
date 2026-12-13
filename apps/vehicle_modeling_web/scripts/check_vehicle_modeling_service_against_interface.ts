@@ -924,6 +924,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   await accepted('save_vehicle_project');
   assert.deepEqual(await project(), empty);
   await accepted('redo');
+  await accepted('set_property', { subject: { settings: 'simulation_settings' }, property: 'series_force_absolute_tolerance_newtons', value: 0.1 });
   await accepted('set_property', { subject: { settings: 'simulation_settings' }, property: 'duration_seconds', value: '0.003' });
   const snapshot = join(directory, 'first-car-snapshot');
   const frozen = await accepted('freeze_project', { directory: snapshot }) as { file: string };

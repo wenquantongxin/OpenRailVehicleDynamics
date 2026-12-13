@@ -20,21 +20,30 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
 
 void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states,
                                bool has_tyre_states) {
-    // A draft needs one scalar per active field, independent of the assembled state layout.
-    std::vector fields{internal::kPositionTolerance, internal::kVelocityTolerance};
-    if (has_series_force_states) fields.push_back(internal::kForceTolerance);
-    if (has_tyre_states) fields.push_back(internal::kTyreTolerance);
+    // One scalar per active field suffices before the full state layout is known.
+    std::vector<std::pair<std::string_view, double>> fields;
+    const auto add = [&](const auto& field, bool active) {
+        if (!active) return;
+        const auto value = method.*field.member;
+        if (!value) throw SimulationSettingsError(field.name, "a positive tolerance is required");
+        fields.emplace_back(field.name, *value);
+    };
+    fields.emplace_back(internal::kPositionTolerance.name, method.generalized_position_absolute_tolerance);
+    fields.emplace_back(internal::kVelocityTolerance.name, method.generalized_velocity_absolute_tolerance);
+    add(internal::kForceTolerance, has_series_force_states);
+    add(internal::kTyreTolerance, has_tyre_states);
     Eigen::VectorXd absolute(fields.size());
     for (std::size_t i = 0; i < fields.size(); ++i)
-        absolute[i] = method.*fields[i].member;
+        absolute[i] = fields[i].second;
     try {
         const integrators::ContinuousStateErrorTolerances tolerances(method.relative_tolerance, std::move(absolute));
         if (method.method == OdeIntegrationMethod::kRadau5)
             integrators::RequireValidRadau5Tolerances(tolerances);
     } catch (const integrators::ToleranceParameterError& error) {
-        const auto field = error.absolute_entry ? fields.at(static_cast<std::size_t>(*error.absolute_entry))
-                                               : internal::kRelativeTolerance;
-        throw SimulationSettingsError(field.name, std::format("{} (value {})", error.what(), method.*field.member));
+        const auto [name, value] = error.absolute_entry
+            ? fields.at(static_cast<std::size_t>(*error.absolute_entry))
+            : std::pair<std::string_view, double>{internal::kRelativeTolerance.name, method.relative_tolerance};
+        throw SimulationSettingsError(std::string(name), std::format("{} (value {})", error.what(), value));
     }
 }
 
@@ -94,10 +103,13 @@ void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
                 const auto check_scales = [&](const auto& family) {
                     const auto& scales = solver.*family.member;
                     for (const auto& [name, member] : kForceScales) {
-                        const double value = scales.*member;
-                        if (!std::isfinite(value) || value <= 0)
+                        const auto value = scales.*member;
+                        if (!value)
                             throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
-                                std::format("scale must be positive and finite (value {})", value));
+                                                          "a positive scale is required");
+                        if (!std::isfinite(*value) || *value <= 0)
+                            throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
+                                std::format("scale must be positive and finite (value {})", *value));
                     }
                 };
                 if (has_series_force_states) check_scales(kForce);

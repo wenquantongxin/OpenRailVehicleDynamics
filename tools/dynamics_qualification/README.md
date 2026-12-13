@@ -123,8 +123,8 @@ synchronizes it at each subsequent update except the terminal one.
 `metadata.json` describes the input assets, observation columns, units and
 expression frames. Its `numerical_execution_contract` records the selected
 method, its parameters by family, coordinate ownership and initial quaternion
-norms. It retains the declared series force settings even if there are no
-series forces. Tyre settings appear only for systems with tyre states.
+norms. It reports internal state parameters only for families present
+in the assembled system.
 
 `performance.json` keeps ordinary execution timings and one `integration_work`
 ledger. Statistics are accumulated by increments within initialization epochs;

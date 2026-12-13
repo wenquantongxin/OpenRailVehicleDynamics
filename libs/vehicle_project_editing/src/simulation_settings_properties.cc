@@ -8,7 +8,7 @@
 namespace orvd::vehicle_project_editing::internal {
 namespace {
 
-using Record = configuration::SimulationSettings;
+using Record = vehicle_project::VehicleProject;
 using Ode = configuration::OdeIntegrationParameters;
 using Newmark = configuration::NewmarkIntegrationParameters;
 using Zhai = configuration::ZhaiIntegrationParameters;
@@ -91,26 +91,27 @@ Integer ReadSeconds(std::string_view text) {
 }
 
 template <typename Method>
-bool Holds(const Record& settings) {
-    return std::holds_alternative<Method>(settings.integration.method);
+bool Holds(const Record& project) {
+    return std::holds_alternative<Method>(project.simulation.integration.method);
 }
 
 template <auto member, auto... nested>
-decltype(auto) MethodMember(auto& settings) {
+decltype(auto) MethodMember(auto& project) {
     using Method = typename ClassOfMember<decltype(member)>::Type;
-    return ReachMember<member, nested...>(std::get<Method>(settings.integration.method));
+    return ReachMember<member, nested...>(std::get<Method>(project.simulation.integration.method));
 }
 
 template <auto member, auto... nested>
 Property MethodNumber(std::string_view name, PropertyTitle title) {
     using Method = typename ClassOfMember<decltype(member)>::Type;
+    using Number = std::remove_cvref_t<decltype(MethodMember<member, nested...>(std::declval<Record&>()))>;
     return {name, title,
-            Member(SettingsRecordMember<Record, double>{
-                [](const Record& settings) -> const double& {
-                    return MethodMember<member, nested...>(settings);
+            Member(SettingsRecordMember<Record, Number>{
+                [](const Record& project) -> const Number& {
+                    return MethodMember<member, nested...>(project);
                 },
-                [](Record& settings, const double& value) {
-                    MethodMember<member, nested...>(settings) = value;
+                [](Record& project, const Number& value) {
+                    MethodMember<member, nested...>(project) = value;
                 }}),
             Holds<Method>};
 }
@@ -153,14 +154,14 @@ Property ForTyreStates(Property property) {
 
 template <auto access, bool seconds = false>
 constexpr ConvertedText IntegerProperty() {
-    return {[](const Record& settings) {
-                auto text = std::to_string(access(settings));
+    return {[](const Record& project) {
+                auto text = std::to_string(access(project));
                 if constexpr (seconds)
                     return SecondsText(std::move(text));
                 return text;
             },
-            [](Record& settings, const std::string& text) {
-                auto& target = access(settings);
+            [](Record& project, const std::string& text) {
+                auto& target = access(project);
                 using Integer = std::remove_cvref_t<decltype(target)>;
                 if constexpr (seconds)
                     target = ReadSeconds<Integer>(text);
@@ -191,47 +192,47 @@ std::string_view SimulationPropertyForField(std::string_view field) {
     return field;
 }
 
-std::span<const SettingsRecordProperty<configuration::SimulationSettings>>
+std::span<const SettingsRecordProperty<vehicle_project::VehicleProject>>
 SimulationSettingsProperties() {
     using namespace configuration::internal::newton_fields;
     using namespace configuration::internal;
     using Selection = SettingsSelection<Record, std::string_view>;
-    constexpr auto step = [](auto& settings) -> auto& {
-        if (auto* method = std::get_if<Newmark>(&settings.integration.method))
+    constexpr auto step = [](auto& project) -> auto& {
+        if (auto* method = std::get_if<Newmark>(&project.simulation.integration.method))
             return method->step_size_nanoseconds;
-        return std::get<Zhai>(settings.integration.method).step_size_nanoseconds;
+        return std::get<Zhai>(project.simulation.integration.method).step_size_nanoseconds;
     };
     static const auto iterations = NewtonParameterPath({}, kMaximumIterations.name);
     static const auto properties = std::to_array<Property>({
         {SimulationPropertyForField("duration_nanoseconds"),
          {"Duration (s)", "时长 (s)"},
          Member(IntegerProperty<
-                [](auto& settings) -> auto& { return settings.duration_nanoseconds; }, true>())},
+                [](auto& project) -> auto& { return project.simulation.duration_nanoseconds; }, true>())},
         {SimulationPropertyForField("sample_period_nanoseconds"),
          {"Output interval (s)", "输出间隔 (s)"},
-         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::string>{[](const Record& settings) {
-             return SecondsText(std::to_string(settings.sample_period_nanoseconds));
+         ReadOnlySettingsMember<Record>(DerivedSettingsMember<Record, std::string>{[](const Record& project) {
+             return SecondsText(std::to_string(project.simulation.sample_period_nanoseconds));
          }})},
         {SimulationPropertyForField("frame_period_nanoseconds"),
          {"Playback frame interval (s)", "回放帧间隔 (s)"},
          Member(IntegerProperty<
-                [](auto& settings) -> auto& { return settings.frame_period_nanoseconds; }, true>())},
+                [](auto& project) -> auto& { return project.simulation.frame_period_nanoseconds; }, true>())},
         {"method",
          {"Integration method", "积分方法"},
          Member(SettingsTokenMember<Record, std::string_view, Selection>{
-             {[](const Record& settings) {
-                  return configuration::IntegrationMethodWord(settings.integration.method);
+             {[](const Record& project) {
+                  return configuration::IntegrationMethodWord(project.simulation.integration.method);
               },
-              [](Record& settings, const std::string_view& word) {
-                  return SelectSimulationMethod(settings, word);
+              [](Record& project, const std::string_view& word) {
+                  return SelectSimulationMethod(project, word);
               }},
              kMethods.tokens,
              kMethods.titles,
              kMethods.tokens})},
         {"maximum_internal_steps_per_advance",
          {"Internal step budget per run", "每次运行的内部步数预算"},
-         Member(IntegerProperty<[](auto& settings) -> auto& {
-             return settings.integration.maximum_internal_steps_per_advance;
+         Member(IntegerProperty<[](auto& project) -> auto& {
+             return project.simulation.integration.maximum_internal_steps_per_advance;
          }>())},
         OdeTolerance<kRelativeTolerance>({"Relative tolerance", "相对容差"}),
         OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
@@ -243,11 +244,11 @@ SimulationSettingsProperties() {
         {SimulationPropertyForField("step_size_nanoseconds"),
          {"Nominal step size (s)", "名义步长 (s)"},
          Member(IntegerProperty<step, true>()),
-         [](const Record& settings) { return !Holds<Ode>(settings); }},
+         [](const Record& project) { return !Holds<Ode>(project); }},
         {iterations,
          {"Maximum Newton iterations", "Newton 迭代上限"},
-         Member(IntegerProperty<[](auto& settings) -> auto& {
-             return MethodMember<&Newmark::newton, kMaximumIterations.member>(settings);
+         Member(IntegerProperty<[](auto& project) -> auto& {
+             return MethodMember<&Newmark::newton, kMaximumIterations.member>(project);
          }>()),
          Holds<Newmark>},
         NewtonScale<kTranslation, kPositionCorrection>(

@@ -84,6 +84,7 @@ async function runVtt(page: Page, method: string) {
   const settings = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8')).numerical_execution_contract;
   const performance = JSON.parse(await readFile(join(directory, 'performance.json'), 'utf8'));
   assert.equal(settings.integrator_recipe_identifier, method);
+  assert.ok(!('series_force_absolute_tolerance_newtons' in settings));
   assert.equal(performance.integrator_recipe_identifier, method);
 
   await job.getByRole('button', { name: 'View results 查看结果' }).click();
@@ -112,7 +113,7 @@ test('switching from BDF2 to BDF5 preserves the tyre tolerance through the run',
   assert.equal((await runVtt(page, 'cvode_bdf5')).tyre_lateral_force_absolute_tolerance_newtons, 0.1);
 });
 
-test('a reopened Newmark draft locates the missing tyre residual scale and runs with the edited value', async t => {
+test('a reopened Newmark draft locates the zero tyre residual scale and runs with the edited value', async t => {
   const { page, origin, method } = await openVttSettings(t);
   await method.selectOption('newmark');
   await page.getByText('Tyre lateral force residual (N)', { exact: true }).waitFor();
@@ -138,6 +139,7 @@ test('a reopened Newmark draft locates the missing tyre residual scale and runs 
   await residual.press('Enter');
   const settings = await runVtt(page, 'newmark');
   assert.equal(settings.step_size_nanoseconds, 12_500);
+  assert.ok(!('force' in settings.newton.scales));
   assert.deepEqual(settings.newton.scales.tyre, { correction: 1e-8, residual: 2e-8, reference: 3e4 });
 });
 
@@ -158,7 +160,7 @@ test('returning from Zhai to Radau5 locates the unset tyre tolerance and runs wi
   await page.getByRole('button', { name: /Check failed/ }).waitFor();
   await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
   const tolerance = page.locator('[data-property="tyre_lateral_force_absolute_tolerance_newtons"] input:focus');
-  assert.equal(await tolerance.inputValue(), '0');
+  assert.equal(await tolerance.inputValue(), '');
   await tolerance.fill('0.05');
   await tolerance.press('Enter');
   assert.equal((await runVtt(page, 'radau5')).tyre_lateral_force_absolute_tolerance_newtons, 0.05);

@@ -262,7 +262,7 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
     editing_verification::RequireCheckPasses(session, "Zhai with a tyre");
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"cvode_bdf5"}),
                                           "return to ODE");
-    Require(NumberOf(session.project(), settings, field) == 0.0,
+    Require(!ReadingOf(session.project(), settings, field).value,
             "a newly selected ODE method must leave the tyre tolerance unset");
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, field);
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, field, 1e-9),

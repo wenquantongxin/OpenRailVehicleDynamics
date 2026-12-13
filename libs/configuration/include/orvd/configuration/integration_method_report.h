@@ -5,6 +5,10 @@
 
 #include "orvd/configuration/simulation_settings.h"
 
+namespace orvd::system_assembly {
+struct SystemInternalStateLayout;
+}
+
 namespace orvd::configuration {
 
 namespace detail {
@@ -12,7 +16,8 @@ using IntegrationParameterScalar = std::variant<double, std::uint64_t, int, std:
 using IntegrationParameterSink = std::function<void(std::initializer_list<std::string_view>,
                                                     IntegrationParameterScalar)>;
 void VisitIntegrationMethodReport(const IntegrationParameters& parameters,
-                                  const IntegrationParameterSink& write, bool has_tyre_states);
+                                  const IntegrationParameterSink& write,
+                                  const system_assembly::SystemInternalStateLayout& states);
 
 template <class Report>
 auto FieldsInIntegrationRecord(Report& report) {
@@ -30,8 +35,8 @@ auto FieldsInIntegrationRecord(Report& report) {
 // to a run report. The caller owns the destination and its output format.
 template <class Report>
 void EncodeIntegrationMethodReport(Report& report, const IntegrationParameters& parameters,
-                                   bool has_tyre_states = false) {
-    detail::VisitIntegrationMethodReport(parameters, detail::FieldsInIntegrationRecord(report), has_tyre_states);
+                                   const system_assembly::SystemInternalStateLayout& states) {
+    detail::VisitIntegrationMethodReport(parameters, detail::FieldsInIntegrationRecord(report), states);
 }
 
 }  // namespace orvd::configuration

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,16 +21,15 @@ struct OdeIntegrationParameters {
     double relative_tolerance;
     double generalized_position_absolute_tolerance;
     double generalized_velocity_absolute_tolerance;
-    double series_force_absolute_tolerance_newtons;
-    // Required by the tyre lateral force state family. Zero denotes an unspecified tolerance.
-    double tyre_lateral_force_absolute_tolerance_newtons{};
+    std::optional<double> series_force_absolute_tolerance_newtons{};
+    std::optional<double> tyre_lateral_force_absolute_tolerance_newtons{};
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 
 struct ForceNewtonScales {
-    double correction{};
-    double residual{};
-    double reference{};
+    std::optional<double> correction{};
+    std::optional<double> residual{};
+    std::optional<double> reference{};
     bool operator==(const ForceNewtonScales&) const = default;
 };
 
@@ -38,8 +38,8 @@ struct NewmarkNewtonParameters {
     integrators::CoordinateNewtonScales translation;
     integrators::CoordinateNewtonScales angle;
     integrators::CoordinateNewtonScales quaternion;
-    ForceNewtonScales force;  // Series element internal forces, in N.
-    ForceNewtonScales tyre{};  // Tyre lateral forces, in N. All zeros denote unspecified scales.
+    ForceNewtonScales force{};  // Series element internal forces, in N.
+    ForceNewtonScales tyre{};  // Tyre lateral forces, in N.
     bool operator==(const NewmarkNewtonParameters&) const = default;
 };
 

@@ -56,6 +56,8 @@ Json ExplicitOdeDocument(const char* method) {
 
 
 void Parsing(const std::filesystem::path& examples, const std::filesystem::path& work) {
+    const orvd::system_assembly::SystemInternalStateLayout series{{0, 1}, {1, 0}};
+    const orvd::system_assembly::SystemInternalStateLayout mixed{{0, 1}, {1, 1}};
     const auto round_trip = [&](const cfg::IntegrationParameters& parameters, Json fields) {
         const auto file = work / "integration.json";
         cfg::WriteIntegrationConfiguration(file, parameters);
@@ -75,7 +77,7 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Require(std::holds_alternative<orvd::configuration::ZhaiIntegrationParameters>(zhai.method), "Zhai tag was lost");
     Require(std::get<orvd::configuration::NewmarkIntegrationParameters>(newmark.method).step_size_nanoseconds == 25000,
             "integer step changed during parsing");
-    Require(!dq::RequestMetadata(newmark).at("newton").contains("quaternion_scale_convention"),
+    Require(!dq::RequestMetadata(newmark, series).at("newton").contains("quaternion_scale_convention"),
             "tool configuration must not duplicate the library quaternion convention");
     const auto path = work / "invalid_configuration.json";
     const auto bad = [&](Json json) {
@@ -100,12 +102,27 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = good; altered["newton"]["quaternion_scale_convention"] = "reference_norm_multiple"; bad(altered);
     altered = good; altered["newton"]["scales"].erase("angle"); bad(altered);
     altered = good; altered["newton"]["scales"]["quaternion"]["position_correction"] = 0; bad(altered);
-    altered = good; altered["newton"]["scales"]["force"].erase("residual"); bad(altered);
+    for (const char* name : {"force", "tyre"}) {
+        altered = good;
+        auto& scales = altered["newton"]["scales"];
+        scales.erase("force");
+        const auto round_trip_draft = [&] {
+            Write(path, altered.dump());
+            round_trip(dq::ReadIntegrationConfiguration(path), altered);
+        };
+        round_trip_draft();
+        scales[name] = {{"correction", 0}};
+        round_trip_draft();
+        scales[name] = {{"correction", 0}, {"residual", 0}, {"reference", 0}};
+        round_trip_draft();
+        scales[name]["unknown"] = 0;
+        bad(altered);
+    }
     altered = good; altered["newton"]["scales"]["force"]["residual"] = "0.01"; bad(altered);
     altered = good;
     altered["newton"]["scales"]["force"] = {{"correction", 0}, {"residual", -1}, {"reference", 0}};
     Write(path, altered.dump());
-    Require(dq::RequestMetadata(dq::ReadIntegrationConfiguration(path)).at("newton") == altered.at("newton"),
+    Require(dq::RequestMetadata(dq::ReadIntegrationConfiguration(path), series).at("newton") == altered.at("newton"),
             "parsing must preserve force scales before the system is known");
     altered = good;
     auto& tyre = altered["newton"]["scales"]["tyre"];
@@ -113,11 +130,11 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     Write(path, altered.dump());
     const auto tyre_newmark = dq::ReadIntegrationConfiguration(path);
     round_trip(tyre_newmark, altered);
-    Require(dq::RequestMetadata(tyre_newmark).at("newton") == good.at("newton") &&
-                dq::RequestMetadata(tyre_newmark, true).at("newton") == altered.at("newton"),
+    Require(dq::RequestMetadata(tyre_newmark, series).at("newton") == good.at("newton") &&
+                dq::RequestMetadata(tyre_newmark, mixed).at("newton") == altered.at("newton"),
             "only active tyres should add Newton scales to the report");
     tyre["reference"] = "30000"; bad(altered);
-    tyre.erase("reference"); bad(altered);
+    tyre["reference"] = nullptr; bad(altered);
     altered = good; altered["newton"]["scales"]["angle"]["physical_velocity"] = 1; bad(altered);
     altered = Read(zhai_path); altered["newton"] = good.at("newton"); bad(altered);
     Write(path, R"({"schema_version":1,"method":"zhai","method":"newmark","step_size_nanoseconds":1})");
@@ -154,17 +171,24 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                     ode.series_force_absolute_tolerance_newtons == 5e-9 &&
                     ode_request.maximum_internal_steps_per_advance == 5000000,
                 "explicit ODE payload changed during parsing");
-        const auto metadata = dq::RequestMetadata(ode_request);
+        const auto metadata = dq::RequestMetadata(ode_request, series);
         const char* tyre_field = "tyre_lateral_force_absolute_tolerance_newtons";
         auto with_tyre = ode_json;
         with_tyre[tyre_field] = 1e-8;
         Write(path, with_tyre.dump());
         const auto tyre_request = dq::ReadIntegrationConfiguration(path);
         round_trip(tyre_request, with_tyre);
-        Require(!dq::RequestMetadata(tyre_request).contains(tyre_field) &&
-                    dq::RequestMetadata(tyre_request, true).at(tyre_field) == 1e-8,
+        Require(!dq::RequestMetadata(tyre_request, series).contains(tyre_field) &&
+                    dq::RequestMetadata(tyre_request, mixed).at(tyre_field) == 1e-8,
                 "metadata must report the tyre tolerance only for an active tyre family");
         with_tyre[tyre_field] = "1e-8"; bad(with_tyre);
+        altered = ode_json;
+        altered.erase("series_force_absolute_tolerance_newtons");
+        Write(path, altered.dump());
+        round_trip(dq::ReadIntegrationConfiguration(path), altered);
+        altered[tyre_field] = 0.0;
+        Write(path, altered.dump());
+        round_trip(dq::ReadIntegrationConfiguration(path), altered);
         for (const double value : {0.0, -1.0}) {
             altered = ode_json;
             altered["series_force_absolute_tolerance_newtons"] = value;
@@ -180,10 +204,10 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                 "explicit ODE request lost its method identity");
         for (const char* field : {"relative_tolerance", "generalized_position_absolute_tolerance",
                                  "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"}) {
-            altered = ode_json; altered.erase(field); bad(altered);
             altered = ode_json; altered[field] = "1e-12"; bad(altered);
             altered = ode_json; altered[field] = true; bad(altered);
             if (std::string_view(field) == "series_force_absolute_tolerance_newtons") continue;
+            altered = ode_json; altered.erase(field); bad(altered);
             if (std::string_view(field) != "relative_tolerance" ||
                 std::string_view(method) == "radau5") {
                 altered = ode_json;
@@ -285,11 +309,12 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     check_internal(scales.internal_state_correction_scales, 0.02);
     check_internal(scales.internal_state_residual_scales, 0.03);
     check_internal(scales.internal_state_reference_scales, 40000);
-    Require(resolved.metadata.at("newton").at("scales").at("force") ==
-                Json{{"correction", 0.02}, {"residual", 0.03}, {"reference", 40000}},
-            "metadata must retain the declared force scales even with no internal states");
+    const auto& groups = resolved.metadata.at("newton").at("scales");
+    Require(empty_force_state ? !groups.contains("force")
+                              : groups.at("force") == Json{{"correction", 0.02}, {"residual", 0.03}, {"reference", 40000}},
+            "metadata must report scales only when the family is present");
     for (const char* name : {"relative_tolerance", "generalized_position_absolute_tolerance",
-                            "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons",
+                            "generalized_velocity_absolute_tolerance",
                             "maximum_bdf_order"}) {
         Require(resolved.metadata.at(name).is_null(), "mechanical metadata fabricated ODE values");
     }
@@ -437,7 +462,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
         Require(explicit_result.metadata.at("relative_tolerance") == 2e-11 &&
                     explicit_result.metadata.at("generalized_position_absolute_tolerance") == 3e-12 &&
                     explicit_result.metadata.at("generalized_velocity_absolute_tolerance") == 4e-12 &&
-                    explicit_result.metadata.at("series_force_absolute_tolerance_newtons") == 5e-9,
+                    (empty_force_state ? !explicit_result.metadata.contains("series_force_absolute_tolerance_newtons")
+                                       : explicit_result.metadata.at("series_force_absolute_tolerance_newtons") == 5e-9),
                 "explicit ODE metadata did not preserve the requested tolerances");
         std::visit([&](const auto& configuration) {
             using Method = std::decay_t<decltype(configuration)>;

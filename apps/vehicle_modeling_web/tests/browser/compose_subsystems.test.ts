@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser } from './modeling_browser.ts';
+import { modelingBrowser, openMessages } from './modeling_browser.ts';
 import { pickMiddleBogie, readJson } from './three_car_fixture.ts';
 
 async function addFromExample(page: Page, name: string, example: string, row = 'subsystems') {
@@ -86,9 +86,14 @@ test('compose three cars and their couplers in an empty rail project, run and pl
   }
   for (const coupler of recipe.vehicle_definition.point_to_point_hysteretic_springs)
     await addCoupler(page, coupler);
+  await (await openMessages(page)).getByRole('button', { name: /positive tolerance/ }).click();
+  const tolerance = page.locator('[data-property="series_force_absolute_tolerance_newtons"] input:focus');
+  assert.equal(await tolerance.inputValue(), '');
+  await tolerance.fill('0.1');
+  await tolerance.press('Enter');
   await page.getByRole('button', { name: /Check passed/ }).waitFor();
 
-  await page.getByRole('button', { name: /Save as/ }).click();
+  await page.getByRole('button', { name: 'Save as 另存为', exact: true }).click();
   const save = page.getByRole('dialog', { name: 'Save as' });
   await save.getByRole('textbox').fill('composed_train');
   await save.getByRole('button', { name: 'Save 保存' }).click();

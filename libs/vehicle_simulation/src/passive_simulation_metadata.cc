@@ -20,7 +20,7 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
     nlohmann::json numerical{
         {"coordinate_layout", ContinuousStateLayout(assembled.system(), initial_state)}};
     configuration::EncodeIntegrationMethodReport(numerical, inputs.settings.integration,
-        assembled.system().tyre_lateral_force_state_range().size() != 0);
+                                                  assembled.system().internal_state_layout());
     nlohmann::json metadata{
         {"vehicle_name", inputs.vehicle_name},
         {"mechanical_definition_identifier", inputs.mechanical_definition_identifier},

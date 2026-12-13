@@ -98,17 +98,16 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 
 工程按物理量给出内变量的参数。串联元件的内力与轮胎横向力虽然都以 N 计，容差和尺度可以分别指定。
 
-| 内变量 | BDF 与 Radau5 的绝对容差 | Newmark 的尺度组 | 文件中是否必填 |
-|---|---|---|---|
-| 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.force` | 必填 |
-| 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre` | 可省略 |
+| 内变量 | BDF 与 Radau5 的绝对容差 | Newmark 的尺度组 |
+|---|---|---|
+| 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.force` |
+| 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre` |
 
-每个写入的内变量尺度组都包含 `correction`、`residual`、`reference` 三项，分别用于修正量、残差和参考量级。
-轮胎绝对容差为零或轮胎尺度组三项全为零表示相应设置未给出，保存时省略。部分填好的尺度组按三项原值保存。
+两类参数都可以在文件中省略。草稿只保存已填的数值，包括零。运行前，`RequireValidSimulationSettings` 按工程中实际存在的内变量检查所选方法的参数。
+BDF 与 Radau5 要求给出相应的绝对容差，Newmark 要求给出修正量、残差和参考量级三项尺度（`correction`、`residual`、`reference`）。这些值均须为有限正数。
 
-`RequireValidSimulationSettings` 根据工程中实际存在的内变量检查相应的容差或尺度，要求各项均为有限正数。
 Newmark 的平动、角度和四元数尺度均须为有限正数，即使系统只含部分坐标族。对 Newmark 和 Zhai，还要检查按给定步长走完整段时长所需的最少步数是否超过上限。
-装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 保留工程中的分组，只有系统带轮胎状态时才报告相应的容差或尺度。
+装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 只报告系统中实际存在的内变量族的容差或尺度。
 
 `SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加。终点目标与最后一个样本因此是同一个 binary64 值。
 

@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <variant>
@@ -62,9 +63,10 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
                 system.continuous_state_size() == nq + nv + z.size(),
             "internal force families have the wrong order or size");
 
-    const configuration::OdeIntegrationParameters ode{
-        configuration::OdeIntegrationMethod::kCvodeBdf5, 1e-9, 1e-11, 2e-11,
-        with_series_force ? 3e-6 : 0.0, with_tyre ? 4e-5 : 0.0};
+    configuration::OdeIntegrationParameters ode{
+        configuration::OdeIntegrationMethod::kCvodeBdf5, 1e-9, 1e-11, 2e-11};
+    if (with_series_force) ode.series_force_absolute_tolerance_newtons = 3e-6;
+    if (with_tyre) ode.tyre_lateral_force_absolute_tolerance_newtons = 4e-5;
     const auto config = vehicle_simulation::MakeVehicleIntegrationConfiguration({ode, 1000}, system);
     const auto& absolute = std::get<integrators::CvodeBdf5Configuration>(config.method)
                                .tolerances.component_absolute_tolerances();
@@ -83,7 +85,7 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
             Require(active && error.field == field, "wrong field in scale refusal");
         }
     };
-    for (double value : {0.0, -1.0}) {
+    for (const auto value : std::array<std::optional<double>, 3>{std::nullopt, 0.0, -1.0}) {
         auto trial = ode;
         trial.series_force_absolute_tolerance_newtons = value;
         check_setting(trial, with_series_force, "series_force_absolute_tolerance_newtons");
@@ -130,9 +132,17 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
 
     const integrators::CoordinateNewtonScales mechanical{1e-10, 1e-10, 1e-9, 1};
     configuration::NewmarkIntegrationParameters newmark{
-        1'000'000, {12, mechanical, mechanical, mechanical, {1e-9, 2e-9, 10}}};
-    check_setting(newmark, with_tyre, "newton.scales.tyre.correction");
-    newmark.newton.tyre = {3e-9, 4e-9, 30000};
+        1'000'000, {12, mechanical, mechanical, mechanical}};
+    if (with_series_force) {
+        check_setting(newmark, true, "newton.scales.force.correction");
+        newmark.newton.force = {1e-9, 2e-9, 10};
+    }
+    if (with_tyre) {
+        check_setting(newmark, true, "newton.scales.tyre.correction");
+        newmark.newton.tyre.correction = 3e-9;
+        check_setting(newmark, true, "newton.scales.tyre.residual");
+        newmark.newton.tyre = {3e-9, 4e-9, 30000};
+    }
     const auto resolved = vehicle_simulation::MakeVehicleIntegrationConfiguration({newmark, 1000}, system);
     const auto& solver = std::get<integrators::NewmarkConfiguration>(resolved.method).nonlinear_solver;
     const auto check_scales = [&](const Eigen::VectorXd& values, double force, double tyre) {

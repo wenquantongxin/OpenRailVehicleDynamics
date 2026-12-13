@@ -1518,6 +1518,9 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     service.accepted("new_project_from_template", directory=str(templates), name="empty_rail")
     result = service.accepted("add_instance", name="first", definition={"file": str(source)})["result"]
     assert result["note"]
+    field = "series_force_absolute_tolerance_newtons"
+    assert service.accepted("check")["result"]["refusals"][0]["property"] == field
+    service.accepted("set_property", subject={"settings": "simulation_settings"}, property=field, value=0.1)
     assert service.accepted("check")["result"]["passed"]
     service.accepted("save_vehicle_project_as", directory=str(projects), name="with_example")
     composed = json.loads((projects / "with_example.vehicle_project.json").read_text())
