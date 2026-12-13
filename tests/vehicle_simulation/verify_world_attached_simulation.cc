@@ -47,13 +47,12 @@ multibody_runtime::RigidBodyInertiaParameters UnitInertia() {
 auto OdeConfiguration(configuration::OdeIntegrationMethod method,
                       const system_assembly::SystemInstance& system) {
     return vehicle_simulation::MakeVehicleIntegrationConfiguration(
-        {configuration::OdeIntegrationParameters{method, 1e-10, 1e-10, 1e-10, 1e-9}, 10000}, system);
+        {configuration::OdeIntegrationParameters{method, 1e-10, {}, {}, 1e-9}, 10000}, system);
 }
 
 std::array<integrators::SystemIntegrationMethodConfiguration, 2> MechanicalMethods(int nz) {
-    const integrators::CoordinateNewtonScales scales{1, 1, 1, 1};
     const auto ones = Eigen::VectorXd::Ones(nz);
-    return {integrators::NewmarkConfiguration{0.01, {12, scales, scales, scales, ones, ones, ones}},
+    return {integrators::NewmarkConfiguration{0.01, {12, {}, {}, {}, ones, ones, ones}},
             integrators::ZhaiConfiguration{0.01}};
 }
 

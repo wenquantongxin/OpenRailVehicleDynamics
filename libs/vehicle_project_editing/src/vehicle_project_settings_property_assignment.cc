@@ -11,6 +11,7 @@
 #include <variant>
 
 #include "configuration_identifier_validation.h"
+#include "simulation_settings_editing.h"
 #include "vehicle_project_property_edit_value_checks.h"
 #include "vehicle_project_settings_property_tables.h"
 
@@ -124,7 +125,7 @@ std::expected<bool, SubjectEditRefusal> Assign(VehicleProject& project, ProjectS
     const auto index =
         static_cast<std::size_t>(*described - DescribeSettingsProperties(settings).data());
     const auto& property = kSettingsProperties<Records>[index];
-    if (!property.available(*record)) {
+    if (!property.available(*record) || (property.applies && !property.applies(ProjectIntegrationStates(project)))) {
         return refuse(QuotePropertyName(property_name) + " is not available in this project");
     }
     const std::expected<bool, std::string> assigned = std::visit(

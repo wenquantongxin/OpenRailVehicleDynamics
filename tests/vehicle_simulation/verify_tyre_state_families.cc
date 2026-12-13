@@ -137,7 +137,7 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
     check(*trial, 7.0, -13.0);
     check(accepted, 5.0, 100.0);
 
-    const integrators::CoordinateNewtonScales mechanical{1e-10, 1e-10, 1e-9, 1};
+    const configuration::CoordinateNewtonParameters mechanical{1e-10, 1e-10, 1e-9, 1};
     configuration::NewmarkIntegrationParameters newmark{
         1'000'000, {12, mechanical, mechanical, mechanical}};
     if (with_series_force) {

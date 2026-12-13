@@ -296,6 +296,7 @@ def verify_integration_methods(command, template, root, scratch):
         expected = copy.deepcopy(integration)
         if method == "newmark":
             del expected["newton"]["scales"]["series_force"]
+            del expected["newton"]["scales"]["angle"]
         elif not fixed_step:
             del expected["series_force_absolute_tolerance_newtons"]
             assert "series_force_absolute_tolerance_newtons" not in numerical
@@ -311,6 +312,8 @@ def verify_integration_methods(command, template, root, scratch):
 
         # Only the endpoints are recorded, so the solver samples precisely the original table clock.
         settings["frame_period_nanoseconds"] = settings["duration_nanoseconds"] + 1
+        if method == "newmark":
+            del integration["newton"]["scales"]["angle"]
         write_json(source, project)
         endpoints = scratch / (method + "-endpoints")
         simulate(command, source, root, endpoints)
@@ -400,6 +403,7 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
             write_json(source, project)
             failed = simulate(command, source, root, mixed, success=False)
             assert "simulation_settings.newton.scales.tyre_lateral_force.correction" in failed.stderr, failed
+            del settings["integration"]["newton"]["scales"]["angle"]
             settings["integration"]["newton"]["scales"]["tyre_lateral_force"] = dict(
                 correction=1e-8, residual=2e-8, reference=3e4)
         write_json(source, project)

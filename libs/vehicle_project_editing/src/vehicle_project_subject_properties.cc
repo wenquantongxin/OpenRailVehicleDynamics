@@ -10,6 +10,7 @@
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
+#include "simulation_settings_editing.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
 #include "vehicle_project_sequence_operations.h"
@@ -418,17 +419,17 @@ std::vector<PropertyReading> ReadSettingsProperties(const VehicleProject& projec
     const std::span<const PropertyDescription> descriptions = SettingsDescriptions<Records>();
     std::vector<PropertyReading> readings;
     readings.reserve(descriptions.size());
+    configuration::IntegrationStateFamilies states;
+    if constexpr (std::is_same_v<Records, internal::SettingsRecords<ProjectSettings::kSimulationSettings>>)
+        states = internal::ProjectIntegrationStates(project);
     for (std::size_t index = 0; index < descriptions.size(); ++index) {
         const auto& property = kSettingsProperties<Records>[index];
-        if (!property.available(*record)) {
+        if (!property.available(*record) || (property.applies && !property.applies(states))) {
             continue;
         }
         auto description = descriptions[index];
-        if (property.section_if_applicable) {
-            description.section = property.section_if_applicable(project);
-            if (!description.section)
-                continue;
-        }
+        if (property.section)
+            description.section = property.section(states);
         readings.push_back({std::move(description),
                             std::visit(
                                 [record](const auto& held) {

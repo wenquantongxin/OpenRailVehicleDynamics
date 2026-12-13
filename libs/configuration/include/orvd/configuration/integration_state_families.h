@@ -21,6 +21,10 @@ struct IntegrationStateFamilies {
     std::size_t series_force{};
     std::size_t tyre_lateral_force{};
 
+    [[nodiscard]] bool HasMechanicalCoordinates() const {
+        return translation || angle || quaternion;
+    }
+
     void AddCoordinateBlocks(multibody_model::MechanicalCoordinateKind kind, std::size_t count = 1);
     IntegrationStateFamilies& operator+=(const IntegrationStateFamilies& other);
     bool operator==(const IntegrationStateFamilies&) const = default;

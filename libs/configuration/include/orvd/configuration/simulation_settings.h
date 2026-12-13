@@ -20,27 +20,35 @@ enum class OdeIntegrationMethod { kCvodeBdf2, kCvodeBdf5, kRadau5 };
 struct OdeIntegrationParameters {
     OdeIntegrationMethod method;
     double relative_tolerance;
-    double generalized_position_absolute_tolerance;
-    double generalized_velocity_absolute_tolerance;
+    std::optional<double> generalized_position_absolute_tolerance{};
+    std::optional<double> generalized_velocity_absolute_tolerance{};
     std::optional<double> series_force_absolute_tolerance_newtons{};
     std::optional<double> tyre_lateral_force_absolute_tolerance_newtons{};
     bool operator==(const OdeIntegrationParameters&) const = default;
 };
 
-struct ForceNewtonScales {
+struct CoordinateNewtonParameters {
+    std::optional<double> position_correction{};
+    std::optional<double> velocity_correction{};
+    std::optional<double> acceleration_residual{};
+    std::optional<double> acceleration_reference{};
+    bool operator==(const CoordinateNewtonParameters&) const = default;
+};
+
+struct ForceNewtonParameters {
     std::optional<double> correction{};
     std::optional<double> residual{};
     std::optional<double> reference{};
-    bool operator==(const ForceNewtonScales&) const = default;
+    bool operator==(const ForceNewtonParameters&) const = default;
 };
 
 struct NewmarkNewtonParameters {
     int maximum_iterations{12};
-    integrators::CoordinateNewtonScales translation;
-    integrators::CoordinateNewtonScales angle;
-    integrators::CoordinateNewtonScales quaternion;
-    ForceNewtonScales series_force{};
-    ForceNewtonScales tyre_lateral_force{};
+    CoordinateNewtonParameters translation{};
+    CoordinateNewtonParameters angle{};
+    CoordinateNewtonParameters quaternion{};
+    ForceNewtonParameters series_force{};
+    ForceNewtonParameters tyre_lateral_force{};
     bool operator==(const NewmarkNewtonParameters&) const = default;
 };
 

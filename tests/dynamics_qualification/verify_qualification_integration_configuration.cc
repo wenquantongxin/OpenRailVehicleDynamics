@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -56,8 +57,9 @@ Json ExplicitOdeDocument(const char* method) {
 
 
 void Parsing(const std::filesystem::path& examples, const std::filesystem::path& work) {
-    const cfg::IntegrationStateFamilies series{.series_force = 1};
-    const cfg::IntegrationStateFamilies mixed{.series_force = 1, .tyre_lateral_force = 1};
+    const cfg::IntegrationStateFamilies series{.translation = 1, .angle = 1, .quaternion = 1, .series_force = 1};
+    auto mixed = series;
+    mixed.tyre_lateral_force = 1;
     const auto round_trip = [&](const cfg::IntegrationParameters& parameters, Json fields) {
         const auto file = work / "integration.json";
         cfg::WriteIntegrationConfiguration(file, parameters);
@@ -100,21 +102,50 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = good; altered["newton"]["maximum_iterations"] = 2147483648ULL; bad(altered);
     altered = good; altered["newton"]["quaternion_scale_convention"] = "unit_norm"; bad(altered);
     altered = good; altered["newton"]["quaternion_scale_convention"] = "reference_norm_multiple"; bad(altered);
-    altered = good; altered["newton"]["scales"].erase("angle"); bad(altered);
-    altered = good; altered["newton"]["scales"]["quaternion"]["position_correction"] = 0; bad(altered);
+    altered = good; altered["newton"].erase("scales"); bad(altered);
+    altered = good; altered["newton"]["scales"]["translation"] = nullptr; bad(altered);
+    const auto draft = [&](const Json& document) {
+        Write(path, document.dump());
+        auto parsed = dq::ReadIntegrationConfiguration(path);
+        round_trip(parsed, document);
+        return parsed;
+    };
+    const auto requires_field = [&](const cfg::IntegrationParameters& parameters, std::string_view name) {
+        try {
+            cfg::RequireValidIntegrationForStates(parameters, series);
+        } catch (const cfg::SimulationSettingsError& error) {
+            Require(error.field == name, "wrong field reported for an active state");
+            return;
+        }
+        throw std::runtime_error("missing or invalid active parameter accepted");
+    };
+    altered = good;
+    altered["newton"]["scales"] = Json::object();
+    cfg::RequireValidIntegrationForStates(draft(altered), {});
+    for (const char* family : {"translation", "angle", "quaternion"}) {
+        altered = good;
+        auto& scales = altered["newton"]["scales"];
+        scales.erase(family);
+        const auto prefix = std::string("newton.scales.") + family + ".";
+        requires_field(draft(altered), prefix + "position_correction");
+        scales[family] = {{"position_correction", 1.0}};
+        requires_field(draft(altered), prefix + "velocity_correction");
+        scales[family]["position_correction"] = 0;
+        const auto unused = draft(altered);
+        requires_field(unused, prefix + "position_correction");
+        cfg::RequireValidIntegrationForStates(unused, {.series_force = 1});
+        scales[family]["position_correction"] = nullptr;
+        bad(altered);
+    }
     for (const char* name : {"series_force", "tyre_lateral_force"}) {
         altered = good;
         auto& scales = altered["newton"]["scales"];
         scales.erase("series_force");
-        const auto round_trip_draft = [&] {
-            Write(path, altered.dump());
-            round_trip(dq::ReadIntegrationConfiguration(path), altered);
-        };
-        round_trip_draft();
+        draft(altered);
         scales[name] = {{"correction", 0}};
-        round_trip_draft();
+        draft(altered);
         scales[name] = {{"correction", 0}, {"residual", 0}, {"reference", 0}};
-        round_trip_draft();
+        draft(altered);
         scales[name]["unknown"] = 0;
         bad(altered);
     }
@@ -206,15 +237,22 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
                                  "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"}) {
             altered = ode_json; altered[field] = "1e-12"; bad(altered);
             altered = ode_json; altered[field] = true; bad(altered);
-            if (std::string_view(field) == "series_force_absolute_tolerance_newtons") continue;
-            altered = ode_json; altered.erase(field); bad(altered);
-            if (std::string_view(field) != "relative_tolerance" ||
-                std::string_view(method) == "radau5") {
-                altered = ode_json;
-                altered[field] = 0;
-                bad(altered);
+            altered = ode_json; altered[field] = nullptr; bad(altered);
+            if (std::string_view(field) == "relative_tolerance") {
+                altered = ode_json; altered.erase(field); bad(altered);
+                altered = ode_json; altered[field] = -1; bad(altered);
+                if (std::string_view(method) == "radau5") {
+                    altered = ode_json; altered[field] = 0; bad(altered);
+                }
+                continue;
             }
-            altered = ode_json; altered[field] = -1; bad(altered);
+            altered = ode_json; altered.erase(field);
+            requires_field(draft(altered), field);
+            altered[field] = 0;
+            const auto inactive = draft(altered);
+            cfg::RequireValidIntegrationForStates(inactive, {});
+            requires_field(inactive, field);
+            Require(!dq::RequestMetadata(inactive, {}).contains(field), "reported an unused tolerance");
         }
         altered = ode_json; altered["step_size_nanoseconds"] = 12500; bad(altered);
         altered = ode_json; altered["newton"] = good.at("newton"); bad(altered);
@@ -237,12 +275,12 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = Read(zhai_path); altered["relative_tolerance"] = 1e-6; bad(altered);
 }
 
-void CheckScales(const ci::CoordinateNewtonScales& expected,
-                 const orvd::integrators::CoordinateNewtonScales& actual) {
-    Require(actual.position_correction == expected.position_correction &&
-                actual.velocity_correction == expected.velocity_correction &&
-                actual.acceleration_residual == expected.acceleration_residual &&
-                actual.acceleration_reference == expected.acceleration_reference,
+void CheckScales(const cfg::CoordinateNewtonParameters& expected,
+                 const std::optional<ci::CoordinateNewtonScales>& actual) {
+    Require(actual && actual->position_correction == expected.position_correction &&
+                actual->velocity_correction == expected.velocity_correction &&
+                actual->acceleration_residual == expected.acceleration_residual &&
+                actual->acceleration_reference == expected.acceleration_reference,
             "public coordinate family differs from the declared tool request");
 }
 

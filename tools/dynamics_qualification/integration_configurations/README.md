@@ -16,12 +16,15 @@ For `cvode_bdf2`, `cvode_bdf5` and `radau5`, set a common `relative_tolerance`
 and separate absolute tolerances for the physical state variables. BDF accepts
 a nonnegative relative tolerance. Radau5 requires a value greater than `1e-15`.
 
-| Absolute tolerance | Required when reading the file | Must be positive to run |
-|---|---|---|
-| `generalized_position_absolute_tolerance` | Yes | Always |
-| `generalized_velocity_absolute_tolerance` | Yes | Always |
-| `series_force_absolute_tolerance_newtons` | No | When series force states are present |
-| `tyre_lateral_force_absolute_tolerance_newtons` | No | When tyre lateral force states are present |
+The reader accepts omitted absolute tolerances. Each state present in the
+assembled system requires a finite positive absolute tolerance.
+
+| Absolute tolerance | Applies to |
+|---|---|
+| `generalized_position_absolute_tolerance` | Generalized positions |
+| `generalized_velocity_absolute_tolerance` | Generalized velocities |
+| `series_force_absolute_tolerance_newtons` | Series forces |
+| `tyre_lateral_force_absolute_tolerance_newtons` | Tyre lateral forces |
 
 ## Newmark and Zhai
 
@@ -32,8 +35,8 @@ step in both nanoseconds and seconds.
 
 For `newmark` only, add a `newton` object. Set `maximum_iterations` to a
 positive integer and supply `scales` for the nonlinear solve and numerical
-differentiation. All three coordinate groups require positive values, even
-if the model lacks coordinates of a given kind.
+differentiation. Supply all four fields below as finite positive numbers
+for each coordinate group present in the model. Omit unused groups.
 
 | Field in each coordinate group | `translation` | `angle` | `quaternion` |
 |---|---|---|---|

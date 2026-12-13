@@ -34,6 +34,10 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
+  for (const family of ['translation', 'quaternion']) {
+    assert.equal(await page.locator(`[data-property^="newton.scales.${family}."] input`).count(), 4);
+  }
+  assert.equal(await page.locator('[data-property^="newton.scales.angle."]').count(), 0);
   assert.equal(await page.locator('[data-property^="newton.scales.series_force."]').count(), 0);
   assert.equal(await page.locator('[data-property^="newton.scales.tyre_lateral_force."]').count(), 0);
   const duration = page.locator('[data-property="duration_seconds"] input');

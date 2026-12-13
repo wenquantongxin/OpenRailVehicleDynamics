@@ -369,6 +369,55 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     cube = values()
     assert tolerances[-1] not in cube
     assert cube[frame_period] == "0.05"
+
+    body = {"kind": "rigid_body", "name": "body"}
+
+    def attach(kind):
+        service.accepted("set_attachment", body=body, attachment={"joint": {
+            "kind": kind, "name": "support", "properties": {"parent_frame_name": "world", "child_frame_name": "body"}}})
+
+    # A free body's orientation uses a quaternion. Changing the joint changes
+    # the visible fields, without populating new ones or erasing hidden ones.
+    edit("method", "newmark")
+    position = "newton.scales.translation.position_correction"
+    rotation = "newton.scales.quaternion.position_correction"
+    angle = "newton.scales.angle.position_correction"
+    free = values()
+    assert free[position] == free[rotation] == 1e-8 and angle not in free
+    service.refused("set_property", subject=subject, property=angle, value=1)
+    edit(rotation, 3e-8)
+    attach("revolute_joint")
+    rotor = values()
+    assert rotor[angle] is None and position not in rotor and rotation not in rotor
+    check(angle)
+    edit(angle, 0)
+    attach("weld_joint")
+    assert not any(name.startswith("newton.scales.") for name in values())
+    check()
+    service.accepted("undo")
+    assert values()[angle] == 0
+    service.accepted("redo")
+    location = {"directory": str(work), "name": "fixed"}
+    service.accepted("save_vehicle_project_as", **location)
+    service.accepted("open_vehicle_project", **location)
+    edit("method", "cvode_bdf2")
+    assert set(tolerances).intersection(values()) == {"relative_tolerance"}
+    service.refused("set_property", subject=subject, property=tolerances[1], value=1)
+    attach("prismatic_joint")
+    slider = values()
+    assert slider[tolerances[1]] is None and slider[tolerances[2]] is None
+    check(tolerances[1])
+    edit("method", "newmark")
+    slider = values()
+    assert slider[position] == 1e-8 and rotation not in slider and angle not in slider
+    check()
+    attach("revolute_joint")
+    assert values()[angle] == 0
+    check(angle)
+    service.accepted("set_attachment", body=body, attachment={"free": True})
+    assert values()[rotation] == 3e-8
+    check()
+
     service.accepted("open_vehicle", **gz18)
     original = values()
     changed = [2e-7, 3e-8, 4e-6, 0.25]

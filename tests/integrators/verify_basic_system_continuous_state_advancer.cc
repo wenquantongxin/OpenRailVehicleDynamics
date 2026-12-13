@@ -375,7 +375,7 @@ void CheckInvalidCalls(Recipe recipe) {
     if (recipe == Recipe::kNewmark) {
         auto invalid = Settings(recipe, fixture, 0.125);
         std::get<NewmarkConfiguration>(invalid.method).nonlinear_solver
-            .translation.position_correction = 0.0;
+            .translation->position_correction = 0.0;
         Throws([&] { static_cast<void>(Make(fixture, *accepted, invalid)); },
                "Newmark factory validates dimensional scalar scales");
     }
@@ -524,7 +524,7 @@ void CheckNewmarkRealRecovery() {
     const int nz = fixture.system->internal_state_range().size();
     auto configuration = orvd::integrators::test::NewmarkSettings(0.125, nz, 0.01);
     configuration.nonlinear_solver.maximum_iterations = 1;
-    configuration.nonlinear_solver.translation.acceleration_residual = 1e-7;
+    configuration.nonlinear_solver.translation->acceleration_residual = 1e-7;
     configuration.nonlinear_solver.internal_state_residual_scales.setConstant(1e-7);
     auto trial = fixture.system->CreateDefaultRuntimeContext(0.0);
     orvd::integrators::internal::SystemCoordinateProblem problem(

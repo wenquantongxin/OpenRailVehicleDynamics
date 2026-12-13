@@ -38,8 +38,12 @@ Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& 
     Json result{{"integration_configuration_schema_version", 1},
                 {"maximum_internal_steps_per_advance",
                  integrators::kDefaultMaximumInternalStepsPerAdvance}};
-    for (const auto& field : configuration::internal::kRequiredOdeTolerances)
-        result[field.name] = nullptr;
+    using namespace configuration::internal;
+    result[kRelativeTolerance.name] = nullptr;
+    if (states.HasMechanicalCoordinates()) {
+        result[kPositionTolerance.name] = nullptr;
+        result[kVelocityTolerance.name] = nullptr;
+    }
     for (const char* field :
          {"integrator_recipe_identifier", "maximum_bdf_order", "step_size_nanoseconds",
           "step_size_seconds", "newton"})

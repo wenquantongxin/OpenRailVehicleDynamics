@@ -19,11 +19,6 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
 
 using AbsoluteTolerances = std::vector<std::pair<std::string_view, double>>;
 
-AbsoluteTolerances MechanicalTolerances(const OdeIntegrationParameters& method) {
-    return {{internal::kPositionTolerance.name, method.generalized_position_absolute_tolerance},
-            {internal::kVelocityTolerance.name, method.generalized_velocity_absolute_tolerance}};
-}
-
 void RequireValidOdeTolerances(const OdeIntegrationParameters& method, const AbsoluteTolerances& fields) {
     // One scalar per active field suffices before the full state layout is known.
     Eigen::VectorXd absolute(fields.size());
@@ -51,10 +46,8 @@ void RequireValidMethodControls(const IntegrationParameters& parameters) {
                 throw SimulationSettingsError("step_size_nanoseconds", "step size must be positive");
         }
         if constexpr (requires { method.newton; }) {
-            const auto& solver = method.newton;
             try {
-                integrators::RequireValidNewtonCoordinates(
-                    solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
+                integrators::RequireValidNewtonIterationLimit(method.newton.maximum_iterations);
             } catch (const integrators::NewtonParameterError& error) {
                 throw SimulationSettingsError(
                     internal::NewtonParameterPath(error.family, error.field), error.what());
@@ -94,27 +87,27 @@ std::string internal::NewtonParameterPath(std::string_view family, std::string_v
 void RequireValidIntegrationParameters(const IntegrationParameters& parameters) {
     RequireValidMethodControls(parameters);
     if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method))
-        RequireValidOdeTolerances(*ode, MechanicalTolerances(*ode));
+        RequireValidOdeTolerances(*ode, {});
 }
 
 void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
                                       const IntegrationStateFamilies& states) {
     RequireValidMethodControls(parameters);
     if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method)) {
-        auto fields = MechanicalTolerances(*ode);
-        const auto add = [&](const auto& field) {
+        AbsoluteTolerances fields;
+        for (const auto& field : internal::kAbsoluteTolerances) {
+            if (!field.applies(states)) continue;
             const auto value = ode->*field.member;
             if (!value) throw SimulationSettingsError(field.name, "a positive tolerance is required");
             fields.emplace_back(field.name, *value);
-        };
-        if (states.series_force) add(internal::kSeriesForceTolerance);
-        if (states.tyre_lateral_force) add(internal::kTyreLateralForceTolerance);
+        }
         RequireValidOdeTolerances(*ode, fields);
     } else if (const auto* newmark = std::get_if<NewmarkIntegrationParameters>(&parameters.method)) {
         using namespace internal::newton_fields;
-        const auto check_scales = [&](const auto& family) {
+        VisitFamilies([&](const auto& family, const auto& fields) {
+            if (!family.applies(states)) return;
             const auto& scales = newmark->newton.*family.member;
-            for (const auto& [name, member] : kForceScales) {
+            for (const auto& [name, member] : fields) {
                 const auto value = scales.*member;
                 if (!value)
                     throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
@@ -123,9 +116,7 @@ void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
                     throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
                         std::format("scale must be positive and finite (value {})", *value));
             }
-        };
-        if (states.series_force) check_scales(kSeriesForce);
-        if (states.tyre_lateral_force) check_scales(kTyreLateralForce);
+        });
     }
 }
 

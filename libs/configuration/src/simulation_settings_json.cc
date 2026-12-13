@@ -25,57 +25,41 @@ Integer ReadInteger(const Json& value, const std::string& path) {
     ThrowExpected(path, "a representable integer");
 }
 
-void DecodeNumbers(const Json& object, const std::string& path, auto& record, const auto& fields,
-                   std::vector<std::string_view> keys = {}) {
-    for (const auto& field : fields)
-        keys.push_back(field.name);
-    RequireExactKeys(object, path, keys);
-    for (const auto& [name, member] : fields)
-        record.*member = RequireFiniteNumber(object.at(name), path + "." + std::string(name));
-}
-
 void DecodeOptionalNumbers(const Json& object, const std::string& path, auto& record,
-                           const auto& fields, std::vector<std::string_view>& keys) {
-    for (const auto& [name, member] : fields) {
-        if (const auto value = object.find(name); value != object.end()) {
-            keys.push_back(name);
-            record.*member = RequireFiniteNumber(*value, path + "." + name);
+                           const auto& fields, std::vector<std::string_view> keys = {}) {
+    for (const auto& field : fields) {
+        if (const auto value = object.find(field.name); value != object.end()) {
+            keys.push_back(field.name);
+            record.*field.member = RequireFiniteNumber(*value, path + "." + field.name);
         }
     }
+    RequireExactKeys(object, path, keys);
 }
 
 // Drafts keep every stated value. A run reports only the families in its state layout.
 void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
                                   const detail::IntegrationParameterSink& write,
                                   const IntegrationStateFamilies* states = nullptr) {
-    const bool series = !states || states->series_force != 0;
-    const bool tyre = !states || states->tyre_lateral_force != 0;
     write({"maximum_internal_steps_per_advance"},
           static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
     std::visit([&](const auto& method) {
         if constexpr (requires { method.relative_tolerance; }) {
-            for (const auto& [name, member] : internal::kRequiredOdeTolerances)
-                write({name}, method.*member);
-            const auto tolerance = [&](const auto& field) {
+            write({internal::kRelativeTolerance.name}, method.relative_tolerance);
+            for (const auto& field : internal::kAbsoluteTolerances) {
+                if (states && !field.applies(*states)) continue;
                 if (const auto value = method.*field.member) write({field.name}, *value);
-            };
-            if (series) tolerance(internal::kSeriesForceTolerance);
-            if (tyre) tolerance(internal::kTyreLateralForceTolerance);
+            }
         } else {
             write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
             if constexpr (requires { method.newton; }) {
                 write({"newton", kMaximumIterations.name}, method.newton.maximum_iterations);
-                for (const auto& [family, group] : kCoordinateFamilies)
-                    for (const auto& [name, member] : kCoordinateScales)
-                        write({"newton", "scales", family, name}, (method.newton.*group).*member);
-                const auto scales = [&](const auto& family) {
-                    for (const auto& [name, member] : kForceScales) {
+                VisitFamilies([&](const auto& family, const auto& fields) {
+                    if (states && !family.applies(*states)) return;
+                    for (const auto& [name, member] : fields) {
                         if (const auto value = (method.newton.*family.member).*member)
                             write({"newton", "scales", family.name, name}, *value);
                     }
-                };
-                if (series) scales(kSeriesForce);
-                if (tyre) scales(kTyreLateralForce);
+                });
             }
         }
     }, parameters.method);
@@ -113,20 +97,15 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
             method.newton.maximum_iterations = ReadInteger<int>(
                 newton.at(kMaximumIterations.name), newton_path + "." + kMaximumIterations.name);
             const auto& scales = newton.at("scales");
-            std::vector<std::string_view> keys{kTranslation.name, kAngle.name, kQuaternion.name};
-            for (const auto& [name, member] : kInternalFamilies) {
-                if (const auto group = scales.find(name); group != scales.end()) {
-                    keys.push_back(name);
-                    const auto group_path = newton_path + ".scales." + name;
-                    std::vector<std::string_view> supplied;
-                    DecodeOptionalNumbers(*group, group_path, method.newton.*member, kForceScales, supplied);
-                    RequireExactKeys(*group, group_path, supplied);
+            std::vector<std::string_view> keys;
+            VisitFamilies([&](const auto& family, const auto& fields) {
+                if (const auto group = scales.find(family.name); group != scales.end()) {
+                    keys.push_back(family.name);
+                    DecodeOptionalNumbers(*group, newton_path + ".scales." + family.name,
+                                          method.newton.*family.member, fields);
                 }
-            }
+            });
             RequireExactKeys(scales, newton_path + ".scales", keys);
-            for (const auto& [name, member] : kCoordinateFamilies)
-                DecodeNumbers(scales.at(name), newton_path + ".scales." + std::string(name),
-                              method.newton.*member, kCoordinateScales);
         }
     } else {
         auto& method = std::get<OdeIntegrationParameters>(result.method);
@@ -135,9 +114,10 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
         } catch (const std::invalid_argument& error) {
             throw std::invalid_argument(path + ".method: " + error.what());
         }
-        std::vector<std::string_view> keys{"method", "maximum_internal_steps_per_advance"};
-        DecodeOptionalNumbers(object, path, method, kInternalOdeTolerances, keys);
-        DecodeNumbers(object, path, method, kRequiredOdeTolerances, std::move(keys));
+        DecodeOptionalNumbers(object, path, method, kAbsoluteTolerances,
+                              {"method", "maximum_internal_steps_per_advance", kRelativeTolerance.name});
+        method.relative_tolerance = RequireFiniteNumber(object.at(kRelativeTolerance.name),
+                                                       path + "." + kRelativeTolerance.name);
     }
     result.maximum_internal_steps_per_advance =
         ReadInteger<std::size_t>(object.at("maximum_internal_steps_per_advance"),
@@ -147,6 +127,8 @@ IntegrationParameters DecodeIntegrationParameters(const Json& object, const std:
 
 Json EncodeIntegrationParameters(const IntegrationParameters& parameters) {
     Json object{{"method", IntegrationMethodWord(parameters.method)}};
+    if (std::holds_alternative<NewmarkIntegrationParameters>(parameters.method))
+        object["newton"]["scales"] = Json::object();
     VisitIntegrationMethodFields(parameters, detail::FieldsInIntegrationRecord(object));
     return object;
 }

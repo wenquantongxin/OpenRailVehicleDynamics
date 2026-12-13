@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -9,7 +10,7 @@
 namespace orvd::integrators {
 
 /// Dimensional Newton scales, not local integration error tolerances.
-/// Every field must be positive and finite, including unused coordinate families.
+/// Each coordinate family present in the model needs four positive finite scales.
 struct CoordinateNewtonScales final {
     double position_correction{};
     double velocity_correction{};
@@ -22,15 +23,15 @@ struct CoordinateNewtonScales final {
 struct NewmarkNewtonConfiguration final {
     int maximum_iterations{12};
     /// Free-body translation and prismatic joints: m, m/s, m/s², m/s².
-    CoordinateNewtonScales translation;
+    std::optional<CoordinateNewtonScales> translation;
     /// Revolute and Ball-RPY coordinates: rad, rad/s, rad/s², rad/s².
-    CoordinateNewtonScales angle;
+    std::optional<CoordinateNewtonScales> angle;
     /// Quaternion storage coordinates. All four scales are multiplied by each
     /// block's norm at the most recent successful initialization, including
     /// explicit synchronization. Synchronization recomputes that norm from the
     /// supplied state, so rounding may change the reference and expanded scales.
     /// The reference and scales are committed together only on success.
-    CoordinateNewtonScales quaternion;
+    std::optional<CoordinateNewtonScales> quaternion;
     /// Each vector has one positive finite scale per component of z, in that
     /// component's units. All three are empty when z is empty.
     Eigen::VectorXd internal_state_correction_scales;
@@ -73,10 +74,7 @@ struct NewtonParameterError : std::invalid_argument {
     std::string field;
 };
 
-void RequireValidNewtonCoordinates(int maximum_iterations,
-                                   const CoordinateNewtonScales& translation,
-                                   const CoordinateNewtonScales& angle,
-                                   const CoordinateNewtonScales& quaternion);
+void RequireValidNewtonIterationLimit(int maximum_iterations);
 
 struct NewmarkConfiguration final {
     /// Positive finite nominal and maximum step size, in seconds.

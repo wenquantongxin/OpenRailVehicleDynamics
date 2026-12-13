@@ -3,6 +3,7 @@
 #include "integration_timing.h"
 
 #include <exception>
+#include <optional>
 #include <utility>
 
 namespace orvd::vehicle_simulation {
@@ -26,14 +27,22 @@ auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
 integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const configuration::IntegrationParameters& parameters,
     const system_assembly::SystemInstance& system) {
-    configuration::RequireValidIntegrationForStates(parameters, configuration::DescribeIntegrationStates(system));
+    const auto families = configuration::DescribeIntegrationStates(system);
+    configuration::RequireValidIntegrationForStates(parameters, families);
     const auto& states = system.internal_state_layout();
     const auto budget = parameters.maximum_internal_steps_per_advance;
     if (const auto* newmark = std::get_if<configuration::NewmarkIntegrationParameters>(
             &parameters.method)) {
         const double step_seconds = configuration::IntegrationStepSeconds(newmark->step_size_nanoseconds);
         const auto& solver = newmark->newton;
-        using Scales = configuration::ForceNewtonScales;
+        const auto coordinates = [](std::size_t count, const configuration::CoordinateNewtonParameters& group)
+            -> std::optional<integrators::CoordinateNewtonScales> {
+            if (!count) return std::nullopt;
+            return integrators::CoordinateNewtonScales{
+                *group.position_correction, *group.velocity_correction,
+                *group.acceleration_residual, *group.acceleration_reference};
+        };
+        using Force = configuration::ForceNewtonParameters;
         const auto expand = [&](auto member) {
             Eigen::VectorXd values(states.size());
             const auto fill = [&](auto range, const auto& scale) {
@@ -45,9 +54,11 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
         };
         return integrators::SystemIntegrationConfiguration{
             integrators::NewmarkConfiguration{
-                step_seconds, {solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion,
-                               expand(&Scales::correction), expand(&Scales::residual),
-                               expand(&Scales::reference)}},
+                step_seconds, {solver.maximum_iterations,
+                               coordinates(families.translation, solver.translation),
+                               coordinates(families.angle, solver.angle),
+                               coordinates(families.quaternion, solver.quaternion),
+                               expand(&Force::correction), expand(&Force::residual), expand(&Force::reference)}},
             budget};
     }
     if (const auto* zhai = std::get_if<configuration::ZhaiIntegrationParameters>(
@@ -58,15 +69,13 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     }
     const auto& ode = std::get<configuration::OdeIntegrationParameters>(parameters.method);
     Eigen::VectorXd absolute(system.continuous_state_size());
-    const auto fill = [&](system_assembly::SystemContinuousStateRange range, double value) {
-        absolute.segment(range.start(), range.size()).setConstant(value);
+    const auto fill = [&](system_assembly::SystemContinuousStateRange range, std::optional<double> value) {
+        if (range.size()) absolute.segment(range.start(), range.size()).setConstant(*value);
     };
     fill(system.generalized_positions_state_range(), ode.generalized_position_absolute_tolerance);
     fill(system.generalized_velocities_state_range(), ode.generalized_velocity_absolute_tolerance);
-    if (states.series_force.size)
-        fill(system.series_spring_damper_force_state_range(), *ode.series_force_absolute_tolerance_newtons);
-    if (states.tyre_lateral_force.size)
-        fill(system.tyre_lateral_force_state_range(), *ode.tyre_lateral_force_absolute_tolerance_newtons);
+    fill(system.series_spring_damper_force_state_range(), ode.series_force_absolute_tolerance_newtons);
+    fill(system.tyre_lateral_force_state_range(), ode.tyre_lateral_force_absolute_tolerance_newtons);
     return integrators::SystemIntegrationConfiguration{
         MakeOdeMethodConfiguration(ode.method, {ode.relative_tolerance, std::move(absolute)}), budget};
 }

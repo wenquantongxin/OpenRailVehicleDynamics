@@ -31,7 +31,7 @@ const auto& ScaleFamily(multibody_model::MechanicalCoordinateFamily family) {
 void ValidateNewmarkConfiguration(const NewmarkConfiguration& configuration, int nz) {
     RequirePositive(configuration.nominal_step_size_seconds, "nominal_step_size_seconds");
     const auto& solver = configuration.nonlinear_solver;
-    RequireValidNewtonCoordinates(solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
+    RequireValidNewtonIterationLimit(solver.maximum_iterations);
     const auto validate = [nz](const Eigen::VectorXd& scales, const char* field) {
         if (scales.size() != nz)
             throw NewtonParameterError("", field, " must have one entry per internal state");
@@ -76,9 +76,12 @@ NewmarkCoreConfiguration NewmarkCoordinateLayout::Expand(
             RequirePositive(factor, "reference quaternion norm");
         }
         const auto& scales = solver.*family.member;
+        if (!scales)
+            throw NewtonParameterError(family.name, "", " scales are required");
         const auto put = [&](Eigen::VectorXd& target, const auto& field) {
-            const double scaled = factor * (scales.*field.member);
-            RequirePositive(scaled, std::string("expanded ") + family.name + "." + field.name);
+            const double scaled = factor * ((*scales).*field.member);
+            if (!std::isfinite(scaled) || scaled <= 0.0)
+                throw NewtonParameterError(family.name, field.name, " must expand to a positive finite scale");
             target.segment(block.positions.start(), block.positions.size()).setConstant(scaled);
         };
         put(expanded.position_correction_scales, kPositionCorrection);

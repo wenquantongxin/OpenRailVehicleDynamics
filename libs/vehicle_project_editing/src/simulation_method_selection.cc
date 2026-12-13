@@ -3,6 +3,7 @@
 #include <ranges>
 #include <variant>
 
+#include "integration_parameter_fields.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 
 namespace orvd::vehicle_project_editing {
@@ -16,16 +17,27 @@ bool internal::SelectSimulationMethod(vehicle_project::VehicleProject& project, 
     // docs/performance/integrator_evaluations/LINUX_X86_64_SINGLE_THREAD.md.
     constexpr std::uint64_t nominal_step_ns = 12'500;
     if (word == integrators::method_words::kNewmark) {
-        constexpr integrators::CoordinateNewtonScales scales{1e-8, 1e-7, 1e-6, 10};
-        method = configuration::NewmarkIntegrationParameters{nominal_step_ns, {12, scales, scales, scales}};
+        const auto states = ProjectIntegrationStates(project);
+        configuration::NewmarkIntegrationParameters parameters{nominal_step_ns, {}};
+        for (const auto& family : configuration::internal::newton_fields::kCoordinateFamilies) {
+            if (family.applies(states))
+                parameters.newton.*family.member = {1e-8, 1e-7, 1e-6, 10};
+        }
+        method = parameters;
     } else if (word == integrators::method_words::kZhai) {
         method = configuration::ZhaiIntegrationParameters{nominal_step_ns};
     } else {
         const auto selected = configuration::OdeMethodFromWord(word);
-        if (auto* ode = std::get_if<configuration::OdeIntegrationParameters>(&method))
+        if (auto* ode = std::get_if<configuration::OdeIntegrationParameters>(&method)) {
             ode->method = selected;
-        else
-            method = configuration::OdeIntegrationParameters{selected, 1e-6, 1e-7, 1e-6};
+        } else {
+            configuration::OdeIntegrationParameters parameters{selected, 1e-6};
+            if (ProjectIntegrationStates(project).HasMechanicalCoordinates()) {
+                parameters.generalized_position_absolute_tolerance = 1e-7;
+                parameters.generalized_velocity_absolute_tolerance = 1e-6;
+            }
+            method = parameters;
+        }
     }
     return true;
 }

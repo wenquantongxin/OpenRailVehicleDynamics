@@ -13,6 +13,7 @@
 #include "orvd/vehicle_simulation/continuous_state_writer.h"
 #include "orvd/vehicle_simulation/simulation_result_curves.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "passive_simulation_metadata.h"
 
 namespace {
@@ -26,12 +27,17 @@ void VerifyPrismaticStateResults(const std::filesystem::path& directory) {
     const Eigen::Vector2d initial{0.3, -0.2};
     const orvd::configuration::SimulationSampleClock clock(300'000'000, 100'000'000);
     const auto times = clock.MakeSampleTimesSeconds();
-    auto method = ConfigurationFor<NewmarkContinuousStateAdvancer>(*slider.problem, clock.sample_period_seconds());
-    method.nonlinear_solver.translation = {1e-12, 2e-12, 3e-12, 4.0};
-    method.nonlinear_solver.angle = {5e-12, 6e-12, 7e-12, 8.0};
+    orvd::configuration::NewmarkIntegrationParameters parameters{clock.sample_period_nanoseconds(), {}};
+    parameters.newton.translation = {1e-12, 2e-12, 3e-12, 4.0};
+    parameters.newton.angle.position_correction = 0.0;
+    const auto configuration = MakeVehicleIntegrationConfiguration({parameters, 3}, *slider.system);
+    const auto& method = std::get<orvd::integrators::NewmarkConfiguration>(configuration.method);
+    Require(method.nonlinear_solver.translation && !method.nonlinear_solver.angle &&
+                !method.nonlinear_solver.quaternion,
+            "only translation scales should reach the prismatic system");
     NewmarkContinuousStateAdvancer advancer(*slider.problem, 0.0, initial, method);
     const auto& expanded = advancer.expanded_configuration().nonlinear_solver;
-    const auto& translation = method.nonlinear_solver.translation;
+    const auto& translation = parameters.newton.translation;
     Require(expanded.position_correction_scales[0] == translation.position_correction &&
                 expanded.velocity_correction_scales[0] == translation.velocity_correction &&
                 expanded.acceleration_residual_scales[0] == translation.acceleration_residual &&

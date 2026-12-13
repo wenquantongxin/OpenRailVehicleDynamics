@@ -416,7 +416,7 @@ inline void CheckNewmarkSingularFailureClassification() {
     // The physical Jacobian is diagonal with finite positive entries. These
     // positive finite scales deliberately make its scaled LU lose numerical
     // rank, exercising the real factorization failure without a test hook.
-    configuration.nonlinear_solver.angle.acceleration_residual = 1e20;
+    configuration.nonlinear_solver.angle->acceleration_residual = 1e20;
     const Eigen::VectorXd initial = (Eigen::Vector4d() << 0.0, 0.0, 1.0, 1.0).finished();
     NewmarkContinuousStateAdvancer adapter(problem, 0.0, initial, configuration);
     Eigen::VectorXd output = Eigen::VectorXd::Constant(4, 43.0);

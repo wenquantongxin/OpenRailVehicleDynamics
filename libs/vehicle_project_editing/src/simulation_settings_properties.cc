@@ -102,7 +102,8 @@ decltype(auto) MethodMember(auto& project) {
 }
 
 template <auto member, auto... nested>
-Property MethodNumber(std::string_view name, PropertyTitle title) {
+Property MethodNumber(std::string_view name, PropertyTitle title,
+                      bool (*applies)(const configuration::IntegrationStateFamilies&) = nullptr) {
     using Method = typename ClassOfMember<decltype(member)>::Type;
     using Number = std::remove_cvref_t<decltype(MethodMember<member, nested...>(std::declval<Record&>()))>;
     return {name, title,
@@ -113,25 +114,23 @@ Property MethodNumber(std::string_view name, PropertyTitle title) {
                 [](Record& project, const Number& value) {
                     MethodMember<member, nested...>(project) = value;
                 }}),
-            Holds<Method>};
+            Holds<Method>, applies};
 }
 
 template <const auto& field>
 Property OdeTolerance(PropertyTitle title) {
-    return MethodNumber<field.member>(field.name, title);
+    return MethodNumber<field.member>(field.name, title, field.applies);
 }
 
 template <const auto& family, const auto& scale>
 Property NewtonScale(PropertyTitle title) {
     static const auto name = configuration::internal::NewtonParameterPath(family.name, scale.name);
-    return MethodNumber<&Newmark::newton, family.member, scale.member>(name, title);
+    return MethodNumber<&Newmark::newton, family.member, scale.member>(name, title, family.applies);
 }
 
 Property ForSeriesForceStates(Property property) {
-    property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
-        const auto count = ProjectIntegrationStates(project).series_force;
-        if (count == 0)
-            return std::nullopt;
+    property.section = [](const configuration::IntegrationStateFamilies& states) {
+        const auto count = states.series_force;
         const auto number = std::to_string(count);
         return Title{count == 1 ? "Applies to the internal force state of 1 series force element"
                                 : "Applies to the internal force states of all " + number + " series force elements",
@@ -141,10 +140,8 @@ Property ForSeriesForceStates(Property property) {
 }
 
 Property ForTyreStates(Property property) {
-    property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
-        const auto count = ProjectIntegrationStates(project).tyre_lateral_force;
-        if (count == 0)
-            return std::nullopt;
+    property.section = [](const configuration::IntegrationStateFamilies& states) {
+        const auto count = states.tyre_lateral_force;
         const auto number = std::to_string(count);
         return Title{"Applies to " + number + (count == 1 ? " tyre lateral force state" : " tyre lateral force states"),
                      "作用于全部 " + number + " 个轮胎的横向力状态"};
@@ -234,7 +231,7 @@ SimulationSettingsProperties() {
          Member(IntegerProperty<[](auto& project) -> auto& {
              return project.simulation.integration.maximum_internal_steps_per_advance;
          }>())},
-        OdeTolerance<kRelativeTolerance>({"Relative tolerance", "相对容差"}),
+        MethodNumber<kRelativeTolerance.member>(kRelativeTolerance.name, {"Relative tolerance", "相对容差"}),
         OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
         OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
         ForSeriesForceStates(OdeTolerance<kSeriesForceTolerance>(

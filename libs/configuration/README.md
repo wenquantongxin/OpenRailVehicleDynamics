@@ -96,21 +96,23 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 | `NewmarkIntegrationParameters` | Newmark | 名义步长、Newton 迭代上限、机械坐标与内变量的尺度 |
 | `ZhaiIntegrationParameters` | Zhai | 步长 |
 
-工程按物理量给出内变量的参数。串联元件的内力与轮胎横向力虽然都以 N 计，容差和尺度可以分别指定。
+工程按状态族给出绝对容差和尺度。BDF 与 Radau5 对全部广义位置使用一个绝对容差，对全部广义速度使用另一个。Newmark 分平动、角度和四元数三族，每族用 `CoordinateNewtonParameters` 记录[四项尺度](../integrators/README.md#newmark-的尺度)。
+
+串联内力与轮胎横向力虽然都以 N 计，仍分别指定绝对容差或尺度。每组 `ForceNewtonParameters` 包含修正量、残差与参考量级（`correction`、`residual`、`reference`）。
 
 | 内变量 | BDF 与 Radau5 的绝对容差 | Newmark 的尺度组 |
 |---|---|---|
 | 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.series_force` |
 | 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre_lateral_force` |
 
-两族内变量的参数在文件中均可省略。草稿保留所有已填的数值，包括零。系统尚未确定时，`RequireValidIntegrationParameters` 只检查方法本身的要求。Newmark 要求平动、角度和四元数尺度均为有限正数，即使系统只含部分坐标族。
+文件中的绝对容差和尺度可以逐项省略。Newmark 保留 `newton.scales` 对象，未填任何尺度时写作 `{}`。草稿保留所有已填数值，包括零。系统尚未确定时，`RequireValidIntegrationParameters` 只检查方法本身的要求。
 
 `DescribeIntegrationStates` 按族统计机械坐标块数和内变量分量数，返回 `IntegrationStateFamilies`。编辑时可从单份机械声明统计，逐层累加各子系统的结果。装配后则直接读取系统的坐标块和内变量区间。
 
-`RequireValidIntegrationForStates` 结合这些计数检查积分参数。对每个实际存在的内变量族，BDF 与 Radau5 要求给出绝对容差，Newmark 要求给出修正量、残差和参考量级三项尺度（`correction`、`residual`、`reference`）。这些值均须为有限正数。
+`RequireValidIntegrationForStates` 按这些计数要求实际用到的绝对容差或尺度全部给出，且均为有限正数。例如，用 Newmark 推进单个自由刚体时需要平动和四元数尺度，加入转动副后还需要角度尺度。
 `RequireValidSimulationSettings` 还检查采样时钟、回放帧周期，以及 Newmark 和 Zhai 按给定步长走完整段时长所需的最少步数是否超过上限。
 
-装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 只报告系统中实际存在的内变量族的容差或尺度。
+装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 只报告实际使用的容差或尺度。
 
 `SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加。终点目标与最后一个样本因此是同一个 binary64 值。
 

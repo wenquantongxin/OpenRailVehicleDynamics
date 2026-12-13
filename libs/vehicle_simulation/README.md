@@ -19,7 +19,7 @@
 
 ## 一次运行
 
-`MakeVehicleIntegrationConfiguration` 把[工程设置](../configuration/README.md#仿真设置与采样时钟)转换为[积分器配置](../integrators/README.md#公共调用)。它先按已装配系统的[状态布局](../system_assembly/README.md#连续状态与接受态)检查实际用到的参数，再按方法展开。BDF 与 Radau5 的绝对容差覆盖完整的 `[q;v;z]`。Newmark 的内变量修正、残差和参考尺度各自只覆盖 `z`，机械坐标尺度由积分器按模型展开。Newmark 与 Zhai 的步长在这里由纳秒换算为秒。
+`MakeVehicleIntegrationConfiguration` 把[工程设置](../configuration/README.md#仿真设置与采样时钟)转换为[积分器配置](../integrators/README.md#公共调用)。它先按已装配系统的[状态布局](../system_assembly/README.md#连续状态与接受态)检查实际用到的参数，再按方法展开。BDF 与 Radau5 的绝对容差覆盖完整的 `[q;v;z]`。Newmark 的内变量修正、残差和参考尺度各自只覆盖 `z`。转换时只传入实际用到的机械尺度组，由积分器按坐标块展开。Newmark 与 Zhai 的步长在这里由纳秒换算为秒。
 
 1. **积分推进。** `VehicleIntegration` 借用系统与接受态上下文，按给定配置构造推进器。`Advance` 推进到给定的停靠时刻，返回各采样时刻的状态，每列一个时刻。
 2. **观测。** 推进结束后，在另一个上下文里把各采样时刻的状态逐个放回系统，各张表只求自己需要的量：刚体状态只用运动学；轮轨接触、轮胎与两种点对点弹簧各由自己的计划求值；只有铰反力需要把全部载荷源求值一遍，再做一次前向与逆动力学，且仅在模型有关节时进行。观测不改动被接受的上下文，也不参与积分。

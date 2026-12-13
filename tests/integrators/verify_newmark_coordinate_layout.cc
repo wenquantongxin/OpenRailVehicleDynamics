@@ -102,9 +102,9 @@ struct Fixture {
 NewmarkConfiguration Configuration(int nz = 1) {
     NewmarkConfiguration result;
     result.nominal_step_size_seconds = 0.001;
-    result.nonlinear_solver.translation = {1e-8, 2e-8, 3e-8, 4.0};
-    result.nonlinear_solver.angle = {5e-8, 6e-8, 7e-8, 8.0};
-    result.nonlinear_solver.quaternion = {9e-8, 10e-8, 11e-8, 12.0};
+    result.nonlinear_solver.translation = CoordinateNewtonScales{1e-8, 2e-8, 3e-8, 4.0};
+    result.nonlinear_solver.angle = CoordinateNewtonScales{5e-8, 6e-8, 7e-8, 8.0};
+    result.nonlinear_solver.quaternion = CoordinateNewtonScales{9e-8, 10e-8, 11e-8, 12.0};
     result.nonlinear_solver.internal_state_correction_scales = Eigen::VectorXd::Constant(nz, 13e-8);
     result.nonlinear_solver.internal_state_residual_scales = Eigen::VectorXd::Constant(nz, 14e-8);
     result.nonlinear_solver.internal_state_reference_scales = Eigen::VectorXd::Constant(nz, 15.0);
@@ -153,8 +153,8 @@ void VerifyLayoutAndTypes() {
            "all coordinate ranges covered");
     for (int i = 0; i < 2; ++i) {
         const auto range = fixture.model.GetFreeBodyPositionRange(fixture.free_bodies[i]);
-        CheckBlock(expanded, range.start(), 4, input.nonlinear_solver.quaternion, i == 0 ? 2.0 : 3.0);
-        CheckBlock(expanded, range.start() + 4, 3, input.nonlinear_solver.translation, 1.0);
+        CheckBlock(expanded, range.start(), 4, *input.nonlinear_solver.quaternion, i == 0 ? 2.0 : 3.0);
+        CheckBlock(expanded, range.start() + 4, 3, *input.nonlinear_solver.translation, 1.0);
     }
     const auto check_joint = [&](JointHandle joint, JointType expected_type,
                                  const CoordinateNewtonScales& scales) {
@@ -162,10 +162,10 @@ void VerifyLayoutAndTypes() {
         const auto range = fixture.model.GetJointPositionRange(joint);
         CheckBlock(expanded, range.start(), range.size(), scales, 1.0);
     };
-    check_joint(fixture.slider, JointType::kPrismatic, input.nonlinear_solver.translation);
-    check_joint(fixture.revolute, JointType::kRevolute, input.nonlinear_solver.angle);
-    check_joint(fixture.ball, JointType::kBallRpy, input.nonlinear_solver.angle);
-    check_joint(fixture.weld, JointType::kWeld, input.nonlinear_solver.angle);
+    check_joint(fixture.slider, JointType::kPrismatic, *input.nonlinear_solver.translation);
+    check_joint(fixture.revolute, JointType::kRevolute, *input.nonlinear_solver.angle);
+    check_joint(fixture.ball, JointType::kBallRpy, *input.nonlinear_solver.angle);
+    check_joint(fixture.weld, JointType::kWeld, *input.nonlinear_solver.angle);
     CheckInternalScales(expanded, nq, input.nonlinear_solver);
 
     Fixture foreign;
@@ -178,12 +178,12 @@ void VerifyLayoutAndTypes() {
     invalid_reference.segment<4>(fixture.model.GetFreeBodyPositionRange(fixture.free_bodies[0]).start()).setZero();
     Reject([&] { (void)layout.Expand(input, invalid_reference); }, "zero reference quaternion accepted");
     auto overflow = input;
-    overflow.nonlinear_solver.quaternion.acceleration_reference = std::numeric_limits<double>::max();
+    overflow.nonlinear_solver.quaternion->acceleration_reference = std::numeric_limits<double>::max();
     Reject([&] { (void)layout.Expand(overflow, physical.head(nq)); }, "expanded reference overflow accepted");
     auto small_reference = physical.head(nq).eval();
     small_reference[fixture.model.GetFreeBodyPositionRange(fixture.free_bodies[0]).start()] = 0.25;
     auto underflow = input;
-    underflow.nonlinear_solver.quaternion.velocity_correction = std::numeric_limits<double>::denorm_min();
+    underflow.nonlinear_solver.quaternion->velocity_correction = std::numeric_limits<double>::denorm_min();
     Reject([&] { (void)layout.Expand(underflow, small_reference); }, "expanded scale underflow accepted");
 
     const auto empty = Configuration(0);
@@ -192,18 +192,20 @@ void VerifyLayoutAndTypes() {
     Reject([&] { (void)empty_layout.Expand(input, physical.head(nq)); },
            "nonempty scales accepted without internal states");
 
-    // All geometry families are validated even when a scalar oscillator uses
-    // only a revolute coordinate.
+    // A revolute coordinate needs only the angular scales.
     MultibodyModel scalar;
     const auto rotor = scalar.AddRigidBody("rotor", Inertia());
     scalar.AddRevoluteJoint("joint", scalar.world_frame(), scalar.body_frame(rotor), Eigen::Vector3d::UnitZ(), 0.0);
     scalar.Finalize();
-    for (auto family : {&NewmarkNewtonConfiguration::translation, &NewmarkNewtonConfiguration::quaternion}) {
-        auto invalid = empty;
-        (invalid.nonlinear_solver.*family).position_correction = 0.0;
-        Reject([&] { (void)NewmarkCoordinateLayout(scalar, 0).Expand(invalid, Eigen::VectorXd::Zero(1)); },
-               "unused coordinate family allowed zero");
-    }
+    NewmarkCoordinateLayout scalar_layout(scalar, 0);
+    auto angular = empty;
+    angular.nonlinear_solver.translation.reset();
+    angular.nonlinear_solver.quaternion->position_correction = 0;
+    CheckBlock(scalar_layout.Expand(angular, Eigen::VectorXd::Zero(1)), 0, 1,
+               *angular.nonlinear_solver.angle, 1.0);
+    angular.nonlinear_solver.angle.reset();
+    Reject<NewtonParameterError>([&] { (void)scalar_layout.Expand(angular, Eigen::VectorXd::Zero(1)); },
+                                 "missing angular scales accepted");
 }
 
 void VerifyReferenceScaleTransaction() {
@@ -222,8 +224,8 @@ void VerifyReferenceScaleTransaction() {
     changed[second] = 5.0;
     advancer.ReinitializeAfterExternalChange(0.2, changed);
     CheckInternalScales(advancer.expanded_configuration(), problem.coordinate_size(), config.nonlinear_solver);
-    CheckBlock(advancer.expanded_configuration(), first, 4, config.nonlinear_solver.quaternion, 4.0);
-    CheckBlock(advancer.expanded_configuration(), second, 4, config.nonlinear_solver.quaternion, 5.0);
+    CheckBlock(advancer.expanded_configuration(), first, 4, *config.nonlinear_solver.quaternion, 4.0);
+    CheckBlock(advancer.expanded_configuration(), second, 4, *config.nonlinear_solver.quaternion, 5.0);
     Eigen::VectorXd endpoint(state.size());
     (void)advancer.AdvanceOneInternalStepToward(0.201, endpoint);
     Expect(endpoint.segment<4>(first).norm() == 4.0 && endpoint.segment<4>(second).norm() == 5.0,
@@ -241,8 +243,8 @@ void VerifyReferenceScaleTransaction() {
     advancer.CopyCurrentState(endpoint);
     Expect((endpoint.array() == accepted.array()).all() && advancer.current_time_seconds() == 0.201,
            "failed synchronization published a new endpoint");
-    CheckBlock(advancer.expanded_configuration(), first, 4, config.nonlinear_solver.quaternion, 4.0);
-    CheckBlock(advancer.expanded_configuration(), second, 4, config.nonlinear_solver.quaternion, 5.0);
+    CheckBlock(advancer.expanded_configuration(), first, 4, *config.nonlinear_solver.quaternion, 4.0);
+    CheckBlock(advancer.expanded_configuration(), second, 4, *config.nonlinear_solver.quaternion, 5.0);
     Expect(advancer.integration_statistics().right_hand_side_evaluation_count ==
                statistics.right_hand_side_evaluation_count + 1,
            "failed synchronization hid performed evaluation");
@@ -283,7 +285,11 @@ void VerifyPublicBoundary() {
         Reject(attempt, "missing internal scale accepted before RHS");
     }
     auto invalid = Configuration();
-    invalid.nonlinear_solver.translation.position_correction = 0.0;
+    invalid.nonlinear_solver.translation.reset();
+    Reject<NewtonParameterError>([&] { (void)construct(SystemIntegrationConfiguration(invalid)); },
+                                 "missing translation scales were not rejected before RHS");
+    invalid = Configuration();
+    invalid.nonlinear_solver.translation->position_correction = 0.0;
     Reject([&] { (void)construct(SystemIntegrationConfiguration(invalid)); },
            "public invalid scale was not rejected before RHS");
     invalid = Configuration();
@@ -295,7 +301,7 @@ void VerifyPublicBoundary() {
     Reject([&] { (void)construct(SystemIntegrationConfiguration(invalid)); },
            "public invalid iteration limit was accepted");
     invalid = Configuration();
-    invalid.nonlinear_solver.quaternion.acceleration_reference = std::numeric_limits<double>::max();
+    invalid.nonlinear_solver.quaternion->acceleration_reference = std::numeric_limits<double>::max();
     Reject([&] { (void)construct(SystemIntegrationConfiguration(invalid)); },
            "public expansion overflow was not rejected before RHS");
     Reject([&] { (void)construct(SystemIntegrationConfiguration(Configuration(), 0)); },

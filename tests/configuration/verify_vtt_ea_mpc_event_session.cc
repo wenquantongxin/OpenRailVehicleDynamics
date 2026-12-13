@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
         using Ode = cfg::OdeIntegrationMethod;
         for (const auto method : {Ode::kCvodeBdf2, Ode::kCvodeBdf5, Ode::kRadau5})
             Run(argv[1], argv[2], cfg::OdeIntegrationParameters{method, 1e-7, 1e-8, 1e-8, 1e-6, 1e-3});
-        constexpr orvd::integrators::CoordinateNewtonScales scales{1e-8, 1e-7, 1e-6, 10};
+        constexpr cfg::CoordinateNewtonParameters scales{1e-8, 1e-7, 1e-6, 10};
         Run(argv[1], argv[2], cfg::NewmarkIntegrationParameters{
             25'000, {12, scales, scales, scales, {}, {1e-8, 1e-8, 3e4}}});
         Run(argv[1], argv[2], cfg::ZhaiIntegrationParameters{25'000});

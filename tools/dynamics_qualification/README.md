@@ -95,9 +95,9 @@ For a Radau5 reference run, save the following object as the configuration file.
 }
 ```
 
-The runner checks the file before assembly. Once the system is assembled,
-the library checks the tolerances or scales for the internal states present
-and assigns them to the corresponding state components.
+The runner checks the file and method settings before assembly. Once the
+system is assembled, the library checks the absolute tolerances or scales
+for the states present and assigns them to the corresponding components.
 
 ## State and result output
 
