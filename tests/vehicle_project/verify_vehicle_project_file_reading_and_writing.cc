@@ -427,9 +427,16 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
     auto newmark_project = project;
     newmark_project.simulation.integration.method = configuration::NewmarkIntegrationParameters{};
     faulty_settings = WrittenDocument(newmark_project, directory);
-    faulty_settings["run"]["simulation"]["integration"]["newton"]["scales"]["force"]["residual"] = "bad";
+    for (const char* former : {"force", "tyre"}) {
+        auto old = faulty_settings;
+        old["run"]["simulation"]["integration"]["newton"]["scales"][former] = {{"correction", 1.0}};
+        RequireReadingRefused(old.dump(), directory,
+                              {std::string("$.run.simulation.integration.newton.scales.") + former, "unknown key"},
+                              "a former Newton scale family");
+    }
+    faulty_settings["run"]["simulation"]["integration"]["newton"]["scales"]["series_force"]["residual"] = "bad";
     RequireReadingRefused(faulty_settings.dump(), directory,
-                          {"$.run.simulation.integration.newton.scales.force.residual", "number"},
+                          {"$.run.simulation.integration.newton.scales.series_force.residual", "number"},
                           "a non-numeric Newton scale");
 
     Json old_shape = document;

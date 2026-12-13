@@ -61,7 +61,7 @@ const propertyNames = ['duration_seconds', 'sample_period_seconds', 'frame_perio
   ...['translation', 'angle', 'quaternion'].flatMap((family) =>
     ['position_correction', 'velocity_correction', 'acceleration_residual', 'acceleration_reference']
       .map((field) => `newton.scales.${family}.${field}`)),
-  ...['force', 'tyre'].flatMap((family) =>
+  ...['series_force', 'tyre_lateral_force'].flatMap((family) =>
     ['correction', 'residual', 'reference'].map((field) => `newton.scales.${family}.${field}`)),
   'minimum_wavelength_meters', 'maximum_wavelength_meters', 'frequency_count', 'realization_seed',
   'station_grid.start_meters', 'station_grid.end_meters', 'station_grid.spacing_meters', 'placement.start_meters', 'placement.end_meters',

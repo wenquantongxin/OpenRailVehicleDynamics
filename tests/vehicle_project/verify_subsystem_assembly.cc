@@ -16,6 +16,7 @@
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
+#include "simulation_settings_editing.h"
 
 namespace {
 using namespace orvd;
@@ -233,6 +234,9 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     parent.run->wheel_rail_contact.reset();
     const auto assembled =
         AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
+    Require(vehicle_project_editing::internal::ProjectIntegrationStates(parent.model) ==
+                configuration::DescribeIntegrationStates(assembled.vehicle_system->system()),
+            "nested subsystem state families must agree before and after assembly");
     const auto frame = configuration::BuildTrackGeometry(parent.run->track->geometry)
                            .EvaluateTrackFrame(307.85)
                            .pose();
@@ -342,6 +346,11 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto& system = *assembled.vehicle_system;
     const auto& mechanics = system.system();
+    const auto declared = vehicle_project_editing::internal::ProjectIntegrationStates(model);
+    Require(declared == configuration::IntegrationStateFamilies{
+                            .translation = 2, .angle = 4, .quaternion = 2, .series_force = 2} &&
+                declared == configuration::DescribeIntegrationStates(mechanics),
+            "each instance must contribute its coordinate blocks and the parent its series forces");
     const auto force = mechanics.series_spring_damper_force_state_range(
         mechanics.GetSeriesSpringViscousDamperIndexByName("link"));
     Require(system.instance_bindings().size() == 2 &&
@@ -385,7 +394,7 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     require_block(8, "first", "series_force");
     require_block(9, "link", "series_force");
     const auto& state = blocks.back();
-    Require(state.at("family") == "force" && state.at("internal_state_start") == 1 &&
+    Require(state.at("family") == "series_force" && state.at("internal_state_start") == 1 &&
                 state.at("physical_state_start") == force.start() &&
                 state.at("internal_state_start") ==
                     force.start() - mechanics.series_spring_damper_force_state_range().start() &&

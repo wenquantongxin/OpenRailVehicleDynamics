@@ -866,6 +866,7 @@ add_executable(verify_track_geometry_json_loading
     configuration/load_track_geometry_header_self_containment.cc
     configuration/track_cross_section_header_self_containment.cc
     configuration/integration_method_report_header_self_containment.cc
+    configuration/integration_state_families_header_self_containment.cc
     configuration/simulation_settings_header_self_containment.cc
     configuration/simulation_sample_clock_header_self_containment.cc
     configuration/track_geometry_record_header_self_containment.cc
@@ -1725,6 +1726,7 @@ add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_ass
 
 add_executable(verify_subsystem_assembly vehicle_project/verify_subsystem_assembly.cc)
 orvd_configure_first_party_target(verify_subsystem_assembly)
+target_include_directories(verify_subsystem_assembly PRIVATE ${PROJECT_SOURCE_DIR}/libs/vehicle_project_editing/src)
 target_link_libraries(verify_subsystem_assembly PRIVATE orvd_vehicle_project_editing
     orvd_vehicle_simulation nlohmann_json::nlohmann_json)
 add_test(NAME verify_subsystem_assembly COMMAND verify_subsystem_assembly ${PROJECT_SOURCE_DIR})

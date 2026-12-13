@@ -129,7 +129,7 @@ Property NewtonScale(PropertyTitle title) {
 
 Property ForSeriesForceStates(Property property) {
     property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
-        const auto count = CountForceStates(project).series;
+        const auto count = ProjectIntegrationStates(project).series_force;
         if (count == 0)
             return std::nullopt;
         const auto number = std::to_string(count);
@@ -142,7 +142,7 @@ Property ForSeriesForceStates(Property property) {
 
 Property ForTyreStates(Property property) {
     property.section_if_applicable = [](const vehicle_project::VehicleProject& project) -> std::optional<Title> {
-        const auto count = CountForceStates(project).tyres;
+        const auto count = ProjectIntegrationStates(project).tyre_lateral_force;
         if (count == 0)
             return std::nullopt;
         const auto number = std::to_string(count);
@@ -237,9 +237,9 @@ SimulationSettingsProperties() {
         OdeTolerance<kRelativeTolerance>({"Relative tolerance", "相对容差"}),
         OdeTolerance<kPositionTolerance>({"Position absolute tolerance", "广义位置绝对容差"}),
         OdeTolerance<kVelocityTolerance>({"Velocity absolute tolerance", "广义速度绝对容差"}),
-        ForSeriesForceStates(OdeTolerance<kForceTolerance>(
+        ForSeriesForceStates(OdeTolerance<kSeriesForceTolerance>(
             {"Series force absolute tolerance (N)", "串联内力绝对容差 (N)"})),
-        ForTyreStates(OdeTolerance<kTyreTolerance>(
+        ForTyreStates(OdeTolerance<kTyreLateralForceTolerance>(
             {"Tyre lateral force absolute tolerance (N)", "轮胎横向力绝对容差 (N)"})),
         {SimulationPropertyForField("step_size_nanoseconds"),
          {"Nominal step size (s)", "名义步长 (s)"},
@@ -275,17 +275,17 @@ SimulationSettingsProperties() {
             {"Quaternion acceleration residual (1/s²)", "四元数加速度残差尺度 (1/s²)"}),
         NewtonScale<kQuaternion, kAccelerationReference>(
             {"Quaternion acceleration reference (1/s²)", "四元数加速度参考尺度 (1/s²)"}),
-        ForSeriesForceStates(NewtonScale<kForce, kCorrection>(
+        ForSeriesForceStates(NewtonScale<kSeriesForce, kCorrection>(
             {"Series force correction (N)", "串联内力修正尺度 (N)"})),
-        ForSeriesForceStates(NewtonScale<kForce, kResidual>(
+        ForSeriesForceStates(NewtonScale<kSeriesForce, kResidual>(
             {"Series force residual (N)", "串联内力残差尺度 (N)"})),
-        ForSeriesForceStates(NewtonScale<kForce, kReference>(
+        ForSeriesForceStates(NewtonScale<kSeriesForce, kReference>(
             {"Series force reference (N)", "串联内力参考尺度 (N)"})),
-        ForTyreStates(NewtonScale<kTyre, kCorrection>(
+        ForTyreStates(NewtonScale<kTyreLateralForce, kCorrection>(
             {"Tyre lateral force correction (N)", "轮胎横向力修正尺度 (N)"})),
-        ForTyreStates(NewtonScale<kTyre, kResidual>(
+        ForTyreStates(NewtonScale<kTyreLateralForce, kResidual>(
             {"Tyre lateral force residual (N)", "轮胎横向力残差尺度 (N)"})),
-        ForTyreStates(NewtonScale<kTyre, kReference>(
+        ForTyreStates(NewtonScale<kTyreLateralForce, kReference>(
             {"Tyre lateral force reference (N)", "轮胎横向力参考尺度 (N)"})),
     });
     return properties;

@@ -29,14 +29,12 @@ configuration::IntegrationParameters ReadIntegrationConfiguration(
         object["maximum_internal_steps_per_advance"] =
             integrators::kDefaultMaximumInternalStepsPerAdvance;
     auto parameters = configuration::internal::DecodeIntegrationParameters(object, "$");
-    // Only the assembled system determines which internal state scales apply.
-    RequireValidIntegrationParameters(parameters, /*has_series_force_states=*/false,
-                                      /*has_tyre_states=*/false);
+    RequireValidIntegrationParameters(parameters);
     return parameters;
 }
 
 Json RequestMetadata(const std::optional<configuration::IntegrationParameters>& request,
-                     const system_assembly::SystemInternalStateLayout& states) {
+                     const configuration::IntegrationStateFamilies& states) {
     Json result{{"integration_configuration_schema_version", 1},
                 {"maximum_internal_steps_per_advance",
                  integrators::kDefaultMaximumInternalStepsPerAdvance}};
@@ -58,7 +56,7 @@ ResolvedIntegrationConfiguration ResolveIntegrationConfiguration(
     const Eigen::Ref<const Eigen::VectorXd>& initial_physical_state,
     const configuration::OdeIntegrationParameters& scenario_defaults) {
     const auto& system = assembled.system();
-    const auto& states = system.internal_state_layout();
+    const auto states = configuration::DescribeIntegrationStates(system);
     Json metadata = RequestMetadata(request, states);
     if (initial_physical_state.size() != system.continuous_state_size() ||
         !initial_physical_state.allFinite())

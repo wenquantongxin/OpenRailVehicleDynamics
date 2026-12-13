@@ -10,6 +10,7 @@
 #include <utility>
 #include <variant>
 
+#include "orvd/configuration/integration_state_families.h"
 #include "orvd/integrators/system_integration_configuration.h"
 
 namespace orvd::configuration {
@@ -38,8 +39,8 @@ struct NewmarkNewtonParameters {
     integrators::CoordinateNewtonScales translation;
     integrators::CoordinateNewtonScales angle;
     integrators::CoordinateNewtonScales quaternion;
-    ForceNewtonScales force{};  // Series element internal forces, in N.
-    ForceNewtonScales tyre{};  // Tyre lateral forces, in N.
+    ForceNewtonScales series_force{};
+    ForceNewtonScales tyre_lateral_force{};
     bool operator==(const NewmarkNewtonParameters&) const = default;
 };
 
@@ -91,11 +92,14 @@ class SimulationSettingsError : public std::invalid_argument {
 
 [[nodiscard]] std::string_view IntegrationMethodWord(const IntegrationMethod& method);
 [[nodiscard]] OdeIntegrationMethod OdeMethodFromWord(std::string_view word);
-void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
-                                       bool has_series_force_states, bool has_tyre_states = false);
+
+// Standalone requests can be checked before the model is known.
+void RequireValidIntegrationParameters(const IntegrationParameters& parameters);
+void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
+                                      const IntegrationStateFamilies& states);
 // One uninterrupted advance covers the entire run, including any shorter final step.
 void RequireValidSimulationSettings(const SimulationSettings& settings,
-                                    bool has_series_force_states, bool has_tyre_states = false);
+                                    const IntegrationStateFamilies& states);
 
 [[nodiscard]] SimulationSettings ReadSimulationSettings(const std::filesystem::path& path);
 

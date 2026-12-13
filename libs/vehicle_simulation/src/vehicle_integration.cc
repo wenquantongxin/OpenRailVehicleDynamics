@@ -26,9 +26,8 @@ auto MakeOdeMethodConfiguration(configuration::OdeIntegrationMethod recipe,
 integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
     const configuration::IntegrationParameters& parameters,
     const system_assembly::SystemInstance& system) {
+    configuration::RequireValidIntegrationForStates(parameters, configuration::DescribeIntegrationStates(system));
     const auto& states = system.internal_state_layout();
-    configuration::RequireValidIntegrationParameters(
-        parameters, states.series_force.size != 0, states.tyre_lateral_force.size != 0);
     const auto budget = parameters.maximum_internal_steps_per_advance;
     if (const auto* newmark = std::get_if<configuration::NewmarkIntegrationParameters>(
             &parameters.method)) {
@@ -40,8 +39,8 @@ integrators::SystemIntegrationConfiguration MakeVehicleIntegrationConfiguration(
             const auto fill = [&](auto range, const auto& scale) {
                 if (range.size) values.segment(range.start, range.size).setConstant(*scale);
             };
-            fill(states.series_force, solver.force.*member);
-            fill(states.tyre_lateral_force, solver.tyre.*member);
+            fill(states.series_force, solver.series_force.*member);
+            fill(states.tyre_lateral_force, solver.tyre_lateral_force.*member);
             return values;
         };
         return integrators::SystemIntegrationConfiguration{

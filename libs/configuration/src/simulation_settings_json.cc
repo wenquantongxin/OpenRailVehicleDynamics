@@ -5,7 +5,6 @@
 
 #include "integration_parameter_fields.h"
 #include "orvd/configuration/integration_method_report.h"
-#include "orvd/system_assembly/system_assembly_description.h"
 
 namespace orvd::configuration {
 namespace {
@@ -48,9 +47,9 @@ void DecodeOptionalNumbers(const Json& object, const std::string& path, auto& re
 // Drafts keep every stated value. A run reports only the families in its state layout.
 void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
                                   const detail::IntegrationParameterSink& write,
-                                  const system_assembly::SystemInternalStateLayout* states = nullptr) {
-    const bool series = !states || states->series_force.size != 0;
-    const bool tyre = !states || states->tyre_lateral_force.size != 0;
+                                  const IntegrationStateFamilies* states = nullptr) {
+    const bool series = !states || states->series_force != 0;
+    const bool tyre = !states || states->tyre_lateral_force != 0;
     write({"maximum_internal_steps_per_advance"},
           static_cast<std::uint64_t>(parameters.maximum_internal_steps_per_advance));
     std::visit([&](const auto& method) {
@@ -60,8 +59,8 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
             const auto tolerance = [&](const auto& field) {
                 if (const auto value = method.*field.member) write({field.name}, *value);
             };
-            if (series) tolerance(internal::kForceTolerance);
-            if (tyre) tolerance(internal::kTyreTolerance);
+            if (series) tolerance(internal::kSeriesForceTolerance);
+            if (tyre) tolerance(internal::kTyreLateralForceTolerance);
         } else {
             write({"step_size_nanoseconds"}, method.step_size_nanoseconds);
             if constexpr (requires { method.newton; }) {
@@ -75,8 +74,8 @@ void VisitIntegrationMethodFields(const IntegrationParameters& parameters,
                             write({"newton", "scales", family.name, name}, *value);
                     }
                 };
-                if (series) scales(kForce);
-                if (tyre) scales(kTyre);
+                if (series) scales(kSeriesForce);
+                if (tyre) scales(kTyreLateralForce);
             }
         }
     }, parameters.method);
@@ -178,7 +177,7 @@ SimulationSettings DecodeSimulationSettings(const Json& object, const std::strin
 
 void detail::VisitIntegrationMethodReport(const IntegrationParameters& parameters,
                                           const IntegrationParameterSink& write,
-                                          const system_assembly::SystemInternalStateLayout& states) {
+                                          const IntegrationStateFamilies& states) {
     VisitIntegrationMethodFields(parameters, write, &states);
     write({"integrator_recipe_identifier"}, IntegrationMethodWord(parameters.method));
     std::visit([&](const auto& method) {

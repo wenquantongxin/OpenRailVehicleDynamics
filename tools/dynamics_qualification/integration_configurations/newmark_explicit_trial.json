@@ -24,7 +24,7 @@
         "acceleration_residual": 1e-6,
         "acceleration_reference": 10.0
       },
-      "force": {
+      "series_force": {
         "correction": 0.01,
         "residual": 0.01,
         "reference": 100000.0

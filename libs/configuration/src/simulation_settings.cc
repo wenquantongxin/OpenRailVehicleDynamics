@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <format>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -18,20 +17,15 @@ constexpr std::pair<OdeIntegrationMethod, std::string_view> kOdeMethods[] = {
     {OdeIntegrationMethod::kRadau5, integrators::method_words::kRadau5},
 };
 
-void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_series_force_states,
-                               bool has_tyre_states) {
+using AbsoluteTolerances = std::vector<std::pair<std::string_view, double>>;
+
+AbsoluteTolerances MechanicalTolerances(const OdeIntegrationParameters& method) {
+    return {{internal::kPositionTolerance.name, method.generalized_position_absolute_tolerance},
+            {internal::kVelocityTolerance.name, method.generalized_velocity_absolute_tolerance}};
+}
+
+void RequireValidOdeTolerances(const OdeIntegrationParameters& method, const AbsoluteTolerances& fields) {
     // One scalar per active field suffices before the full state layout is known.
-    std::vector<std::pair<std::string_view, double>> fields;
-    const auto add = [&](const auto& field, bool active) {
-        if (!active) return;
-        const auto value = method.*field.member;
-        if (!value) throw SimulationSettingsError(field.name, "a positive tolerance is required");
-        fields.emplace_back(field.name, *value);
-    };
-    fields.emplace_back(internal::kPositionTolerance.name, method.generalized_position_absolute_tolerance);
-    fields.emplace_back(internal::kVelocityTolerance.name, method.generalized_velocity_absolute_tolerance);
-    add(internal::kForceTolerance, has_series_force_states);
-    add(internal::kTyreTolerance, has_tyre_states);
     Eigen::VectorXd absolute(fields.size());
     for (std::size_t i = 0; i < fields.size(); ++i)
         absolute[i] = fields[i].second;
@@ -45,6 +39,28 @@ void RequireValidOdeTolerances(const OdeIntegrationParameters& method, bool has_
             : std::pair<std::string_view, double>{internal::kRelativeTolerance.name, method.relative_tolerance};
         throw SimulationSettingsError(std::string(name), std::format("{} (value {})", error.what(), value));
     }
+}
+
+void RequireValidMethodControls(const IntegrationParameters& parameters) {
+    if (parameters.maximum_internal_steps_per_advance == 0)
+        throw SimulationSettingsError("maximum_internal_steps_per_advance",
+                                      "advance budget must be positive");
+    std::visit([](const auto& method) {
+        if constexpr (requires { method.step_size_nanoseconds; }) {
+            if (method.step_size_nanoseconds == 0)
+                throw SimulationSettingsError("step_size_nanoseconds", "step size must be positive");
+        }
+        if constexpr (requires { method.newton; }) {
+            const auto& solver = method.newton;
+            try {
+                integrators::RequireValidNewtonCoordinates(
+                    solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
+            } catch (const integrators::NewtonParameterError& error) {
+                throw SimulationSettingsError(
+                    internal::NewtonParameterPath(error.family, error.field), error.what());
+            }
+        }
+    }, parameters.method);
 }
 
 }  // namespace
@@ -75,52 +91,46 @@ std::string internal::NewtonParameterPath(std::string_view family, std::string_v
                           : "newton.scales." + std::string(family) + "." + std::string(field);
 }
 
-void RequireValidIntegrationParameters(const IntegrationParameters& parameters,
-                                       bool has_series_force_states, bool has_tyre_states) {
-    if (parameters.maximum_internal_steps_per_advance == 0)
-        throw SimulationSettingsError("maximum_internal_steps_per_advance",
-                                      "advance budget must be positive");
-    std::visit(
-        [has_series_force_states, has_tyre_states](const auto& method) {
-            if constexpr (requires { method.step_size_nanoseconds; }) {
-                if (method.step_size_nanoseconds == 0)
-                    throw SimulationSettingsError("step_size_nanoseconds",
-                                                  "step size must be positive");
-            } else {
-                RequireValidOdeTolerances(method, has_series_force_states, has_tyre_states);
+void RequireValidIntegrationParameters(const IntegrationParameters& parameters) {
+    RequireValidMethodControls(parameters);
+    if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method))
+        RequireValidOdeTolerances(*ode, MechanicalTolerances(*ode));
+}
+
+void RequireValidIntegrationForStates(const IntegrationParameters& parameters,
+                                      const IntegrationStateFamilies& states) {
+    RequireValidMethodControls(parameters);
+    if (const auto* ode = std::get_if<OdeIntegrationParameters>(&parameters.method)) {
+        auto fields = MechanicalTolerances(*ode);
+        const auto add = [&](const auto& field) {
+            const auto value = ode->*field.member;
+            if (!value) throw SimulationSettingsError(field.name, "a positive tolerance is required");
+            fields.emplace_back(field.name, *value);
+        };
+        if (states.series_force) add(internal::kSeriesForceTolerance);
+        if (states.tyre_lateral_force) add(internal::kTyreLateralForceTolerance);
+        RequireValidOdeTolerances(*ode, fields);
+    } else if (const auto* newmark = std::get_if<NewmarkIntegrationParameters>(&parameters.method)) {
+        using namespace internal::newton_fields;
+        const auto check_scales = [&](const auto& family) {
+            const auto& scales = newmark->newton.*family.member;
+            for (const auto& [name, member] : kForceScales) {
+                const auto value = scales.*member;
+                if (!value)
+                    throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
+                                                  "a positive scale is required");
+                if (!std::isfinite(*value) || *value <= 0)
+                    throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
+                        std::format("scale must be positive and finite (value {})", *value));
             }
-            if constexpr (std::is_same_v<std::decay_t<decltype(method)>,
-                                         NewmarkIntegrationParameters>) {
-                const auto& solver = method.newton;
-                try {
-                    integrators::RequireValidNewtonCoordinates(
-                        solver.maximum_iterations, solver.translation, solver.angle, solver.quaternion);
-                } catch (const integrators::NewtonParameterError& error) {
-                    throw SimulationSettingsError(
-                        internal::NewtonParameterPath(error.family, error.field), error.what());
-                }
-                using namespace internal::newton_fields;
-                const auto check_scales = [&](const auto& family) {
-                    const auto& scales = solver.*family.member;
-                    for (const auto& [name, member] : kForceScales) {
-                        const auto value = scales.*member;
-                        if (!value)
-                            throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
-                                                          "a positive scale is required");
-                        if (!std::isfinite(*value) || *value <= 0)
-                            throw SimulationSettingsError(internal::NewtonParameterPath(family.name, name),
-                                std::format("scale must be positive and finite (value {})", *value));
-                    }
-                };
-                if (has_series_force_states) check_scales(kForce);
-                if (has_tyre_states) check_scales(kTyre);
-            }
-        },
-        parameters.method);
+        };
+        if (states.series_force) check_scales(kSeriesForce);
+        if (states.tyre_lateral_force) check_scales(kTyreLateralForce);
+    }
 }
 
 void RequireValidSimulationSettings(const SimulationSettings& settings,
-                                    bool has_series_force_states, bool has_tyre_states) {
+                                    const IntegrationStateFamilies& states) {
     std::uint64_t duration;
     try {
         duration =
@@ -135,7 +145,7 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
     if (settings.frame_period_nanoseconds <= 0)
         throw SimulationSettingsError("frame_period_nanoseconds",
                                       "playback frame interval must be positive");
-    RequireValidIntegrationParameters(settings.integration, has_series_force_states, has_tyre_states);
+    RequireValidIntegrationForStates(settings.integration, states);
     std::visit(
         [&](const auto& method) {
             if constexpr (requires { method.step_size_nanoseconds; }) {

@@ -16,6 +16,7 @@
 // are the topology contract's own — serial, branched, welded, free, mixed and
 // reversed — restated through the public facade, so the counts G14 pins at the
 // forest level are the counts a caller sees.
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -257,6 +258,7 @@ void CheckAWeldConsumesNoCoordinates() {
     model.AddWeldJoint("the_weld", model.body_frame(hinged),
                        model.body_frame(welded));
     ExpectScenario(&model, "weld", 1, 1);
+    ExpectTrue(model.coordinate_blocks().size() == 1, "a weld contributes no coordinate block");
 
     // A weld still reports a place — one past the hinge's — with nothing in it.
     // A caller that treated a zero-length range as absent and fell back to
@@ -400,6 +402,11 @@ void CheckMixedJointsAndAFreeBody() {
     check_joint(2, Kind::kRevolute, hinge);
     check_joint(3, Kind::kPrismatic, slide);
     check_joint(4, Kind::kBallRpy, ball);
+
+    using enum orvd::multibody_model::MechanicalCoordinateFamily;
+    constexpr std::array families{kQuaternion, kTranslation, kAngle, kTranslation, kAngle};
+    for (std::size_t i = 0; i < families.size(); ++i)
+        ExpectTrue(CoordinateFamilyOf(blocks[i].kind) == families[i], "wrong mechanical coordinate family");
 }
 
 void CheckARelationStatedTowardsTheWorld() {

@@ -2,11 +2,15 @@
 
 #include <memory>
 
+#include "orvd/configuration/integration_state_families.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::configuration {
+
+// Count the declared states of one definition, even while its topology is incomplete.
+[[nodiscard]] IntegrationStateFamilies DescribeIntegrationStates(const VehicleDefinition& vehicle);
 
 // Builds the multibody model one vehicle description states, and nothing else.
 //

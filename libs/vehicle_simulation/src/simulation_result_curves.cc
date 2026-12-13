@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/configuration/integration_state_families.h"
 #include "result_table_index.h"
 #include "simulation_result_columns.h"
 
@@ -87,11 +88,11 @@ NamedChannels StateChannels(const Json& layout) {
             channels.emplace(column, ResultCurveChannel{owner, std::move(quantity), unit, frame, column, std::nullopt});
         };
         const auto& family = block.at("family");
-        if (family == "force") {
+        if (family == configuration::state_family_names::kSeriesForce) {
             add(kInternalStateColumnPrefix, block.at("internal_state_start"), "internal_force", block.at("unit"), "");
             continue;
         }
-        if (family == "tyre") {
+        if (family == configuration::state_family_names::kTyreLateralForce) {
             add(kInternalStateColumnPrefix, block.at("internal_state_start"), "lateral_force_newtons",
                 block.at("unit"), kTyreFrame);
             continue;

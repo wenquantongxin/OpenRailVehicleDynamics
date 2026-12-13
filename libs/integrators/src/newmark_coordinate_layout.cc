@@ -16,14 +16,12 @@ void RequirePositive(double value, const std::string& field) {
     }
 }
 
-const auto& ScaleFamily(multibody_model::MechanicalCoordinateKind kind) {
-    using enum multibody_model::MechanicalCoordinateKind;
-    switch (kind) {
-        case kFreeTranslation:
-        case kPrismatic: return newton_fields::kTranslation;
-        case kRevolute:
-        case kBallRpy: return newton_fields::kAngle;
-        case kFreeQuaternion: return newton_fields::kQuaternion;
+const auto& ScaleFamily(multibody_model::MechanicalCoordinateFamily family) {
+    using enum multibody_model::MechanicalCoordinateFamily;
+    switch (family) {
+        case kTranslation: return newton_fields::kTranslation;
+        case kAngle: return newton_fields::kAngle;
+        case kQuaternion: return newton_fields::kQuaternion;
     }
     std::unreachable();
 }
@@ -70,9 +68,10 @@ NewmarkCoreConfiguration NewmarkCoordinateLayout::Expand(
     expanded.unknown_reference_scales.resize(nq_ + nz_);
     for (const auto& block : blocks_) {
         using namespace newton_fields;
-        const auto& family = ScaleFamily(block.kind);
+        const auto coordinates = CoordinateFamilyOf(block.kind);
+        const auto& family = ScaleFamily(coordinates);
         double factor = 1.0;
-        if (block.kind == multibody_model::MechanicalCoordinateKind::kFreeQuaternion) {
+        if (coordinates == multibody_model::MechanicalCoordinateFamily::kQuaternion) {
             factor = reference_q.segment<4>(block.positions.start()).norm();
             RequirePositive(factor, "reference quaternion norm");
         }

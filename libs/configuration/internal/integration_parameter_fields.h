@@ -16,15 +16,15 @@ inline constexpr integrators::IntegrationParameterField kPositionTolerance{
 inline constexpr integrators::IntegrationParameterField kVelocityTolerance{
     "generalized_velocity_absolute_tolerance",
     &OdeIntegrationParameters::generalized_velocity_absolute_tolerance};
-inline constexpr integrators::IntegrationParameterField kForceTolerance{
+inline constexpr integrators::IntegrationParameterField kSeriesForceTolerance{
     "series_force_absolute_tolerance_newtons",
     &OdeIntegrationParameters::series_force_absolute_tolerance_newtons};
-inline constexpr integrators::IntegrationParameterField kTyreTolerance{
+inline constexpr integrators::IntegrationParameterField kTyreLateralForceTolerance{
     "tyre_lateral_force_absolute_tolerance_newtons",
     &OdeIntegrationParameters::tyre_lateral_force_absolute_tolerance_newtons};
 inline constexpr std::array kRequiredOdeTolerances{
     kRelativeTolerance, kPositionTolerance, kVelocityTolerance};
-inline constexpr std::array kInternalOdeTolerances{kForceTolerance, kTyreTolerance};
+inline constexpr std::array kInternalOdeTolerances{kSeriesForceTolerance, kTyreLateralForceTolerance};
 
 namespace newton_fields {
 using integrators::IntegrationParameterField;
@@ -44,9 +44,11 @@ inline constexpr IntegrationParameterField kQuaternion{
     integrators::newton_fields::kQuaternion.name, &NewmarkNewtonParameters::quaternion};
 inline constexpr std::array kCoordinateFamilies{kTranslation, kAngle, kQuaternion};
 
-inline constexpr IntegrationParameterField kForce{"force", &NewmarkNewtonParameters::force};
-inline constexpr IntegrationParameterField kTyre{"tyre", &NewmarkNewtonParameters::tyre};
-inline constexpr std::array kInternalFamilies{kForce, kTyre};
+inline constexpr IntegrationParameterField kSeriesForce{
+    state_family_names::kSeriesForce, &NewmarkNewtonParameters::series_force};
+inline constexpr IntegrationParameterField kTyreLateralForce{
+    state_family_names::kTyreLateralForce, &NewmarkNewtonParameters::tyre_lateral_force};
+inline constexpr std::array kInternalFamilies{kSeriesForce, kTyreLateralForce};
 inline constexpr IntegrationParameterField kCorrection{"correction", &ForceNewtonScales::correction};
 inline constexpr IntegrationParameterField kResidual{"residual", &ForceNewtonScales::residual};
 inline constexpr IntegrationParameterField kReference{"reference", &ForceNewtonScales::reference};

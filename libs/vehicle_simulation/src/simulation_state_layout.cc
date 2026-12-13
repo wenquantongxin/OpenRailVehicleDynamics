@@ -7,16 +7,31 @@
 #include <nlohmann/json.hpp>
 
 #include "orvd/configuration/assembled_vehicle_system.h"
+#include "orvd/configuration/integration_state_families.h"
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "passive_simulation_metadata.h"
 
 namespace orvd::vehicle_simulation {
+namespace {
+
+const char* CoordinateFamilyName(multibody_model::MechanicalCoordinateFamily family) {
+    using enum multibody_model::MechanicalCoordinateFamily;
+    switch (family) {
+        case kTranslation: return "translation";
+        case kAngle: return "angle";
+        case kQuaternion: return "quaternion";
+    }
+    std::unreachable();
+}
+
+}  // namespace
 
 nlohmann::json ContinuousStateLayout(
     const system_assembly::SystemInstance& system,
     const Eigen::Ref<const Eigen::VectorXd>& initial) {
     using Json = nlohmann::json;
     using enum multibody_model::MechanicalCoordinateKind;
+    using namespace configuration::state_family_names;
     const auto& model = system.multibody_model();
     const auto qr = system.generalized_positions_state_range();
     const auto vr = system.generalized_velocities_state_range();
@@ -27,7 +42,8 @@ nlohmann::json ContinuousStateLayout(
         const auto* body = std::get_if<multibody_model::RigidBodyHandle>(&block.owner);
         const auto owner = body ? model.GetRigidBodyName(*body)
                                 : model.GetJointName(std::get<multibody_model::JointHandle>(block.owner));
-        const auto quantities = [&](const char* family, const char* kind, const char* unit,
+        const auto family = CoordinateFamilyName(CoordinateFamilyOf(block.kind));
+        const auto quantities = [&](const char* kind, const char* unit,
                                     const char* velocity_kind, const char* frame, double scale = 1.0) {
             return Json{{"owner", owner}, {"family", family}, {"joint_kind", kind},
                         {"coordinate_start", block.positions.start()}, {"size", block.positions.size()},
@@ -42,7 +58,7 @@ nlohmann::json ContinuousStateLayout(
         switch (block.kind) {
             case kFreeQuaternion: {
                 const double rho = initial.segment(block.positions.start(), block.positions.size()).norm();
-                description = quantities("quaternion", "free_quaternion", "stored_quaternion",
+                description = quantities("free_quaternion", "stored_quaternion",
                                          "angular_velocity", "world", rho);
                 description["quaternion_order"] = "wxyz";
                 description["rotation_convention"] = "R_WB";
@@ -51,23 +67,23 @@ nlohmann::json ContinuousStateLayout(
                 break;
             }
             case kFreeTranslation:
-                description = quantities("translation", "free_translation", "m",
+                description = quantities("free_translation", "m",
                                          "linear_velocity", "world");
                 description["position_expression_frame"] = "world";
                 break;
             case kRevolute:
-                description = quantities("angle", "revolute", "rad",
+                description = quantities("revolute", "rad",
                                          "joint_angular_rate", "joint_axis_in_parent_frame");
                 description["angle_convention"] = "child_relative_to_parent_about_declared_joint_axis";
                 break;
             case kBallRpy:
-                description = quantities("angle", "ball_rpy", "rad",
+                description = quantities("ball_rpy", "rad",
                                          "angular_velocity", "parent_joint_frame");
                 description["angle_order"] = "roll_pitch_yaw";
                 description["rotation_convention"] = "R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)";
                 break;
             case kPrismatic:
-                description = quantities("translation", "prismatic", "m",
+                description = quantities("prismatic", "m",
                                          "joint_linear_rate", "joint_axis_in_parent_frame");
                 description["position_expression_frame"] = "joint_axis_in_parent_frame";
                 break;
@@ -78,14 +94,14 @@ nlohmann::json ContinuousStateLayout(
     for (int i = 0; i < states.series_force.size; ++i) {
         const int start = states.series_force.start + i;
         blocks.push_back({{"owner", system.force_plan()->series_force_name(i)},
-                          {"family", "force"}, {"joint_kind", "series_force"},
+                          {"family", kSeriesForce}, {"joint_kind", "series_force"},
                           {"internal_state_start", start}, {"physical_state_start", zr.start() + start},
                           {"size", 1}, {"unit", "N"}});
     }
     for (int i = 0; i < states.tyre_lateral_force.size; ++i) {
         const int start = states.tyre_lateral_force.start + i;
         blocks.push_back({{"owner", system.tyre_road_contact_force_plan()->tyre_name(i)},
-                          {"family", "tyre"}, {"internal_state_start", start},
+                          {"family", kTyreLateralForce}, {"internal_state_start", start},
                           {"physical_state_start", zr.start() + start}, {"size", 1}, {"unit", "N"}});
     }
     return Json{

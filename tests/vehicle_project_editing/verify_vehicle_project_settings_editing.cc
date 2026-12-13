@@ -192,7 +192,7 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
         std::vector<std::string_view> shown;
         for (const auto& reading : readings) {
             const auto name = reading.description.name;
-            if (name != "series_force_absolute_tolerance_newtons" && !name.starts_with("newton.scales.force."))
+            if (name != "series_force_absolute_tolerance_newtons" && !name.starts_with("newton.scales.series_force."))
                 continue;
             Require(reading.description.section && reading.description.section->zh ==
                         "作用于全部 " + std::to_string(count) + " 个串联力元的内力状态",
@@ -204,16 +204,18 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
     check_fields(elements.size(), {"series_force_absolute_tolerance_newtons"});
     editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "method", PropertyToken{"newmark"}),
                                           "select Newmark");
-    const std::initializer_list<std::string_view> scales{
-        "newton.scales.force.correction", "newton.scales.force.residual", "newton.scales.force.reference"};
+    const std::string correction = "newton.scales.series_force.correction";
+    const std::string residual = "newton.scales.series_force.residual";
+    const std::string reference_scale = "newton.scales.series_force.reference";
+    const std::initializer_list<std::string_view> scales{correction, residual, reference_scale};
     check_fields(elements.size(), scales);
     for (const auto field : scales)
         Require(!ReadingOf(session.project(), settings, field).value, "unexpected series force preset");
-    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.correction", 0.01),
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, correction, 0.01),
                                           "set force correction scale");
-    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.residual", 0.01),
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, residual, 0.01),
                                           "set force residual scale");
-    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, "newton.scales.force.reference", 0.0),
+    editing_verification::RequireAccepted(session.SetSubjectProperty(settings, reference_scale, 0.0),
                                           "set a draft force scale");
     for (const auto& element : elements)
         editing_verification::RequireAccepted(session.RemoveSubject(element), "remove " + element.name);
@@ -223,7 +225,7 @@ void VerifySeriesForceSettings(const ReferenceVehicle& reference) {
     check_fields(1, scales);
     const auto refusals = session.CheckMechanics().refusals;
     Require(refusals.size() == 1 && refusals.front().subject == PropertySubject{settings} &&
-                refusals.front().property_name == "newton.scales.force.reference",
+                refusals.front().property_name == reference_scale,
             "restoring the force element did not locate the preserved invalid scale");
 }
 
@@ -245,10 +247,10 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
                 }), "unexpected setting " + std::string(prefix));
     };
     require_hidden(field);
-    require_hidden("newton.scales.force.");
-    const std::string correction = "newton.scales.tyre.correction";
-    const std::string residual = "newton.scales.tyre.residual";
-    const std::string reference = "newton.scales.tyre.reference";
+    require_hidden("newton.scales.series_force.");
+    const std::string correction = "newton.scales.tyre_lateral_force.correction";
+    const std::string residual = "newton.scales.tyre_lateral_force.residual";
+    const std::string reference = "newton.scales.tyre_lateral_force.reference";
     for (const auto& name : {correction, residual, reference})
         Require(!ReadingOf(session.project(), settings, name).value, "unexpected tyre force preset");
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, correction);
@@ -262,7 +264,7 @@ void VerifyTyreForceSettings(const std::filesystem::path& root) {
     for (const auto& name : vehicle_project_editing::CollectElementNames(session.project(), tyre))
         editing_verification::RequireAccepted(session.RemoveSubject(vehicle_project::ElementReference{tyre, name}),
                                               "remove " + name);
-    require_hidden("newton.scales.tyre.");
+    require_hidden("newton.scales.tyre_lateral_force.");
     editing_verification::RequireCheckPasses(session, "no remaining tyres");
     session.Undo();
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "positive", PropertySubject{settings}, reference);

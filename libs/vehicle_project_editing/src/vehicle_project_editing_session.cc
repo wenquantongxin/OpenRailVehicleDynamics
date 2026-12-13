@@ -537,8 +537,7 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     report.coverage_statements.emplace_back(
         "Simulation timing, integration parameters and internal step budget.");
     try {
-        const auto counts = internal::CountForceStates(project_);
-        configuration::RequireValidSimulationSettings(project_.simulation, counts.series != 0, counts.tyres != 0);
+        configuration::RequireValidSimulationSettings(project_.simulation, internal::ProjectIntegrationStates(project_));
     } catch (const configuration::SimulationSettingsError& error) {
         report.refusals.push_back({ProjectSettings::kSimulationSettings,
                                    std::string(internal::SimulationPropertyForField(error.field)),

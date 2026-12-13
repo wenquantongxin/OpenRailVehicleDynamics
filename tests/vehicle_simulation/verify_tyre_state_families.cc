@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
+#include "orvd/configuration/assemble_vehicle_multibody_model.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "tyre_test_system.h"
 
@@ -45,6 +46,12 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
 
     auto assembled = configuration::AssembleMechanicalSystem(input);
     const auto& system = assembled.vehicle_system->system();
+    const auto declared = configuration::DescribeIntegrationStates(block.mechanics);
+    Require(declared == configuration::IntegrationStateFamilies{
+                            .translation = 2, .angle = 1, .quaternion = 1,
+                            .series_force = with_series_force ? 2u : 0u, .tyre_lateral_force = with_tyre} &&
+                declared == configuration::DescribeIntegrationStates(system),
+            "declared and assembled state families must agree for every combination of internal states");
     const int nq = system.generalized_positions_state_range().size();
     const int nv = system.generalized_velocities_state_range().size();
     const auto series = system.series_spring_damper_force_state_range();
@@ -134,14 +141,14 @@ void VerifyFamilies(bool with_series_force, bool with_tyre) {
     configuration::NewmarkIntegrationParameters newmark{
         1'000'000, {12, mechanical, mechanical, mechanical}};
     if (with_series_force) {
-        check_setting(newmark, true, "newton.scales.force.correction");
-        newmark.newton.force = {1e-9, 2e-9, 10};
+        check_setting(newmark, true, "newton.scales.series_force.correction");
+        newmark.newton.series_force = {1e-9, 2e-9, 10};
     }
     if (with_tyre) {
-        check_setting(newmark, true, "newton.scales.tyre.correction");
-        newmark.newton.tyre.correction = 3e-9;
-        check_setting(newmark, true, "newton.scales.tyre.residual");
-        newmark.newton.tyre = {3e-9, 4e-9, 30000};
+        check_setting(newmark, true, "newton.scales.tyre_lateral_force.correction");
+        newmark.newton.tyre_lateral_force.correction = 3e-9;
+        check_setting(newmark, true, "newton.scales.tyre_lateral_force.residual");
+        newmark.newton.tyre_lateral_force = {3e-9, 4e-9, 30000};
     }
     const auto resolved = vehicle_simulation::MakeVehicleIntegrationConfiguration({newmark, 1000}, system);
     const auto& solver = std::get<integrators::NewmarkConfiguration>(resolved.method).nonlinear_solver;

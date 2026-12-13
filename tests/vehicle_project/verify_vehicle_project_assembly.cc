@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "../installation/consumer/contact_assembly_input.h"
+#include "orvd/configuration/assemble_vehicle_multibody_model.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
 #include "orvd/configuration/load_track_geometry.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
@@ -49,6 +50,10 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
     const Eigen::Vector3d angular(0.2, -0.3, 0.7);
     body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second = angular;
     auto world = vehicle_project::AssembleVehicleProject(project, nullptr);
+    const auto declared = configuration::DescribeIntegrationStates(project.vehicle_definition);
+    Require(declared == configuration::IntegrationStateFamilies{.translation = 1, .quaternion = 1} &&
+                declared == configuration::DescribeIntegrationStates(world.vehicle_system().system()),
+            "one free body must contribute one translation block and one quaternion block");
     auto& context = world.initial_context();
     Require(world.vehicle_system().wheel_rail_contact_force_plan() == nullptr &&
                 context.generalized_positions().tail<3>() == position &&
@@ -100,6 +105,9 @@ void VerifyFreeFall(VehicleProject project, const vehicle_project::ProjectTrack&
 
     project.initial_state.free_bodies.clear();
     project.vehicle_definition.rigid_bodies.clear();
+    Require(configuration::DescribeIntegrationStates(project.vehicle_definition) ==
+                configuration::IntegrationStateFamilies{},
+            "empty mechanics must have no integration states");
     project.visual_definition.reset();
     project.track->geometry.start_track_station_meters = 120;
     const auto empty_line = configuration::BuildTrackGeometry(project.track->geometry);
@@ -319,6 +327,9 @@ void VerifyContact(const std::filesystem::path& root, const char* vehicle_name,
     vehicle_project::ImportInitialState(project, startup);
     const auto field = vehicle_project::ResolveProjectIrregularity(track.irregularity, root, {});
     auto actual = vehicle_project::AssembleVehicleProject(project, field);
+    Require(configuration::DescribeIntegrationStates(vehicle) ==
+                configuration::DescribeIntegrationStates(actual.vehicle_system().system()),
+            "declared state families must match the assembled vehicle");
     VerifyCheckedStartup(project, root);
     auto& project_context = actual.initial_context();
     const auto observations = ContactObservations(actual.vehicle_system(), project_context);

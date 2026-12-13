@@ -100,13 +100,16 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 
 | 内变量 | BDF 与 Radau5 的绝对容差 | Newmark 的尺度组 |
 |---|---|---|
-| 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.force` |
-| 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre` |
+| 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.series_force` |
+| 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre_lateral_force` |
 
-两类参数都可以在文件中省略。草稿只保存已填的数值，包括零。运行前，`RequireValidSimulationSettings` 按工程中实际存在的内变量检查所选方法的参数。
-BDF 与 Radau5 要求给出相应的绝对容差，Newmark 要求给出修正量、残差和参考量级三项尺度（`correction`、`residual`、`reference`）。这些值均须为有限正数。
+两族内变量的参数在文件中均可省略。草稿保留所有已填的数值，包括零。系统尚未确定时，`RequireValidIntegrationParameters` 只检查方法本身的要求。Newmark 要求平动、角度和四元数尺度均为有限正数，即使系统只含部分坐标族。
 
-Newmark 的平动、角度和四元数尺度均须为有限正数，即使系统只含部分坐标族。对 Newmark 和 Zhai，还要检查按给定步长走完整段时长所需的最少步数是否超过上限。
+`DescribeIntegrationStates` 按族统计机械坐标块数和内变量分量数，返回 `IntegrationStateFamilies`。编辑时可从单份机械声明统计，逐层累加各子系统的结果。装配后则直接读取系统的坐标块和内变量区间。
+
+`RequireValidIntegrationForStates` 结合这些计数检查积分参数。对每个实际存在的内变量族，BDF 与 Radau5 要求给出绝对容差，Newmark 要求给出修正量、残差和参考量级三项尺度（`correction`、`residual`、`reference`）。这些值均须为有限正数。
+`RequireValidSimulationSettings` 还检查采样时钟、回放帧周期，以及 Newmark 和 Zhai 按给定步长走完整段时长所需的最少步数是否超过上限。
+
 装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 只报告系统中实际存在的内变量族的容差或尺度。
 
 `SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加。终点目标与最后一个样本因此是同一个 binary64 值。

@@ -56,8 +56,8 @@ Json ExplicitOdeDocument(const char* method) {
 
 
 void Parsing(const std::filesystem::path& examples, const std::filesystem::path& work) {
-    const orvd::system_assembly::SystemInternalStateLayout series{{0, 1}, {1, 0}};
-    const orvd::system_assembly::SystemInternalStateLayout mixed{{0, 1}, {1, 1}};
+    const cfg::IntegrationStateFamilies series{.series_force = 1};
+    const cfg::IntegrationStateFamilies mixed{.series_force = 1, .tyre_lateral_force = 1};
     const auto round_trip = [&](const cfg::IntegrationParameters& parameters, Json fields) {
         const auto file = work / "integration.json";
         cfg::WriteIntegrationConfiguration(file, parameters);
@@ -102,10 +102,10 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
     altered = good; altered["newton"]["quaternion_scale_convention"] = "reference_norm_multiple"; bad(altered);
     altered = good; altered["newton"]["scales"].erase("angle"); bad(altered);
     altered = good; altered["newton"]["scales"]["quaternion"]["position_correction"] = 0; bad(altered);
-    for (const char* name : {"force", "tyre"}) {
+    for (const char* name : {"series_force", "tyre_lateral_force"}) {
         altered = good;
         auto& scales = altered["newton"]["scales"];
-        scales.erase("force");
+        scales.erase("series_force");
         const auto round_trip_draft = [&] {
             Write(path, altered.dump());
             round_trip(dq::ReadIntegrationConfiguration(path), altered);
@@ -118,14 +118,14 @@ void Parsing(const std::filesystem::path& examples, const std::filesystem::path&
         scales[name]["unknown"] = 0;
         bad(altered);
     }
-    altered = good; altered["newton"]["scales"]["force"]["residual"] = "0.01"; bad(altered);
+    altered = good; altered["newton"]["scales"]["series_force"]["residual"] = "0.01"; bad(altered);
     altered = good;
-    altered["newton"]["scales"]["force"] = {{"correction", 0}, {"residual", -1}, {"reference", 0}};
+    altered["newton"]["scales"]["series_force"] = {{"correction", 0}, {"residual", -1}, {"reference", 0}};
     Write(path, altered.dump());
     Require(dq::RequestMetadata(dq::ReadIntegrationConfiguration(path), series).at("newton") == altered.at("newton"),
             "parsing must preserve force scales before the system is known");
     altered = good;
-    auto& tyre = altered["newton"]["scales"]["tyre"];
+    auto& tyre = altered["newton"]["scales"]["tyre_lateral_force"];
     tyre = {{"correction", 1e-8}, {"residual", 2e-8}, {"reference", 3e4}};
     Write(path, altered.dump());
     const auto tyre_newmark = dq::ReadIntegrationConfiguration(path);
@@ -281,7 +281,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     newmark.newton.translation = {1e-8, 2e-7, 3e-6, 4.0};
     newmark.newton.angle = {5e-8, 6e-7, 7e-6, 8.0};
     newmark.newton.quaternion = {9e-8, 1e-6, 2e-5, 3.0};
-    newmark.newton.force = {0.02, 0.03, 40000};
+    newmark.newton.series_force = {0.02, 0.03, 40000};
     const orvd::configuration::OdeIntegrationParameters defaults{
         orvd::configuration::OdeIntegrationMethod::kCvodeBdf2, 2e-7, 3e-8, 4e-8, 5e-3};
     const auto resolved = dq::ResolveIntegrationConfiguration(request, *assembled, initial, defaults);
@@ -310,8 +310,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     check_internal(scales.internal_state_residual_scales, 0.03);
     check_internal(scales.internal_state_reference_scales, 40000);
     const auto& groups = resolved.metadata.at("newton").at("scales");
-    Require(empty_force_state ? !groups.contains("force")
-                              : groups.at("force") == Json{{"correction", 0.02}, {"residual", 0.03}, {"reference", 40000}},
+    Require(empty_force_state ? !groups.contains("series_force")
+                              : groups.at("series_force") == Json{{"correction", 0.02}, {"residual", 0.03}, {"reference", 40000}},
             "metadata must report scales only when the family is present");
     for (const char* name : {"relative_tolerance", "generalized_position_absolute_tolerance",
                             "generalized_velocity_absolute_tolerance",
@@ -328,7 +328,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     std::vector<bool> force_covered(static_cast<std::size_t>(nz), false);
     for (const auto& block : resolved.metadata.at("coordinate_layout").at("coordinate_blocks")) {
         const auto family = block.at("family").get<std::string>();
-        if (family == "force") {
+        if (family == "series_force") {
             const auto owner = block.at("owner").get<std::string>();
             const bool point_to_point = std::find(
                 binding.point_to_point_series_spring_bilinear_damper_names.begin(),
@@ -432,13 +432,13 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
         }
     };
     auto trial_newmark = request;
-    auto& force = std::get<orvd::configuration::NewmarkIntegrationParameters>(trial_newmark.method).newton.force;
+    auto& force = std::get<orvd::configuration::NewmarkIntegrationParameters>(trial_newmark.method).newton.series_force;
     force = {0, 1, 1};
-    check_series_field(trial_newmark, defaults, "newton.scales.force.correction");
+    check_series_field(trial_newmark, defaults, "newton.scales.series_force.correction");
     force = {1, -1, 1};
-    check_series_field(trial_newmark, defaults, "newton.scales.force.residual");
+    check_series_field(trial_newmark, defaults, "newton.scales.series_force.residual");
     force = {1, 1, 0};
-    check_series_field(trial_newmark, defaults, "newton.scales.force.reference");
+    check_series_field(trial_newmark, defaults, "newton.scales.series_force.reference");
     auto trial_defaults = defaults;
     trial_defaults.series_force_absolute_tolerance_newtons = -1.0;
     check_series_field(std::nullopt, trial_defaults, "series_force_absolute_tolerance_newtons");
@@ -494,7 +494,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
     const auto construct_checked = [&](orvd::configuration::IntegrationParameters parameters) {
         const orvd::configuration::SimulationSettings settings{1'000'000, 10'000, 50'000'000,
                                                               parameters};
-        orvd::configuration::RequireValidSimulationSettings(settings, nz != 0);
+        cfg::RequireValidSimulationSettings(settings, cfg::DescribeIntegrationStates(system));
         auto resolved_method =
             dq::ResolveIntegrationConfiguration(parameters, *assembled, initial, defaults);
         ci::SystemContinuousStateAdvancer advancer(system, assembled->compiled_plan(), *context,

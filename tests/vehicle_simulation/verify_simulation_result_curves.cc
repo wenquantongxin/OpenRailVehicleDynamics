@@ -50,7 +50,7 @@ void WriteFixture(const fs::path& directory) {
              "angle_order":"roll_pitch_yaw","rotation_convention":"R_FM=Rz(yaw)*Ry(pitch)*Rx(roll)",
              "physical_velocity_start":18,"physical_velocity_size":3,"physical_velocity_kind":"angular_velocity",
              "coordinate_velocity_unit":"rad/s","physical_velocity_expression_frame":"parent_joint_frame"},
-            {"owner":"spring.1","family":"force","joint_kind":"series_force","internal_state_start":0,"physical_state_start":21,"size":1,"unit":"N"}
+            {"owner":"spring.1","family":"series_force","joint_kind":"series_force","internal_state_start":0,"physical_state_start":21,"size":1,"unit":"N"}
           ]}},
         "physical_observation_contract":{"force_frame":"carrier_projection_track_T",
           "carriers":[{"name":"car.1.wheel","yaw_basis":"wheel_axle_heading_in_track_T_positive_right",

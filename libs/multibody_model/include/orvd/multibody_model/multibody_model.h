@@ -46,6 +46,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -69,6 +70,20 @@ enum class JointType { kRevolute, kPrismatic, kBallRpy, kWeld };
 enum class MechanicalCoordinateKind {
     kFreeQuaternion, kFreeTranslation, kRevolute, kBallRpy, kPrismatic
 };
+
+enum class MechanicalCoordinateFamily { kTranslation, kAngle, kQuaternion };
+
+[[nodiscard]] constexpr MechanicalCoordinateFamily CoordinateFamilyOf(MechanicalCoordinateKind kind) {
+    using enum MechanicalCoordinateKind;
+    switch (kind) {
+        case kFreeTranslation:
+        case kPrismatic: return MechanicalCoordinateFamily::kTranslation;
+        case kRevolute:
+        case kBallRpy: return MechanicalCoordinateFamily::kAngle;
+        case kFreeQuaternion: return MechanicalCoordinateFamily::kQuaternion;
+    }
+    std::unreachable();
+}
 
 /// Positions and corresponding physical velocities in the model's q and v.
 struct MechanicalCoordinateBlock {

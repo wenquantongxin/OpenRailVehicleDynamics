@@ -331,8 +331,8 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     frame_period = "frame_period_seconds"
     tolerances = ["relative_tolerance", "generalized_position_absolute_tolerance",
                   "generalized_velocity_absolute_tolerance", "series_force_absolute_tolerance_newtons"]
-    force_scales = {"newton.scales.force.correction": 0.01, "newton.scales.force.residual": 0.02,
-                    "newton.scales.force.reference": 1e5}
+    force_scales = {"newton.scales.series_force.correction": 0.01, "newton.scales.series_force.residual": 0.02,
+                    "newton.scales.series_force.reference": 1e5}
 
     def values():
         rows = service.accepted("get_properties", subject=subject)["result"]["properties"]
@@ -396,26 +396,26 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
                                    "acceleration_reference"), (1e-8, 1e-7, 1e-6, 10)):
             assert initial[f"newton.scales.{family}.{name}"] == expected
     assert all(initial[key] is None for key in force_scales)
-    check("newton.scales.force.correction")
+    check("newton.scales.series_force.correction")
     service.accepted("undo")
     assert values() == before_switch
     service.accepted("redo")
     assert values() == initial
     # A partially filled draft survives a switch, but edits undone before switching do not.
-    edit("newton.scales.force.correction", 0)
-    edit("newton.scales.force.residual", 0.02)
+    edit("newton.scales.series_force.correction", 0)
+    edit("newton.scales.series_force.residual", 0.02)
     partial = values()
     edit("method", "zhai")
     edit("method", "newmark")
     assert values() == partial
-    edit("newton.scales.force.reference", 500)
+    edit("newton.scales.series_force.reference", 500)
     service.accepted("undo")
     service.accepted("undo")
     assert values()["method"] == "zhai"
     edit("method", "newmark")
     assert values() == partial
-    edit("newton.scales.force.correction", 0.01)
-    edit("newton.scales.force.reference", 1e5)
+    edit("newton.scales.series_force.correction", 0.01)
+    edit("newton.scales.series_force.reference", 1e5)
     edit(duration, "20")
     check(budget)
     preview = service.accepted("get_preview")
@@ -509,7 +509,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         ("cvode_bdf2", frame_period, "0"),
         ("cvode_bdf2", "relative_tolerance", -0.1),
         ("radau5", "relative_tolerance", 1e-16),
-        ("newmark", "newton.scales.force.reference", 0),
+        ("newmark", "newton.scales.series_force.reference", 0),
         ("zhai", step, "0"),
         ("zhai", budget, "0"),
     ):

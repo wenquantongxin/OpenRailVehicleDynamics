@@ -34,8 +34,8 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   assert.equal(await page.locator('[data-property="series_force_absolute_tolerance_newtons"]').count(), 0);
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
-  assert.equal(await page.locator('[data-property^="newton.scales.force."]').count(), 0);
-  assert.equal(await page.locator('[data-property^="newton.scales.tyre."]').count(), 0);
+  assert.equal(await page.locator('[data-property^="newton.scales.series_force."]').count(), 0);
+  assert.equal(await page.locator('[data-property^="newton.scales.tyre_lateral_force."]').count(), 0);
   const duration = page.locator('[data-property="duration_seconds"] input');
   await duration.fill('20');
   await duration.press('Enter');
@@ -133,14 +133,14 @@ test('a reopened Newmark draft locates the zero tyre residual scale and runs wit
   await method.selectOption('newmark');
   await page.getByText('Tyre lateral force residual (N)', { exact: true }).waitFor();
   await page.getByRole('heading', { name: /作用于全部 12 个轮胎的横向力状态/ }).waitFor();
-  const scales = page.locator('[data-property^="newton.scales.tyre."] input');
+  const scales = page.locator('[data-property^="newton.scales.tyre_lateral_force."] input');
   assert.deepEqual(await numericValues(scales), [null, null, null]);
   for (const [name, value] of Object.entries({ correction: '1e-8', residual: '0', reference: '30000' })) {
-    const input = page.locator(`[data-property="newton.scales.tyre.${name}"] input`);
+    const input = page.locator(`[data-property="newton.scales.tyre_lateral_force.${name}"] input`);
     await input.fill(value);
     await input.press('Enter');
   }
-  const residual = page.locator('[data-property="newton.scales.tyre.residual"] input');
+  const residual = page.locator('[data-property="newton.scales.tyre_lateral_force.residual"] input');
   await page.locator('[data-property="method"] select:enabled').waitFor();
   await page.getByRole('button', { name: 'Save as 另存为', exact: true }).click();
   const save = page.getByRole('dialog', { name: 'Save as' });
@@ -152,7 +152,7 @@ test('a reopened Newmark draft locates the zero tyre residual scale and runs wit
   await page.getByRole('button', { name: 'tyre_scales', exact: true }).click();
   await page.getByRole('region', { name: 'New or open' }).waitFor({ state: 'hidden' });
   await (await openMessages(page)).getByRole('button', { name: /positive/ }).click();
-  await page.locator('[data-property="newton.scales.tyre.residual"] input:focus').waitFor();
+  await page.locator('[data-property="newton.scales.tyre_lateral_force.residual"] input:focus').waitFor();
   assert.deepEqual(await numericValues(scales), [1e-8, 0, 3e4]);
 
   // Only the saved Newmark settings belong to the new session.
@@ -168,8 +168,8 @@ test('a reopened Newmark draft locates the zero tyre residual scale and runs wit
   await residual.press('Enter');
   const settings = await runVtt(page, 'newmark');
   assert.equal(settings.step_size_nanoseconds, 12_500);
-  assert.ok(!('force' in settings.newton.scales));
-  assert.deepEqual(settings.newton.scales.tyre, { correction: 1e-8, residual: 2e-8, reference: 3e4 });
+  assert.ok(!('series_force' in settings.newton.scales));
+  assert.deepEqual(settings.newton.scales.tyre_lateral_force, { correction: 1e-8, residual: 2e-8, reference: 3e4 });
 });
 
 test('Zhai advances the tyres without ODE tolerances or Newton scales', async t => {

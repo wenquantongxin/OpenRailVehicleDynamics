@@ -1,5 +1,6 @@
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
 
+#include <algorithm>
 #include <functional>
 #include <iterator>
 #include <span>
@@ -243,6 +244,22 @@ std::unique_ptr<forces::VehicleForcePlan> BuildVehicleForcePlan(const VehicleDef
     forces::VehicleForceElementCollection elements;
     internal::AppendVehicleForceElements(vehicle, std::identity{}, model, elements);
     return std::make_unique<forces::VehicleForcePlan>(model, std::move(elements));
+}
+
+IntegrationStateFamilies DescribeIntegrationStates(const VehicleDefinition& vehicle) {
+    using enum multibody_model::MechanicalCoordinateKind;
+    IntegrationStateFamilies states;
+    const auto free_bodies = std::ranges::count(vehicle.rigid_bodies, true,
+                                                &VehicleRigidBodyDefinition::moves_freely_in_world);
+    states.AddCoordinateBlocks(kFreeQuaternion, free_bodies);
+    states.AddCoordinateBlocks(kFreeTranslation, free_bodies);
+    states.AddCoordinateBlocks(kRevolute, vehicle.revolute_joints.size());
+    states.AddCoordinateBlocks(kBallRpy, vehicle.ball_rpy_joints.size());
+    states.AddCoordinateBlocks(kPrismatic, vehicle.prismatic_joints.size());
+    states.series_force = vehicle.series_spring_viscous_dampers.size() +
+                          vehicle.point_to_point_series_spring_bilinear_dampers.size();
+    states.tyre_lateral_force = vehicle.tyre_road_contacts.size();
+    return states;
 }
 
 void internal::AppendVehicleMultibodyModel(const VehicleDefinition& vehicle,

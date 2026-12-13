@@ -251,7 +251,7 @@ def verify_integration_methods(command, template, root, scratch):
         if fixed_step:
             integration = coordinate_parameters(root, method)
             if method == "newmark":
-                integration["newton"]["scales"]["force"] = {"correction": 0, "residual": -1, "reference": 0}
+                integration["newton"]["scales"]["series_force"] = {"correction": 0, "residual": -1, "reference": 0}
             settings["integration"] = integration
         else:
             integration = settings["integration"]
@@ -295,7 +295,7 @@ def verify_integration_methods(command, template, root, scratch):
         assert numerical["integrator_recipe_identifier"] == performance["integrator_recipe_identifier"] == method
         expected = copy.deepcopy(integration)
         if method == "newmark":
-            del expected["newton"]["scales"]["force"]
+            del expected["newton"]["scales"]["series_force"]
         elif not fixed_step:
             del expected["series_force_absolute_tolerance_newtons"]
             assert "series_force_absolute_tolerance_newtons" not in numerical
@@ -399,15 +399,16 @@ def verify_tyre_tolerance_and_state_columns(command, reader, template, root, scr
         if method == "newmark":
             write_json(source, project)
             failed = simulate(command, source, root, mixed, success=False)
-            assert "simulation_settings.newton.scales.tyre.correction" in failed.stderr, failed
-            settings["integration"]["newton"]["scales"]["tyre"] = dict(correction=1e-8, residual=2e-8, reference=3e4)
+            assert "simulation_settings.newton.scales.tyre_lateral_force.correction" in failed.stderr, failed
+            settings["integration"]["newton"]["scales"]["tyre_lateral_force"] = dict(
+                correction=1e-8, residual=2e-8, reference=3e4)
         write_json(source, project)
         simulate(command, source, root, mixed)
         contract = read_json(mixed / "metadata.json")["numerical_execution_contract"]
         assert all(contract[k] == v for k, v in settings["integration"].items() if k != "method")
-        assert [(b["owner"], b["internal_state_start"], b["physical_state_start"])
+        assert [(b["owner"], b["family"], b["internal_state_start"], b["physical_state_start"])
                 for b in contract["coordinate_layout"]["coordinate_blocks"] if "internal_state_start" in b] == [
-            ("first", 0, 13), ("second", 1, 14), ("tyre", 2, 15)]
+            ("first", "series_force", 0, 13), ("second", "series_force", 1, 14), ("tyre", "tyre_lateral_force", 2, 15)]
         with result_reader(reader, mixed) as query:
             table = "continuous_states.tsv"
             channels = query("list_channels", table=table)["channels"]

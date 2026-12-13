@@ -46,7 +46,7 @@ Here velocity means the time derivative of the stored coordinate. The
 integrator multiplies the quaternion scales by each free body's stored
 quaternion norm at the last successful initialization or synchronization.
 
-For internal states, `newton.scales.force` covers series forces and
-`newton.scales.tyre` covers tyre lateral forces. Each family present in
-the system requires three finite positive values in N for a run,
+Use `newton.scales.series_force` for series forces and
+`newton.scales.tyre_lateral_force` for tyre lateral forces. Each family
+present in the system requires three finite positive values in N for a run,
 `correction`, `residual` and `reference`. Omit groups for absent families.
