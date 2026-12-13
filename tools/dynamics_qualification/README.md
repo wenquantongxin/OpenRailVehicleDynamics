@@ -1,11 +1,9 @@
 # Dynamics qualification tools
 
-These source-tree vehicle runners consume the public integration API. They are
-not installed and do not define another simulation or solver API.
+These tools run passive and controlled rail vehicle scenarios through the
+public integration API. The executables are not installed.
 
 ## Run a vehicle
-
-The three executables keep their positional arguments:
 
 ```text
 orvd_gz18_dynamics_qualification VEHICLE STARTUP LINE DATA_ROOT IRREGULARITY_ID OUTPUT_DIRECTORY DURATION_NS SAMPLE_PERIOD_NS [--integration-config PATH] [--scene-record | --consist PATH]
@@ -15,7 +13,7 @@ orvd_irw_r300_aar5_v60_100hz_full_state_guidance VEHICLE STARTUP LINE DATA_ROOT 
 
 Without `--integration-config`, a scenario uses these ODE defaults:
 
-| Scenario | Method | Relative tolerance | q / v / force absolute tolerances |
+| Scenario | Method | Relative tolerance | q / v / series force absolute tolerances |
 |---|---|---|---|
 | GZ18 passive | CVODE BDF2 | 1e-6 | 1e-7 / 1e-6 / 0.1 N |
 | IRW R300, no irregularity, 60 km/h | CVODE BDF2 | 1e-6 | 1e-6 / 1e-5 / 1e-6 N |
@@ -78,19 +76,13 @@ OMP_NUM_THREADS=8 OMP_THREAD_LIMIT=8 OMP_DYNAMIC=FALSE \
 
 ## Explicit integration configuration
 
-All runners accept the same JSON schema (`schema_version: 1`). `method` is one
-of `cvode_bdf2`, `cvode_bdf5`, `radau5`, `newmark`, or `zhai`. The parser rejects
-unknown fields, duplicate keys and invalid numerical values. There are no
-trailing experimental cases or tolerance tiers.
+To replace the scenario defaults, append `--integration-config PATH` to any
+command above and choose a new output directory. All three runners accept the
+same [JSON configuration](integration_configurations/README.md). Choose
+`cvode_bdf2`, `cvode_bdf5` or `radau5` with error tolerances, or choose
+`newmark` or `zhai` with a step size. Newmark also needs Newton scales.
 
-ODE configurations provide `relative_tolerance`,
-`generalized_position_absolute_tolerance`,
-`generalized_velocity_absolute_tolerance`, and
-`series_force_absolute_tolerance_newtons`. These physical-state tolerances are
-expanded into the public method configuration after assembly.
-
-For the Radau5 reference, save the following configuration and append
-`--integration-config PATH` to any command above, choosing a separate output directory:
+For a Radau5 reference run, save the following object as the configuration file.
 
 ```json
 {
@@ -103,17 +95,9 @@ For the Radau5 reference, save the following configuration and append
 }
 ```
 
-Newmark and Zhai provide a positive integer `step_size_nanoseconds`, converted
-to seconds once at the tool boundary. Newmark additionally provides `newton`
-with `maximum_iterations` and the four scale families described in
-[integration_configurations](integration_configurations/README.md). Zhai takes
-no Newton settings. The library owns coordinate classification and scale
-expansion; the tool never supplies private solver arrays.
-
-`maximum_internal_steps_per_advance` is optional and defaults to the public
-library limit of 1,000,000 successful internal steps. It is an execution budget,
-not an accuracy setting. A valid low budget is allowed; exhaustion is reported
-by the runtime. Sampling does not add integration stops.
+The runner checks the file before assembly. Once the system is assembled,
+the library checks the tolerances or scales for the internal states present
+and assigns them to the corresponding state components.
 
 ## State and result output
 
@@ -132,10 +116,15 @@ Consist observation columns use instance-qualified names, such as `car_1.carbody
 
 Physical state `[q;v;z]` uses 17 significant digits and an integer nanosecond
 sample clock. Initial and terminal samples are included, and adjacent control
-intervals share one published boundary sample. Metadata describes coordinate
-ownership, units and expression frames, the actual method and configuration,
-input assets, and observation columns. The controlled runner retains 10 ms
-holds and updates the backend only after a nonterminal control event.
+intervals share one published boundary sample. The controlled runner holds
+commands for 10 ms. It constructs the integrator with the initial command and
+synchronizes it at each subsequent update except the terminal one.
+
+`metadata.json` describes the input assets, observation columns, units and
+expression frames. Its `numerical_execution_contract` records the selected
+method, its parameters by family, coordinate ownership and initial quaternion
+norms. It retains the declared series force settings even if there are no
+series forces. Tyre settings appear only for systems with tyre states.
 
 `performance.json` keeps ordinary execution timings and one `integration_work`
 ledger. Statistics are accumulated by increments within initialization epochs;

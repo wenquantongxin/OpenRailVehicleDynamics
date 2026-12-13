@@ -2,13 +2,15 @@
 
 # BDF, Radau5, Newmark and Zhai time-integration methods
 
-This chapter explains how BDF, the three-stage fifth-order Radau IIA method, the Newmark average-acceleration method and Zhai's simple explicit method advance continuous equations of motion to discrete states, and discusses their error, stability and compatibility with ORVD's state structure. ORVD implements five method options: CVODE BDF with maximum order 2 or 5, Radau5, the Newmark average-acceleration method with bounded step recovery, and Zhai's simple explicit method. All five are selected explicitly through one public system-integration configuration. BDF and Radau5 act directly on the first-order state; Newmark and Zhai act on the coordinate second-order form of section 1.3. Parts of the classical theory in sections 4.1 and 5.1 that ORVD does not adopt are marked **theory only**.
+The same equations of motion admit two formulations for time integration. BDF and the three-stage, fifth-order Radau IIA method (Radau5) advance the first-order state equations directly. The Newmark average-acceleration method and Zhai's simple explicit method advance second-order equations for the mechanical coordinates coupled to first-order equations for the internal variables.
+
+This chapter first relates the two formulations, then examines the discretization, accuracy and stability of each method. It concludes with sampling within a step and handling changes in input. Sections 4.1 and 5.1 mark classical variants that ORVD does not use as **theory only**.
 
 ## 1. Equation forms and common notation
 
 ### 1.1 First-order state equation
 
-This chapter follows [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) with a single substitution: the continuous state written there as $x$ is written here as $y$, following the usual notation for a first-order initial-value problem, and its dimension is written $n_x$, in the same family as that chapter's $n_q$ and $n_v$. The capital letter $N$ is reserved here for the position-derivative map $N(q)$.
+Following the usual notation for first-order initial-value problems, this chapter writes $y$ for the continuous state $x$ of section 5.1 of [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) and $n_x$ for its dimension.
 
 BDF and Radau5 act directly on the first-order initial-value problem
 
@@ -34,17 +36,15 @@ N(q)v\\a(t,q,v,z)\\g(t,q,v,z)
 \end{bmatrix}.
 $$
 
-Here $q$ is generalized position, $v$ is generalized velocity and $z$ collects the internal variables of the force laws, each governed by a first-order equation. When a free body's orientation is represented by a quaternion, $q$ and $v$ have different dimensions and the configuration kinematics are $\dot q=N(q)v$; the complete state therefore cannot be reduced to $\dot q=v$.
+$q$ and $v$ are generalized positions and velocities. When a free body's orientation is represented by a quaternion, their dimensions differ and $\dot q=N(q)v$ gives the position derivative. The remaining continuous states $z$ satisfy the first-order equations $\dot z=g(t,q,v,z)$.
 
-Different parts of this right-hand side live in different modules. The multibody map $[q;v]\mapsto[N(q)v;\dot v]$ is expressed by `MultibodyModel::CalcStateTimeDerivatives` in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h). The complete $[q;v;z]$ derivative is assembled by `CompiledSystemPlan::CalcStateTimeDerivatives` in [`compiled_system_plan.cc`](../../../libs/system_assembly/src/compiled_system_plan.cc); `SystemRhsBridge::CalcTimeDerivatives` in [`system_rhs_bridge.cc`](../../../libs/integrators/src/system_rhs_bridge.cc) installs the integrator's $(t,y)$ in the trial context and delegates to that assembly. For the linear Maxwell element, the type is defined by `SeriesSpringViscousDamper` in [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h), and the derivative of that force state is formed by `VehicleForcePlan::CalcAppliedForces` in [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc):
+The acceleration $a$ and the internal state derivative $g$ are evaluated at the same time and trial state. In a [linear Maxwell element](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md), for example, the internal force $F$ contributes to the mechanical acceleration. In turn, $F$ and the relative velocity $v_{\mathrm{rel}}$ along the element axis determine the rate of change of the force
 
 $$
 \dot F=k\,v_{\mathrm{rel}}-\frac{k}{c}F.
 $$
 
-A spring in series with a viscous damper makes the force itself a state, because the two share one force while their deflections differ. Here $k$ and $c$ are the scalar series stiffness and series damping of that element, and $v_{\mathrm{rel}}$ is the relative velocity of its two ends along the acting axis. The time constant is $c/k$. Lower-case $k$ and $c$ denote element-level scalars throughout this chapter, while capital $M$, $C$ and $K$ denote system-level matrices only.
-
-The nonlinear force-state equation is derived in [Point-to-point series spring–bilinear damper](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) and enters the same internal-state block.
+Here $k>0$ is the spring stiffness and $c>0$ the viscous damping coefficient. At zero relative velocity, $F$ decays with time constant $c/k$. Sections 4.6 and 5.3 use this example to illustrate how the two methods treat rapid decay. The [bilinear damper in series with a spring](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) couples to the motion in the same way through a nonlinear force equation.
 
 ### 1.2 Second-order mechanical equation
 
@@ -62,7 +62,7 @@ This form is natural for Euclidean coordinates in which displacement, velocity a
 
 ### 1.3 Coordinate second-order form
 
-The transformation below gives second-order equations for the configuration coordinates and retains the first-order equations for the internal variables $z$. ORVD's Newmark and Zhai solvers require mechanical coordinates. The [current implementation](../../../libs/integrators/README.md#公共调用) supports only the forces in series elements as internal variables.
+ORVD's Newmark and Zhai solvers require mechanical coordinates. The change of variables affects only the mechanical motion. Each component of $z$ still evolves according to the first-order equations of section 1.1.
 
 Define the coordinate velocity and the coordinate acceleration
 
@@ -92,7 +92,7 @@ $$
 
 Here $a$ and $g$ are the $\dot v$ and $\dot z$ parts of the right-hand side in section 1.1, and $N^{+}(q)$ is the left pseudo-inverse of the rate map; see section 3.1 of [Multibody equations of motion](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md). On an exact solution $s$ lies in the range of $N(q)$ and $N^{+}$ recovers the physical velocity exactly. Newton trials and explicit predictions produce values of $s$ outside that range, for example a quaternion block with a radial component along $q$; $N^{+}$ then projects $s$ onto the range before recovering the velocity. This extension permits trials with non-tangent coordinate velocities within the valid configuration domain and agrees with the original equation on exact solutions; it does not enlarge the domains of the rate maps, contact geometry or other physical evaluations.
 
-$B$ is evaluated in this order: recover the physical velocity through $N^{+}$, evaluate the complete right-hand side of section 1.1, take $\dot v$ and $\dot z$, and let the multibody model map $\dot v$ to the coordinate second derivative. The mass matrix appears only inside forward dynamics, the articulated-body algorithm of section 6 of the multibody chapter; the integration formulas themselves never form or solve with a mass matrix.
+First recover $v$ from $s$, then evaluate the complete right-hand side of section 1.1 to obtain $\dot v$ and $\dot z$ together. The differentiated rate map gives $B$ from $\dot v$, while $\dot z$ gives $G$ directly. The mass matrix enters only through forward dynamics, described by the articulated-body algorithm in section 6 of the multibody chapter. The integration formulas themselves neither form the mass matrix nor solve a linear system with it.
 
 The price of the coordinate form is that the discrete equations no longer preserve the stored quaternion norm. For each quaternion block, the exact flow satisfies $q^{\mathsf T}s=0$ and keeps the stored norm constant, whereas a discrete update generally lets it drift. ORVD projects quaternions back to their reference norm at every accepted endpoint, as described in section 4.4. Zero-norm quaternions and the singular pitch domain of Ball-RPY are rejected by geometry and rate-map domain checks; the integrator does not repair them.
 
@@ -109,7 +109,7 @@ $$
 
 A local error estimate in such a weighted norm determines step-size adaptation. Different methods use different error estimators and controllers, so equal `rtol` and `atol` values do not imply equal global errors.
 
-In ORVD the relative tolerance is common to all components and the absolute tolerance is given per component.
+BDF and Radau5 use one relative tolerance for all components and an absolute tolerance for each component.
 
 ## 2. BDF: implicit linear multistep methods
 
@@ -380,7 +380,7 @@ $$
 \lVert\mathcal R\rVert_{\rho}=\max_i\frac{\lvert\mathcal R_i\rvert}{\rho_i}.
 $$
 
-If the predictor already satisfies $\lVert\mathcal R\rVert_{\rho}\le1$, it is accepted without iteration. This branch is part of the scheme: an accepted endpoint satisfies the endpoint equation only in the sense of the scales.
+If the predictor satisfies $\lVert\mathcal R\rVert_{\rho}\le1$, it is accepted immediately. The correction is zero at this point, so tightening the correction scales cannot affect this decision.
 
 Otherwise each iteration forms a fresh forward-difference $\partial\mathcal R/\partial x$ at the current iterate. The nominal increment of column $j$ is
 
@@ -398,7 +398,7 @@ $$
 \delta_j=r_j\,\hat\delta_j,
 $$
 
-solved by fully pivoted LU, after which $x\leftarrow x+\delta$. The correction is measured by its effect on the endpoint position and coordinate velocity:
+Solve by fully pivoted LU and set $x\leftarrow x+\delta$. The acceleration correction $\delta b$ changes the endpoint position and coordinate velocity through the updates of section 4.2. The correction $\delta z$ acts directly on the internal variables. These three changes give the correction norm
 
 $$
 \lVert\delta\rVert_{\mathrm{corr}}=
@@ -411,13 +411,13 @@ $$
 
 where $\pi_i$, $\sigma_i$ and $\zeta_k$ are the position-correction, coordinate-velocity-correction and internal-variable-correction scales. An iterate is accepted when $\lVert\mathcal R\rVert_{\rho}\le1$ and $\lVert\delta\rVert_{\mathrm{corr}}\le1$.
 
-The scales are given per coordinate family: translation, angle, quaternion and force each carry one set of scalars. The four quaternion components of a free body take the quaternion family and its three translational components the translation family; revolute and Ball-RPY coordinates take the angle family and prismatic coordinates the translation family; internal variables take the force family. The quaternion-family scalars are multiplied by the stored quaternion norm of the body at the latest successful initialization, so that the criteria match the stored dimension; initialization here includes synchronization. The reference magnitude $r_j$ is the acceleration reference for coordinates and the force reference for internal variables. These scales only determine the scaling of the Newton system, the stopping of the iteration and the difference perturbations; they are not global tolerances on the physical response.
+Each scale has the units of the quantity it measures. For the mechanical coordinates, the correction scales refer to $q$ and $s=\dot q$, while the residual scales and reference magnitudes refer to the coordinate acceleration $b$. Translation, angle and quaternion coordinates have separate scales. Quaternion scales are multiplied by the stored norm of the corresponding block at the last successful initialization. For an internal variable, the residual in section 4.2 is the state increment minus the trapezoidal approximation to the integral of its rate. Thus the correction scale, residual scale and reference magnitude for each $z_k$ all have the units of $z_k$.
 
 When the iteration limit is reached without acceptance, the attempt is rejected and handled by section 4.5. A singular difference matrix, non-finite values and failures of the right-hand side or projection evaluations are not recoverable.
 
 ### 4.4 Endpoint projection
 
-After acceptance, each free-body quaternion block receives a paired projection of position and coordinate velocity:
+Once the candidate passes the acceptance test, project the position and coordinate velocity of each free-body quaternion block together
 
 $$
 \hat q=\frac{q_1}{\lVert q_1\rVert}\,\lVert q_{\mathrm{ref}}\rVert,
@@ -427,7 +427,7 @@ $$
 
 The position is rescaled to the reference norm. The coordinate velocity is first recovered as a physical angular velocity on the unprojected configuration and then mapped back on the projected configuration, so the physical angular velocity is unchanged and $\hat s$ is orthogonal to $\hat q$. Other coordinate blocks are not projected. $q_{\mathrm{ref}}$ is the stored quaternion at the latest successful initialization.
 
-When the projection actually changes the candidate, $B$ and $G$ are evaluated once more at the projected endpoint; otherwise the endpoint derivatives from the last residual evaluation of the converged iteration are kept. The history $b_1$, $g_1$ always contains the actual $B$, $G$ at the accepted endpoint. Without a projection change, the difference between the acceleration unknown and $B$ is bounded by the acceleration residual scales. With a change, that difference also includes the change in the derivative caused by projection, and history uses the newly evaluated values. $G$ itself is not a Newton unknown.
+If projection changes the candidate, reevaluate $B$ and $G$ at the projected endpoint. Otherwise retain the derivatives from the last residual evaluation. The values $b_1$ and $g_1$ carried into the next step are always $B$ and $G$ at the accepted endpoint. The residual scales bound the difference between the acceleration unknown and $B$ only before projection. The endpoint state determines $G$ directly.
 
 ### 4.5 Bounded step recovery
 
@@ -444,9 +444,13 @@ Each retry solves the same endpoint equations of section 4.2 with the actual ste
 
 ### 4.6 Mathematical properties and conditions of applicability
 
-- The trapezoidal rule is second order, A-stable and not L-stable. For the linear undamped oscillator $\ddot u=-\omega^2u$, $\omega>0$, the spectral radius of the amplification matrix equals 1 for every $h\omega$: the scheme is unconditionally stable without algorithmic dissipation, with relative phase error $O((h\omega)^2)$ as $h\omega\to0$. Such high-frequency oscillations receive no additional algorithmic damping; this does not exclude the effect of physical damping.
-- For a stiff first-order decay $\dot z=-\lambda z$, the one-step amplification factor is $(1-h\lambda/2)/(1+h\lambda/2)$. When $h\lambda\gg1$ it tends to $-1$, so stiff Maxwell modes persist with alternating sign instead of being suppressed.
-- Second-order accuracy requires a sufficiently smooth solution and corresponding control of nonlinear solution error; the amplification factors and stability analysis above concern linear equations and unprojected coordinate updates. For a multibody system they characterize the underlying scheme. Endpoint projection, contact switching and force-law kinks, finite Newton scales including zero-iteration acceptance, and the variable steps introduced by recovery must all be included when assessing the actual error.
+**Underlying scheme.** With exact endpoint solves and no projection, the trapezoidal rule is second order and A-stable but lacks L-stability. For the linear undamped oscillator $\ddot u=-\omega^2u$, $\omega>0$, the spectral radius of the amplification matrix equals 1 for every $h\omega$. The scheme is unconditionally stable with no algorithmic dissipation. Its relative phase error is $O((h\omega)^2)$ as $h\omega\to0$.
+
+At zero relative velocity the Maxwell element in section 1.1 satisfies $\dot z=-\lambda z$ with $z=F$ and $\lambda=k/c$. The trapezoidal amplification factor is $(1-h\lambda/2)/(1+h\lambda/2)$. It approaches $-1$ when $h\lambda\gg1$, so a rapidly decaying mode can persist with alternating sign in the numerical solution.
+
+**Accuracy of the solve.** For the same decay equation the predictor is $z_1^{(0)}=(1-h\lambda)z_0$. Substitution into the endpoint equation of section 4.2 gives an absolute residual of $(h\lambda)^2\lvert z_0\rvert/2$. Reducing the step size makes it easier for the predictor to pass a fixed residual test. If every step accepts the predictor directly, the internal variable follows the explicit Euler recurrence and generally has only first-order accuracy. Since section 4.3 takes $b_1^{(0)}=b_0$, accepting the predictor directly also gives the explicit Euler update $s_1=s_0+h b_0$ for the coordinate velocity before projection.
+
+Observing second-order convergence on a smooth interval requires corresponding control of the nonlinear solution error as the step size decreases. The actual error in a multibody system also depends on endpoint projection, contact switching, force-law kinks and the step sizes taken during recovery.
 
 ### 4.7 Comparison with the classical form
 
@@ -514,7 +518,7 @@ s_1=s_0+h\left(\frac32 b_0-\frac12 b_{-1}\right),
 z_1=z_0+h\left(\frac32 g_0-\frac12 g_{-1}\right).
 $$
 
-The first step, and any step whose actual size differs from the previous one, uses the self-starting form
+The first step after initialization or synchronization and any step whose actual size differs from the preceding one use the startup formula
 
 $$
 q_1=q_0+h s_0+\frac{h^2}{2}\,b_0,
@@ -526,14 +530,30 @@ $$
 
 that is, $\varphi=\psi=0$ and explicit Euler for the internal variables. After forming $q_1$ and $s_1$, the endpoint projection of section 4.4 is applied first, and $B$ and $G$ are then evaluated once at the projected endpoint to become the history of the next step. Each successful step evaluates the complete right-hand side once, with no Newton iteration or difference Jacobian construction.
 
-Because forward dynamics supplies the acceleration, the scheme stays explicit without a diagonal mass matrix; forward dynamics still performs linear algebra internally. Inside every right-hand-side evaluation, load computations that do not depend on one another can proceed concurrently; this is a structural property of the right-hand side shared by all five method options. A Zhai step also includes the state recurrence, coordinate conversion, endpoint projection and accepted-state commit.
+Forward dynamics supplies the acceleration directly, so the time update remains explicit even for a nondiagonal mass matrix. Forward dynamics itself still involves linear algebra.
 
 ### 5.3 Mathematical properties and conditions of applicability
 
-- For smooth problems within the stable step-size range, a regular step has local state error $O(h^3)$ and global order two. A startup step has local state error $O(h^2)$ in velocity and internal variables; second-order accuracy can be retained if the number of startups in a fixed time interval stays bounded under step refinement. A fixed control-event schedule meets this counting condition but still requires smoothness within each segment, stable error propagation and consistent event handling. If every step restarts because its size changes, velocity and internal variables continually use Euler updates and the order generally falls to one.
-- The bound $h\omega_{\max}<2$ of section 5.1 applies to decoupled undamped oscillators. An isolated Maxwell internal-variable decay $\dot z=-(k/c)z$ advanced by AB2 requires $0<h<c/k$ for decay stability. Once mechanics and internal variables are coupled, the actual restriction must be analyzed through the augmented amplification matrix of the complete recurrence, rather than by checking isolated subproblems or the spectrum of the first-order physical Jacobian alone.
-- The absence of algorithmic dissipation applies only to normal uniform-step recurrences for undamped linear mechanical oscillators; it does not extend to general internal-variable coupling, startup or updates after projection.
-- Endpoint projection, contact switching and force-law kinks likewise make the actual error depart from these asymptotic statements.
+**Accuracy over a finite interval.** On a smooth interval the local state error is $O(h^3)$ for a regular step and $O(h^2)$ in velocity and internal variables for a startup step. The overall order can remain two if the number of startups on a fixed time interval stays bounded under refinement, errors propagate stably and events are handled consistently. A fixed event schedule meets the counting condition. If synchronization or step-size changes force a restart at every step, velocity and internal variables follow Euler updates throughout and the order generally drops to one. Endpoint projection, contact switching and force-law kinks also affect the actual error.
+
+**Stability of the uniform-step recurrence.** The bound $h\omega_{\max}<2$ in section 5.1 applies to decoupled undamped oscillators. For the isolated decay of the Maxwell force in section 1.1, the second-order Adams–Bashforth recurrence requires $0<h<c/k$ for decay. When mechanical motion and internal variables are coupled, stability depends on the full recurrence including its history.
+
+**Periodic restarts.** Clearing the history can change long-term stability even when the physical state is continuous. Consider the undamped oscillator $\ddot q=-\omega^2q$ with constant step size $h$. Clear the history every $m\ge1$ steps, leaving the equations and state unchanged and applying no projection. Write $r=\omega h>0$ and $w_n=h s_n$. The startup step of section 5.2 gives
+
+$$
+\begin{bmatrix}q_1\\w_1\end{bmatrix}
+=\begin{bmatrix}1-r^2/2&1\\-r^2&1\end{bmatrix}
+\begin{bmatrix}q_0\\w_0\end{bmatrix}.
+$$
+
+Subtracting the update for $w$ from the position update gives $q_{n+1}-w_{n+1}=(1+r^2/2)q_n$ for both startup and regular steps. After startup, $(q_n,q_{n-1})$ and $(q_n,w_n)$ are therefore equivalent coordinates. The regular step reduces to $q_{n+1}=(2-r^2)q_n-q_{n-1}$, whose recurrence matrix has determinant 1. The map $P_m$ from $(q_0,w_0)$ to $(q_m,w_m)$ therefore has the same determinant as the startup matrix. Since this determinant is the product of the two eigenvalues, it gives a lower bound on the spectral radius.
+
+$$
+\det P_m=1+\frac{r^2}{2},\qquad
+\rho(P_m)\ge\sqrt{1+\frac{r^2}{2}}>1.
+$$
+
+Even for $0<r<2$, repeating this cycle at fixed step size admits a growing mode. If the restart period $mh$ and the final time are fixed as the step size decreases, the restart count stays constant and the phase-plane area grows by a factor of $1+O(h^2)$ per period. Long-term growth is therefore compatible with second-order convergence over a fixed time interval.
 
 ### 5.4 Comparison with the classical form
 
@@ -558,7 +578,7 @@ Sample times do not become integration stops. Samples inside an interval are lin
 
 ### 6.3 Initialization and synchronization
 
-Initialization does not repair an invalid state: the coordinate velocity of a quaternion block must be orthogonal to the stored quaternion. Every successful initialization, including the synchronization after a change of external inputs, evaluates $B$ and $G$ at the given state, takes the given quaternions as the projection reference and re-expands the quaternion scales with their norms. Newmark restores the planned step to $H$; Zhai clears its two-step history, so the next step uses the self-starting form.
+At initialization the coordinate velocity of each quaternion block must be orthogonal to the stored quaternion. On initialization or explicit synchronization, both methods take the supplied quaternions as projection references and reevaluate $B$ and $G$ with the supplied state and inputs. Newmark expands the quaternion scales using the new reference norms and restores the planned step size to $H$. Zhai clears its two-step history and uses the startup formula on the next step.
 
 ## 7. Method comparison and source map
 
@@ -567,17 +587,18 @@ Initialization does not repair an invalid state: the coordinate velocity of a qu
 | CVODE BDF | First-order $\dot y=f(t,y)$ | 1–2 or 1–5 | Implicit | BDF1–2 are A-stable | Multistep history |
 | Radau5 | First-order $\dot y=f(t,y)$ | 5 | Three-stage fully implicit | A-stable and L-stable | One-step stages and linearization history |
 | Newmark average acceleration | Coordinate second-order $(q,s,z)$ | 2 | Implicit, full Newton | Underlying trapezoidal scheme is A-stable; no algorithmic dissipation for undamped oscillators | One-step endpoint derivatives |
-| Zhai | Coordinate second-order $(q,s,z)$ | 2 | Explicit | Conditionally stable | Two-step acceleration history |
+| Zhai | Coordinate second-order $(q,s,z)$ | 2 | Explicit | Conditionally stable | $B$ and $G$ at consecutive endpoints |
 
-The orders and stability properties in the table refer to the underlying schemes under the conditions stated in their respective sections. Within their respective ranges of applicability, BDF and Radau5 solve the first-order system directly, while Newmark and Zhai solve the same equations of motion after the change of coordinates in section 1.3. The public system-integration configuration requires an explicit choice among the five options. The library has no implicit default method.
+The orders and stability properties in the table apply to the underlying schemes under the conditions given in each section. ORVD offers CVODE BDF with a maximum order of two or five. All five options advance the same equations of motion. The [caller selects the method explicitly](../../../libs/integrators/README.md#公共调用).
 
 | Theoretical object | Main implementation |
 |---|---|
+| Trial state and complete right-hand side | [`SystemRhsBridge::CalcTimeDerivatives`](../../../libs/integrators/src/system_rhs_bridge.cc) passes the trial state to [`CompiledSystemPlan::CalcStateTimeDerivatives`](../../../libs/system_assembly/src/compiled_system_plan.cc), which combines the [multibody derivatives](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) with the internal state derivatives |
 | Conversion between coordinate and physical states, evaluation of $B$ and $G$, endpoint projection, sampling interpolation | `MakeCoordinateState`, `CopyPhysicalState`, `Evaluate`, `ProjectEndpoint` and `CopyLinearlyInterpolatedPhysicalState` of `SystemCoordinateProblem` in [`system_coordinate_problem.cc`](../../../libs/integrators/src/system_coordinate_problem.cc) |
 | Rate map, left pseudo-inverse and coordinate second derivative | `MapGeneralizedVelocitiesToPositionDerivatives`, `MapGeneralizedPositionDerivativesToVelocities` and `MapGeneralizedVelocityDerivativesToPositionSecondDerivatives` of `MultibodyModel` in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | Accepted state, candidate state, projection reference and endpoint commit | `CoordinateCoreState` in [`coordinate_core_state.h`](../../../libs/integrators/src/coordinate_core_state.h) |
 | Newmark residual, predictor, difference Jacobian, scaled Newton and correction norm | `Residual`, `Solve`, `CorrectionNorm` and `Advance` in the `NewmarkCore` implementation, [`newmark_core.cc`](../../../libs/integrators/src/newmark_core.cc) |
-| Expansion of the four scale families to coordinates | `NewmarkCoordinateLayout::Expand` in [`newmark_coordinate_layout.cc`](../../../libs/integrators/src/newmark_coordinate_layout.cc) |
+| Expansion of mechanical coordinate scales and assembly of internal state scales for Newmark | [`NewmarkCoordinateLayout::Expand`](../../../libs/integrators/src/newmark_coordinate_layout.cc) |
 | Bounded step recovery | `NewmarkRecoveryStepPolicy` in [`coordinate_step_policy.h`](../../../libs/integrators/src/coordinate_step_policy.h) |
 | Zhai regular and self-starting steps | `AdvanceOneStep` in the `ZhaiCore` implementation, [`zhai_core.cc`](../../../libs/integrators/src/zhai_core.cc) |
 | Time grid, stop steps, publication, sampling and synchronization | `ChooseStep`, `Advance`, `CopyDenseState` and `Reinitialize` of `BasicCoordinateAdvancerImplementation` in [`basic_coordinate_advancer.h`](../../../libs/integrators/src/basic_coordinate_advancer.h); the endpoint-time criteria in [`coordinate_step_time.h`](../../../libs/integrators/src/coordinate_step_time.h) |

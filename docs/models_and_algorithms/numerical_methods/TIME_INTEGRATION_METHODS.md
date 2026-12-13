@@ -2,13 +2,15 @@
 
 # BDF、Radau5、Newmark 与 Zhai 时间积分方法
 
-本文说明 BDF、三阶段五阶 Radau IIA、Newmark 平均加速度法与 Zhai 简单显式法如何把连续动力学方程推进为离散状态，并讨论它们的误差、稳定性以及与 ORVD 状态结构的相容关系。ORVD 实现了五个方法选项：最大阶数为 2 与 5 的 CVODE BDF、Radau5、带有界缩步恢复的 Newmark 平均加速度法和 Zhai 简单显式法，五者都由同一个公共系统积分配置显式选择。BDF 与 Radau5 直接作用于一阶状态；Newmark 与 Zhai 作用于第 1.3 节的坐标二阶形式。第 4.1、5.1 节的经典理论中未被 ORVD 采用的部分标为 **仅理论**。
+同一组动力学方程可以有两种积分形式。BDF 和三阶段五阶 Radau IIA（Radau5）直接推进一阶状态方程。Newmark 平均加速度法和 Zhai 简单显式法把机械运动写成坐标的二阶方程，与内变量的一阶方程联立推进。
+
+本篇先说明两种形式之间的变换，再分别讨论各方法的离散、精度与稳定性，最后说明步内采样和输入改变后的处理。第 4.1、5.1 节中 ORVD 未采用的经典形式标为 **仅理论**。
 
 ## 1. 方程形态与共同记号
 
 ### 1.1 一阶状态方程
 
-本篇沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)的量，只作一处替换：该篇记作 $x$ 的连续状态，本篇按一阶初值问题的通用写法记作 $y$；其维数记作 $n_x$，与该篇的 $n_q$、$n_v$ 同族。大写 $N$ 在本篇只表示位置导数映射 $N(q)$。
+沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)第 5.1 节的连续状态 $x$，本篇按一阶初值问题的惯例将它记为 $y$，维数记为 $n_x$。
 
 BDF 和 Radau5 直接作用于一阶初值问题
 
@@ -34,17 +36,15 @@ N(q)v\\a(t,q,v,z)\\g(t,q,v,z)
 \end{bmatrix}.
 $$
 
-其中 $q$ 是广义位置，$v$ 是广义速度，$z$ 汇集力律的内变量，各自满足一阶方程。自由体以四元数表示姿态时，$q$ 与 $v$ 不等维，位形运动学为 $\dot q=N(q)v$，不能把完整状态简化成 $\dot q=v$。
+$q$ 是广义位置，$v$ 是广义速度。自由体以四元数表示姿态时，二者维数不同，位置导数由 $\dot q=N(q)v$ 给出。其余连续状态 $z$ 满足一阶方程 $\dot z=g(t,q,v,z)$。
 
-这个右端的各部分落在不同模块。多体部分 $[q;v]\mapsto[N(q)v;\dot v]$ 由 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) 中的 `MultibodyModel::CalcStateTimeDerivatives` 表达。含 $z$ 块的完整 $[q;v;z]$ 导数由 [`compiled_system_plan.cc`](../../../libs/system_assembly/src/compiled_system_plan.cc) 中的 `CompiledSystemPlan::CalcStateTimeDerivatives` 装配；[`system_rhs_bridge.cc`](../../../libs/integrators/src/system_rhs_bridge.cc) 中的 `SystemRhsBridge::CalcTimeDerivatives` 把积分器给出的 $(t,y)$ 写入试算上下文，再转交该装配。以线性 Maxwell 元件为例，其力元定义与力状态方程见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 的 `SeriesSpringViscousDamper`，该力状态的导数在 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 的 `VehicleForcePlan::CalcAppliedForces` 中形成：
+加速度 $a$ 与内变量导数 $g$ 在同一时刻、同一试算状态上求值。以[线性 Maxwell 元件](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)为例，当前内力 $F$ 影响机械加速度，而 $F$ 和两端沿作用轴的相对速度 $v_{\mathrm{rel}}$ 共同决定内力的变化率
 
 $$
 \dot F=k\,v_{\mathrm{rel}}-\frac{k}{c}F.
 $$
 
-弹簧与阻尼串联时二者共享同一个力而变形不同，因此力本身成为状态。式中 $k$、$c$ 是该力元的标量串联刚度与串联阻尼，$v_{\mathrm{rel}}$ 是两端沿作用轴的相对速度，时间常数为 $c/k$。本篇小写 $k$、$c$ 专指力元级标量，大写 $M$、$C$、$K$ 只表示系统级矩阵。
-
-非线性内力方程见[点对点串联弹簧—双斜率阻尼力元](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)，其力状态进入同一内变量块。
+这里 $k>0$ 和 $c>0$ 分别是弹簧刚度和黏性阻尼系数。两端相对静止时，$F$ 以时间常数 $c/k$ 衰减。第 4.6、5.3 节将用这个例子说明两种方法如何处理快速衰减。[双斜率阻尼元件](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)的内力方程虽为非线性，仍以同样的方式与机械运动耦合。
 
 ### 1.2 二阶机械方程
 
@@ -62,7 +62,7 @@ $$
 
 ### 1.3 坐标二阶形式
 
-下述变换将位形坐标的方程写成二阶形式，保留内变量 $z$ 的一阶方程。ORVD 的 Newmark 与 Zhai 求解器要求系统具有机械坐标。若系统带有内变量，[当前实现](../../../libs/integrators/README.md#公共调用)只支持串联元件的内力。
+ORVD 的 Newmark 与 Zhai 求解器要求系统具有机械坐标。变换只涉及机械运动，$z$ 的各分量仍按第 1.1 节的一阶方程演化。
 
 定义坐标速度与坐标加速度
 
@@ -92,7 +92,7 @@ $$
 
 这里 $a$、$g$ 是第 1.1 节右端的 $\dot v$ 与 $\dot z$ 分量，$N^{+}(q)$ 是速率映射的左伪逆，见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.1 节。在精确解上 $s$ 位于 $N(q)$ 的值域内，$N^{+}$ 恰好还原物理速度。Newton 试算和显式预测会产生不在该值域内的 $s$，例如四元数块带有沿 $q$ 方向的径向分量；此时 $N^{+}$ 先把 $s$ 投到值域上再还原速度。这一延拓允许在合法位形域内使用非切向的坐标速度试算，并在精确解上与原方程一致；它不扩大速率映射、接触几何或其他物理求值的定义域。
 
-$B$ 的求值顺序是：由 $N^{+}$ 还原物理速度，按第 1.1 节求完整右端，取出 $\dot v$ 与 $\dot z$，再由多体模型把 $\dot v$ 映为坐标二阶导。质量矩阵只出现在前向动力学内部，即多体篇第 6 节的铰接体算法；积分公式本身不形成也不求解质量矩阵。
+实际求值时，先由 $s$ 还原 $v$，再用第 1.1 节的完整右端同时求得 $\dot v$ 和 $\dot z$。将 $\dot v$ 代入坐标加速度公式得到 $B$，而 $\dot z$ 直接给出 $G$。质量矩阵只出现在前向动力学内部，见多体篇第 6 节的铰接体算法。积分公式本身无需形成质量矩阵或以它为系数求解线性方程。
 
 坐标形式的代价是四元数的存储范数不再由离散方程保证。对每个四元数块，精确流满足 $q^{\mathsf T}s=0$，存储范数守恒；离散更新一般会使范数漂移。ORVD 在每个接受端点把四元数投影回参考范数，见第 4.4 节。零范数四元数以及 Ball-RPY 俯仰奇异域由几何与速率映射的定义域检查拒绝，积分器不作修复。
 
@@ -109,7 +109,7 @@ $$
 
 局部误差估计在这种加权范数下决定步长调整。不同方法使用的误差估计器与控制器并不相同，因此相同的 `rtol` 和 `atol` 不代表相同的全局误差。
 
-ORVD 的相对容差对全部分量取同一个值，绝对容差逐分量给出。
+BDF 和 Radau5 对全部分量使用同一个相对容差，绝对容差逐分量给出。
 
 ## 2. BDF：隐式线性多步法
 
@@ -380,7 +380,7 @@ $$
 \lVert\mathcal R\rVert_{\rho}=\max_i\frac{\lvert\mathcal R_i\rvert}{\rho_i}.
 $$
 
-若预测值已满足 $\lVert\mathcal R\rVert_{\rho}\le1$，不迭代即接受。这一分支属于格式的一部分：被接受的端点只在尺度意义下满足端点方程。
+若预测值满足 $\lVert\mathcal R\rVert_{\rho}\le1$，则直接接受。此时修正量为零，收紧修正尺度不会改变这一判断。
 
 否则每次迭代都在当前迭代点重新形成 $\partial\mathcal R/\partial x$ 的前向差分。第 $j$ 列的名义增量为
 
@@ -398,7 +398,7 @@ $$
 \delta_j=r_j\,\hat\delta_j,
 $$
 
-以全主元 LU 求解后令 $x\leftarrow x+\delta$。修正量按它对端点位置与坐标速度的作用度量：
+以全主元 LU 求解后令 $x\leftarrow x+\delta$。加速度修正 $\delta b$ 通过第 4.2 节的更新式改变端点位置和坐标速度，内变量修正 $\delta z$ 直接改变端点内变量。三者合成修正范数
 
 $$
 \lVert\delta\rVert_{\mathrm{corr}}=
@@ -411,13 +411,13 @@ $$
 
 $\pi_i$、$\sigma_i$、$\zeta_k$ 分别为位置修正、坐标速度修正与内变量修正尺度。迭代在 $\lVert\mathcal R\rVert_{\rho}\le1$ 且 $\lVert\delta\rVert_{\mathrm{corr}}\le1$ 时接受。
 
-尺度按坐标族给出：平动、角度、四元数、力四族各有一组标量。自由体的四个四元数分量取四元数族，三个平动分量取平动族；转动副与 Ball-RPY 坐标取角度族，移动副取平动族；内变量取力族。四元数族的标量乘以该刚体存储四元数在最近一次成功初始化时的范数，使判据与存储量纲一致；这里的初始化包括同步。参考量级 $r_j$ 对坐标取加速度参考，对内变量取力参考。这些尺度只决定 Newton 系统的缩放、迭代的停止与差分扰动，不是物理响应的全局容差。
+各尺度的量纲由它所度量的量决定。机械部分的修正尺度对应 $q$ 和 $s=\dot q$，残差尺度和参考量级对应坐标加速度 $b$。平动、角度、四元数分别取值，四元数的尺度还要乘以最近一次成功初始化时该块的存储范数。对于内变量，残差是第 4.2 节中状态增量与梯形积分值之差，因此每个 $z_k$ 的修正尺度、残差尺度和参考量级都与 $z_k$ 同量纲。
 
 迭代达到上限仍未接受时，本次尝试被拒绝并交给第 4.5 节处理。差分矩阵奇异、出现非有限值、右端或投影求值失败都不属于可恢复情形。
 
 ### 4.4 端点投影
 
-迭代接受后，对每个自由体的四元数块做位置与坐标速度的配对投影：
+候选状态满足接受判据后，对每个自由体的四元数块做位置与坐标速度的配对投影
 
 $$
 \hat q=\frac{q_1}{\lVert q_1\rVert}\,\lVert q_{\mathrm{ref}}\rVert,
@@ -427,7 +427,7 @@ $$
 
 位置按比例缩放回参考范数；坐标速度先在投影前的位形上还原为物理角速度，再在投影后的位形上映回坐标速度，所以物理角速度不变，且 $\hat s$ 与 $\hat q$ 正交。其他坐标块不参与投影。$q_{\mathrm{ref}}$ 是最近一次成功初始化时的存储四元数。
 
-投影实际改变了候选状态时，在投影后的端点重新求一次 $B$、$G$；未改变时，沿用收敛迭代最后一次残差求值得到的端点导数。已接受端点的历史 $b_1$、$g_1$ 始终取接受端点的真实 $B$、$G$。未发生投影改变时，加速度未知量与 $B$ 的差由加速度残差尺度约束；发生改变时，两者还包含投影引起的导数变化，历史以重新求值的结果为准。$G$ 本身不是 Newton 未知量。
+若投影改变了候选状态，就在投影后的端点重新求 $B$、$G$，否则沿用最后一次残差求值时得到的导数。下一步使用的 $b_1$、$g_1$ 始终是接受端点的 $B$、$G$。加速度未知量与 $B$ 之差只在投影前受残差尺度约束，$G$ 则由端点状态直接求得。
 
 ### 4.5 有界缩步恢复
 
@@ -444,9 +444,13 @@ $$
 
 ### 4.6 数学性质与适用条件
 
-- 梯形法则是二阶、A 稳定、非 L 稳定的。对线性无阻尼振子 $\ddot u=-\omega^2u$、$\omega>0$，放大矩阵的谱半径对任意 $h\omega$ 都等于 1：无条件稳定且没有算法耗散，相对相位误差在 $h\omega\to0$ 时为 $O((h\omega)^2)$。因此，这类高频振荡不会得到额外的算法衰减；这不排除物理阻尼本身的作用。
-- 对刚性的一阶衰减 $\dot z=-\lambda z$，单步放大因子为 $(1-h\lambda/2)/(1+h\lambda/2)$。当 $h\lambda\gg1$ 时它趋于 $-1$，刚性 Maxwell 模态以交替符号保留，而不是被压低。
-- 二阶结论要求解足够光滑，且非线性求解误差得到相应控制；上述放大因子与稳定性分析针对线性方程和未经投影的坐标更新。用于多体系统时，它们刻画的是基础格式。端点投影、接触切换与力律折点、有限的 Newton 尺度包括零迭代接受，以及缩步恢复带来的变步长，都须在分析实际误差时计入。
+**基础格式。** 端点方程精确求解且不作投影时，梯形法则为二阶、A 稳定、非 L 稳定。对线性无阻尼振子 $\ddot u=-\omega^2u$、$\omega>0$，放大矩阵的谱半径对任意 $h\omega$ 都等于 1，因而无条件稳定且没有算法耗散。相对相位误差在 $h\omega\to0$ 时为 $O((h\omega)^2)$。
+
+第 1.1 节中两端相对静止的 Maxwell 元件满足 $\dot z=-\lambda z$，其中 $z=F$、$\lambda=k/c$。梯形法则的单步放大因子为 $(1-h\lambda/2)/(1+h\lambda/2)$。当 $h\lambda\gg1$ 时它趋于 $-1$，快速衰减的模态在数值解中可能交替变号而迟迟不消失。
+
+**求解精度。** 同一衰减方程的预测值为 $z_1^{(0)}=(1-h\lambda)z_0$。代入第 4.2 节的端点方程，残差绝对值为 $(h\lambda)^2\lvert z_0\rvert/2$。减小步长会使预测值更容易通过固定的残差判据。若每步都直接接受预测值，内变量就按显式 Euler 公式递推，通常只有一阶精度。由于第 4.3 节取 $b_1^{(0)}=b_0$，直接接受预测值时，投影前的坐标速度也按显式 Euler 公式更新为 $s_1=s_0+h b_0$。
+
+要在光滑区间观察到二阶收敛，非线性求解误差也须随步长减小而得到相应控制。分析多体系统的实际误差时，还要考虑端点投影、接触切换、力律折点与缩步后的实际步长。
 
 ### 4.7 与经典形式的对照
 
@@ -514,7 +518,7 @@ s_1=s_0+h\left(\frac32 b_0-\frac12 b_{-1}\right),
 z_1=z_0+h\left(\frac32 g_0-\frac12 g_{-1}\right).
 $$
 
-首步以及实际步长与上一步不同的步改用自启动式
+初始化或同步后的第一步采用自启动式。若本步与上一步的实际步长不同，也按此式推进
 
 $$
 q_1=q_0+h s_0+\frac{h^2}{2}\,b_0,
@@ -526,14 +530,30 @@ $$
 
 即 $\varphi=\psi=0$ 与内变量的显式 Euler。形成 $q_1$、$s_1$ 后先做第 4.4 节的端点投影，再在投影后的端点求一次 $B$、$G$，作为下一步的历史。每个成功步求一次完整右端，不进行 Newton 迭代，也不形成差分 Jacobian。
 
-加速度由前向动力学给出，所以不需要对角质量阵也保持了显式性；前向动力学内部仍有线性代数运算。每次右端求值内部，互不依赖的载荷计算可以同时进行；这是右端的结构性质，五个方法选项共用。一个 Zhai 步还包括状态递推、坐标转换、端点投影与接受态提交。
+前向动力学直接给出加速度，因此质量矩阵即使非对角，时间递推仍是显式的。前向动力学本身仍需做线性代数运算。
 
 ### 5.3 数学性质与适用条件
 
-- 在光滑问题和稳定步长域内，常规步的局部状态误差为 $O(h^3)$，全局二阶。启动步的速度和内变量有 $O(h^2)$ 的局部状态误差；若固定时间窗内的启动次数在步长加密时保持有界，仍可保持二阶。固定的控制事件日程符合这一计数条件，但各段仍须满足光滑性、稳定传播及一致的事件处理条件。若每一步都因变步而重新启动，速度和内变量持续使用 Euler 更新，一般退为一阶。
-- 第 5.1 节的 $h\omega_{\max}<2$ 适用于可解耦的无阻尼振子。孤立的 Maxwell 内变量衰减 $\dot z=-(k/c)z$ 由 AB2 推进，其衰减稳定区间要求 $0<h<c/k$。机械与内变量联立后，实际限制应由完整递推的增广放大矩阵分析，不能只检查各孤立子问题或一阶物理 Jacobian 的谱。
-- 无算法耗散的结论只适用于正常等步递推下的无阻尼线性机械振子；它不推广到一般内变量耦合、启动或投影后的更新。
-- 端点投影、接触切换与力律折点同样会使实际误差偏离上述渐近结论。
+**有限时间内的精度。** 在光滑区间上，常规步的局部状态误差为 $O(h^3)$，启动步的速度与内变量误差为 $O(h^2)$。在固定时间窗内逐渐减小步长时，若启动次数有界、误差传播稳定且各次事件处理一致，整体仍可达到二阶。固定的事件日程满足这一计数条件。若每步都因同步或步长改变而重新启动，速度和内变量持续使用 Euler 更新，通常只剩一阶精度。端点投影、接触切换与力律折点也会影响实际误差。
+
+**等步递推的稳定性。** 第 5.1 节的 $h\omega_{\max}<2$ 适用于可解耦的无阻尼振子。对第 1.1 节中单独衰减的 Maxwell 内力，二阶 Adams–Bashforth 递推要求 $0<h<c/k$ 才能保证衰减。机械运动与内变量耦合时，应对包含历史量的完整递推分析稳定性。
+
+**周期性重启。** 即使物理状态没有跳变，清除历史也会改变长期稳定性。考虑无阻尼振子 $\ddot q=-\omega^2q$，步长恒为 $h$，每隔 $m\ge1$ 步清除历史，保持方程与状态不变，且不作投影。记 $r=\omega h>0$、$w_n=h s_n$。由第 5.2 节，启动步满足
+
+$$
+\begin{bmatrix}q_1\\w_1\end{bmatrix}
+=\begin{bmatrix}1-r^2/2&1\\-r^2&1\end{bmatrix}
+\begin{bmatrix}q_0\\w_0\end{bmatrix}.
+$$
+
+将位置更新式减去 $w$ 的更新式。启动步与常规步都满足 $q_{n+1}-w_{n+1}=(1+r^2/2)q_n$。因此在启动之后，可用 $(q_n,q_{n-1})$ 等价地表示 $(q_n,w_n)$。常规步化为 $q_{n+1}=(2-r^2)q_n-q_{n-1}$，其递推矩阵的行列式为 1。从 $(q_0,w_0)$ 到 $(q_m,w_m)$ 的周期映射 $P_m$ 的行列式因此等于启动矩阵的行列式。它也是两个特征值的乘积，由此可得谱半径的下界。
+
+$$
+\det P_m=1+\frac{r^2}{2},\qquad
+\rho(P_m)\ge\sqrt{1+\frac{r^2}{2}}>1.
+$$
+
+即使 $0<r<2$，以固定步长反复重启也存在增长模态。若固定重启周期 $mh$ 和终止时刻，减小步长时重启次数保持不变，每个周期的相平面面积放大因子为 $1+O(h^2)$。因此，长期存在增长模态与有限时间内的二阶收敛可以同时成立。
 
 ### 5.4 与经典形式的对照
 
@@ -558,7 +578,7 @@ $$
 
 ### 6.3 初始化与同步
 
-初始化不修复非法状态：四元数块的坐标速度必须与存储四元数正交。每次成功初始化，包括外部输入改变后的同步，都在给定状态上重新求 $B$、$G$，以给定四元数作投影参考，并按其范数重新展开四元数尺度；Newmark 的计划步长恢复为 $H$，Zhai 清空两步历史，下一步使用自启动式。
+初始化时，四元数块的坐标速度须与存储四元数正交。每次初始化或显式同步，两种方法都用给定的四元数作投影参考，并在给定的状态和输入下重新求 $B$、$G$。Newmark 按新的参考范数展开四元数尺度，计划步长恢复为 $H$。Zhai 清空两步历史，下一步使用自启动式。
 
 ## 7. 方法比较与源码映射
 
@@ -567,17 +587,18 @@ $$
 | CVODE BDF | 一阶 $\dot y=f(t,y)$ | 1–2 或 1–5 | 隐式 | BDF1–2 为 A 稳定 | 多步历史 |
 | Radau5 | 一阶 $\dot y=f(t,y)$ | 5 | 三阶段全隐式 | A 稳定、L 稳定 | 单步阶段与线性化历史 |
 | Newmark 平均加速度 | 坐标二阶 $(q,s,z)$ | 2 | 隐式，完整 Newton | 基础梯形格式 A 稳定；无阻尼振子无算法耗散 | 单步端点导数 |
-| Zhai | 坐标二阶 $(q,s,z)$ | 2 | 显式 | 条件稳定 | 两步加速度历史 |
+| Zhai | 坐标二阶 $(q,s,z)$ | 2 | 显式 | 条件稳定 | 相邻两端点的 $B$ 与 $G$ |
 
-表中阶数与稳定性指基础离散格式，适用条件见各节。在各自的适用范围内，BDF 与 Radau5 直接求解一阶系统，Newmark 与 Zhai 经第 1.3 节的坐标变换求解同一组动力学方程。五个方法选项都由公共系统积分配置显式选择，库不设隐含的默认方法。
+表中阶数与稳定性指基础离散格式，适用条件见各节。ORVD 的 CVODE BDF 可选最高二阶或五阶。五种选项都推进同一组动力学方程，具体方法由[调用方显式选择](../../../libs/integrators/README.md#公共调用)。
 
 | 理论对象 | 主要实现 |
 |---|---|
+| 试算状态与完整右端 | [`SystemRhsBridge::CalcTimeDerivatives`](../../../libs/integrators/src/system_rhs_bridge.cc) 将试算状态交给 [`CompiledSystemPlan::CalcStateTimeDerivatives`](../../../libs/system_assembly/src/compiled_system_plan.cc)，由后者组合[多体状态导数](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h)与内变量导数 |
 | 坐标状态与物理状态的互换、$B$ 与 $G$ 的求值、端点投影、采样插值 | `SystemCoordinateProblem` 的 `MakeCoordinateState`、`CopyPhysicalState`、`Evaluate`、`ProjectEndpoint`、`CopyLinearlyInterpolatedPhysicalState`，见 [`system_coordinate_problem.cc`](../../../libs/integrators/src/system_coordinate_problem.cc) |
 | 速率映射、左伪逆与坐标二阶导 | `MultibodyModel` 的 `MapGeneralizedVelocitiesToPositionDerivatives`、`MapGeneralizedPositionDerivativesToVelocities`、`MapGeneralizedVelocityDerivativesToPositionSecondDerivatives`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | 接受态、候选态、投影参考与端点提交 | `CoordinateCoreState`，见 [`coordinate_core_state.h`](../../../libs/integrators/src/coordinate_core_state.h) |
 | Newmark 残差、预测值、差分 Jacobian、缩放 Newton 与修正范数 | `NewmarkCore` 实现中的 `Residual`、`Solve`、`CorrectionNorm`、`Advance`，见 [`newmark_core.cc`](../../../libs/integrators/src/newmark_core.cc) |
-| 四族尺度到坐标的展开 | `NewmarkCoordinateLayout::Expand`，见 [`newmark_coordinate_layout.cc`](../../../libs/integrators/src/newmark_coordinate_layout.cc) |
+| Newmark 机械坐标尺度的展开与内变量尺度的装配 | [`NewmarkCoordinateLayout::Expand`](../../../libs/integrators/src/newmark_coordinate_layout.cc) |
 | 有界缩步恢复 | `NewmarkRecoveryStepPolicy`，见 [`coordinate_step_policy.h`](../../../libs/integrators/src/coordinate_step_policy.h) |
 | Zhai 常规步与自启动式 | `ZhaiCore` 实现中的 `AdvanceOneStep`，见 [`zhai_core.cc`](../../../libs/integrators/src/zhai_core.cc) |
 | 时间网格、停止步、发布、采样与同步 | `BasicCoordinateAdvancerImplementation` 的 `ChooseStep`、`Advance`、`CopyDenseState`、`Reinitialize`，见 [`basic_coordinate_advancer.h`](../../../libs/integrators/src/basic_coordinate_advancer.h)；端点时刻判据见 [`coordinate_step_time.h`](../../../libs/integrators/src/coordinate_step_time.h) |

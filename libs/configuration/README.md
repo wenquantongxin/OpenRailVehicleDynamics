@@ -88,12 +88,29 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 
 ## 仿真设置与采样时钟
 
-`SimulationSettings` 以整数纳秒给出仿真时长、采样周期与回放帧周期，并带一份 `IntegrationParameters`：方法及其参数，加一次推进的内部步数上限。
-方法是三者之一：`OdeIntegrationParameters`（BDF2、BDF5 或 Radau5，相对容差与按物理量分族的绝对容差；轮胎横向力一族在系统没有轮胎状态时可以省略，有轮胎状态时须为正值）、`NewmarkIntegrationParameters`（步长与 Newton 尺度）、`ZhaiIntegrationParameters`（步长）。
-`RequireValidSimulationSettings` 对照系统是否带串联内力与轮胎横向力检查整份设置；定步长方法另要求步数上限容得下整段时长。
-`EncodeIntegrationMethodReport` 把解析后的方法参数写进调用方的运行报告。
+`SimulationSettings` 以整数纳秒给出仿真时长、采样周期与回放帧周期。随附的 `IntegrationParameters` 指定积分方法及一次推进允许的最大内步数。
 
-`SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加；终点目标与最后一个样本因此是同一个 binary64 值。
+| 参数记录 | 方法 | 需要给出的量 |
+|---|---|---|
+| `OdeIntegrationParameters` | BDF2、BDF5、Radau5 | 一个相对容差，广义位置、广义速度及各类内变量的绝对容差 |
+| `NewmarkIntegrationParameters` | Newmark | 名义步长、Newton 迭代上限、机械坐标与内变量的尺度 |
+| `ZhaiIntegrationParameters` | Zhai | 步长 |
+
+工程按物理量给出内变量的参数。串联元件的内力与轮胎横向力虽然都以 N 计，容差和尺度可以分别指定。
+
+| 内变量 | BDF 与 Radau5 的绝对容差 | Newmark 的尺度组 | 文件中是否必填 |
+|---|---|---|---|
+| 串联内力 | `series_force_absolute_tolerance_newtons` | `newton.scales.force` | 必填 |
+| 轮胎横向力 | `tyre_lateral_force_absolute_tolerance_newtons` | `newton.scales.tyre` | 可省略 |
+
+每个写入的内变量尺度组都包含 `correction`、`residual`、`reference` 三项，分别用于修正量、残差和参考量级。
+轮胎绝对容差为零或轮胎尺度组三项全为零表示相应设置未给出，保存时省略。部分填好的尺度组按三项原值保存。
+
+`RequireValidSimulationSettings` 根据工程中实际存在的内变量检查相应的容差或尺度，要求各项均为有限正数。
+Newmark 的平动、角度和四元数尺度均须为有限正数，即使系统只含部分坐标族。对 Newmark 和 Zhai，还要检查按给定步长走完整段时长所需的最少步数是否超过上限。
+装配后的[积分配置转换](../vehicle_simulation/README.md#一次运行)将这些参数分配给各状态分量。`EncodeIntegrationMethodReport` 保留工程中的分组，只有系统带轮胎状态时才报告相应的容差或尺度。
+
+`SimulationSampleClock` 是输出与终点推进共用的整数时钟。样本以纳秒刻度标识，浮点采样时刻由刻度乘出，不由周期累加。终点目标与最后一个样本因此是同一个 binary64 值。
 
 ## 控制
 

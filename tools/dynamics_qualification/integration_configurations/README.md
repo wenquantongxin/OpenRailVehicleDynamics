@@ -1,32 +1,53 @@
-These files are explicit trial inputs for the existing qualification runners.
-Their 25 μs step and Newton scales are trial values, not qualified vehicle defaults
-or accuracy claims. Use `--integration-config PATH` to select an explicit method configuration.
+# Integration configurations
 
-The schema accepts `cvode_bdf2`, `cvode_bdf5`, `radau5`, `newmark` and `zhai`.
-The ODE methods take physical-state tolerances. Newmark and Zhai require a positive
-integer `step_size_nanoseconds`, converted to seconds once at the tool boundary.
-The optional positive `maximum_internal_steps_per_advance` counts successful
-internal steps per public advance and defaults to the library's 1,000,000-step
-budget. It is not an accuracy parameter. Zhai has no Newton configuration.
+Pass a JSON file to the [qualification runners](../README.md#explicit-integration-configuration)
+with `--integration-config PATH`. Each file specifies `schema_version: 1`, a
+`method` and the parameters for that method. The reader rejects duplicate
+keys, unknown fields and nonfinite numbers.
 
-Newmark requires all four scale families to be positive and finite, even if a
-vehicle has no coordinates of one family. Translation scales use m, m/s, m/s²
-and m/s²; angle scales use rad, rad/s, rad/s² and rad/s². In each case the fields
-respectively describe position correction, coordinate velocity correction,
-acceleration residual and acceleration reference for finite differences.
-Quaternion values use stored quaternion units and the same time powers. Force
-correction, residual and reference scales all use N.
+The optional positive integer `maximum_internal_steps_per_advance` limits the
+number of successful internal steps in one advance (default 1,000,000).
+The runner reports a failure if the integrator exhausts this budget before
+reaching its target. Intermediate output samples do not split an advance.
 
-The quaternion convention is defined by the library. All four quaternion values are multiplied by the owning free body's stored norm at the
-latest successful initialization, including explicit synchronization. The library
-prepares the new reference and expanded scales together, commits both only after
-initialization succeeds, and retains both after failure. Scales remain fixed
-throughout each initialization epoch, including nonlinear solves and ordinary
-advances. Synchronization recomputes the norm from the supplied state; floating
-point rounding can therefore change the reference and expanded scales.
+## BDF and Radau5
 
-The library expands scalar families through actual joint types and coordinate
-ranges. Expanded solver arrays stay private. Metadata records the declared
-families, coordinate ownership and initial quaternion norms for interpreting
-saved physical states. Newton scales are independent of physical-state ODE
-tolerances.
+For `cvode_bdf2`, `cvode_bdf5` and `radau5`, set a common `relative_tolerance`
+and separate absolute tolerances for the physical state variables. BDF accepts
+a nonnegative relative tolerance. Radau5 requires a value greater than `1e-15`.
+
+| Absolute tolerance | Required when reading the file | Must be positive to run |
+|---|---|---|
+| `generalized_position_absolute_tolerance` | Yes | Always |
+| `generalized_velocity_absolute_tolerance` | Yes | Always |
+| `series_force_absolute_tolerance_newtons` | Yes | When series force states are present |
+| `tyre_lateral_force_absolute_tolerance_newtons` | No | When tyre lateral force states are present |
+
+## Newmark and Zhai
+
+Both methods require a positive integer `step_size_nanoseconds`. The
+[Newmark](newmark_explicit_trial.json) and [Zhai](zhai_explicit_trial.json)
+files give trial settings for a 25 μs step. The run metadata records the
+step in both nanoseconds and seconds.
+
+For `newmark` only, add a `newton` object. Set `maximum_iterations` to a
+positive integer and supply `scales` for the nonlinear solve and numerical
+differentiation. All three coordinate groups require positive values, even
+if the model lacks coordinates of a given kind.
+
+| Field in each coordinate group | `translation` | `angle` | `quaternion` |
+|---|---|---|---|
+| `position_correction` | m | rad | 1 |
+| `velocity_correction` | m/s | rad/s | 1/s |
+| `acceleration_residual` | m/s² | rad/s² | 1/s² |
+| `acceleration_reference` | m/s² | rad/s² | 1/s² |
+
+Here velocity means the time derivative of the stored coordinate. The
+integrator multiplies the quaternion scales by each free body's stored
+quaternion norm at the last successful initialization or synchronization.
+
+For internal states, `newton.scales.force` covers series forces and
+`newton.scales.tyre` covers tyre lateral forces. Always include `force`.
+The reader accepts a missing `tyre` group. Each group supplied must
+contain `correction`, `residual` and `reference`, all in N. After assembly,
+each family present in the system requires all three values to be positive.

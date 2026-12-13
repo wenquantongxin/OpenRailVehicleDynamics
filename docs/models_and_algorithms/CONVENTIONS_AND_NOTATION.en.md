@@ -243,7 +243,7 @@ x=\begin{bmatrix}q\\v\\z\end{bmatrix},\qquad
 \dot x=\begin{bmatrix}N(q)v\\\dot v\\\dot z\end{bmatrix}
 $$
 
-$q$ and $v$ are multibody generalized positions and velocities. $z$ collects the internal variables: where a force law has an internal state that evolves in time, that state is a component of $z$, and its meaning, sign and evolution equation are given by the chapter that defines the law. All internal variables in the library are forces, in N.
+$q$ and $v$ are the generalized positions and velocities. The remaining continuous states integrated with the mechanical system are the internal variables, denoted collectively by $z$. The corresponding model defines the physical meaning, unit, sign convention and evolution equation of each component.
 
 Time, projection seeds and held inputs are stored separately. A held input is constant between consecutive input events and is not integrated with the continuous state.
 
