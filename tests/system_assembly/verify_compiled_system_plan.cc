@@ -8,6 +8,7 @@
 
 #include <Eigen/Dense>
 
+#include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
@@ -258,6 +259,95 @@ void CheckJointReactionAtCurrentSpringForce() {
     }
 }
 
+// An arm hinged to the world about Y, with gravity along +Z. At its tip, 1 m
+// from the hinge, a spring-damper and a series damper reach a world point that
+// the tip coincides with; a torque couple drives the arm about the Y axis of one
+// fixed body and reacts on another.
+void CheckGeneralizedForceBalanceOfASupportedArm() {
+    constexpr double kMass = 2.0, kMassCenter = 0.4, kInertia = 0.72;
+    constexpr double kHingeDamping = 0.3, kDamping = 20.0;
+    constexpr double kSeriesStiffness = 900.0, kSeriesDamping = 30.0;
+    constexpr double kRate = 1.5, kAcceleration = 2.0;
+    constexpr double kNominal = -3.0, kSeriesForce = 40.0, kTorque = 5.0;
+
+    MultibodyModel model;
+    RigidBodyInertiaParameters inertia;
+    inertia.mass_kilograms = kMass;
+    inertia.center_of_mass_in_body_frame = Eigen::Vector3d(kMassCenter, 0.0, 0.0);
+    inertia.unit_inertia_moments = Eigen::Vector3d(0.2, kInertia / kMass, 0.36);
+    inertia.unit_inertia_products.setZero();
+    const auto arm = model.AddRigidBody("arm", inertia);
+    const auto axis = model.AddRigidBody("axis", MakeInertia());
+    const auto support = model.AddRigidBody("support", MakeInertia());
+    orvd::multibody_runtime::FixedFramePoseParameters tip_pose;
+    tip_pose.p_PoFo_P = Eigen::Vector3d::UnitX();
+    const auto tip = model.AddFixedFrame("tip", arm, tip_pose);
+    const auto anchor =
+        model.AddFixedFrame("anchor", orvd::multibody_model::WorldFrameOwner{}, tip_pose);
+    model.AddRevoluteJoint("hinge", model.world_frame(), model.body_frame(arm),
+                           Eigen::Vector3d::UnitY(), kHingeDamping);
+    model.AddWeldJoint("axis_weld", model.world_frame(), model.body_frame(axis));
+    model.AddWeldJoint("support_weld", model.world_frame(), model.body_frame(support));
+    model.SetGravityVector({0.0, 0.0, 9.81});
+    model.Finalize();
+
+    orvd::forces::VehicleForceElementCollection elements;
+    elements.translational_spring_dampers.push_back(
+        {"spring", {tip}, {anchor}, {0.0, 0.0, 500.0}, {0.0, 0.0, kDamping}});
+    elements.series_spring_viscous_dampers.push_back(
+        {"series", {tip}, {anchor}, orvd::forces::ForceElementAxis::kVertical, kSeriesStiffness,
+         kSeriesDamping});
+    const orvd::forces::VehicleForcePlan vehicle(model, std::move(elements));
+    const orvd::forces::ActiveTorqueCouplePlan drive(model, {{"drive", "axis", "arm", "support"}});
+    const SystemAssemblyDescription description(
+        model, {.vehicle = &vehicle, .active_torque = &drive});
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    const auto spring = system.GetTranslationalSpringDamperIndexByName("spring");
+    system.SetNominalForce(*context, spring, {0.0, 0.0, kNominal});
+    const std::array torque{kTorque};
+    system.SetHeldInputs(*context, {.torques_newton_metres = torque});
+    const Eigen::Vector3d state(0.0, kRate, kSeriesForce);
+    system.SetContinuousState(*context, state);
+
+    // A vertical force F on the tip turns the arm by -F. The tip moves at
+    // -kRate, so the anchor recedes from it at +kRate.
+    const auto balance =
+        plan.CalcGeneralizedForceBalance(*context, Eigen::VectorXd::Constant(1, kAcceleration));
+    ExpectNear(balance.required[0],
+               kInertia * kAcceleration + kMass * 9.81 * kMassCenter + kHingeDamping * kRate,
+               "the model requires its inertia force, less gravity and hinge damping");
+    ExpectNear(balance.vehicle[0], -(kDamping * kRate + kNominal + kSeriesForce),
+               "the vehicle elements apply damping, nominal and series forces");
+    ExpectNear(balance.active_torque[0], kTorque, "the couple drives the arm");
+    Expect(balance.wheel_rail.isZero(0.0) && balance.wheel_rail.size() == 1 &&
+               balance.tyre_road.isZero(0.0) && balance.tyre_road.size() == 1,
+           "a source the system lacks applies nothing");
+    ExpectNear(balance.internal_state_derivatives[0],
+               kSeriesStiffness * (kRate - kSeriesForce / kSeriesDamping),
+               "the series force rate comes from the same evaluation");
+    ExpectNear(balance.Residual()[0],
+               balance.required[0] - balance.vehicle[0] - balance.active_torque[0],
+               "the residual is what the sources leave missing");
+
+    const auto residual = [&](double acceleration) {
+        const Eigen::VectorXd accelerations = Eigen::VectorXd::Constant(1, acceleration);
+        return plan.CalcGeneralizedForceBalance(*context, accelerations).Residual()[0];
+    };
+    Eigen::VectorXd derivatives(3);
+    plan.CalcStateTimeDerivatives(*context, derivatives);
+    Expect(std::abs(residual(derivatives[1])) < 1e-12,
+           "nothing is missing for the accelerations the system actually takes");
+
+    // At rest and undriven, the nominal force alone holds the arm against gravity.
+    system.SetContinuousState(*context, Eigen::Vector3d::Zero());
+    system.SetHeldInputs(*context, {.torques_newton_metres = std::array{0.0}});
+    system.SetNominalForce(*context, spring, {0.0, 0.0, -kMass * 9.81 * kMassCenter});
+    Expect(std::abs(residual(0.0)) < 1e-12,
+           "the static imbalance vanishes under the holding nominal force");
+}
+
 void CheckForeignContextRefusal() {
     Fixture fixture;
     const SystemAssemblyDescription first_description(fixture.model);
@@ -287,6 +377,7 @@ int main() {
     CheckForeignContextRefusal();
     CheckJointReactionAtCurrentSpringForce();
     CheckStateDerivativeWithoutBodyWrenches();
+    CheckGeneralizedForceBalanceOfASupportedArm();
     if (failure_count != 0) {
         std::printf("%d compiled system plan checks failed\n", failure_count);
         return 1;

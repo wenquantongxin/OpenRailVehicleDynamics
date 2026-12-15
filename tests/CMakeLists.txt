@@ -1148,6 +1148,18 @@ add_test(NAME verify_irw_contact_rhs
              ${CMAKE_SOURCE_DIR})
 set_tests_properties(verify_irw_contact_rhs PROPERTIES PROCESSORS 8)
 
+# The generalized-force balance of GZ18, IRW and VTT in disturbed states, source
+# by source against point Jacobians and as a whole against forward dynamics.
+add_executable(verify_vehicle_generalized_force_balance
+    configuration/verify_vehicle_generalized_force_balance.cc)
+orvd_configure_first_party_target(verify_vehicle_generalized_force_balance)
+target_include_directories(verify_vehicle_generalized_force_balance
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_vehicle_generalized_force_balance PRIVATE orvd_vehicle_project)
+add_test(NAME verify_vehicle_generalized_force_balance
+         COMMAND verify_vehicle_generalized_force_balance ${CMAKE_SOURCE_DIR})
+set_tests_properties(verify_vehicle_generalized_force_balance PROPERTIES PROCESSORS 8)
+
 # G76 binds the same closed IRW topology to the 100 Hz full-state controller
 # and torque conditioner. The real R300/AAR5 gate performs the start-up
 # double update before backend construction, then executes one synchronized

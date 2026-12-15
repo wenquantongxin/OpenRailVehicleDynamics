@@ -26,6 +26,28 @@
 
 namespace orvd::system_assembly {
 
+/// Generalized forces at one evaluation point, in the model's velocity order:
+/// N for a translational coordinate, N m for a rotational one.
+struct GeneralizedForceBalance {
+    /// M(q) a + C(q, v) v for the stated accelerations a, less gravity and
+    /// joint damping.
+    Eigen::VectorXd required;
+
+    /// What each force source applies. Zero for a source the system lacks.
+    Eigen::VectorXd vehicle;
+    Eigen::VectorXd wheel_rail;
+    Eigen::VectorXd active_torque;
+    Eigen::VectorXd tyre_road;
+
+    /// Laid out as the system's internal states, not as its velocities.
+    Eigen::VectorXd internal_state_derivatives;
+
+    /// The generalized force still missing to produce those accelerations.
+    [[nodiscard]] Eigen::VectorXd Residual() const {
+        return required - vehicle - wheel_rail - active_torque - tyre_road;
+    }
+};
+
 class CompiledSystemPlan {
    public:
     /// Compiles `system` once.  The non-movable system must outlive the plan.
@@ -68,6 +90,14 @@ class CompiledSystemPlan {
     /// at the child joint origin, with force and moment expressed in world axes.
     [[nodiscard]] std::vector<multibody_model::JointReaction> CalcJointReactions(
         SystemRuntimeContext& context) const;
+
+    /// The generalized forces that the stated accelerations require and those
+    /// that each force source applies, at the current evaluation point. The
+    /// accelerations need not be the ones the system would take: at rest, zero
+    /// accelerations make the residual the static imbalance.
+    [[nodiscard]] GeneralizedForceBalance CalcGeneralizedForceBalance(
+        SystemRuntimeContext& context,
+        const Eigen::VectorXd& generalized_velocity_derivatives) const;
 
    private:
     MultibodyComponentView EvaluateForceSources(SystemRuntimeContext& context) const;

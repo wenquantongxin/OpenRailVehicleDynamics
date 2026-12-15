@@ -160,6 +160,51 @@ class MultibodyModel::Implementation {
         return ordinal;
     }
 
+    void RequireValidBodyWrenches(
+        std::span<const AppliedBodyWrench> body_wrenches) const {
+        for (const AppliedBodyWrench& wrench : body_wrenches) {
+            Resolve(wrench.body, static_cast<int>(body_names_.size()),
+                    "rigid body");
+            Resolve(wrench.expressed_in_frame,
+                    static_cast<int>(frame_names_.size()), "frame");
+            if (!wrench.point_position_in_body_frame_meters.allFinite() ||
+                !wrench.torque_about_point_newton_metres.allFinite() ||
+                !wrench.force_newtons.allFinite()) {
+                Reject("an applied body wrench contains a non-finite value");
+            }
+        }
+    }
+
+    /// Adds checked wrenches to what `forces` already holds.
+    void AddBodyWrenches(
+        const rigid_multibody_tree::internal::
+            RigidMultibodyTreeEvaluationContext& tree_context,
+        std::span<const AppliedBodyWrench> body_wrenches,
+        drake::multibody::MultibodyForces<double>* forces) const {
+        for (const AppliedBodyWrench& wrench : body_wrenches) {
+            const auto& body = tree_.get_link(
+                tree_body_[MultibodyModel::HandleOrdinal(wrench.body)]);
+            const auto& frame_E = tree_.get_frame(
+                tree_frame_[MultibodyModel::HandleOrdinal(
+                    wrench.expressed_in_frame)]);
+            const Eigen::Matrix3d R_WB =
+                body.body_frame()
+                    .CalcRotationMatrixInWorld(tree_context)
+                    .matrix();
+            const Eigen::Matrix3d R_WE =
+                frame_E.CalcRotationMatrixInWorld(tree_context).matrix();
+            const Eigen::Vector3d p_BoQ_E =
+                R_WE.transpose() * R_WB *
+                wrench.point_position_in_body_frame_meters;
+            body.AddInForce(
+                tree_context, p_BoQ_E,
+                drake::multibody::SpatialForce<double>(
+                    wrench.torque_about_point_newton_metres,
+                    wrench.force_newtons),
+                frame_E, forces);
+        }
+    }
+
     // Union-find over bodies. Its representative is arbitrary; membership in
     // the world's component is tested by comparing with Root(0), never by
     // assuming that the representative itself remains zero.
@@ -1573,6 +1618,29 @@ void MultibodyModel::CalcJointDampingAppliedGeneralizedForces(
     damping_applied_generalized_forces = forces.generalized_forces();
 }
 
+void MultibodyModel::CalcBodyWrenchAppliedGeneralizedForces(
+    const MultibodyEvaluationContext& context,
+    std::span<const AppliedBodyWrench> body_wrenches,
+    Eigen::VectorXd& body_wrench_applied_generalized_forces) const {
+    const Implementation& model = *implementation_;
+    model.ThrowIfNotFinalized("calculate body-wrench generalized forces");
+    Implementation::RequireOwnContext(
+        model, &context, "calculate body-wrench generalized forces from");
+    RequireDynamicsOutput(body_wrench_applied_generalized_forces,
+                          model.tree_.num_velocities(),
+                          "body-wrench generalized forces");
+    model.RequireValidBodyWrenches(body_wrenches);
+
+    auto& workspace = *context.implementation_;
+    auto& forces = workspace.mutable_forces();
+    forces.SetZero();
+    model.AddBodyWrenches(workspace.tree_context(), body_wrenches, &forces);
+    body_wrench_applied_generalized_forces.setZero();
+    model.tree_.CalcSystemJacobianTransposeTimesF(
+        workspace.tree_context(), &forces.mutable_body_forces(),
+        &body_wrench_applied_generalized_forces);
+}
+
 std::unique_ptr<ForwardDynamicsWorkspace>
 MultibodyModel::CreateForwardDynamicsWorkspace() const {
     const Implementation& model = *implementation_;
@@ -1598,17 +1666,7 @@ const Eigen::VectorXd& MultibodyModel::EvaluateForwardDynamics(
         Reject("forward-dynamics workspace belongs to a different model");
     }
 
-    for (const AppliedBodyWrench& wrench : body_wrenches) {
-        model.Resolve(wrench.body, static_cast<int>(model.body_names_.size()),
-                      "rigid body");
-        model.Resolve(wrench.expressed_in_frame,
-                      static_cast<int>(model.frame_names_.size()), "frame");
-        if (!wrench.point_position_in_body_frame_meters.allFinite() ||
-            !wrench.torque_about_point_newton_metres.allFinite() ||
-            !wrench.force_newtons.allFinite()) {
-            Reject("an applied body wrench contains a non-finite value");
-        }
-    }
+    model.RequireValidBodyWrenches(body_wrenches);
     for (const AppliedRevoluteJointTorque& effort : revolute_joint_torques) {
         const int ordinal = model.Resolve(
             effort.joint, static_cast<int>(model.joint_names_.size()), "joint");
@@ -1637,28 +1695,7 @@ const Eigen::VectorXd& MultibodyModel::EvaluateForwardDynamics(
     const auto& tree_context = context.implementation_->tree_context();
     auto& computation = *workspace.implementation_;
     AssembleModelAppliedForces(model.tree_, tree_context, &computation.forces_);
-
-    for (const AppliedBodyWrench& wrench : body_wrenches) {
-        const int body_ordinal = HandleOrdinal(wrench.body);
-        const int frame_ordinal = HandleOrdinal(wrench.expressed_in_frame);
-        const auto& body =
-            model.tree_.get_link(model.tree_body_[body_ordinal]);
-        const auto& frame_E =
-            model.tree_.get_frame(model.tree_frame_[frame_ordinal]);
-        const Eigen::Matrix3d R_WB =
-            body.body_frame().CalcRotationMatrixInWorld(tree_context).matrix();
-        const Eigen::Matrix3d R_WE =
-            frame_E.CalcRotationMatrixInWorld(tree_context).matrix();
-        const Eigen::Vector3d p_BoQ_E =
-            R_WE.transpose() * R_WB *
-            wrench.point_position_in_body_frame_meters;
-        body.AddInForce(
-            tree_context, p_BoQ_E,
-            drake::multibody::SpatialForce<double>(
-                wrench.torque_about_point_newton_metres,
-                wrench.force_newtons),
-            frame_E, &computation.forces_);
-    }
+    model.AddBodyWrenches(tree_context, body_wrenches, &computation.forces_);
     for (const AppliedRevoluteJointTorque& effort : revolute_joint_torques) {
         const int ordinal = HandleOrdinal(effort.joint);
         const auto& joint = static_cast<const drake::multibody::RevoluteJoint<

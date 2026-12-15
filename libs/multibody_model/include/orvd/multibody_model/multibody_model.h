@@ -676,6 +676,13 @@ class MultibodyModel {
         const MultibodyEvaluationContext& context,
         Eigen::VectorXd& damping_applied_generalized_forces) const;
 
+    /// Computes the applied generalized force of `body_wrenches` alone, the
+    /// sum of J^T F. Gravity and joint damping are separate queries.
+    void CalcBodyWrenchAppliedGeneralizedForces(
+        const MultibodyEvaluationContext& context,
+        std::span<const AppliedBodyWrench> body_wrenches,
+        Eigen::VectorXd& body_wrench_applied_generalized_forces) const;
+
     /// Creates the model-bound storage reused by forward dynamics calls.
     [[nodiscard]] std::unique_ptr<ForwardDynamicsWorkspace>
     CreateForwardDynamicsWorkspace() const;

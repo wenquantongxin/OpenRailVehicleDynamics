@@ -3,6 +3,8 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "orvd/forces/active_torque_couple_plan.h"
 #include "orvd/forces/tyre_road_contact_force_plan.h"
@@ -11,6 +13,15 @@
 #include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::system_assembly {
+namespace {
+
+std::span<multibody_model::AppliedBodyWrench> WrenchesIn(
+    BodyWrenchSlice slice, std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) {
+    return std::span(body_wrenches).subspan(
+        static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size));
+}
+
+}  // namespace
 
 CompiledSystemPlan::CompiledSystemPlan(const SystemInstance& system)
     : system_(&system), derivative_component_(system.multibody_component()) {}
@@ -47,6 +58,31 @@ std::vector<multibody_model::JointReaction> CompiledSystemPlan::CalcJointReactio
         component.context(), context.body_wrenches_, component.forward_dynamics_workspace());
 }
 
+GeneralizedForceBalance CompiledSystemPlan::CalcGeneralizedForceBalance(
+    SystemRuntimeContext& context,
+    const Eigen::VectorXd& generalized_velocity_derivatives) const {
+    const MultibodyComponentView component = EvaluateForceSources(context);
+    const auto& model = component.model();
+    const auto& layout = system_->body_wrench_layout();
+    const int nv = model.num_generalized_velocities();
+
+    Eigen::VectorXd required(nv);
+    model.CalcRequiredGeneralizedForces(
+        component.context(), generalized_velocity_derivatives, required);
+    const auto applied = [&](BodyWrenchSlice slice) {
+        Eigen::VectorXd generalized_forces(nv);
+        model.CalcBodyWrenchAppliedGeneralizedForces(
+            component.context(), WrenchesIn(slice, context.body_wrenches_), generalized_forces);
+        return generalized_forces;
+    };
+    return {.required = std::move(required),
+            .vehicle = applied(layout.vehicle),
+            .wheel_rail = applied(layout.wheel_rail),
+            .active_torque = applied(layout.active_torque),
+            .tyre_road = applied(layout.tyre_road),
+            .internal_state_derivatives = context.internal_state_derivatives_};
+}
+
 MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     SystemRuntimeContext& context) const {
     const MultibodyComponentView component =
@@ -59,30 +95,28 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
     const auto zdot = [&](InternalStateSlice slice) {
         return context.internal_state_derivatives_.segment(slice.start, slice.size);
     };
-    const auto wrenches = [&](BodyWrenchSlice slice) {
-        return std::span(context.body_wrenches_).subspan(
-            static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size));
-    };
     if (const auto* vehicle = system_->force_plan()) {
         vehicle->CalcAppliedForces(
             component.context(), context.series_spring_damper_forces(),
-            context.nominal_forces_, wrenches(layout.vehicle),
+            context.nominal_forces_, WrenchesIn(layout.vehicle, context.body_wrenches_),
             zdot(states.series_force));
     }
     if (const auto* wheel_rail = system_->wheel_rail_contact_force_plan()) {
         wheel_rail->CalcAppliedForces(
             component.context(), *context.contact_force_workspace_,
-            context.wheel_rail_projection_station_hints_meters_, wrenches(layout.wheel_rail));
+            context.wheel_rail_projection_station_hints_meters_,
+            WrenchesIn(layout.wheel_rail, context.body_wrenches_));
     }
     if (const auto* torque = system_->active_torque_plan()) {
         const auto& held = context.held_inputs().torques_newton_metres;
         torque->CalcAppliedForces(
             component.context(), {held.data(), static_cast<std::size_t>(held.size())},
-            wrenches(layout.active_torque));
+            WrenchesIn(layout.active_torque, context.body_wrenches_));
     }
     if (const auto* tyres = system_->tyre_road_contact_force_plan()) {
         tyres->CalcAppliedForces(component.context(), context.tyre_lateral_forces(),
-                                 wrenches(layout.tyre_road), zdot(states.tyre_lateral_force));
+                                 WrenchesIn(layout.tyre_road, context.body_wrenches_),
+                                 zdot(states.tyre_lateral_force));
     }
     return component;
 }
