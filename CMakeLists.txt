@@ -268,6 +268,7 @@ set(ORVD_INSTALL_TARGETS
     orvd_integrators
     orvd_scene_observation
     orvd_vehicle_simulation
+    orvd_equilibrium
     orvd_scene_record
     orvd_scene_stream
     orvd_rigid_multibody_tree)
@@ -282,7 +283,7 @@ foreach(orvd_public_module
         tyre_road_contact
         configuration vehicle_project vehicle_project_editing multibody_runtime
         multibody_model forces system_assembly
-        integrators scene_observation vehicle_simulation scene_record scene_stream)
+        integrators scene_observation vehicle_simulation equilibrium scene_record scene_stream)
     install(DIRECTORY
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/${orvd_public_module}/include/"
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

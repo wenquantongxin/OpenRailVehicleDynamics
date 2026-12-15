@@ -1160,6 +1160,14 @@ add_test(NAME verify_vehicle_generalized_force_balance
          COMMAND verify_vehicle_generalized_force_balance ${CMAKE_SOURCE_DIR})
 set_tests_properties(verify_vehicle_generalized_force_balance PROPERTIES PROCESSORS 8)
 
+# The fixed-geometry preload from poses alone: small systems with closed-form
+# statics, then GZ18 and IRW against their weights and the SIMPACK preload.
+add_executable(verify_preload equilibrium/verify_preload.cc)
+orvd_configure_first_party_target(verify_preload)
+target_include_directories(verify_preload PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_preload PRIVATE orvd_equilibrium orvd_vehicle_project)
+add_test(NAME verify_preload COMMAND verify_preload ${CMAKE_SOURCE_DIR})
+
 # G76 binds the same closed IRW topology to the 100 Hz full-state controller
 # and torque conditioner. The real R300/AAR5 gate performs the start-up
 # double update before backend construction, then executes one synchronized
