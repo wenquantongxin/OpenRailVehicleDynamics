@@ -1,8 +1,9 @@
 #pragma once
 
-// What the solutions for a vehicle at rest have in common.
+// What the solutions start from: a vehicle that stands in its stated pose.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,19 @@ void RequireNoTyres(const configuration::AssembledVehicleSystem& assembled);
     const configuration::AssembledVehicleSystem& assembled,
     const track_geometry::TrackGeometry* line,
     std::vector<configuration::ResolvedBodyPlacement>& placements);
+
+// A vehicle in its stated pose on its track as designed, together with the input
+// to be returned for it. There, series forces and the rail offset are zero, and
+// the wheel loads are still missing.
+struct VehicleOnTrack {
+    explicit VehicleOnTrack(const configuration::MechanicalAssemblyInput& stated);
+
+    configuration::MechanicalAssemblyInput input;
+    double total_weight;
+    std::unique_ptr<configuration::AssembledVehicleSystem> assembled;
+    std::optional<track_geometry::TrackGeometry> line;
+    std::unique_ptr<system_assembly::SystemRuntimeContext> context;
+};
 
 // Refuses a wheel that is not pushed up. Up to 1e-12 of the total weight is
 // taken for rounding.

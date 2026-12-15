@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -27,13 +26,6 @@ namespace {
 
 using namespace orvd::test;
 using orvd::equilibrium::SolveStaticEquilibrium;
-using orvd::wheel_rail_contact::WheelSide;
-
-double Weight(const cfg::VehicleDefinition& mechanics) {
-    double mass = 0.0;
-    for (const auto& body : mechanics.rigid_bodies) mass += body.mass_kilograms;
-    return mass * kGravity;
-}
 
 // Assembles what the solver returned and lets go of it. Nothing may start to
 // move, and the contact has to confirm the returned load of every wheel.
@@ -54,49 +46,14 @@ void ExpectAtRest(const cfg::MechanicalAssemblyInput& settled, const std::string
     system.SetContinuousState(*context, state);
     assembled->compiled_plan().CalcStateTimeDerivatives(*context, rates);
 
-    double weight = 0.0;
-    for (const auto& block : settled.blocks) weight += Weight(block.mechanics);
-    const auto multibody =
-        system.GetMultibodyComponentView(*context, system.multibody_component());
+    const double weight = Weight(settled);
     Eigen::MatrixXd mass(nv, nv);
-    model.CalcGeneralizedMassMatrix(multibody.context(), mass);
+    model.CalcGeneralizedMassMatrix(
+        system.GetMultibodyComponentView(*context, system.multibody_component()).context(), mass);
     ExpectNear((mass * rates.segment(nq, nv)).lpNorm<Eigen::Infinity>(), 0.0, 1e-8 * weight,
                name + ": no body or joint starts to move");
     Expect(rates.tail(state.size() - nq - nv).isZero(0.0), name + ": no series force builds up");
-
-    const auto* contact = assembled->wheel_rail_contact_force_plan();
-    if (!contact) return;
-    const auto count = static_cast<std::size_t>(contact->interface_count());
-    std::vector<orvd::multibody_model::AppliedBodyWrench> wrenches(count);
-    std::vector<orvd::forces::WheelRailContactInterfaceObservation> seen(count);
-    contact->CalcAppliedForcesAndObservations(
-        multibody.context(), *contact->CreateWorkspace(),
-        context->wheel_rail_projection_station_hints_meters(), wrenches, seen);
-    std::map<std::string, cfg::WheelPairTargetSupportForces> returned;
-    for (const auto& block : settled.blocks)
-        for (const auto& pair : block.wheel_pair_target_support_forces)
-            returned[cfg::SolverObjectName(pair.station_reference_body_name)] = pair;
-    std::map<std::string, std::string> body_of_carrier;
-    for (int i = 0; i < contact->carrier_count(); ++i)
-        body_of_carrier[contact->carrier_definition(i).carrier_name] =
-            contact->carrier_definition(i).body_name;
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto& wheel = contact->interface_definition(static_cast<int>(i));
-        const auto& pair = returned[body_of_carrier.at(wheel.carrier_name)];
-        ExpectNear(wheel.side == WheelSide::kLeft ? pair.left_support_force_newtons
-                                                  : pair.right_support_force_newtons,
-                   seen[i].vertical_support_force_on_wheel_newtons, 1e-9 * weight,
-                   name + ": the returned load of " + wheel.interface_name);
-    }
-}
-
-const cfg::FreeBodyStartupState& OnTrack(const cfg::MechanicalAssemblyInput& input,
-                                         const std::string& body_name) {
-    for (const auto& placed : input.blocks.front().free_bodies)
-        if (const auto& body = std::get<cfg::FreeBodyStartupState>(placed);
-            body.body_name == body_name)
-            return body;
-    throw std::logic_error("no body " + body_name);
+    ExpectWheelLoads(*assembled, *context, settled, name);
 }
 
 // A spring that stays vertical holds an arm by its tip. The arm turns until

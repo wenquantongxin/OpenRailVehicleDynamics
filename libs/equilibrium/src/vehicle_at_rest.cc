@@ -58,6 +58,20 @@ std::unique_ptr<system_assembly::SystemRuntimeContext> internal::MakeContextWith
     return state.MakeInitialRuntimeContext(assembled);
 }
 
+internal::VehicleOnTrack::VehicleOnTrack(const MechanicalAssemblyInput& stated)
+    : input(RelaxSeriesElements(stated)), total_weight(TotalWeight(stated)) {
+    configuration::RequireNominalForces(stated);
+    for (auto& block : input.blocks) block.wheel_pair_target_support_forces.clear();
+    if (input.contact) input.contact->rail_profile_reference_vertical_offset_meters = 0.0;
+    auto on_smooth_track = input;
+    if (on_smooth_track.track) on_smooth_track.track->irregularity = nullptr;
+    assembled = configuration::AssembleMechanicalModel(on_smooth_track);
+    RequireNoTyres(*assembled);
+    if (input.track) line.emplace(configuration::BuildTrackGeometry(input.track->geometry));
+    std::vector<configuration::ResolvedBodyPlacement> placements;
+    context = MakeContextWithoutRates(input, *assembled, line ? &*line : nullptr, placements);
+}
+
 void internal::RequireSupport(const std::string& interface_name, double force,
                               double total_weight) {
     if (!(force > 1e-12 * total_weight))

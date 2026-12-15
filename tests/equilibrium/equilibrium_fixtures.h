@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -169,6 +170,73 @@ inline cfg::MechanicalAssemblyInput Wheelset(const std::filesystem::path& root, 
                        {"right_wheel", "carrier", "axle", WheelSide::kRight, {}}}};
     input.contact = LibraryVehicle(root, "gz18").contact;
     return input;
+}
+
+inline double Weight(const cfg::VehicleDefinition& mechanics) {
+    double mass = 0.0;
+    for (const auto& body : mechanics.rigid_bodies) mass += body.mass_kilograms;
+    return mass * kGravity;
+}
+
+inline double Weight(const cfg::MechanicalAssemblyInput& input) {
+    double weight = 0.0;
+    for (const auto& block : input.blocks) weight += Weight(block.mechanics);
+    return weight;
+}
+
+// Adds a load to a body, to the side of its mass centre.
+inline void AddLoad(cfg::MechanicalAssemblyInput& input, const std::string& body_name, double mass,
+                    double to_the_side) {
+    for (auto& block : input.blocks)
+        for (auto& body : block.mechanics.rigid_bodies)
+            if (body.name == body_name) {
+                body.mass_kilograms += mass;
+                body.center_of_mass_in_body_frame_meters.y() +=
+                    mass / body.mass_kilograms * to_the_side;
+            }
+}
+
+inline const cfg::FreeBodyStartupState& OnTrack(const cfg::MechanicalAssemblyInput& input,
+                                                const std::string& body_name) {
+    for (const auto& placed : input.blocks.front().free_bodies)
+        if (const auto& body = std::get<cfg::FreeBodyStartupState>(placed);
+            body.body_name == body_name)
+            return body;
+    throw std::logic_error("no body " + body_name);
+}
+
+// The contact, evaluated once more in the state of `context`, has to confirm the
+// load that `input` states for every wheel.
+inline void ExpectWheelLoads(const cfg::AssembledVehicleSystem& assembled,
+                             system_assembly::SystemRuntimeContext& context,
+                             const cfg::MechanicalAssemblyInput& input, const std::string& name) {
+    const auto* contact = assembled.wheel_rail_contact_force_plan();
+    if (!contact) return;
+    const auto& system = assembled.system();
+    const auto multibody = system.GetMultibodyComponentView(context, system.multibody_component());
+    const auto count = static_cast<std::size_t>(contact->interface_count());
+    std::vector<multibody_model::AppliedBodyWrench> wrenches(count);
+    std::vector<forces::WheelRailContactInterfaceObservation> seen(count);
+    contact->CalcAppliedForcesAndObservations(
+        multibody.context(), *contact->CreateWorkspace(),
+        context.wheel_rail_projection_station_hints_meters(), wrenches, seen);
+    std::map<std::string, cfg::WheelPairTargetSupportForces> stated;
+    for (const auto& block : input.blocks)
+        for (const auto& pair : block.wheel_pair_target_support_forces)
+            stated[cfg::SolverObjectName(pair.station_reference_body_name)] = pair;
+    std::map<std::string, std::string> body_of_carrier;
+    for (int i = 0; i < contact->carrier_count(); ++i)
+        body_of_carrier[contact->carrier_definition(i).carrier_name] =
+            contact->carrier_definition(i).body_name;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& wheel = contact->interface_definition(static_cast<int>(i));
+        const auto& pair = stated[body_of_carrier.at(wheel.carrier_name)];
+        ExpectNear(wheel.side == wheel_rail_contact::WheelSide::kLeft
+                       ? pair.left_support_force_newtons
+                       : pair.right_support_force_newtons,
+                   seen[i].vertical_support_force_on_wheel_newtons, 1e-9 * Weight(input),
+                   name + ": the load of " + wheel.interface_name);
+    }
 }
 
 }  // namespace orvd::test
