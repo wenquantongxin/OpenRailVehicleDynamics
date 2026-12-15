@@ -1,8 +1,11 @@
 # Solves for start-up quantities that an assembly otherwise takes as given:
 # the nominal forces and wheel supports that hold a vehicle at rest in a stated
-# pose.
+# pose, and the pose in which it comes to rest by itself.
 
-add_library(orvd_equilibrium STATIC src/solve_preload.cc)
+add_library(orvd_equilibrium STATIC
+    src/solve_preload.cc
+    src/solve_static_equilibrium.cc
+    src/vehicle_at_rest.cc)
 orvd_configure_first_party_target(orvd_equilibrium)
 target_include_directories(orvd_equilibrium
     PUBLIC

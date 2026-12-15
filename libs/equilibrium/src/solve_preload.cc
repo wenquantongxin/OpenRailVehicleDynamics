@@ -4,15 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
-#include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string_view>
 #include <utility>
-#include <variant>
 
-#include "orvd/configuration/assemble_mechanical_system.h"
+#include "vehicle_at_rest.h"
 
 namespace orvd::equilibrium {
 namespace {
@@ -23,54 +19,15 @@ using configuration::SolverObjectName;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
 using multibody_model::MultibodyModel;
-using system_assembly::SystemRuntimeContext;
 using wheel_rail_contact::WheelSide;
 
-// Of the total weight, with moments taken over 1 m: an imbalance worth
-// reporting, and a support that differs from zero by more than rounding.
+// The imbalances worth reporting, of the total weight and with moments taken
+// over 1 m.
 constexpr double kBalanceTolerance = 1e-9;
-constexpr double kSmallestSupport = 1e-12;
 
 // A unit force acts on a coordinate with its direction cosine or its lever arm
 // in metres. Effects this small are rounding.
 constexpr double kNegligibleEffect = 1e-10;
-
-[[noreturn]] void Reject(const std::string& detail) {
-    throw std::invalid_argument("preload: " + detail);
-}
-
-double TotalWeight(const MechanicalAssemblyInput& input) {
-    double mass = 0.0;
-    for (const auto& block : input.blocks)
-        for (const auto& body : block.mechanics.rigid_bodies) mass += body.mass_kilograms;
-    return mass * input.gravitational_acceleration_meters_per_second_squared;
-}
-
-// The stated positions, with every rate, internal force and nominal force zero.
-std::unique_ptr<SystemRuntimeContext> MakeContextAtRest(
-    const MechanicalAssemblyInput& input, const AssembledVehicleSystem& assembled,
-    const configuration::InitialPositions& positions) {
-    configuration::MechanicalInitialState state;
-    for (const auto& pose : positions.free_bodies)
-        state.free_bodies.push_back({pose, Vector3d::Zero(), Vector3d::Zero()});
-    for (const auto& joint : positions.revolute_joints)
-        state.revolute_joints.push_back({joint.joint_name, joint.position_radians, 0.0});
-    for (const auto& joint : positions.ball_rpy_joints)
-        state.ball_rpy_joints.push_back(
-            {joint.joint_name, joint.roll_pitch_yaw_angles_radians, Vector3d::Zero()});
-    for (const auto& joint : positions.prismatic_joints)
-        state.prismatic_joints.push_back({joint.joint_name, joint.displacement_meters, 0.0});
-    const auto append_internal_forces = [&](const configuration::VehicleDefinition& mechanics) {
-        for (const auto& element : mechanics.series_spring_viscous_dampers)
-            state.series_spring_viscous_dampers.push_back({SolverObjectName(element.name), 0.0});
-        for (const auto& element : mechanics.point_to_point_series_spring_bilinear_dampers)
-            state.point_to_point_series_spring_bilinear_dampers.push_back(
-                {SolverObjectName(element.name), 0.0});
-    };
-    for (const auto& block : input.blocks) append_internal_forces(block.mechanics);
-    append_internal_forces(input.connections);
-    return state.MakeInitialRuntimeContext(assembled);
-}
 
 struct NominalForce {
     const configuration::VehicleTranslationalSpringDamperDefinition* element;
@@ -97,12 +54,14 @@ std::vector<NominalForce> CollectNominalForces(const MechanicalAssemblyInput& in
         const auto force = std::ranges::find(
             forces, name, [](const NominalForce& candidate) { return candidate.element->name; });
         if (force == forces.end())
-            Reject("kept element '" + name + "' is not a translational spring-damper");
+            throw std::invalid_argument("kept element '" + name +
+                                        "' is not a translational spring-damper");
         const configuration::TranslationalSpringDamperNominalForce* stated = nullptr;
         for (const auto& block : input.blocks)
             for (const auto& record : block.translational_spring_dampers)
                 if (record.element_name == name) stated = &record;
-        if (!stated) Reject("kept element '" + name + "' has no stated nominal force");
+        if (!stated)
+            throw std::invalid_argument("kept element '" + name + "' has no stated nominal force");
         force->kept = true;
         force->on_reference_end_in_reference_frame =
             stated->force_on_reference_end_in_reference_frame_newtons;
@@ -126,7 +85,8 @@ std::vector<WheelSupport> CollectWheelSupports(
     std::vector<WheelSupport> supports;
     const auto* topology = assembled.checked_contact_topology();
     if (!topology) return supports;
-    if (!input.contact) Reject("declared wheel-rail interfaces require contact settings");
+    if (!input.contact)
+        throw std::invalid_argument("declared wheel-rail interfaces require contact settings");
     const auto& model = assembled.model();
     for (const auto& interface : topology->interfaces) {
         const auto& carrier =
@@ -135,7 +95,8 @@ std::vector<WheelSupport> CollectWheelSupports(
         const auto placement = std::ranges::find(placements, SolverObjectName(carrier.body_name),
                                                  &configuration::ResolvedBodyPlacement::body_name);
         if (placement == placements.end())
-            Reject("contact carrier body '" + carrier.body_name + "' requires track coordinates");
+            throw std::invalid_argument("contact carrier body '" + carrier.body_name +
+                                        "' requires track coordinates");
         const Vector3d down = line->EvaluateTrackFrame(placement->track_station_meters)
                                   .pose()
                                   .rotation_inertial_from_track()
@@ -158,29 +119,6 @@ std::vector<WheelSupport> CollectWheelSupports(
     return supports;
 }
 
-// The address of the body or joint the coordinates belong to. One of each may
-// share a solver name.
-std::string OwnerAddress(const MechanicalAssemblyInput& input, const MultibodyModel& model,
-                         const multibody_model::MechanicalCoordinateBlock& coordinates) {
-    std::string address;
-    const auto search = [&](const auto& objects, std::string_view solver_name) {
-        for (const auto& object : objects)
-            if (SolverObjectName(object.name) == solver_name) address = object.name;
-    };
-    for (const auto& block : input.blocks) {
-        if (const auto* body = std::get_if<multibody_model::RigidBodyHandle>(&coordinates.owner)) {
-            search(block.mechanics.rigid_bodies, model.GetRigidBodyName(*body));
-        } else {
-            const auto joint =
-                model.GetJointName(std::get<multibody_model::JointHandle>(coordinates.owner));
-            search(block.mechanics.revolute_joints, joint);
-            search(block.mechanics.ball_rpy_joints, joint);
-            search(block.mechanics.prismatic_joints, joint);
-        }
-    }
-    return address;
-}
-
 std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyInput& input,
                                                       const MultibodyModel& model,
                                                       const VectorXd& residual, double tolerance) {
@@ -190,7 +128,7 @@ std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyIn
             const double missing = residual[block.velocities.start() + component];
             if (std::abs(missing) > tolerance)
                 imbalances.push_back(
-                    {OwnerAddress(input, model, block), block.kind, component, missing});
+                    {internal::OwnerAddress(input, model, block), block.kind, component, missing});
         }
     return imbalances;
 }
@@ -201,17 +139,17 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
                              std::span<const std::string> kept_elements) {
     // The declaration carries the contact topology but no contact force.
     const auto assembled = configuration::AssembleMechanicalDeclaration(input);
-    if (assembled->tyre_road_contact_force_plan())
-        Reject("a tyre has no force law at rest; a road vehicle is balanced at a stated speed");
+    internal::RequireNoTyres(*assembled);
     const auto& model = assembled->model();
     const auto& system = assembled->system();
 
     std::optional<track_geometry::TrackGeometry> line;
     if (input.track) line.emplace(configuration::BuildTrackGeometry(input.track->geometry));
     std::vector<configuration::ResolvedBodyPlacement> placements;
-    const auto initial =
-        configuration::PlaceMechanicalInitialState(input, line ? &*line : nullptr, placements);
-    const auto context = MakeContextAtRest(input, *assembled, initial.PositionsInWorld());
+    auto resting = internal::RelaxSeriesElements(input);
+    for (auto& block : resting.blocks) block.translational_spring_dampers.clear();
+    const auto context =
+        internal::MakeContextWithoutRates(resting, *assembled, line ? &*line : nullptr, placements);
 
     auto nominal_forces = CollectNominalForces(input, system, kept_elements);
     for (const NominalForce& force : nominal_forces)
@@ -228,7 +166,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
         return assembled->compiled_plan().CalcGeneralizedForceBalance(*context, at_rest);
     };
     const auto start = balance();
-    const double weight = TotalWeight(input);
+    const double weight = internal::TotalWeight(input);
 
     std::vector<std::pair<NominalForce*, int>> unknown_components;
     for (NominalForce& force : nominal_forces)
@@ -283,11 +221,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     for (std::size_t i = 0; i < supports.size(); ++i) {
         const WheelSupport& support = supports[i];
         const double force = unknowns[component_count + static_cast<Eigen::Index>(i)];
-        if (!(force > kSmallestSupport * weight))
-            throw std::runtime_error(
-                std::format("preload: the solution gives interface '{}' a support of {} N, not a "
-                            "compressive one",
-                            support.interface_name, force));
+        internal::RequireSupport(support.interface_name, force, weight);
         residual -= force * support.unit_generalized_force;
         auto& pair = *std::ranges::find(
             solution.support_forces, support.carrier_body_name,

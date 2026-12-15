@@ -20,7 +20,32 @@ void AppendInitialRecords(const std::vector<Row>& source, std::string Row::* nam
     }
 }
 
+std::optional<track_geometry::TrackGeometry> BuildLine(const MechanicalAssemblyInput& input) {
+    std::optional<track_geometry::TrackGeometry> line;
+    if (input.track)
+        line.emplace(BuildTrackGeometry(input.track->geometry));
+    return line;
+}
+
+std::unordered_map<std::string, const FreeBodyStartupState*> IndexTrackBodies(
+    const MechanicalAssemblyInput& input) {
+    std::unordered_map<std::string, const FreeBodyStartupState*> track_bodies;
+    for (const auto& block : input.blocks) {
+        for (const auto& state : block.free_bodies) {
+            if (const auto* body = std::get_if<FreeBodyStartupState>(&state))
+                track_bodies.emplace(body->body_name, body);
+        }
+    }
+    return track_bodies;
+}
+
 }  // namespace
+
+std::unique_ptr<AssembledVehicleSystem> AssembleMechanicalModel(
+    const MechanicalAssemblyInput& input) {
+    return internal::VehicleInstanceAssembler::BuildMechanicalSystem(input, BuildLine(input),
+                                                                     IndexTrackBodies(input));
+}
 
 MechanicalInitialState PlaceMechanicalInitialState(
     const MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line,
@@ -69,43 +94,43 @@ MechanicalInitialState PlaceMechanicalInitialState(
     return initial;
 }
 
+void RequireNominalForces(const MechanicalAssemblyInput& input) {
+    std::vector<std::string> declared, stated;
+    const auto collect_declared = [&](const VehicleDefinition& mechanics) {
+        for (const auto& element : mechanics.translational_spring_dampers)
+            declared.push_back(element.name);
+    };
+    for (const auto& block : input.blocks) {
+        collect_declared(block.mechanics);
+        for (const auto& nominal : block.translational_spring_dampers)
+            stated.push_back(nominal.element_name);
+    }
+    collect_declared(input.connections);
+    internal::RequireMatchingInitialNames(stated, declared, "nominal force");
+}
+
 AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input) {
-    std::optional<track_geometry::TrackGeometry> line;
-    if (input.track)
-        line.emplace(BuildTrackGeometry(input.track->geometry));
+    auto line = BuildLine(input);
     std::vector<ResolvedBodyPlacement> body_placements;
     auto initial = PlaceMechanicalInitialState(input, line ? &*line : nullptr, body_placements);
-
-    std::unordered_map<std::string, const FreeBodyStartupState*> track_bodies;
-    for (const auto& block : input.blocks) {
-        for (const auto& state : block.free_bodies) {
-            if (const auto* body = std::get_if<FreeBodyStartupState>(&state))
-                track_bodies.emplace(body->body_name, body);
-        }
-    }
+    const auto track_bodies = IndexTrackBodies(input);
     auto system = internal::VehicleInstanceAssembler::BuildMechanicalSystem(
         input, std::move(line), track_bodies);
     // The state vector covers joint and internal force coordinates. Preloads and
     // wheel loads live outside it, but each declared element needs its own value.
-    std::vector<std::string> declared_preloads, stated_preloads, carriers, stated_loads;
-    const auto collect_preloads = [&](const VehicleDefinition& mechanics) {
-        for (const auto& element : mechanics.translational_spring_dampers)
-            declared_preloads.push_back(element.name);
-    };
+    RequireNominalForces(input);
+    std::vector<std::string> carriers, stated_loads;
     std::vector<ResolvedWheelPairPlacement> wheel_pairs;
     for (const auto& block : input.blocks) {
-        collect_preloads(block.mechanics);
-        for (const auto& nominal : block.translational_spring_dampers)
-            stated_preloads.push_back(nominal.element_name);
         if (block.contact) {
-            for (const auto& carrier : block.contact->carriers)
+            for (const auto& carrier : block.contact->carriers) {
+                internal::RequireForwardContactCarrier(*track_bodies.at(carrier.body_name));
                 carriers.push_back(carrier.body_name);
+            }
         }
         for (const auto& target : block.wheel_pair_target_support_forces)
             stated_loads.push_back(target.station_reference_body_name);
     }
-    collect_preloads(input.connections);
-    internal::RequireMatchingInitialNames(stated_preloads, declared_preloads, "nominal force");
     internal::RequireMatchingInitialNames(stated_loads, carriers,
                                           "wheel-pair target support force");
     for (const auto& block : input.blocks) {

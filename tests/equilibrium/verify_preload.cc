@@ -5,8 +5,6 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
-#include <functional>
-#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -15,108 +13,18 @@
 
 #include <Eigen/Dense>
 
-#include "configuration/standard_gauge_fixture.h"
-#include "installation/consumer/contact_assembly_input.h"
-#include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/configuration/load_track_geometry.h"
-#include "orvd/configuration/load_vehicle_definition.h"
+#include "equilibrium/equilibrium_fixtures.h"
 #include "orvd/equilibrium/solve_preload.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 
 namespace {
 
-namespace cfg = orvd::configuration;
-using Eigen::Vector3d;
+using namespace orvd::test;
 using orvd::equilibrium::GeneralizedForceImbalance;
 using orvd::equilibrium::PreloadSolution;
 using orvd::equilibrium::SolvePreload;
 using enum orvd::multibody_model::MechanicalCoordinateKind;
-
-constexpr double kGravity = 9.81;
-constexpr double kUnused = std::numeric_limits<double>::quiet_NaN();
-int failure_count = 0;
-
-void Expect(bool condition, const std::string& description) {
-    if (!condition) {
-        std::printf("FAIL %s\n", description.c_str());
-        ++failure_count;
-    }
-}
-
-void ExpectNear(double actual, double expected, double tolerance, const std::string& description) {
-    if (!(std::abs(actual - expected) <= tolerance)) {
-        std::printf("FAIL %s: %.12g, expected %.12g\n", description.c_str(), actual, expected);
-        ++failure_count;
-    }
-}
-
-// The refusal's message, or nothing when the call succeeds.
-template <class Refusal>
-std::string RefusalOf(const std::function<void()>& call) {
-    try {
-        call();
-    } catch (const Refusal& error) {
-        return error.what();
-    }
-    return {};
-}
-
-cfg::VehicleRigidBodyDefinition Body(const std::string& name, double mass, const Vector3d& centre,
-                                     bool free = true) {
-    return {.name = name,
-            .moves_freely_in_world = free,
-            .mass_kilograms = mass,
-            .center_of_mass_in_body_frame_meters = centre,
-            .inertia_moments_about_center_of_mass_kilogram_square_meters =
-                Vector3d::Constant(mass)};
-}
-
-cfg::WorldBodyInitialState AtWorld(const std::string& name, const Vector3d& position) {
-    return {{name, position, Eigen::Quaterniond::Identity()}, Vector3d::Zero(), Vector3d::Zero()};
-}
-
-cfg::VehicleTranslationalSpringDamperDefinition VerticalSpring(const std::string& name,
-                                                               const std::string& on_body,
-                                                               const std::string& support) {
-    return {.name = name,
-            .reference_frame_name = on_body,
-            .opposite_frame_name = support,
-            .stiffness_newtons_per_meter = {0.0, 0.0, 1e6}};
-}
-
-cfg::MechanicalAssemblyInput EmptyInput() {
-    cfg::MechanicalAssemblyInput input{};
-    input.gravitational_acceleration_meters_per_second_squared = kGravity;
-    return input;
-}
-
-cfg::MechanicalAssemblyBlock& AddInstance(cfg::MechanicalAssemblyInput& input,
-                                          const std::string& path = {}) {
-    auto& block = input.blocks.emplace_back();
-    block.instance_path = path;
-    block.mechanics.vehicle_name = "preload fixture";
-    block.mechanics.mechanical_definition_identifier = "preload_fixture";
-    return block;
-}
-
-// A free block at the world origin on vertical springs. Each spring reaches from
-// the block to the world point it coincides with in that pose.
-cfg::MechanicalAssemblyInput BlockOnSprings(double mass, const Vector3d& centre,
-                                            const std::vector<Vector3d>& points) {
-    auto input = EmptyInput();
-    auto& block = AddInstance(input);
-    block.mechanics.rigid_bodies.push_back(Body("block", mass, centre));
-    block.free_bodies.push_back(AtWorld("block", Vector3d::Zero()));
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        const std::string number = std::to_string(i);
-        block.mechanics.fixed_frames.push_back({"leg" + number, "block", points[i]});
-        block.mechanics.fixed_frames.push_back({"foot" + number, "world", points[i]});
-        block.mechanics.translational_spring_dampers.push_back(
-            VerticalSpring("spring" + number, "leg" + number, "foot" + number));
-    }
-    return input;
-}
 
 // The upward force of a spring on the body at its reference end.
 double Lift(const PreloadSolution& solution, const std::string& element) {
@@ -298,38 +206,10 @@ void CheckInstancesAndConnections() {
                "a kept element is found by its full address");
 }
 
-cfg::MechanicalAssemblyTrack StraightTrack(const std::filesystem::path& root) {
-    return {cfg::LoadTrackGeometryRecordFromJsonFile(
-                root / "track_library/geometries/straight_level_2000m.json"),
-            orvd::test::LoadStandardGaugeCrossSection(root), nullptr};
-}
-
-// A wheelset whose mass centre lies to the right, its left interface declared
-// first, at a given height of the axle above the rail.
-cfg::MechanicalAssemblyInput Wheelset(const std::filesystem::path& root, double mass,
-                                      double centre_to_the_right, double height) {
-    using orvd::wheel_rail_contact::WheelSide;
-    auto input = EmptyInput();
-    input.track = StraightTrack(root);
-    auto& block = AddInstance(input);
-    block.uses_track_coordinates = true;
-    block.mechanics.rigid_bodies.push_back(Body("axle", mass, {0.0, centre_to_the_right, 0.0}));
-    cfg::FreeBodyStartupState state{.body_name = "axle", .track_station_meters = 5.0};
-    state.vertical_offset_in_local_track_frame_meters = -height;
-    state.rotation_local_track_from_body = Eigen::AngleAxisd(0.7, Vector3d::UnitY());
-    block.free_bodies.push_back(state);
-    block.contact = cfg::VehicleContactDeclaration{
-        .carriers = {{"carrier", "axle"}},
-        .interfaces = {{"left_wheel", "carrier", "axle", WheelSide::kLeft, {}},
-                       {"right_wheel", "carrier", "axle", WheelSide::kRight, {}}}};
-    auto contact = orvd::test::ReferenceContact(root, "gz18");
-    contact.wheel.wheel_lateral_datum_magnitude_meters = 0.75;
-    input.contact = cfg::MechanicalContactSettings{contact.wheel, contact.computation, {}, kUnused};
-    return input;
-}
-
 void CheckWheelSupports(const std::filesystem::path& root) {
-    constexpr double mass = 1500.0, weight = mass * kGravity, datum = 0.75;
+    constexpr double mass = 1500.0, weight = mass * kGravity;
+    const double datum = Wheelset(root, mass, 0.0, 0.42)
+                             .contact->wheel.wheel_lateral_datum_magnitude_meters;
     for (const double height : {0.42, 0.52}) {
         const auto solution = SolvePreload(Wheelset(root, mass, 0.15, height));
         Expect(solution.support_forces.size() == 1 && solution.unknown_count == 2 &&
@@ -353,26 +233,8 @@ void CheckWheelSupports(const std::filesystem::path& root) {
 }
 
 cfg::MechanicalAssemblyInput DraftOf(const std::filesystem::path& root, const char* vehicle) {
-    const auto directory = root / "vehicle_library" / vehicle;
-    auto input = orvd::test::ContactAssemblyInput(
-        cfg::LoadVehicleDefinitionFromJsonFile(directory / "vehicle_definition.json"),
-        cfg::LoadResolvedStartupStateFromJsonFile(directory /
-                                                  "startup_states/moving_startup_60kmh.json"),
-        orvd::test::ReferenceContact(root, vehicle), StraightTrack(root));
-    auto& block = input.blocks.front();
-    block.translational_spring_dampers.clear();
-    block.wheel_pair_target_support_forces.clear();
-    block.series_spring_viscous_dampers.clear();
-    block.point_to_point_series_spring_bilinear_dampers.clear();
-    for (auto& body : block.free_bodies) {
-        auto& state = std::get<cfg::FreeBodyStartupState>(body);
-        state.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
-            .setZero();
-        state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second
-            .setZero();
-    }
-    for (auto& joint : block.revolute_joints) joint.angular_rate_radians_per_second = 0.0;
-    input.contact->rail_profile_reference_vertical_offset_meters = kUnused;
+    auto input = StandingDraft(root, vehicle);
+    input.blocks.front().translational_spring_dampers.clear();
     return input;
 }
 

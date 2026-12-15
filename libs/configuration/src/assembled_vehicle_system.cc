@@ -9,7 +9,6 @@
 #include "orvd/system_assembly/system_assembly_description.h"
 #include "orvd/track_geometry/track_inertial_frame.h"
 #include "record_validation_error.h"
-#include "track_initial_pose.h"
 #include "vehicle_definition_invariants.h"
 #include "vehicle_definition_validation.h"
 #include "vehicle_instance_assembly.h"
@@ -206,7 +205,6 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
                 throw RecordValidationError(typeid(VehicleRigidBodyDefinition), carrier.body_name,
                                             "contact carrier body '" + carrier.body_name +
                                                 "' requires track coordinates", "reference_frame");
-            RequireForwardContactCarrier(*body->second);
             carrier.initial_projection_station_meters = body->second->track_station_meters;
             carrier.carrier_name = SolverObjectName(std::move(carrier.carrier_name));
             carrier.body_name = SolverObjectName(std::move(carrier.body_name));
@@ -221,6 +219,9 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
         if (!input.contact)
             throw std::invalid_argument(
                 "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
+        if (!line)
+            throw std::invalid_argument(
+                "$.run.track is null: declared wheel-rail interfaces require a track");
         const auto& settings = *input.contact;
         auto bound = AssembleWheelRailContact(
             settings.wheel, settings.computation, settings.rail_profile_identifier,
