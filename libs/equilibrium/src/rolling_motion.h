@@ -17,10 +17,9 @@ struct RollingMotion {
     Eigen::MatrixXd modes;
 };
 
-// Finds the modes in the pose the vehicle is in. Throws std::invalid_argument
-// when the track changes its direction, grade or superelevation under the
-// vehicle, or when the vehicle cannot move like this.
-[[nodiscard]] RollingMotion CalcRollingMotion(const VehicleOnTrack& vehicle,
+// Finds the modes in the pose the vehicle is in. Throws std::invalid_argument when
+// it has no wheels, cannot move like this or stands on changing track.
+[[nodiscard]] RollingMotion CalcRollingMotion(const VehicleAtRest& vehicle,
                                               double speed_meters_per_second);
 
 // Take the turning of free bodies in a generalized velocity from the world's axes

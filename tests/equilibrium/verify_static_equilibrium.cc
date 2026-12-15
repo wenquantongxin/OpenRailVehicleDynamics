@@ -151,8 +151,7 @@ void CheckGz18(const std::filesystem::path& root) {
                .contains("positive initial longitudinal velocity"),
            "a vehicle at rest is no start-up state");
 
-    // What plays no part at rest leaves the pose alone. What belongs to a later
-    // run is returned as it was.
+    // What plays no part at rest leaves the pose alone.
     auto running = LibraryVehicle(root, "gz18");
     for (auto& element : running.blocks.front().series_spring_viscous_dampers)
         element.reference_end_axial_force_newtons = 700.0;
@@ -161,19 +160,20 @@ void CheckGz18(const std::filesystem::path& root) {
         std::make_shared<orvd::wheel_rail_contact::TrackIrregularityField>(stations, aside,
                                                                            stations, down);
     const auto stopped = SolveStaticEquilibrium(running);
-    const auto speed = [](const cfg::MechanicalAssemblyInput& vehicle) {
-        return OnTrack(vehicle, "carbody")
-            .body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x();
-    };
-    Expect(stopped.track->irregularity == running.track->irregularity &&
-               speed(stopped) == speed(running),
-           "irregularities and speeds are returned as stated");
-    Expect(stopped.contact->rail_profile_reference_vertical_offset_meters == 0.0 &&
-               std::ranges::all_of(stopped.blocks.front().series_spring_viscous_dampers,
-                                   [](const auto& element) {
-                                       return element.reference_end_axial_force_newtons == 0.0;
-                                   }),
-           "the rail offset and the series forces are returned as zero");
+    const cfg::FreeBodyStartupState wheelset = OnTrack(stopped, "front_leading_wheelset");
+    Expect(
+        wheelset.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second
+                .isZero(0.0) &&
+            wheelset.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second
+                .isZero(0.0) &&
+            stopped.contact->rail_profile_reference_vertical_offset_meters == 0.0 &&
+            std::ranges::all_of(stopped.blocks.front().series_spring_viscous_dampers,
+                                [](const auto& element) {
+                                    return element.reference_end_axial_force_newtons == 0.0;
+                                }),
+        "speeds, series forces and the rail offset are returned as zero");
+    Expect(stopped.track->irregularity == running.track->irregularity,
+           "irregularities are returned as stated");
     for (const auto& body : draft.blocks.front().free_bodies) {
         const auto& name = std::get<cfg::FreeBodyStartupState>(body).body_name;
         Expect(sink(stopped, name) == sink(empty, name), "only the pose matters: " + name);

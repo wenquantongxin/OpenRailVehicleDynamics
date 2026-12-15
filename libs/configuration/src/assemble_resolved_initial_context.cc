@@ -131,6 +131,36 @@ WorldBodyInitialState internal::PlaceBodyOnTrack(
     return {std::move(world_pose), rotation * origin_velocity_in_track, angular_velocity_in_body};
 }
 
+void internal::RecordBodyOnTrack(const WorldBodyInitialState& state,
+                                 const track_geometry::TrackGeometry& line,
+                                 FreeBodyStartupState& body) {
+    const Eigen::Vector3d& position = state.world_pose.position_meters;
+    double station = line.ProjectPointOntoSeededBranch(position, body.track_station_meters)
+                         .track_station_meters();
+    // The projection stops within about 1e-10 m of its root. What that leaves
+    // along the track would be lost, and stiff elements would feel it: one more
+    // Newton step.
+    const auto near = line.EvaluateTrackFrame(station);
+    const Eigen::Vector3d tangent = near.pose().rotation_inertial_from_track().col(0);
+    const Eigen::Vector3d from_line = position - near.pose().origin_in_inertial_meters();
+    station += tangent.dot(from_line) /
+               tangent.dot(near.centerline_derivative_in_inertial_meters_per_meter() +
+                           near.track_frame_rotation_rate_in_inertial_radians_per_meter().cross(
+                               from_line));
+
+    const auto track = line.EvaluateTrackFrame(station).pose();
+    const Eigen::Matrix3d track_from_world = track.rotation_inertial_from_track().transpose();
+    const Eigen::Vector3d offset =
+        track_from_world * (position - track.origin_in_inertial_meters());
+    SetTrackPosition(body, {station, offset.y(), offset.z()});
+    body.rotation_local_track_from_body =
+        Eigen::Quaterniond(track_from_world) * state.world_pose.rotation_reference_from_body;
+    body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
+        track_from_world * state.origin_velocity_in_world_meters_per_second;
+    body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
+        state.angular_velocity_in_body_radians_per_second;
+}
+
 internal::InitialBodyStations internal::IndexInitialBodyStations(const ResolvedStartupState& startup) {
     InitialBodyStations stations;
     for (const auto& body : startup.free_body_startup_states) {
@@ -301,13 +331,14 @@ InitialPositions MechanicalInitialState::PositionsInWorld() const {
     return positions;
 }
 
-std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntimeContext(
-    const AssembledVehicleSystem& system, std::span<const double> projection_station_hints_meters) const {
-    const auto& model = system.model();
-    const auto& instance = system.system();
+namespace {
+
+// The positions and velocities that the records state, every coordinate once.
+Eigen::VectorXd CalcInitialCoordinates(const MechanicalInitialState& initial,
+                                       const MultibodyModel& model) {
     const int position_count = model.num_generalized_positions();
     const int velocity_count = model.num_generalized_velocities();
-    Eigen::VectorXd continuous_state = Eigen::VectorXd::Zero(instance.continuous_state_size());
+    Eigen::VectorXd coordinates(position_count + velocity_count);
     std::vector<ClaimedRange> position_claims, velocity_claims;
     const auto claim_coordinates = [&](const std::string& name, const auto& positions,
                                        const auto& velocities) {
@@ -315,7 +346,7 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
         velocity_claims.push_back({velocities.start(), velocities.size(), name});
     };
 
-    for (const auto& body : free_bodies) {
+    for (const auto& body : initial.free_bodies) {
         const auto& pose = body.world_pose;
         const auto handle = model.GetRigidBodyByName(pose.body_name);
         if (!model.IsFreeBody(handle)) {
@@ -326,9 +357,9 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
         const auto velocities = model.GetFreeBodyVelocityRange(handle);
         claim_coordinates(pose.body_name, model.GetFreeBodyPositionRange(handle), velocities);
         const int start = position_count + velocities.start();
-        continuous_state.segment<3>(start) =
+        coordinates.segment<3>(start) =
             pose.rotation_reference_from_body * body.angular_velocity_in_body_radians_per_second;
-        continuous_state.segment<3>(start + 3) = body.origin_velocity_in_world_meters_per_second;
+        coordinates.segment<3>(start + 3) = body.origin_velocity_in_world_meters_per_second;
     }
 
     using multibody_model::JointType;
@@ -343,48 +374,20 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
         claim_coordinates(name, positions, velocities);
         return position_count + velocities.start();
     };
-    for (const auto& joint : revolute_joints) {
+    for (const auto& joint : initial.revolute_joints) {
         const int start = claim_joint(joint.joint_name, JointType::kRevolute, "revolute");
-        continuous_state[start] = joint.angular_rate_radians_per_second;
+        coordinates[start] = joint.angular_rate_radians_per_second;
     }
-    for (const auto& joint : ball_rpy_joints) {
+    for (const auto& joint : initial.ball_rpy_joints) {
         const int start = claim_joint(joint.joint_name, JointType::kBallRpy, "Ball-RPY");
-        continuous_state.segment<3>(start) =
+        coordinates.segment<3>(start) =
             joint.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second;
     }
-
-    for (const auto& joint : prismatic_joints) {
+    for (const auto& joint : initial.prismatic_joints) {
         const int start = claim_joint(joint.joint_name, JointType::kPrismatic, "prismatic");
-        continuous_state[start] = joint.linear_rate_meters_per_second;
+        coordinates[start] = joint.linear_rate_meters_per_second;
     }
 
-    const auto series_range = instance.series_spring_damper_force_state_range();
-    std::vector<ClaimedRange> force_state_claims;
-    const auto place_series_force = [&](const auto& element, auto index) {
-        const auto range = instance.series_spring_damper_force_state_range(index);
-        force_state_claims.push_back(
-            {range.start() - series_range.start(), range.size(), element.element_name});
-        continuous_state[range.start()] = element.reference_end_axial_force_newtons;
-    };
-    for (const auto& element : series_spring_viscous_dampers) {
-        place_series_force(element,
-                           instance.GetSeriesSpringViscousDamperIndexByName(element.element_name));
-    }
-    for (const auto& element : point_to_point_series_spring_bilinear_dampers) {
-        place_series_force(element, instance.GetPointToPointSeriesSpringBilinearDamperIndexByName(
-                                        element.element_name));
-    }
-    std::vector<std::pair<system_assembly::TranslationalSpringDamperIndex, Eigen::Vector3d>>
-        resolved_nominal_forces;
-    resolved_nominal_forces.reserve(translational_spring_dampers.size());
-    for (const TranslationalSpringDamperNominalForce& element : translational_spring_dampers) {
-        resolved_nominal_forces.emplace_back(
-            instance.GetTranslationalSpringDamperIndexByName(element.element_name),
-            element.force_on_reference_end_in_reference_frame_newtons);
-    }
-
-    // Each family must be covered exactly, with nothing claimed twice
-    // and nothing left at a default.
     using multibody_model::MechanicalCoordinateBlock;
     const auto coordinate_owner = [&](auto member, int index) {
         const auto blocks = model.coordinate_blocks();
@@ -402,6 +405,60 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
     RequireExactCover(velocity_claims, velocity_count, "generalized velocity", [&](int i) {
         return coordinate_owner(&MechanicalCoordinateBlock::velocities, i);
     });
+    CalcInitialGeneralizedPositions(model, initial.PositionsInWorld(),
+                                    coordinates.head(position_count));
+    return coordinates;
+}
+
+void SetNominalForces(const MechanicalInitialState& initial,
+                      const system_assembly::SystemInstance& system,
+                      SystemRuntimeContext& context) {
+    for (const TranslationalSpringDamperNominalForce& element : initial.translational_spring_dampers)
+        system.SetNominalForce(
+            context, system.GetTranslationalSpringDamperIndexByName(element.element_name),
+            element.force_on_reference_end_in_reference_frame_newtons);
+}
+
+}  // namespace
+
+std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeRuntimeContextAtRest(
+    const AssembledVehicleSystem& system) const {
+    const auto& instance = system.system();
+    const int position_count = system.model().num_generalized_positions();
+    Eigen::VectorXd continuous_state = Eigen::VectorXd::Zero(instance.continuous_state_size());
+    continuous_state.head(position_count) =
+        CalcInitialCoordinates(*this, system.model()).head(position_count);
+    auto context = instance.CreateDefaultRuntimeContext(0.0);
+    instance.SetContinuousState(*context, continuous_state);
+    SetNominalForces(*this, instance, *context);
+    return context;
+}
+
+std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntimeContext(
+    const AssembledVehicleSystem& system, std::span<const double> projection_station_hints_meters) const {
+    const auto& instance = system.system();
+    Eigen::VectorXd continuous_state = Eigen::VectorXd::Zero(instance.continuous_state_size());
+    const Eigen::VectorXd coordinates = CalcInitialCoordinates(*this, system.model());
+    continuous_state.head(coordinates.size()) = coordinates;
+
+    const auto series_range = instance.series_spring_damper_force_state_range();
+    std::vector<ClaimedRange> force_state_claims;
+    const auto place_series_force = [&](const auto& element, auto index) {
+        const auto range = instance.series_spring_damper_force_state_range(index);
+        force_state_claims.push_back(
+            {range.start() - series_range.start(), range.size(), element.element_name});
+        continuous_state[range.start()] = element.reference_end_axial_force_newtons;
+    };
+    for (const auto& element : series_spring_viscous_dampers) {
+        place_series_force(element,
+                           instance.GetSeriesSpringViscousDamperIndexByName(element.element_name));
+    }
+    for (const auto& element : point_to_point_series_spring_bilinear_dampers) {
+        place_series_force(element, instance.GetPointToPointSeriesSpringBilinearDamperIndexByName(
+                                        element.element_name));
+    }
+    // Each family must be covered exactly, with nothing claimed twice
+    // and nothing left at a default.
     RequireExactCover(force_state_claims, series_range.size(),
                       "series force state", [&](int i) { return system.force_plan().series_force_name(i); });
 
@@ -417,9 +474,6 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
     RequireExactCover(tyre_claims, tyre_range.size(), "tyre lateral force state",
                       [&](int i) { return tyres->tyre_name(i); });
 
-    CalcInitialGeneralizedPositions(model, PositionsInWorld(),
-                                    continuous_state.head(position_count));
-    // Publish the fresh context only after its complete state and all preloads are set.
     std::unique_ptr<SystemRuntimeContext> context = instance.CreateDefaultRuntimeContext(0.0);
     if (projection_station_hints_meters.empty()) {
         instance.SetTimeAndContinuousState(*context, 0.0, continuous_state);
@@ -427,10 +481,7 @@ std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeInitialRuntime
         instance.SetTimeContinuousStateAndWheelRailProjectionHints(
             *context, 0.0, continuous_state, projection_station_hints_meters);
     }
-    for (const auto& [index, force] : resolved_nominal_forces) {
-        instance.SetNominalForce(*context, index, force);
-    }
-
+    SetNominalForces(*this, instance, *context);
     return context;
 }
 

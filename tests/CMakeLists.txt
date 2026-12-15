@@ -1160,6 +1160,15 @@ add_test(NAME verify_vehicle_generalized_force_balance
          COMMAND verify_vehicle_generalized_force_balance ${CMAKE_SOURCE_DIR})
 set_tests_properties(verify_vehicle_generalized_force_balance PROPERTIES PROCESSORS 8)
 
+# The way back from a state to the records of an input, checked by assembling them
+# again: GZ18, IRW and three cars in a transition curve, and VTT.
+add_executable(verify_initial_state_recording configuration/verify_initial_state_recording.cc)
+orvd_configure_first_party_target(verify_initial_state_recording)
+target_include_directories(verify_initial_state_recording PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_initial_state_recording PRIVATE orvd_vehicle_project)
+add_test(NAME verify_initial_state_recording
+         COMMAND verify_initial_state_recording ${CMAKE_SOURCE_DIR})
+
 # The fixed-geometry preload from poses alone: small systems with closed-form
 # statics, then GZ18 and IRW against their weights and the SIMPACK preload.
 add_executable(verify_preload equilibrium/verify_preload.cc)

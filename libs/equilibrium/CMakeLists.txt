@@ -9,7 +9,8 @@ add_library(orvd_equilibrium STATIC
     src/solve_static_equilibrium.cc
     src/solve_straight_running_start.cc
     src/steady_state.cc
-    src/vehicle_at_rest.cc)
+    src/vehicle_at_rest.cc
+    src/wheels.cc)
 orvd_configure_first_party_target(orvd_equilibrium)
 target_include_directories(orvd_equilibrium
     PUBLIC

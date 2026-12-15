@@ -15,4 +15,8 @@ void RequireForwardContactCarrier(const FreeBodyStartupState& body);
     const FreeBodyInitialPose& pose, const track_geometry::TrackGeometry& line,
     const Eigen::Vector3d& origin_velocity_in_track, const Eigen::Vector3d& angular_velocity_in_body);
 
+// The way back, to the station nearest to the one the record states.
+void RecordBodyOnTrack(const WorldBodyInitialState& state,
+                       const track_geometry::TrackGeometry& line, FreeBodyStartupState& body);
+
 }  // namespace orvd::configuration::internal

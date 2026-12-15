@@ -9,17 +9,16 @@
 #include <utility>
 
 #include "vehicle_at_rest.h"
+#include "wheels.h"
 
 namespace orvd::equilibrium {
 namespace {
 
-using configuration::AssembledVehicleSystem;
 using configuration::MechanicalAssemblyInput;
 using configuration::SolverObjectName;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
 using multibody_model::MultibodyModel;
-using wheel_rail_contact::WheelSide;
 
 // The imbalances worth reporting, of the total weight and with moments taken
 // over 1 m.
@@ -69,54 +68,14 @@ std::vector<NominalForce> CollectNominalForces(const MechanicalAssemblyInput& in
     return forces;
 }
 
-// A wheel-rail interface and the generalized force of a unit support on it.
-struct WheelSupport {
-    std::string interface_name;
-    std::string carrier_body_name;
-    WheelSide side;
-    VectorXd unit_generalized_force;
-};
-
-std::vector<WheelSupport> CollectWheelSupports(
-    const MechanicalAssemblyInput& input, const AssembledVehicleSystem& assembled,
-    const multibody_model::MultibodyEvaluationContext& context,
-    const track_geometry::TrackGeometry* line,
-    const std::vector<configuration::ResolvedBodyPlacement>& placements) {
-    std::vector<WheelSupport> supports;
-    const auto* topology = assembled.checked_contact_topology();
-    if (!topology) return supports;
-    if (!input.contact)
-        throw std::invalid_argument("declared wheel-rail interfaces require contact settings");
-    const auto& model = assembled.model();
-    for (const auto& interface : topology->interfaces) {
-        const auto& carrier =
-            *std::ranges::find(topology->carriers, interface.carrier_name,
-                               &forces::WheelRailContactCarrierDefinition::carrier_name);
-        const auto placement = std::ranges::find(placements, SolverObjectName(carrier.body_name),
-                                                 &configuration::ResolvedBodyPlacement::body_name);
-        if (placement == placements.end())
-            throw std::invalid_argument("contact carrier body '" + carrier.body_name +
-                                        "' requires track coordinates");
-        const Vector3d down = line->EvaluateTrackFrame(placement->track_station_meters)
-                                  .pose()
-                                  .rotation_inertial_from_track()
-                                  .col(2);
-
-        // The wheel turns about the axle, so a point on it has the same
-        // coordinates in the wheel's frame as in the carrier's.
-        const double datum = input.contact->wheel.wheel_lateral_datum_magnitude_meters;
-        const Vector3d profile_origin_in_wheel =
-            (interface.side == WheelSide::kRight ? datum : -datum) *
-            carrier.rotation_body_from_nonspinning_wheel_profile.col(1);
-        const std::array unit_support{multibody_model::AppliedBodyWrench{
-            model.GetRigidBodyByName(SolverObjectName(interface.wheel_body_name)),
-            profile_origin_in_wheel, model.world_frame(), Vector3d::Zero(), -down}};
-        VectorXd generalized_force(model.num_generalized_velocities());
-        model.CalcBodyWrenchAppliedGeneralizedForces(context, unit_support, generalized_force);
-        supports.push_back({interface.interface_name, carrier.body_name, interface.side,
-                            std::move(generalized_force)});
-    }
-    return supports;
+VectorXd CalcUnitSupport(const internal::WheelSupport& support, const MultibodyModel& model,
+                         const multibody_model::MultibodyEvaluationContext& context) {
+    const std::array unit_support{multibody_model::AppliedBodyWrench{
+        model.GetRigidBodyByName(SolverObjectName(support.body_name)), support.point_in_body,
+        model.world_frame(), Vector3d::Zero(), support.up_in_world}};
+    VectorXd generalized_force(model.num_generalized_velocities());
+    model.CalcBodyWrenchAppliedGeneralizedForces(context, unit_support, generalized_force);
+    return generalized_force;
 }
 
 std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyInput& input,
@@ -128,7 +87,8 @@ std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyIn
             const double missing = residual[block.velocities.start() + component];
             if (std::abs(missing) > tolerance)
                 imbalances.push_back(
-                    {internal::OwnerAddress(input, model, block), block.kind, component, missing});
+                    {configuration::CoordinateOwnerAddress(input, model, block), block.kind,
+                     component, missing});
         }
     return imbalances;
 }
@@ -137,29 +97,26 @@ std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyIn
 
 PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
                              std::span<const std::string> kept_elements) {
-    // The declaration carries the contact topology but no contact force.
+    internal::RequireNoTyres(input);
+    // The declaration carries no contact force.
     const auto assembled = configuration::AssembleMechanicalDeclaration(input);
-    internal::RequireNoTyres(*assembled);
     const auto& model = assembled->model();
     const auto& system = assembled->system();
 
     std::optional<track_geometry::TrackGeometry> line;
     if (input.track) line.emplace(configuration::BuildTrackGeometry(input.track->geometry));
+    const auto* track = line ? &*line : nullptr;
     std::vector<configuration::ResolvedBodyPlacement> placements;
-    auto resting = internal::RelaxSeriesElements(input);
-    for (auto& block : resting.blocks) block.translational_spring_dampers.clear();
-    const auto context =
-        internal::MakeContextWithoutRates(resting, *assembled, line ? &*line : nullptr, placements);
+    auto placed = configuration::PlaceMechanicalInitialState(input, track, placements);
+    placed.translational_spring_dampers.clear();
+    const auto context = placed.MakeRuntimeContextAtRest(*assembled);
 
     auto nominal_forces = CollectNominalForces(input, system, kept_elements);
     for (const NominalForce& force : nominal_forces)
         if (force.kept)
             system.SetNominalForce(*context, force.index,
                                    force.on_reference_end_in_reference_frame);
-    const auto component =
-        system.GetMultibodyComponentView(*context, system.multibody_component());
-    const auto supports = CollectWheelSupports(input, *assembled, component.context(),
-                                               line ? &*line : nullptr, placements);
+    const auto supports = internal::CollectWheelSupports(input, track);
 
     const VectorXd at_rest = VectorXd::Zero(model.num_generalized_velocities());
     const auto balance = [&] {
@@ -185,9 +142,11 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
         applied.col(column) = (balance().vehicle - start.vehicle) / weight;
         system.SetNominalForce(*context, force->index, Vector3d::Zero());
     }
+    const auto multibody =
+        system.GetMultibodyComponentView(*context, system.multibody_component());
     for (std::size_t i = 0; i < supports.size(); ++i)
         applied.col(component_count + static_cast<Eigen::Index>(i)) =
-            supports[i].unit_generalized_force;
+            CalcUnitSupport(supports[i], model, multibody.context());
 
     PreloadSolution solution;
     solution.unknown_count = static_cast<int>(unknown_count);
@@ -213,22 +172,18 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
             {force.element->name, force.on_reference_end_in_reference_frame});
     }
 
+    const std::vector<double> loads(unknowns.begin() + component_count, unknowns.end());
+    auto loaded = input;
+    internal::RecordWheelLoads(loads, weight, loaded);
+    for (const auto& block : loaded.blocks)
+        solution.support_forces.insert(solution.support_forces.end(),
+                                       block.wheel_pair_target_support_forces.begin(),
+                                       block.wheel_pair_target_support_forces.end());
+
     // The imbalance of the solution as it is recorded.
-    VectorXd residual = balance().Residual();
-    if (const auto* topology = assembled->checked_contact_topology())
-        for (const auto& carrier : topology->carriers)
-            solution.support_forces.push_back({carrier.body_name});
-    for (std::size_t i = 0; i < supports.size(); ++i) {
-        const WheelSupport& support = supports[i];
-        const double force = unknowns[component_count + static_cast<Eigen::Index>(i)];
-        internal::RequireSupport(support.interface_name, force, weight);
-        residual -= force * support.unit_generalized_force;
-        auto& pair = *std::ranges::find(
-            solution.support_forces, support.carrier_body_name,
-            &configuration::WheelPairTargetSupportForces::station_reference_body_name);
-        (support.side == WheelSide::kLeft ? pair.left_support_force_newtons
-                                          : pair.right_support_force_newtons) = force;
-    }
+    const auto support_count = static_cast<Eigen::Index>(supports.size());
+    const VectorXd residual = balance().Residual() - applied.rightCols(support_count) *
+                                                         unknowns.tail(support_count);
     solution.imbalances = ListImbalances(input, model, residual, kBalanceTolerance * weight);
     return solution;
 }

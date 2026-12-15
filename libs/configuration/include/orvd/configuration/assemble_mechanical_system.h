@@ -1,10 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "orvd/configuration/assemble_resolved_initial_context.h"
 #include "orvd/configuration/mechanical_assembly_input.h"
+#include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::configuration {
 
@@ -31,6 +33,21 @@ struct AssembledMechanicalSystem {
 [[nodiscard]] MechanicalInitialState PlaceMechanicalInitialState(
     const MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line,
     std::vector<ResolvedBodyPlacement>& body_placements);
+
+// The way back from a state: writes the positions, velocities and internal forces
+// that `context` holds into the initial records of the input it was assembled
+// from. A body keeps the kind of coordinates it is placed in, and is sought along
+// the track near its stated station. Nominal forces and wheel loads are no state
+// and stay as they are.
+void RecordInitialState(const AssembledVehicleSystem& assembled,
+                        const system_assembly::SystemRuntimeContext& context,
+                        const track_geometry::TrackGeometry* line, MechanicalAssemblyInput& input);
+
+// The address of the body or joint that the coordinates belong to. One of each may
+// share a solver name.
+[[nodiscard]] std::string CoordinateOwnerAddress(
+    const MechanicalAssemblyInput& input, const multibody_model::MultibodyModel& model,
+    const multibody_model::MechanicalCoordinateBlock& coordinates);
 
 // Every translational spring-damper needs one nominal force, by its address, and
 // nothing else may have one.

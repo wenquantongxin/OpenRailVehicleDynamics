@@ -13,11 +13,10 @@ namespace orvd::equilibrium {
 // are not read. Nominal forces are, and every translational spring-damper needs
 // one, which is all that may have one.
 //
-// Returns the input with the positions of that pose, the wheel loads found there
-// as wheel-pair target support forces, zero series forces and a zero rail
-// offset. Rates and irregularities stay as stated, so that this is no start-up
-// state yet: the wheel speeds and the rail offset that go with a running speed
-// are still to be found.
+// Returns the input at rest in that pose, with the wheel loads found there as
+// wheel-pair target support forces, zero series forces and a zero rail offset.
+// Irregularities stay as stated. SolveStraightRunningStart gives a vehicle its
+// speed.
 //
 // Whether the pose is the only one, or a stable one, is not examined.
 //

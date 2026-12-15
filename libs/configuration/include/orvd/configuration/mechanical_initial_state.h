@@ -15,8 +15,8 @@ class AssembledVehicleSystem;
 
 struct WorldBodyInitialState {
     FreeBodyInitialPose world_pose;
-    Eigen::Vector3d origin_velocity_in_world_meters_per_second;
-    Eigen::Vector3d angular_velocity_in_body_radians_per_second;
+    Eigen::Vector3d origin_velocity_in_world_meters_per_second{Eigen::Vector3d::Zero()};
+    Eigen::Vector3d angular_velocity_in_body_radians_per_second{Eigen::Vector3d::Zero()};
 };
 
 struct PrismaticJointInitialState {
@@ -52,6 +52,10 @@ struct MechanicalInitialState {
     [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> MakeInitialRuntimeContext(
         const AssembledVehicleSystem& system,
         std::span<const double> projection_station_hints_meters = {}) const;
+    // The same positions and nominal forces at rest, without internal forces.
+    // Records of those need not be there yet.
+    [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> MakeRuntimeContextAtRest(
+        const AssembledVehicleSystem& system) const;
 };
 
 }  // namespace orvd::configuration
