@@ -165,10 +165,13 @@ void RequireBalance(const VehicleAtRest& vehicle, const RollingMotion& motion,
 // ones make the step short, also for a wheel above its rail, which has no
 // stiffness of its own; soft ones make it Newton's.
 SteadyState Settle(RollingVehicle& system, double total_weight) {
-    // A free fall is linear and would be accepted at any length. This keeps a
-    // wheel from passing through the rail between two evaluations.
-    constexpr double kLongestStep = 0.1;
-    constexpr int kMostTrials = 300;
+    // A free fall is linear and would be accepted at any length. Less than the
+    // height of a flange keeps a wheel from passing through the rail between two
+    // evaluations.
+    constexpr double kLongestStep = 0.02;
+    // Over a step this short a force changes only little, unless it jumps.
+    constexpr double kShortStep = 1e-6;
+    constexpr int kMostTrials = 1000;
     const double softest = 1e-4 * total_weight;
 
     SteadyState state = system.StatedState();
@@ -181,12 +184,16 @@ SteadyState Settle(RollingVehicle& system, double total_weight) {
         const VectorXd step = held.partialPivLu().solve(-state.missing_force);
 
         // Take a step only if it runs against the missing force and if, along it,
-        // no more is left of its equation than there was at the start.
+        // no more is left of its equation than there was at the start. Where a
+        // contact patch splits in two, the force jumps, and even a short step may
+        // find the vehicle driven on harder than before. Then go across.
         const double drive = -state.missing_force.dot(step);
         std::optional<SteadyState> next;
         if (drive > 0.0 && Largest(step) <= kLongestStep) {
             next = system.Moved(state, step);
-            if (!(std::abs((next->missing_force + hold * step).dot(step)) <= drive)) next.reset();
+            const double left = (next->missing_force + hold * step).dot(step);
+            const bool across_a_jump = left < 0.0 && Largest(step) <= kShortStep;
+            if (!(std::abs(left) <= drive || across_a_jump)) next.reset();
         }
 
         // In balance, go on only while a step still halves the missing force.

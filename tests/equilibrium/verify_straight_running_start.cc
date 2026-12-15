@@ -248,6 +248,12 @@ void CheckIndependentWheels(const std::filesystem::path& root) {
     const auto draft = StandingDraft(root, "irw");
     const auto other = SolveStraightRunningStart(Disordered(draft), kSpeed);
     (void)ExpectFreeRun(other, "irw beside the centre");
+
+    // A little more load on one side sends them to the flange. On the way there a
+    // contact patch splits in two, which makes the contact force jump.
+    auto loaded = draft;
+    AddLoad(loaded, "carbody", 5000.0, 0.09);
+    (void)ExpectFreeRun(SolveStraightRunningStart(loaded, kSpeed), "irw at the flange");
 }
 
 void CheckRefusals(const std::filesystem::path& root) {
