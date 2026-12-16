@@ -22,7 +22,8 @@ struct GeneralizedForceImbalance {
 // All names are object addresses of the input.
 struct PreloadSolution {
     // One record for every translational spring-damper and every contact
-    // carrier, in declaration order.
+    // carrier, in declaration order. They hold the vehicle only if nothing is
+    // left out of balance.
     std::vector<configuration::TranslationalSpringDamperNominalForce> nominal_forces;
     std::vector<configuration::WheelPairTargetSupportForces> support_forces;
 
@@ -50,9 +51,9 @@ struct PreloadSolution {
 //
 // Throws std::invalid_argument when the input cannot be assembled, does not
 // state every position once, or carries a tyre, whose law needs a speed. Throws
-// std::runtime_error when the solution gives a wheel no compressive support; up
-// to 1e-12 of the total weight counts as none. With redundant supports another
-// solution may still have one.
+// SolutionNotFound (solution_not_found.h) when the vehicle is balanced, but with a
+// wheel that has no compressive support; up to 1e-12 of the total weight counts as
+// none. With redundant supports another solution may still have one.
 [[nodiscard]] PreloadSolution SolvePreload(const configuration::MechanicalAssemblyInput& input,
                                            std::span<const std::string> kept_elements = {});
 

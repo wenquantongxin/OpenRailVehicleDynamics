@@ -33,11 +33,12 @@
 // session, a test can do without one, saving included.
 //
 // An edit sets a subject property, changes an indexed table or a body attachment,
-// replaces the line geometry, creates an element or removes one. Each is
-// made on a copy of the project, which becomes the project only when the
-// whole edit is accepted: one undo step and one new revision. A refused edit
-// changes neither the project, the history nor the revision. A body that loses
-// its last solid shape receives a default cube in the same edit.
+// replaces the line geometry, creates an element or removes one, or takes over the
+// preload or the running start that a solver finds. Each is made on a copy of the
+// project, which becomes the project only when the whole edit is accepted: one undo
+// step and one new revision. A refused edit changes neither the project, the history
+// nor the revision. A body that loses its last solid shape receives a default cube in
+// the same edit.
 //
 // An edit introduces no reference to an element the project does not contain,
 // but it does not judge the references the project already holds: a project
@@ -165,6 +166,22 @@ class VehicleProjectEditingSession {
     [[nodiscard]] std::expected<vehicle_project::ElementReference, SubjectEditRefusal>
     ReplaceTyreParameters(const std::string& address,
                           const tyre_road_contact::Fe253Parameters& parameters);
+
+    // Finds the nominal force of every translational spring-damper and the wheel loads that
+    // hold the vehicle in its stated pose, and overwrites the stated ones in one edit.
+    //
+    // Throws std::runtime_error when the forces found do not balance the vehicle or leave a
+    // wheel without compressive support, and what assembling the project throws. Nothing
+    // has changed then.
+    void SolvePreload();
+
+    // Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
+    // straight on at a speed, and overwrites the stated ones in one edit. Series forces and the
+    // rail offset, for the rails of the present track, become zero. Nominal forces stay.
+    //
+    // Throws std::runtime_error when no such state is found, and what assembling the project
+    // throws. Nothing has changed then.
+    void SolveStraightRunningStart(double speed_meters_per_second);
 
     // Replaces one part of the track in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);

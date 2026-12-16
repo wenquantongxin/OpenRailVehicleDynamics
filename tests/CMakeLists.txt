@@ -1891,6 +1891,20 @@ add_test(NAME verify_vehicle_project_editing_session_saving
              ${CMAKE_SOURCE_DIR}/track_library/cross_sections/standard_gauge.json
              ${CMAKE_CURRENT_BINARY_DIR}/vehicle-project-editing-session-saving)
 
+# What the two solves of an editing session find and where it goes: GZ18 and IRW
+# drawn without it, a consist inside a project, other rails, and solves that find
+# nothing.
+add_executable(verify_vehicle_project_preload_and_running_start
+    vehicle_project_editing/verify_vehicle_project_preload_and_running_start.cc)
+orvd_configure_first_party_target(verify_vehicle_project_preload_and_running_start)
+target_include_directories(verify_vehicle_project_preload_and_running_start
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_vehicle_project_preload_and_running_start
+    PRIVATE orvd_vehicle_project_editing orvd_equilibrium)
+add_test(NAME verify_vehicle_project_preload_and_running_start
+         COMMAND verify_vehicle_project_preload_and_running_start ${CMAKE_SOURCE_DIR})
+set_tests_properties(verify_vehicle_project_preload_and_running_start PROPERTIES PROCESSORS 8)
+
 # The model tree by domains on both bundled vehicles: every element of the
 # outline once, markers under their bodies and contact interfaces under their
 # carriers, joints and force elements one list each, the domains in order, the

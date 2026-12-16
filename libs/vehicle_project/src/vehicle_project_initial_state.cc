@@ -79,6 +79,20 @@ Binding WheelRailBinding(const configuration::VehicleWheelContactConfiguration& 
             computation.contact_strategy_identifier};
 }
 
+FreeBodyInitialState EditableBody(const configuration::FreeBodyStartupState& body) {
+    return {body.body_name, configuration::internal::TrackPositionOf(body),
+            body.rotation_local_track_from_body,
+            body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
+            body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second};
+}
+
+FreeBodyInitialState EditableBody(const configuration::WorldBodyInitialState& body) {
+    return {body.world_pose.body_name, body.world_pose.position_meters,
+            body.world_pose.rotation_reference_from_body,
+            body.origin_velocity_in_world_meters_per_second,
+            body.angular_velocity_in_body_radians_per_second};
+}
+
 // Support loads in the assembly name the body, while the editable state names its carrier.
 std::string CarrierAddressForBody(const VehicleProject& project, const std::string& address) {
     std::string_view local = address;
@@ -95,6 +109,31 @@ std::string CarrierAddressForBody(const VehicleProject& project, const std::stri
                                          : project.contact_record->definition.declaration;
     return address.substr(0, address.size() - local.size()) +
            kCarrierOfBody.Require(declaration.carriers, std::string(local));
+}
+
+// Replaces the record of the object at the full address that `found` carries, in the
+// instance that declares it.
+template <typename Row>
+void Replace(VehicleProject& project, Row found, std::vector<Row> ProjectInitialState::* records,
+             std::string Row::* name) {
+    const std::string address = found.*name;
+    const auto separator = address.rfind('/');
+    auto& state = separator == address.npos
+                      ? project.initial_state
+                      : *SubsystemInstanceAt(project.subsystems, address.substr(0, separator))
+                             .model.initial_state;
+    found.*name = address.substr(separator + 1);
+    auto& record = *std::ranges::find(state.*records, found.*name, name);
+    record = std::move(found);
+}
+
+void RecordWheelLoads(VehicleProject& project,
+                      const std::vector<configuration::WheelPairTargetSupportForces>& loads) {
+    for (const auto& [body, left, right] : loads)
+        Replace(project,
+                CarrierTargetSupportForces{CarrierAddressForBody(project, body), left, right},
+                &ProjectInitialState::contact_carriers,
+                &CarrierTargetSupportForces::carrier_name);
 }
 
 }  // namespace
@@ -173,13 +212,8 @@ ProjectInitialState ProjectInitialState::FromResolvedStartup(
         .point_to_point_series_spring_bilinear_dampers =
             startup_state.point_to_point_series_spring_bilinear_damper_force_states,
         .translational_spring_dampers = startup_state.translational_spring_damper_nominal_forces};
-    for (const auto& body : startup_state.free_body_startup_states) {
-        initial.free_bodies.push_back(
-            {body.body_name, configuration::internal::TrackPositionOf(body),
-             body.rotation_local_track_from_body,
-             body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
-             body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second});
-    }
+    for (const auto& body : startup_state.free_body_startup_states)
+        initial.free_bodies.push_back(EditableBody(body));
     for (const auto& target : startup_state.wheel_pair_target_support_forces) {
         const auto& carrier = kCarrierOfBody.Require(carriers, target.station_reference_body_name);
         initial.contact_carriers.push_back(
@@ -215,6 +249,57 @@ void ImportInitialState(VehicleProject& project,
         startup_state.gravitational_acceleration_meters_per_second_squared;
     project.contact_record->rail_profile_vertical_datum =
         RailProfileVerticalDatum::FromResolvedStartup(startup_state);
+}
+
+void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters) {
+    auto* datum = RootRailDatum(project);
+    if (!datum)
+        return;
+    datum->offset_meters = offset_meters;
+    if (project.track)
+        datum->rail_profile_identifier = project.track->cross_section.rail_profile.identifier();
+}
+
+void RecordPreload(
+    VehicleProject& project,
+    const std::vector<configuration::TranslationalSpringDamperNominalForce>& nominal_forces,
+    const std::vector<configuration::WheelPairTargetSupportForces>& support_forces) {
+    for (const auto& force : nominal_forces)
+        Replace(project, force, &ProjectInitialState::translational_spring_dampers,
+                &configuration::TranslationalSpringDamperNominalForce::element_name);
+    RecordWheelLoads(project, support_forces);
+}
+
+void RecordRunningStart(VehicleProject& project,
+                        const configuration::MechanicalAssemblyInput& start) {
+    namespace cfg = configuration;
+    using State = ProjectInitialState;
+    const auto replace_all = [&](const auto& rows, auto records, auto name) {
+        for (const auto& row : rows) Replace(project, row, records, name);
+    };
+    for (const auto& block : start.blocks) {
+        for (const auto& placed : block.free_bodies)
+            std::visit(
+                [&](const auto& body) {
+                    Replace(project, EditableBody(body), &State::free_bodies,
+                            &FreeBodyInitialState::body_name);
+                },
+                placed);
+        replace_all(block.revolute_joints, &State::revolute_joints,
+                    &cfg::RevoluteJointStartupState::joint_name);
+        replace_all(block.ball_rpy_joints, &State::ball_rpy_joints,
+                    &cfg::BallRpyJointStartupState::joint_name);
+        replace_all(block.prismatic_joints, &State::prismatic_joints,
+                    &cfg::PrismaticJointInitialState::joint_name);
+        replace_all(block.series_spring_viscous_dampers, &State::series_spring_viscous_dampers,
+                    &cfg::SeriesSpringViscousDamperForceState::element_name);
+        replace_all(block.point_to_point_series_spring_bilinear_dampers,
+                    &State::point_to_point_series_spring_bilinear_dampers,
+                    &cfg::PointToPointSeriesSpringBilinearDamperForceState::element_name);
+        replace_all(block.tyre_lateral_forces, &State::tyre_lateral_forces,
+                    &cfg::TyreLateralForceInitialState::tyre_name);
+        RecordWheelLoads(project, block.wheel_pair_target_support_forces);
+    }
 }
 
 configuration::FreeBodyStartupState FreeBodyInitialState::TrackStartupState() const {

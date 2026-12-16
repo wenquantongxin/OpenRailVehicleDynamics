@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <variant>
 
+#include "orvd/equilibrium/solution_not_found.h"
+
 namespace orvd::equilibrium {
 namespace {
 
@@ -100,8 +102,7 @@ std::vector<double> internal::CalcWheelLoads(const configuration::AssembledVehic
     return loads;
 }
 
-void internal::RecordWheelLoads(std::span<const double> loads, double total_weight,
-                                MechanicalAssemblyInput& input) {
+void internal::RecordWheelLoads(std::span<const double> loads, MechanicalAssemblyInput& input) {
     auto load = loads.begin();
     for (auto& block : input.blocks) {
         auto& pairs = block.wheel_pair_target_support_forces;
@@ -109,13 +110,24 @@ void internal::RecordWheelLoads(std::span<const double> loads, double total_weig
         if (!block.contact) continue;
         for (const auto& carrier : block.contact->carriers) pairs.push_back({carrier.body_name});
         for (const auto& interface : block.contact->interfaces) {
-            if (!(*load > 1e-12 * total_weight))
-                throw std::runtime_error(std::format(
-                    "the solution gives interface '{}' a support of {} N, not a compressive one",
-                    interface.interface_name, *load));
             auto& pair = pairs[CarrierIndex(*block.contact, interface)];
             (interface.side == WheelSide::kLeft ? pair.left_support_force_newtons
                                                 : pair.right_support_force_newtons) = *load++;
+        }
+    }
+}
+
+void internal::RequireLoadedWheels(std::span<const double> loads, double total_weight,
+                                   const MechanicalAssemblyInput& input) {
+    auto load = loads.begin();
+    for (const auto& block : input.blocks) {
+        if (!block.contact) continue;
+        for (const auto& interface : block.contact->interfaces) {
+            if (!(*load > 1e-12 * total_weight))
+                throw SolutionNotFound(std::format(
+                    "the solution gives interface '{}' a support of {} N, not a compressive one",
+                    interface.interface_name, *load));
+            ++load;
         }
     }
 }
@@ -145,7 +157,7 @@ void internal::RequireNoTyres(const MechanicalAssemblyInput& input) {
     for (const auto& block : input.blocks)
         if (!block.mechanics.tyre_road_contacts.empty())
             throw std::invalid_argument(
-                "a tyre has no force law at rest; a road vehicle is balanced at a stated speed");
+                "a system with tyres is not supported by the equilibrium solvers");
 }
 
 }  // namespace orvd::equilibrium

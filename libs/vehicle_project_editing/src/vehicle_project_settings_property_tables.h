@@ -16,6 +16,7 @@
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/wheel_rail_contact/kalker_coefficient_table.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
@@ -614,11 +615,7 @@ inline constexpr auto kSettingsProperties<SettingsRecords<ProjectSettings::kInit
                      return vehicle_project::RootRailDatum(project)->offset_meters;
                  },
                  [](Record& project, const double& offset) {
-                     auto& datum = *vehicle_project::RootRailDatum(project);
-                     datum.offset_meters = offset;
-                     if (project.track)
-                         datum.rail_profile_identifier =
-                             project.track->cross_section.rail_profile.identifier();
+                     vehicle_project::SetRailOffsetIfPresent(project, offset);
                  }}),
              has_rail_datum},
         });

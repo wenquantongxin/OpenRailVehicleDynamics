@@ -210,7 +210,8 @@ async function checkVehicle(origin: string, vehicle: ProjectStartingPoint): Prom
     for (const action of row.actions) {
       assert.ok(action.command && action.title.en && action.title.zh);
       if ('fields' in action) {
-        assert.ok(action.fields.length && action.fields.every(({ name, title }) => name && title.en && title.zh));
+        assert.ok(action.fields.every(({ name, title }) => name && title.en && title.zh));
+        assert.ok(action.note === null || (action.note.en && action.note.zh));
       } else {
         assert.ok(action.parameter && action.options.length && action.options.every(({ label, value }) => label && value));
       }

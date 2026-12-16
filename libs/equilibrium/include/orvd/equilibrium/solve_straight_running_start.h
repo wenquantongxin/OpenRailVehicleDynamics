@@ -36,8 +36,8 @@ namespace orvd::equilibrium {
 //
 // Throws std::invalid_argument for a speed that is not positive, for a vehicle on
 // changing track or without wheels on rails, and where SolveStaticEquilibrium does.
-// Throws std::runtime_error when no such state is found, and when a wheel carries
-// nothing in it.
+// Throws SolutionNotFound (solution_not_found.h) when no such state is found, and when
+// a wheel carries nothing in it.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveStraightRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second);
 

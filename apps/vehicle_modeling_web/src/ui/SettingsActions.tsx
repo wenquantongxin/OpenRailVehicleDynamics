@@ -11,9 +11,9 @@ export type ApplySettingsAction = (command: string, args: Record<string, unknown
 async function readFields(fields: readonly CommandFormField[], values: FormData) {
   const args: Record<string, unknown> = {};
   for (const field of fields) {
-    if (field.kind === 'text') {
+    if (field.kind === 'text' || field.kind === 'number') {
       const text = values.get(field.name);
-      if (text !== '') args[field.name] = text;
+      if (text !== '') args[field.name] = field.kind === 'number' ? Number(text) : text;
     } else {
       const files = values.getAll(field.name).filter((file): file is File => file instanceof File && file.name !== '');
       if (files.length) {
@@ -67,11 +67,12 @@ export function SettingsActions(props: {
         value={command} onChoose={(next) => { setCommand(next); setChoice(undefined); setReceipt(null); }} />
     </label>}
     {action && <form key={action.command} data-command={action.command} onSubmit={submit}>
+      {'fields' in action && action.note && <p className="form-note"><BilingualTitleText title={action.note} /></p>}
       {'fields' in action ? action.fields.map((field) => (
         <label key={field.name} className="text-field">
           <span><BilingualTitleText title={field.title} />{!field.required && <small> · Optional 选填</small>}</span>
-          <input name={field.name} required={field.required} type={field.kind === 'text' ? 'text' : 'file'}
-            accept={field.accept || undefined} multiple={field.kind === 'files'} />
+          <input name={field.name} required={field.required} type={field.kind === 'files' ? 'file' : field.kind}
+            step={field.kind === 'number' ? 'any' : undefined} accept={field.accept || undefined} multiple={field.kind === 'files'} />
         </label>
       )) : <label>
         {props.actions.length === 1 && <span><BilingualTitleText title={action.title} /></span>}

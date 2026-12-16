@@ -17,6 +17,7 @@
 #include <Eigen/Dense>
 
 #include "equilibrium/equilibrium_fixtures.h"
+#include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/equilibrium/solve_preload.h"
 #include "orvd/equilibrium/solve_static_equilibrium.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
@@ -25,6 +26,7 @@
 namespace {
 
 using namespace orvd::test;
+using orvd::equilibrium::SolutionNotFound;
 using orvd::equilibrium::SolveStaticEquilibrium;
 
 // Assembles what the solver returned and lets go of it. Nothing may start to
@@ -84,7 +86,7 @@ void CheckArmOnSpring() {
     block.mechanics.rigid_bodies.push_back(Body("a/stone", 1.0, Vector3d::Zero()));
     block.free_bodies.push_back(AtWorld("a/stone", Vector3d::Zero()));
     const auto falling = refusal();
-    Expect(falling.contains("'a/stone' still lacks") && falling.contains("N along z"),
+    Expect(falling.contains("residual of 'a/stone' is") && falling.contains("N along z"),
            "what falls freely is refused by name and direction");
 }
 
@@ -192,7 +194,7 @@ void CheckGz18(const std::filesystem::path& root) {
     auto beside = draft;
     for (auto& body : beside.blocks.front().free_bodies)
         std::get<cfg::FreeBodyStartupState>(body).lateral_offset_in_local_track_frame_meters += 1.0;
-    Expect(!RefusalOf<std::runtime_error>([&] { (void)SolveStaticEquilibrium(beside); }).empty(),
+    Expect(!RefusalOf<SolutionNotFound>([&] { (void)SolveStaticEquilibrium(beside); }).empty(),
            "a vehicle beside its track finds no rest");
 }
 
@@ -285,7 +287,7 @@ void CheckLiftedWheel(const std::filesystem::path& root) {
     ExpectAtRest(SolveStaticEquilibrium(input), "axle in slack springs");
     block.translational_spring_dampers.front()
         .force_on_reference_end_in_reference_frame_newtons.z() = 20000.0;
-    Expect(RefusalOf<std::runtime_error>([&] { (void)SolveStaticEquilibrium(input); })
+    Expect(RefusalOf<SolutionNotFound>([&] { (void)SolveStaticEquilibrium(input); })
                .contains("'left_wheel'"),
            "a wheel that carries nothing is refused by name");
 }

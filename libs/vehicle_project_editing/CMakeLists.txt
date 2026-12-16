@@ -3,7 +3,8 @@
 # project's settings described and read, how each rigid body is attached read
 # and changed, elements created, edited, renamed and removed and settings
 # edited at this boundary with undo and redo, saving to a project file, a
-# mechanical check and the preview a 3D view draws. It holds no JSON.
+# mechanical check and the preview a 3D view draws. Preloads and running starts come
+# from the equilibrium library. It holds no JSON.
 # The check uses the project assembly stages. It identifies the subject of a refusal from
 # configuration/internal record locations and the project sources of generated start-up fields.
 
@@ -19,6 +20,7 @@ add_library(orvd_vehicle_project_editing STATIC
     src/vehicle_project_element_removal.cc
     src/vehicle_project_model_tree_by_domains.cc
     src/vehicle_project_orientation_property_values.cc
+    src/vehicle_project_preload_and_running_start.cc
     src/vehicle_project_preview_computation.cc
     src/vehicle_project_property_edit_value_checks.cc
     src/vehicle_project_property_subjects.cc
@@ -45,7 +47,8 @@ target_include_directories(orvd_vehicle_project_editing
             $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libs/vehicle_project/internal>)
 
 target_link_libraries(orvd_vehicle_project_editing
-    PUBLIC orvd_vehicle_project)
+    PUBLIC orvd_vehicle_project
+    PRIVATE orvd_equilibrium)
 
 set_target_properties(orvd_vehicle_project_editing PROPERTIES
     EXPORT_NAME vehicle_project_editing)

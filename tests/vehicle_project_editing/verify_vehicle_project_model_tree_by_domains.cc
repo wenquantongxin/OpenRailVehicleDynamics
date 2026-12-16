@@ -322,12 +322,13 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
                 globals.children[1].note == Title{.en = "Save as gives the model both names.",
                                                   .zh = "另存为时设定这两个名称。"} &&
                 SettingsOf(globals.children[2]) == ProjectSettings::kInitialConditions &&
-                globals.children[2].provided && !globals.children[3].provided &&
+                globals.children[2].provided && globals.children[2].actions.size() == 2 &&
+                !globals.children[3].provided &&
                 SettingsOf(globals.children[4]) == ProjectSettings::kSimulationSettings &&
                 globals.children[4].provided,
             vehicle_name +
-                ": globals must list gravity, model identity, initial conditions, "
-                "views and simulation settings");
+                ": globals must list gravity, model identity, initial conditions with their two "
+                "solves, views and simulation settings");
     const auto& track = DomainTitled(tree, "Track").children;
     Require(track.size() == 3 && SettingsOf(track[0]) == ProjectSettings::kTrackGeometry &&
                 SettingsOf(track[1]) == ProjectSettings::kTrackCrossSection &&
@@ -655,6 +656,8 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
                 wheel_rail.note.has_value() &&
                 wheel_rail.note->en == "Not configured" && wheel_rail.note->zh == "未配置",
             "the wheel-rail domain of a project without a contact record has rows or no note");
+    Require(DomainTitled(tree_without_contact, "Globals").children[2].actions.empty(),
+            "a project without wheels on rails offers the solves for them");
 
     // A project failing its check has the same tree.
     VehicleProject failing = opened;
@@ -697,6 +700,8 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
             "scoped rows lose a kind or split a local name at a dot");
     Require(KeysOf(tree).size() == RowsOf(tree).size(), "two instance rows share a key");
+    Require(DomainTitled(tree, "Globals").children[2].actions.size() == 2,
+            "a project whose instances have the wheels does not offer the solves for them");
     for (const auto& entry : RowsOf(instances))
         Require(!SettingsOf(*entry.row), "a child row repeats root settings");
     const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};

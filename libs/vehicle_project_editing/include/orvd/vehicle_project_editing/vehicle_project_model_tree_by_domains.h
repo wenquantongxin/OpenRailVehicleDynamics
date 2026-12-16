@@ -85,14 +85,16 @@ struct ModelTreeChoiceAction {
 struct CommandFormField {
     std::string name;
     Title title;
-    std::string kind;  // text, file, or files
+    std::string kind;  // text, number, file, or files
     bool required;
     std::string accept{};
 };
 struct ModelTreeFormAction {
     std::string command;
     Title title;
-    std::vector<CommandFormField> fields;
+    std::vector<CommandFormField> fields{};
+    // What applying it changes, shown before it is applied.
+    std::optional<Title> note{};
 };
 
 struct ModelTreeNode {

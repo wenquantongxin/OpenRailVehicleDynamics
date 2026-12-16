@@ -14,6 +14,7 @@
 #include <Eigen/Dense>
 
 #include "equilibrium/equilibrium_fixtures.h"
+#include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/equilibrium/solve_preload.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -23,6 +24,7 @@ namespace {
 using namespace orvd::test;
 using orvd::equilibrium::GeneralizedForceImbalance;
 using orvd::equilibrium::PreloadSolution;
+using orvd::equilibrium::SolutionNotFound;
 using orvd::equilibrium::SolvePreload;
 using enum orvd::multibody_model::MechanicalCoordinateKind;
 
@@ -226,10 +228,19 @@ void CheckWheelSupports(const std::filesystem::path& root) {
     ExpectNear(light.support_forces.front().left_support_force_newtons, 1e-10 * weight,
                1e-13 * weight, "a lightly loaded wheel is still supported");
     for (const double centre : {datum, 1.2 * datum})
-        Expect(RefusalOf<std::runtime_error>([&] {
+        Expect(RefusalOf<SolutionNotFound>([&] {
                    (void)SolvePreload(Wheelset(root, mass, centre, 0.42));
                }).contains("'left_wheel'"),
                "a wheel that would carry nothing, or pull, is refused by name");
+    // Nothing keeps this one from pitching. Its supports hold nothing either way.
+    auto pitching = Wheelset(root, mass, 1.2 * datum, 0.42);
+    pitching.blocks.front()
+        .mechanics.rigid_bodies.front()
+        .center_of_mass_in_body_frame_meters.x() = 0.1;
+    const auto unbalanced = SolvePreload(pitching);
+    Expect(unbalanced.imbalances.size() == 1 &&
+               unbalanced.support_forces.front().left_support_force_newtons < 0.0,
+           "the missing balance comes before the pulling wheel");
 }
 
 cfg::MechanicalAssemblyInput DraftOf(const std::filesystem::path& root, const char* vehicle) {

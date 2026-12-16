@@ -44,7 +44,7 @@ const distinctiveSettingsWords = ['simulation_settings', 'gravity', 'vehicle_ide
 const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', 'zhai', 'alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions', 'spectrum', 'components', 'transitions', 'transition', 'aar5', 'aar6', 'erri_b176_low', 'erri_b176_high',
   'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic',
   'advance', 'observation', 'publication'];
-const domainCommands = ['generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
+const domainCommands = ['solve_preload', 'solve_straight_running_start', 'generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
 const domainMessageTerms = ['relative phases', 'harmonics', 'internal force states of all', 'internal force state of 1', '串联力元的内力状态'];
 const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepted_time_seconds', 'terminal_time_seconds',
@@ -54,7 +54,7 @@ const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepte
  * The properties of a rigid body and of the joints that attach it: which end is which and what only a free body has
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
-const propertyNames = ['duration_seconds', 'sample_period_seconds', 'frame_period_seconds', 'maximum_internal_steps_per_advance',
+const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_period_seconds', 'frame_period_seconds', 'maximum_internal_steps_per_advance',
   'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
   'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons',
   'tyre_lateral_force_absolute_tolerance_newtons', 'newton.maximum_iterations',

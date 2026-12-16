@@ -695,7 +695,7 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::RevoluteJoin
          {"Initial angle", "初始角度"},
          &Record::position_radians},
         {"initial_state.angular_rate_radians_per_second",
-         {"Initial angular rate", "初始角速率"},
+         {"Initial relative angular rate", "初始相对角速率"},
          &Record::angular_rate_radians_per_second},
     });
 }

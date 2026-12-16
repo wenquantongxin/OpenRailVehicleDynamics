@@ -104,13 +104,14 @@ export interface CreationOffer {
 export interface CommandFormField {
   name: string;
   title: BilingualTitle;
-  kind: 'text' | 'file' | 'files';
+  kind: 'text' | 'number' | 'file' | 'files';
   required: boolean;
   accept: string;
 }
 
+/** A choice, or a form whose note says what applying it changes. */
 export type CommandAction = { command: string; title: BilingualTitle } & (
-  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[] }
+  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[]; note: BilingualTitle | null }
 );
 
 /**
@@ -688,7 +689,7 @@ function choiceText(value: unknown, what: string): string {
 function readCommandField(item: unknown): CommandFormField {
   const name = text(field(item, 'name', 'command field'), 'command field.name');
   const kind = field(item, 'kind', name);
-  if (kind !== 'text' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
+  if (kind !== 'text' && kind !== 'number' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
   const title = readTitle(field(item, 'title', name), name);
   return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
 }
@@ -698,7 +699,7 @@ function readCommandAction(action: unknown, key: string): CommandAction {
   const title = readTitle(field(action, 'title', command), `${command}.title`);
   if ('fields' in (action as object)) {
     const fields = list(field(action, 'fields', command), `${command}.fields`).map(readCommandField);
-    return { command, title, fields };
+    return { command, title, fields, note: nullable(field(action, 'note', command), (note) => readTitle(note, `${command}.note`)) };
   }
   const parameter = choiceText(field(action, 'parameter', command), `${command}.parameter`);
   const options = list(field(action, 'options', command), `${command}.options`).map((option) => ({

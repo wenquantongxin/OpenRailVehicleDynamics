@@ -11,8 +11,8 @@ namespace orvd::equilibrium::internal {
 //
 // Every generalized force balances within 1e-8 of the total weight, with moments
 // taken over 1 m, and no internal force changes by more per metre run. Throws
-// std::runtime_error when there is no such state, naming what stays furthest from
-// it, and when a wheel carries nothing in it.
+// SolutionNotFound when there is no such state, naming what stays furthest from it,
+// and when a wheel carries nothing in it.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveSteadyState(VehicleAtRest vehicle,
                                                                       const RollingMotion& motion);
 

@@ -363,13 +363,17 @@ test('the model tree is read row by row: titles, subjects, notes, what each row 
   assert.throws(() => readModelTree({ nodes: [without(row, 'actions')] }), /k.actions is missing/);
   const title = { en: 'Fixture', zh: '示例' };
   const choice = { command: 'set_fixture', parameter: 'file', title, options: [{ label: 'Example', value: 'example.json' }] };
-  const upload = { command: 'load_fixture', title, fields: [{ name: 'file', title, kind: 'file', required: true, accept: '.json' }] };
+  const upload = { command: 'load_fixture', title, note: null, fields: [{ name: 'file', title, kind: 'file', required: true, accept: '.json' }] };
+  const bare = { command: 'work_out_fixture', title, note: title, fields: [] };
+  const amount = { name: 'amount', title, kind: 'number', required: true, accept: '' };
   const readActions = (...actions: unknown[]) => readModelTree({ nodes: [{ ...row, subject: { settings: 'made_up_word' }, actions }] })[0]!.actions;
-  assert.deepEqual(readActions(choice, upload), [choice, upload]);
+  assert.deepEqual(readActions(choice, upload, bare, { ...bare, fields: [amount] }), [choice, upload, bare, { ...bare, fields: [amount] }]);
   assert.throws(() => readActions(without(choice, 'options')), /set_fixture.options is missing/);
   assert.throws(() => readActions({ ...choice, title: { en: 'Fixture' } }), /title.zh is missing/);
   assert.throws(() => readActions({ ...choice, options: [{ label: 'Example' }] }), /value is missing/);
   assert.throws(() => readActions({ ...upload, fields: [without(upload.fields[0]!, 'required')] }), /file.required is missing/);
+  assert.throws(() => readActions({ ...bare, fields: [{ ...amount, kind: 'colour' }] }), /unknown form field kind for 'amount'/);
+  assert.throws(() => readActions(without(bare, 'note')), /work_out_fixture.note is missing/);
 });
 
 test('a creation names the element it made, an edit the subject it leaves, and a removal everything it takes', () => {

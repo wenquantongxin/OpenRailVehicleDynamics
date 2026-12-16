@@ -249,9 +249,12 @@
 //            "children": [<node>, ...]}
 //     Selecting a settings row or a tyre-road contact offers its actions. Each has a command and
 //     bilingual title.
-//     A choice action has a parameter and options [{label, value}, ...]. An upload action
-//     has fields with name, bilingual title, kind (text, file, files), required flag and
-//     accepted filename extensions. The project as a model tree is made from its records whatever
+//     A choice action has a parameter and options [{label, value}, ...]. A form action has a
+//     note, a title or null, that says what it changes, and fields, possibly none, with name,
+//     bilingual title, kind (text, number, file, files), required flag and accepted filename
+//     extensions. Initial conditions offer solve_preload and solve_straight_running_start to a
+//     project with wheel-rail interfaces, in the root or an instance.
+//     The project as a model tree is made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
 //     are the domains, in this order:
 //       Globals         gravity, model identity, initial conditions and simulation settings;
@@ -397,6 +400,18 @@
 //     result: {}
 //     Replaces the contact's tyre parameters with those of the parameter file, as one edit.
 //     Refused when no tyre-road contact has that address.
+//
+//   solve_preload  {}
+//     result: {}
+//     Finds the nominal force of every translational spring-damper and the wheel loads that
+//     hold the vehicle in its stated pose, and overwrites the stated ones as one edit.
+//   solve_straight_running_start  {"speed_meters_per_second": <number>}
+//     result: {}
+//     Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
+//     straight on, and overwrites the stated ones as one edit. Series forces and the rail
+//     vertical offset become zero; nominal forces stay.
+//     Both are refused, changing nothing, when there is no such solution or the project cannot
+//     be assembled for it. A project that check refuses can still be solved.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
@@ -1175,7 +1190,7 @@ Json EncodePanelAction(const orvd::vehicle_project_editing::ModelTreeFormAction&
         fields.push_back({{"name", field.name}, {"title", EncodeTitle(field.title)},
                           {"kind", field.kind}, {"required", field.required}, {"accept", field.accept}});
     return {{"command", action.command}, {"title", EncodeTitle(action.title)},
-            {"fields", std::move(fields)}};
+            {"note", EncodeOptionalTitle(action.note)}, {"fields", std::move(fields)}};
 }
 
 Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {}) {
@@ -1896,6 +1911,15 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
                 request.at("element_name").get<std::string>(),
                 orvd::configuration::LoadFe253ParametersFromJsonFile(request.at("parameters_path").get<std::string>()));
             if (!changed) return RefusedEdit(id, changed.error());
+            return Accepted(id, open_session, Json::object());
+        }
+        if (command == "solve_preload") {
+            open_session.SolvePreload();
+            return Accepted(id, open_session, Json::object());
+        }
+        if (command == "solve_straight_running_start") {
+            open_session.SolveStraightRunningStart(
+                request.at("speed_meters_per_second").get<double>());
             return Accepted(id, open_session, Json::object());
         }
         if (command == "replace_track_geometry") {

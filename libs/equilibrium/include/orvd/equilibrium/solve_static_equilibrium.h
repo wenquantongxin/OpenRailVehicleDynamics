@@ -22,9 +22,9 @@ namespace orvd::equilibrium {
 //
 // Throws std::invalid_argument when the input cannot be assembled, does not
 // state every position and nominal force once, or carries a tyre, whose law
-// needs a speed. Throws std::runtime_error when no such pose is found, naming
-// what stays furthest from balance, and when a wheel carries nothing in it; up
-// to 1e-12 of the total weight counts as nothing.
+// needs a speed. Throws SolutionNotFound (solution_not_found.h) when no such pose is
+// found, naming what stays furthest from balance, and when a wheel carries nothing in
+// it; up to 1e-12 of the total weight counts as nothing.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveStaticEquilibrium(
     const configuration::MechanicalAssemblyInput& input);
 

@@ -174,7 +174,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
 
     const std::vector<double> loads(unknowns.begin() + component_count, unknowns.end());
     auto loaded = input;
-    internal::RecordWheelLoads(loads, weight, loaded);
+    internal::RecordWheelLoads(loads, loaded);
     for (const auto& block : loaded.blocks)
         solution.support_forces.insert(solution.support_forces.end(),
                                        block.wheel_pair_target_support_forces.begin(),
@@ -185,6 +185,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     const VectorXd residual = balance().Residual() - applied.rightCols(support_count) *
                                                          unknowns.tail(support_count);
     solution.imbalances = ListImbalances(input, model, residual, kBalanceTolerance * weight);
+    if (solution.imbalances.empty()) internal::RequireLoadedWheels(loads, weight, input);
     return solution;
 }
 

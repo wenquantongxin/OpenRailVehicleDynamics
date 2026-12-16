@@ -273,15 +273,17 @@ def require_model_tree(service, vehicle_name):
     assert nodes[-1]["can_add_instance"]
     actions = {row["subject"]["settings"]: [action["command"] for action in row["actions"]]
                for row, _ in rows if row["actions"] and "settings" in row["subject"]}
-    assert actions == {"track_geometry": ["replace_track_geometry"],
+    assert actions == {"initial_conditions": ["solve_preload", "solve_straight_running_start"],
+                       "track_geometry": ["replace_track_geometry"],
                        "track_cross_section": ["replace_track_cross_section"],
                        "track_irregularity": ["select_track_irregularity", "generate_track_irregularity",
                                               "import_irregularity_manifest", "import_irregularity_columns"]}
     for row, _ in rows:
         for action in row["actions"]:
             assert is_title(action["title"])
-            assert set(action) == ({"command", "title", "fields"} if "fields" in action else
+            assert set(action) == ({"command", "title", "note", "fields"} if "fields" in action else
                                    {"command", "title", "parameter", "options"}), action
+            assert action.get("note") is None or is_title(action["note"]), action
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
@@ -650,6 +652,48 @@ def verify_model_tree_and_settings(service_command, gz18, irw):
     assert refusal["property"] == "profile_origin_mode"
     refusal = service.refused("get_properties", subject={"settings": "colour"})
     assert refusal["subject"] is None
+    service.finish()
+
+
+def verify_preload_and_running_start(service_command, gz18):
+    """Both solves overwrite the stated values as one edit each, or say what was not reached."""
+    service = Service(service_command)
+    service.accepted("open_vehicle", **gz18)
+
+    def value_of(subject, name):
+        readings = service.accepted("get_properties", subject=subject)["result"]["properties"]
+        return next(prop["value"] for prop in readings if prop["name"] == name)
+
+    spring = {"element": {"kind": "translational_spring_damper", "name": "front_left_air_spring"}}
+    preload = "initial_state.force_on_reference_end_in_reference_frame_newtons"
+    stated = value_of(spring, preload)
+    service.accepted("set_property", subject=spring, property=preload, value=[0.0, 0.0, 0.0])
+    solved = service.accepted("solve_preload")
+    assert (solved["result"], solved["revision"]) == ({}, 2)
+    assert math.dist(value_of(spring, preload), stated) < 1e-6
+    solved = service.accepted("solve_straight_running_start", speed_meters_per_second=16.6666667)
+    assert (solved["result"], solved["revision"]) == ({}, 3)
+    assert value_of({"settings": "initial_conditions"},
+                    "rail_profile_reference_vertical_offset_meters") == 0.0
+    assert service.accepted("check")["result"]["passed"]
+
+    assert "positive speed" in service.refused("solve_straight_running_start",
+                                               speed_meters_per_second=0)["message"]
+    service.refused("solve_straight_running_start")
+    carbody = {"element": {"kind": "rigid_body", "name": "carbody"}}
+    service.accepted("set_property", subject=carbody, value=[0.0, 2.0, 0.0],
+                     property="center_of_mass_in_body_frame_meters")
+    refusal = service.refused("solve_preload")
+    assert refusal["message"].endswith("本次求得的车轮支承力未全部满足受压要求。工程未修改。")
+    assert (refusal["subject"], refusal["property"]) == (None, None)
+    assert service.accepted("get_outline")["revision"] == 4
+
+    # A definition states no run, so that nothing is solved for the vehicle it describes.
+    definition = Path(gz18["vehicle_definition_path"]).parent / "subsystem.json"
+    service.accepted("open_vehicle_project", file=str(definition))
+    for solve in ({"command": "solve_preload"},
+                  {"command": "solve_straight_running_start", "speed_meters_per_second": 20}):
+        assert "gravitational acceleration" in service.refused(**solve)["message"]
     service.finish()
 
 
@@ -2196,6 +2240,7 @@ def main():
 
     verify_simulation_settings(service_command, templates, gz18, irw, work_directory)
     verify_model_tree_and_settings(service_command, gz18, irw)
+    verify_preload_and_running_start(service_command, gz18)
     verify_attachments(service_command, gz18, irw)
     verify_free_body_properties(service_command, gz18, work_directory)
     verify_project_track(service_command, gz18, work_directory)

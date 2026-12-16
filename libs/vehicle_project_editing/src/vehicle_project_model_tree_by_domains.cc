@@ -78,7 +78,48 @@ ModelTreeNode NotProvidedRow(std::string key, Title title, Title note) {
             .note = std::move(note)};
 }
 
-ModelTreeNode DescribeGlobals() {
+bool DeclaresWheelRailContact(const VehicleProject& project) {
+    const auto has_interfaces = [](const configuration::VehicleContactDeclaration& contact) {
+        return !contact.interfaces.empty();
+    };
+    const auto* root = RootContactDeclaration(project);
+    bool declared = root && has_interfaces(*root);
+    VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
+        const auto& contact = instance.model.wheel_rail_contact_declaration;
+        declared = declared || (contact && has_interfaces(*contact));
+    });
+    return declared;
+}
+
+ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
+    auto row = SettingsRow(ProjectSettings::kInitialConditions,
+                           {.en = "Initial conditions", .zh = "初始条件"});
+    if (DeclaresWheelRailContact(project)) {
+        row.actions.emplace_back(ModelTreeFormAction{
+            .command = "solve_preload",
+            .title = {"Calculate preloads", "计算预载荷"},
+            .note = Title{
+                "Keeps the present pose and recalculates the preloads of all translational "
+                "spring-dampers and the target load of every wheel, overwriting the values "
+                "stated. Check the starting state or calculate it anew before a run.",
+                "保持当前位姿，重算全部平动弹簧阻尼元件的预载荷和各轮目标轮载，覆盖已有数值。"
+                "运行前请核对或重新求取起动状态。"}});
+        row.actions.emplace_back(ModelTreeFormAction{
+            .command = "solve_straight_running_start",
+            .title = {"Calculate starting state", "求起动状态"},
+            .fields = {{"speed_meters_per_second", {"Speed (m/s)", "车速 (m/s)"}, "number", true}},
+            .note = Title{
+                "Keeps the spring preloads and finds the pose, the velocities and the wheel loads "
+                "with which the vehicle starts to run straight on at this speed. Track "
+                "irregularities are left out; series forces and the vertical offset of the rails "
+                "are set to zero. In a run the speed may change with the motion.",
+                "保持弹簧预载荷，按给定初速求取直线运行的起动位姿、速度和轮载。计算不计线路不平顺，"
+                "串联内力和钢轨竖向偏移写为零。仿真时车速可随运动变化。"}});
+    }
+    return row;
+}
+
+ModelTreeNode DescribeGlobals(const VehicleProject& project) {
     return {
         .key = "globals",
         .title = Title{.en = "Globals", .zh = "全局"},
@@ -88,8 +129,7 @@ ModelTreeNode DescribeGlobals() {
                         {.en = "Model identity", .zh = "模型标识"},
                         Title{.en = "Save as gives the model both names.",
                               .zh = "另存为时设定这两个名称。"}),
-            SettingsRow(ProjectSettings::kInitialConditions,
-                        {.en = "Initial conditions", .zh = "初始条件"}),
+            DescribeInitialConditions(project),
             NotProvidedRow(
                 "views", {.en = "Views", .zh = "观察视角"},
                 {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),
@@ -333,7 +373,7 @@ std::vector<ModelTreeNode> DescribeModelTree(
     ElementRowKeys keys;
     std::vector<ModelTreeNode> domains;
     if (!definition)
-        domains.push_back(DescribeGlobals());
+        domains.push_back(DescribeGlobals(project));
     AppendMechanicalRows(domains, project, project, keys);
     if (!definition)
         domains.push_back(NotProvidedRow(

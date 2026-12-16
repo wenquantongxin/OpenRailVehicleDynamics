@@ -7,9 +7,9 @@
 #include <cmath>
 #include <format>
 #include <optional>
-#include <stdexcept>
 #include <utility>
 
+#include "orvd/equilibrium/solution_not_found.h"
 #include "wheels.h"
 
 namespace orvd::equilibrium {
@@ -155,8 +155,9 @@ void RequireBalance(const VehicleAtRest& vehicle, const RollingMotion& motion,
         const bool translation =
             CoordinateFamilyOf(owner->kind) ==
             multibody_model::MechanicalCoordinateFamily::kTranslation;
-        throw std::runtime_error(std::format(
-            "the vehicle does not settle; in the last state '{}' still lacks {:.3g} {} {}",
+        throw SolutionNotFound(std::format(
+            "the vehicle does not settle; in the last state the generalized force residual of "
+            "'{}' is {:.3g} {} {}",
             configuration::CoordinateOwnerAddress(vehicle.input, model, *owner),
             state.missing_force[worst],
             translation ? "N along" : "N m about",
@@ -166,7 +167,7 @@ void RequireBalance(const VehicleAtRest& vehicle, const RollingMotion& motion,
     }
     if (Largest(state.internal_force_rates) > tolerance * motion.speed_meters_per_second) {
         state.internal_force_rates.cwiseAbs().maxCoeff(&worst);
-        throw std::runtime_error(std::format(
+        throw SolutionNotFound(std::format(
             "the vehicle does not run steadily; series element '{}' keeps being worked",
             vehicle.assembled->force_plan().series_force_name(static_cast<int>(worst))));
     }
@@ -236,8 +237,9 @@ configuration::MechanicalAssemblyInput internal::SolveSteadyState(VehicleAtRest 
     system.Install(state);
     configuration::RecordInitialState(*vehicle.assembled, *vehicle.context,
                                       vehicle.line ? &*vehicle.line : nullptr, vehicle.input);
-    RecordWheelLoads(CalcWheelLoads(*vehicle.assembled, *vehicle.context), vehicle.total_weight,
-                     vehicle.input);
+    const auto loads = CalcWheelLoads(*vehicle.assembled, *vehicle.context);
+    RequireLoadedWheels(loads, vehicle.total_weight, vehicle.input);
+    RecordWheelLoads(loads, vehicle.input);
     return std::move(vehicle.input);
 }
 
