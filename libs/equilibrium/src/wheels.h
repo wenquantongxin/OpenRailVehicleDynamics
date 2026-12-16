@@ -4,6 +4,7 @@
 // is here.
 
 #include <Eigen/Core>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct Wheel {
     std::string body_name;
     Eigen::Vector3d axle;
     double nominal_radius_meters;
+    // The joint an independent wheel turns in. A wheelset is free.
+    std::optional<std::string> joint_name;
 };
 
 // Where the ground carries a wheel: by a force straight up through a point of its

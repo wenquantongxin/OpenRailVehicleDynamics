@@ -421,6 +421,11 @@ void SetNominalForces(const MechanicalInitialState& initial,
 
 }  // namespace
 
+Eigen::VectorXd MechanicalInitialState::GeneralizedVelocities(
+    const multibody_model::MultibodyModel& model) const {
+    return CalcInitialCoordinates(*this, model).tail(model.num_generalized_velocities());
+}
+
 std::unique_ptr<SystemRuntimeContext> MechanicalInitialState::MakeRuntimeContextAtRest(
     const AssembledVehicleSystem& system) const {
     const auto& instance = system.system();

@@ -1,6 +1,6 @@
 // How a rail vehicle starts to run freely: GZ18 and IRW against the start-up
 // states of their SIMPACK models, an unevenly loaded GZ18 that is then integrated,
-// a consist, and a grade to roll down.
+// a consist, a grade to roll down, and what the speed of the vehicle leaves alone.
 
 #include <algorithm>
 #include <cmath>
@@ -171,6 +171,24 @@ void ExpectSteadyRun(const cfg::MechanicalAssemblyInput& start) {
     ExpectWheelLoads(assembled, context, start, "gz18 after 0.2 s");
 }
 
+// The same start, at another speed: in the same pose, with velocities in proportion.
+void ExpectSameStart(const cfg::MechanicalAssemblyInput& other, double speed,
+                     const cfg::MechanicalAssemblyInput& start, double tolerance,
+                     const std::string& name) {
+    (void)ExpectFreeRun(other, name, speed);
+    for (const auto& placed : start.blocks.front().free_bodies) {
+        const auto& body = std::get<cfg::FreeBodyStartupState>(placed);
+        const auto& found = OnTrack(other, body.body_name);
+        const std::string where = name + ": " + body.body_name;
+        ExpectNear(Across(found), Across(body), tolerance, where + " across the track");
+        ExpectNear(Height(found), Height(body), tolerance, where + " in height");
+        ExpectNear((Velocity(found) / speed - Velocity(body) / kSpeed).norm(), 0.0, tolerance,
+                   where + " in speed");
+        ExpectNear((Turning(found) / speed - Turning(body) / kSpeed).norm(), 0.0, tolerance,
+                   where + " in turning");
+    }
+}
+
 void CheckUnevenLoad(const std::filesystem::path& root) {
     auto loaded = StandingDraft(root, "gz18");
     AddLoad(loaded, "carbody", 12000.0, 0.3);
@@ -178,28 +196,160 @@ void CheckUnevenLoad(const std::filesystem::path& root) {
     Expect(ExpectFreeRun(start, "loaded gz18") < 0.0, "an uneven load meets a resistance");
     ExpectSteadyRun(start);
 
-    const auto expect_the_same = [&](const cfg::MechanicalAssemblyInput& other, double speed,
-                                     double tolerance, const std::string& name) {
-        (void)ExpectFreeRun(other, name, speed);
-        for (const auto& placed : start.blocks.front().free_bodies) {
-            const auto& body = std::get<cfg::FreeBodyStartupState>(placed);
-            const auto& found = OnTrack(other, body.body_name);
-            const std::string where = name + ": " + body.body_name;
-            ExpectNear(Across(found), Across(body), tolerance, where + " across the track");
-            ExpectNear(Height(found), Height(body), tolerance, where + " in height");
-            ExpectNear((Velocity(found) / speed - Velocity(body) / kSpeed).norm(), 0.0, tolerance,
-                       where + " in speed");
-            ExpectNear((Turning(found) / speed - Turning(body) / kSpeed).norm(), 0.0, tolerance,
-                       where + " in turning");
-        }
-    };
-    expect_the_same(SolveStraightRunningStart(Disordered(loaded), kSpeed), kSpeed, 1e-10,
+    ExpectSameStart(SolveStraightRunningStart(Disordered(loaded), kSpeed), kSpeed, start, 1e-10,
                     "gz18 from a disordered pose");
     // Creep does not depend on the speed. The damping of the contact does, and it
     // shifts wheelsets that run at a small yaw by some 10 nm.
     for (const double speed : {5.0 / 3.6, 300.0 / 3.6})
-        expect_the_same(SolveStraightRunningStart(loaded, speed), speed, 2e-8,
+        ExpectSameStart(SolveStraightRunningStart(loaded, speed), speed, start, 2e-8,
                         "gz18 at " + std::to_string(speed) + " m/s");
+}
+
+// A disc welded to a wheelset is part of it, wherever its origin lies and whichever
+// of the two the weld names first.
+void CheckWeldedToWheel(const std::filesystem::path& root) {
+    auto loaded = StandingDraft(root, "gz18");
+    AddLoad(loaded, "carbody", 12000.0, 0.3);
+    const auto disc = Body("disc", 100.0, {-0.2, 0.0, 0.1}, false);
+    auto whole = loaded;
+    for (auto& body : whole.blocks.front().mechanics.rigid_bodies)
+        if (body.name == "front_leading_wheelset") {
+            body.mass_kilograms += disc.mass_kilograms;
+            body.inertia_moments_about_center_of_mass_kilogram_square_meters +=
+                disc.inertia_moments_about_center_of_mass_kilogram_square_meters;
+        }
+    const auto expected = SolveStraightRunningStart(whole, kSpeed);
+    for (const bool disc_first : {false, true}) {
+        auto welded = loaded;
+        auto& mechanics = welded.blocks.front().mechanics;
+        mechanics.rigid_bodies.push_back(disc);
+        mechanics.fixed_frames.push_back({"seat", "front_leading_wheelset", {0.2, 0.0, -0.1}});
+        mechanics.weld_joints.push_back(
+            {"weld", disc_first ? "disc" : "seat", disc_first ? "seat" : "disc"});
+        ExpectSameStart(SolveStraightRunningStart(welded, kSpeed), kSpeed, expected, 1e-10,
+                        "gz18 with a disc welded to a wheelset");
+    }
+}
+
+// A body in a bearing of another one, drawn turned in it by `angle`.
+void AddInBearing(cfg::MechanicalAssemblyBlock& vehicle, const std::string& name, double mass,
+                  const std::string& carrier, const Vector3d& axis, double angle = 0.0,
+                  double rate = 0.0) {
+    const std::string bearing = name + "_bearing";
+    vehicle.mechanics.rigid_bodies.push_back(Body(name, mass, Vector3d::Zero(), false));
+    vehicle.mechanics.revolute_joints.push_back({bearing, carrier, name, axis});
+    vehicle.revolute_joints.push_back({bearing, angle, rate});
+}
+
+// A wheelset of which the right wheel turns on the axle by itself. Wheels of one size
+// run alike, so that it does not turn against the axle.
+void CheckOneIndependentWheel(const std::filesystem::path& root) {
+    auto input = StandingDraft(root, "gz18");
+    auto& vehicle = input.blocks.front();
+    AddInBearing(vehicle, "wheel", 300.0, "front_leading_wheelset", -Vector3d::UnitY());
+    for (auto& interface : vehicle.contact->interfaces)
+        if (interface.interface_name == "front_leading_wheelset.right") {
+            interface.wheel_body_name = "wheel";
+            interface.independent_wheel_revolute_joint_name = "wheel_bearing";
+        }
+    const auto start = SolveStraightRunningStart(input, kSpeed);
+    (void)ExpectFreeRun(start, "gz18 with one independent wheel");
+    ExpectNear(start.blocks.front().revolute_joints.back().angular_rate_radians_per_second, 0.0,
+               1e-8, "the independent wheel turns like the axle");
+}
+
+// What a wheelset carries by a joint that cannot undo its turning turns along: the cross
+// of a universal joint, and the shaft behind it.
+void CheckCarriedByWheel(const std::filesystem::path& root) {
+    auto input = StandingDraft(root, "gz18");
+    auto& vehicle = input.blocks.front();
+    AddInBearing(vehicle, "cross", 20.0, "front_leading_wheelset", Vector3d::UnitX());
+    AddInBearing(vehicle, "shaft", 20.0, "cross", Vector3d::UnitZ());
+    const auto start = SolveStraightRunningStart(input, kSpeed);
+    (void)ExpectFreeRun(start, "gz18 with a universal joint");
+    const auto& rates = start.blocks.front().revolute_joints;
+    for (std::size_t i = rates.size() - 2; i < rates.size(); ++i)
+        ExpectNear(rates[i].angular_rate_radians_per_second, 0.0, 1e-9,
+                   "the universal joint turns along: " + rates[i].joint_name);
+}
+
+// A bearing drawn askew on the axle, which a spring puts straight. The box in it keeps from
+// turning in the pose found, not in the one drawn.
+void CheckBearingPutStraight(const std::filesystem::path& root) {
+    auto input = StandingDraft(root, "gz18");
+    auto& vehicle = input.blocks.front();
+    AddInBearing(vehicle, "seat", 20.0, "front_leading_wheelset", Vector3d::UnitX(), 0.1);
+    AddInBearing(vehicle, "box", 20.0, "seat", Vector3d::UnitY());
+    vehicle.mechanics.fixed_frames.push_back({"stop", "front_leading_wheelset", {0.0, 0.3, 0.0}});
+    vehicle.mechanics.fixed_frames.push_back({"lug", "seat", {0.0, 0.3, 0.0}});
+    vehicle.mechanics.translational_spring_dampers.push_back(
+        VerticalSpring("spring", "lug", "stop"));
+    vehicle.translational_spring_dampers.push_back({"spring", Vector3d::Zero()});
+    const auto start = SolveStraightRunningStart(input, kSpeed);
+    (void)ExpectFreeRun(start, "gz18 with a bearing put straight");
+    ExpectNear(Turning(OnTrack(start, "front_leading_wheelset")).y() +
+                   start.blocks.front().revolute_joints.back().angular_rate_radians_per_second,
+               0.0, 1e-9, "the box keeps from turning");
+}
+
+// Neither the speed of the vehicle nor its change on a grade reaches what neither runs
+// on the track nor rolls on it: a rotor in the bogie, a ring that a wheelset turns in,
+// and a stone on the ground.
+void CheckOtherMotions(const std::filesystem::path& root) {
+    constexpr double turning = 30.0;
+    auto input = StandingDraft(root, "gz18");
+    input.track->geometry.vertical_profile = {
+        {orvd::track_geometry::ConstantGradeSegment{2000.0, -0.005}}, {}};
+    auto& vehicle = input.blocks.front();
+    AddInBearing(vehicle, "rotor", 50.0, "front_bogie_frame", Vector3d::UnitY(), 0.0, turning);
+    AddInBearing(vehicle, "ring", 50.0, "front_leading_wheelset", Vector3d::UnitY(), 0.0, turning);
+    auto& ground = AddInstance(input, "ground");
+    ground.mechanics.rigid_bodies.push_back(Body("ground/stone", 50.0, Vector3d::Zero()));
+    ground.free_bodies.push_back(AtWorld("ground/stone", {0.0, 3.0, 0.0}));
+    ground.mechanics.fixed_frames.push_back({"ground/foot", "world", {0.0, 3.0, 0.0}});
+    ground.mechanics.translational_spring_dampers.push_back(
+        VerticalSpring("ground/spring", "ground/stone", "ground/foot"));
+    ground.translational_spring_dampers.push_back(
+        {"ground/spring", {0.0, 0.0, -50.0 * kGravity}});
+
+    // The second speed is set in the state that the first one gave.
+    auto start = input;
+    for (const double speed : {kSpeed, 2.0 * kSpeed}) {
+        start = SolveStraightRunningStart(start, speed);
+        const auto& rates = start.blocks.front().revolute_joints;
+        ExpectNear(rates[rates.size() - 2].angular_rate_radians_per_second, turning, 1e-12,
+                   "the rotor goes on as stated");
+        ExpectNear(Turning(OnTrack(start, "front_leading_wheelset")).y() +
+                       rates.back().angular_rate_radians_per_second,
+                   turning, 1e-9, "the ring goes on as stated");
+        ExpectNear(std::get<cfg::WorldBodyInitialState>(start.blocks.back().free_bodies.front())
+                       .origin_velocity_in_world_meters_per_second.norm(),
+                   0.0, 1e-12, "the stone stays where it is");
+
+        const auto scene = cfg::AssembleMechanicalSystem(start);
+        const auto& assembled = *scene.vehicle_system;
+        const auto& model = assembled.model();
+        Eigen::VectorXd derivatives(assembled.system().continuous_state_size());
+        assembled.compiled_plan().CalcStateTimeDerivatives(*scene.initial_context, derivatives);
+        const auto accelerations = derivatives.segment(model.num_generalized_positions(),
+                                                       model.num_generalized_velocities());
+        const auto of_joint = [&](const char* name) {
+            return accelerations[model.GetJointVelocityRange(model.GetJointByName(name)).start()];
+        };
+        const auto of_body = [&](const std::string& name) {  // turning, then running
+            return accelerations.segment<6>(
+                model.GetFreeBodyVelocityRange(model.GetRigidBodyByName(name)).start());
+        };
+        const double forwards = of_body("carbody")[3];
+        Expect(forwards > 0.02, "gz18 gathers speed");
+        for (const auto& placed : start.blocks.front().free_bodies) {
+            const auto& name = std::get<cfg::FreeBodyStartupState>(placed).body_name;
+            ExpectNear(of_body(name)[3], forwards, 1e-5, "gz18 gathers speed as a whole: " + name);
+        }
+        ExpectNear(of_joint("rotor_bearing"), 0.0, 1e-3, "the rotor gathers none");
+        ExpectNear(of_body("front_leading_wheelset")[1] + of_joint("ring_bearing"), 0.0, 1e-3,
+                   "the ring gathers none");
+    }
 }
 
 // Without friction in its bearings the vehicle rolls down like a body whose mass
@@ -288,12 +438,6 @@ void CheckRefusals(const std::filesystem::path& root) {
                .contains("tyre"),
            "a road vehicle is refused");
 
-    auto blocked = Wheelset(root, 1500.0, 0.0, 0.42);
-    blocked.blocks.front().mechanics.rigid_bodies.push_back(
-        Body("box", 50.0, Vector3d::Zero(), false));
-    blocked.blocks.front().mechanics.weld_joints.push_back({"weld", "axle", "box"});
-    Expect(refusal(blocked).contains("wheel 'axle' cannot turn"),
-           "a wheel welded to another body is refused by name");
     auto dragged = Wheelset(root, 1500.0, 0.0, 0.42);
     dragged.blocks.front().mechanics.fixed_frames.push_back({"post", "world", {5.0, 0.0, -0.42}});
     dragged.blocks.front().mechanics.series_spring_viscous_dampers.push_back(
@@ -311,6 +455,11 @@ int main(int argc, char** argv) {
     }
     CheckAgainstStoredStates(argv[1]);
     CheckUnevenLoad(argv[1]);
+    CheckWeldedToWheel(argv[1]);
+    CheckOneIndependentWheel(argv[1]);
+    CheckCarriedByWheel(argv[1]);
+    CheckBearingPutStraight(argv[1]);
+    CheckOtherMotions(argv[1]);
     CheckGrade(argv[1]);
     CheckConsist(argv[1]);
     CheckIndependentWheels(argv[1]);

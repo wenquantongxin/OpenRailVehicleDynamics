@@ -22,8 +22,10 @@ internal::VehicleAtRest::VehicleAtRest(const MechanicalAssemblyInput& stated)
     assembled = configuration::AssembleMechanicalModel(on_smooth_track);
     if (input.track) line.emplace(configuration::BuildTrackGeometry(input.track->geometry));
     std::vector<configuration::ResolvedBodyPlacement> placements;
-    context = configuration::PlaceMechanicalInitialState(input, line ? &*line : nullptr, placements)
-                  .MakeRuntimeContextAtRest(*assembled);
+    const auto placed =
+        configuration::PlaceMechanicalInitialState(input, line ? &*line : nullptr, placements);
+    context = placed.MakeRuntimeContextAtRest(*assembled);
+    stated_velocities = placed.GeneralizedVelocities(assembled->model());
 }
 
 }  // namespace orvd::equilibrium

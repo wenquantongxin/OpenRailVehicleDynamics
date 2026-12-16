@@ -6,19 +6,22 @@
 
 namespace orvd::equilibrium::internal {
 
-// How a vehicle moves without changing its shape: it runs straight on while its
-// wheels turn about their axles. Empty for a vehicle at rest.
+// How a vehicle runs straight on while its wheels turn about their axles, in one pose.
+// Empty for a vehicle at rest. Free bodies turn in their own axes here, so that another
+// pose can only change the rates of joints between a wheel and what hangs on it.
 struct RollingMotion {
     double speed_meters_per_second{};
     Eigen::VectorXd nominal_wheel_speeds;
-    // Generalized velocities: all bodies running at 1 m/s, then for every wheel
-    // its turning at 1 rad/s while all else keeps still. Free bodies turn in
-    // their own axes here, so that the columns do not depend on the pose.
+    // Generalized velocities: the bodies placed on the track running along it at
+    // 1 m/s, then for every wheel its turning at 1 rad/s. What hangs on a wheel keeps
+    // from turning if its joints allow it, and is carried along if they do not.
     Eigen::MatrixXd modes;
+    // What the input states besides. It is left as it is.
+    Eigen::VectorXd other_velocities;
 };
 
-// Finds the modes in the pose the vehicle is in. Throws std::invalid_argument when
-// it has no wheels, cannot move like this or stands on changing track.
+// Finds the motion in the pose the vehicle is in. Throws std::invalid_argument when
+// it has no wheels or stands on changing track.
 [[nodiscard]] RollingMotion CalcRollingMotion(const VehicleAtRest& vehicle,
                                               double speed_meters_per_second);
 

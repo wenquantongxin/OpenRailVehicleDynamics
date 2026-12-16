@@ -78,6 +78,17 @@ class RollingVehicle {
         return Evaluate(std::move(next));
     }
 
+    // The state in the motion that belongs to its pose. At which rate a joint keeps what
+    // hangs on a wheel from turning may depend on the angles of the joints in between.
+    [[nodiscard]] SteadyState InMotionOfItsPose(SteadyState state) {
+        if (!rolls()) return state;
+        Install(state);
+        motion_.modes =
+            internal::CalcRollingMotion(vehicle_, motion_.speed_meters_per_second).modes;
+        shares_ = motion_.modes.completeOrthogonalDecomposition().pseudoInverse();
+        return Evaluate(std::move(state));
+    }
+
     // How the missing force changes with a step, by forward differences.
     [[nodiscard]] MatrixXd Stiffness(const SteadyState& state) {
         constexpr double kStep = 1e-7;
@@ -101,7 +112,11 @@ class RollingVehicle {
         const auto& system = vehicle_.assembled->system();
         VectorXd values = VectorXd::Zero(system.continuous_state_size());
         values.head(state.positions.size()) = state.positions;
-        values.segment(state.positions.size(), velocities_.size()) = velocities_;
+        auto velocities = values.segment(state.positions.size(), velocities_.size());
+        velocities = velocities_;
+        if (rolls())
+            velocities +=
+                internal::IntoWorldAxes(model_, state.positions, motion_.other_velocities);
         system.SetContinuousState(*vehicle_.context, values);
         return system.GetMultibodyComponentView(*vehicle_.context, system.multibody_component())
             .context();
@@ -120,10 +135,10 @@ class RollingVehicle {
     }
 
     VehicleAtRest& vehicle_;
-    const RollingMotion& motion_;
+    RollingMotion motion_;
     const MultibodyModel& model_;
-    MatrixXd shares_;  // of the rolling motion's modes in a step
-    VectorXd velocities_;
+    MatrixXd shares_;      // of the rolling motion's modes in a step
+    VectorXd velocities_;  // in the rolling motion's modes
 };
 
 void RequireBalance(const VehicleAtRest& vehicle, const RollingMotion& motion,
@@ -201,7 +216,7 @@ SteadyState Settle(RollingVehicle& system, double total_weight) {
             !(next && Largest(next->missing_force) < 0.5 * Largest(state.missing_force)))
             break;
         if (next) {
-            state = *std::move(next);
+            state = system.InMotionOfItsPose(*std::move(next));
             stiffness.reset();
             hold = std::max(softest, hold / 10.0);
         } else {

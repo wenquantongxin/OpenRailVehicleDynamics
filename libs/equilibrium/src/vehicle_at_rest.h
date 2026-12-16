@@ -20,6 +20,7 @@ struct VehicleAtRest {
     std::unique_ptr<configuration::AssembledVehicleSystem> assembled;
     std::optional<track_geometry::TrackGeometry> line;
     std::unique_ptr<system_assembly::SystemRuntimeContext> context;
+    Eigen::VectorXd stated_velocities;  // generalized
 };
 
 }  // namespace orvd::equilibrium::internal

@@ -47,6 +47,8 @@ struct MechanicalInitialState {
     std::vector<TyreLateralForceInitialState> tyre_lateral_forces{};
 
     [[nodiscard]] InitialPositions PositionsInWorld() const;
+    [[nodiscard]] Eigen::VectorXd GeneralizedVelocities(
+        const multibody_model::MultibodyModel& model) const;
     // Explicit projection hints follow contact carrier order. Omitting them
     // keeps the assembled plan's initial projection stations.
     [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> MakeInitialRuntimeContext(

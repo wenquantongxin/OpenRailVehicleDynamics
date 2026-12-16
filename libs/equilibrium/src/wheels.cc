@@ -54,7 +54,8 @@ std::vector<internal::Wheel> internal::CollectWheels(const MechanicalAssemblyInp
             const auto& carrier = block.contact->carriers[CarrierIndex(*block.contact, interface)];
             if (std::ranges::find(wheels, body, &Wheel::body_name) == wheels.end())
                 wheels.push_back({body, AxleToTheLeft(carrier),
-                                  input.contact->wheel.nominal_rolling_radius_meters});
+                                  input.contact->wheel.nominal_rolling_radius_meters,
+                                  interface.independent_wheel_revolute_joint_name});
         }
     }
     return wheels;

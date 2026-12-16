@@ -53,12 +53,15 @@ void CheckRecording(const std::string& name, const cfg::MechanicalAssemblyInput&
     const VectorXd stated = StateOf(system, *scene.initial_context);
 
     std::vector<cfg::ResolvedBodyPlacement> placements;
-    const auto at_rest = cfg::PlaceMechanicalInitialState(input, line, placements)
-                             .MakeRuntimeContextAtRest(assembled);
+    const auto placed = cfg::PlaceMechanicalInitialState(input, line, placements);
+    const auto at_rest = placed.MakeRuntimeContextAtRest(assembled);
     const VectorXd resting = StateOf(system, *at_rest);
     Expect(resting.head(nq) == stated.head(nq) && resting.tail(stated.size() - nq).isZero(0.0) &&
                at_rest->nominal_forces() == scene.initial_context->nominal_forces(),
            name + " at rest keeps its positions and nominal forces alone");
+    Expect(placed.GeneralizedVelocities(model) ==
+               stated.segment(nq, model.num_generalized_velocities()),
+           name + " gives out its stated velocities");
 
     VectorXd state = stated;
     for (int i = 0; i < state.size(); ++i) state[i] += (i % 2 ? 1e-3 : -1e-3) * (1 + i % 7);
