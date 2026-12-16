@@ -113,7 +113,8 @@ struct PointToPointLinearSpringDamper {
 };
 
 // A point-to-point spring with velocity-regularized hysteresis. With extension
-// x and length rate v, F = k*x + eta*k*abs(x)*clamp(v/epsilon, -1, 1).
+// x, length rate v and nominal force F0, which comes from the context, the
+// spring force is S = k*x + F0 and F = S + eta*abs(S)*clamp(v/epsilon, -1, 1).
 // Positive force pulls the attachment points together. No internal state.
 struct PointToPointHystereticSpring {
     std::string name;

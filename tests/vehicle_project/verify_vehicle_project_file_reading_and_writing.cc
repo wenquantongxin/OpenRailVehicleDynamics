@@ -1144,6 +1144,55 @@ void VerifyKeptPreloadComponents(const std::filesystem::path& data_root,
     }
 }
 
+// The preloads of a train's couplers are initial values of the train. A model that uses the
+// train can state its own, among them zero and not kept.
+void VerifyCouplerPreloads(const std::filesystem::path& data_root,
+                           const std::filesystem::path& directory) {
+    using vehicle_project::ReadProjectDocument;
+    using vehicle_project::WriteProjectDocument;
+    const auto couplers_of = [](vehicle_project::SubsystemDefinition& model) -> auto& {
+        return model.initial_state.value().point_to_point_hysteretic_springs;
+    };
+    const auto train_file = directory / "train.json", user_file = directory / "user.json";
+    auto train = ReadProjectDocument(
+        data_root / "vehicle_library/gz18/consists/three_car.json", data_root);
+    couplers_of(train.model) = {{"coupler_12", -8000.0, true}, {"coupler_23", 8000.0, false}};
+    WriteProjectDocument(train, train_file);
+
+    const auto train_json = Json::parse(ReadBytes(train_file));
+    auto user = train_json;
+    user["model"]["initial_state"] = nullptr;
+    user["model"]["vehicle_definition"]["point_to_point_hysteretic_springs"] = Json::array();
+    user["model"]["subsystems"] = Json::array({{{"name", "train"},
+                                                {"definition", {{"file", "train.json"}}},
+                                                {"initial_values", Json::object()}}});
+    WriteBytes(user_file, user.dump());
+    auto document = ReadProjectDocument(user_file, data_root);
+    auto& used = document.model.subsystems.front().model;
+    Require(couplers_of(used) == couplers_of(train.model),
+            "a train did not bring the preloads of its couplers");
+    couplers_of(used).front() = {"coupler_12", 0.0, false};
+    WriteProjectDocument(document, user_file);
+    user["model"]["subsystems"][0]["initial_values"]["point_to_point_hysteretic_springs"] =
+        Json::array({{{"target", "coupler_12"},
+                      {"axial_force_newtons", 0.0},
+                      {"kept_by_preload", false}}});
+    Require(Json::parse(ReadBytes(user_file)) == user,
+            "a changed coupler preload is not an initial value beside the reference to the train");
+    auto reread = ReadProjectDocument(user_file, data_root);
+    Require(couplers_of(reread.model.subsystems.front().model) == couplers_of(used),
+            "the preloads of the couplers were not read back as written");
+
+    for (const char* key : {"axial_force_newtons", "kept_by_preload"}) {
+        auto incomplete = train_json;
+        incomplete["model"]["initial_state"]["point_to_point_hysteretic_springs"][0].erase(key);
+        WriteBytes(train_file, incomplete.dump());
+        RequireRefusal<std::invalid_argument>(
+            [&] { (void)ReadProjectDocument(train_file, data_root); }, {key},
+            "a coupler preload without " + std::string(key));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1182,6 +1231,9 @@ int main(int argc, char** argv) {
         VerifyKeptPreloadComponents(
             gz18_files.vehicle_definition.parent_path().parent_path().parent_path(),
             FreshDirectory(work_directory, "kept_preload"));
+        VerifyCouplerPreloads(
+            gz18_files.vehicle_definition.parent_path().parent_path().parent_path(),
+            FreshDirectory(work_directory, "coupler_preload"));
         VerifyOnlyProjectFilesAreListed(gz18, FreshDirectory(work_directory, "listing"));
         VerifyVisualColors(gz18, FreshDirectory(work_directory, "visual_colors"));
         VerifyVisualDefinitionFilesAreReadStrictly(

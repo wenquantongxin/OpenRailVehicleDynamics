@@ -19,10 +19,10 @@
 // has no way to reach a plan already compiled from it.
 //
 // The plan is also read-only at evaluation. Everything that varies — the state
-// the series elements carry, the nominal force each translational element is
-// preloaded with, and the wrenches produced — is passed in or out by the
-// caller, so two contexts of one system can be evaluated without sharing a
-// buffer. That is why this class has no scratch of its own.
+// the series elements carry, the nominal forces elements are preloaded with, and
+// the wrenches produced — is passed in or out by the caller, so two contexts of
+// one system can be evaluated without sharing a buffer. That is why this class
+// has no scratch of its own.
 //
 // Each element is evaluated exactly once per call. Cross-family output order is
 // deliberately not a public contract: the only consumer accumulates the whole
@@ -140,9 +140,13 @@ class VehicleForcePlan {
         return dampers.at(state_index - fixed_axis_count).name;
     }
 
-    /// A nominal force slot per translational element, three components each.
+    /// The nominal force components: three per translational element, then one
+    /// per point-to-point hysteretic spring.
     [[nodiscard]] int nominal_force_component_count() const {
-        return 3 * translational_spring_damper_count();
+        return hysteretic_spring_nominal_force_component(point_to_point_hysteretic_spring_count());
+    }
+    [[nodiscard]] int hysteretic_spring_nominal_force_component(int ordinal) const {
+        return 3 * translational_spring_damper_count() + ordinal;
     }
 
     /// One wrench per end carried by a rigid body.
@@ -153,8 +157,10 @@ class VehicleForcePlan {
     /// `series_forces` holds the current force state of each series element;
     /// fixed-axis linear elements precede point-to-point bilinear elements.
     /// `nominal_forces` holds three components per translational element, in the
-    /// element's reference frame, acting on its reference end. Both are read,
-    /// never written.
+    /// element's reference frame, acting on its reference end, and then the
+    /// spring force of each point-to-point hysteretic spring at its nominal
+    /// length, positive in tension.
+    /// Both are read, never written.
     ///
     /// `body_wrenches` receives `body_wrench_count()` entries and
     /// `series_force_derivatives` receives `series_spring_damper_force_state_count()`.
@@ -179,6 +185,7 @@ class VehicleForcePlan {
     [[nodiscard]] std::string_view point_to_point_hysteretic_spring_name(int ordinal) const;
     void CalcPointToPointHystereticSpringObservations(
         const multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
         std::span<PointToPointHystereticSpringObservation> observations) const;
 
     /// The force a saturated piecewise linear damper produces at one finite
@@ -201,6 +208,8 @@ class VehicleForcePlan {
     [[nodiscard]] int FindSeriesSpringViscousDamperOrdinal(
         std::string_view name) const;
     [[nodiscard]] int FindPointToPointSeriesSpringBilinearDamperOrdinal(
+        std::string_view name) const;
+    [[nodiscard]] int FindPointToPointHystereticSpringOrdinal(
         std::string_view name) const;
 
     const multibody_model::MultibodyModel* model_;

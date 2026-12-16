@@ -17,7 +17,8 @@ SpringObservationSamples::SpringObservationSamples(const forces::VehicleForcePla
 }
 
 void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanoseconds, double seconds,
-                                      const multibody_model::MultibodyEvaluationContext& context) {
+                                      const multibody_model::MultibodyEvaluationContext& context,
+                                      const Eigen::Ref<const Eigen::VectorXd>& nominal_forces) {
     if (times_.empty()) return;
     times_[index] = {nanoseconds, seconds};
     if (!linear_.empty()) {
@@ -28,7 +29,7 @@ void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanosecon
     if (!hysteretic_.empty()) {
         const std::size_t count = plan_->point_to_point_hysteretic_spring_count();
         plan_->CalcPointToPointHystereticSpringObservations(
-            context, std::span(hysteretic_).subspan(index * count, count));
+            context, nominal_forces, std::span(hysteretic_).subspan(index * count, count));
     }
 }
 

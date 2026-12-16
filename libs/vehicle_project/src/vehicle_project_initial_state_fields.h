@@ -75,6 +75,14 @@ constexpr auto InitialFields(
                       InitialField{"components_kept_by_preload", &Row::components_kept_by_preload, true}};
 }
 
+constexpr auto InitialFields(
+    std::type_identity<configuration::PointToPointHystereticSpringNominalForce>) {
+    using Row = configuration::PointToPointHystereticSpringNominalForce;
+    return std::tuple{InitialField{"element_name", &Row::element_name},
+                      InitialField{"axial_force_newtons", &Row::axial_force_newtons},
+                      InitialField{"kept_by_preload", &Row::kept_by_preload}};
+}
+
 template <typename Row>
     requires requires { &Row::reference_end_axial_force_newtons; }
 constexpr auto InitialFields(std::type_identity<Row>) {

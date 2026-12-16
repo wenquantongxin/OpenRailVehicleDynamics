@@ -118,6 +118,52 @@ void CheckKeptComponents() {
            "a kept name that is no element is refused");
 }
 
+// A block hangs on two point-to-point springs, each 0.5 m longer than its nominal length.
+void CheckHystereticSprings() {
+    constexpr double mass = 100.0, weight = mass * kGravity, stretched = 0.5 * 600.0;
+    auto input = EmptyInput();
+    auto& block = AddInstance(input, "hung");
+    block.mechanics.rigid_bodies.push_back(Body("hung/block", mass, Vector3d::Zero()));
+    block.free_bodies.push_back(AtWorld("hung/block", Vector3d::Zero()));
+    block.mechanics.fixed_frames.push_back({"hung/above", "world", {0.0, 0.0, -2.0}});
+    // Between the instances as a coupler is, and within one.
+    block.mechanics.point_to_point_hysteretic_springs.push_back(
+        {"hung/inner", "hung/block", "hung/above", 1.5, 600.0, 0.25, 1e-3});
+    input.connections.point_to_point_hysteretic_springs.push_back(
+        {"outer", "hung/above", "hung/block", 1.5, 600.0, 0.25, 1e-3});
+    const auto tension = [](const PreloadSolution& solution, const std::string& element) {
+        return std::ranges::find(solution.axial_nominal_forces, element,
+                                 &cfg::PointToPointHystereticSpringNominalForce::element_name)
+            ->axial_force_newtons;
+    };
+    auto& stated = block.point_to_point_hysteretic_springs;
+    stated = {{"hung/inner", 7.0, false}, {"outer", -7.0, false}};
+    auto solution = SolvePreload(input);
+    Expect(solution.unknown_count == 2 && solution.rank == 1 && solution.imbalances.empty(),
+           "two springs along one line balance the block with one redundancy");
+    for (const char* element : {"hung/inner", "outer"})
+        ExpectNear(tension(solution, element), weight / 2.0 - stretched, 1e-9 * weight,
+                   "each spring carries half the weight, with the force of its extension");
+
+    const cfg::PointToPointHystereticSpringNominalForce kept{"outer", 40.0, true};
+    stated = {kept};
+    solution = SolvePreload(input);
+    Expect(solution.unknown_count == 1 && solution.imbalances.empty() &&
+               std::ranges::contains(solution.axial_nominal_forces, kept),
+           "a kept spring is no unknown and comes back as stated");
+    ExpectNear(tension(solution, "hung/inner"), weight - 2.0 * stretched - 40.0, 1e-9 * weight,
+               "the other spring carries the rest");
+
+    input.connections.point_to_point_hysteretic_springs.front().stiffness_newtons_per_meter = 0.0;
+    stated.clear();
+    solution = SolvePreload(input);
+    Expect(solution.unknown_count == 1 && tension(solution, "outer") == 0.0,
+           "a spring without stiffness gets no preload");
+    stated = {{"rope", 0.0, true}};
+    Expect(RefusalOf<std::invalid_argument>([&] { (void)SolvePreload(input); }).contains("'rope'"),
+           "a kept name that is no spring is refused");
+}
+
 // One spring at 1 m from the mass centre can meet either the force or the moment.
 void CheckLeastImbalance() {
     constexpr double mass = 100.0, weight = mass * kGravity;
@@ -395,6 +441,7 @@ int main(int argc, char** argv) {
     }
     CheckFourLeggedBlock();
     CheckKeptComponents();
+    CheckHystereticSprings();
     CheckLeastImbalance();
     CheckSystemWithoutUnknowns();
     CheckSpringWithoutEffect();

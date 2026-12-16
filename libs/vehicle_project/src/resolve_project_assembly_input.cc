@@ -297,6 +297,9 @@ void ResolveInitialState(ProjectInitialState& state, cfg::MechanicalAssemblyBloc
     block.translational_spring_dampers =
         take(state.translational_spring_dampers, names.forces,
              &cfg::TranslationalSpringDamperNominalForce::element_name);
+    block.point_to_point_hysteretic_springs =
+        take(state.point_to_point_hysteretic_springs, names.forces,
+             &cfg::PointToPointHystereticSpringNominalForce::element_name);
     std::span<const cfg::VehicleContactCarrierDeclaration> carriers;
     if (block.contact)
         carriers = block.contact->carriers;
@@ -349,7 +352,8 @@ cfg::MechanicalAssemblyInput ResolveBlocks(const SubsystemDefinition& root_model
         }
         if (has_local_mechanics || block.contact || !block.series_spring_viscous_dampers.empty() ||
             !block.point_to_point_series_spring_bilinear_dampers.empty() ||
-            !block.translational_spring_dampers.empty())
+            !block.translational_spring_dampers.empty() ||
+            !block.point_to_point_hysteretic_springs.empty())
             input.blocks.push_back(std::move(block));
     }
     return input;

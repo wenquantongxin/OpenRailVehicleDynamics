@@ -259,6 +259,11 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
     require_names(startup_state.translational_spring_damper_nominal_forces,
                   &TranslationalSpringDamperNominalForce::element_name,
                   &VehicleBinding::translational_spring_damper_names, "nominal force");
+    if (system.force_plan().point_to_point_hysteretic_spring_count() != 0) {
+        Reject("a resolved start-up state cannot state the nominal force of point-to-point "
+               "hysteretic spring '" +
+               std::string(system.force_plan().point_to_point_hysteretic_spring_name(0)) + "'");
+    }
 
     std::unordered_set<std::string_view> contact_carrier_bodies;
     std::vector<double> projection_station_hints;
@@ -417,6 +422,11 @@ void SetNominalForces(const MechanicalInitialState& initial,
         system.SetNominalForce(
             context, system.GetTranslationalSpringDamperIndexByName(element.element_name),
             element.force_on_reference_end_in_reference_frame_newtons);
+    for (const PointToPointHystereticSpringNominalForce& element :
+         initial.point_to_point_hysteretic_springs)
+        system.SetNominalForce(
+            context, system.GetPointToPointHystereticSpringIndexByName(element.element_name),
+            element.axial_force_newtons);
 }
 
 }  // namespace

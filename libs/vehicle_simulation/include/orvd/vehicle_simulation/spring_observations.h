@@ -15,7 +15,8 @@ class SpringObservationSamples {
   public:
     SpringObservationSamples(const forces::VehicleForcePlan* plan, std::size_t sample_count);
     void Sample(std::size_t index, std::uint64_t nanoseconds, double seconds,
-                const multibody_model::MultibodyEvaluationContext& context);
+                const multibody_model::MultibodyEvaluationContext& context,
+                const Eigen::Ref<const Eigen::VectorXd>& nominal_forces);
     void WriteTables(const std::filesystem::path& directory) const;
 
   private:

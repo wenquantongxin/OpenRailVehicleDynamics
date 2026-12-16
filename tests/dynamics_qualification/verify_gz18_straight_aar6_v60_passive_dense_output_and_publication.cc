@@ -196,6 +196,7 @@ void CheckConsistRun(const Gz18QualificationRunConfiguration& single,
     auto& mechanics = consist.at("model").at("vehicle_definition");
     auto linear = mechanics.at("point_to_point_hysteretic_springs").at(0);
     mechanics.at("point_to_point_hysteretic_springs").erase(0);
+    consist.at("model").at("initial_state").at("point_to_point_hysteretic_springs").erase(0);
     linear.erase("hysteresis_ratio");
     linear.erase("hysteresis_transition_speed_meters_per_second");
     linear["damping_newton_seconds_per_meter"] = 130000.0;

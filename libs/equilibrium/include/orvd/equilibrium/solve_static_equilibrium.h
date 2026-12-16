@@ -10,8 +10,8 @@ namespace orvd::equilibrium {
 // Every generalized force balances within 1e-8 of the total weight, with moments
 // taken over 1 m. The wheels stand on the rails as laid: the rail offset and the
 // track irregularities are left out. Stated rates, series forces and wheel loads
-// are not read. Nominal forces are, and every translational spring-damper needs
-// one, which is all that may have one.
+// are not read. Nominal forces are, and every translational spring-damper and
+// point-to-point hysteretic spring needs one, and nothing else may have one.
 //
 // Returns the input at rest in that pose, with the wheel loads found there as
 // wheel-pair target support forces, zero series forces and a zero rail offset.

@@ -278,7 +278,8 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         observation.time_nanoseconds = sample_clock.TargetTimeNanoseconds(
             static_cast<std::uint64_t>(sample));
         observation.time_seconds = time_seconds;
-        samples.springs_.Sample(sample, observation.time_nanoseconds, time_seconds, component.context());
+        samples.springs_.Sample(sample, observation.time_nanoseconds, time_seconds, component.context(),
+                                observation_context->nominal_forces());
         observation.world_bodies = world_bodies_.Sample(component.context());
         for (std::size_t carrier = 0; carrier < carrier_count; ++carrier) {
             observation.carriers[carrier] = ObserveCarrier(

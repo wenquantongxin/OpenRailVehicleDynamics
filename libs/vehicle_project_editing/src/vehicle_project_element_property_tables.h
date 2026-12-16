@@ -110,6 +110,13 @@ inline constexpr ValueTokens<wheel_rail_contact::WheelSide, 2> kWheelSideTokens{
     })),
     .values = {wheel_rail_contact::WheelSide::kLeft, wheel_rail_contact::WheelSide::kRight}};
 
+inline constexpr ValueTokens<bool, 2> kNoYesTokens{
+    .choices = TokenChoices(std::to_array<TitledChoice>({
+        {"no", {"No", "否"}},
+        {"yes", {"Yes", "是"}},
+    })),
+    .values = {false, true}};
+
 // Every set of axes.
 inline constexpr ValueTokens<std::array<bool, 3>, 8> kAxisSetTokens{
     .choices = TokenChoices(std::to_array<TitledChoice>({
@@ -191,7 +198,7 @@ using RecordMember =
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
                  TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
-                 ValueTokenMember<Record, std::array<bool, 3>>,
+                 ValueTokenMember<Record, std::array<bool, 3>>, ValueTokenMember<Record, bool>,
                  SaturatedPiecewiseLinearDamperCurve Record::*>;
 
 // Section headings for the property panel.
@@ -779,6 +786,20 @@ constexpr auto PropertiesOfRecord(
         {"initial_state.components_kept_by_preload",
          {"Kept when preloads are calculated", "计算预载荷时保持的分量"},
          Token(&Record::components_kept_by_preload, kAxisSetTokens)},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::PointToPointHystereticSpringNominalForce>) {
+    using Record = configuration::PointToPointHystereticSpringNominalForce;
+    return std::to_array<RecordProperty<Record>>({
+        {"initial_state.axial_force_newtons",
+         {"Preload (spring force at the nominal length, tension positive)",
+          "预载荷（名义长度下的弹性力，拉为正）"},
+         &Record::axial_force_newtons},
+        {"initial_state.kept_by_preload",
+         {"Kept when preloads are calculated", "计算预载荷时保持"},
+         Token(&Record::kept_by_preload, kNoYesTokens)},
     });
 }
 

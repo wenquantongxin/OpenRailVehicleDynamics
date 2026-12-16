@@ -167,9 +167,10 @@ class VehicleProjectEditingSession {
     ReplaceTyreParameters(const std::string& address,
                           const tyre_road_contact::Fe253Parameters& parameters);
 
-    // Finds the nominal force of every translational spring-damper and the wheel loads that
-    // hold the vehicle in its stated pose, and overwrites the stated ones in one edit. The
-    // components a nominal force is set to keep stay as stated.
+    // Finds the nominal force of every translational spring-damper and point-to-point
+    // hysteretic spring and the wheel loads that hold the vehicle in its stated pose, and
+    // overwrites the stated ones in one edit. What a nominal force is set to keep stays as
+    // stated.
     //
     // Throws std::runtime_error when the forces found do not balance the vehicle or leave a
     // wheel without compressive support, and what assembling the project throws. Nothing

@@ -161,6 +161,17 @@ SystemInstance::GetTranslationalSpringDamperIndexByName(
         identity_, force_plans_.vehicle->FindTranslationalSpringDamperOrdinal(name));
 }
 
+PointToPointHystereticSpringIndex
+SystemInstance::GetPointToPointHystereticSpringIndexByName(
+    std::string_view name) const {
+    if (force_plans_.vehicle == nullptr) {
+        Reject("this system has no vehicle force plan, so it has no "
+               "point-to-point hysteretic spring named slots");
+    }
+    return PointToPointHystereticSpringIndex(
+        identity_, force_plans_.vehicle->FindPointToPointHystereticSpringOrdinal(name));
+}
+
 SeriesSpringViscousDamperIndex
 SystemInstance::GetSeriesSpringViscousDamperIndexByName(
     std::string_view name) const {
@@ -333,24 +344,39 @@ void SystemInstance::UpdateWheelRailProjectionStationHints(
         context.wheel_rail_projection_station_hints_meters_);
 }
 
+void SystemInstance::RequireNominalForceOfThisSystem(
+    const SystemRuntimeContext& context, internal::SystemIdentity element_identity,
+    bool finite) const {
+    if (context.issuer_ != identity_) {
+        Reject("the runtime context belongs to a different system");
+    }
+    if (element_identity != identity_) {
+        Reject("the index of the preloaded element belongs to a different "
+               "system; nothing was written");
+    }
+    if (!finite) {
+        Reject("a nominal force must be finite; nothing was written");
+    }
+}
+
 void SystemInstance::SetNominalForce(
     SystemRuntimeContext& context, TranslationalSpringDamperIndex element,
     const Eigen::Vector3d&
         nominal_force_on_reference_end_in_reference_frame_newtons) const {
-    if (context.issuer_ != identity_) {
-        Reject("the runtime context belongs to a different system");
-    }
-    if (element.system_identity_ != identity_ || element.ordinal_ < 0 ||
-        3 * element.ordinal_ + 2 >= nominal_force_component_count_) {
-        Reject("the translational spring-damper index belongs to a different "
-               "system or names no element of this system; nothing was "
-               "written");
-    }
-    if (!nominal_force_on_reference_end_in_reference_frame_newtons.allFinite()) {
-        Reject("a nominal force must be finite; nothing was written");
-    }
+    RequireNominalForceOfThisSystem(
+        context, element.system_identity_,
+        nominal_force_on_reference_end_in_reference_frame_newtons.allFinite());
     context.nominal_forces_.segment<3>(3 * element.ordinal_) =
         nominal_force_on_reference_end_in_reference_frame_newtons;
+}
+
+void SystemInstance::SetNominalForce(SystemRuntimeContext& context,
+                                     PointToPointHystereticSpringIndex element,
+                                     double nominal_axial_force_newtons) const {
+    RequireNominalForceOfThisSystem(context, element.system_identity_,
+                                    std::isfinite(nominal_axial_force_newtons));
+    context.nominal_forces_[force_plans_.vehicle->hysteretic_spring_nominal_force_component(
+        element.ordinal_)] = nominal_axial_force_newtons;
 }
 
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,

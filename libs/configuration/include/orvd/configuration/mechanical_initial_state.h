@@ -34,6 +34,17 @@ struct TyreLateralForceInitialState {
     bool operator==(const TyreLateralForceInitialState&) const = default;
 };
 
+// The preload of one point-to-point hysteretic spring: its spring force at the nominal length,
+// positive in tension.
+struct PointToPointHystereticSpringNominalForce {
+    std::string element_name;
+    double axial_force_newtons{};
+    // Whether a preload calculation keeps the stated force. The mark affects nothing else.
+    bool kept_by_preload{};
+
+    bool operator==(const PointToPointHystereticSpringNominalForce&) const = default;
+};
+
 // Owns the initial joint and force records and the free bodies placed in world coordinates.
 struct MechanicalInitialState {
     std::vector<WorldBodyInitialState> free_bodies;
@@ -44,6 +55,7 @@ struct MechanicalInitialState {
     std::vector<PointToPointSeriesSpringBilinearDamperForceState>
         point_to_point_series_spring_bilinear_dampers;
     std::vector<TranslationalSpringDamperNominalForce> translational_spring_dampers;
+    std::vector<PointToPointHystereticSpringNominalForce> point_to_point_hysteretic_springs{};
     std::vector<TyreLateralForceInitialState> tyre_lateral_forces{};
 
     [[nodiscard]] InitialPositions PositionsInWorld() const;

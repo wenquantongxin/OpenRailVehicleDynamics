@@ -87,6 +87,8 @@ struct ProjectInitialState {
         point_to_point_series_spring_bilinear_dampers{};
     std::vector<configuration::TranslationalSpringDamperNominalForce>
         translational_spring_dampers{};
+    std::vector<configuration::PointToPointHystereticSpringNominalForce>
+        point_to_point_hysteretic_springs{};
     std::vector<CarrierTargetSupportForces> contact_carriers{};
     std::vector<configuration::TyreLateralForceInitialState> tyre_lateral_forces{};
 

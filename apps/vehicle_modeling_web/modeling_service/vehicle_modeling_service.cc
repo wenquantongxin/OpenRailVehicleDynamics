@@ -404,9 +404,10 @@
 //
 //   solve_preload  {}
 //     result: {}
-//     Finds the nominal force of every translational spring-damper and the wheel loads that
-//     hold the vehicle in its stated pose, and overwrites the stated ones as one edit. The
-//     components a nominal force is set to keep stay as stated.
+//     Finds the nominal force of every translational spring-damper and point-to-point
+//     hysteretic spring and the wheel loads that hold the vehicle in its stated pose, and
+//     overwrites the stated ones as one edit. What a nominal force is set to keep stays as
+//     stated.
 //   solve_straight_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
 //     Finds the pose, the velocities and the wheel loads with which the vehicle starts to run

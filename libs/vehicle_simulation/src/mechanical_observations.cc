@@ -132,7 +132,7 @@ MechanicalObservations WriteMechanicalObservations(
             system.SetTimeAndContinuousState(*context, times[i], states.col(static_cast<Eigen::Index>(i)));
             const auto ns = clock.TargetTimeNanoseconds(i);
             sample_loads(i, ns, times[i], *context);
-            springs.Sample(i, ns, times[i], component.context());
+            springs.Sample(i, ns, times[i], component.context(), context->nominal_forces());
             output << i << '\t' << ns << '\t' << times[i];
             for (const auto& body : bodies.Sample(component.context()))
                 WriteWorldBodyState(output, body);

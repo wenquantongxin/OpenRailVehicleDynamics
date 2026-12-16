@@ -313,6 +313,7 @@ VehicleProject MakePropertyProbeProject() {
             .series_spring_viscous_dampers = {{"probe_series_spring_viscous_damper", 31}},
             .point_to_point_series_spring_bilinear_dampers = {{"probe_bilinear_damper", -32}},
             .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}, {true, false, true}}},
+            .point_to_point_hysteretic_springs = {{"probe_hysteretic_spring", -40.0, true}},
             .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}},
         .simulation = orvd::testing::kSimulationSettingsExample,
         .unpaired_contact = std::move(contact)};
@@ -503,7 +504,7 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"damping_newton_seconds_per_meter", linear.damping_newton_seconds_per_meter}}},
         {ElementKind::kPointToPointHystereticSpring,
          hysteretic.name,
-         MemberCount(hysteretic),
+         MemberCount(hysteretic) + 2,
          {{"name", own_name(hysteretic.name)},
           {"reference_frame_name", reference(hysteretic.reference_frame_name)},
           {"opposite_frame_name", reference(hysteretic.opposite_frame_name)},
@@ -511,7 +512,9 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"stiffness_newtons_per_meter", hysteretic.stiffness_newtons_per_meter},
           {"hysteresis_ratio", hysteretic.hysteresis_ratio},
           {"hysteresis_transition_speed_meters_per_second",
-           hysteretic.hysteresis_transition_speed_meters_per_second}}},
+           hysteretic.hysteresis_transition_speed_meters_per_second},
+          {"initial_state.axial_force_newtons", -40.0},
+          {"initial_state.kept_by_preload", PropertyToken{"yes"}}}},
         {ElementKind::kContactCarrier,
          carrier.carrier_name,
          MemberCount(carrier) + 2,
@@ -588,7 +591,9 @@ std::map<PropertyName, std::vector<std::string>> ExpectedTokenChoices() {
              {WheelSideToken(wheel_rail_contact::WheelSide::kLeft),
               WheelSideToken(wheel_rail_contact::WheelSide::kRight)}},
             {{ElementKind::kTranslationalSpringDamper, "initial_state.components_kept_by_preload"},
-             {"none", "x", "y", "z", "xy", "xz", "yz", "xyz"}}};
+             {"none", "x", "y", "z", "xy", "xz", "yz", "xyz"}},
+            {{ElementKind::kPointToPointHystereticSpring, "initial_state.kept_by_preload"},
+             {"no", "yes"}}};
 }
 
 // What a description states beyond name, value kind and editability is what

@@ -328,6 +328,16 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
     RequireRefusal([&] { vehicle_project::ImportInitialState(project, other_mechanics); },
                    "'edited_irw_mechanics'",
                    "placing the IRW project at poses resolved for another mechanical definition");
+
+    // The preload of such a spring would be lost on either way.
+    project.vehicle_definition.point_to_point_hysteretic_springs.emplace_back().name = "coupler";
+    project.initial_state.point_to_point_hysteretic_springs.push_back({"coupler", 250.0, true});
+    const auto with_coupler = project.initial_state;
+    RequireRefusal([&] { vehicle_project::ImportInitialState(project, irw.startup_state); },
+                   "hysteretic spring 'coupler'", "importing a start-up state without its preload");
+    Require(project.initial_state == with_coupler, "a refused import changed the initial state");
+    RequireRefusal([&] { (void)vehicle_project::GenerateResolvedStartupState(project); },
+                   "hysteretic spring 'coupler'", "generating a start-up state without its preload");
 }
 
 }  // namespace

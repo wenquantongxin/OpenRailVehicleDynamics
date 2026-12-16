@@ -20,6 +20,7 @@ void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters);
 void RecordPreload(
     VehicleProject& project,
     const std::vector<configuration::TranslationalSpringDamperNominalForce>& nominal_forces,
+    const std::vector<configuration::PointToPointHystereticSpringNominalForce>& axial_nominal_forces,
     const std::vector<configuration::WheelPairTargetSupportForces>& support_forces);
 // Positions, velocities, internal forces and wheel loads. Nominal forces stay.
 void RecordRunningStart(VehicleProject& project,

@@ -33,7 +33,17 @@
         }
       ]
     },
-    "wheel_rail_contact_declaration": null, "visual_definition": null, "initial_state": null,
+    "wheel_rail_contact_declaration": null, "visual_definition": null,
+    "initial_state": {
+      "reference_frame": "world", "free_bodies": [], "revolute_joints": [], "ball_rpy_joints": [],
+      "prismatic_joints": [], "series_spring_viscous_dampers": [],
+      "point_to_point_series_spring_bilinear_dampers": [], "translational_spring_dampers": [],
+      "point_to_point_hysteretic_springs": [
+        {"element_name": "coupler_12", "axial_force_newtons": 0.0, "kept_by_preload": false},
+        {"element_name": "coupler_23", "axial_force_newtons": 0.0, "kept_by_preload": false}
+      ],
+      "contact_carriers": [], "tyre_lateral_forces": []
+    },
     "element_groups": [],
     "subsystems": [
       {

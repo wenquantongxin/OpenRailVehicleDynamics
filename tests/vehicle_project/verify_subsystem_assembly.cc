@@ -56,7 +56,7 @@ std::vector<forces::PointToPointHystereticSpringObservation> Couplers(
         forces.point_to_point_hysteretic_spring_count());
     auto view =
         system.system().GetMultibodyComponentView(context, system.system().multibody_component());
-    forces.CalcPointToPointHystereticSpringObservations(view.context(), couplers);
+    forces.CalcPointToPointHystereticSpringObservations(view.context(), context.nominal_forces(), couplers);
     return couplers;
 }
 
@@ -74,7 +74,16 @@ void VerifyEquivalentDocuments(ProjectDocument car, const ProjectDocument& train
                 root_model.GetRigidBodyName(root_model.GetRigidBody(0)) == "carbody",
             "a standalone root acquired an instance prefix");
 
-    auto three = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr));
+    auto input = ResolveProjectAssemblyInput(train, nullptr);
+    auto three = AssembleMechanicalSystem(input);
+    input.blocks.front().point_to_point_hysteretic_springs.pop_back();
+    bool refused = false;
+    try {
+        (void)AssembleMechanicalSystem(input);
+    } catch (const std::invalid_argument& error) {
+        refused = std::string_view(error.what()).contains("coupler_23");
+    }
+    Require(refused, "a coupler without a nominal force is ready to run");
     const auto& system = *three.vehicle_system;
     const auto& contact = *system.wheel_rail_contact_force_plan();
     Require(system.instance_bindings().size() == 3 && system.model().num_rigid_bodies() == 51 &&
@@ -227,10 +236,12 @@ void VerifyNestedStation(ProjectDocument parent, SubsystemDefinition bogie) {
     auto car = parent.model;
     car.subsystems = {std::move(inner)};
     car.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    car.initial_state->point_to_point_hysteretic_springs.clear();
     auto outer = Instance("car", std::move(car));
     outer.model.subsystems.at(0).model.initial_state->free_bodies.at(0).position_meters.x() = 307.85;
     parent.model.subsystems = {std::move(outer)};
     parent.model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    parent.model.initial_state->point_to_point_hysteretic_springs.clear();
     parent.run->wheel_rail_contact.reset();
     const auto assembled =
         AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
@@ -414,6 +425,7 @@ void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemD
                            {vehicle_project::ElementKind::kPointToPointHystereticSpring, "coupler_12"},
                            "opposite_frame_name");
     couplers.clear();
+    parent.model.initial_state->point_to_point_hysteretic_springs.clear();
     auto invalid_body = cube;
     invalid_body.vehicle_definition.rigid_bodies.front().mass_kilograms = 0.0;
     parent.model.subsystems = {Instance("platform.x", std::move(invalid_body))};

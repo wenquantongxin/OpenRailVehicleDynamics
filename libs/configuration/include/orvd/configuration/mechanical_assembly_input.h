@@ -32,6 +32,7 @@ struct MechanicalAssemblyBlock {
     std::vector<PointToPointSeriesSpringBilinearDamperForceState>
         point_to_point_series_spring_bilinear_dampers;
     std::vector<TranslationalSpringDamperNominalForce> translational_spring_dampers;
+    std::vector<PointToPointHystereticSpringNominalForce> point_to_point_hysteretic_springs{};
     std::vector<TyreLateralForceInitialState> tyre_lateral_forces{};
     std::vector<WheelPairTargetSupportForces> wheel_pair_target_support_forces;
 };

@@ -1902,7 +1902,8 @@ target_include_directories(verify_vehicle_project_preload_and_running_start
 target_link_libraries(verify_vehicle_project_preload_and_running_start
     PRIVATE orvd_vehicle_project_editing orvd_equilibrium)
 add_test(NAME verify_vehicle_project_preload_and_running_start
-         COMMAND verify_vehicle_project_preload_and_running_start ${CMAKE_SOURCE_DIR})
+         COMMAND verify_vehicle_project_preload_and_running_start ${CMAKE_SOURCE_DIR}
+                 ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(verify_vehicle_project_preload_and_running_start PROPERTIES PROCESSORS 8)
 
 # The model tree by domains on both bundled vehicles: every element of the

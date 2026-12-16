@@ -96,6 +96,8 @@ void CheckRecording(const std::string& name, const cfg::MechanicalAssemblyInput&
                                   [](const auto& body) { return body.index(); },
                                   [](const auto& body) { return body.index(); }) &&
                    before.translational_spring_dampers == after.translational_spring_dampers &&
+                   before.point_to_point_hysteretic_springs ==
+                       after.point_to_point_hysteretic_springs &&
                    before.wheel_pair_target_support_forces ==
                        after.wheel_pair_target_support_forces,
                name + " keeps its kinds of coordinates, nominal forces and wheel loads");
@@ -141,10 +143,11 @@ int main(int argc, char** argv) {
     auto gz18 = rail_vehicle("gz18");
     CheckRecording("gz18", into_the_curve(gz18), &line);
     CheckRecording("irw", into_the_curve(rail_vehicle("irw")), &line);
-    CheckRecording("three gz18",
-                   into_the_curve(project("gz18/consists/three_car.json",
-                                          std::pair{gz18.track, gz18.contact})),
-                   &line);
+    auto train = project("gz18/consists/three_car.json", std::pair{gz18.track, gz18.contact});
+    for (auto& block : train.blocks)
+        for (auto& coupler : block.point_to_point_hysteretic_springs)
+            coupler.axial_force_newtons = -250.0;
+    CheckRecording("three gz18", into_the_curve(std::move(train)), &line);
     CheckRecording("vtt",
                    project("vtt/subsystem.json",
                            std::pair<std::optional<cfg::MechanicalAssemblyTrack>,

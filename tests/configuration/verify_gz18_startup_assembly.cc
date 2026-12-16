@@ -533,6 +533,22 @@ int main(int argc, char** argv) {
                 "a C++ state with a path-like contact identifier");
         }
         {
+            auto coupled = vehicle;
+            coupled.point_to_point_hysteretic_springs.push_back(
+                {.name = "coupler",
+                 .reference_frame_name = "carbody",
+                 .opposite_frame_name = "world",
+                 .nominal_length_meters = 1.0});
+            coupled.point_to_point_hysteretic_springs.back()
+                .hysteresis_transition_speed_meters_per_second = 1.0;
+            const auto coupled_system = AssembleVehicleSystem(
+                coupled, startup.gravitational_acceleration_meters_per_second_squared);
+            RequireRefusal(
+                [&] { (void)AssembleResolvedInitialContext(*coupled_system, startup, line); },
+                "cannot state the nominal force of point-to-point hysteretic spring 'coupler'",
+                "a vehicle with a spring whose nominal force the record cannot state");
+        }
+        {
             const std::unique_ptr<AssembledVehicleSystem> other_gravity =
                 AssembleVehicleSystem(vehicle, 1.62);
             RequireRefusal(

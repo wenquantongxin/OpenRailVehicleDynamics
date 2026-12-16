@@ -283,8 +283,11 @@ struct ElementKindRecords<ElementKind::kPointToPointLinearSpringDamper> {
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring> {
+struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring>
+    : NamedInitialRecords<&ProjectInitialState::point_to_point_hysteretic_springs,
+                          &configuration::PointToPointHystereticSpringNominalForce::element_name> {
     using Record = configuration::PointToPointHystereticSpringDefinition;
+    static constexpr char kInitialRecordsKey[] = "point_to_point_hysteretic_springs";
     static constexpr std::string_view kKindDescription = "point-to-point hysteretic spring";
     static constexpr std::string_view kKindWord = "point_to_point_hysteretic_spring";
     static constexpr std::string Record::* kElementName = &Record::name;

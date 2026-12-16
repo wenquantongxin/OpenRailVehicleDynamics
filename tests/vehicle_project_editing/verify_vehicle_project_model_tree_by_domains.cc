@@ -685,6 +685,8 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     assembly.subsystems.push_back({"inner", leaf});
     VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
     root.subsystems = {{"first", assembly}, {"second", assembly}};
+    root.initial_state.point_to_point_hysteretic_springs = {{"free", -1.0, false},
+                                                            {"coupler", 0.0, true}};
 
     const auto tree = vehicle_project_editing::DescribeModelTree(root);
     const auto& instances = DomainTitled(tree, "Subsystems").children;
@@ -708,7 +710,7 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     const auto keeps = [&](std::size_t i) {
         return std::get<vehicle_project_editing::ModelTreeFormAction>(solves[i]).keeps;
     };
-    Require(keeps(0) == std::vector<std::string>{"first/inner/front_left_air_spring (Z)",
+    Require(keeps(0) == std::vector<std::string>{"coupler", "first/inner/front_left_air_spring (Z)",
                                                  "second/inner/front_left_air_spring (Z)"} &&
                 keeps(1).empty(),
             "the preload does not name what each instance keeps by its full address");

@@ -147,6 +147,9 @@ Json EncodeValue(double value) {
 Json EncodeValue(const std::string& value) {
     return value;
 }
+Json EncodeValue(bool value) {
+    return value;
+}
 
 Json EncodeValue(const Eigen::Vector3d& value) {
     return {{"x", value.x()}, {"y", value.y()}, {"z", value.z()}};
@@ -169,6 +172,9 @@ void DecodeValue(const Json& value, const std::string& path, double& out) {
 }
 void DecodeValue(const Json& value, const std::string& path, std::string& out) {
     out = RequireString(value, path);
+}
+void DecodeValue(const Json& value, const std::string& path, bool& out) {
+    out = configuration::strict_json::RequireBool(value, path);
 }
 void DecodeValue(const Json& value, const std::string& path, Eigen::Vector3d& out) {
     out = configuration::strict_json::RequireFiniteVector3(value, path);

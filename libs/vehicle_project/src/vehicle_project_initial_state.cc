@@ -93,6 +93,15 @@ FreeBodyInitialState EditableBody(const configuration::WorldBodyInitialState& bo
             body.angular_velocity_in_body_radians_per_second};
 }
 
+// A vehicle whose whole initial state a resolved start-up state can hold.
+void RequireStartupStateCanHold(const configuration::VehicleDefinition& vehicle) {
+    if (!vehicle.point_to_point_hysteretic_springs.empty())
+        throw std::invalid_argument(
+            "vehicle project: a resolved start-up state cannot state the nominal force of "
+            "point-to-point hysteretic spring '" +
+            vehicle.point_to_point_hysteretic_springs.front().name + "'");
+}
+
 // Support loads in the assembly name the body, while the editable state names its carrier.
 std::string CarrierAddressForBody(const VehicleProject& project, const std::string& address) {
     std::string_view local = address;
@@ -203,6 +212,7 @@ ProjectInitialState ProjectInitialState::FromResolvedStartup(
             vehicle.vehicle_name + "' with mechanical definition '" +
             vehicle.mechanical_definition_identifier + "'");
     }
+    RequireStartupStateCanHold(vehicle);
 
     ProjectInitialState initial{
         .reference_frame = InitialStateReferenceFrame::kTrack,
@@ -263,10 +273,14 @@ void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters) {
 void RecordPreload(
     VehicleProject& project,
     const std::vector<configuration::TranslationalSpringDamperNominalForce>& nominal_forces,
+    const std::vector<configuration::PointToPointHystereticSpringNominalForce>& axial_nominal_forces,
     const std::vector<configuration::WheelPairTargetSupportForces>& support_forces) {
     for (const auto& force : nominal_forces)
         Replace(project, force, &ProjectInitialState::translational_spring_dampers,
                 &configuration::TranslationalSpringDamperNominalForce::element_name);
+    for (const auto& force : axial_nominal_forces)
+        Replace(project, force, &ProjectInitialState::point_to_point_hysteretic_springs,
+                &configuration::PointToPointHystereticSpringNominalForce::element_name);
     RecordWheelLoads(project, support_forces);
 }
 
@@ -326,6 +340,7 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
             "vehicle project: a resolved start-up state requires gravitational acceleration");
     }
     const auto& vehicle = project.vehicle_definition;
+    RequireStartupStateCanHold(vehicle);
     RequireInitialStateInvariants(project);
     const auto& datum = project.contact_record->rail_profile_vertical_datum;
     configuration::ResolvedStartupState state{

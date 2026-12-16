@@ -89,6 +89,9 @@ MechanicalInitialState PlaceMechanicalInitialState(
         AppendInitialRecords(block.translational_spring_dampers,
                              &TranslationalSpringDamperNominalForce::element_name,
                              initial.translational_spring_dampers);
+        AppendInitialRecords(block.point_to_point_hysteretic_springs,
+                             &PointToPointHystereticSpringNominalForce::element_name,
+                             initial.point_to_point_hysteretic_springs);
     }
 
     return initial;
@@ -194,18 +197,19 @@ std::string CoordinateOwnerAddress(const MechanicalAssemblyInput& input,
 }
 
 void RequireNominalForces(const MechanicalAssemblyInput& input) {
-    std::vector<std::string> declared, stated;
-    const auto collect_declared = [&](const VehicleDefinition& mechanics) {
-        for (const auto& element : mechanics.translational_spring_dampers)
-            declared.push_back(element.name);
+    const auto require = [&](auto elements, auto records) {
+        std::vector<std::string> declared, stated;
+        for (const auto& block : input.blocks) {
+            for (const auto& element : block.mechanics.*elements) declared.push_back(element.name);
+            for (const auto& nominal : block.*records) stated.push_back(nominal.element_name);
+        }
+        for (const auto& element : input.connections.*elements) declared.push_back(element.name);
+        internal::RequireMatchingInitialNames(stated, declared, "nominal force");
     };
-    for (const auto& block : input.blocks) {
-        collect_declared(block.mechanics);
-        for (const auto& nominal : block.translational_spring_dampers)
-            stated.push_back(nominal.element_name);
-    }
-    collect_declared(input.connections);
-    internal::RequireMatchingInitialNames(stated, declared, "nominal force");
+    require(&VehicleDefinition::translational_spring_dampers,
+            &MechanicalAssemblyBlock::translational_spring_dampers);
+    require(&VehicleDefinition::point_to_point_hysteretic_springs,
+            &MechanicalAssemblyBlock::point_to_point_hysteretic_springs);
 }
 
 AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input) {

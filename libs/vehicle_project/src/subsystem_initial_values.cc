@@ -42,6 +42,8 @@ void ReadProperty(const Json& input, const std::string& path, Value& result, aut
         mark("");
         if constexpr (std::same_as<Value, double>) {
             result = RequireFiniteNumber(input, path);
+        } else if constexpr (std::same_as<Value, bool>) {
+            result = configuration::strict_json::RequireBool(input, path);
         } else if constexpr (std::same_as<Value, std::array<bool, 3>>) {
             result = internal::DecodeAxes(input, path);
         } else {

@@ -217,10 +217,12 @@ PointToPointLinearSpringDamperObservation EvaluateLinearPointToPoint(
 }
 
 PointToPointHystereticSpringObservation EvaluateHystereticPointToPoint(
-    const PointToPointHystereticSpring& element, const RelativeMotion& motion) {
+    const PointToPointHystereticSpring& element, double nominal_force,
+    const RelativeMotion& motion) {
     const auto [length, rate] = CalcPointToPointMotion(motion, element.name);
     const double spring =
-        element.stiffness_newtons_per_meter * (length - element.nominal_length_meters);
+        element.stiffness_newtons_per_meter * (length - element.nominal_length_meters) +
+        nominal_force;
     const double hysteresis =
         element.hysteresis_ratio * std::abs(spring) *
         std::clamp(rate / element.hysteresis_transition_speed_meters_per_second, -1.0, 1.0);
@@ -400,6 +402,16 @@ int VehicleForcePlan::FindPointToPointSeriesSpringBilinearDamperOrdinal(
            std::string(name) + "'");
 }
 
+int VehicleForcePlan::FindPointToPointHystereticSpringOrdinal(std::string_view name) const {
+    for (std::size_t index = 0; index < elements_.point_to_point_hysteretic_springs.size();
+         ++index) {
+        if (elements_.point_to_point_hysteretic_springs[index].name == name) {
+            return static_cast<int>(index);
+        }
+    }
+    Reject("no point-to-point hysteretic spring is named '" + std::string(name) + "'");
+}
+
 double VehicleForcePlan::SaturatedPiecewiseLinearDamperForce(
     const SaturatedPiecewiseLinearDamper& damper,
     double relative_velocity_meters_per_second) {
@@ -443,7 +455,11 @@ std::string_view VehicleForcePlan::point_to_point_hysteretic_spring_name(int ord
 
 void VehicleForcePlan::CalcPointToPointHystereticSpringObservations(
     const MultibodyEvaluationContext& context,
+    const Eigen::Ref<const Eigen::VectorXd>& nominal_forces,
     std::span<PointToPointHystereticSpringObservation> observations) const {
+    if (nominal_forces.size() != nominal_force_component_count()) {
+        Reject("the nominal force vector has the wrong length");
+    }
     if (observations.size() != elements_.point_to_point_hysteretic_springs.size()) {
         Reject("the point-to-point hysteretic observation output has the wrong length");
     }
@@ -451,7 +467,9 @@ void VehicleForcePlan::CalcPointToPointHystereticSpringObservations(
         const auto& element = elements_.point_to_point_hysteretic_springs[index];
         const RelativeMotion motion =
             CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        observations[index] = EvaluateHystereticPointToPoint(element, motion);
+        observations[index] = EvaluateHystereticPointToPoint(
+            element, nominal_forces[hysteretic_spring_nominal_force_component(static_cast<int>(index))],
+            motion);
     }
 }
 
@@ -608,10 +626,14 @@ void VehicleForcePlan::CalcAppliedForces(
         apply_line_force(element, force_in_world);
     }
 
-    for (const auto& element : elements_.point_to_point_hysteretic_springs) {
+    for (std::size_t index = 0; index < elements_.point_to_point_hysteretic_springs.size();
+         ++index) {
+        const auto& element = elements_.point_to_point_hysteretic_springs[index];
         const RelativeMotion motion =
             CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        const auto observation = EvaluateHystereticPointToPoint(element, motion);
+        const auto observation = EvaluateHystereticPointToPoint(
+            element, nominal_forces[hysteretic_spring_nominal_force_component(static_cast<int>(index))],
+            motion);
         const Eigen::Vector3d force_in_world =
             observation.force_newtons *
             (motion.displacement_in_world_meters / observation.length_meters);

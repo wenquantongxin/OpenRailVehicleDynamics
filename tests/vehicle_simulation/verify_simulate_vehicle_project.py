@@ -153,10 +153,11 @@ def verify_joint_reactions(command, reader, template, rail_project, root, scratc
 
 def verify_hanging_spring(command, reader, template, root, scratch):
     # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
-    equilibrium = 1.0 + 9.81 / 100.0
     linear = "point_to_point_linear_spring_dampers"
     hysteretic = "point_to_point_hysteretic_springs"
-    for family, displacement in ((linear, 0.0), (linear, 0.01), (hysteretic, 0.0)):
+    for family, displacement, nominal_force in ((linear, 0.0, 0.0), (linear, 0.01, 0.0),
+                                                (hysteretic, 0.0, 0.0), (hysteretic, 0.0, 25.0)):
+        equilibrium = 1.0 + (9.81 - nominal_force) / 100.0
         observations = []
         for reference, opposite in (("world", "body"), ("body", "world")):
             project = read_json(template)
@@ -167,10 +168,13 @@ def verify_hanging_spring(command, reader, template, root, scratch):
             model["vehicle_definition"][family] = [
                 {"name": "spring", "reference_frame_name": reference, "opposite_frame_name": opposite,
                  "nominal_length_meters": 1.0, "stiffness_newtons_per_meter": 100.0, **parameters}]
+            if family == hysteretic:
+                model["initial_state"][hysteretic] = [
+                    {"element_name": "spring", "axial_force_newtons": nominal_force, "kept_by_preload": False}]
             project["run"]["simulation"]["integration"].update(
                 relative_tolerance=1e-10, generalized_position_absolute_tolerance=1e-11,
                 generalized_velocity_absolute_tolerance=1e-11)
-            result = scratch / f"{family}-{reference}-{displacement}"
+            result = scratch / f"{family}-{reference}-{displacement}-{nominal_force}"
             source = scratch / (result.name + ".vehicle_project.json")
             write_json(source, project)
             simulate(command, source, root, result)
@@ -182,20 +186,20 @@ def verify_hanging_spring(command, reader, template, root, scratch):
                 spring_table = family + ".tsv"
                 channels = query("list_channels", table=spring_table)["channels"]
                 columns = [channel["column_name"] for channel in channels]
-                indices = [columns.index(name) for name in ("length_meters", "force_newtons")]
+                indices = [columns.index(name) for name in ("length_meters", "spring_force_newtons", "force_newtons")]
                 curves = query("read_curves", table=spring_table, channel_indices=indices, start_nanoseconds=0,
                                end_nanoseconds=1_000_000_000, pixel_width=2001)["curves"]
-                (lengths,), (forces,) = [curve["segments"] for curve in curves]
+                (lengths,), (spring_forces,), (forces,) = [curve["segments"] for curve in curves]
             with table.open() as stream:
-                samples = zip(csv.DictReader(stream, delimiter="\t"), lengths, forces, strict=True)
-                for index, (row, (length_time, length), (force_time, force)) in enumerate(samples):
+                samples = zip(csv.DictReader(stream, delimiter="\t"), lengths, spring_forces, forces, strict=True)
+                for index, (row, (length_time, length), (_, spring), (force_time, force)) in enumerate(samples):
                     time = float(row["time_seconds"])
                     height = float(row["body.position_z_meters"])
                     speed = float(row["body.linear_velocity_z_meters_per_second"])
                     expected = equilibrium + displacement * math.cos(10 * time)
                     assert length_time == force_time == int(row["time_nanoseconds"])
                     assert abs(height - expected) < 2e-7 and abs(length - expected) < 2e-7
-                    assert abs(force - 100 * (expected - 1.0)) < 2e-5
+                    assert abs(force - nominal_force - 100 * (expected - 1.0)) < 2e-5 and abs(spring - force) < 2e-5
                     assert abs(speed + 10 * displacement * math.sin(10 * time)) < 2e-6
                     if index == 1 and displacement:
                         assert abs(speed / time + 1.0) < 1e-5

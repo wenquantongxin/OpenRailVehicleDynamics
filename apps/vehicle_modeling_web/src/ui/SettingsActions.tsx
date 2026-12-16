@@ -82,7 +82,7 @@ export function SettingsActions(props: {
       <ActionRefusal refusal={props.refusal} source={action.command} />
       {receipt?.revision === props.revision && <p className="action-receipt" role="status">Applied 已应用 · {receipt.detail}</p>}
       {'fields' in action && action.keeps.length > 0 && <div className="action-keeps">
-        <p>Elements with kept components 保持指定分量的元件 · {action.keeps.length}</p>
+        <p>Elements with kept preloads 保持预载荷的元件 · {action.keeps.length}</p>
         <ul>{action.keeps.map((kept) => <li key={kept}>{kept}</li>)}</ul>
       </div>}
     </form>}

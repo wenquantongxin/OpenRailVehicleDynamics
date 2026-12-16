@@ -20,10 +20,12 @@ struct GeneralizedForceImbalance {
 
 // All names are object addresses of the input.
 struct PreloadSolution {
-    // One record for every translational spring-damper, with the marks of the
-    // input, and every contact carrier, in declaration order. They hold the
-    // vehicle only if nothing is left out of balance.
+    // One record for every translational spring-damper and point-to-point
+    // hysteretic spring, with the marks of the input, and every contact carrier,
+    // in declaration order. They hold the vehicle only if nothing is left out of
+    // balance.
     std::vector<configuration::TranslationalSpringDamperNominalForce> nominal_forces;
+    std::vector<configuration::PointToPointHystereticSpringNominalForce> axial_nominal_forces;
     std::vector<configuration::WheelPairTargetSupportForces> support_forces;
 
     int unknown_count{};
@@ -39,11 +41,12 @@ struct PreloadSolution {
 //
 // The unknowns are the nominal force of each translational spring-damper along
 // the axes it is stiff in and the input does not mark in
-// `components_kept_by_preload`, and one support per wheel-rail interface: a
-// force on the wheel along -z_T through the origin of its profile on the axle.
-// The contact itself is not evaluated. A marked component stays as stated, stiff
-// or not, and the unknowns are found from zero. All other stated forces, loads
-// and rates, and the rail offset, have no influence.
+// `components_kept_by_preload`, that of each stiff point-to-point hysteretic
+// spring without the mark `kept_by_preload`, and one support per wheel-rail
+// interface: a force on the wheel along -z_T through the origin of its profile on
+// the axle. The contact itself is not evaluated. What is marked stays as stated,
+// stiff or not, and the unknowns are found from zero. All other stated forces,
+// loads and rates, and the rail offset, have no influence.
 //
 // The solution has the smallest sum of squared imbalances, with moments taken
 // over 1 m, and among equal ones the smallest sum of squared unknown forces.

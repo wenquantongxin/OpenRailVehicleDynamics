@@ -30,6 +30,7 @@
           }
         }
       ],
+      "point_to_point_hysteretic_springs": [],
       "point_to_point_series_spring_bilinear_dampers": [],
       "prismatic_joints": [],
       "reference_frame": "world",

@@ -75,6 +75,22 @@ class TranslationalSpringDamperIndex {
     int ordinal_{-1};
 };
 
+/// A point-to-point hysteretic spring's context-local nominal-force slot.
+class PointToPointHystereticSpringIndex {
+   public:
+    [[nodiscard]] bool operator==(
+        const PointToPointHystereticSpringIndex&) const = default;
+
+   private:
+    friend class SystemInstance;
+    PointToPointHystereticSpringIndex(internal::SystemIdentity system_identity,
+                                      int ordinal)
+        : system_identity_(system_identity), ordinal_(ordinal) {}
+
+    internal::SystemIdentity system_identity_{0};
+    int ordinal_{-1};
+};
+
 /// One series spring-viscous damper's force-state component.
 class SeriesSpringViscousDamperIndex {
    public:
@@ -173,9 +189,9 @@ class SystemRuntimeContext {
         return internal_state_.segment(slice.start, slice.size);
     }
 
-    /// The nominal force each translational element is preloaded with, three
-    /// components per element, in that element's reference frame and acting on
-    /// its reference end.  Zero until a resolved start-up state states them.
+    /// The nominal forces elements are preloaded with, in the order and the
+    /// directions VehicleForcePlan::CalcAppliedForces takes them.  Zero until an
+    /// initial state states them.
     [[nodiscard]] const Eigen::VectorXd& nominal_forces() const {
         return nominal_forces_;
     }
@@ -333,6 +349,8 @@ class SystemInstance {
     /// entirely ordinal and performs no string lookup.
     [[nodiscard]] TranslationalSpringDamperIndex
     GetTranslationalSpringDamperIndexByName(std::string_view name) const;
+    [[nodiscard]] PointToPointHystereticSpringIndex
+    GetPointToPointHystereticSpringIndexByName(std::string_view name) const;
     [[nodiscard]] SeriesSpringViscousDamperIndex
     GetSeriesSpringViscousDamperIndexByName(std::string_view name) const;
     [[nodiscard]] PointToPointSeriesSpringBilinearDamperIndex
@@ -401,13 +419,18 @@ class SystemInstance {
     /// A start-up assembly writes these once; they are read on every evaluation
     /// and never integrated.  Two contexts of one system hold their own.
     ///
-    /// @throws std::invalid_argument if the context is foreign, the index is
-    /// out of range, or the force is not finite; nothing is written.
+    /// @throws std::invalid_argument if the context or the index is foreign or
+    /// the force is not finite; nothing is written.
     void SetNominalForce(
         SystemRuntimeContext& context,
         TranslationalSpringDamperIndex element,
         const Eigen::Vector3d&
             nominal_force_on_reference_end_in_reference_frame_newtons) const;
+    /// The same for the spring force of one point-to-point hysteretic spring at
+    /// its nominal length, positive in tension.
+    void SetNominalForce(SystemRuntimeContext& context,
+                         PointToPointHystereticSpringIndex element,
+                         double nominal_axial_force_newtons) const;
 
     /// Sets the supplied held inputs together at an event boundary.
     /// A foreign context, wrong count or non-finite input leaves both groups
@@ -416,9 +439,9 @@ class SystemInstance {
 
     /// Copies every currently admitted item of context-local data.
     ///
-    /// These are joint damping, translational-element nominal forces and held
-    /// inputs, including the corresponding input-frame poses. Time, q, v, z,
-    /// projection history and evaluation scratch are deliberately not copied.
+    /// These are joint damping, nominal forces and held inputs, including the
+    /// corresponding input-frame poses. Time, q, v, z, projection history and
+    /// evaluation scratch are deliberately not copied.
     /// Both identities are checked before any destination category is written.
     void CopyContextLocalData(const SystemRuntimeContext& source,
                               SystemRuntimeContext& destination) const;
@@ -432,6 +455,10 @@ class SystemInstance {
         SystemRuntimeContext& context, MultibodyComponentIndex component) const;
 
    private:
+    void RequireNominalForceOfThisSystem(const SystemRuntimeContext& context,
+                                         internal::SystemIdentity element_identity,
+                                         bool finite) const;
+
     internal::SystemIdentity identity_;
     const multibody_model::MultibodyModel* multibody_model_;
     int generalized_position_count_{};

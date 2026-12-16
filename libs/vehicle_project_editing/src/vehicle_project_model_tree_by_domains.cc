@@ -91,8 +91,9 @@ bool DeclaresWheelRailContact(const VehicleProject& project) {
     return declared;
 }
 
-// The nominal force components that a preload calculation keeps, by the address of their element.
-std::vector<std::string> KeptPreloadComponents(const VehicleProject& project) {
+// The elements whose nominal force a preload calculation keeps, with the components it keeps
+// if a force has several.
+std::vector<std::string> KeptPreloads(const VehicleProject& project) {
     std::vector<std::string> kept;
     const auto list = [&](const auto& state, const std::string& path) {
         for (const auto& force : state.translational_spring_dampers) {
@@ -103,6 +104,9 @@ std::vector<std::string> KeptPreloadComponents(const VehicleProject& project) {
             if (!axes.empty())
                 kept.push_back(SubsystemObjectAddress(path, force.element_name) + " (" + axes + ")");
         }
+        for (const auto& force : state.point_to_point_hysteretic_springs)
+            if (force.kept_by_preload)
+                kept.push_back(SubsystemObjectAddress(path, force.element_name));
     };
     list(project.initial_state, {});
     VisitSubsystemInstances(project, [&](const auto& instance, const std::string& path) {
@@ -120,12 +124,12 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
             .title = {"Calculate preloads", "计算预载荷"},
             .note = Title{
                 "Keeps the present pose and recalculates the preloads of all translational "
-                "spring-dampers and the target load of every wheel, overwriting the values "
-                "stated except those set to be kept. Check the starting state or calculate it "
+                "spring-dampers and point-to-point hysteretic springs and the target load of "
+                "every wheel, overwriting the values stated except those set to be kept. Check the starting state or calculate it "
                 "anew before a run.",
-                "保持当前位姿，重算全部平动弹簧阻尼元件的预载荷和各轮目标轮载，覆盖已有数值，"
-                "设为保持的分量除外。运行前请核对或重新求取起动状态。"},
-            .keeps = KeptPreloadComponents(project)});
+                "保持当前位姿，重算全部平动弹簧阻尼元件和点对点迟滞弹簧的预载荷以及各轮目标轮载，"
+                "覆盖已有数值，设为保持的除外。运行前请核对或重新求取起动状态。"},
+            .keeps = KeptPreloads(project)});
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_straight_running_start",
             .title = {"Calculate starting state", "求起动状态"},

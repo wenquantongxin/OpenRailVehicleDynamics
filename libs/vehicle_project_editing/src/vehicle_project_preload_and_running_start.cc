@@ -42,7 +42,8 @@ void VehicleProjectEditingSession::SolvePreload() {
     try {
         const auto solution = equilibrium::SolvePreload(AssemblyInputOf(edited));
         if (!solution.imbalances.empty()) throw std::runtime_error(kUnbalanced);
-        vehicle_project::RecordPreload(edited, solution.nominal_forces, solution.support_forces);
+        vehicle_project::RecordPreload(edited, solution.nominal_forces, solution.axial_nominal_forces,
+                                       solution.support_forces);
     } catch (const equilibrium::SolutionNotFound&) {
         throw std::runtime_error(kWheelsWithoutSupport);
     }

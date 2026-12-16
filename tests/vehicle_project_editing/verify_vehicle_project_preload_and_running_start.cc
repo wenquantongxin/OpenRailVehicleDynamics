@@ -10,9 +10,12 @@
 #include <utility>
 #include <variant>
 
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/equilibrium/solve_straight_running_start.h"
+#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project.h"
+#include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 #include "orvd/vehicle_project/vehicle_project_initial_state.h"
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
@@ -21,7 +24,7 @@
 // speeds and a rail offset, get back those of the library and pass their check; each solve is
 // one step of the history. In a consist inside another project, with one car loaded, every car
 // receives what was found for it. A force component that an element is set to keep stays as
-// stated. New rails take a running start of their own. A solve that finds nothing says so and
+// stated. Couplers drawn out of length carry no force after the preload. New rails take a running start of their own. A solve that finds nothing says so and
 // changes nothing.
 
 namespace {
@@ -186,9 +189,10 @@ void VerifyConsist(const std::filesystem::path& root) {
     train.vehicle_definition.series_spring_viscous_dampers.push_back(
         {"link", "car_1/rear_coupler_mount", "car_2/front_coupler_mount", "longitudinal", 1e6,
          1e4});
-    train.initial_state.emplace().series_spring_viscous_dampers.push_back({"link", 500.0});
+    train.initial_state->series_spring_viscous_dampers.push_back({"link", 500.0});
     auto& mechanics = project.vehicle_definition;
     mechanics.point_to_point_hysteretic_springs.clear();
+    project.initial_state.point_to_point_hysteretic_springs.clear();
     mechanics.rigid_bodies.push_back(
         {.name = "platform",
          .mass_kilograms = 1.0,
@@ -217,7 +221,7 @@ void VerifyConsist(const std::filesystem::path& root) {
     const auto taken = InputOf(session.project());
     for (std::size_t i = 0; i < taken.blocks.size(); ++i) {
         const auto& [path, _, mechanics_, contact, free_bodies, revolute, ball, prismatic, series,
-                     point_to_point, nominal, tyres, loads] = taken.blocks[i];
+                     point_to_point, nominal, axial, tyres, loads] = taken.blocks[i];
         const auto& expected = found.blocks[i];
         Require(std::ranges::equal(free_bodies, expected.free_bodies,
                                    [](const auto& a, const auto& b) {
@@ -227,6 +231,7 @@ void VerifyConsist(const std::filesystem::path& root) {
                     revolute == expected.revolute_joints && ball == expected.ball_rpy_joints &&
                     prismatic == expected.prismatic_joints &&
                     nominal == expected.translational_spring_dampers &&
+                    axial == expected.point_to_point_hysteretic_springs &&
                     loads == expected.wheel_pair_target_support_forces,
                 "'" + path + "' did not receive what was found for it");
     }
@@ -239,6 +244,83 @@ void VerifyConsist(const std::filesystem::path& root) {
     Require(cars.initial_state->series_spring_viscous_dampers.front() ==
                 configuration::SeriesSpringViscousDamperForceState{"link", 0.0},
             "the force between two cars did not reach the instance that declares it");
+}
+
+std::array<double, 2> CouplerForces(const VehicleProject& project) {
+    const auto assembled = configuration::AssembleMechanicalSystem(InputOf(project));
+    const auto& system = assembled.vehicle_system->system();
+    std::array<forces::PointToPointHystereticSpringObservation, 2> couplers;
+    assembled.vehicle_system->force_plan().CalcPointToPointHystereticSpringObservations(
+        system.GetMultibodyComponentView(*assembled.initial_context, system.multibody_component())
+            .context(),
+        assembled.initial_context->nominal_forces(), couplers);
+    return {couplers[0].force_newtons, couplers[1].force_newtons};
+}
+
+// The middle car body stands 1 mm back, which pulls the front coupler with 8 kN and pushes the
+// rear one. Standing balanced, also after saving and opening, leaves no force in either.
+void VerifyCouplers(const std::filesystem::path& root, const std::filesystem::path& directory) {
+    constexpr double back = 1e-3, drawn_force = 8e6 * back;
+    VehicleProjectEditingSession session(
+        Example(root, "gz18/consists/three_car.json", "gz18.simulation.json"), root);
+    const auto couplers = [&]() -> const auto& {
+        return session.project().initial_state.point_to_point_hysteretic_springs;
+    };
+    const vehicle_project::ElementReference carbody{vehicle_project::ElementKind::kRigidBody,
+                                                    "car_2/carbody"};
+    auto position = session.project()
+                        .subsystems[1]
+                        .model.initial_state->free_bodies.front()
+                        .position_meters;
+    position.x() -= back;
+    Require(session.SetSubjectProperty(carbody, "initial_state.position_meters", position)
+                .has_value(),
+            "the middle car body could not be moved");
+    const auto drawn = CouplerForces(session.project());
+    Require(std::abs(drawn[0] - drawn_force) < 1e-6 && std::abs(drawn[1] + drawn_force) < 1e-6,
+            "the couplers are not drawn out of length");
+
+    session.SolvePreload();
+    const auto found = couplers();
+    Require(std::abs(found[0].axial_force_newtons + drawn_force) < 1e-6 &&
+                std::abs(found[1].axial_force_newtons - drawn_force) < 1e-6,
+            "the preloads of the couplers do not cancel the forces of their lengths");
+    const auto& spring =
+        session.project().subsystems[1].model.initial_state->translational_spring_dampers.front();
+    Require((spring.force_on_reference_end_in_reference_frame_newtons -
+             Eigen::Vector3d(185e3 * back, 0.0, 74926.3275))
+                    .norm() < 1e-6,
+            "the air spring of the middle car does not balance with the couplers");
+
+    const vehicle_project::VehicleProjectFileLocation file{directory, "preloaded"};
+    vehicle_project::WriteVehicleProjectFile(session.project(), file);
+    const auto reopened = vehicle_project::ReadVehicleProjectFile(file, root);
+    Require(reopened.initial_state == session.project().initial_state,
+            "the preloads of the couplers changed on their way to a file");
+    for (const double force : CouplerForces(reopened))
+        Require(std::abs(force) < 1e-6, "a coupler carries a force after the preload");
+
+    session.SolveStraightRunningStart(kSpeed);
+    RequireCheckPasses(session, "the consist with preloaded couplers");
+    Require(couplers() == found, "the running start changed the preloads of the couplers");
+
+    // With one coupler set to keep the force it needs, only the other is found.
+    session.Undo();
+    session.Undo();
+    const vehicle_project::ElementReference front{
+        vehicle_project::ElementKind::kPointToPointHystereticSpring, "coupler_12"};
+    Require(couplers()[0].axial_force_newtons == 0.0 &&
+                session.SetSubjectProperty(front, "initial_state.axial_force_newtons", -drawn_force)
+                    .has_value() &&
+                session.SetSubjectProperty(front, "initial_state.kept_by_preload",
+                                           vehicle_project_editing::PropertyToken{"yes"})
+                    .has_value(),
+            "a coupler could not be set to keep its preload");
+    session.SolvePreload();
+    Require(couplers()[0] == configuration::PointToPointHystereticSpringNominalForce{
+                                 "coupler_12", -drawn_force, true} &&
+                std::abs(couplers()[1].axial_force_newtons - drawn_force) < 1e-6,
+            "the kept preload of a coupler did not stay");
 }
 
 // The stated offset belongs to the rails there were. It is not read.
@@ -308,8 +390,10 @@ void VerifyRefusals(const std::filesystem::path& root) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: verify_vehicle_project_preload_and_running_start DATA_ROOT\n");
+    if (argc != 3) {
+        std::fprintf(stderr,
+                     "usage: verify_vehicle_project_preload_and_running_start DATA_ROOT "
+                     "WORK_DIRECTORY\n");
         return 2;
     }
     try {
@@ -317,6 +401,7 @@ int main(int argc, char** argv) {
         VerifyVehicle(argv[1], "irw");
         VerifyKeptComponent(argv[1]);
         VerifyConsist(argv[1]);
+        VerifyCouplers(argv[1], argv[2]);
         VerifyOtherRails(argv[1]);
         VerifyRefusals(argv[1]);
         std::puts("preload and running start of vehicle projects passed");

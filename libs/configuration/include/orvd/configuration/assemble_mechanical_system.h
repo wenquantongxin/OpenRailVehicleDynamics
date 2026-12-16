@@ -49,8 +49,8 @@ void RecordInitialState(const AssembledVehicleSystem& assembled,
     const MechanicalAssemblyInput& input, const multibody_model::MultibodyModel& model,
     const multibody_model::MechanicalCoordinateBlock& coordinates);
 
-// Every translational spring-damper needs one nominal force, by its address, and
-// nothing else may have one.
+// Every translational spring-damper and every point-to-point hysteretic spring needs
+// one nominal force, by its address, and nothing else may have one.
 void RequireNominalForces(const MechanicalAssemblyInput& input);
 
 // The complete model in its initial state, ready to run. Contact carriers have

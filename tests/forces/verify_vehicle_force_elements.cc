@@ -920,25 +920,31 @@ void CheckPointToPointHystereticLawAndWrenches() {
                                            PointVelocityInWorld(fixture, fixture.reference_end));
     const Eigen::VectorXd empty(0);
     Eigen::VectorXd no_derivative(0);
+    // A nominal force moves the length at which the law is zero, and changes nothing else.
+    const std::pair<double, double> extensions_and_nominal_forces[]{
+        {-0.15, 0.0}, {0.0, 0.0}, {0.15, 0.0}, {0.0, 700.0}, {0.05, -1100.0}, {-0.15, 500.0}};
     for (const double ratio : {0.0, 0.25, 1.0}) {
-        for (const double extension : {-0.15, 0.0, 0.15}) {
+        for (const auto& [stated_extension, nominal_force] : extensions_and_nominal_forces) {
+            const double extension = stated_extension + nominal_force / stiffness;
             for (const double fraction : {-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0}) {
                 const double rate = fraction * transition_speed;
                 fixture.SetState(rate / base_rate);
                 VehicleForceElementCollection elements;
                 elements.point_to_point_hysteretic_springs.push_back(
-                    {"hysteretic", fixture.reference_end, fixture.opposite_end, length - extension,
-                     stiffness, ratio, transition_speed});
+                    {"hysteretic", fixture.reference_end, fixture.opposite_end,
+                     length - stated_extension, stiffness, ratio, transition_speed});
                 const VehicleForcePlan plan(*fixture.model, std::move(elements));
                 Expect(plan.point_to_point_hysteretic_spring_count() == 1 &&
                            plan.point_to_point_hysteretic_spring_name(0) == "hysteretic" &&
                            plan.series_spring_damper_force_state_count() == 0 &&
-                           plan.nominal_force_component_count() == 0 &&
+                           plan.nominal_force_component_count() == 1 &&
                            plan.body_wrench_count() == 2,
-                       "hysteretic spring has two wrenches and no state or nominal force");
-                const auto wrenches = Evaluate(fixture, plan, empty, empty, no_derivative);
+                       "hysteretic spring has two wrenches, one nominal force and no state");
+                const Eigen::VectorXd nominal = Eigen::VectorXd::Constant(1, nominal_force);
+                const auto wrenches = Evaluate(fixture, plan, empty, nominal, no_derivative);
                 std::vector<PointToPointHystereticSpringObservation> observations(1);
-                plan.CalcPointToPointHystereticSpringObservations(*fixture.context, observations);
+                plan.CalcPointToPointHystereticSpringObservations(*fixture.context, nominal,
+                                                                  observations);
                 const double upper = stiffness * (extension + ratio * std::abs(extension));
                 const double lower = stiffness * (extension - ratio * std::abs(extension));
                 const double upper_weight = fraction <= -1.0  ? 0.0
@@ -1196,10 +1202,12 @@ void CheckWorldEnds() {
             {"bushing", reference, opposite, coefficients, coefficients, coefficients});
         return elements;
     };
+    // Of the translational spring-damper, then of the hysteretic spring.
+    const Eigen::Vector4d nominal_forces(4, 5, 6, 7);
     const auto evaluate = [&](const VehicleForcePlan& plan, Eigen::VectorXd& derivatives) {
         const Eigen::Vector2d states(2, 3);
         std::vector<AppliedBodyWrench> loads(plan.body_wrench_count());
-        plan.CalcAppliedForces(*context, states, Eigen::Vector3d(4, 5, 6), loads, derivatives);
+        plan.CalcAppliedForces(*context, states, nominal_forces, loads, derivatives);
         return loads;
     };
     for (bool reference_is_world : {false, true}) {
@@ -1226,10 +1234,12 @@ void CheckWorldEnds() {
         PointToPointLinearSpringDamperObservation linear;
         PointToPointHystereticSpringObservation hysteretic;
         world_plan.CalcPointToPointLinearSpringDamperObservations(*context, {&linear, 1});
-        world_plan.CalcPointToPointHystereticSpringObservations(*context, {&hysteretic, 1});
+        world_plan.CalcPointToPointHystereticSpringObservations(*context, nominal_forces,
+                                                                {&hysteretic, 1});
         Expect(linear.length_meters == 1 && linear.length_rate_meters_per_second == -4 &&
                    linear.force_newtons == 42 && hysteretic.length_meters == 1 &&
-                   hysteretic.length_rate_meters_per_second == -4 && hysteretic.force_newtons == 40,
+                   hysteretic.length_rate_meters_per_second == -4 &&
+                   hysteretic.spring_force_newtons == 57 && hysteretic.force_newtons == 45.6,
                "length, rate and tensile force observations use both frames in either order");
     }
 
