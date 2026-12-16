@@ -91,6 +91,26 @@ bool DeclaresWheelRailContact(const VehicleProject& project) {
     return declared;
 }
 
+// The nominal force components that a preload calculation keeps, by the address of their element.
+std::vector<std::string> KeptPreloadComponents(const VehicleProject& project) {
+    std::vector<std::string> kept;
+    const auto list = [&](const auto& state, const std::string& path) {
+        for (const auto& force : state.translational_spring_dampers) {
+            std::string axes;
+            for (std::size_t axis = 0; axis < force.components_kept_by_preload.size(); ++axis)
+                if (force.components_kept_by_preload[axis])
+                    axes += std::string(axes.empty() ? "" : ", ") + "XYZ"[axis];
+            if (!axes.empty())
+                kept.push_back(SubsystemObjectAddress(path, force.element_name) + " (" + axes + ")");
+        }
+    };
+    list(project.initial_state, {});
+    VisitSubsystemInstances(project, [&](const auto& instance, const std::string& path) {
+        if (instance.model.initial_state) list(*instance.model.initial_state, path);
+    });
+    return kept;
+}
+
 ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
     auto row = SettingsRow(ProjectSettings::kInitialConditions,
                            {.en = "Initial conditions", .zh = "初始条件"});
@@ -101,9 +121,11 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
             .note = Title{
                 "Keeps the present pose and recalculates the preloads of all translational "
                 "spring-dampers and the target load of every wheel, overwriting the values "
-                "stated. Check the starting state or calculate it anew before a run.",
-                "保持当前位姿，重算全部平动弹簧阻尼元件的预载荷和各轮目标轮载，覆盖已有数值。"
-                "运行前请核对或重新求取起动状态。"}});
+                "stated except those set to be kept. Check the starting state or calculate it "
+                "anew before a run.",
+                "保持当前位姿，重算全部平动弹簧阻尼元件的预载荷和各轮目标轮载，覆盖已有数值，"
+                "设为保持的分量除外。运行前请核对或重新求取起动状态。"},
+            .keeps = KeptPreloadComponents(project)});
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_straight_running_start",
             .title = {"Calculate starting state", "求起动状态"},

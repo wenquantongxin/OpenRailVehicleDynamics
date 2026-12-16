@@ -561,8 +561,12 @@ void UpdateManifestValues(Json& original, const Json& edited, const std::string&
                 if (old_row == row || old_row.at(name) != row.at(name))
                     continue;
                 const auto target = SubsystemObjectAddress(scope, row.at(name).template get<std::string>());
+                // A list left out of the row is empty, whatever the definition states.
+                for (const auto& [field, previous] : old_row.items())
+                    if (!row.contains(field))
+                        SetManifestValue(values[key], target, field, {}, Json::array());
                 for (const auto& [field, current] : row.items()) {
-                    auto& previous = old_row.at(field);
+                    const auto previous = old_row.value(field, Json());
                     if (current == previous)
                         continue;
                     if (current.is_object() && !current.contains("w")) {
@@ -572,8 +576,8 @@ void UpdateManifestValues(Json& original, const Json& edited, const std::string&
                     } else {
                         SetManifestValue(values[key], target, field, {}, current);
                     }
-                    previous = current;
                 }
+                old_row = row;
             }
         });
     }

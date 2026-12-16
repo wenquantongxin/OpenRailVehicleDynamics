@@ -1,6 +1,8 @@
 #include "vehicle_project_json_reading_and_writing.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -26,6 +28,7 @@ using configuration::strict_json::Json;
 using configuration::strict_json::RequireArray;
 using configuration::strict_json::RequireExactKeys;
 using configuration::strict_json::RequireFiniteNumber;
+using configuration::strict_json::RequireObjectKeys;
 using configuration::strict_json::RequireString;
 
 constexpr const char* kGravityKey = "gravitational_acceleration_meters_per_second_squared";
@@ -153,6 +156,14 @@ Json EncodeValue(const Eigen::Quaterniond& value) {
     return {{"w", value.w()}, {"x", value.x()}, {"y", value.y()}, {"z", value.z()}};
 }
 
+// Null when there is none.
+Json EncodeValue(const std::array<bool, 3>& axes) {
+    Json names;
+    for (std::size_t axis = 0; axis < axes.size(); ++axis)
+        if (axes[axis]) names.push_back(kAxisNames[axis]);
+    return names;
+}
+
 void DecodeValue(const Json& value, const std::string& path, double& out) {
     out = RequireFiniteNumber(value, path);
 }
@@ -168,6 +179,10 @@ void DecodeValue(const Json& value, const std::string& path, Eigen::Quaterniond&
                              RequireFiniteNumber(value.at("x"), path + ".x"),
                              RequireFiniteNumber(value.at("y"), path + ".y"),
                              RequireFiniteNumber(value.at("z"), path + ".z"));
+}
+
+void DecodeValue(const Json& value, const std::string& path, std::array<bool, 3>& out) {
+    out = DecodeAxes(value, path);
 }
 
 Json EncodeGroups(const std::vector<ElementGroup>& groups) {
@@ -227,6 +242,8 @@ Json EncodeInitialState(const ProjectInitialState& state) {
             rows.push_back(std::apply(
                 [&](auto... field) { return Json{{field.key, EncodeValue(row.*field.member)}...}; },
                 InitialFields(std::type_identity<typename Kind::InitialRecord>{})));
+            std::erase_if(rows.back().get_ref<Json::object_t&>(),
+                          [](const auto& field) { return field.second.is_null(); });
         }
         encoded[Kind::kInitialRecordsKey] = std::move(rows);
     });
@@ -256,9 +273,15 @@ ProjectInitialState DecodeInitialState(const Json& state, const std::string& pat
             const std::string row_path = ElementPath(family_path, i);
             std::apply(
                 [&](auto... field) {
-                    RequireExactKeys(rows[i], row_path, {field.key...});
-                    (DecodeValue(rows[i].at(field.key), row_path + "." + field.key,
-                                 record.*field.member),
+                    std::vector<std::string_view> required;
+                    ((field.optional ? void() : required.push_back(field.key)), ...);
+                    RequireObjectKeys(rows[i], row_path,
+                                      std::array<std::string_view, sizeof...(field)>{field.key...},
+                                      required);
+                    ((rows[i].contains(field.key)
+                          ? DecodeValue(rows[i].at(field.key), row_path + "." + field.key,
+                                        record.*field.member)
+                          : void()),
                      ...);
                 },
                 InitialFields(std::type_identity<typename Kind::InitialRecord>{}));
@@ -268,6 +291,18 @@ ProjectInitialState DecodeInitialState(const Json& state, const std::string& pat
 }
 
 }  // namespace
+
+std::array<bool, 3> DecodeAxes(const Json& value, const std::string& path) {
+    RequireArray(value, path);
+    std::array<bool, 3> axes{};
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const auto axis = std::ranges::find(kAxisNames, value[i]) - kAxisNames.begin();
+        if (axis == std::ssize(kAxisNames) || std::exchange(axes[axis], true))
+            configuration::strict_json::ThrowExpected(ElementPath(path, i),
+                                                      "'x', 'y' or 'z', each at most once");
+    }
+    return axes;
+}
 
 Json EncodeSubsystemDefinition(const SubsystemDefinition& model) {
     return {

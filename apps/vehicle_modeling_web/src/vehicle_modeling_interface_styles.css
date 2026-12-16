@@ -878,6 +878,19 @@ button.row-label {
   overflow-wrap: anywhere;
 }
 
+.action-keeps {
+  overflow-wrap: anywhere;
+}
+
+.action-keeps p,
+.action-keeps ul {
+  margin: 0;
+}
+
+.action-keeps ul {
+  padding-left: 18px;
+}
+
 .property-link {
   align-self: flex-start;
   margin: 6px 12px;

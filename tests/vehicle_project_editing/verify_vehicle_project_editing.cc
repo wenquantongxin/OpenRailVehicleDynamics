@@ -312,7 +312,7 @@ VehicleProject MakePropertyProbeProject() {
             .ball_rpy_joints = {{"probe_ball_rpy_joint", {0.11, 0.22, 0.33}, {0.44, 0.55, 0.66}}},
             .series_spring_viscous_dampers = {{"probe_series_spring_viscous_damper", 31}},
             .point_to_point_series_spring_bilinear_dampers = {{"probe_bilinear_damper", -32}},
-            .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}}},
+            .translational_spring_dampers = {{"probe_translational_spring_damper", {33, 34, 35}, {true, false, true}}},
             .contact_carriers = {{"probe_carrier", 36, 37}, {"probe_second_carrier", 38, 39}}},
         .simulation = orvd::testing::kSimulationSettingsExample,
         .unpaired_contact = std::move(contact)};
@@ -430,14 +430,15 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"child_frame_name", reference(weld.child_frame_name)}}},
         {ElementKind::kTranslationalSpringDamper,
          translational.name,
-         MemberCount(translational) + 1,
+         MemberCount(translational) + 2,
          {{"name", own_name(translational.name)},
           {"reference_frame_name", reference(translational.reference_frame_name)},
           {"opposite_frame_name", reference(translational.opposite_frame_name)},
           {"stiffness_newtons_per_meter", translational.stiffness_newtons_per_meter},
           {"damping_newton_seconds_per_meter", translational.damping_newton_seconds_per_meter},
           {"initial_state.force_on_reference_end_in_reference_frame_newtons",
-           Eigen::Vector3d(33, 34, 35)}}},
+           Eigen::Vector3d(33, 34, 35)},
+          {"initial_state.components_kept_by_preload", PropertyToken{"xz"}}}},
         {ElementKind::kRollSpringDamperCouple,
          roll.name,
          MemberCount(roll),
@@ -577,14 +578,17 @@ std::map<PropertyName, ExpectedReference> ExpectedReferences() {
 }
 
 // Every token property's choices, stated here independently of the tables:
-// the axes configuration's ParseAxis accepts, and a wheel's two sides.
+// the axes configuration's ParseAxis accepts, a wheel's two sides, and every
+// set of the axes of a frame.
 std::map<PropertyName, std::vector<std::string>> ExpectedTokenChoices() {
     const std::vector<std::string> axes{"longitudinal", "lateral", "vertical"};
     return {{{ElementKind::kSeriesSpringViscousDamper, "axis"}, axes},
             {{ElementKind::kSaturatedPiecewiseLinearDamper, "axis"}, axes},
             {{ElementKind::kContactInterface, "side"},
              {WheelSideToken(wheel_rail_contact::WheelSide::kLeft),
-              WheelSideToken(wheel_rail_contact::WheelSide::kRight)}}};
+              WheelSideToken(wheel_rail_contact::WheelSide::kRight)}},
+            {{ElementKind::kTranslationalSpringDamper, "initial_state.components_kept_by_preload"},
+             {"none", "x", "y", "z", "xy", "xz", "yz", "xyz"}}};
 }
 
 // What a description states beyond name, value kind and editability is what

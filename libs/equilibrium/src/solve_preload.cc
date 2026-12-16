@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -31,40 +32,39 @@ constexpr double kNegligibleEffect = 1e-10;
 struct NominalForce {
     const configuration::VehicleTranslationalSpringDamperDefinition* element;
     system_assembly::TranslationalSpringDamperIndex index;
-    bool kept;
+    std::array<bool, 3> kept;
     Vector3d on_reference_end_in_reference_frame;
 };
 
+// The kept components as stated, and zero for those to be found.
 std::vector<NominalForce> CollectNominalForces(const MechanicalAssemblyInput& input,
-                                               const system_assembly::SystemInstance& system,
-                                               std::span<const std::string> kept_elements) {
+                                               const system_assembly::SystemInstance& system) {
     std::vector<NominalForce> forces;
     const auto append = [&](const configuration::VehicleDefinition& mechanics) {
         for (const auto& element : mechanics.translational_spring_dampers) {
             const auto name = SolverObjectName(element.name);
-            forces.push_back({&element, system.GetTranslationalSpringDamperIndexByName(name), false,
+            forces.push_back({&element, system.GetTranslationalSpringDamperIndexByName(name), {},
                               Vector3d::Zero()});
         }
     };
     for (const auto& block : input.blocks) append(block.mechanics);
     append(input.connections);
 
-    for (const std::string& name : kept_elements) {
-        const auto force = std::ranges::find(
-            forces, name, [](const NominalForce& candidate) { return candidate.element->name; });
-        if (force == forces.end())
-            throw std::invalid_argument("kept element '" + name +
-                                        "' is not a translational spring-damper");
-        const configuration::TranslationalSpringDamperNominalForce* stated = nullptr;
-        for (const auto& block : input.blocks)
-            for (const auto& record : block.translational_spring_dampers)
-                if (record.element_name == name) stated = &record;
-        if (!stated)
-            throw std::invalid_argument("kept element '" + name + "' has no stated nominal force");
-        force->kept = true;
-        force->on_reference_end_in_reference_frame =
-            stated->force_on_reference_end_in_reference_frame_newtons;
-    }
+    for (const auto& block : input.blocks)
+        for (const auto& stated : block.translational_spring_dampers) {
+            if (std::ranges::none_of(stated.components_kept_by_preload, std::identity{})) continue;
+            const auto force = std::ranges::find(
+                forces, stated.element_name,
+                [](const NominalForce& candidate) { return candidate.element->name; });
+            if (force == forces.end())
+                throw std::invalid_argument("kept element '" + stated.element_name +
+                                            "' is not a translational spring-damper");
+            force->kept = stated.components_kept_by_preload;
+            for (int axis = 0; axis < 3; ++axis)
+                if (force->kept[axis])
+                    force->on_reference_end_in_reference_frame[axis] =
+                        stated.force_on_reference_end_in_reference_frame_newtons[axis];
+        }
     return forces;
 }
 
@@ -95,8 +95,7 @@ std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyIn
 
 }  // namespace
 
-PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
-                             std::span<const std::string> kept_elements) {
+PreloadSolution SolvePreload(const MechanicalAssemblyInput& input) {
     internal::RequireNoTyres(input);
     // The declaration carries no contact force.
     const auto assembled = configuration::AssembleMechanicalDeclaration(input);
@@ -111,11 +110,9 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     placed.translational_spring_dampers.clear();
     const auto context = placed.MakeRuntimeContextAtRest(*assembled);
 
-    auto nominal_forces = CollectNominalForces(input, system, kept_elements);
+    auto nominal_forces = CollectNominalForces(input, system);
     for (const NominalForce& force : nominal_forces)
-        if (force.kept)
-            system.SetNominalForce(*context, force.index,
-                                   force.on_reference_end_in_reference_frame);
+        system.SetNominalForce(*context, force.index, force.on_reference_end_in_reference_frame);
     const auto supports = internal::CollectWheelSupports(input, track);
 
     const VectorXd at_rest = VectorXd::Zero(model.num_generalized_velocities());
@@ -128,7 +125,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     std::vector<std::pair<NominalForce*, int>> unknown_components;
     for (NominalForce& force : nominal_forces)
         for (int axis = 0; axis < 3; ++axis)
-            if (!force.kept && force.element->stiffness_newtons_per_meter[axis] != 0.0)
+            if (!force.kept[axis] && force.element->stiffness_newtons_per_meter[axis] != 0.0)
                 unknown_components.emplace_back(&force, axis);
     const auto component_count = static_cast<Eigen::Index>(unknown_components.size());
     const auto unknown_count = component_count + static_cast<Eigen::Index>(supports.size());
@@ -138,9 +135,10 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     Eigen::MatrixXd applied(at_rest.size(), unknown_count);
     for (Eigen::Index column = 0; column < component_count; ++column) {
         const auto [force, axis] = unknown_components[static_cast<std::size_t>(column)];
-        system.SetNominalForce(*context, force->index, weight * Vector3d::Unit(axis));
+        const Vector3d kept = force->on_reference_end_in_reference_frame;
+        system.SetNominalForce(*context, force->index, kept + weight * Vector3d::Unit(axis));
         applied.col(column) = (balance().vehicle - start.vehicle) / weight;
-        system.SetNominalForce(*context, force->index, Vector3d::Zero());
+        system.SetNominalForce(*context, force->index, kept);
     }
     const auto multibody =
         system.GetMultibodyComponentView(*context, system.multibody_component());
@@ -169,7 +167,7 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input,
     for (const NominalForce& force : nominal_forces) {
         system.SetNominalForce(*context, force.index, force.on_reference_end_in_reference_frame);
         solution.nominal_forces.push_back(
-            {force.element->name, force.on_reference_end_in_reference_frame});
+            {force.element->name, force.on_reference_end_in_reference_frame, force.kept});
     }
 
     const std::vector<double> loads(unknowns.begin() + component_count, unknowns.end());

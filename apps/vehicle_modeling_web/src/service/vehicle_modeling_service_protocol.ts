@@ -109,9 +109,9 @@ export interface CommandFormField {
   accept: string;
 }
 
-/** A choice, or a form whose note says what applying it changes. */
+/** A choice, or a form whose note says what applying it changes, with a list of any length of what it keeps. */
 export type CommandAction = { command: string; title: BilingualTitle } & (
-  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[]; note: BilingualTitle | null }
+  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[]; note: BilingualTitle | null; keeps: string[] }
 );
 
 /**
@@ -699,7 +699,8 @@ function readCommandAction(action: unknown, key: string): CommandAction {
   const title = readTitle(field(action, 'title', command), `${command}.title`);
   if ('fields' in (action as object)) {
     const fields = list(field(action, 'fields', command), `${command}.fields`).map(readCommandField);
-    return { command, title, fields, note: nullable(field(action, 'note', command), (note) => readTitle(note, `${command}.note`)) };
+    return { command, title, fields, note: nullable(field(action, 'note', command), (note) => readTitle(note, `${command}.note`)),
+      keeps: texts(field(action, 'keeps', command), `${command}.keeps`) };
   }
   const parameter = choiceText(field(action, 'parameter', command), `${command}.parameter`);
   const options = list(field(action, 'options', command), `${command}.options`).map((option) => ({

@@ -1,6 +1,7 @@
 #include <Eigen/Geometry>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -1079,6 +1080,70 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     refused({"cube.json", "rigid_bodies[0].name", "body/bad"});
 }
 
+// The preload components an element keeps are left out of its record when there are none.
+// An instance inherits those of its definition until it states its own, or that it has none.
+void VerifyKeptPreloadComponents(const std::filesystem::path& data_root,
+                                 const std::filesystem::path& directory) {
+    using Marks = std::array<bool, 3>;
+    constexpr char kKey[] = "components_kept_by_preload";
+    const auto marks = [](vehicle_project::SubsystemDefinition& model) -> Marks& {
+        return std::ranges::find(
+                   model.initial_state->translational_spring_dampers, "front_left_air_spring",
+                   &configuration::TranslationalSpringDamperNominalForce::element_name)
+            ->components_kept_by_preload;
+    };
+    auto car = vehicle_project::ReadProjectDocument(
+        data_root / "vehicle_library/gz18/subsystem.json", data_root);
+    marks(car.model) = {false, false, true};
+    vehicle_project::WriteProjectDocument(car, directory / "car.json");
+    const auto car_rows = Json::parse(ReadBytes(directory / "car.json"))
+                              .at("model").at("initial_state").at("value")
+                              .at("translational_spring_dampers");
+    Require(std::ranges::count_if(car_rows, [&](const Json& row) { return row.contains(kKey); }) == 1 &&
+                car_rows.at(0).at(kKey) == Json::array({"z"}),
+            "a record does not state the components it keeps, or states that it keeps none");
+
+    const auto file = directory / "train.json";
+    auto consist =
+        Json::parse(ReadBytes(data_root / "vehicle_library/gz18/consists/three_car.json"));
+    auto& cars = consist.at("model").at("subsystems");
+    for (auto& instance : cars) instance["definition"] = {{"file", "car.json"}};
+    WriteBytes(file, consist.dump());
+    const auto assignment = [&](Json axes) {
+        return Json::array({{{"target", "front_left_air_spring"}, {kKey, std::move(axes)}}});
+    };
+    const Json none = Json::array();
+    const auto edit = [&](const std::array<Marks, 3>& kept, const std::array<Json, 3>& stated) {
+        auto train = vehicle_project::ReadProjectDocument(file, data_root);
+        for (std::size_t i = 0; i < kept.size(); ++i)
+            marks(train.model.subsystems[i].model) = kept[i];
+        vehicle_project::WriteProjectDocument(train, file);
+        const auto saved = Json::parse(ReadBytes(file)).at("model").at("subsystems");
+        auto reopened = vehicle_project::ReadProjectDocument(file, data_root);
+        for (std::size_t i = 0; i < kept.size(); ++i) {
+            const auto& name = reopened.model.subsystems[i].name;
+            Require(saved[i].contains("definition") &&
+                        saved[i].at("initial_values").value("translational_spring_dampers", none) ==
+                            stated[i],
+                    name + " does not state just the components it keeps");
+            Require(marks(reopened.model.subsystems[i].model) == kept[i],
+                    name + " keeps other components when it is reopened");
+        }
+    };
+    edit({Marks{false, false, true}, Marks{false, true, true}, Marks{}},
+         {none, assignment({"y", "z"}), assignment(none)});
+    edit({Marks{}, Marks{}, Marks{false, false, true}},
+         {assignment(none), assignment(none), assignment({"z"})});
+
+    for (const Json& axes : {Json::array({"z", "z"}), Json::array({"w"}), Json("z")}) {
+        cars[0]["initial_values"]["translational_spring_dampers"] = assignment(axes);
+        WriteBytes(file, consist.dump());
+        RequireRefusal<std::invalid_argument>(
+            [&] { (void)vehicle_project::ReadProjectDocument(file, data_root); }, {kKey},
+            "a wrong set of axes");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1114,6 +1179,9 @@ int main(int argc, char** argv) {
         VerifyFailedWritesLeaveTheDirectoryAsItWas(gz18,
                                                    FreshDirectory(work_directory, "failed_writes"));
         VerifySubsystemDocuments(gz18_files, gz18, FreshDirectory(work_directory, "subsystems"));
+        VerifyKeptPreloadComponents(
+            gz18_files.vehicle_definition.parent_path().parent_path().parent_path(),
+            FreshDirectory(work_directory, "kept_preload"));
         VerifyOnlyProjectFilesAreListed(gz18, FreshDirectory(work_directory, "listing"));
         VerifyVisualColors(gz18, FreshDirectory(work_directory, "visual_colors"));
         VerifyVisualDefinitionFilesAreReadStrictly(

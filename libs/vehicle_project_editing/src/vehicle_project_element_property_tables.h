@@ -110,6 +110,27 @@ inline constexpr ValueTokens<wheel_rail_contact::WheelSide, 2> kWheelSideTokens{
     })),
     .values = {wheel_rail_contact::WheelSide::kLeft, wheel_rail_contact::WheelSide::kRight}};
 
+// Every set of axes.
+inline constexpr ValueTokens<std::array<bool, 3>, 8> kAxisSetTokens{
+    .choices = TokenChoices(std::to_array<TitledChoice>({
+        {"none", {"None", "无"}},
+        {"x", {"X axis", "X 轴"}},
+        {"y", {"Y axis", "Y 轴"}},
+        {"z", {"Z axis", "Z 轴"}},
+        {"xy", {"X and Y axes", "X、Y 轴"}},
+        {"xz", {"X and Z axes", "X、Z 轴"}},
+        {"yz", {"Y and Z axes", "Y、Z 轴"}},
+        {"xyz", {"All three axes", "三个轴"}},
+    })),
+    .values = {{{false, false, false},
+                {true, false, false},
+                {false, true, false},
+                {false, false, true},
+                {true, true, false},
+                {true, false, true},
+                {false, true, true},
+                {true, true, true}}}};
+
 // The fields of a saturated piecewise-linear damper curve's rows: every member
 // of a curve point, in declaration order.
 inline constexpr std::array kSaturatedPiecewiseLinearDamperCurveRowFields{
@@ -170,6 +191,7 @@ using RecordMember =
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
                  TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
+                 ValueTokenMember<Record, std::array<bool, 3>>,
                  SaturatedPiecewiseLinearDamperCurve Record::*>;
 
 // Section headings for the property panel.
@@ -754,6 +776,9 @@ constexpr auto PropertiesOfRecord(
          &Record::force_on_reference_end_in_reference_frame_newtons,
          {},
          kCartesianAxes},
+        {"initial_state.components_kept_by_preload",
+         {"Kept when preloads are calculated", "计算预载荷时保持的分量"},
+         Token(&Record::components_kept_by_preload, kAxisSetTokens)},
     });
 }
 

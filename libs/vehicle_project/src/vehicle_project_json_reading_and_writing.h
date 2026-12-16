@@ -24,7 +24,11 @@
 // Force endpoints start at the definition owning the force. Each target in initial_values
 // starts at the referenced definition. Inner instances override definition defaults, then
 // outer instances override those values. Position and velocity overrides replace individual
-// components. A quaternion replaces the whole rotation. Physically incomplete drafts round-trip.
+// components. A quaternion replaces the whole rotation, and the list of components kept by a
+// preload calculation the whole list: an empty one keeps none. Records leave that list out when
+// they keep none. Physically incomplete drafts round-trip.
+
+#include <array>
 
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "strict_json.h"
@@ -42,6 +46,11 @@ namespace orvd::vehicle_project::internal {
     const configuration::strict_json::Json& run);
 [[nodiscard]] configuration::strict_json::Json EncodeProjectRunSettings(
     const ProjectRunSettings& run);
+
+inline constexpr std::array kAxisNames{"x", "y", "z"};
+// A set of axes is an array of their names.
+[[nodiscard]] std::array<bool, 3> DecodeAxes(const configuration::strict_json::Json& value,
+                                             const std::string& path);
 
 void ApplyManifestInitialValues(SubsystemDefinition& model,
                                 const configuration::strict_json::Json& values,

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -19,8 +20,9 @@
 // The two solves of an editing session. GZ18 and IRW, drawn without preloads, wheel loads,
 // speeds and a rail offset, get back those of the library and pass their check; each solve is
 // one step of the history. In a consist inside another project, with one car loaded, every car
-// receives what was found for it. New rails take a running start of their own. A solve that
-// finds nothing says so and changes nothing.
+// receives what was found for it. A force component that an element is set to keep stays as
+// stated. New rails take a running start of their own. A solve that finds nothing says so and
+// changes nothing.
 
 namespace {
 
@@ -137,6 +139,44 @@ configuration::MechanicalAssemblyInput InputOf(const VehicleProject& project) {
         {});
 }
 
+void KeepSixtyKilonewtons(VehicleProjectEditingSession& session, const char* air_spring) {
+    const vehicle_project::ElementReference spring{
+        vehicle_project::ElementKind::kTranslationalSpringDamper, air_spring};
+    Require(session.SetSubjectProperty(
+                       spring, "initial_state.force_on_reference_end_in_reference_frame_newtons",
+                       Eigen::Vector3d(7.0, 0.0, 60000.0))
+                    .has_value() &&
+                session.SetSubjectProperty(spring, "initial_state.components_kept_by_preload",
+                                           vehicle_project_editing::PropertyToken{"z"})
+                    .has_value(),
+            "an air spring could not be set to keep a force");
+}
+
+// With the 60 kN it keeps, or with its quarter of the car, and without the 7 N it did not keep.
+void RequireFrontLeftAirSpring(const ProjectInitialState& state, bool keeps,
+                               const std::string& what) {
+    const auto& spring = state.translational_spring_dampers.front();
+    const auto& force = spring.force_on_reference_end_in_reference_frame_newtons;
+    Require(spring.element_name == "front_left_air_spring" &&
+                spring.components_kept_by_preload == std::array{false, false, keeps} &&
+                (keeps ? force.z() == 60000.0 : std::abs(force.z() - 74926.3275) < 1e-6) &&
+                std::abs(force.x()) < 1.0,
+            what + ": the air spring does not have the force it should");
+}
+
+void VerifyKeptComponent(const std::filesystem::path& root) {
+    VehicleProjectEditingSession session(
+        Example(root, "gz18/subsystem.json", "gz18.simulation.json"), root);
+    KeepSixtyKilonewtons(session, "front_left_air_spring");
+    session.SolvePreload();
+    session.SolveStraightRunningStart(kSpeed);
+    session.SolvePreload();
+    RequireFrontLeftAirSpring(session.project().initial_state, true, "after both solves");
+    for (int step = 0; step < 4; ++step) session.Undo();
+    session.SolvePreload();
+    RequireFrontLeftAirSpring(session.project().initial_state, false, "with the mark undone");
+}
+
 // Three cars are one instance beside a body of the root. The first block of the assembly,
 // which holds the forces found between instances, is then not the one that declares them.
 void VerifyConsist(const std::filesystem::path& root) {
@@ -157,7 +197,11 @@ void VerifyConsist(const std::filesystem::path& root) {
     project.subsystems = {{"train", std::move(train)}};
     VehicleProjectEditingSession session(std::move(project), root);
 
+    KeepSixtyKilonewtons(session, "train/car_2/front_left_air_spring");
     session.SolvePreload();
+    for (const auto& car : session.project().subsystems.front().model.subsystems)
+        RequireFrontLeftAirSpring(*car.model.initial_state, car.name == "car_2", car.name);
+
     const vehicle_project::ElementReference loaded{vehicle_project::ElementKind::kRigidBody,
                                                    "train/car_2/carbody"};
     Require(session.SetSubjectProperty(loaded, "center_of_mass_in_body_frame_meters",
@@ -271,6 +315,7 @@ int main(int argc, char** argv) {
     try {
         VerifyVehicle(argv[1], "gz18");
         VerifyVehicle(argv[1], "irw");
+        VerifyKeptComponent(argv[1]);
         VerifyConsist(argv[1]);
         VerifyOtherRails(argv[1]);
         VerifyRefusals(argv[1]);

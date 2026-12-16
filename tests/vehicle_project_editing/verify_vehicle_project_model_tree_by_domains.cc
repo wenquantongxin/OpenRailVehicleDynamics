@@ -679,6 +679,8 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
     auto& bogie = *std::ranges::find(leaf.initial_state->free_bodies, "front_bogie_frame",
                                     &vehicle_project::FreeBodyInitialState::body_name);
     bogie.position_meters.x() = 307.85;
+    leaf.initial_state->translational_spring_dampers.front().components_kept_by_preload.back() =
+        true;
     SubsystemDefinition assembly;
     assembly.subsystems.push_back({"inner", leaf});
     VehicleProject root{.vehicle_definition = {}, .simulation = testing::kSimulationSettingsExample};
@@ -700,8 +702,16 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
             "scoped rows lose a kind or split a local name at a dot");
     Require(KeysOf(tree).size() == RowsOf(tree).size(), "two instance rows share a key");
-    Require(DomainTitled(tree, "Globals").children[2].actions.size() == 2,
+    const auto& solves = DomainTitled(tree, "Globals").children[2].actions;
+    Require(solves.size() == 2,
             "a project whose instances have the wheels does not offer the solves for them");
+    const auto keeps = [&](std::size_t i) {
+        return std::get<vehicle_project_editing::ModelTreeFormAction>(solves[i]).keeps;
+    };
+    Require(keeps(0) == std::vector<std::string>{"first/inner/front_left_air_spring (Z)",
+                                                 "second/inner/front_left_air_spring (Z)"} &&
+                keeps(1).empty(),
+            "the preload does not name what each instance keeps by its full address");
     for (const auto& entry : RowsOf(instances))
         Require(!SettingsOf(*entry.row), "a child row repeats root settings");
     const ElementReference body{ElementKind::kRigidBody, "first/inner/front_bogie_frame"};

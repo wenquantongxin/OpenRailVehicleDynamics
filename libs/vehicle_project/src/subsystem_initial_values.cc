@@ -19,7 +19,6 @@ using configuration::strict_json::RequireFiniteNumber;
 using configuration::strict_json::RequireObject;
 using configuration::strict_json::RequireString;
 
-constexpr std::array kAxes{"x", "y", "z"};
 // The first field in each initial record identifies its owner. All remaining
 // fields can be assigned, with exactly the same names as in the complete record.
 template <typename Row, typename Action>
@@ -33,16 +32,18 @@ void ReadProperty(const Json& input, const std::string& path, Value& result, aut
     if constexpr (std::same_as<Value, Eigen::Vector3d>) {
         RequireObject(input, path);
         for (const auto& [axis, number] : input.items()) {
-            const auto found = std::ranges::find(kAxes, axis);
-            if (found == kAxes.end())
+            const auto found = std::ranges::find(internal::kAxisNames, axis);
+            if (found == internal::kAxisNames.end())
                 throw std::invalid_argument(path + "." + axis + " is an unknown axis");
             mark("." + axis);
-            result[found - kAxes.begin()] = RequireFiniteNumber(number, path + "." + axis);
+            result[found - internal::kAxisNames.begin()] = RequireFiniteNumber(number, path + "." + axis);
         }
     } else {
         mark("");
         if constexpr (std::same_as<Value, double>) {
             result = RequireFiniteNumber(input, path);
+        } else if constexpr (std::same_as<Value, std::array<bool, 3>>) {
+            result = internal::DecodeAxes(input, path);
         } else {
             RequireExactKeys(input, path, {"w", "x", "y", "z"});
             const auto number = [&](const char* key) {

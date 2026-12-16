@@ -2,6 +2,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -120,6 +121,9 @@ struct TranslationalSpringDamperNominalForce {
     std::string element_name;
     Eigen::Vector3d force_on_reference_end_in_reference_frame_newtons{
         Eigen::Vector3d::Zero()};
+    // Along X, Y and Z, whether a preload calculation keeps the stated component. The
+    // marks affect nothing else.
+    std::array<bool, 3> components_kept_by_preload{};
 
     bool operator==(const TranslationalSpringDamperNominalForce&) const = default;
 };

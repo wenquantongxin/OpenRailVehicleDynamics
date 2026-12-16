@@ -1,5 +1,6 @@
 #include "orvd/vehicle_project/vehicle_project_invariants.h"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -35,6 +36,7 @@ void CheckInitialValue(const Eigen::Vector3d& value, const std::string& path) {
         Reject(path + " must be finite");
     }
 }
+void CheckInitialValue(const std::array<bool, 3>&, const std::string&) {}
 void CheckInitialValue(const Eigen::Quaterniond& value, const std::string& path) {
     if (!(std::abs(value.norm() - 1.0) <= kUnitQuaternionNormTolerance)) {
         Reject(path + " must be a unit quaternion");

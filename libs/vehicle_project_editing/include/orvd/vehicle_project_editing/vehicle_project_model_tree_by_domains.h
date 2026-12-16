@@ -95,6 +95,8 @@ struct ModelTreeFormAction {
     std::vector<CommandFormField> fields{};
     // What applying it changes, shown before it is applied.
     std::optional<Title> note{};
+    // What it leaves unchanged. The list can be long.
+    std::vector<std::string> keeps{};
 };
 
 struct ModelTreeNode {

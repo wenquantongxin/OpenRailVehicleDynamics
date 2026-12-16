@@ -11,6 +11,8 @@ template <typename Record, typename Value>
 struct InitialField {
     const char* key;
     Value Record::* member;
+    // Left out of a record that states nothing there.
+    bool optional{false};
 };
 
 inline constexpr InitialField kInitialBodyPosition{"position_meters",
@@ -69,7 +71,8 @@ constexpr auto InitialFields(
     using Row = configuration::TranslationalSpringDamperNominalForce;
     return std::tuple{InitialField{"element_name", &Row::element_name},
                       InitialField{"force_on_reference_end_in_reference_frame_newtons",
-                                   &Row::force_on_reference_end_in_reference_frame_newtons}};
+                                   &Row::force_on_reference_end_in_reference_frame_newtons},
+                      InitialField{"components_kept_by_preload", &Row::components_kept_by_preload, true}};
 }
 
 template <typename Row>

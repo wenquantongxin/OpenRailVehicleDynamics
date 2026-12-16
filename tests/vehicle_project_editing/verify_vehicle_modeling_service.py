@@ -281,9 +281,10 @@ def require_model_tree(service, vehicle_name):
     for row, _ in rows:
         for action in row["actions"]:
             assert is_title(action["title"])
-            assert set(action) == ({"command", "title", "note", "fields"} if "fields" in action else
+            assert set(action) == ({"command", "title", "note", "fields", "keeps"} if "fields" in action else
                                    {"command", "title", "parameter", "options"}), action
             assert action.get("note") is None or is_title(action["note"]), action
+            assert action.get("keeps", []) == [], action
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
     outline = service.accepted("get_outline")["result"]["elements"]
     elements = [element_of(row) for row, _ in rows if element_of(row)]
@@ -687,6 +688,16 @@ def verify_preload_and_running_start(service_command, gz18):
     assert refusal["message"].endswith("本次求得的车轮支承力未全部满足受压要求。工程未修改。")
     assert (refusal["subject"], refusal["property"]) == (None, None)
     assert service.accepted("get_outline")["revision"] == 4
+
+    # The components an element keeps are named where the preloads are calculated.
+    for axes in ("x", "y", "z", "xy", "xz", "yz", "xyz", "none"):
+        service.accepted("set_property", subject=spring, value=axes,
+                         property="initial_state.components_kept_by_preload")
+        keeps = {action["command"]: action["keeps"]
+                 for row, _ in rows_of(service.accepted("get_model_tree")["result"]["nodes"])
+                 if row["key"] == "initial_conditions" for action in row["actions"]}
+        named = [f"front_left_air_spring ({', '.join(axes.upper())})"] if axes != "none" else []
+        assert keeps == {"solve_preload": named, "solve_straight_running_start": []}, keeps
 
     # A definition states no run, so that nothing is solved for the vehicle it describes.
     definition = Path(gz18["vehicle_definition_path"]).parent / "subsystem.json"

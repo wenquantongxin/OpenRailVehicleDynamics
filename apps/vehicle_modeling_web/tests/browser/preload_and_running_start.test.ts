@@ -49,3 +49,39 @@ test('the initial conditions offer the preload without a value and the running s
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await page.waitForFunction((value) => document.querySelector<HTMLInputElement>('[data-property="rail_profile_reference_vertical_offset_meters"] input')?.value === value, stated);
 });
+
+test('an element keeps the preload component it is set to keep, which the calculation names below its button', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /GZ18/ }).click();
+  await page.getByPlaceholder(/按名称筛选/).fill('front_left_air_spring');
+  const spring = page.locator('[data-subject="element/translational_spring_damper:front_left_air_spring"] .row-label');
+  await spring.click();
+  const vertical = page.locator('[data-property="initial_state.force_on_reference_end_in_reference_frame_newtons"] input').nth(2);
+  await vertical.fill('60000');
+  await vertical.press('Enter');
+  const kept = page.locator('[data-property="initial_state.components_kept_by_preload"] select');
+  await kept.selectOption('z');
+  await page.waitForFunction(() => !document.querySelector<HTMLSelectElement>('[data-property="initial_state.components_kept_by_preload"] select')?.disabled);
+  await page.getByPlaceholder(/按名称筛选/).fill('');
+
+  const globals = page.locator('[data-subject="settings/initial_conditions"] .row-label');
+  if (!await globals.isVisible()) await page.locator('[data-row="globals"] .row-label').click();
+  await globals.click();
+  await page.getByRole('combobox', { name: /Action 操作/ }).selectOption('solve_preload');
+  const preload = page.locator('form[data-command="solve_preload"]');
+  const apply = preload.getByRole('button', { name: /Apply/ });
+  const named = preload.getByRole('listitem').filter({ hasText: 'front_left_air_spring (Z)' });
+  await named.waitFor();
+  assert.ok((await named.boundingBox())!.y > (await apply.boundingBox())!.y, 'the list stands above the button, which a long one would push away');
+  await apply.click();
+  await preload.getByRole('status').filter({ hasText: '计算预载荷' }).waitFor();
+
+  await page.getByPlaceholder(/按名称筛选/).fill('air_spring');
+  await spring.click();
+  assert.equal(await vertical.inputValue(), '60000');
+  assert.equal(await kept.inputValue(), 'z');
+  await page.locator('[data-subject="element/translational_spring_damper:front_right_air_spring"] .row-label').click();
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[data-property="name"] input')?.value === 'front_right_air_spring');
+  assert.ok(Math.abs(Number(await vertical.inputValue()) - 89852.655) < 1e-3);
+});
