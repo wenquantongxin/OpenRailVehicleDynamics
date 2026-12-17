@@ -11,15 +11,15 @@ namespace orvd::equilibrium {
 // it, and the wheels in contact with the rails turn so that they roll. All else keeps
 // turning relative to the track as the input states, as far as its joints allow: what
 // is welded to a wheel is carried along. The rate of a joint is relative: that of an
-// axle box changes with its wheelset, while the box keeps still.
+// axle box changes with its wheelset, and a box that did not turn still does not.
 //
 // Nothing drives the vehicle: a grade, or the creep resistance of an uneven load,
 // changes the velocities that its speed gives in one common proportion, and no others.
 // With these accelerations every generalized force balances within 1e-8 of the total
 // weight, moments taken over 1 m, and no series force changes by more per metre run.
 //
-// All this describes the start. Where the track changes further on, or a wheel is
-// out of balance, the run does not stay like this.
+// All this describes the start. Where the track changes further on, a wheel is out of
+// balance, or the velocities deform a spring, the run may not stay like this.
 //
 // The track has the same direction, grade and superelevation wherever a body of
 // the vehicle stands. The rail offset and the track irregularities are left out.

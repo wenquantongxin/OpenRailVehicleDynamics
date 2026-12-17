@@ -56,9 +56,9 @@ class RollingVehicle {
 
     [[nodiscard]] SteadyState Moved(const SteadyState& from, VectorXd step) {
         SteadyState next = from;
-        // No force tells the place along the track or the angle of a wheel. What a step
-        // has of them changes speeds instead: the common acceleration by g for 1 m, a
-        // wheel's speed by the nominal one for 1 rad.
+        // What a step has of the rolling motion's modes changes the common acceleration, by
+        // g for 1 m, and a wheel's speed, by the nominal one for 1 rad. The rest changes the
+        // pose.
         const VectorXd own = internal::IntoOwnAxes(model_, from.positions, std::move(step));
         const VectorXd share = shares_ * own;
         step = internal::IntoWorldAxes(model_, from.positions, own - motion_.modes * share);
