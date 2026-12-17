@@ -1,4 +1,4 @@
-#include "orvd/equilibrium/solve_straight_running_start.h"
+#include "orvd/equilibrium/solve_running_start.h"
 
 #include <Eigen/LU>
 #include <Eigen/QR>
@@ -221,7 +221,7 @@ SteadyState Settle(RollingVehicle& system, double total_weight) {
 
 }  // namespace
 
-configuration::MechanicalAssemblyInput SolveStraightRunningStart(
+configuration::MechanicalAssemblyInput SolveRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second) {
     if (!(speed_meters_per_second > 0.0))
         throw std::invalid_argument("a vehicle starts to run at a positive speed");

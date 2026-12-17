@@ -3,7 +3,7 @@
 
 #include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/equilibrium/solve_preload.h"
-#include "orvd/equilibrium/solve_straight_running_start.h"
+#include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_initial_state.h"
@@ -52,13 +52,13 @@ LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
     return largest;
 }
 
-void VehicleProjectEditingSession::SolveStraightRunningStart(double speed_meters_per_second) {
+void VehicleProjectEditingSession::SolveRunningStart(double speed_meters_per_second) {
     auto edited = project_;
     vehicle_project::SetRailOffsetIfPresent(edited, 0.0);
     try {
         vehicle_project::RecordInitialValues(
-            edited, equilibrium::SolveStraightRunningStart(AssemblyInputOf(edited),
-                                                           speed_meters_per_second));
+            edited,
+            equilibrium::SolveRunningStart(AssemblyInputOf(edited), speed_meters_per_second));
     } catch (const equilibrium::SolutionNotFound&) {
         throw std::runtime_error(kNoRunningStart);
     }

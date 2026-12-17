@@ -193,7 +193,7 @@ class VehicleProjectEditingSession {
     //
     // Throws std::runtime_error when no such state is found, and what assembling the project
     // throws. Nothing has changed then.
-    void SolveStraightRunningStart(double speed_meters_per_second);
+    void SolveRunningStart(double speed_meters_per_second);
 
     // Replaces one part of the track in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);

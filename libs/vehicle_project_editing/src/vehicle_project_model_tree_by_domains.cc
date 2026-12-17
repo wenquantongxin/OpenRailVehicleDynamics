@@ -133,7 +133,7 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
         .keeps = KeptPreloads(project)});
     if (DeclaresWheelRailContact(project))
         row.actions.emplace_back(ModelTreeFormAction{
-            .command = "solve_straight_running_start",
+            .command = "solve_running_start",
             .title = {"Calculate starting state (spring preloads unchanged)",
                       "求起动状态（弹簧预载荷不变）"},
             .fields = {{"speed_meters_per_second", {"Speed (m/s)", "车速 (m/s)"}, "number", true}},

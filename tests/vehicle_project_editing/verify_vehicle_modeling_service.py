@@ -273,7 +273,7 @@ def require_model_tree(service, vehicle_name):
     assert nodes[-1]["can_add_instance"]
     actions = {row["subject"]["settings"]: [action["command"] for action in row["actions"]]
                for row, _ in rows if row["actions"] and "settings" in row["subject"]}
-    assert actions == {"initial_conditions": ["solve_preload", "solve_straight_running_start"],
+    assert actions == {"initial_conditions": ["solve_preload", "solve_running_start"],
                        "track_geometry": ["replace_track_geometry"],
                        "track_cross_section": ["replace_track_cross_section"],
                        "track_irregularity": ["select_track_irregularity", "generate_track_irregularity",
@@ -678,15 +678,15 @@ def verify_preload_and_running_start(service_command, gz18):
 
     assert solved["revision"] == 2 and all(float(amount) < 1e-9 for amount, _ in left_over(solved["result"]))
     assert math.dist(value_of(spring, preload), stated) < 1e-6
-    solved = service.accepted("solve_straight_running_start", speed_meters_per_second=16.6666667)
+    solved = service.accepted("solve_running_start", speed_meters_per_second=16.6666667)
     assert (solved["result"], solved["revision"]) == ({}, 3)
     assert value_of({"settings": "initial_conditions"},
                     "rail_profile_reference_vertical_offset_meters") == 0.0
     assert service.accepted("check")["result"]["passed"]
 
-    assert "positive speed" in service.refused("solve_straight_running_start",
+    assert "positive speed" in service.refused("solve_running_start",
                                                speed_meters_per_second=0)["message"]
-    service.refused("solve_straight_running_start")
+    service.refused("solve_running_start")
     carbody = {"element": {"kind": "rigid_body", "name": "carbody"}}
     service.accepted("set_property", subject=carbody, value=[0.0, 2.0, 0.0],
                      property="center_of_mass_in_body_frame_meters")
@@ -714,13 +714,13 @@ def verify_preload_and_running_start(service_command, gz18):
                  for row, _ in rows_of(service.accepted("get_model_tree")["result"]["nodes"])
                  if row["key"] == "initial_conditions" for action in row["actions"]}
         named = [f"front_left_air_spring ({', '.join(axes.upper())})"] if axes != "none" else []
-        assert keeps == {"solve_preload": named, "solve_straight_running_start": []}, keeps
+        assert keeps == {"solve_preload": named, "solve_running_start": []}, keeps
 
     # A definition states no run, so that nothing is solved for the vehicle it describes.
     definition = Path(gz18["vehicle_definition_path"]).parent / "subsystem.json"
     service.accepted("open_vehicle_project", file=str(definition))
     for solve in ({"command": "solve_preload"},
-                  {"command": "solve_straight_running_start", "speed_meters_per_second": 20}):
+                  {"command": "solve_running_start", "speed_meters_per_second": 20}):
         assert "gravitational acceleration" in service.refused(**solve)["message"]
     service.finish()
 

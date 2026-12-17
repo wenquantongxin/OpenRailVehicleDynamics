@@ -5,7 +5,7 @@
 add_library(orvd_equilibrium STATIC
     src/rolling_motion.cc
     src/solve_preload.cc
-    src/solve_straight_running_start.cc
+    src/solve_running_start.cc
     src/vehicle_at_rest.cc
     src/wheels.cc)
 orvd_configure_first_party_target(orvd_equilibrium)

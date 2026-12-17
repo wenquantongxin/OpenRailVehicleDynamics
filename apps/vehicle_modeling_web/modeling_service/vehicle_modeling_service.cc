@@ -254,7 +254,7 @@
 //     bilingual title, kind (text, number, file, files), required flag and accepted filename
 //     extensions, and keeps, a list of texts, possibly empty, naming what it leaves unchanged.
 //     Initial conditions offer solve_preload to a project without tyres, and
-//     solve_straight_running_start when it has wheel-rail interfaces as well, in the root or an
+//     solve_running_start when it has wheel-rail interfaces as well, in the root or an
 //     instance.
 //     The project as a model tree is made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
@@ -411,7 +411,7 @@
 //     no stiffness stays as stated. The report states the largest linear and the largest
 //     angular acceleration left over and their bodies. Refused, changing nothing, when a wheel is
 //     left without compressive support or the project cannot be assembled for it.
-//   solve_straight_running_start  {"speed_meters_per_second": <number>}
+//   solve_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
 //     Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
 //     straight on, and overwrites the stated ones as one edit. Series forces and the rail
@@ -1934,9 +1934,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             const auto largest = open_session.SolvePreload();
             return Accepted(id, open_session, {{"report", PreloadReport(largest)}});
         }
-        if (command == "solve_straight_running_start") {
-            open_session.SolveStraightRunningStart(
-                request.at("speed_meters_per_second").get<double>());
+        if (command == "solve_running_start") {
+            open_session.SolveRunningStart(request.at("speed_meters_per_second").get<double>());
             return Accepted(id, open_session, Json::object());
         }
         if (command == "replace_track_geometry") {

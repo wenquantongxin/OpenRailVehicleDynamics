@@ -1179,14 +1179,14 @@ add_test(NAME verify_preload COMMAND verify_preload ${CMAKE_SOURCE_DIR})
 
 # How a rail vehicle starts to run freely. Every result is assembled as a start-up
 # state, may only change its speeds in one proportion, and is integrated once.
-add_executable(verify_straight_running_start equilibrium/verify_straight_running_start.cc)
-orvd_configure_first_party_target(verify_straight_running_start)
-target_include_directories(verify_straight_running_start PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(verify_straight_running_start
+add_executable(verify_running_start equilibrium/verify_running_start.cc)
+orvd_configure_first_party_target(verify_running_start)
+target_include_directories(verify_running_start PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_running_start
     PRIVATE orvd_equilibrium orvd_integrators orvd_vehicle_project)
-add_test(NAME verify_straight_running_start
-         COMMAND verify_straight_running_start ${CMAKE_SOURCE_DIR})
-set_tests_properties(verify_straight_running_start PROPERTIES PROCESSORS 8)
+add_test(NAME verify_running_start
+         COMMAND verify_running_start ${CMAKE_SOURCE_DIR})
+set_tests_properties(verify_running_start PROPERTIES PROCESSORS 8)
 
 # G76 binds the same closed IRW topology to the 100 Hz full-state controller
 # and torque conditioner. The real R300/AAR5 gate performs the start-up

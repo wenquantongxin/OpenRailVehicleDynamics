@@ -41,7 +41,7 @@ namespace orvd::equilibrium {
 // SolutionNotFound (solution_not_found.h) when no such state is found, naming what stays
 // furthest from it, and when a wheel carries nothing in it; up to 1e-12 of the total
 // weight counts as nothing.
-[[nodiscard]] configuration::MechanicalAssemblyInput SolveStraightRunningStart(
+[[nodiscard]] configuration::MechanicalAssemblyInput SolveRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second);
 
 }  // namespace orvd::equilibrium

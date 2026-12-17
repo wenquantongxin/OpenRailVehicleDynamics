@@ -11,7 +11,7 @@
 #include <variant>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
-#include "orvd/equilibrium/solve_straight_running_start.h"
+#include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project.h"
@@ -106,7 +106,7 @@ void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
             name + ": a wheel pair did not receive its loads");
 
     // The library moves the rails, the solver the vehicle.
-    session.SolveStraightRunningStart(kSpeed);
+    session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, name + " ready to run");
     const auto& started = session.project().initial_state;
     const double offset = RootRailDatum(stored)->offset_meters;
@@ -173,7 +173,7 @@ void VerifyKeptComponent(const std::filesystem::path& root) {
         Example(root, "gz18/subsystem.json", "gz18.simulation.json"), root);
     KeepSixtyKilonewtons(session, "front_left_air_spring");
     session.SolvePreload();
-    session.SolveStraightRunningStart(kSpeed);
+    session.SolveRunningStart(kSpeed);
     const auto running = session.project().initial_state;
     session.SolvePreload();
     const auto& held = session.project().initial_state;
@@ -220,8 +220,8 @@ void VerifyConsist(const std::filesystem::path& root) {
             "the car could not be loaded to one side");
     const auto before = InputOf(session.project());
     Require(before.blocks.front().instance_path.empty(), "the root is not the first block");
-    const auto found = equilibrium::SolveStraightRunningStart(before, kSpeed);
-    session.SolveStraightRunningStart(kSpeed);
+    const auto found = equilibrium::SolveRunningStart(before, kSpeed);
+    session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, "the consist ready to run");
 
     const auto taken = InputOf(session.project());
@@ -354,7 +354,7 @@ void VerifyCouplers(const std::filesystem::path& root, const std::filesystem::pa
     for (const double force : CouplerForces(reopened))
         Require(std::abs(force) < 1e-6, "a coupler carries a force after the preload");
 
-    session.SolveStraightRunningStart(kSpeed);
+    session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, "the consist with preloaded couplers");
     Require(couplers() == found, "the running start changed the preloads of the couplers");
 
@@ -411,7 +411,7 @@ void VerifyOtherRails(const std::filesystem::path& root) {
     VehicleProjectEditingSession session(example, root);
     session.ReplaceTrackCrossSection(section);
     Require(!session.CheckMechanics().refusals.empty(), "the offset of other rails passes");
-    session.SolveStraightRunningStart(kSpeed);
+    session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, "GZ18 on other rails");
     Require(*RootRailDatum(session.project()) ==
                 vehicle_project::RailProfileVerticalDatum{"other_rail", 0.0},
@@ -446,7 +446,7 @@ void VerifyRefusals(const std::filesystem::path& root) {
                 "a solve that found nothing changed the session: " + said);
     };
     const auto preload = [](auto& session) { session.SolvePreload(); };
-    const auto start = [](auto& session) { session.SolveStraightRunningStart(kSpeed); };
+    const auto start = [](auto& session) { session.SolveRunningStart(kSpeed); };
 
     const auto example = Example(root, "gz18/subsystem.json", "gz18.simulation.json");
     auto sideways = example;
@@ -455,7 +455,7 @@ void VerifyRefusals(const std::filesystem::path& root) {
         ->center_of_mass_in_body_frame_meters.y() = 2.0;
     refused(sideways, preload, "本次求得的车轮支承力未全部满足受压要求。工程未修改。");
     refused(sideways, start, "未能求得满足条件的直线运行起动状态。工程未修改。");
-    refused(example, [](auto& session) { session.SolveStraightRunningStart(0.0); },
+    refused(example, [](auto& session) { session.SolveRunningStart(0.0); },
             "a vehicle starts to run at a positive speed");
 }
 

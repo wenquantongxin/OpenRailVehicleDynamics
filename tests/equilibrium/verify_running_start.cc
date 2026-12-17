@@ -16,7 +16,7 @@
 
 #include "equilibrium/equilibrium_fixtures.h"
 #include "orvd/equilibrium/solution_not_found.h"
-#include "orvd/equilibrium/solve_straight_running_start.h"
+#include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -24,7 +24,7 @@
 namespace {
 
 using namespace orvd::test;
-using orvd::equilibrium::SolveStraightRunningStart;
+using orvd::equilibrium::SolveRunningStart;
 
 constexpr double kSpeed = 60.0 / 3.6;  // of the library's start-up states
 
@@ -103,7 +103,7 @@ void CheckAgainstStoredStates(const std::filesystem::path& root) {
     for (const auto& [vehicle, rounding] : {std::pair{"gz18", 1e-11}, std::pair{"irw", 1e-5}}) {
         const std::string name(vehicle);
         const auto stored = LibraryVehicle(root, vehicle);
-        const auto start = SolveStraightRunningStart(stored, kSpeed);
+        const auto start = SolveRunningStart(stored, kSpeed);
         ExpectNear(ExpectFreeRun(start, name), 0.0, 1e-8, name + " runs on undisturbed");
         const double offset = stored.contact->rail_profile_reference_vertical_offset_meters;
         for (const auto& placed : stored.blocks.front().free_bodies) {
@@ -133,8 +133,8 @@ void CheckLoad(const std::filesystem::path& root) {
     const auto empty = StandingDraft(root, "gz18");
     auto loaded = empty;
     AddLoad(loaded, "carbody", 12000.0, 0.0);
-    ExpectNear(air_springs(SolveStraightRunningStart(loaded, kSpeed)) -
-                   air_springs(SolveStraightRunningStart(empty, kSpeed)),
+    ExpectNear(air_springs(SolveRunningStart(loaded, kSpeed)) -
+                   air_springs(SolveRunningStart(empty, kSpeed)),
                12000.0 * kGravity / (4.0 * 230e3), 1e-9, "gz18: the air springs give way");
 }
 
@@ -199,16 +199,16 @@ void ExpectSameStart(const cfg::MechanicalAssemblyInput& other, double speed,
 void CheckUnevenLoad(const std::filesystem::path& root) {
     auto loaded = StandingDraft(root, "gz18");
     AddLoad(loaded, "carbody", 12000.0, 0.3);
-    const auto start = SolveStraightRunningStart(loaded, kSpeed);
+    const auto start = SolveRunningStart(loaded, kSpeed);
     Expect(ExpectFreeRun(start, "loaded gz18") < 0.0, "an uneven load meets a resistance");
     ExpectSteadyRun(start);
 
-    ExpectSameStart(SolveStraightRunningStart(Disordered(loaded), kSpeed), kSpeed, start, 1e-10,
+    ExpectSameStart(SolveRunningStart(Disordered(loaded), kSpeed), kSpeed, start, 1e-10,
                     "gz18 from a disordered pose");
     // Creep does not depend on the speed. The damping of the contact does, and it
     // shifts wheelsets that run at a small yaw by some 10 nm.
     for (const double speed : {5.0 / 3.6, 300.0 / 3.6})
-        ExpectSameStart(SolveStraightRunningStart(loaded, speed), speed, start, 2e-8,
+        ExpectSameStart(SolveRunningStart(loaded, speed), speed, start, 2e-8,
                         "gz18 at " + std::to_string(speed) + " m/s");
 }
 
@@ -225,7 +225,7 @@ void CheckWeldedToWheel(const std::filesystem::path& root) {
             body.inertia_moments_about_center_of_mass_kilogram_square_meters +=
                 disc.inertia_moments_about_center_of_mass_kilogram_square_meters;
         }
-    const auto expected = SolveStraightRunningStart(whole, kSpeed);
+    const auto expected = SolveRunningStart(whole, kSpeed);
     for (const bool disc_first : {false, true}) {
         auto welded = loaded;
         auto& mechanics = welded.blocks.front().mechanics;
@@ -233,7 +233,7 @@ void CheckWeldedToWheel(const std::filesystem::path& root) {
         mechanics.fixed_frames.push_back({"seat", "front_leading_wheelset", {0.2, 0.0, -0.1}});
         mechanics.weld_joints.push_back(
             {"weld", disc_first ? "disc" : "seat", disc_first ? "seat" : "disc"});
-        ExpectSameStart(SolveStraightRunningStart(welded, kSpeed), kSpeed, expected, 1e-10,
+        ExpectSameStart(SolveRunningStart(welded, kSpeed), kSpeed, expected, 1e-10,
                         "gz18 with a disc welded to a wheelset");
     }
 }
@@ -259,7 +259,7 @@ void CheckOneIndependentWheel(const std::filesystem::path& root) {
             interface.wheel_body_name = "wheel";
             interface.independent_wheel_revolute_joint_name = "wheel_bearing";
         }
-    const auto start = SolveStraightRunningStart(input, kSpeed);
+    const auto start = SolveRunningStart(input, kSpeed);
     (void)ExpectFreeRun(start, "gz18 with one independent wheel");
     ExpectNear(start.blocks.front().revolute_joints.back().angular_rate_radians_per_second, 0.0,
                1e-8, "the independent wheel turns like the axle");
@@ -272,7 +272,7 @@ void CheckCarriedByWheel(const std::filesystem::path& root) {
     auto& vehicle = input.blocks.front();
     AddInBearing(vehicle, "cross", 20.0, "front_leading_wheelset", Vector3d::UnitX());
     AddInBearing(vehicle, "shaft", 20.0, "cross", Vector3d::UnitZ());
-    const auto start = SolveStraightRunningStart(input, kSpeed);
+    const auto start = SolveRunningStart(input, kSpeed);
     (void)ExpectFreeRun(start, "gz18 with a universal joint");
     const auto& rates = start.blocks.front().revolute_joints;
     for (std::size_t i = rates.size() - 2; i < rates.size(); ++i)
@@ -292,7 +292,7 @@ void CheckBearingPutStraight(const std::filesystem::path& root) {
     vehicle.mechanics.translational_spring_dampers.push_back(
         VerticalSpring("spring", "lug", "stop"));
     vehicle.translational_spring_dampers.push_back({"spring", Vector3d::Zero()});
-    const auto start = SolveStraightRunningStart(input, kSpeed);
+    const auto start = SolveRunningStart(input, kSpeed);
     (void)ExpectFreeRun(start, "gz18 with a bearing put straight");
     ExpectNear(Turning(OnTrack(start, "front_leading_wheelset")).y() +
                    start.blocks.front().revolute_joints.back().angular_rate_radians_per_second,
@@ -322,7 +322,7 @@ void CheckOtherMotions(const std::filesystem::path& root) {
     // The second speed is set in the state that the first one gave.
     auto start = input;
     for (const double speed : {kSpeed, 2.0 * kSpeed}) {
-        start = SolveStraightRunningStart(start, speed);
+        start = SolveRunningStart(start, speed);
         const auto& rates = start.blocks.front().revolute_joints;
         ExpectNear(rates[rates.size() - 2].angular_rate_radians_per_second, turning, 1e-12,
                    "the rotor goes on as stated");
@@ -367,8 +367,7 @@ void CheckGrade(const std::filesystem::path& root) {
     auto input = StandingDraft(root, "gz18");
     input.track->geometry.vertical_profile = {
         {orvd::track_geometry::ConstantGradeSegment{2000.0, grade}}, {}};
-    const double change =
-        ExpectFreeRun(SolveStraightRunningStart(input, kSpeed), "gz18 on a grade");
+    const double change = ExpectFreeRun(SolveRunningStart(input, kSpeed), "gz18 on a grade");
     const auto stored = LibraryVehicle(root, "gz18");
     double mass = 0.0, turning = 0.0;
     for (const auto& body : input.blocks.front().mechanics.rigid_bodies) {
@@ -384,8 +383,7 @@ void CheckGrade(const std::filesystem::path& root) {
     input.track->geometry.vertical_profile = {
         {orvd::track_geometry::ConstantGradeSegment{2000.0, -grade}}, {}};
     input.track->geometry.superelevation_profile = {{cfg::ConstantScalarSegment{2000.0, 0.05}}, {}};
-    Expect(ExpectFreeRun(SolveStraightRunningStart(input, kSpeed), "gz18 uphill on canted track") <
-               0.0,
+    Expect(ExpectFreeRun(SolveRunningStart(input, kSpeed), "gz18 uphill on canted track") < 0.0,
            "gz18 slows down uphill");
 }
 
@@ -396,27 +394,26 @@ void CheckConsist(const std::filesystem::path& root) {
     auto input = orvd::vehicle_project::ResolveProjectAssemblyInput(
         consist.model, kGravity, std::move(single.track), std::move(single.contact));
     AddLoad(input, "car_2/carbody", 12000.0, 0.3);
-    (void)ExpectFreeRun(SolveStraightRunningStart(input, kSpeed), "consist");
+    (void)ExpectFreeRun(SolveRunningStart(input, kSpeed), "consist");
 }
 
 // Wheels that turn independently do not centre themselves. From another pose the
 // vehicle settles in another state, which is as good a start.
 void CheckIndependentWheels(const std::filesystem::path& root) {
     const auto draft = StandingDraft(root, "irw");
-    const auto other = SolveStraightRunningStart(Disordered(draft), kSpeed);
+    const auto other = SolveRunningStart(Disordered(draft), kSpeed);
     (void)ExpectFreeRun(other, "irw beside the centre");
 
     // A little more load on one side sends them to the flange. On the way there a
     // contact patch splits in two, which makes the contact force jump.
     auto loaded = draft;
     AddLoad(loaded, "carbody", 5000.0, 0.09);
-    (void)ExpectFreeRun(SolveStraightRunningStart(loaded, kSpeed), "irw at the flange");
+    (void)ExpectFreeRun(SolveRunningStart(loaded, kSpeed), "irw at the flange");
 }
 
 void CheckRefusals(const std::filesystem::path& root) {
     const auto refusal = [](const cfg::MechanicalAssemblyInput& vehicle, double speed = kSpeed) {
-        return RefusalOf<std::exception>(
-            [&] { (void)SolveStraightRunningStart(vehicle, speed); });
+        return RefusalOf<std::exception>([&] { (void)SolveRunningStart(vehicle, speed); });
     };
     const auto gz18 = StandingDraft(root, "gz18");
     Expect(refusal(gz18, 0.0).contains("positive speed") &&
@@ -446,7 +443,7 @@ void CheckRefusals(const std::filesystem::path& root) {
     for (auto& body : beside.blocks.front().free_bodies)
         std::get<cfg::FreeBodyStartupState>(body).lateral_offset_in_local_track_frame_meters += 1.0;
     Expect(!RefusalOf<orvd::equilibrium::SolutionNotFound>(
-                [&] { (void)SolveStraightRunningStart(beside, kSpeed); })
+                [&] { (void)SolveRunningStart(beside, kSpeed); })
                 .empty(),
            "a vehicle beside its track finds no start");
     const auto block = BlockOnSprings(400.0, Vector3d::Zero(), {Vector3d::Zero()});
@@ -469,7 +466,7 @@ void CheckRefusals(const std::filesystem::path& root) {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: verify_straight_running_start DATA_ROOT\n");
+        std::fprintf(stderr, "usage: verify_running_start DATA_ROOT\n");
         return 2;
     }
     CheckAgainstStoredStates(argv[1]);
@@ -485,6 +482,6 @@ int main(int argc, char** argv) {
     CheckIndependentWheels(argv[1]);
     CheckRefusals(argv[1]);
     if (failure_count != 0) return 1;
-    std::printf("PASS straight running start\n");
+    std::printf("PASS running start\n");
     return 0;
 }
