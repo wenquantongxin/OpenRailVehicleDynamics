@@ -486,11 +486,6 @@ void CheckRefusals(const std::filesystem::path& root) {
            "a vehicle beside its track finds no start");
     const auto block = BlockOnSprings(400.0, Vector3d::Zero(), {Vector3d::Zero()});
     Expect(refusal(block).contains("wheels on rails"), "a body without wheels is refused");
-    const auto vtt =
-        orvd::vehicle_project::ReadProjectDocument(root / "vehicle_library/vtt/subsystem.json", {});
-    Expect(refusal(orvd::vehicle_project::ResolveProjectAssemblyInput(vtt.model, kGravity, {}, {}))
-               .contains("tyre"),
-           "a road vehicle is refused");
 }
 
 }  // namespace

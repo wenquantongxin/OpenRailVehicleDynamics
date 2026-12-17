@@ -1188,6 +1188,16 @@ add_test(NAME verify_running_start
          COMMAND verify_running_start ${CMAKE_SOURCE_DIR})
 set_tests_properties(verify_running_start PROPERTIES PROCESSORS 8)
 
+# The same for vehicles on tyres, and VTT against the static equilibria of its
+# SIMPACK model.
+add_executable(verify_running_start_on_road equilibrium/verify_running_start_on_road.cc)
+orvd_configure_first_party_target(verify_running_start_on_road)
+target_include_directories(verify_running_start_on_road PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(verify_running_start_on_road
+    PRIVATE orvd_equilibrium orvd_integrators orvd_vehicle_project)
+add_test(NAME verify_running_start_on_road
+         COMMAND verify_running_start_on_road ${CMAKE_SOURCE_DIR})
+
 # G76 binds the same closed IRW topology to the 100 Hz full-state controller
 # and torque conditioner. The real R300/AAR5 gate performs the start-up
 # double update before backend construction, then executes one synchronized

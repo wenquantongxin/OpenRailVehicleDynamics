@@ -18,12 +18,11 @@ namespace orvd::equilibrium::internal {
 struct Wheel {
     std::string body_name;
     Eigen::Vector3d axle;
-    double nominal_radius_meters;
-    // The joint an independent wheel turns in. A wheelset is free.
-    std::optional<std::string> joint_name;
+    // Of a wheel on a rail. How far a tyre is pressed in tells what it rolls on.
+    std::optional<double> nominal_radius_meters;
 };
 
-// Where the ground carries a wheel: by a force straight up through a point of its
+// Where a rail carries a wheel: by a force straight up through a point of its
 // axle. A wheelset is one body with two of them.
 struct WheelSupport {
     std::string body_name;
@@ -31,7 +30,7 @@ struct WheelSupport {
     Eigen::Vector3d up_in_world;
 };
 
-// All in the order of their declaration.
+// All in the order of their declaration. A wheelset is found once for each of its two wheels.
 [[nodiscard]] std::vector<Wheel> CollectWheels(const configuration::MechanicalAssemblyInput& input);
 [[nodiscard]] std::vector<WheelSupport> CollectWheelSupports(
     const configuration::MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line);
@@ -50,7 +49,7 @@ void RecordWheelLoads(std::span<const double> loads, double total_weight,
 [[nodiscard]] Eigen::Vector3d CalcTrackDirection(
     const configuration::MechanicalAssemblyInput& input, const track_geometry::TrackGeometry& line);
 
-// A tyre has no force law at rest.
-void RequireNoTyres(const configuration::MechanicalAssemblyInput& input);
+// Whether the vehicle runs on a road.
+[[nodiscard]] bool HasTyres(const configuration::MechanicalAssemblyInput& input);
 
 }  // namespace orvd::equilibrium::internal

@@ -6,16 +6,20 @@
 
 namespace orvd::equilibrium::internal {
 
-// How a vehicle runs straight on while its wheels turn about their axles, in one pose.
-// Free bodies turn in their own axes here, so that another pose can only change the rates
-// of joints between a wheel and what hangs on it.
+// How a vehicle runs on while its wheels turn about their axles, in one pose. The track
+// keeps it straight. On a road it also drifts and turns as its tyres make it.
+// Free bodies turn in their own axes here, so that another pose hardly changes it.
 struct RollingMotion {
     double speed_meters_per_second;
-    Eigen::VectorXd nominal_wheel_speeds;
-    // Generalized velocities: the bodies placed on the track running along it at
-    // 1 m/s, then for every wheel its turning at 1 rad/s. What hangs on a wheel keeps
-    // from turning if its joints allow it, and is carried along if they do not.
+    // Generalized velocities. First the bodies that run going forward at 1 m/s, on a road
+    // then drifting to the left at 1 m/s and turning to the left at 1 rad/s as a whole.
+    // Then for every axle its wheels turning at 1 rad/s. What hangs on a wheel keeps from
+    // turning if its joints allow it, and is carried along if they do not.
     Eigen::MatrixXd modes;
+    // Of the modes, to begin with, and what a step of 1 m or 1 rad changes them by. The
+    // speed forward is given.
+    Eigen::VectorXd speeds;
+    Eigen::VectorXd speed_steps;
     // What the input states besides. It is left as it is.
     Eigen::VectorXd other_velocities;
 };
@@ -24,6 +28,12 @@ struct RollingMotion {
 // it has no wheels or stands on changing track.
 [[nodiscard]] RollingMotion CalcRollingMotion(const VehicleAtRest& vehicle,
                                               double speed_meters_per_second);
+
+// The generalized accelerations of a vehicle that keeps all speeds of its rolling motion. The
+// velocities of free bodies are given in the world's axes and turn with it.
+[[nodiscard]] Eigen::VectorXd CalcTurningAccelerations(const VehicleAtRest& vehicle,
+                                                       const Eigen::VectorXd& speeds,
+                                                       const Eigen::VectorXd& velocities);
 
 // Take the turning of free bodies in a generalized velocity from the world's axes
 // into their own, and back.

@@ -33,7 +33,7 @@ double Largest(const VectorXd& values) { return values.lpNorm<Eigen::Infinity>()
 
 struct SteadyState {
     VectorXd positions;
-    VectorXd wheel_speeds;
+    VectorXd speeds;  // of the rolling motion's modes
     double relative_speed_change_per_second{};
     VectorXd missing_force{};  // the generalized force still missing
 };
@@ -50,22 +50,20 @@ class RollingVehicle {
 
     [[nodiscard]] SteadyState StatedState() {
         return Evaluate({.positions = vehicle_.context->generalized_positions(),
-                         .wheel_speeds = motion_.nominal_wheel_speeds});
+                         .speeds = motion_.speeds});
     }
 
     [[nodiscard]] SteadyState Moved(const SteadyState& from, VectorXd step) {
         SteadyState next = from;
         // What a step has of the rolling motion's modes changes the common acceleration, by
-        // g for 1 m, and a wheel's speed, by the nominal one for 1 rad. The rest changes the
-        // pose.
+        // g for 1 m, and the speeds that are not given. The rest changes the pose.
         const VectorXd own = internal::IntoOwnAxes(model_, from.positions, std::move(step));
         const VectorXd share = shares_ * own;
         step = internal::IntoWorldAxes(model_, from.positions, own - motion_.modes * share);
         next.relative_speed_change_per_second +=
             share[0] * vehicle_.input.gravitational_acceleration_meters_per_second_squared /
             motion_.speed_meters_per_second;
-        next.wheel_speeds +=
-            share.tail(share.size() - 1).cwiseProduct(motion_.nominal_wheel_speeds);
+        next.speeds += share.cwiseProduct(motion_.speed_steps);
         VectorXd change(from.positions.size());
         model_.MapGeneralizedVelocitiesToPositionDerivatives(Install(from), step, &change);
         next.positions += change;
@@ -100,10 +98,8 @@ class RollingVehicle {
 
     // Puts the vehicle into the state, with the internal forces that its elements settle at.
     const MultibodyEvaluationContext& Install(const SteadyState& state) {
-        velocities_ = internal::IntoWorldAxes(
-            model_, state.positions,
-            motion_.speed_meters_per_second * motion_.modes.col(0) +
-                motion_.modes.rightCols(state.wheel_speeds.size()) * state.wheel_speeds);
+        velocities_ =
+            internal::IntoWorldAxes(model_, state.positions, motion_.modes * state.speeds);
         const auto& system = vehicle_.assembled->system();
         VectorXd values = VectorXd::Zero(system.continuous_state_size());
         values.head(state.positions.size()) = state.positions;
@@ -121,7 +117,9 @@ class RollingVehicle {
   private:
     [[nodiscard]] SteadyState Evaluate(SteadyState state) {
         Install(state);
-        const VectorXd accelerations = state.relative_speed_change_per_second * velocities_;
+        const VectorXd accelerations =
+            state.relative_speed_change_per_second * velocities_ +
+            internal::CalcTurningAccelerations(vehicle_, state.speeds, velocities_);
         state.missing_force = vehicle_.assembled->compiled_plan()
                                   .CalcGeneralizedForceBalance(*vehicle_.context, accelerations)
                                   .Residual();
@@ -216,15 +214,14 @@ configuration::MechanicalAssemblyInput SolveRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second) {
     if (!(speed_meters_per_second > 0.0))
         throw std::invalid_argument("a vehicle starts to run at a positive speed");
-    internal::RequireNoTyres(input);
     VehicleAtRest vehicle(input);
     const auto motion = internal::CalcRollingMotion(vehicle, speed_meters_per_second);
     RollingVehicle system(vehicle, motion);
     const SteadyState state = Settle(system, vehicle.total_weight);
     RequireBalance(vehicle, state);
     system.Install(state);
-    configuration::RecordInitialState(*vehicle.assembled, *vehicle.context, &*vehicle.line,
-                                      vehicle.input);
+    configuration::RecordInitialState(*vehicle.assembled, *vehicle.context,
+                                      vehicle.line ? &*vehicle.line : nullptr, vehicle.input);
     internal::RecordWheelLoads(internal::CalcWheelLoads(*vehicle.assembled, *vehicle.context),
                                vehicle.total_weight, vehicle.input);
     return std::move(vehicle.input);

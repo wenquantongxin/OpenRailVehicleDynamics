@@ -52,14 +52,14 @@ std::vector<internal::Wheel> internal::CollectWheels(const MechanicalAssemblyInp
     for (const auto& block : input.blocks) {
         if (!block.contact) continue;
         for (const auto& interface : block.contact->interfaces) {
-            const auto& body = interface.wheel_body_name;
             const auto& carrier = block.contact->carriers[CarrierIndex(*block.contact, interface)];
-            if (std::ranges::find(wheels, body, &Wheel::body_name) == wheels.end())
-                wheels.push_back({body, AxleToTheLeft(carrier),
-                                  input.contact->wheel.nominal_rolling_radius_meters,
-                                  interface.independent_wheel_revolute_joint_name});
+            wheels.push_back({interface.wheel_body_name, AxleToTheLeft(carrier),
+                              input.contact->wheel.nominal_rolling_radius_meters});
         }
     }
+    for (const auto& block : input.blocks)
+        for (const auto& tyre : block.mechanics.tyre_road_contacts)
+            wheels.push_back({tyre.wheel_body_name, -Vector3d::UnitY(), {}});
     return wheels;
 }
 
@@ -150,11 +150,10 @@ Vector3d internal::CalcTrackDirection(const MechanicalAssemblyInput& input,
     return first->col(0);
 }
 
-void internal::RequireNoTyres(const MechanicalAssemblyInput& input) {
-    for (const auto& block : input.blocks)
-        if (!block.mechanics.tyre_road_contacts.empty())
-            throw std::invalid_argument(
-                "a system with tyres is not supported by the equilibrium solvers");
+bool internal::HasTyres(const MechanicalAssemblyInput& input) {
+    return std::ranges::any_of(input.blocks, [](const MechanicalAssemblyBlock& block) {
+        return !block.mechanics.tyre_road_contacts.empty();
+    });
 }
 
 }  // namespace orvd::equilibrium

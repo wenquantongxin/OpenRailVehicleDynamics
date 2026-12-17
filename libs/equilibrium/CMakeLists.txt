@@ -1,6 +1,6 @@
 # Solves for start-up quantities that an assembly otherwise takes as given:
 # the nominal forces and wheel supports that hold a vehicle at rest in a stated
-# pose, and the state in which a rail vehicle starts to run.
+# pose, and the state in which a vehicle starts to run.
 
 add_library(orvd_equilibrium STATIC
     src/rolling_motion.cc

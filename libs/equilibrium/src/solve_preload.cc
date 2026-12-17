@@ -128,7 +128,8 @@ std::vector<RemainingAcceleration> CalcBodyAccelerations(
 }  // namespace
 
 PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
-    internal::RequireNoTyres(input);
+    if (internal::HasTyres(input))
+        throw std::invalid_argument("the preload is not calculated for a vehicle on tyres");
     configuration::RequireNominalForces(input);
     // The declaration carries no contact force.
     const auto assembled = configuration::AssembleMechanicalDeclaration(input);
