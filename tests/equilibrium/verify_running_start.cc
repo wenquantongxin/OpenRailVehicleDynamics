@@ -411,6 +411,44 @@ void CheckIndependentWheels(const std::filesystem::path& root) {
     (void)ExpectFreeRun(SolveRunningStart(loaded, kSpeed), "irw at the flange");
 }
 
+// A wheelset pulls a series spring-damper away from a post beside the track or pushes it
+// towards one. The force is that of the damper at this speed, 10 N s/m up to a knee at 100 N
+// and 3 N s/m beyond it. A wheelset that settles by 0.2 mm inclines the line to the post a
+// little.
+void CheckWorkedSeriesElements(const std::filesystem::path& root) {
+    constexpr double damping = 10.0, knee = 100.0, beyond = 3.0, stiffness = 1e6;
+    const auto wheelset_and_post = [&](double ahead) {
+        auto input = Wheelset(root, 1500.0, 0.0, 0.42);
+        input.blocks.front().mechanics.fixed_frames.push_back(
+            {"post", "world", {5.0 + ahead, 0.0, -0.42}});
+        return input;
+    };
+    auto along = wheelset_and_post(0.0);
+    along.blocks.front().mechanics.series_spring_viscous_dampers.push_back(
+        {"drag", "post", "axle", "longitudinal", stiffness, damping});
+    const auto start = SolveRunningStart(along, kSpeed);
+    Expect(ExpectFreeRun(start, "a dragged wheelset") < 0.0, "the drag slows the wheelset down");
+    ExpectNear(start.blocks.front()
+                   .series_spring_viscous_dampers.front()
+                   .reference_end_axial_force_newtons,
+               damping * kSpeed, 1e-9, "the force of a series spring-damper");
+    for (const double ahead : {-10.0, 10.0})
+        for (const double speed : {0.5 * knee / damping, kSpeed}) {
+            auto between = wheelset_and_post(ahead);
+            auto& mechanics = between.blocks.front().mechanics;
+            mechanics.point_to_point_series_spring_bilinear_dampers.push_back(
+                {"drag", "post", "axle", stiffness, damping, knee, beyond});
+            const auto found = SolveRunningStart(between, speed);
+            (void)ExpectFreeRun(found, "a wheelset and a post", speed);
+            const double pull =
+                speed < knee / damping ? damping * speed : knee + beyond * (speed - knee / damping);
+            ExpectNear(found.blocks.front()
+                           .point_to_point_series_spring_bilinear_dampers.front()
+                           .reference_end_axial_force_newtons,
+                       std::copysign(pull, -ahead), 1e-6, "the force of a bilinear series damper");
+        }
+}
+
 void CheckRefusals(const std::filesystem::path& root) {
     const auto refusal = [](const cfg::MechanicalAssemblyInput& vehicle, double speed = kSpeed) {
         return RefusalOf<std::exception>([&] { (void)SolveRunningStart(vehicle, speed); });
@@ -453,13 +491,6 @@ void CheckRefusals(const std::filesystem::path& root) {
     Expect(refusal(orvd::vehicle_project::ResolveProjectAssemblyInput(vtt.model, kGravity, {}, {}))
                .contains("tyre"),
            "a road vehicle is refused");
-
-    auto dragged = Wheelset(root, 1500.0, 0.0, 0.42);
-    dragged.blocks.front().mechanics.fixed_frames.push_back({"post", "world", {5.0, 0.0, -0.42}});
-    dragged.blocks.front().mechanics.series_spring_viscous_dampers.push_back(
-        {"drag", "post", "axle", "longitudinal", 1e6, 1e4});
-    Expect(refusal(dragged).contains("'drag'"),
-           "a series element that the run keeps stretching is refused by name");
 }
 
 }  // namespace
@@ -480,6 +511,7 @@ int main(int argc, char** argv) {
     CheckGrade(argv[1]);
     CheckConsist(argv[1]);
     CheckIndependentWheels(argv[1]);
+    CheckWorkedSeriesElements(argv[1]);
     CheckRefusals(argv[1]);
     if (failure_count != 0) return 1;
     std::printf("PASS running start\n");

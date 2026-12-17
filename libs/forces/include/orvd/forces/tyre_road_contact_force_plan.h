@@ -44,6 +44,9 @@ class TyreRoadContactForcePlan {
                            const Eigen::Ref<const Eigen::VectorXd>& lateral_forces,
                            std::span<multibody_model::AppliedBodyWrench> wrenches,
                            Eigen::Ref<Eigen::VectorXd> lateral_force_derivatives) const;
+    // What the lateral forces settle at while the wheels go on moving as they do.
+    [[nodiscard]] Eigen::VectorXd CalcSteadyLateralForces(
+        const multibody_model::MultibodyEvaluationContext& context) const;
     void CalcObservations(const multibody_model::MultibodyEvaluationContext& context,
                           const Eigen::Ref<const Eigen::VectorXd>& lateral_forces,
                           std::span<TyreRoadContactObservation> observations) const;

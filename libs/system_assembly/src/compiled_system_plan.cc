@@ -79,8 +79,21 @@ GeneralizedForceBalance CompiledSystemPlan::CalcGeneralizedForceBalance(
             .vehicle = applied(layout.vehicle),
             .wheel_rail = applied(layout.wheel_rail),
             .active_torque = applied(layout.active_torque),
-            .tyre_road = applied(layout.tyre_road),
-            .internal_state_derivatives = context.internal_state_derivatives_};
+            .tyre_road = applied(layout.tyre_road)};
+}
+
+Eigen::VectorXd CompiledSystemPlan::CalcSteadyInternalStates(SystemRuntimeContext& context) const {
+    const MultibodyComponentView component =
+        system_->GetMultibodyComponentView(context, derivative_component_);
+    const auto& layout = system_->internal_state_layout();
+    Eigen::VectorXd steady(layout.size());
+    if (const auto* vehicle = system_->force_plan())
+        steady.segment(layout.series_force.start, layout.series_force.size) =
+            vehicle->CalcSteadySeriesForces(component.context());
+    if (const auto* tyres = system_->tyre_road_contact_force_plan())
+        steady.segment(layout.tyre_lateral_force.start, layout.tyre_lateral_force.size) =
+            tyres->CalcSteadyLateralForces(component.context());
+    return steady;
 }
 
 MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(

@@ -39,9 +39,6 @@ struct GeneralizedForceBalance {
     Eigen::VectorXd active_torque;
     Eigen::VectorXd tyre_road;
 
-    /// Laid out as the system's internal states, not as its velocities.
-    Eigen::VectorXd internal_state_derivatives;
-
     /// The generalized force still missing to produce those accelerations.
     [[nodiscard]] Eigen::VectorXd Residual() const {
         return required - vehicle - wheel_rail - active_torque - tyre_road;
@@ -98,6 +95,10 @@ class CompiledSystemPlan {
     [[nodiscard]] GeneralizedForceBalance CalcGeneralizedForceBalance(
         SystemRuntimeContext& context,
         const Eigen::VectorXd& generalized_velocity_derivatives) const;
+
+    /// The internal states that would not change while the bodies go on moving as in `context`.
+    /// Each force source gives its own. Those of `context` are not read.
+    [[nodiscard]] Eigen::VectorXd CalcSteadyInternalStates(SystemRuntimeContext& context) const;
 
    private:
     MultibodyComponentView EvaluateForceSources(SystemRuntimeContext& context) const;

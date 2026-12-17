@@ -324,9 +324,8 @@ void CheckGeneralizedForceBalanceOfASupportedArm() {
     Expect(balance.wheel_rail.isZero(0.0) && balance.wheel_rail.size() == 1 &&
                balance.tyre_road.isZero(0.0) && balance.tyre_road.size() == 1,
            "a source the system lacks applies nothing");
-    ExpectNear(balance.internal_state_derivatives[0],
-               kSeriesStiffness * (kRate - kSeriesForce / kSeriesDamping),
-               "the series force rate comes from the same evaluation");
+    ExpectNear(plan.CalcSteadyInternalStates(*context)[0], kSeriesDamping * kRate,
+               "the series force settles at that of its damper");
     ExpectNear(balance.Residual()[0],
                balance.required[0] - balance.vehicle[0] - balance.active_torque[0],
                "the residual is what the sources leave missing");

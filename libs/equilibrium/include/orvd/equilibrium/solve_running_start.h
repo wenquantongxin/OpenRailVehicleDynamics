@@ -13,10 +13,13 @@ namespace orvd::equilibrium {
 // is welded to a wheel is carried along. The rate of a joint is relative: that of an
 // axle box changes with its wheelset, and a box that did not turn still does not.
 //
+// A series spring-damper has a force of its own, which follows the motion with a delay. It is
+// the one that it settles at in this motion.
+//
 // Nothing drives the vehicle: a grade, or the creep resistance of an uneven load,
 // changes the velocities that its speed gives in one common proportion, and no others.
 // With these accelerations every generalized force balances within 1e-8 of the total
-// weight, moments taken over 1 m, and no series force changes by more per metre run.
+// weight, moments taken over 1 m.
 //
 // All this describes the start. Where the track changes further on, a wheel is out of
 // balance, or the velocities deform a spring, the run may not stay like this.
@@ -28,8 +31,8 @@ namespace orvd::equilibrium {
 // nothing else may have one.
 //
 // Returns the input in that state, ready to start from: with its positions, the
-// speeds of its bodies and joints, the wheel loads found there, zero series
-// forces and a zero rail offset. Irregularities stay as stated.
+// speeds of its bodies and joints, the wheel loads and series forces found there and a
+// zero rail offset. Irregularities stay as stated.
 //
 // There may be other such states than the one reached from the stated pose, and
 // this one need not be stable. Wheels that turn independently do not centre

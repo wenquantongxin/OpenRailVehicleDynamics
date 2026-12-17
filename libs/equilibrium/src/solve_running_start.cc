@@ -35,8 +35,7 @@ struct SteadyState {
     VectorXd positions;
     VectorXd wheel_speeds;
     double relative_speed_change_per_second{};
-    VectorXd missing_force{};         // the generalized force still missing
-    VectorXd internal_force_rates{};  // in N/s
+    VectorXd missing_force{};  // the generalized force still missing
 };
 
 // A vehicle in states of one rolling motion. Steps are small and given in
@@ -99,7 +98,7 @@ class RollingVehicle {
         return stiffness;
     }
 
-    // Puts the vehicle into the state, without internal forces.
+    // Puts the vehicle into the state, with the internal forces that its elements settle at.
     const MultibodyEvaluationContext& Install(const SteadyState& state) {
         velocities_ = internal::IntoWorldAxes(
             model_, state.positions,
@@ -112,6 +111,9 @@ class RollingVehicle {
             velocities_ +
             internal::IntoWorldAxes(model_, state.positions, motion_.other_velocities);
         system.SetContinuousState(*vehicle_.context, values);
+        values.tail(system.internal_state_range().size()) =
+            vehicle_.assembled->compiled_plan().CalcSteadyInternalStates(*vehicle_.context);
+        system.SetContinuousState(*vehicle_.context, values);
         return system.GetMultibodyComponentView(*vehicle_.context, system.multibody_component())
             .context();
     }
@@ -119,10 +121,10 @@ class RollingVehicle {
   private:
     [[nodiscard]] SteadyState Evaluate(SteadyState state) {
         Install(state);
-        auto balance = vehicle_.assembled->compiled_plan().CalcGeneralizedForceBalance(
-            *vehicle_.context, state.relative_speed_change_per_second * velocities_);
-        state.missing_force = balance.Residual();
-        state.internal_force_rates = std::move(balance.internal_state_derivatives);
+        const VectorXd accelerations = state.relative_speed_change_per_second * velocities_;
+        state.missing_force = vehicle_.assembled->compiled_plan()
+                                  .CalcGeneralizedForceBalance(*vehicle_.context, accelerations)
+                                  .Residual();
         return state;
     }
 
@@ -133,36 +135,25 @@ class RollingVehicle {
     VectorXd velocities_;  // in the rolling motion's modes
 };
 
-void RequireBalance(const VehicleAtRest& vehicle, const RollingMotion& motion,
-                    const SteadyState& state) {
-    const double tolerance = kBalanceTolerance * vehicle.total_weight;
+void RequireBalance(const VehicleAtRest& vehicle, const SteadyState& state) {
+    if (Largest(state.missing_force) <= kBalanceTolerance * vehicle.total_weight) return;
     const auto& model = vehicle.assembled->model();
     Eigen::Index worst;
-    if (Largest(state.missing_force) > tolerance) {
-        state.missing_force.cwiseAbs().maxCoeff(&worst);
-        const auto owner = std::ranges::find_if(model.coordinate_blocks(), [&](const auto& block) {
-            return block.velocities.start() <= worst &&
-                   worst < block.velocities.start() + block.velocities.size();
-        });
-        const bool translation =
-            CoordinateFamilyOf(owner->kind) ==
-            multibody_model::MechanicalCoordinateFamily::kTranslation;
-        throw SolutionNotFound(std::format(
-            "the vehicle does not settle; in the last state the generalized force residual of "
-            "'{}' is {:.3g} {} {}",
-            configuration::CoordinateOwnerAddress(vehicle.input, model, *owner),
-            state.missing_force[worst],
-            translation ? "N along" : "N m about",
-            owner->velocities.size() == 1 ? "its axis"
-                                          : std::array{"x", "y", "z"}[static_cast<std::size_t>(
-                                                worst - owner->velocities.start())]));
-    }
-    if (Largest(state.internal_force_rates) > tolerance * motion.speed_meters_per_second) {
-        state.internal_force_rates.cwiseAbs().maxCoeff(&worst);
-        throw SolutionNotFound(std::format(
-            "the vehicle does not run steadily; series element '{}' keeps being worked",
-            vehicle.assembled->force_plan().series_force_name(static_cast<int>(worst))));
-    }
+    state.missing_force.cwiseAbs().maxCoeff(&worst);
+    const auto owner = std::ranges::find_if(model.coordinate_blocks(), [&](const auto& block) {
+        return block.velocities.start() <= worst &&
+               worst < block.velocities.start() + block.velocities.size();
+    });
+    const bool translation = CoordinateFamilyOf(owner->kind) ==
+                             multibody_model::MechanicalCoordinateFamily::kTranslation;
+    throw SolutionNotFound(std::format(
+        "the vehicle does not settle; in the last state the generalized force residual of "
+        "'{}' is {:.3g} {} {}",
+        configuration::CoordinateOwnerAddress(vehicle.input, model, *owner),
+        state.missing_force[worst], translation ? "N along" : "N m about",
+        owner->velocities.size() == 1 ? "its axis"
+                                      : std::array{"x", "y", "z"}[static_cast<std::size_t>(
+                                            worst - owner->velocities.start())]));
 }
 
 // Lets the vehicle sink to its place, as in a viscous medium. A step p solves
@@ -230,7 +221,7 @@ configuration::MechanicalAssemblyInput SolveRunningStart(
     const auto motion = internal::CalcRollingMotion(vehicle, speed_meters_per_second);
     RollingVehicle system(vehicle, motion);
     const SteadyState state = Settle(system, vehicle.total_weight);
-    RequireBalance(vehicle, motion, state);
+    RequireBalance(vehicle, state);
     system.Install(state);
     configuration::RecordInitialState(*vehicle.assembled, *vehicle.context, &*vehicle.line,
                                       vehicle.input);

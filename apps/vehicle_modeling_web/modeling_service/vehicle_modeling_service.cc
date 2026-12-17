@@ -413,9 +413,9 @@
 //     left without compressive support or the project cannot be assembled for it.
 //   solve_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
-//     Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
-//     straight on, and overwrites the stated ones as one edit. Series forces and the rail
-//     vertical offset become zero; nominal forces stay.
+//     Finds the pose, the velocities, the wheel loads and the series forces with which the
+//     vehicle starts to run straight on, and overwrites the stated ones as one edit. The rail
+//     vertical offset becomes zero; nominal forces stay.
 //     Refused, changing nothing, when there is no such start or the project cannot be
 //     assembled for it. A project that check refuses can still be solved by either command.
 //

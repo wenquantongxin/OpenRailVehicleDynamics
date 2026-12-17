@@ -191,6 +191,17 @@ double InverseBilinearDamping(
         force);
 }
 
+double BilinearDamping(const PointToPointSeriesSpringBilinearDamper& element, double velocity) {
+    const double speed = std::abs(velocity);
+    const double knee_speed =
+        element.knee_force_newtons / element.damping_below_knee_newton_seconds_per_meter;
+    if (speed <= knee_speed) return element.damping_below_knee_newton_seconds_per_meter * velocity;
+    return std::copysign(
+        element.knee_force_newtons +
+            element.damping_above_knee_newton_seconds_per_meter * (speed - knee_speed),
+        velocity);
+}
+
 struct PointToPointMotion {
     double length_meters;
     double length_rate_meters_per_second;
@@ -473,6 +484,26 @@ void VehicleForcePlan::CalcPointToPointHystereticSpringObservations(
     }
 }
 
+Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(
+    const MultibodyEvaluationContext& context) const {
+    Eigen::VectorXd forces(series_spring_damper_force_state_count());
+    Eigen::Index state = 0;
+    for (const auto& element : elements_.series_spring_viscous_dampers) {
+        const RelativeMotion motion =
+            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
+        const double velocity =
+            motion.velocity_in_reference_frame_meters_per_second[AxisIndex(element.axis)];
+        forces[state++] = element.series_damping_newton_seconds_per_meter * velocity;
+    }
+    for (const auto& element : elements_.point_to_point_series_spring_bilinear_dampers) {
+        const RelativeMotion motion =
+            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
+        forces[state++] = BilinearDamping(
+            element, CalcPointToPointMotion(motion, element.name).length_rate_meters_per_second);
+    }
+    return forces;
+}
+
 void VehicleForcePlan::CalcAppliedForces(
     const MultibodyEvaluationContext& context,
     const Eigen::Ref<const Eigen::VectorXd>& series_forces,
@@ -594,17 +625,9 @@ void VehicleForcePlan::CalcAppliedForces(
             elements_.point_to_point_series_spring_bilinear_dampers[index];
         const RelativeMotion motion = CalcRelativeMotion(
             *model_, context, element.reference_end, element.opposite_end);
-        const double length = motion.displacement_in_world_meters.stableNorm();
-        if (!(length > 0.0) || !std::isfinite(length)) {
-            throw std::runtime_error(
-                "point-to-point series spring-bilinear damper '" +
-                element.name + "' has zero or non-finite attachment separation");
-        }
+        const auto [length, length_rate] = CalcPointToPointMotion(motion, element.name);
         const Eigen::Vector3d direction_in_world =
             motion.displacement_in_world_meters / length;
-        const double length_rate =
-            (motion.displacement_in_reference_frame_meters / length)
-                .dot(motion.velocity_in_reference_frame_meters_per_second);
         const Eigen::Index state_index =
             static_cast<Eigen::Index>(series_spring_viscous_damper_count()) +
             static_cast<Eigen::Index>(index);

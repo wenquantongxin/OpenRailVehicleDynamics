@@ -131,6 +131,11 @@ class VehicleForcePlan {
                point_to_point_series_spring_bilinear_damper_count();
     }
 
+    /// What the series forces settle at while the bodies go on moving as in `context`, in
+    /// continuous-state order.
+    [[nodiscard]] Eigen::VectorXd CalcSteadySeriesForces(
+        const multibody_model::MultibodyEvaluationContext& context) const;
+
     /// Owner of a series force in continuous-state order.
     [[nodiscard]] std::string_view series_force_name(int state_index) const {
         const auto fixed_axis_count = series_spring_viscous_damper_count();

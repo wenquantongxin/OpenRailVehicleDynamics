@@ -2,7 +2,8 @@
 // equilibrium and for accelerations they would not take by themselves.
 //
 // Each source is projected once more with point Jacobians, and the residual is
-// compared with M (a - vdot), where vdot comes from forward dynamics.
+// compared with M (a - vdot), where vdot comes from forward dynamics. No internal
+// state changes once each is where it settles.
 
 #include <algorithm>
 #include <array>
@@ -190,9 +191,14 @@ void CheckBalance(const char* vehicle, const AssembledMechanicalSystem& scene) {
            "the residual agrees with the accelerations of forward dynamics");
     const double largest_residual = residual.cwiseAbs().maxCoeff();
     Expect(largest_residual > 1e3, vehicle, "the compared state is clearly out of balance");
-    const VectorXd internal_rates = derivatives.tail(derivatives.size() - nq - nv);
-    Expect(balance.internal_state_derivatives == internal_rates && !internal_rates.isZero(0.0),
-           vehicle, "the internal state derivatives are those of the same evaluation");
+
+    const int internal = system.internal_state_range().size();
+    const double disturbed = derivatives.tail(internal).lpNorm<Eigen::Infinity>();
+    state_after.tail(internal) = plan.CalcSteadyInternalStates(context);
+    system.SetContinuousState(context, state_after);
+    plan.CalcStateTimeDerivatives(context, derivatives);
+    Expect(derivatives.tail(internal).lpNorm<Eigen::Infinity>() < 1e-12 * disturbed, vehicle,
+           "the internal states settle where they no longer change");
     std::printf("%s: largest residual %.3e, mismatch with forward dynamics %.1e of what cancels\n",
                 vehicle, largest_residual, mismatch);
 }

@@ -79,6 +79,14 @@ void TyreRoadContactForcePlan::CalcAppliedForces(
     }
 }
 
+Eigen::VectorXd TyreRoadContactForcePlan::CalcSteadyLateralForces(
+    const multibody_model::MultibodyEvaluationContext& context) const {
+    Eigen::VectorXd forces(tyre_count());
+    for (int i = 0; i < tyre_count(); ++i)
+        forces[i] = Evaluate(tyres_[i], context, 0.0).steady.lateral_force_newtons;
+    return forces;
+}
+
 void TyreRoadContactForcePlan::CalcObservations(
     const multibody_model::MultibodyEvaluationContext& context,
     const Eigen::Ref<const Eigen::VectorXd>& lateral_forces,

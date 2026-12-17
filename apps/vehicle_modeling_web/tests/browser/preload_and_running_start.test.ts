@@ -18,8 +18,8 @@ test('the initial conditions offer the preload without a value and the running s
   const preload = page.locator('form[data-command="solve_preload"]');
   const start = page.locator('form[data-command="solve_running_start"]');
   for (const [action, note] of [
-    [preload, '计算时各部件按静止处理，工程中的初速不变。'],
-    [start, '按所填车速求直线运行的位姿、速度和目标轮载。'],
+    [preload, '其余力元按静止条件参与计算，工程中的初速不变。'],
+    [start, '按所填车速求直线运行的位姿、速度、目标轮载和力元的初始内力。'],
   ] as const) {
     await action.locator('.note-mark').hover();
     await page.getByRole('tooltip').filter({ hasText: note }).waitFor();

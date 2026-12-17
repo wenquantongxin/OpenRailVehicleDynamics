@@ -187,9 +187,9 @@ class VehicleProjectEditingSession {
     // support, and what assembling the project throws. Nothing has changed then.
     LargestRemainingAccelerations SolvePreload();
 
-    // Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
-    // straight on at a speed, and overwrites the stated ones in one edit. Series forces and the
-    // rail offset, for the rails of the present track, become zero. Nominal forces stay.
+    // Finds the pose, the velocities, the wheel loads and the series forces with which the
+    // vehicle starts to run straight on at a speed, and overwrites the stated ones in one edit.
+    // The rail offset, for the rails of the present track, becomes zero. Nominal forces stay.
     //
     // Throws std::runtime_error when no such state is found, and what assembling the project
     // throws. Nothing has changed then.
