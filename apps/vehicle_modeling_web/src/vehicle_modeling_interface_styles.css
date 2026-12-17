@@ -296,12 +296,13 @@ input {
   z-index: 20;
   pointer-events: none;
   width: max-content;
-  max-width: calc(100vw - 12px);
+  max-width: min(440px, calc(100vw - 12px));
   padding: 5px 8px;
   border-radius: var(--radius);
   background: var(--ink0);
   color: white;
   font: 12px/1.45 var(--sans);
+  white-space: pre-line;
   overflow-wrap: anywhere;
   box-shadow: 0 2px 6px #26333e30;
 }
@@ -310,6 +311,19 @@ input {
   padding-inline-start: 7px;
   border-inline-start: 1px solid #ffffff55;
   font: 11px var(--mono);
+}
+
+.note-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink2);
+  font: italic 600 11px/14px serif;
+  cursor: help;
 }
 
 .chevron {
@@ -868,8 +882,16 @@ button.row-label {
   gap: 4px;
 }
 
-.settings-actions button {
-  justify-self: start;
+.action-apply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-apply .chip {
+  flex-wrap: wrap;
+  white-space: normal;
+  text-align: left;
 }
 
 .action-receipt {

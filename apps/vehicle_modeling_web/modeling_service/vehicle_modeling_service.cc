@@ -253,8 +253,9 @@
 //     note, a title or null, that says what it changes, fields, possibly none, with name,
 //     bilingual title, kind (text, number, file, files), required flag and accepted filename
 //     extensions, and keeps, a list of texts, possibly empty, naming what it leaves unchanged.
-//     Initial conditions offer solve_preload and solve_straight_running_start to a project with
-//     wheel-rail interfaces, in the root or an instance.
+//     Initial conditions offer solve_preload to a project without tyres, and
+//     solve_straight_running_start when it has wheel-rail interfaces as well, in the root or an
+//     instance.
 //     The project as a model tree is made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
 //     are the domains, in this order:

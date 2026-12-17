@@ -15,13 +15,19 @@ test('the initial conditions offer the preload without a value and the running s
   const stated = await offset.inputValue();
   assert.notEqual(Number(stated), 0);
 
-  const action = page.getByRole('combobox', { name: /Action 操作/ });
-  await action.selectOption('solve_preload');
   const preload = page.locator('form[data-command="solve_preload"]');
-  await preload.getByText('重算未指定保持的预载荷').waitFor();
+  const start = page.locator('form[data-command="solve_straight_running_start"]');
+  for (const [action, note] of [
+    [preload, '计算时各部件按静止处理，工程中的初速不变。'],
+    [start, '按所填车速求直线运行的位姿、速度和目标轮载。'],
+  ] as const) {
+    await action.locator('.note-mark').hover();
+    await page.getByRole('tooltip').filter({ hasText: note }).waitFor();
+  }
+
   assert.equal(await preload.locator('input').count(), 0);
-  await preload.getByRole('button', { name: /Apply/ }).click();
-  const status = preload.getByRole('status').filter({ hasText: '计算预载荷' });
+  await preload.getByRole('button', { name: '计算预载荷（位姿不变）' }).click();
+  const status = preload.getByRole('status');
   await status.waitFor();
   const lines = await status.locator('p').allInnerTexts();
   assert.equal(lines.length, 3);
@@ -31,10 +37,8 @@ test('the initial conditions offer the preload without a value and the running s
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await status.waitFor({ state: 'detached' });
 
-  await action.selectOption('solve_straight_running_start');
-  const start = page.locator('form[data-command="solve_straight_running_start"]');
-  const speed = start.getByLabel(/车速/);
-  const apply = start.getByRole('button', { name: /Apply/ });
+  const speed = start.getByRole('spinbutton', { name: /车速/ });
+  const apply = start.getByRole('button', { name: '求起动状态（弹簧预载荷不变）' });
   await speed.fill('0');
   await apply.click();
   await start.getByRole('alert').filter({ hasText: 'positive speed' }).waitFor();
@@ -75,14 +79,13 @@ test('an element keeps the preload component it is set to keep, which the calcul
   const globals = page.locator('[data-subject="settings/initial_conditions"] .row-label');
   if (!await globals.isVisible()) await page.locator('[data-row="globals"] .row-label').click();
   await globals.click();
-  await page.getByRole('combobox', { name: /Action 操作/ }).selectOption('solve_preload');
   const preload = page.locator('form[data-command="solve_preload"]');
-  const apply = preload.getByRole('button', { name: /Apply/ });
+  const apply = preload.getByRole('button', { name: /计算预载荷/ });
   const named = preload.getByRole('listitem').filter({ hasText: 'front_left_air_spring (Z)' });
   await named.waitFor();
   assert.ok((await named.boundingBox())!.y > (await apply.boundingBox())!.y, 'the list stands above the button, which a long one would push away');
   await apply.click();
-  await preload.getByRole('status').filter({ hasText: '计算预载荷' }).waitFor();
+  await preload.getByRole('status').waitFor();
 
   await page.getByPlaceholder(/按名称筛选/).fill('air_spring');
   await spring.click();

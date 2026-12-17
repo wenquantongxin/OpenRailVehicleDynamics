@@ -39,6 +39,11 @@ using vehicle_project::ElementReference;
 
 namespace {
 
+constexpr char kWheelWithoutTargetLoad[] =
+    "The target wheel load must be greater than 0. State it, or calculate it with 'Calculate "
+    "preloads' or 'Calculate starting state'. "
+    "目标轮载必须大于 0。可以自己填写，也可以点“计算预载荷”或“求起动状态”算出。";
+
 MechanicalCheckMessage LocateRecord(const configuration::internal::RecordLocation& record,
                                     const char* reason) {
     for (const auto settings : kProjectSettings) {
@@ -102,7 +107,10 @@ MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& proj
     }
     if (const auto* record = dynamic_cast<const configuration::internal::RecordLocation*>(&error)) {
         return LocateRecord(
-            vehicle_project::internal::ProjectSourceOfStartupField(project, *record), error.what());
+            vehicle_project::internal::ProjectSourceOfStartupField(project, *record),
+            record->record_type == typeid(configuration::WheelPairTargetSupportForces)
+                ? kWheelWithoutTargetLoad
+                : error.what());
     }
     return {.reason = error.what()};
 }

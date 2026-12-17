@@ -12,6 +12,7 @@
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_rigid_body_attachments.h"
+#include "simulation_settings_editing.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_irregularity_channels.h"
 #include "vehicle_project_spectrum_editing.h"
@@ -118,27 +119,30 @@ std::vector<std::string> KeptPreloads(const VehicleProject& project) {
 ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
     auto row = SettingsRow(ProjectSettings::kInitialConditions,
                            {.en = "Initial conditions", .zh = "初始条件"});
-    if (DeclaresWheelRailContact(project)) {
-        row.actions.emplace_back(ModelTreeFormAction{
-            .command = "solve_preload",
-            .title = {"Calculate preloads", "计算预载荷"},
-            .note = Title{
-                "Keeps the present pose and recalculates the target wheel loads and the preloads "
-                "not set to be kept.",
-                "保持当前位姿，重算未指定保持的预载荷和各轮目标轮载。"},
-            .keeps = KeptPreloads(project)});
+    // Neither calculation takes tyres.
+    if (internal::ProjectIntegrationStates(project).tyre_lateral_force) return row;
+    row.actions.emplace_back(ModelTreeFormAction{
+        .command = "solve_preload",
+        .title = {"Calculate preloads (pose unchanged)", "计算预载荷（位姿不变）"},
+        .note = Title{
+            "Recalculates the target wheel loads and the preloads of the springs that have "
+            "stiffness and are not set to be kept. Every body is taken to be at rest; the initial "
+            "velocities of the project stay.",
+            "重算有刚度且未设为保持的弹簧预载荷和各轮目标轮载。计算时各部件按静止处理，"
+            "工程中的初速不变。"},
+        .keeps = KeptPreloads(project)});
+    if (DeclaresWheelRailContact(project))
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_straight_running_start",
-            .title = {"Calculate starting state", "求起动状态"},
+            .title = {"Calculate starting state (spring preloads unchanged)",
+                      "求起动状态（弹簧预载荷不变）"},
             .fields = {{"speed_meters_per_second", {"Speed (m/s)", "车速 (m/s)"}, "number", true}},
             .note = Title{
-                "Keeps the spring preloads and finds the pose, the velocities and the wheel loads "
-                "with which the vehicle starts to run straight on at this speed. Track "
-                "irregularities are left out; series forces and the vertical offset of the rails "
-                "are set to zero.",
-                "保持弹簧预载荷，按给定初速求取直线运行的起动位姿、速度和轮载。计算不计线路不平顺，"
-                "串联内力和钢轨竖向偏移写为零。"}});
-    }
+                "Finds the pose, the velocities and the target wheel loads for running straight on "
+                "at the stated speed. Track irregularities are left out. The internal forces of "
+                "series spring-dampers and the rail profile vertical datum offset become zero.",
+                "按所填车速求直线运行的位姿、速度和目标轮载。不计线路不平顺，串联弹簧阻尼元件的内力和"
+                "钢轨型面竖向基准偏移置零。"}});
     return row;
 }
 

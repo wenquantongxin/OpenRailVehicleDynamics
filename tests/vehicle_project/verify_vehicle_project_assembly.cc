@@ -253,7 +253,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     require_refusal(draft,
                     vehicle_project::ElementReference{vehicle_project::ElementKind::kContactCarrier,
                                                       support.carrier_name},
-                    "initial_state.right_support_force_newtons", "not strictly positive");
+                    "initial_state.right_support_force_newtons", "目标轮载必须大于 0。");
     draft = project;
     auto& station = draft.initial_state.free_bodies.front();
     station.position_meters.x() = std::numeric_limits<double>::infinity();

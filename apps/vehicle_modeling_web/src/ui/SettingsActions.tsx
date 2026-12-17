@@ -4,6 +4,7 @@ import type { CommandAction, CommandFormField } from '../service/vehicle_modelin
 import type { AppliedCommand, SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
+import { NoteMark } from './NoteMark.tsx';
 import { ChoiceSelect } from './TokenChoiceSelect.tsx';
 
 export type ApplySettingsAction = (command: string, args: Record<string, unknown>) => Promise<AppliedCommand | null>;
@@ -25,25 +26,28 @@ async function readFields(fields: readonly CommandFormField[], values: FormData)
   return args;
 }
 
-/** Applies one of the selected settings' actions and keeps its inputs until the service accepts it. */
-export function SettingsActions(props: {
-  actions: readonly CommandAction[];
+interface ActionContext {
   revision: number;
   refusal: SessionState['commandRefusal'];
   onApply: ApplySettingsAction;
+}
+
+/** Applies one action and keeps its inputs until the service accepts it. */
+function SettingsActionForm(props: ActionContext & {
+  action: CommandAction;
+  /** Whether the list of actions above names it. */
+  listed: boolean;
+  onBusy: (busy: boolean) => void;
 }) {
-  const [command, setCommand] = useState<string>();
+  const { action, listed } = props;
   const [choice, setChoice] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<AppliedCommand & { detail: string } | null>(null);
-  const action = props.actions.length === 1 ? props.actions[0] : props.actions.find((item) => item.command === command);
+  const [receipt, setReceipt] = useState<AppliedCommand & { detail: string | undefined } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!action) return;
     const form = event.currentTarget;
     const values = new FormData(form);
-    setBusy(true);
+    props.onBusy(true);
     setReceipt(null);
     try {
       const args = 'fields' in action ? await readFields(action.fields, values) : { [action.parameter]: choice };
@@ -52,42 +56,60 @@ export function SettingsActions(props: {
       const first = values.values().next().value;
       const detail = 'fields' in action ? (first instanceof File ? first.name : first)
         : action.options.find((option) => option.value === choice)?.label;
-      setReceipt({ ...applied, detail: detail ?? titleText(action.title) });
+      setReceipt({ ...applied, detail });
       form.reset();
       setChoice(undefined);
     } finally {
-      setBusy(false);
+      props.onBusy(false);
     }
   }
 
-  return <fieldset className="settings-actions" disabled={busy}>
-    {props.actions.length > 1 && <label>
-      <span>Action 操作</span>
-      <ChoiceSelect label="Action 操作" options={props.actions.map((item) => ({ value: item.command, label: titleText(item.title) }))}
-        value={command} onChoose={(next) => { setCommand(next); setChoice(undefined); setReceipt(null); }} />
+  return <form data-command={action.command} onSubmit={submit}>
+    {'fields' in action ? action.fields.map((field) => (
+      <label key={field.name} className="text-field">
+        <span><BilingualTitleText title={field.title} />{!field.required && <small> · Optional 选填</small>}</span>
+        <input name={field.name} required={field.required} type={field.kind === 'files' ? 'file' : field.kind}
+          step={field.kind === 'number' ? 'any' : undefined} accept={field.accept || undefined} multiple={field.kind === 'files'} />
+      </label>
+    )) : <label>
+      {!listed && <span><BilingualTitleText title={action.title} /></span>}
+      <ChoiceSelect label={titleText(action.title)} options={action.options} value={choice} onChoose={setChoice} />
     </label>}
-    {action && <form key={action.command} data-command={action.command} onSubmit={submit}>
-      {'fields' in action && action.note && <p className="form-note"><BilingualTitleText title={action.note} /></p>}
-      {'fields' in action ? action.fields.map((field) => (
-        <label key={field.name} className="text-field">
-          <span><BilingualTitleText title={field.title} />{!field.required && <small> · Optional 选填</small>}</span>
-          <input name={field.name} required={field.required} type={field.kind === 'files' ? 'file' : field.kind}
-            step={field.kind === 'number' ? 'any' : undefined} accept={field.accept || undefined} multiple={field.kind === 'files'} />
-        </label>
-      )) : <label>
-        {props.actions.length === 1 && <span><BilingualTitleText title={action.title} /></span>}
-        <ChoiceSelect label={titleText(action.title)} options={action.options} value={choice} onChoose={setChoice} />
-      </label>}
-      <button type="submit" className="chip" disabled={!('fields' in action) && choice === undefined}>Apply 应用</button>
-      <ActionRefusal refusal={props.refusal} source={action.command} />
-      {receipt?.revision === props.revision && <div className="action-receipt" role="status">
-        <p>Applied 已应用 · {receipt.detail}</p>
-        {receipt.report.map((line) => <p key={line.title.en}><BilingualTitleText title={line.title} /> {line.text}</p>)}
-      </div>}
-      {'fields' in action && action.keeps.length > 0 && <div className="action-keeps">
-        <p>Elements with kept preloads 保持预载荷的元件 · {action.keeps.length}</p>
-        <ul>{action.keeps.map((kept) => <li key={kept}>{kept}</li>)}</ul>
-      </div>}
-    </form>}
+    <div className="action-apply">
+      <button type="submit" className="chip" disabled={!('fields' in action) && choice === undefined}>
+        {'fields' in action && !listed ? <BilingualTitleText title={action.title} /> : 'Apply 应用'}
+      </button>
+      {'fields' in action && action.note && <NoteMark note={action.note} />}
+    </div>
+    <ActionRefusal refusal={props.refusal} source={action.command} />
+    {receipt?.revision === props.revision && <div className="action-receipt" role="status">
+      <p>Applied 已应用{receipt.detail && ` · ${receipt.detail}`}</p>
+      {receipt.report.map((line) => <p key={line.title.en}><BilingualTitleText title={line.title} /> {line.text}</p>)}
+    </div>}
+    {'fields' in action && action.keeps.length > 0 && <div className="action-keeps">
+      <p>Elements with kept preloads 保持预载荷的元件 · {action.keeps.length}</p>
+      <ul>{action.keeps.map((kept) => <li key={kept}>{kept}</li>)}</ul>
+    </div>}
+  </form>;
+}
+
+const takesInput = (action: CommandAction) => !('fields' in action) || action.fields.length > 0;
+
+/** The selected settings' actions: each that takes no input has its button, and the others share one form. */
+export function SettingsActions({ actions, ...context }: ActionContext & { actions: readonly CommandAction[] }) {
+  const [command, setCommand] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const filledIn = actions.filter(takesInput);
+  const listed = filledIn.length > 1;
+  const chosen = listed ? filledIn.find((item) => item.command === command) : filledIn[0];
+  return <fieldset className="settings-actions" disabled={busy}>
+    {actions.filter((action) => !takesInput(action)).map((action) =>
+      <SettingsActionForm key={action.command} action={action} listed={false} onBusy={setBusy} {...context} />)}
+    {listed && <label>
+      <span>Action 操作</span>
+      <ChoiceSelect label="Action 操作" options={filledIn.map((item) => ({ value: item.command, label: titleText(item.title) }))}
+        value={command} onChoose={setCommand} />
+    </label>}
+    {chosen && <SettingsActionForm key={chosen.command} action={chosen} listed={listed} onBusy={setBusy} {...context} />}
   </fieldset>;
 }

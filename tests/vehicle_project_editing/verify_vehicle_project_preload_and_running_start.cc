@@ -24,8 +24,9 @@
 // speeds and a rail offset, get back those of the library and pass their check; each solve is
 // one step of the history. In a consist inside another project, with one car loaded, every car
 // receives what was found for it. A force component that an element is set to keep stays as
-// stated. Couplers drawn out of length carry no force after the preload. New rails take a running start of their own. A solve that finds nothing says so and
-// changes nothing.
+// stated. Couplers drawn out of length carry no force after the preload. A project without
+// wheels takes a preload as well. New rails take a running start of their own. A solve that
+// finds nothing says so and changes nothing.
 
 namespace {
 
@@ -274,6 +275,31 @@ void VerifyUnsprungCarBody(const std::filesystem::path& root) {
                 "the wheels do not carry what is left on them");
 }
 
+// A body hangs on a spring in a project that has neither wheels nor rails.
+void VerifyWithoutWheels(const std::filesystem::path& root) {
+    auto project = vehicle_project::ReadVehicleProjectFile(
+        {root / "apps/vehicle_modeling_web/project_templates", "single_body"}, root);
+    project.initial_state.free_bodies.front().position_meters.setZero();
+    project.vehicle_definition.translational_spring_dampers.push_back(
+        {.name = "spring",
+         .reference_frame_name = "body",
+         .opposite_frame_name = "world",
+         .stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1e6)});
+    project.initial_state.translational_spring_dampers.push_back(
+        {"spring", Eigen::Vector3d::Zero()});
+    const double weight = project.vehicle_definition.rigid_bodies.front().mass_kilograms *
+                          *project.gravitational_acceleration_meters_per_second_squared;
+    VehicleProjectEditingSession session(std::move(project), root);
+    session.SolvePreload();
+    RequireCheckPasses(session, "a body on a preloaded spring");
+    Require((session.project()
+                 .initial_state.translational_spring_dampers.front()
+                 .force_on_reference_end_in_reference_frame_newtons +
+             weight * Eigen::Vector3d::UnitZ())
+                    .norm() < 1e-9 * weight,
+            "the spring does not carry the body");
+}
+
 std::array<double, 2> CouplerForces(const VehicleProject& project) {
     const auto assembled = configuration::AssembleMechanicalSystem(InputOf(project));
     const auto& system = assembled.vehicle_system->system();
@@ -449,6 +475,7 @@ int main(int argc, char** argv) {
         VerifyConsist(argv[1]);
         VerifyCouplers(argv[1], argv[2]);
         VerifyUnsprungCarBody(argv[1]);
+        VerifyWithoutWheels(argv[1]);
         VerifyOtherRails(argv[1]);
         VerifyRefusals(argv[1]);
         std::puts("preload and running start of vehicle projects passed");
