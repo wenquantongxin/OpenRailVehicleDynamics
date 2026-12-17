@@ -406,9 +406,9 @@
 //     result: {"report": [{"title": <title>, "text": "<amount, unit and body>"}, ...]}
 //     Finds the nominal force of every translational spring-damper and point-to-point
 //     hysteretic spring and the wheel loads that hold the vehicle in its stated pose, or come
-//     closest to it, and overwrites the stated ones as one edit. What a nominal force is set
-//     to keep stays as stated. The report states the largest linear and the largest angular
-//     acceleration left over and their bodies. Refused, changing nothing, when a wheel is
+//     closest to it, and overwrites the stated ones as one edit. What is set to be kept or has
+//     no stiffness stays as stated. The report states the largest linear and the largest
+//     angular acceleration left over and their bodies. Refused, changing nothing, when a wheel is
 //     left without compressive support or the project cannot be assembled for it.
 //   solve_straight_running_start  {"speed_meters_per_second": <number>}
 //     result: {}

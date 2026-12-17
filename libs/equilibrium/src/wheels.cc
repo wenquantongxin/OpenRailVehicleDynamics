@@ -102,23 +102,8 @@ std::vector<double> internal::CalcWheelLoads(const configuration::AssembledVehic
     return loads;
 }
 
-void internal::RecordWheelLoads(std::span<const double> loads, MechanicalAssemblyInput& input) {
-    auto load = loads.begin();
-    for (auto& block : input.blocks) {
-        auto& pairs = block.wheel_pair_target_support_forces;
-        pairs.clear();
-        if (!block.contact) continue;
-        for (const auto& carrier : block.contact->carriers) pairs.push_back({carrier.body_name});
-        for (const auto& interface : block.contact->interfaces) {
-            auto& pair = pairs[CarrierIndex(*block.contact, interface)];
-            (interface.side == WheelSide::kLeft ? pair.left_support_force_newtons
-                                                : pair.right_support_force_newtons) = *load++;
-        }
-    }
-}
-
-void internal::RequireLoadedWheels(std::span<const double> loads, double total_weight,
-                                   const MechanicalAssemblyInput& input) {
+void internal::RecordWheelLoads(std::span<const double> loads, double total_weight,
+                                MechanicalAssemblyInput& input) {
     auto load = loads.begin();
     for (const auto& block : input.blocks) {
         if (!block.contact) continue;
@@ -128,6 +113,18 @@ void internal::RequireLoadedWheels(std::span<const double> loads, double total_w
                     "the solution gives interface '{}' a support of {} N, not a compressive one",
                     interface.interface_name, *load));
             ++load;
+        }
+    }
+    load = loads.begin();
+    for (auto& block : input.blocks) {
+        auto& pairs = block.wheel_pair_target_support_forces;
+        pairs.clear();
+        if (!block.contact) continue;
+        for (const auto& carrier : block.contact->carriers) pairs.push_back({carrier.body_name});
+        for (const auto& interface : block.contact->interfaces) {
+            auto& pair = pairs[CarrierIndex(*block.contact, interface)];
+            (interface.side == WheelSide::kLeft ? pair.left_support_force_newtons
+                                                : pair.right_support_force_newtons) = *load++;
         }
     }
 }

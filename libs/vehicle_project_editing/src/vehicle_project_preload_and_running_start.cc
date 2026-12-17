@@ -35,16 +35,16 @@ LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
     auto edited = project_;
     LargestRemainingAccelerations largest;
     try {
-        const auto solution = equilibrium::SolvePreload(AssemblyInputOf(edited));
+        const auto [found, remaining_accelerations] =
+            equilibrium::SolvePreload(AssemblyInputOf(edited));
         const auto raise = [](auto& most, const std::string& body, double magnitude) {
             if (most.body_name.empty() || magnitude > most.magnitude) most = {body, magnitude};
         };
-        for (const auto& [body, linear, angular] : solution.remaining_accelerations) {
+        for (const auto& [body, linear, angular] : remaining_accelerations) {
             raise(largest.of_mass_center_meters_per_second_squared, body, linear.norm());
             raise(largest.angular_radians_per_second_squared, body, angular.norm());
         }
-        vehicle_project::RecordPreload(edited, solution.nominal_forces, solution.axial_nominal_forces,
-                                       solution.support_forces);
+        vehicle_project::RecordInitialValues(edited, found);
     } catch (const equilibrium::SolutionNotFound&) {
         throw std::runtime_error(kWheelsWithoutSupport);
     }
@@ -56,7 +56,7 @@ void VehicleProjectEditingSession::SolveStraightRunningStart(double speed_meters
     auto edited = project_;
     vehicle_project::SetRailOffsetIfPresent(edited, 0.0);
     try {
-        vehicle_project::RecordRunningStart(
+        vehicle_project::RecordInitialValues(
             edited, equilibrium::SolveStraightRunningStart(AssemblyInputOf(edited),
                                                            speed_meters_per_second));
     } catch (const equilibrium::SolutionNotFound&) {

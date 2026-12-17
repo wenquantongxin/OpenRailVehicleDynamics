@@ -270,28 +270,14 @@ void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters) {
         datum->rail_profile_identifier = project.track->cross_section.rail_profile.identifier();
 }
 
-void RecordPreload(
-    VehicleProject& project,
-    const std::vector<configuration::TranslationalSpringDamperNominalForce>& nominal_forces,
-    const std::vector<configuration::PointToPointHystereticSpringNominalForce>& axial_nominal_forces,
-    const std::vector<configuration::WheelPairTargetSupportForces>& support_forces) {
-    for (const auto& force : nominal_forces)
-        Replace(project, force, &ProjectInitialState::translational_spring_dampers,
-                &configuration::TranslationalSpringDamperNominalForce::element_name);
-    for (const auto& force : axial_nominal_forces)
-        Replace(project, force, &ProjectInitialState::point_to_point_hysteretic_springs,
-                &configuration::PointToPointHystereticSpringNominalForce::element_name);
-    RecordWheelLoads(project, support_forces);
-}
-
-void RecordRunningStart(VehicleProject& project,
-                        const configuration::MechanicalAssemblyInput& start) {
+void RecordInitialValues(VehicleProject& project,
+                         const configuration::MechanicalAssemblyInput& input) {
     namespace cfg = configuration;
     using State = ProjectInitialState;
     const auto replace_all = [&](const auto& rows, auto records, auto name) {
         for (const auto& row : rows) Replace(project, row, records, name);
     };
-    for (const auto& block : start.blocks) {
+    for (const auto& block : input.blocks) {
         for (const auto& placed : block.free_bodies)
             std::visit(
                 [&](const auto& body) {
@@ -312,6 +298,11 @@ void RecordRunningStart(VehicleProject& project,
                     &cfg::PointToPointSeriesSpringBilinearDamperForceState::element_name);
         replace_all(block.tyre_lateral_forces, &State::tyre_lateral_forces,
                     &cfg::TyreLateralForceInitialState::tyre_name);
+        replace_all(block.translational_spring_dampers, &State::translational_spring_dampers,
+                    &cfg::TranslationalSpringDamperNominalForce::element_name);
+        replace_all(block.point_to_point_hysteretic_springs,
+                    &State::point_to_point_hysteretic_springs,
+                    &cfg::PointToPointHystereticSpringNominalForce::element_name);
         RecordWheelLoads(project, block.wheel_pair_target_support_forces);
     }
 }

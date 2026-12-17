@@ -173,8 +173,13 @@ void VerifyKeptComponent(const std::filesystem::path& root) {
     KeepSixtyKilonewtons(session, "front_left_air_spring");
     session.SolvePreload();
     session.SolveStraightRunningStart(kSpeed);
+    const auto running = session.project().initial_state;
     session.SolvePreload();
-    RequireFrontLeftAirSpring(session.project().initial_state, true, "after both solves");
+    const auto& held = session.project().initial_state;
+    Require(held.free_bodies == running.free_bodies &&
+                held.revolute_joints == running.revolute_joints,
+            "the preload changed the pose or the speeds of a running vehicle");
+    RequireFrontLeftAirSpring(held, true, "after both solves");
     for (int step = 0; step < 4; ++step) session.Undo();
     session.SolvePreload();
     RequireFrontLeftAirSpring(session.project().initial_state, false, "with the mark undone");
@@ -254,6 +259,9 @@ void VerifyUnsprungCarBody(const std::filesystem::path& root) {
         if (!body.name.contains("carbody")) rest += body.mass_kilograms;
     for (auto& spring : unsprung.vehicle_definition.translational_spring_dampers)
         if (spring.name.ends_with("air_spring")) spring.stiffness_newtons_per_meter.z() = 0.0;
+    for (auto& stated : unsprung.initial_state.translational_spring_dampers)
+        if (stated.element_name.ends_with("air_spring"))
+            stated.force_on_reference_end_in_reference_frame_newtons.z() = 0.0;
     const double gravity = *unsprung.gravitational_acceleration_meters_per_second_squared;
     VehicleProjectEditingSession session(std::move(unsprung), root);
     const auto largest = session.SolvePreload();

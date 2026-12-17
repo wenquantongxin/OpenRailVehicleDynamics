@@ -449,8 +449,7 @@ void CheckRefusals(const std::filesystem::path& root) {
                 [&] { (void)SolveStraightRunningStart(beside, kSpeed); })
                 .empty(),
            "a vehicle beside its track finds no start");
-    auto block = BlockOnSprings(400.0, Vector3d::Zero(), {Vector3d::Zero()});
-    block.blocks.front().translational_spring_dampers.push_back({"spring0", Vector3d::Zero()});
+    const auto block = BlockOnSprings(400.0, Vector3d::Zero(), {Vector3d::Zero()});
     Expect(refusal(block).contains("wheels on rails"), "a body without wheels is refused");
     const auto vtt =
         orvd::vehicle_project::ReadProjectDocument(root / "vehicle_library/vtt/subsystem.json", {});

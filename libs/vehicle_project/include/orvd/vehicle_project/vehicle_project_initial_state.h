@@ -15,15 +15,9 @@ void ImportInitialState(VehicleProject& project, const configuration::ResolvedSt
 // one rail profile: that of the track, if the project has one.
 void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters);
 
-// Take what was found for the input that this project resolves to. Every record goes
-// by its full address to the instance that declares its object.
-void RecordPreload(
-    VehicleProject& project,
-    const std::vector<configuration::TranslationalSpringDamperNominalForce>& nominal_forces,
-    const std::vector<configuration::PointToPointHystereticSpringNominalForce>& axial_nominal_forces,
-    const std::vector<configuration::WheelPairTargetSupportForces>& support_forces);
-// Positions, velocities, internal forces and wheel loads. Nominal forces stay.
-void RecordRunningStart(VehicleProject& project,
-                        const configuration::MechanicalAssemblyInput& start);
+// Takes over the initial values of an input that this project resolved to. Every record goes
+// by its full address to the instance that declares its object. The rail offset stays.
+void RecordInitialValues(VehicleProject& project,
+                         const configuration::MechanicalAssemblyInput& input);
 
 }  // namespace orvd::vehicle_project

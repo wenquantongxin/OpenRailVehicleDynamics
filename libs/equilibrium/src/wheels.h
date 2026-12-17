@@ -39,13 +39,11 @@ struct WheelSupport {
     const configuration::AssembledVehicleSystem& assembled,
     system_assembly::SystemRuntimeContext& context);
 
-// States the load of every support in the records of the wheel pairs.
-void RecordWheelLoads(std::span<const double> loads, configuration::MechanicalAssemblyInput& input);
-
-// Throws SolutionNotFound for a wheel that is not pushed up. Up to 1e-12 of the total
-// weight is taken for rounding.
-void RequireLoadedWheels(std::span<const double> loads, double total_weight,
-                         const configuration::MechanicalAssemblyInput& input);
+// States the load of every support in the records of the wheel pairs. Throws SolutionNotFound,
+// before it states any, for a wheel that is not pushed up. Up to 1e-12 of the total weight is
+// taken for rounding.
+void RecordWheelLoads(std::span<const double> loads, double total_weight,
+                      configuration::MechanicalAssemblyInput& input);
 
 // The direction of the track, which has to be the same, with the same grade and
 // superelevation, wherever a body stands.

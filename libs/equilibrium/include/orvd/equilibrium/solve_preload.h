@@ -16,20 +16,12 @@ struct RemainingAcceleration {
     Eigen::Vector3d angular_in_world_radians_per_second_squared;
 };
 
-// All names are object addresses of the input.
 struct PreloadSolution {
-    // One record for every translational spring-damper and point-to-point
-    // hysteretic spring, with the marks of the input, and every contact carrier,
-    // in declaration order.
-    std::vector<configuration::TranslationalSpringDamperNominalForce> nominal_forces;
-    std::vector<configuration::PointToPointHystereticSpringNominalForce> axial_nominal_forces;
-    std::vector<configuration::WheelPairTargetSupportForces> support_forces;
+    // With the nominal forces found, and the wheel supports as target support forces.
+    configuration::MechanicalAssemblyInput input;
 
-    int unknown_count{};
-    int rank{};
-
-    // Of every rigid body, in declaration order, under the forces above. All are
-    // zero, but for rounding, when they hold the vehicle where it stands.
+    // Of every rigid body, by its address, in declaration order, under these forces. All
+    // are zero, but for rounding, when they hold the vehicle where it stands.
     std::vector<RemainingAcceleration> remaining_accelerations;
 };
 
@@ -41,20 +33,23 @@ struct PreloadSolution {
 // `components_kept_by_preload`, that of each stiff point-to-point hysteretic
 // spring without the mark `kept_by_preload`, and one support per wheel-rail
 // interface: a force on the wheel along -z_T through the origin of its profile on
-// the axle. The contact itself is not evaluated. What is marked stays as stated,
-// stiff or not, and the unknowns are found from zero. All other stated forces,
-// loads and rates, and the rail offset, have no influence.
+// the axle. The contact itself is not evaluated. The unknowns are found from zero.
+//
+// Every translational spring-damper and point-to-point hysteretic spring needs a
+// stated nominal force, if only of zero, and nothing else may have one. What is marked
+// or has no stiffness stays as stated and acts as a given force. Stated series forces,
+// wheel loads and rates, and the rail offset, have no influence.
 //
 // The unknown forces are those that ideal rigid constraints in their place would
 // exert: they minimize r^T M^-1 r, with the generalized force r left over and the
 // generalized mass matrix M. Among equal solutions the sum of squared unknown forces
 // is the smallest.
 //
-// Throws std::invalid_argument when the input cannot be assembled, does not
-// state every position once, or carries a tyre, whose law needs a speed. Throws
+// Throws std::invalid_argument when the input cannot be assembled, does not state every
+// position and nominal force once, or carries a tyre, whose law needs a speed. Throws
 // SolutionNotFound (solution_not_found.h) when a wheel has no compressive support; up
 // to 1e-12 of the total weight counts as none. With redundant supports another
 // solution may still have one.
-[[nodiscard]] PreloadSolution SolvePreload(const configuration::MechanicalAssemblyInput& input);
+[[nodiscard]] PreloadSolution SolvePreload(configuration::MechanicalAssemblyInput input);
 
 }  // namespace orvd::equilibrium

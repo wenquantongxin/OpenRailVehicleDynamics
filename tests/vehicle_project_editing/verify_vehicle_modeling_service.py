@@ -701,6 +701,7 @@ def verify_preload_and_running_start(service_command, gz18):
     for name in ("front_left", "front_right"):
         unsprung = {"element": {"kind": "translational_spring_damper", "name": name + "_air_spring"}}
         service.accepted("set_property", subject=unsprung, property="stiffness_newtons_per_meter", value=[1e5, 1e5, 0])
+        service.accepted("set_property", subject=unsprung, property=preload, value=[0.0, 0.0, 0.0])
     (fall, falling), (turn, turning) = left_over(service.accepted("solve_preload")["result"])
     assert falling == "front_carbody_interface_body" and "carbody" in turning
     assert float(fall) > 1 and math.isclose(float(fall), 15.7 * float(turn), rel_tol=0.01)

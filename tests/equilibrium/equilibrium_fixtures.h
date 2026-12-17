@@ -93,8 +93,8 @@ inline cfg::MechanicalAssemblyBlock& AddInstance(cfg::MechanicalAssemblyInput& i
     return block;
 }
 
-// A free block at the world origin on vertical springs. Each spring reaches from
-// the block to the world point it coincides with in that pose.
+// A free block at the world origin on vertical springs without preload. Each spring reaches
+// from the block to the world point it coincides with in that pose.
 inline cfg::MechanicalAssemblyInput BlockOnSprings(double mass, const Vector3d& centre,
                                                    const std::vector<Vector3d>& points) {
     auto input = EmptyInput();
@@ -107,6 +107,7 @@ inline cfg::MechanicalAssemblyInput BlockOnSprings(double mass, const Vector3d& 
         block.mechanics.fixed_frames.push_back({"foot" + number, "world", points[i]});
         block.mechanics.translational_spring_dampers.push_back(
             VerticalSpring("spring" + number, "leg" + number, "foot" + number));
+        block.translational_spring_dampers.push_back({"spring" + number, Vector3d::Zero()});
     }
     return input;
 }

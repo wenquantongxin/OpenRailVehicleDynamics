@@ -234,9 +234,8 @@ configuration::MechanicalAssemblyInput SolveStraightRunningStart(
     system.Install(state);
     configuration::RecordInitialState(*vehicle.assembled, *vehicle.context, &*vehicle.line,
                                       vehicle.input);
-    const auto loads = internal::CalcWheelLoads(*vehicle.assembled, *vehicle.context);
-    internal::RequireLoadedWheels(loads, vehicle.total_weight, vehicle.input);
-    internal::RecordWheelLoads(loads, vehicle.input);
+    internal::RecordWheelLoads(internal::CalcWheelLoads(*vehicle.assembled, *vehicle.context),
+                               vehicle.total_weight, vehicle.input);
     return std::move(vehicle.input);
 }
 

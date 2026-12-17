@@ -180,8 +180,8 @@ class VehicleProjectEditingSession {
 
     // Finds the nominal force of every translational spring-damper and point-to-point
     // hysteretic spring and the wheel loads that hold the vehicle in its stated pose, or come
-    // closest to it, and overwrites the stated ones in one edit. What a nominal force is set
-    // to keep stays as stated. Returns the accelerations left over.
+    // closest to it, and overwrites the stated ones in one edit. What is set to be kept or has
+    // no stiffness stays as stated. Returns the accelerations left over.
     //
     // Throws std::runtime_error when the forces found leave a wheel without compressive
     // support, and what assembling the project throws. Nothing has changed then.
