@@ -119,30 +119,39 @@ std::vector<std::string> KeptPreloads(const VehicleProject& project) {
 ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
     auto row = SettingsRow(ProjectSettings::kInitialConditions,
                            {.en = "Initial conditions", .zh = "初始条件"});
-    // Neither calculation takes tyres.
-    if (internal::ProjectIntegrationStates(project).tyre_lateral_force) return row;
-    row.actions.emplace_back(ModelTreeFormAction{
-        .command = "solve_preload",
-        .title = {"Calculate preloads (pose unchanged)", "计算预载荷（位姿不变）"},
-        .note = Title{
-            "Recalculates, for the present pose, the target wheel loads and the preloads of the "
-            "springs that have stiffness and are not set to be kept. All other force elements "
-            "take part as they act at rest. The initial velocities of the project stay.",
-            "按当前位姿重算有刚度且未设为保持的弹簧预载荷和目标轮载。其余力元按静止条件参与"
-            "计算，工程中的初速不变。"},
-        .keeps = KeptPreloads(project)});
-    if (DeclaresWheelRailContact(project))
+    const bool has_tyres = internal::ProjectIntegrationStates(project).tyre_lateral_force;
+    if (!has_tyres)
+        row.actions.emplace_back(ModelTreeFormAction{
+            .command = "solve_preload",
+            .title = {"Calculate preloads (pose unchanged)", "计算预载荷（位姿不变）"},
+            .note = Title{
+                "Recalculates, for the present pose, the target wheel loads and the preloads of "
+                "the springs that have stiffness and are not set to be kept. All other force "
+                "elements take part as they act at rest. The initial velocities of the project "
+                "stay.",
+                "按当前位姿重算有刚度且未设为保持的弹簧预载荷和目标轮载。其余力元按静止条件参与"
+                "计算，工程中的初速不变。"},
+            .keeps = KeptPreloads(project)});
+    if (has_tyres || DeclaresWheelRailContact(project))
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_running_start",
             .title = {"Calculate starting state (spring preloads unchanged)",
                       "求起动状态（弹簧预载荷不变）"},
             .fields = {{"speed_meters_per_second", {"Speed (m/s)", "车速 (m/s)"}, "number", true}},
-            .note = Title{
-                "Finds the pose, the velocities, the target wheel loads and the initial internal "
-                "forces of force elements for running straight on at the stated speed. Track "
-                "irregularities are left out. The rail profile vertical datum offset becomes zero.",
-                "按所填车速求直线运行的位姿、速度、目标轮载和力元的初始内力。不计线路不平顺，"
-                "钢轨型面竖向基准偏移置零。"}});
+            .note =
+                has_tyres
+                    ? Title{"Finds the pose, the velocities, the initial internal forces of force "
+                            "elements and the lateral tyre forces for running freely at the stated "
+                            "speed, and with them how fast the whole vehicle drifts and turns. "
+                            "Steering angles and drive torques are taken to be zero.",
+                            "按所填车速求自由行驶时的位姿、速度、力元的初始内力和轮胎横向力。整车侧移和"
+                            "摇头速度也由此求出。转向角和驱动力矩按零计算。"}
+                    : Title{"Finds the pose, the velocities, the target wheel loads and the initial "
+                            "internal forces of force elements for running straight on at the stated "
+                            "speed. Track irregularities are left out. The rail profile vertical "
+                            "datum offset becomes zero.",
+                            "按所填车速求直线运行的位姿、速度、目标轮载和力元的初始内力。不计线路不平顺，"
+                            "钢轨型面竖向基准偏移置零。"}});
     return row;
 }
 

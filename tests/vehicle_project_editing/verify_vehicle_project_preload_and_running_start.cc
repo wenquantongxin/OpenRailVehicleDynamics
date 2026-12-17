@@ -25,8 +25,9 @@
 // one step of the history. In a consist inside another project, with one car loaded, every car
 // receives what was found for it. A force component that an element is set to keep stays as
 // stated. Couplers drawn out of length carry no force after the preload. A project without
-// wheels takes a preload as well. New rails take a running start of their own. A solve that
-// finds nothing says so and changes nothing.
+// wheels takes a preload as well. New rails take a running start of their own. VTT, drawn at
+// rest too high above its road, starts as the library has it. A solve that finds nothing says
+// so and changes nothing.
 
 namespace {
 
@@ -40,11 +41,11 @@ using vehicle_project_editing::VehicleProjectEditingSession;
 constexpr double kSpeed = 60.0 / 3.6;  // of the library's start-up states
 
 VehicleProject Example(const std::filesystem::path& root, const char* model,
-                       const char* simulation) {
+                       const char* simulation,
+                       const char* run = "empty_rail.vehicle_project.json") {
     const auto templates = root / "apps/vehicle_modeling_web/project_templates";
     return VehicleProjectEditingSession::NewFromExample(
-               root / "vehicle_library" / model, root, root,
-               templates / "empty_rail.vehicle_project.json",
+               root / "vehicle_library" / model, root, root, templates / run,
                configuration::ReadSimulationSettings(templates / simulation))
         .project();
 }
@@ -300,6 +301,48 @@ void VerifyWithoutWheels(const std::filesystem::path& root) {
             "the spring does not carry the body");
 }
 
+void VerifyRoadVehicle(const std::filesystem::path& root) {
+    const auto stored = Example(root, "vtt/subsystem.json", "vtt.simulation.json",
+                                "empty_road.vehicle_project.json");
+    auto drawn = stored;
+    LeaveOutTheStart(drawn.initial_state);
+    drawn.initial_state.free_bodies.front().position_meters.z() -= 0.01;
+    drawn.initial_state.tyre_lateral_forces.back().lateral_force_newtons = 1000.0;
+    VehicleProjectEditingSession session(drawn, root);
+    session.SolveRunningStart(6.0);
+    RequireCheckPasses(session, "VTT ready to run");
+
+    const auto near = [](const auto& found, const auto& expected, auto value) {
+        return std::ranges::equal(found, expected, [&](const auto& a, const auto& b) {
+            return (value(a) - value(b)).norm() < 1e-9;
+        });
+    };
+    const auto scalar = [](double value) { return Eigen::Matrix<double, 1, 1>(value); };
+    const auto& started = session.project().initial_state;
+    const auto& expected = stored.initial_state;
+    using Body = vehicle_project::FreeBodyInitialState;
+    Require(near(started.free_bodies, expected.free_bodies,
+                 [](const Body& body) { return body.position_meters; }) &&
+                near(started.free_bodies, expected.free_bodies,
+                     [](const Body& body) {
+                         return body
+                             .body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second;
+                     }) &&
+                near(started.prismatic_joints, expected.prismatic_joints,
+                     [&](const auto& joint) { return scalar(joint.displacement_meters); }) &&
+                near(started.revolute_joints, expected.revolute_joints,
+                     [&](const auto& joint) {
+                         return scalar(joint.angular_rate_radians_per_second);
+                     }) &&
+                near(started.tyre_lateral_forces, expected.tyre_lateral_forces,
+                     [&](const auto& tyre) { return scalar(tyre.lateral_force_newtons); }) &&
+                started.translational_spring_dampers == expected.translational_spring_dampers,
+            "the running start of VTT differs from that of the library");
+    session.Undo();
+    Require(session.project().initial_state == drawn.initial_state && !session.can_undo(),
+            "the running start of VTT is not one edit");
+}
+
 std::array<double, 2> CouplerForces(const VehicleProject& project) {
     const auto assembled = configuration::AssembleMechanicalSystem(InputOf(project));
     const auto& system = assembled.vehicle_system->system();
@@ -454,7 +497,7 @@ void VerifyRefusals(const std::filesystem::path& root) {
     std::ranges::find(bodies, "carbody", &configuration::VehicleRigidBodyDefinition::name)
         ->center_of_mass_in_body_frame_meters.y() = 2.0;
     refused(sideways, preload, "本次求得的车轮支承力未全部满足受压要求。工程未修改。");
-    refused(sideways, start, "未能求得满足条件的直线运行起动状态。工程未修改。");
+    refused(sideways, start, "未能求得车辆以该车速自由行驶的起动状态。工程未修改。");
     refused(example, [](auto& session) { session.SolveRunningStart(0.0); },
             "a vehicle starts to run at a positive speed");
 }
@@ -477,6 +520,7 @@ int main(int argc, char** argv) {
         VerifyUnsprungCarBody(argv[1]);
         VerifyWithoutWheels(argv[1]);
         VerifyOtherRails(argv[1]);
+        VerifyRoadVehicle(argv[1]);
         VerifyRefusals(argv[1]);
         std::puts("preload and running start of vehicle projects passed");
         return 0;

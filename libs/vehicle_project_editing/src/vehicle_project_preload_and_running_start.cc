@@ -16,8 +16,8 @@ constexpr char kWheelsWithoutSupport[] =
     "At least one calculated wheel support force does not meet the compression requirement. "
     "The project is unchanged. 本次求得的车轮支承力未全部满足受压要求。工程未修改。";
 constexpr char kNoRunningStart[] =
-    "No starting state satisfying the conditions for straight-track running was found. The "
-    "project is unchanged. 未能求得满足条件的直线运行起动状态。工程未修改。";
+    "No state was found in which the vehicle starts to run freely at this speed. The project is "
+    "unchanged. 未能求得车辆以该车速自由行驶的起动状态。工程未修改。";
 
 // The solvers leave out track irregularities.
 configuration::MechanicalAssemblyInput AssemblyInputOf(

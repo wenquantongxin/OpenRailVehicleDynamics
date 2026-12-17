@@ -254,7 +254,7 @@
 //     bilingual title, kind (text, number, file, files), required flag and accepted filename
 //     extensions, and keeps, a list of texts, possibly empty, naming what it leaves unchanged.
 //     Initial conditions offer solve_preload to a project without tyres, and
-//     solve_running_start when it has wheel-rail interfaces as well, in the root or an
+//     solve_running_start to one with tyres or wheel-rail interfaces, in the root or an
 //     instance.
 //     The project as a model tree is made from its records whatever
 //     check would say of them: every element of the outline is one node, exactly once. The nodes
@@ -413,9 +413,9 @@
 //     left without compressive support or the project cannot be assembled for it.
 //   solve_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
-//     Finds the pose, the velocities, the wheel loads and the series forces with which the
-//     vehicle starts to run straight on, and overwrites the stated ones as one edit. The rail
-//     vertical offset becomes zero; nominal forces stay.
+//     Finds the pose, the velocities, the wheel loads or lateral tyre forces and the series
+//     forces with which the vehicle starts to run freely, and overwrites the stated ones as one
+//     edit. The rail vertical offset becomes zero; nominal forces stay.
 //     Refused, changing nothing, when there is no such start or the project cannot be
 //     assembled for it. A project that check refuses can still be solved by either command.
 //

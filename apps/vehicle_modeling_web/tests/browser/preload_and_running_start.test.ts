@@ -61,6 +61,37 @@ test('the initial conditions offer the preload without a value and the running s
   await page.waitForFunction((value) => document.querySelector<HTMLInputElement>('[data-property="rail_profile_reference_vertical_offset_meters"] input')?.value === value, stated);
 });
 
+test('a vehicle on tyres is offered the running start alone, which puts it into its stored state', async (t) => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  await page.getByRole('button', { name: /VTT/ }).click();
+  await page.getByPlaceholder(/按名称筛选/).fill('car1_fl_spin');
+  const wheel = page.locator('[data-subject="element/revolute_joint:car1_fl_spin"] .row-label');
+  await wheel.click();
+  const rate = page.locator('[data-property="initial_state.angular_rate_radians_per_second"] input');
+  const stored = Number(await rate.inputValue());
+  await rate.fill('0');
+  await rate.press('Enter');
+  await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('[data-property="initial_state.angular_rate_radians_per_second"] input')?.disabled);
+  await page.getByPlaceholder(/按名称筛选/).fill('');
+
+  const globals = page.locator('[data-subject="settings/initial_conditions"] .row-label');
+  if (!await globals.isVisible()) await page.locator('[data-row="globals"] .row-label').click();
+  await globals.click();
+  const start = page.locator('form[data-command="solve_running_start"]');
+  await start.locator('.note-mark').hover();
+  await page.getByRole('tooltip').filter({ hasText: '整车侧移和摇头速度也由此求出。转向角和驱动力矩按零计算。' }).waitFor();
+  assert.equal(await page.locator('form[data-command="solve_preload"]').count(), 0);
+  await start.getByRole('spinbutton', { name: /车速/ }).fill('6');
+  await start.getByRole('button', { name: '求起动状态（弹簧预载荷不变）' }).click();
+  await start.getByRole('status').waitFor();
+
+  await page.getByPlaceholder(/按名称筛选/).fill('car1_fl_spin');
+  await wheel.click();
+  await page.waitForFunction(() => Number(document.querySelector<HTMLInputElement>('[data-property="initial_state.angular_rate_radians_per_second"] input')?.value) !== 0);
+  assert.ok(Math.abs(Number(await rate.inputValue()) - stored) < 1e-9);
+});
+
 test('an element keeps the preload component it is set to keep, which the calculation names below its button', async (t) => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin);

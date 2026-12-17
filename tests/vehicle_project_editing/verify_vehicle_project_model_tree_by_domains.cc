@@ -656,14 +656,17 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
                 wheel_rail.note.has_value() &&
                 wheel_rail.note->en == "Not configured" && wheel_rail.note->zh == "未配置",
             "the wheel-rail domain of a project without a contact record has rows or no note");
-    Require(DomainTitled(tree_without_contact, "Globals").children[2].actions.empty(),
-            "a vehicle on tyres offers the solves, which do not take it");
+    const auto offers_alone = [](const std::vector<ModelTreeNode>& tree, std::string_view command) {
+        const auto& actions = DomainTitled(tree, "Globals").children[2].actions;
+        return actions.size() == 1 &&
+               std::get<vehicle_project_editing::ModelTreeFormAction>(actions.front()).command ==
+                   command;
+    };
+    Require(offers_alone(tree_without_contact, "solve_running_start"),
+            "a vehicle on tyres does not offer the running start alone");
     without_contact.vehicle_definition.tyre_road_contacts.clear();
-    const auto tree_without_wheels = vehicle_project_editing::DescribeModelTree(without_contact);
-    const auto& without_wheels = DomainTitled(tree_without_wheels, "Globals").children[2].actions;
-    Require(without_wheels.size() == 1 &&
-                std::get<vehicle_project_editing::ModelTreeFormAction>(without_wheels.front())
-                        .command == "solve_preload",
+    Require(offers_alone(vehicle_project_editing::DescribeModelTree(without_contact),
+                         "solve_preload"),
             "a project without wheels does not offer the preload alone");
 
     // A project failing its check has the same tree.
