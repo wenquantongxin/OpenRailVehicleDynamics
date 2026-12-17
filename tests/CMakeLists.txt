@@ -1177,16 +1177,6 @@ target_include_directories(verify_preload PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(verify_preload PRIVATE orvd_equilibrium orvd_vehicle_project)
 add_test(NAME verify_preload COMMAND verify_preload ${CMAKE_SOURCE_DIR})
 
-# Where a vehicle comes to rest. Every result is assembled again, must not start
-# to move and has its wheel loads confirmed by the contact.
-add_executable(verify_static_equilibrium equilibrium/verify_static_equilibrium.cc)
-orvd_configure_first_party_target(verify_static_equilibrium)
-target_include_directories(verify_static_equilibrium PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(verify_static_equilibrium PRIVATE orvd_equilibrium orvd_vehicle_project)
-add_test(NAME verify_static_equilibrium
-         COMMAND verify_static_equilibrium ${CMAKE_SOURCE_DIR})
-set_tests_properties(verify_static_equilibrium PROPERTIES PROCESSORS 8)
-
 # How a rail vehicle starts to run freely. Every result is assembled as a start-up
 # state, may only change its speeds in one proportion, and is integrated once.
 add_executable(verify_straight_running_start equilibrium/verify_straight_running_start.cc)

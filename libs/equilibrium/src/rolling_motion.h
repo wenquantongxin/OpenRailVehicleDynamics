@@ -7,10 +7,10 @@
 namespace orvd::equilibrium::internal {
 
 // How a vehicle runs straight on while its wheels turn about their axles, in one pose.
-// Empty for a vehicle at rest. Free bodies turn in their own axes here, so that another
-// pose can only change the rates of joints between a wheel and what hangs on it.
+// Free bodies turn in their own axes here, so that another pose can only change the rates
+// of joints between a wheel and what hangs on it.
 struct RollingMotion {
-    double speed_meters_per_second{};
+    double speed_meters_per_second;
     Eigen::VectorXd nominal_wheel_speeds;
     // Generalized velocities: the bodies placed on the track running along it at
     // 1 m/s, then for every wheel its turning at 1 rad/s. What hangs on a wheel keeps

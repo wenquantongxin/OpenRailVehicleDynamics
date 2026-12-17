@@ -23,8 +23,9 @@ namespace orvd::equilibrium {
 //
 // The track has the same direction, grade and superelevation wherever a body of
 // the vehicle stands. The rail offset and the track irregularities are left out.
-// Stated series forces and wheel loads are not read; nominal forces are, as in
-// SolveStaticEquilibrium.
+// Stated series forces and wheel loads are not read. Nominal forces are: every
+// translational spring-damper and point-to-point hysteretic spring needs one, and
+// nothing else may have one.
 //
 // Returns the input in that state, ready to start from: with its positions, the
 // speeds of its bodies and joints, the wheel loads found there, zero series
@@ -35,9 +36,11 @@ namespace orvd::equilibrium {
 // themselves.
 //
 // Throws std::invalid_argument for a speed that is not positive, for a vehicle on
-// changing track or without wheels on rails, and where SolveStaticEquilibrium does.
-// Throws SolutionNotFound (solution_not_found.h) when no such state is found, and when
-// a wheel carries nothing in it.
+// changing track or without wheels on rails, and when the input cannot be assembled,
+// does not state every position and nominal force once, or carries a tyre. Throws
+// SolutionNotFound (solution_not_found.h) when no such state is found, naming what stays
+// furthest from it, and when a wheel carries nothing in it; up to 1e-12 of the total
+// weight counts as nothing.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveStraightRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second);
 

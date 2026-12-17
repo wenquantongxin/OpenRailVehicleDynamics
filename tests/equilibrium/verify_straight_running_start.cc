@@ -15,7 +15,7 @@
 #include <Eigen/Dense>
 
 #include "equilibrium/equilibrium_fixtures.h"
-#include "orvd/equilibrium/solve_static_equilibrium.h"
+#include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/equilibrium/solve_straight_running_start.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
@@ -24,7 +24,6 @@
 namespace {
 
 using namespace orvd::test;
-using orvd::equilibrium::SolveStaticEquilibrium;
 using orvd::equilibrium::SolveStraightRunningStart;
 
 constexpr double kSpeed = 60.0 / 3.6;  // of the library's start-up states
@@ -124,11 +123,19 @@ void CheckAgainstStoredStates(const std::filesystem::path& root) {
                        joints[i].angular_rate_radians_per_second, rounding,
                        name + ": the rate of " + joints[i].joint_name);
     }
-    // For IRW, SIMPACK keeps the pose of rest and offsets the rail by +2.4683e-9 m.
-    const auto irw = StandingDraft(root, "irw");
-    ExpectNear(Height(OnTrack(SolveStaticEquilibrium(irw), "carbody")) -
-                   Height(OnTrack(SolveStraightRunningStart(irw, kSpeed), "carbody")),
-               2.4683e-9, 1e-11, "irw runs higher than it stands");
+}
+
+// 12 t more in the car body press its four air springs of 230 kN/m. Height points down.
+void CheckLoad(const std::filesystem::path& root) {
+    const auto air_springs = [](const cfg::MechanicalAssemblyInput& start) {
+        return Height(OnTrack(start, "carbody")) - Height(OnTrack(start, "front_bogie_frame"));
+    };
+    const auto empty = StandingDraft(root, "gz18");
+    auto loaded = empty;
+    AddLoad(loaded, "carbody", 12000.0, 0.0);
+    ExpectNear(air_springs(SolveStraightRunningStart(loaded, kSpeed)) -
+                   air_springs(SolveStraightRunningStart(empty, kSpeed)),
+               12000.0 * kGravity / (4.0 * 230e3), 1e-9, "gz18: the air springs give way");
 }
 
 // 0.2 s are more than a turn of the wheels. The vehicle may not stir in them, and
@@ -429,6 +436,19 @@ void CheckRefusals(const std::filesystem::path& root) {
         std::get<cfg::FreeBodyStartupState>(body).track_station_meters += 1000.0;
     Expect(refusal(twisted).contains("one direction, grade and superelevation"),
            "a straight superelevation ramp is refused");
+    auto unstated = gz18;
+    auto& nominal_forces = unstated.blocks.front().translational_spring_dampers;
+    const std::string spring = nominal_forces.back().element_name;
+    nominal_forces.pop_back();
+    Expect(refusal(unstated).contains("'" + spring + "'"),
+           "an element without a nominal force is refused by name");
+    auto beside = gz18;
+    for (auto& body : beside.blocks.front().free_bodies)
+        std::get<cfg::FreeBodyStartupState>(body).lateral_offset_in_local_track_frame_meters += 1.0;
+    Expect(!RefusalOf<orvd::equilibrium::SolutionNotFound>(
+                [&] { (void)SolveStraightRunningStart(beside, kSpeed); })
+                .empty(),
+           "a vehicle beside its track finds no start");
     auto block = BlockOnSprings(400.0, Vector3d::Zero(), {Vector3d::Zero()});
     block.blocks.front().translational_spring_dampers.push_back({"spring0", Vector3d::Zero()});
     Expect(refusal(block).contains("wheels on rails"), "a body without wheels is refused");
@@ -454,6 +474,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     CheckAgainstStoredStates(argv[1]);
+    CheckLoad(argv[1]);
     CheckUnevenLoad(argv[1]);
     CheckWeldedToWheel(argv[1]);
     CheckOneIndependentWheel(argv[1]);

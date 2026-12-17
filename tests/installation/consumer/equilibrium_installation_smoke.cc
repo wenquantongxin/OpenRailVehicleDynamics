@@ -1,11 +1,8 @@
-// Hold a block by a spring through the installed equilibrium library alone: once
-// by the spring's preload, once by its deformation.
+// Hold a block by the preload of a spring through the installed equilibrium library alone.
 
 #include <cmath>
-#include <variant>
 
 #include "orvd/equilibrium/solve_preload.h"
-#include "orvd/equilibrium/solve_static_equilibrium.h"
 
 int main() {
     orvd::configuration::MechanicalAssemblyInput input{};
@@ -30,13 +27,8 @@ int main() {
     const double lift =
         -solution.nominal_forces.at(0).force_on_reference_end_in_reference_frame_newtons.z();
     const auto& left_over = solution.remaining_accelerations.at(0);
-    if (left_over.of_mass_center_in_world_meters_per_second_squared.norm() > 1e-9 ||
-        std::abs(lift - 2.0 * 9.81) > 1e-9)
-        return 1;
-
-    block.translational_spring_dampers.push_back({"spring", Eigen::Vector3d::Zero()});
-    const auto settled = orvd::equilibrium::SolveStaticEquilibrium(input);
-    const auto& body = std::get<orvd::configuration::WorldBodyInitialState>(
-        settled.blocks.at(0).free_bodies.at(0));
-    return std::abs(body.world_pose.position_meters.z() - 2.0 * 9.81 / 1e4) < 1e-12 ? 0 : 1;
+    return left_over.of_mass_center_in_world_meters_per_second_squared.norm() < 1e-9 &&
+                   std::abs(lift - 2.0 * 9.81) < 1e-9
+               ? 0
+               : 1;
 }
