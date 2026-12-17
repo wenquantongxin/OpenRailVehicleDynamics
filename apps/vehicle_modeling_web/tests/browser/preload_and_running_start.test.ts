@@ -18,11 +18,18 @@ test('the initial conditions offer the preload without a value and the running s
   const action = page.getByRole('combobox', { name: /Action 操作/ });
   await action.selectOption('solve_preload');
   const preload = page.locator('form[data-command="solve_preload"]');
-  await preload.getByText('覆盖已有数值').waitFor();
+  await preload.getByText('重算未指定保持的预载荷').waitFor();
   assert.equal(await preload.locator('input').count(), 0);
   await preload.getByRole('button', { name: /Apply/ }).click();
-  await preload.getByRole('status').filter({ hasText: '计算预载荷' }).waitFor();
+  const status = preload.getByRole('status').filter({ hasText: '计算预载荷' });
+  await status.waitFor();
+  const lines = await status.locator('p').allInnerTexts();
+  assert.equal(lines.length, 3);
+  assert.match(lines[1]!, /最大剩余平动加速度 \S+ m\/s², \S+$/);
+  assert.match(lines[2]!, /最大剩余转动加速度 \S+ rad\/s², \S+$/);
   assert.equal(await offset.inputValue(), stated);
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await status.waitFor({ state: 'detached' });
 
   await action.selectOption('solve_straight_running_start');
   const start = page.locator('form[data-command="solve_straight_running_start"]');

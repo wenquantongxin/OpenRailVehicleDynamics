@@ -123,12 +123,9 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
             .command = "solve_preload",
             .title = {"Calculate preloads", "计算预载荷"},
             .note = Title{
-                "Keeps the present pose and recalculates the preloads of all translational "
-                "spring-dampers and point-to-point hysteretic springs and the target load of "
-                "every wheel, overwriting the values stated except those set to be kept. Check the starting state or calculate it "
-                "anew before a run.",
-                "保持当前位姿，重算全部平动弹簧阻尼元件和点对点迟滞弹簧的预载荷以及各轮目标轮载，"
-                "覆盖已有数值，设为保持的除外。运行前请核对或重新求取起动状态。"},
+                "Keeps the present pose and recalculates the target wheel loads and the preloads "
+                "not set to be kept.",
+                "保持当前位姿，重算未指定保持的预载荷和各轮目标轮载。"},
             .keeps = KeptPreloads(project)});
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_straight_running_start",
@@ -138,9 +135,9 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
                 "Keeps the spring preloads and finds the pose, the velocities and the wheel loads "
                 "with which the vehicle starts to run straight on at this speed. Track "
                 "irregularities are left out; series forces and the vertical offset of the rails "
-                "are set to zero. In a run the speed may change with the motion.",
+                "are set to zero.",
                 "保持弹簧预载荷，按给定初速求取直线运行的起动位姿、速度和轮载。计算不计线路不平顺，"
-                "串联内力和钢轨竖向偏移写为零。仿真时车速可随运动变化。"}});
+                "串联内力和钢轨竖向偏移写为零。"}});
     }
     return row;
 }

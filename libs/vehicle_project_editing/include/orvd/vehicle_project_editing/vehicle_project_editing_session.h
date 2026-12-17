@@ -71,6 +71,17 @@ struct AddedSubsystem {
     bool adopted_contact_settings;
 };
 
+// The bodies that accelerate most, by the length of the vector, when the vehicle is released
+// from rest in its pose.
+struct LargestRemainingAccelerations {
+    struct OfBody {
+        std::string body_name;
+        double magnitude{};
+    };
+    OfBody of_mass_center_meters_per_second_squared;
+    OfBody angular_radians_per_second_squared;
+};
+
 struct RemovalConsequences {
     std::vector<vehicle_project::ElementReference> removed_elements;
     std::optional<Title> note{};
@@ -168,14 +179,13 @@ class VehicleProjectEditingSession {
                           const tyre_road_contact::Fe253Parameters& parameters);
 
     // Finds the nominal force of every translational spring-damper and point-to-point
-    // hysteretic spring and the wheel loads that hold the vehicle in its stated pose, and
-    // overwrites the stated ones in one edit. What a nominal force is set to keep stays as
-    // stated.
+    // hysteretic spring and the wheel loads that hold the vehicle in its stated pose, or come
+    // closest to it, and overwrites the stated ones in one edit. What a nominal force is set
+    // to keep stays as stated. Returns the accelerations left over.
     //
-    // Throws std::runtime_error when the forces found do not balance the vehicle or leave a
-    // wheel without compressive support, and what assembling the project throws. Nothing
-    // has changed then.
-    void SolvePreload();
+    // Throws std::runtime_error when the forces found leave a wheel without compressive
+    // support, and what assembling the project throws. Nothing has changed then.
+    LargestRemainingAccelerations SolvePreload();
 
     // Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
     // straight on at a speed, and overwrites the stated ones in one edit. Series forces and the

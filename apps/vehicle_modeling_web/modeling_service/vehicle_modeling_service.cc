@@ -403,18 +403,20 @@
 //     Refused when no tyre-road contact has that address.
 //
 //   solve_preload  {}
-//     result: {}
+//     result: {"report": [{"title": <title>, "text": "<amount, unit and body>"}, ...]}
 //     Finds the nominal force of every translational spring-damper and point-to-point
-//     hysteretic spring and the wheel loads that hold the vehicle in its stated pose, and
-//     overwrites the stated ones as one edit. What a nominal force is set to keep stays as
-//     stated.
+//     hysteretic spring and the wheel loads that hold the vehicle in its stated pose, or come
+//     closest to it, and overwrites the stated ones as one edit. What a nominal force is set
+//     to keep stays as stated. The report states the largest linear and the largest angular
+//     acceleration left over and their bodies. Refused, changing nothing, when a wheel is
+//     left without compressive support or the project cannot be assembled for it.
 //   solve_straight_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
 //     Finds the pose, the velocities and the wheel loads with which the vehicle starts to run
 //     straight on, and overwrites the stated ones as one edit. Series forces and the rail
 //     vertical offset become zero; nominal forces stay.
-//     Both are refused, changing nothing, when there is no such solution or the project cannot
-//     be assembled for it. A project that check refuses can still be solved.
+//     Refused, changing nothing, when there is no such start or the project cannot be
+//     assembled for it. A project that check refuses can still be solved by either command.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
@@ -631,6 +633,7 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -1380,6 +1383,15 @@ Json Accepted(const Json& id, const VehicleProjectEditingSession& session, Json 
                 {"result", std::move(result)}};
 }
 
+Json PreloadReport(const orvd::vehicle_project_editing::LargestRemainingAccelerations& largest) {
+    const auto& [linear, angular] = largest;
+    return Json::array(
+        {{{"title", {{"en", "Largest remaining linear acceleration"}, {"zh", "最大剩余平动加速度"}}},
+          {"text", std::format("{:.3g} m/s², {}", linear.magnitude, linear.body_name)}},
+         {{"title", {{"en", "Largest remaining angular acceleration"}, {"zh", "最大剩余转动加速度"}}},
+          {"text", std::format("{:.3g} rad/s², {}", angular.magnitude, angular.body_name)}}});
+}
+
 // The answer of a command accepted while nothing is open, which has no
 // session to describe.
 Json AcceptedWithNothingOpen(const Json& id, Json result) {
@@ -1918,8 +1930,8 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
             return Accepted(id, open_session, Json::object());
         }
         if (command == "solve_preload") {
-            open_session.SolvePreload();
-            return Accepted(id, open_session, Json::object());
+            const auto largest = open_session.SolvePreload();
+            return Accepted(id, open_session, {{"report", PreloadReport(largest)}});
         }
         if (command == "solve_straight_running_start") {
             open_session.SolveStraightRunningStart(

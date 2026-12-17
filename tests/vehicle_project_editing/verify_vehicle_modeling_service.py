@@ -670,7 +670,13 @@ def verify_preload_and_running_start(service_command, gz18):
     stated = value_of(spring, preload)
     service.accepted("set_property", subject=spring, property=preload, value=[0.0, 0.0, 0.0])
     solved = service.accepted("solve_preload")
-    assert (solved["result"], solved["revision"]) == ({}, 2)
+    def left_over(result):
+        linear, angular = result["report"]
+        assert (linear["title"]["zh"], angular["title"]["zh"]) == ("最大剩余平动加速度", "最大剩余转动加速度")
+        return [re.fullmatch(rf"(\S+) {unit}, (\S+)", line["text"]).groups()
+                for line, unit in ((linear, "m/s²"), (angular, "rad/s²"))]
+
+    assert solved["revision"] == 2 and all(float(amount) < 1e-9 for amount, _ in left_over(solved["result"]))
     assert math.dist(value_of(spring, preload), stated) < 1e-6
     solved = service.accepted("solve_straight_running_start", speed_meters_per_second=16.6666667)
     assert (solved["result"], solved["revision"]) == ({}, 3)
@@ -688,6 +694,16 @@ def verify_preload_and_running_start(service_command, gz18):
     assert refusal["message"].endswith("本次求得的车轮支承力未全部满足受压要求。工程未修改。")
     assert (refusal["subject"], refusal["property"]) == (None, None)
     assert service.accepted("get_outline")["revision"] == 4
+
+    # Without vertical springs in front, the car body starts to turn about the rear ones, 15.7 m
+    # behind. All else is solved all the same.
+    service.accepted("undo")
+    for name in ("front_left", "front_right"):
+        unsprung = {"element": {"kind": "translational_spring_damper", "name": name + "_air_spring"}}
+        service.accepted("set_property", subject=unsprung, property="stiffness_newtons_per_meter", value=[1e5, 1e5, 0])
+    (fall, falling), (turn, turning) = left_over(service.accepted("solve_preload")["result"])
+    assert falling == "front_carbody_interface_body" and "carbody" in turning
+    assert float(fall) > 1 and math.isclose(float(fall), 15.7 * float(turn), rel_tol=0.01)
 
     # The components an element keeps are named where the preloads are calculated.
     for axes in ("x", "y", "z", "xy", "xz", "yz", "xyz", "none"):

@@ -246,6 +246,26 @@ void VerifyConsist(const std::filesystem::path& root) {
             "the force between two cars did not reach the instance that declares it");
 }
 
+// Nothing holds the car body up. The rest of the vehicle is held, and all of it is taken.
+void VerifyUnsprungCarBody(const std::filesystem::path& root) {
+    auto unsprung = Example(root, "gz18/subsystem.json", "gz18.simulation.json");
+    double rest = 0.0;
+    for (const auto& body : unsprung.vehicle_definition.rigid_bodies)
+        if (!body.name.contains("carbody")) rest += body.mass_kilograms;
+    for (auto& spring : unsprung.vehicle_definition.translational_spring_dampers)
+        if (spring.name.ends_with("air_spring")) spring.stiffness_newtons_per_meter.z() = 0.0;
+    const double gravity = *unsprung.gravitational_acceleration_meters_per_second_squared;
+    VehicleProjectEditingSession session(std::move(unsprung), root);
+    const auto largest = session.SolvePreload();
+    const auto& linear = largest.of_mass_center_meters_per_second_squared;
+    Require(linear.body_name.contains("carbody") && std::abs(linear.magnitude - gravity) < 1e-9,
+            "the car body does not fall");
+    for (const auto& pair : session.project().initial_state.contact_carriers)
+        Require(std::abs(pair.left_support_force_newtons - rest * gravity / 8.0) < 1e-6 &&
+                    std::abs(pair.right_support_force_newtons - rest * gravity / 8.0) < 1e-6,
+                "the wheels do not carry what is left on them");
+}
+
 std::array<double, 2> CouplerForces(const VehicleProject& project) {
     const auto assembled = configuration::AssembleMechanicalSystem(InputOf(project));
     const auto& system = assembled.vehicle_system->system();
@@ -321,6 +341,29 @@ void VerifyCouplers(const std::filesystem::path& root, const std::filesystem::pa
                                  "coupler_12", -drawn_force, true} &&
                 std::abs(couplers()[1].axial_force_newtons - drawn_force) < 1e-6,
             "the kept preload of a coupler did not stay");
+
+    // With both set to keep none, they pull the middle car forward with 16 kN. What is left over
+    // accelerates each car as one body.
+    session.Undo();
+    for (const char* coupler : {"coupler_12", "coupler_23"}) {
+        const vehicle_project::ElementReference kept{
+            vehicle_project::ElementKind::kPointToPointHystereticSpring, coupler};
+        Require(session.SetSubjectProperty(kept, "initial_state.axial_force_newtons", 0.0)
+                        .has_value() &&
+                    session.SetSubjectProperty(kept, "initial_state.kept_by_preload",
+                                               vehicle_project_editing::PropertyToken{"yes"})
+                        .has_value(),
+                "a coupler could not be set to keep no preload");
+    }
+    const auto largest = session.SolvePreload();
+    double car_mass = 0.0;
+    for (const auto& body : session.project().subsystems[1].model.vehicle_definition.rigid_bodies)
+        car_mass += body.mass_kilograms;
+    const auto& linear = largest.of_mass_center_meters_per_second_squared;
+    Require(linear.body_name.starts_with("car_2/") &&
+                std::abs(linear.magnitude - 2.0 * drawn_force / car_mass) < 1e-9 &&
+                largest.angular_radians_per_second_squared.magnitude < 1e-9,
+            "the car between two pulling couplers does not accelerate as one body");
 }
 
 // The stated offset belongs to the rails there were. It is not read.
@@ -377,11 +420,6 @@ void VerifyRefusals(const std::filesystem::path& root) {
     std::ranges::find(bodies, "carbody", &configuration::VehicleRigidBodyDefinition::name)
         ->center_of_mass_in_body_frame_meters.y() = 2.0;
     refused(sideways, preload, "本次求得的车轮支承力未全部满足受压要求。工程未修改。");
-    // Nothing holds the car body up either. That comes first.
-    auto unsprung = sideways;
-    for (auto& spring : unsprung.vehicle_definition.translational_spring_dampers)
-        if (spring.name.ends_with("air_spring")) spring.stiffness_newtons_per_meter.z() = 0.0;
-    refused(unsprung, preload, "本次求得的预载荷未达到广义力平衡要求。工程未修改。");
     refused(sideways, start, "未能求得满足条件的直线运行起动状态。工程未修改。");
     refused(example, [](auto& session) { session.SolveStraightRunningStart(0.0); },
             "a vehicle starts to run at a positive speed");
@@ -402,6 +440,7 @@ int main(int argc, char** argv) {
         VerifyKeptComponent(argv[1]);
         VerifyConsist(argv[1]);
         VerifyCouplers(argv[1], argv[2]);
+        VerifyUnsprungCarBody(argv[1]);
         VerifyOtherRails(argv[1]);
         VerifyRefusals(argv[1]);
         std::puts("preload and running start of vehicle projects passed");

@@ -873,7 +873,6 @@ button.row-label {
 }
 
 .action-receipt {
-  margin: 0;
   color: var(--ok);
   overflow-wrap: anywhere;
 }
@@ -882,6 +881,7 @@ button.row-label {
   overflow-wrap: anywhere;
 }
 
+.action-receipt p,
 .action-keeps p,
 .action-keeps ul {
   margin: 0;

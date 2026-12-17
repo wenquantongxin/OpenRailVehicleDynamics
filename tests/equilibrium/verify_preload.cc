@@ -22,11 +22,10 @@
 namespace {
 
 using namespace orvd::test;
-using orvd::equilibrium::GeneralizedForceImbalance;
 using orvd::equilibrium::PreloadSolution;
+using orvd::equilibrium::RemainingAcceleration;
 using orvd::equilibrium::SolutionNotFound;
 using orvd::equilibrium::SolvePreload;
-using enum orvd::multibody_model::MechanicalCoordinateKind;
 
 // The upward force of a spring on the body at its reference end.
 double Lift(const PreloadSolution& solution, const std::string& element) {
@@ -36,13 +35,23 @@ double Lift(const PreloadSolution& solution, const std::string& element) {
     return -record.force_on_reference_end_in_reference_frame_newtons.z();
 }
 
-double Missing(const PreloadSolution& solution, const std::string& owner,
-               orvd::multibody_model::MechanicalCoordinateKind kind, int component) {
-    for (const GeneralizedForceImbalance& imbalance : solution.imbalances)
-        if (imbalance.owner_name == owner && imbalance.coordinate_kind == kind &&
-            imbalance.velocity_component == component)
-            return imbalance.missing_generalized_force;
-    return 0.0;
+bool Held(const PreloadSolution& solution) {
+    return std::ranges::all_of(
+        solution.remaining_accelerations, [](const RemainingAcceleration& body) {
+            return body.of_mass_center_in_world_meters_per_second_squared.norm() < 1e-7 &&
+                   body.angular_in_world_radians_per_second_squared.norm() < 1e-7;
+        });
+}
+
+// Down is +Z.
+void ExpectAcceleration(const PreloadSolution& solution, const std::string& name,
+                        const Vector3d& of_mass_center, const Vector3d& angular) {
+    const auto& body = *std::ranges::find(solution.remaining_accelerations, name,
+                                          &RemainingAcceleration::body_name);
+    ExpectNear((body.of_mass_center_in_world_meters_per_second_squared - of_mass_center).norm(),
+               0.0, 1e-9, name + ": linear acceleration");
+    ExpectNear((body.angular_in_world_radians_per_second_squared - angular).norm(), 0.0, 1e-9,
+               name + ": angular acceleration");
 }
 
 // Four legs leave one choice, the twist. The smallest forces are those linear in
@@ -53,7 +62,7 @@ void CheckFourLeggedBlock() {
     const std::vector<Vector3d> legs{{a, b, 0.0}, {a, -b, 0.0}, {-a, b, 0.0}, {-a, -b, 0.0}};
     auto input = BlockOnSprings(mass, centre, legs);
     const auto solution = SolvePreload(input);
-    Expect(solution.unknown_count == 4 && solution.rank == 3 && solution.imbalances.empty(),
+    Expect(solution.unknown_count == 4 && solution.rank == 3 && Held(solution),
            "four legs balance the block with one redundancy");
     const auto share = [&](const Vector3d& leg) {
         return weight / 4.0 *
@@ -98,7 +107,7 @@ void CheckKeptComponents() {
         bearers = {{"spring0", {0.0, 300.0, -lift}, {false, true, true}},
                    {"spring2", {0.0, -300.0, -lift}, {false, true, true}}};
         const auto solution = SolvePreload(input);
-        Expect(solution.unknown_count == 1 && solution.rank == 1 && solution.imbalances.empty(),
+        Expect(solution.unknown_count == 1 && solution.rank == 1 && Held(solution),
                "the bearers leave one unknown");
         for (const auto& bearer : bearers)
             Expect(std::ranges::contains(solution.nominal_forces, bearer),
@@ -139,7 +148,7 @@ void CheckHystereticSprings() {
     auto& stated = block.point_to_point_hysteretic_springs;
     stated = {{"hung/inner", 7.0, false}, {"outer", -7.0, false}};
     auto solution = SolvePreload(input);
-    Expect(solution.unknown_count == 2 && solution.rank == 1 && solution.imbalances.empty(),
+    Expect(solution.unknown_count == 2 && solution.rank == 1 && Held(solution),
            "two springs along one line balance the block with one redundancy");
     for (const char* element : {"hung/inner", "outer"})
         ExpectNear(tension(solution, element), weight / 2.0 - stretched, 1e-9 * weight,
@@ -148,7 +157,7 @@ void CheckHystereticSprings() {
     const cfg::PointToPointHystereticSpringNominalForce kept{"outer", 40.0, true};
     stated = {kept};
     solution = SolvePreload(input);
-    Expect(solution.unknown_count == 1 && solution.imbalances.empty() &&
+    Expect(solution.unknown_count == 1 && Held(solution) &&
                std::ranges::contains(solution.axial_nominal_forces, kept),
            "a kept spring is no unknown and comes back as stated");
     ExpectNear(tension(solution, "hung/inner"), weight - 2.0 * stretched - 40.0, 1e-9 * weight,
@@ -164,17 +173,37 @@ void CheckHystereticSprings() {
            "a kept name that is no spring is refused");
 }
 
-// One spring at 1 m from the mass centre can meet either the force or the moment.
-void CheckLeastImbalance() {
+// One spring at 1 m from the mass centre, where a rigid link would let the block swing about
+// it: f (1/m + 1/I) = g. The block's reference point is of no account.
+void CheckUnbalancedBlock() {
     constexpr double mass = 100.0, weight = mass * kGravity;
-    const auto solution = SolvePreload(BlockOnSprings(mass, Vector3d::Zero(), {{1.0, 0.0, 0.0}}));
-    ExpectNear(Lift(solution, "spring0"), weight / 2.0, 1e-9 * weight,
-               "force and moment over 1 m count alike");
-    Expect(solution.imbalances.size() == 2, "two equations stay out of balance");
-    ExpectNear(Missing(solution, "block", kFreeTranslation, 2), -weight / 2.0, 1e-9 * weight,
-               "half the weight still has to be lifted, against +Z");
-    ExpectNear(Missing(solution, "block", kFreeQuaternion, 1), -weight / 2.0, 1e-9 * weight,
-               "the spring's moment about +Y still has to be cancelled");
+    for (const Vector3d& centre : {Vector3d(0.0, 0.0, 0.0), Vector3d(0.4, -0.3, 1.2)}) {
+        auto input = BlockOnSprings(mass, centre, {centre + Vector3d::UnitX()});
+        input.blocks.front()
+            .mechanics.rigid_bodies.front()
+            .inertia_moments_about_center_of_mass_kilogram_square_meters.setConstant(3.0 * mass);
+        const auto solution = SolvePreload(input);
+        ExpectNear(Lift(solution, "spring0"), 0.75 * weight, 1e-9 * weight,
+                   "the spring holds the block as a rigid link would");
+        ExpectAcceleration(solution, "block", 0.25 * kGravity * Vector3d::UnitZ(),
+                           0.25 * kGravity * Vector3d::UnitY());
+    }
+}
+
+// Two blocks that only a spring between them holds fall side by side.
+void CheckFallingBlocks() {
+    auto input = EmptyInput();
+    auto& block = AddInstance(input);
+    for (const auto& [name, mass] : {std::pair{"heavy", 100.0}, std::pair{"light", 1.0}}) {
+        block.mechanics.rigid_bodies.push_back(Body(name, mass, Vector3d::Zero()));
+        block.free_bodies.push_back(AtWorld(name, Vector3d::Zero()));
+    }
+    block.mechanics.translational_spring_dampers.push_back(
+        VerticalSpring("spring", "heavy", "light"));
+    const auto solution = SolvePreload(input);
+    ExpectNear(Lift(solution, "spring"), 0.0, 1e-9, "the spring between two falling blocks");
+    for (const char* name : {"heavy", "light"})
+        ExpectAcceleration(solution, name, kGravity * Vector3d::UnitZ(), Vector3d::Zero());
 }
 
 // An arm and a body that nothing holds up, and the ways the arm's hinge can be
@@ -201,12 +230,12 @@ void CheckSystemWithoutUnknowns() {
 
     block.revolute_joints.pop_back();
     const auto solution = SolvePreload(input);
-    Expect(solution.unknown_count == 0 && solution.rank == 0 && solution.imbalances.size() == 2,
-           "nothing can hold a bare arm or body");
-    ExpectNear(Missing(solution, "a/hinge", kRevolute, 0), mass * kGravity * arm, 1e-9,
-               "the hinge lacks the moment of the weight");
-    ExpectNear(Missing(solution, "a.hinge", kFreeTranslation, 2), -mass * kGravity, 1e-9,
-               "the body lacks its weight");
+    Expect(solution.unknown_count == 0 && solution.rank == 0, "nothing can hold a bare arm or body");
+    // The arm's radius of gyration is 1 m.
+    const double swing = kGravity * arm / (1.0 + arm * arm);
+    ExpectAcceleration(solution, "a/arm", swing * arm * Vector3d::UnitZ(),
+                       -swing * Vector3d::UnitY());
+    ExpectAcceleration(solution, "a.hinge", kGravity * Vector3d::UnitZ(), Vector3d::Zero());
 }
 
 // A level spring cannot lift a slider, although its direction is off by rounding.
@@ -225,8 +254,7 @@ void CheckSpringWithoutEffect() {
     const auto solution = SolvePreload(input);
     Expect(solution.unknown_count == 1 && solution.rank == 0 && Lift(solution, "spring") == 0.0,
            "a spring across the guide gets no force");
-    ExpectNear(Missing(solution, "guide", kPrismatic, 0), -mass * kGravity, 1e-9,
-               "the guide still lacks the whole weight");
+    ExpectAcceleration(solution, "slider", kGravity * Vector3d::UnitZ(), Vector3d::Zero());
 }
 
 // Two instances with the same local names, and a spring between them.
@@ -246,7 +274,7 @@ void CheckInstancesAndConnections() {
 
     // a/spring - link = upper and b/spring + link = lower.
     const auto solution = SolvePreload(input);
-    Expect(solution.unknown_count == 3 && solution.rank == 2 && solution.imbalances.empty(),
+    Expect(solution.unknown_count == 3 && solution.rank == 2 && Held(solution),
            "the connection takes part in one common balance");
     const double link = (lower - upper) / 3.0;
     ExpectNear(Lift(solution, "link"), link, 1e-6,
@@ -267,7 +295,7 @@ void CheckWheelSupports(const std::filesystem::path& root) {
     for (const double height : {0.42, 0.52}) {
         const auto solution = SolvePreload(Wheelset(root, mass, 0.15, height));
         Expect(solution.support_forces.size() == 1 && solution.unknown_count == 2 &&
-                   solution.rank == 2 && solution.imbalances.empty() &&
+                   solution.rank == 2 && Held(solution) &&
                    solution.support_forces.front().station_reference_body_name == "axle",
                "two supports hold a wheelset, on the rail or above it");
         const auto& wheels = solution.support_forces.front();
@@ -284,15 +312,17 @@ void CheckWheelSupports(const std::filesystem::path& root) {
                    (void)SolvePreload(Wheelset(root, mass, centre, 0.42));
                }).contains("'left_wheel'"),
                "a wheel that would carry nothing, or pull, is refused by name");
-    // Nothing keeps this one from pitching. Its supports hold nothing either way.
-    auto pitching = Wheelset(root, mass, 1.2 * datum, 0.42);
-    pitching.blocks.front()
-        .mechanics.rigid_bodies.front()
-        .center_of_mass_in_body_frame_meters.x() = 0.1;
-    const auto unbalanced = SolvePreload(pitching);
-    Expect(unbalanced.imbalances.size() == 1 &&
-               unbalanced.support_forces.front().left_support_force_newtons < 0.0,
-           "the missing balance comes before the pulling wheel");
+    // Nothing keeps these from pitching about the axle, and a pulling wheel is refused as well.
+    const auto pitching = [&](double centre) {
+        auto wheelset = Wheelset(root, mass, centre, 0.42);
+        auto& body = wheelset.blocks.front().mechanics.rigid_bodies.front();
+        body.center_of_mass_in_body_frame_meters.x() = 0.1;
+        return wheelset;
+    };
+    Expect(!Held(SolvePreload(pitching(0.0))), "a wheelset that starts to pitch is solved");
+    Expect(RefusalOf<SolutionNotFound>([&] { (void)SolvePreload(pitching(1.2 * datum)); })
+               .contains("'left_wheel'"),
+           "a pulling wheel is refused out of balance");
 }
 
 cfg::MechanicalAssemblyInput DraftOf(const std::filesystem::path& root, const char* vehicle) {
@@ -310,7 +340,7 @@ void CheckVehicle(const std::filesystem::path& root, const char* vehicle, int un
     const auto solution = SolvePreload(DraftOf(root, vehicle));
     const std::string name(vehicle);
     Expect(solution.unknown_count == unknown_count && solution.rank == rank, name + ": redundancy");
-    Expect(solution.imbalances.empty(), name + ": every equation is met");
+    Expect(Held(solution), name + ": nothing accelerates");
     for (const auto& record : solution.nominal_forces) {
         Vector3d expected = Vector3d::Zero();
         for (const auto& [stage, vertical] : vertical_by_stage)
@@ -348,6 +378,26 @@ cfg::MechanicalAssemblyInput EccentricDraftOf(const std::filesystem::path& root,
     return draft;
 }
 
+// A body beside the vehicle that nothing holds falls, and the vehicle is held as before.
+void CheckFallingBodyBesideVehicle(const std::filesystem::path& root) {
+    auto draft = DraftOf(root, "gz18");
+    const auto alone = SolvePreload(draft);
+    auto& block = draft.blocks.front();
+    block.mechanics.rigid_bodies.push_back(Body("box", 50.0, Vector3d::Zero()));
+    auto& placed = block.free_bodies.emplace_back(
+        std::get<cfg::FreeBodyStartupState>(block.free_bodies.front()));
+    std::get<cfg::FreeBodyStartupState>(placed).body_name = "box";
+    const auto beside = SolvePreload(draft);
+    Expect(std::ranges::equal(alone.nominal_forces, beside.nominal_forces,
+                              [](const auto& a, const auto& b) {
+                                  return (a.force_on_reference_end_in_reference_frame_newtons -
+                                          b.force_on_reference_end_in_reference_frame_newtons)
+                                             .norm() < 1e-6;
+                              }),
+           "a falling box changes the preloads of the vehicle beside it");
+    ExpectAcceleration(beside, "box", kGravity * Vector3d::UnitZ(), Vector3d::Zero());
+}
+
 // Load moves from the left wheels to the right ones.
 void CheckEccentricCarBody(const std::filesystem::path& root, const char* vehicle) {
     auto draft = EccentricDraftOf(root, vehicle);
@@ -358,7 +408,7 @@ void CheckEccentricCarBody(const std::filesystem::path& root, const char* vehicl
                   (pair.right_support_force_newtons - pair.left_support_force_newtons);
     const double expected = CarBodyOf(draft).mass_kilograms * kGravity * kOffset;
     const std::string name(vehicle);
-    Expect(solution.imbalances.empty(), name + ": an eccentric car body is balanced");
+    Expect(Held(solution), name + ": an eccentric car body is balanced");
     ExpectNear(moment, expected, 1e-6 * expected, name + ": the wheels cancel its roll moment");
 }
 
@@ -369,7 +419,7 @@ void CheckKeptAirSpringAgainstSimpack(const std::filesystem::path& root) {
     draft.blocks.front().translational_spring_dampers = {
         {"front_left_air_spring", {999.0, 2000.0, 60000.0}, {false, true, true}}};
     const auto solution = SolvePreload(draft);
-    Expect(solution.unknown_count == 50 && solution.rank == 43 && solution.imbalances.empty(),
+    Expect(solution.unknown_count == 50 && solution.rank == 43 && Held(solution),
            "the GZ18 is balanced without the two components the air spring keeps");
     const std::vector<std::pair<std::string_view, Vector3d>> simpack{
         {"front_left_air_spring", {0.0, 2000.0, 60000.0}},
@@ -442,12 +492,14 @@ int main(int argc, char** argv) {
     CheckFourLeggedBlock();
     CheckKeptComponents();
     CheckHystereticSprings();
-    CheckLeastImbalance();
+    CheckUnbalancedBlock();
+    CheckFallingBlocks();
     CheckSystemWithoutUnknowns();
     CheckSpringWithoutEffect();
     CheckInstancesAndConnections();
     CheckWheelSupports(argv[1]);
     CheckLibraryVehicles(argv[1]);
+    CheckFallingBodyBesideVehicle(argv[1]);
     if (failure_count != 0) return 1;
     std::printf("PASS fixed-geometry preload\n");
     return 0;

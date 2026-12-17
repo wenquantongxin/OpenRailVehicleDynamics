@@ -29,7 +29,10 @@ int main() {
     const auto solution = orvd::equilibrium::SolvePreload(input);
     const double lift =
         -solution.nominal_forces.at(0).force_on_reference_end_in_reference_frame_newtons.z();
-    if (!solution.imbalances.empty() || std::abs(lift - 2.0 * 9.81) > 1e-9) return 1;
+    const auto& left_over = solution.remaining_accelerations.at(0);
+    if (left_over.of_mass_center_in_world_meters_per_second_squared.norm() > 1e-9 ||
+        std::abs(lift - 2.0 * 9.81) > 1e-9)
+        return 1;
 
     block.translational_spring_dampers.push_back({"spring", Eigen::Vector3d::Zero()});
     const auto settled = orvd::equilibrium::SolveStaticEquilibrium(input);

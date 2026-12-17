@@ -12,12 +12,6 @@
 namespace orvd::vehicle_project_editing {
 namespace {
 
-// A solver names the equation that stays furthest from balance. The fault may lie
-// elsewhere, so that these say only what was not reached.
-constexpr char kUnbalanced[] =
-    "The calculated preloads and wheel loads do not satisfy generalized force balance at the "
-    "current pose. The project is unchanged. "
-    "当前位姿下，本次求得的预载荷未达到广义力平衡要求。工程未修改。";
 constexpr char kWheelsWithoutSupport[] =
     "At least one calculated wheel support force does not meet the compression requirement. "
     "The project is unchanged. 本次求得的车轮支承力未全部满足受压要求。工程未修改。";
@@ -37,17 +31,25 @@ configuration::MechanicalAssemblyInput AssemblyInputOf(
 
 }  // namespace
 
-void VehicleProjectEditingSession::SolvePreload() {
+LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
     auto edited = project_;
+    LargestRemainingAccelerations largest;
     try {
         const auto solution = equilibrium::SolvePreload(AssemblyInputOf(edited));
-        if (!solution.imbalances.empty()) throw std::runtime_error(kUnbalanced);
+        const auto raise = [](auto& most, const std::string& body, double magnitude) {
+            if (most.body_name.empty() || magnitude > most.magnitude) most = {body, magnitude};
+        };
+        for (const auto& [body, linear, angular] : solution.remaining_accelerations) {
+            raise(largest.of_mass_center_meters_per_second_squared, body, linear.norm());
+            raise(largest.angular_radians_per_second_squared, body, angular.norm());
+        }
         vehicle_project::RecordPreload(edited, solution.nominal_forces, solution.axial_nominal_forces,
                                        solution.support_forces);
     } catch (const equilibrium::SolutionNotFound&) {
         throw std::runtime_error(kWheelsWithoutSupport);
     }
     AdoptEdit(std::move(edited));
+    return largest;
 }
 
 void VehicleProjectEditingSession::SolveStraightRunningStart(double speed_meters_per_second) {

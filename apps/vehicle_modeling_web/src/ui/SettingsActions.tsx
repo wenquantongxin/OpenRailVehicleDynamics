@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
 
 import type { CommandAction, CommandFormField } from '../service/vehicle_modeling_service_protocol.ts';
-import type { SessionState } from '../session/vehicle_editing_session.ts';
+import type { AppliedCommand, SessionState } from '../session/vehicle_editing_session.ts';
 import { ActionRefusal } from './ActionRefusal.tsx';
 import { BilingualTitleText, titleText } from './BilingualTitleText.tsx';
 import { ChoiceSelect } from './TokenChoiceSelect.tsx';
 
-export type ApplySettingsAction = (command: string, args: Record<string, unknown>) => Promise<number | null>;
+export type ApplySettingsAction = (command: string, args: Record<string, unknown>) => Promise<AppliedCommand | null>;
 
 async function readFields(fields: readonly CommandFormField[], values: FormData) {
   const args: Record<string, unknown> = {};
@@ -35,7 +35,7 @@ export function SettingsActions(props: {
   const [command, setCommand] = useState<string>();
   const [choice, setChoice] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<{ revision: number; detail: string } | null>(null);
+  const [receipt, setReceipt] = useState<AppliedCommand & { detail: string } | null>(null);
   const action = props.actions.length === 1 ? props.actions[0] : props.actions.find((item) => item.command === command);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -47,12 +47,12 @@ export function SettingsActions(props: {
     setReceipt(null);
     try {
       const args = 'fields' in action ? await readFields(action.fields, values) : { [action.parameter]: choice };
-      const revision = await props.onApply(action.command, args);
-      if (revision === null) return;
+      const applied = await props.onApply(action.command, args);
+      if (applied === null) return;
       const first = values.values().next().value;
       const detail = 'fields' in action ? (first instanceof File ? first.name : first)
         : action.options.find((option) => option.value === choice)?.label;
-      setReceipt({ revision, detail: detail ?? titleText(action.title) });
+      setReceipt({ ...applied, detail: detail ?? titleText(action.title) });
       form.reset();
       setChoice(undefined);
     } finally {
@@ -80,7 +80,10 @@ export function SettingsActions(props: {
       </label>}
       <button type="submit" className="chip" disabled={!('fields' in action) && choice === undefined}>Apply 应用</button>
       <ActionRefusal refusal={props.refusal} source={action.command} />
-      {receipt?.revision === props.revision && <p className="action-receipt" role="status">Applied 已应用 · {receipt.detail}</p>}
+      {receipt?.revision === props.revision && <div className="action-receipt" role="status">
+        <p>Applied 已应用 · {receipt.detail}</p>
+        {receipt.report.map((line) => <p key={line.title.en}><BilingualTitleText title={line.title} /> {line.text}</p>)}
+      </div>}
       {'fields' in action && action.keeps.length > 0 && <div className="action-keeps">
         <p>Elements with kept preloads 保持预载荷的元件 · {action.keeps.length}</p>
         <ul>{action.keeps.map((kept) => <li key={kept}>{kept}</li>)}</ul>

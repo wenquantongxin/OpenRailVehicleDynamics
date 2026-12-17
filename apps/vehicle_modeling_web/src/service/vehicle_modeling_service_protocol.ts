@@ -109,6 +109,11 @@ export interface CommandFormField {
   accept: string;
 }
 
+export interface CommandReportLine {
+  title: BilingualTitle;
+  text: string;
+}
+
 /** A choice, or a form whose note says what applying it changes, with a list of any length of what it keeps. */
 export type CommandAction = { command: string; title: BilingualTitle } & (
   { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[]; note: BilingualTitle | null; keeps: string[] }
@@ -692,6 +697,13 @@ function readCommandField(item: unknown): CommandFormField {
   if (kind !== 'text' && kind !== 'number' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
   const title = readTitle(field(item, 'title', name), name);
   return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
+}
+
+/** What a command says of its result, which most leave out. */
+export function readCommandReport(result: unknown): CommandReportLine[] {
+  return typeof result === 'object' && result !== null && 'report' in result
+    ? list(result.report, 'report').map((line) => ({
+      title: readTitle(field(line, 'title', 'report'), 'report.title'), text: text(field(line, 'text', 'report'), 'report.text') })) : [];
 }
 
 function readCommandAction(action: unknown, key: string): CommandAction {

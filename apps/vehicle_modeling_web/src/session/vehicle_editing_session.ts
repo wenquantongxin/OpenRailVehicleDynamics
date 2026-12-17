@@ -11,6 +11,7 @@ import {
   type SequenceLocation,
   type PlotRange,
   readCheckReport,
+  readCommandReport,
   readCreatedElement,
   readEditedSubject,
   readElementKinds,
@@ -34,6 +35,7 @@ import {
   type Attachment,
   type AttachmentSetting,
   type BilingualTitle,
+  type CommandReportLine,
   type CheckReport,
   type CreationOffer,
   type CurvePoint,
@@ -138,6 +140,11 @@ export interface EditRefusal {
 
 /** Sets one property of a subject; resolves to whether the service accepted the edit. */
 export type SetProperty = (subject: PropertySubject, property: string, value: EditValue) => Promise<boolean>;
+
+export interface AppliedCommand {
+  revision: number;
+  report: CommandReportLine[];
+}
 
 export type JobAction = { command: 'start_job' } | { command: 'cancel_job' | 'clear_job'; job_id: number };
 
@@ -796,9 +803,9 @@ export class VehicleEditingSession {
     });
   }
 
-  /** Returns the revision the command applied to the draft, or null if it was not applied. */
-  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<number | null> {
-    let applied: number | null = null;
+  /** Returns the revision the command applied to the draft and its report, or null if it was not applied. */
+  applyCommand(command: string, args: Readonly<Record<string, unknown>> = {}): Promise<AppliedCommand | null> {
+    let applied: AppliedCommand | null = null;
     return this.enqueueOnShownProject(async () => {
       const history = command === 'undo' || command === 'redo';
       const selected = this.current.selection;
@@ -810,7 +817,7 @@ export class VehicleEditingSession {
       const result = answer.result as { subject?: PropertySubject | null };
       const selection = history && result.subject !== undefined ? result.subject : selected;
       this.publish({ ...clearedFeedback, ...(await this.readProject(selection)) });
-      applied = openSession(answer).revision;
+      applied = { revision: openSession(answer).revision, report: readCommandReport(answer.result) };
     }).then(() => applied);
   }
 

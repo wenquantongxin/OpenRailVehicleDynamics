@@ -1,5 +1,6 @@
 #include "orvd/equilibrium/solve_preload.h"
 
+#include <Eigen/Cholesky>
 #include <Eigen/QR>
 #include <algorithm>
 #include <array>
@@ -21,13 +22,13 @@ using Eigen::Vector3d;
 using Eigen::VectorXd;
 using multibody_model::MultibodyModel;
 
-// The imbalances worth reporting, of the total weight and with moments taken
-// over 1 m.
-constexpr double kBalanceTolerance = 1e-9;
-
-// A unit force acts on a coordinate with its direction cosine or its lever arm
-// in metres. Effects this small are rounding.
+// A unit force acts on a coordinate with its direction cosine or its lever arm in
+// metres. A force whose whole effect is this small acts on nothing but by rounding.
 constexpr double kNegligibleEffect = 1e-10;
+
+// Of the largest pivot. What is left of a dependent force is rounding, some 1e-16, and
+// the pivots of independent ones spread with the square root of the masses they move.
+constexpr double kNegligiblePivot = 1e-10;
 
 using TranslationalForce = configuration::TranslationalSpringDamperNominalForce;
 using AxialForce = configuration::PointToPointHystereticSpringNominalForce;
@@ -94,19 +95,24 @@ VectorXd CalcUnitSupport(const internal::WheelSupport& support, const MultibodyM
     return generalized_force;
 }
 
-std::vector<GeneralizedForceImbalance> ListImbalances(const MechanicalAssemblyInput& input,
-                                                      const MultibodyModel& model,
-                                                      const VectorXd& residual, double tolerance) {
-    std::vector<GeneralizedForceImbalance> imbalances;
-    for (const auto& block : model.coordinate_blocks())
-        for (int component = 0; component < block.velocities.size(); ++component) {
-            const double missing = residual[block.velocities.start() + component];
-            if (std::abs(missing) > tolerance)
-                imbalances.push_back(
-                    {configuration::CoordinateOwnerAddress(input, model, block), block.kind,
-                     component, missing});
+// Of a system at rest, whose points accelerate with their Jacobians alone.
+std::vector<RemainingAcceleration> CalcBodyAccelerations(
+    const MechanicalAssemblyInput& input, const MultibodyModel& model,
+    const multibody_model::MultibodyEvaluationContext& context,
+    const VectorXd& generalized_accelerations) {
+    std::vector<RemainingAcceleration> accelerations;
+    const auto columns = generalized_accelerations.size();
+    Eigen::MatrixXd angular(3, columns), linear(3, columns);
+    VisitDefinitions(input, [&](const auto& mechanics) {
+        for (const auto& body : mechanics.rigid_bodies) {
+            model.CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
+                context, model.GetRigidBodyByName(SolverObjectName(body.name)),
+                body.center_of_mass_in_body_frame_meters, &angular, &linear);
+            accelerations.push_back({body.name, linear * generalized_accelerations,
+                                     angular * generalized_accelerations});
         }
-    return imbalances;
+    });
+    return accelerations;
 }
 
 }  // namespace
@@ -196,17 +202,24 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input) {
         applied.col(component_count + static_cast<Eigen::Index>(i)) =
             CalcUnitSupport(supports[i], model, multibody.context());
 
+    Eigen::MatrixXd mass_matrix(at_rest.size(), at_rest.size());
+    model.CalcGeneralizedMassMatrix(multibody.context(), mass_matrix);
+    const Eigen::LLT<Eigen::MatrixXd> mass(mass_matrix);
+    if (mass.info() != Eigen::Success)
+        throw std::invalid_argument("the mass matrix of the system is not positive definite");
+
+    // With M = L L^T, r^T M^-1 r is the square of L^-1 r.
     solution.unknown_count = static_cast<int>(unknown_count);
     VectorXd unknowns = VectorXd::Zero(unknown_count);
-    const double largest_effect =
-        applied.size() == 0 ? 0.0 : applied.colwise().norm().maxCoeff();
-    if (largest_effect > kNegligibleEffect) {
+    if (unknown_count > 0) {
+        Eigen::MatrixXd weighted = mass.matrixL().solve(applied);
+        for (Eigen::Index column = 0; column < unknown_count; ++column)
+            if (applied.col(column).norm() < kNegligibleEffect) weighted.col(column).setZero();
         Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> decomposition;
-        // The threshold is taken relative to the largest pivot.
-        decomposition.setThreshold(kNegligibleEffect * std::max(1.0, 1.0 / largest_effect));
-        decomposition.compute(applied);
+        decomposition.setThreshold(kNegligiblePivot);
+        decomposition.compute(weighted);
         solution.rank = static_cast<int>(decomposition.rank());
-        unknowns = decomposition.solve(start.Residual());
+        unknowns = decomposition.solve(mass.matrixL().solve(start.Residual()));
     }
 
     for (Eigen::Index column = 0; column < component_count; ++column)
@@ -220,12 +233,14 @@ PreloadSolution SolvePreload(const MechanicalAssemblyInput& input) {
                                        block.wheel_pair_target_support_forces.begin(),
                                        block.wheel_pair_target_support_forces.end());
 
-    // The imbalance of the solution as it is recorded.
+    internal::RequireLoadedWheels(loads, weight, input);
+
+    // Under the solution as it is recorded. The residual is the force still missing.
     const auto support_count = static_cast<Eigen::Index>(supports.size());
-    const VectorXd residual = balance().Residual() - applied.rightCols(support_count) *
-                                                         unknowns.tail(support_count);
-    solution.imbalances = ListImbalances(input, model, residual, kBalanceTolerance * weight);
-    if (solution.imbalances.empty()) internal::RequireLoadedWheels(loads, weight, input);
+    const VectorXd missing = balance().Residual() - applied.rightCols(support_count) *
+                                                        unknowns.tail(support_count);
+    solution.remaining_accelerations =
+        CalcBodyAccelerations(input, model, multibody.context(), -mass.solve(missing));
     return solution;
 }
 
