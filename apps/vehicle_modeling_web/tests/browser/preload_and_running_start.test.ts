@@ -80,7 +80,7 @@ test('a vehicle on tyres is offered the running start alone, which puts it into 
   await globals.click();
   const start = page.locator('form[data-command="solve_running_start"]');
   await start.locator('.note-mark').hover();
-  await page.getByRole('tooltip').filter({ hasText: '整车侧移和摇头速度也由此求出。转向角和驱动力矩按零计算。' }).waitFor();
+  await page.getByRole('tooltip').filter({ hasText: /按所填车速求自由行驶时的位姿、速度、力元的初始内力和轮胎横向力。$/ }).waitFor();
   assert.equal(await page.locator('form[data-command="solve_preload"]').count(), 0);
   await start.getByRole('spinbutton', { name: /车速/ }).fill('6');
   await start.getByRole('button', { name: '求起动状态（弹簧预载荷不变）' }).click();

@@ -142,10 +142,8 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
                 has_tyres
                     ? Title{"Finds the pose, the velocities, the initial internal forces of force "
                             "elements and the lateral tyre forces for running freely at the stated "
-                            "speed, and with them how fast the whole vehicle drifts and turns. "
-                            "Steering angles and drive torques are taken to be zero.",
-                            "按所填车速求自由行驶时的位姿、速度、力元的初始内力和轮胎横向力。整车侧移和"
-                            "摇头速度也由此求出。转向角和驱动力矩按零计算。"}
+                            "speed.",
+                            "按所填车速求自由行驶时的位姿、速度、力元的初始内力和轮胎横向力。"}
                     : Title{"Finds the pose, the velocities, the target wheel loads and the initial "
                             "internal forces of force elements for running straight on at the stated "
                             "speed. Track irregularities are left out. The rail profile vertical "
