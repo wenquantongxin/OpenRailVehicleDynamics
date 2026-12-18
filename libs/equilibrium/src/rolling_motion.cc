@@ -227,7 +227,6 @@ internal::RollingMotion internal::CalcRollingMotion(const VehicleAtRest& vehicle
 VectorXd internal::CalcTurningAccelerations(const VehicleAtRest& vehicle, const VectorXd& speeds,
                                             const VectorXd& velocities) {
     VectorXd accelerations = VectorXd::Zero(velocities.size());
-    if (!HasTyres(vehicle.input)) return accelerations;
     const Vector3d turning = speeds[2] * kUp;
     VisitFreeBodies(vehicle.assembled->model(), [&](RigidBodyHandle, int start) {
         for (const int part : {start, start + 3})

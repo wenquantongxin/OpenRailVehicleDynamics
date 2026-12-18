@@ -160,12 +160,9 @@ void RequireBalance(const VehicleAtRest& vehicle, const SteadyState& state) {
 //     hold p + r(q + p) = 0,   r: the missing force,
 //
 // to first order. The springs `hold` tie every coordinate to where it is. Stiff
-// ones make the step short, also for a wheel above its rail, which has no
-// stiffness of its own; soft ones make it Newton's.
+// ones make the step short; soft ones make it Newton's.
 SteadyState Settle(RollingVehicle& system, double total_weight) {
-    // A free fall is linear and would be accepted at any length. Less than the
-    // height of a flange keeps a wheel from passing through the rail between two
-    // evaluations.
+    // Limit each component of a trial step to 0.02 m or 0.02 rad.
     constexpr double kLongestStep = 0.02;
     // Over a step this short a force changes only little, unless it jumps.
     constexpr double kShortStep = 1e-6;
@@ -182,9 +179,9 @@ SteadyState Settle(RollingVehicle& system, double total_weight) {
         const VectorXd step = held.partialPivLu().solve(-state.missing_force);
 
         // Take a step only if it runs against the missing force and if, along it,
-        // no more is left of its equation than there was at the start. Where a
-        // contact patch splits in two, the force jumps, and even a short step may
-        // find the vehicle driven on harder than before. Then go across.
+        // no more is left of its equation than there was at the start. A step no
+        // longer than kShortStep is taken also when the vehicle is driven on along
+        // it, however hard.
         const double drive = -state.missing_force.dot(step);
         std::optional<SteadyState> next;
         if (drive > 0.0 && Largest(step) <= kLongestStep) {

@@ -36,8 +36,9 @@ struct RollingMotion {
 [[nodiscard]] RollingMotion CalcRollingMotion(const VehicleAtRest& vehicle,
                                               double speed_meters_per_second);
 
-// The generalized accelerations of a vehicle that keeps all speeds of its rolling motion. The
-// velocities of free bodies are given in the world's axes and turn with it.
+// The generalized accelerations of a vehicle on a road that keeps all speeds of its rolling
+// motion, the third being its turning about the vertical. The velocities of free bodies are given
+// in the world's axes and turn with it.
 [[nodiscard]] Eigen::VectorXd CalcTurningAccelerations(const VehicleAtRest& vehicle,
                                                        const Eigen::VectorXd& speeds,
                                                        const Eigen::VectorXd& velocities);

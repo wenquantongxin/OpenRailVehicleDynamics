@@ -38,7 +38,7 @@ struct PreloadSolution {
 // Every translational spring-damper and point-to-point hysteretic spring needs a
 // stated nominal force, if only of zero, and nothing else may have one. What is marked
 // or has no stiffness stays as stated and acts as a given force. Stated series forces,
-// wheel loads and rates, and the rail offset, have no influence.
+// wheel loads and rates have no influence.
 //
 // The unknown forces are those that ideal rigid constraints in their place would
 // exert: they minimize r^T M^-1 r, with the generalized force r left over and the
