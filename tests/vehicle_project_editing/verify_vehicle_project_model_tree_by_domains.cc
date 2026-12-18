@@ -315,20 +315,20 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
 
     // The settings rows and the rows not provided yet.
     const ModelTreeNode& globals = DomainTitled(tree, "Globals");
-    Require(globals.children.size() == 5 &&
-                SettingsOf(globals.children[0]) == ProjectSettings::kGravity &&
-                SettingsOf(globals.children[1]) == ProjectSettings::kVehicleIdentity &&
-                globals.children[1].title == Title{.en = "Model identity", .zh = "模型标识"} &&
-                globals.children[1].note == Title{.en = "Save as gives the model both names.",
+    Require(globals.children.size() == 5 && globals.children[0].key == "views" &&
+                !globals.children[0].provided &&
+                SettingsOf(globals.children[1]) == ProjectSettings::kGravity &&
+                SettingsOf(globals.children[2]) == ProjectSettings::kVehicleIdentity &&
+                globals.children[2].title == Title{.en = "Model identity", .zh = "模型标识"} &&
+                globals.children[2].note == Title{.en = "Save as gives the model both names.",
                                                   .zh = "另存为时设定这两个名称。"} &&
-                SettingsOf(globals.children[2]) == ProjectSettings::kInitialConditions &&
-                globals.children[2].provided && globals.children[2].actions.size() == 2 &&
-                !globals.children[3].provided &&
+                SettingsOf(globals.children[3]) == ProjectSettings::kInitialConditions &&
+                globals.children[3].provided && globals.children[3].actions.size() == 2 &&
                 SettingsOf(globals.children[4]) == ProjectSettings::kSimulationSettings &&
                 globals.children[4].provided,
             vehicle_name +
-                ": globals must list gravity, model identity, initial conditions with their two "
-                "solves, views and simulation settings");
+                ": globals must list views, gravity, model identity, initial conditions with their "
+                "two solves and simulation settings");
     const auto& track = DomainTitled(tree, "Track").children;
     Require(track.size() == 3 && SettingsOf(track[0]) == ProjectSettings::kTrackGeometry &&
                 SettingsOf(track[1]) == ProjectSettings::kTrackCrossSection &&
@@ -657,7 +657,8 @@ void VerifyRecordsAProjectFileCanHold(const ReferenceVehicle& gz18) {
                 wheel_rail.note->en == "Not configured" && wheel_rail.note->zh == "未配置",
             "the wheel-rail domain of a project without a contact record has rows or no note");
     const auto offers_alone = [](const std::vector<ModelTreeNode>& tree, std::string_view command) {
-        const auto& actions = DomainTitled(tree, "Globals").children[2].actions;
+        const auto& actions =
+            DomainTitled(DomainTitled(tree, "Globals").children, "Initial conditions").actions;
         return actions.size() == 1 &&
                std::get<vehicle_project_editing::ModelTreeFormAction>(actions.front()).command ==
                    command;
@@ -714,7 +715,8 @@ void VerifyNestedInstanceTree(const ReferenceVehicle& vehicle) {
                 RowOf(contents, {ElementKind::kFixedFrame, "first/inner/marker.with.dots"}),
             "scoped rows lose a kind or split a local name at a dot");
     Require(KeysOf(tree).size() == RowsOf(tree).size(), "two instance rows share a key");
-    const auto& solves = DomainTitled(tree, "Globals").children[2].actions;
+    const auto& solves =
+        DomainTitled(DomainTitled(tree, "Globals").children, "Initial conditions").actions;
     Require(solves.size() == 2,
             "a project whose instances have the wheels does not offer the solves for them");
     const auto keeps = [&](std::size_t i) {

@@ -158,15 +158,15 @@ ModelTreeNode DescribeGlobals(const VehicleProject& project) {
         .key = "globals",
         .title = Title{.en = "Globals", .zh = "全局"},
         .children = {
+            NotProvidedRow(
+                "views", {.en = "Views", .zh = "观察视角"},
+                {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),
             SettingsRow(ProjectSettings::kGravity, {.en = "Gravity", .zh = "重力加速度"}),
             SettingsRow(ProjectSettings::kVehicleIdentity,
                         {.en = "Model identity", .zh = "模型标识"},
                         Title{.en = "Save as gives the model both names.",
                               .zh = "另存为时设定这两个名称。"}),
             DescribeInitialConditions(project),
-            NotProvidedRow(
-                "views", {.en = "Views", .zh = "观察视角"},
-                {.en = "Saved viewpoints of the 3D view.", .zh = "三维视图的保存视角。"}),
             SettingsRow(ProjectSettings::kSimulationSettings, {"Simulation settings", "仿真设置"}),
         }};
 }
