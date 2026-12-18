@@ -25,6 +25,7 @@ const symbols = {
   failed: <><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></>,
   not_checked: <circle cx="12" cy="12" r="8" />,
   stopped: <><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8Z" /><path d="M8 12h8" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5 M12 7.5h.01" /></>,
   overview: viewCube(),
   side: viewCube('side'),
   plan: viewCube('plan'),

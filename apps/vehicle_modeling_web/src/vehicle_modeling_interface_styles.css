@@ -314,15 +314,12 @@ input {
 }
 
 .note-mark {
+  display: inline-flex;
   flex: none;
-  width: 16px;
-  height: 16px;
   padding: 0;
-  border: 1px solid currentColor;
-  border-radius: 50%;
+  border: 0;
   background: none;
   color: var(--ink2);
-  font: italic 600 11px/14px serif;
   cursor: help;
 }
 
