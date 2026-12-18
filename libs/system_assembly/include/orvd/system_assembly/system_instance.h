@@ -196,6 +196,14 @@ class SystemRuntimeContext {
         return nominal_forces_;
     }
 
+    /// Where the rail profile datum of each wheel-rail interface lies along
+    /// +z_T, in the contact plan's interface order. Empty without a contact
+    /// plan. The vertical rail datum of the plan's shared constants until a
+    /// start-up initialisation states them.
+    [[nodiscard]] std::span<const double> nominal_rail_offsets_meters() const {
+        return nominal_rail_offsets_meters_;
+    }
+
     [[nodiscard]] const HeldInputs& held_inputs() const { return held_inputs_; }
 
     [[nodiscard]] double time_seconds() const { return time_seconds_; }
@@ -238,6 +246,8 @@ class SystemRuntimeContext {
     /// bridge explicitly copies it into its trial context so RHS evaluations
     /// nevertheless see the accepted value.
     Eigen::VectorXd nominal_forces_;
+    /// Context-local like the nominal forces, and copied with them.
+    std::vector<double> nominal_rail_offsets_meters_;
     HeldInputs held_inputs_;
     /// The wrenches the force plan produces, sized once. It belongs to the
     /// context so that two contexts of one system never write one buffer.
@@ -432,6 +442,15 @@ class SystemInstance {
                          PointToPointHystereticSpringIndex element,
                          double nominal_axial_force_newtons) const;
 
+    /// States the nominal rail offset of every wheel-rail interface in this
+    /// context, in the contact plan's interface order.
+    ///
+    /// @throws std::invalid_argument if the context is foreign, the count is
+    /// not the plan's interface count or an offset is not finite; nothing is
+    /// written.
+    void SetNominalRailOffsets(SystemRuntimeContext& context,
+                               std::span<const double> offsets_meters) const;
+
     /// Sets the supplied held inputs together at an event boundary.
     /// A foreign context, wrong count or non-finite input leaves both groups
     /// and their frame poses unchanged.
@@ -439,9 +458,9 @@ class SystemInstance {
 
     /// Copies every currently admitted item of context-local data.
     ///
-    /// These are joint damping, nominal forces and held inputs, including the
-    /// corresponding input-frame poses. Time, q, v, z, projection history and
-    /// evaluation scratch are deliberately not copied.
+    /// These are joint damping, nominal forces, nominal rail offsets and held
+    /// inputs, including the corresponding input-frame poses. Time, q, v, z,
+    /// projection history and evaluation scratch are deliberately not copied.
     /// Both identities are checked before any destination category is written.
     void CopyContextLocalData(const SystemRuntimeContext& source,
                               SystemRuntimeContext& destination) const;

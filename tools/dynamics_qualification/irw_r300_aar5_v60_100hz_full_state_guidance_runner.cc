@@ -184,7 +184,8 @@ struct ControlledPatchObservation final {
     assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), contact_workspace,
         context.wheel_rail_projection_station_hints_meters(),
-        contact_wrenches, contact_observations);
+        context.nominal_rail_offsets_meters(), contact_wrenches,
+        contact_observations);
 
     ControlledObservation observation;
     observation.sample_index = sample_index;

@@ -112,6 +112,7 @@ std::vector<ShortWindowObservation> BuildObservationBatch(
             component.context(), *workspace,
             observation_context
                 ->wheel_rail_projection_station_hints_meters(),
+            observation_context->nominal_rail_offsets_meters(),
             wrenches, interface_observations);
 
         ShortWindowObservation& output = batch[sample];
@@ -283,6 +284,7 @@ void CheckFinalDynamicWiring(
     contact_plan->CalcAppliedForcesAndObservations(
         component.context(), *contact_workspace,
         context.wheel_rail_projection_station_hints_meters(),
+        context.nominal_rail_offsets_meters(),
         std::span(wrenches).subspan(56, 8), contact_observations);
 
     Eigen::VectorXd projected_generalized_force = Eigen::VectorXd::Zero(nv);

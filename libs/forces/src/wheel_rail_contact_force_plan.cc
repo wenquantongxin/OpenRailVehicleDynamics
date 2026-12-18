@@ -617,9 +617,11 @@ void WheelRailContactForcePlan::CalcAppliedForces(
     const MultibodyEvaluationContext& context,
     WheelRailContactForceWorkspace& workspace,
     std::span<const double> projection_station_hints_meters,
+    std::span<const double> nominal_rail_offsets_meters,
     std::span<AppliedBodyWrench> body_wrenches) const {
     CalcAppliedForcesImpl(context, workspace,
-                          projection_station_hints_meters, body_wrenches, {},
+                          projection_station_hints_meters,
+                          nominal_rail_offsets_meters, body_wrenches, {},
                           false);
 }
 
@@ -627,18 +629,200 @@ void WheelRailContactForcePlan::CalcAppliedForcesAndObservations(
     const MultibodyEvaluationContext& context,
     WheelRailContactForceWorkspace& workspace,
     std::span<const double> projection_station_hints_meters,
+    std::span<const double> nominal_rail_offsets_meters,
     std::span<AppliedBodyWrench> body_wrenches,
     std::span<WheelRailContactInterfaceObservation>
         interface_observations) const {
     CalcAppliedForcesImpl(context, workspace,
-                          projection_station_hints_meters, body_wrenches,
+                          projection_station_hints_meters,
+                          nominal_rail_offsets_meters, body_wrenches,
                           interface_observations, true);
+}
+
+WheelRailContactForcePlan::PreparedInterface WheelRailContactForcePlan::PrepareInterface(
+    const WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
+    double nominal_rail_offset_meters) const {
+    const InterfaceBinding& interface = interfaces_[ordinal];
+    const auto& carrier = workspace.carriers_[interface.carrier_ordinal];
+    const auto& wheel = workspace.interfaces_[ordinal];
+    wheel_rail_contact::WheelRailPoseConstants nominal_constants =
+        personality_->pose_constants(interface.side);
+    nominal_constants.rail_vertical_datum_meters = nominal_rail_offset_meters;
+
+    // The alignment slope at the shared carrier station corrects yaw.
+    // The corrected yaw selects the side-specific effective profile
+    // station in the irregularity field's original Track-T coordinates.
+    double lateral_slope_at_shared = 0.0;
+    if (const auto* field = IrregularityOnLineAt(line_, track_irregularity_.get(),
+                                                 carrier.track_station_meters)) {
+        lateral_slope_at_shared = wheel_rail_contact::RailAlignmentSlope(
+            *field, interface.side, carrier.track_station_meters);
+    }
+    const double lateral_rate_at_shared =
+        lateral_slope_at_shared *
+        carrier.station_rate_meters_per_second;
+    const double effective_yaw =
+        carrier.yaw_radians -
+        SafeAtan2Ratio(lateral_rate_at_shared,
+                       carrier.station_rate_meters_per_second);
+    const double sigma = nominal_constants.wheel_lateral_datum_meters;
+    const double longitudinal_offset =
+        -std::sin(effective_yaw) * sigma;
+    const double lateral_at_profile =
+        carrier.body_origin_in_track_meters.y() +
+        std::cos(effective_yaw) * sigma;
+    const double effective_denominator =
+        1.0 - carrier.curvature_radians_per_meter * lateral_at_profile;
+    if (!std::isfinite(effective_denominator) ||
+        std::abs(effective_denominator) < 1.0e-12) {
+        throw std::runtime_error(
+            "wheel-rail contact force plan: interface '" +
+            interface.name +
+            "' has an unusable effective-station denominator");
+    }
+    const double effective_station =
+        carrier.track_station_meters +
+        longitudinal_offset / effective_denominator;
+    const auto profile_track = line_.EvaluateTrackFrame(effective_station);
+    const Eigen::Matrix3d rotation_track_from_inertial =
+        carrier.rotation_inertial_from_track.transpose();
+
+    const auto* field =
+        IrregularityOnLineAt(line_, track_irregularity_.get(), effective_station);
+    const auto placed_rail = wheel_rail_contact::PlaceRailSectionAtStation(
+        nominal_constants, interface.side, field, effective_station);
+    const auto& constants = placed_rail.constants;
+    const TrackIrregularity irregularity =
+        field ? TrackIrregularity{placed_rail.lateral, placed_rail.vertical,
+                                  placed_rail.lateral_slope *
+                                      carrier.station_rate_meters_per_second,
+                                  placed_rail.vertical_slope *
+                                      carrier.station_rate_meters_per_second}
+              : TrackIrregularity{};
+
+    // SIMPACK track-related yaw/pitch use the input slopes y' +/- g'/2
+    // and z'; roll is the laying cant plus phi.
+
+    WheelRailPoseInput pose_input;
+    pose_input.placement = WheelsetPlacement{
+        carrier.body_origin_in_track_meters.y(),
+        carrier.body_origin_in_track_meters.z(), carrier.roll_radians,
+        carrier.yaw_radians};
+    // The field is parameterised by planar track station. Its spatial
+    // slopes and the denominator used to recover their angles therefore
+    // use ds/dt, not the three-dimensional path speed. The latter remains
+    // the wheel-motion reference speed below.
+    pose_input.track_station_rate_meters_per_second =
+        carrier.station_rate_meters_per_second;
+    pose_input.irregularity = irregularity;
+
+    const Eigen::Matrix3d rotation_track_from_profile =
+        RotationAboutX(carrier.roll_radians) *
+        RotationAboutZ(carrier.yaw_radians);
+
+    const Eigen::Vector3d& wheel_body_origin_in_track =
+        wheel.wheel_body_origin_in_track_meters;
+    const Eigen::Vector3d& wheel_body_velocity_in_track =
+        wheel.wheel_body_origin_velocity_in_track_meters_per_second;
+    const Eigen::Vector3d& wheel_angular_velocity_in_track =
+        wheel.wheel_body_angular_velocity_in_track_radians_per_second;
+    const Eigen::Vector3d wheel_profile_offset_in_track =
+        rotation_track_from_profile *
+        Eigen::Vector3d(0.0, constants.wheel_lateral_datum_meters, 0.0);
+
+    WheelProfileRigidMotion wheel_motion;
+    wheel_motion.origin_track_meters =
+        wheel_body_origin_in_track + wheel_profile_offset_in_track;
+    wheel_motion.rotation_track_from_profile =
+        rotation_track_from_profile;
+    wheel_motion.origin_velocity_track_meters_per_second =
+        wheel_body_velocity_in_track +
+        wheel_angular_velocity_in_track.cross(
+            wheel_profile_offset_in_track);
+    wheel_motion.angular_velocity_track_radians_per_second =
+        wheel_angular_velocity_in_track;
+    wheel_motion.arc_rate_meters_per_second =
+        carrier.path_rate_meters_per_second;
+    wheel_motion.wheel_pitch_rate_radians_per_second =
+        wheel.wheel_pitch_rate_radians_per_second;
+
+    const Eigen::Vector3d rail_offset_at_profile_station = placed_rail.OffsetInTrack();
+    const Eigen::Vector3d rail_origin_in_inertial =
+        profile_track.pose().origin_in_inertial_meters() +
+        profile_track.pose().rotation_inertial_from_track() *
+            rail_offset_at_profile_station;
+    RailProfileFrame rail_frame;
+    rail_frame.origin_track_meters =
+        rotation_track_from_inertial *
+        (rail_origin_in_inertial -
+         carrier.track_origin_in_inertial_meters);
+    rail_frame.rotation_track_from_profile = placed_rail.RotationIn(
+        rotation_track_from_inertial * profile_track.pose().rotation_inertial_from_track());
+
+    if (personality_->rail_profile_origin_mode() ==
+        RailProfileOriginMode::kProfileCoordinate) {
+        rail_frame.origin_track_meters =
+            PlaceRailProfileLongitudinalOrigin(
+                personality_->rail_profile_origin_mode(),
+                rail_frame.origin_track_meters,
+                rail_frame.rotation_track_from_profile,
+                wheel_body_origin_in_track,
+                effective_station - carrier.track_station_meters);
+    }
+
+    RequireFinite(wheel_motion.origin_track_meters,
+                  "wheel profile origin");
+    RequireFinite(wheel_motion.rotation_track_from_profile,
+                  "wheel profile rotation");
+    RequireFinite(wheel_motion.origin_velocity_track_meters_per_second,
+                  "wheel profile origin velocity");
+    RequireFinite(
+        wheel_motion.angular_velocity_track_radians_per_second,
+        "wheel angular velocity");
+    RequireFinite(rail_frame.origin_track_meters, "rail profile origin");
+    RequireFinite(rail_frame.rotation_track_from_profile,
+                  "rail profile rotation");
+
+    PreparedInterface prepared;
+    prepared.input.pose = BuildContactPoseScalars(constants, pose_input);
+    prepared.input.rail_frame = rail_frame;
+    prepared.input.wheel = wheel_motion;
+    prepared.input.rail_roll_excitation_radians = placed_rail.roll;
+    prepared.effective_station_meters = effective_station;
+    prepared.wheel_body_origin_in_track_meters = wheel_body_origin_in_track;
+    return prepared;
+}
+
+const WheelRailContactResult& WheelRailContactForcePlan::EvaluatePrepared(
+    WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
+    const WheelRailContactInput& input) const {
+    const InterfaceBinding& interface = interfaces_[ordinal];
+    WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
+        workspace.interface_evaluation_caches_[ordinal];
+    const std::array<std::uint64_t, 37> input_key =
+        MakeContactInputKey(input);
+    if (!cache.valid || cache.input_key != input_key) {
+        WheelRailContactResult evaluated =
+            personality_->model(interface.side)
+                .Evaluate(input, workspace.contact_workspaces_[ordinal]);
+        cache.result = std::move(evaluated);
+        cache.input_key = input_key;
+        cache.valid = true;
+    }
+    const WheelRailContactResult& result = cache.result;
+    if (result.count > result.patches.size()) {
+        throw std::runtime_error(
+            "wheel-rail contact force plan: interface '" +
+            interface.name + "' returned too many contact patches");
+    }
+    return result;
 }
 
 void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     const MultibodyEvaluationContext& context,
     WheelRailContactForceWorkspace& workspace,
     std::span<const double> projection_station_hints_meters,
+    std::span<const double> nominal_rail_offsets_meters,
     std::span<AppliedBodyWrench> body_wrenches,
     std::span<WheelRailContactInterfaceObservation> interface_observations,
     bool publish_observations) const {
@@ -654,6 +838,12 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                " entries, but this plan has " +
                std::to_string(interfaces_.size()) + " interfaces");
     }
+    if (nominal_rail_offsets_meters.size() != interfaces_.size()) {
+        Reject("the nominal-rail-offset span has " +
+               std::to_string(nominal_rail_offsets_meters.size()) +
+               " entries, but this plan has " +
+               std::to_string(interfaces_.size()) + " interfaces");
+    }
     EvaluateCarrierProjections(context, workspace,
                                projection_station_hints_meters);
     CompleteCarrierKinematics(context, workspace);
@@ -666,167 +856,12 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     const auto evaluate_interface = [&](std::size_t ordinal) {
         const InterfaceBinding& interface = interfaces_[ordinal];
         const auto& carrier = workspace.carriers_[interface.carrier_ordinal];
-        const auto& wheel = workspace.interfaces_[ordinal];
-        const auto& nominal_constants =
-            personality_->pose_constants(interface.side);
-
-        // The alignment slope at the shared carrier station corrects yaw.
-        // The corrected yaw selects the side-specific effective profile
-        // station in the irregularity field's original Track-T coordinates.
-        double lateral_slope_at_shared = 0.0;
-        if (const auto* field = IrregularityOnLineAt(line_, track_irregularity_.get(),
-                                                     carrier.track_station_meters)) {
-            lateral_slope_at_shared = wheel_rail_contact::RailAlignmentSlope(
-                *field, interface.side, carrier.track_station_meters);
-        }
-        const double lateral_rate_at_shared =
-            lateral_slope_at_shared *
-            carrier.station_rate_meters_per_second;
-        const double effective_yaw =
-            carrier.yaw_radians -
-            SafeAtan2Ratio(lateral_rate_at_shared,
-                           carrier.station_rate_meters_per_second);
-        const double sigma = nominal_constants.wheel_lateral_datum_meters;
-        const double longitudinal_offset =
-            -std::sin(effective_yaw) * sigma;
-        const double lateral_at_profile =
-            carrier.body_origin_in_track_meters.y() +
-            std::cos(effective_yaw) * sigma;
-        const double effective_denominator =
-            1.0 - carrier.curvature_radians_per_meter * lateral_at_profile;
-        if (!std::isfinite(effective_denominator) ||
-            std::abs(effective_denominator) < 1.0e-12) {
-            throw std::runtime_error(
-                "wheel-rail contact force plan: interface '" +
-                interface.name +
-                "' has an unusable effective-station denominator");
-        }
-        const double effective_station =
-            carrier.track_station_meters +
-            longitudinal_offset / effective_denominator;
-        const auto profile_track = line_.EvaluateTrackFrame(effective_station);
-        const Eigen::Matrix3d rotation_track_from_inertial =
-            carrier.rotation_inertial_from_track.transpose();
-
-        const auto* field =
-            IrregularityOnLineAt(line_, track_irregularity_.get(), effective_station);
-        const auto placed_rail = wheel_rail_contact::PlaceRailSectionAtStation(
-            nominal_constants, interface.side, field, effective_station);
-        const auto& constants = placed_rail.constants;
-        const TrackIrregularity irregularity =
-            field ? TrackIrregularity{placed_rail.lateral, placed_rail.vertical,
-                                      placed_rail.lateral_slope *
-                                          carrier.station_rate_meters_per_second,
-                                      placed_rail.vertical_slope *
-                                          carrier.station_rate_meters_per_second}
-                  : TrackIrregularity{};
-
-        // SIMPACK track-related yaw/pitch use the input slopes y' +/- g'/2
-        // and z'; roll is the laying cant plus phi.
-
-        WheelRailPoseInput pose_input;
-        pose_input.placement = WheelsetPlacement{
-            carrier.body_origin_in_track_meters.y(),
-            carrier.body_origin_in_track_meters.z(), carrier.roll_radians,
-            carrier.yaw_radians};
-        // The field is parameterised by planar track station. Its spatial
-        // slopes and the denominator used to recover their angles therefore
-        // use ds/dt, not the three-dimensional path speed. The latter remains
-        // the wheel-motion reference speed below.
-        pose_input.track_station_rate_meters_per_second =
-            carrier.station_rate_meters_per_second;
-        pose_input.irregularity = irregularity;
-
-        const Eigen::Matrix3d rotation_track_from_profile =
-            RotationAboutX(carrier.roll_radians) *
-            RotationAboutZ(carrier.yaw_radians);
-
+        const PreparedInterface prepared = PrepareInterface(
+            workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
         const Eigen::Vector3d& wheel_body_origin_in_track =
-            wheel.wheel_body_origin_in_track_meters;
-        const Eigen::Vector3d& wheel_body_velocity_in_track =
-            wheel.wheel_body_origin_velocity_in_track_meters_per_second;
-        const Eigen::Vector3d& wheel_angular_velocity_in_track =
-            wheel.wheel_body_angular_velocity_in_track_radians_per_second;
-        const Eigen::Vector3d wheel_profile_offset_in_track =
-            rotation_track_from_profile *
-            Eigen::Vector3d(0.0, constants.wheel_lateral_datum_meters, 0.0);
-
-        WheelProfileRigidMotion wheel_motion;
-        wheel_motion.origin_track_meters =
-            wheel_body_origin_in_track + wheel_profile_offset_in_track;
-        wheel_motion.rotation_track_from_profile =
-            rotation_track_from_profile;
-        wheel_motion.origin_velocity_track_meters_per_second =
-            wheel_body_velocity_in_track +
-            wheel_angular_velocity_in_track.cross(
-                wheel_profile_offset_in_track);
-        wheel_motion.angular_velocity_track_radians_per_second =
-            wheel_angular_velocity_in_track;
-        wheel_motion.arc_rate_meters_per_second =
-            carrier.path_rate_meters_per_second;
-        wheel_motion.wheel_pitch_rate_radians_per_second =
-            wheel.wheel_pitch_rate_radians_per_second;
-
-        const Eigen::Vector3d rail_offset_at_profile_station = placed_rail.OffsetInTrack();
-        const Eigen::Vector3d rail_origin_in_inertial =
-            profile_track.pose().origin_in_inertial_meters() +
-            profile_track.pose().rotation_inertial_from_track() *
-                rail_offset_at_profile_station;
-        RailProfileFrame rail_frame;
-        rail_frame.origin_track_meters =
-            rotation_track_from_inertial *
-            (rail_origin_in_inertial -
-             carrier.track_origin_in_inertial_meters);
-        rail_frame.rotation_track_from_profile = placed_rail.RotationIn(
-            rotation_track_from_inertial * profile_track.pose().rotation_inertial_from_track());
-
-        if (personality_->rail_profile_origin_mode() ==
-            RailProfileOriginMode::kProfileCoordinate) {
-            rail_frame.origin_track_meters =
-                PlaceRailProfileLongitudinalOrigin(
-                    personality_->rail_profile_origin_mode(),
-                    rail_frame.origin_track_meters,
-                    rail_frame.rotation_track_from_profile,
-                    wheel_body_origin_in_track,
-                    effective_station - carrier.track_station_meters);
-        }
-
-        RequireFinite(wheel_motion.origin_track_meters,
-                      "wheel profile origin");
-        RequireFinite(wheel_motion.rotation_track_from_profile,
-                      "wheel profile rotation");
-        RequireFinite(wheel_motion.origin_velocity_track_meters_per_second,
-                      "wheel profile origin velocity");
-        RequireFinite(
-            wheel_motion.angular_velocity_track_radians_per_second,
-            "wheel angular velocity");
-        RequireFinite(rail_frame.origin_track_meters, "rail profile origin");
-        RequireFinite(rail_frame.rotation_track_from_profile,
-                      "rail profile rotation");
-
-        WheelRailContactInput input;
-        input.pose = BuildContactPoseScalars(constants, pose_input);
-        input.rail_frame = rail_frame;
-        input.wheel = wheel_motion;
-        input.rail_roll_excitation_radians = placed_rail.roll;
-        WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
-            workspace.interface_evaluation_caches_[ordinal];
-        const std::array<std::uint64_t, 37> input_key =
-            MakeContactInputKey(input);
-        if (!cache.valid || cache.input_key != input_key) {
-            WheelRailContactResult evaluated =
-                personality_->model(interface.side)
-                    .Evaluate(input, workspace.contact_workspaces_[ordinal]);
-            cache.result = std::move(evaluated);
-            cache.input_key = input_key;
-            cache.valid = true;
-        }
-        const WheelRailContactResult& result = cache.result;
-        if (result.count > result.patches.size()) {
-            throw std::runtime_error(
-                "wheel-rail contact force plan: interface '" +
-                interface.name + "' returned too many contact patches");
-        }
+            prepared.wheel_body_origin_in_track_meters;
+        const WheelRailContactResult& result =
+            EvaluatePrepared(workspace, ordinal, prepared.input);
         SpatialWrench accumulated_in_track;
         WheelRailContactInterfaceObservation* observation = nullptr;
         if (publish_observations) {
@@ -835,7 +870,7 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
             pending = {};
             pending.contact_patch_count = result.count;
             pending.rail_profile_reference_marker_track_station_meters =
-                effective_station;
+                prepared.effective_station_meters;
             observation = &pending;
         }
         for (std::size_t patch = 0; patch < result.count; ++patch) {

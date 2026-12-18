@@ -61,6 +61,14 @@ SystemRuntimeContext::SystemRuntimeContext(
                 static_cast<std::size_t>(ordinal)] =
                 contact_force_plan->initial_projection_station_meters(ordinal);
         }
+        for (int ordinal = 0; ordinal < contact_force_plan->interface_count();
+             ++ordinal) {
+            nominal_rail_offsets_meters_.push_back(
+                contact_force_plan
+                    ->pose_constants(
+                        contact_force_plan->interface_definition(ordinal).side)
+                    .rail_vertical_datum_meters);
+        }
     }
 }
 
@@ -379,6 +387,26 @@ void SystemInstance::SetNominalForce(SystemRuntimeContext& context,
         element.ordinal_)] = nominal_axial_force_newtons;
 }
 
+void SystemInstance::SetNominalRailOffsets(
+    SystemRuntimeContext& context, std::span<const double> offsets_meters) const {
+    if (context.issuer_ != identity_) {
+        Reject("the runtime context belongs to a different system");
+    }
+    if (offsets_meters.size() != context.nominal_rail_offsets_meters_.size()) {
+        Reject("the nominal rail offsets number " +
+               std::to_string(offsets_meters.size()) + ", but this system has " +
+               std::to_string(context.nominal_rail_offsets_meters_.size()) +
+               " wheel-rail interfaces; nothing was written");
+    }
+    for (double offset : offsets_meters) {
+        if (!std::isfinite(offset)) {
+            Reject("a nominal rail offset must be finite; nothing was written");
+        }
+    }
+    std::copy(offsets_meters.begin(), offsets_meters.end(),
+              context.nominal_rail_offsets_meters_.begin());
+}
+
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,
                                    HeldInputUpdate update) const {
     if (context.issuer_ != identity_) {
@@ -421,6 +449,7 @@ void SystemInstance::CopyContextLocalData(
     multibody_model_->CopyJointDampingParameters(
         *source.multibody_context_, destination.multibody_context_.get());
     destination.nominal_forces_ = source.nominal_forces_;
+    destination.nominal_rail_offsets_meters_ = source.nominal_rail_offsets_meters_;
     const auto& inputs = source.held_inputs();
     SetHeldInputs(destination, {
         .angles_radians = std::span(inputs.angles_radians.data(), inputs.angles_radians.size()),

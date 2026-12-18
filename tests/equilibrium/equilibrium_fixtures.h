@@ -220,7 +220,8 @@ inline void ExpectWheelLoads(const cfg::AssembledVehicleSystem& assembled,
     std::vector<forces::WheelRailContactInterfaceObservation> seen(count);
     contact->CalcAppliedForcesAndObservations(
         multibody.context(), *contact->CreateWorkspace(),
-        context.wheel_rail_projection_station_hints_meters(), wrenches, seen);
+        context.wheel_rail_projection_station_hints_meters(),
+        context.nominal_rail_offsets_meters(), wrenches, seen);
     std::map<std::string, cfg::WheelPairTargetSupportForces> stated;
     for (const auto& block : input.blocks)
         for (const auto& pair : block.wheel_pair_target_support_forces)

@@ -267,8 +267,10 @@ class WheelRailContactForcePlan {
     [[nodiscard]] const WheelRailContactInterfaceDefinition&
     interface_definition(int index) const;
 
-    // The fixed wheel/rail placement constants of one side: rail datum,
-    // wheel lateral datum and nominal rolling radius.
+    // The shared wheel/rail placement constants of one side: rail datum,
+    // wheel lateral datum and nominal rolling radius. An evaluation replaces
+    // the vertical rail datum by the nominal rail offset of the interface it
+    // evaluates.
     [[nodiscard]] const wheel_rail_contact::WheelRailPoseConstants&
     pose_constants(wheel_rail_contact::WheelSide side) const {
         return personality_->pose_constants(side);
@@ -281,10 +283,16 @@ class WheelRailContactForcePlan {
     // `body_wrench_count()` entries, one equivalent wrench at each wheel-body
     // origin.  A no-contact interface writes a valid zero wrench rather than
     // disappearing from the topology.
+    //
+    // The nominal rail offsets are one per interface, in plan order: where the
+    // datum of that interface's rail profile lies along +z_T. They replace the
+    // vertical rail datum of the shared constants before gauge and roll place
+    // the rail.
     void CalcAppliedForces(
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace,
         std::span<const double> projection_station_hints_meters,
+        std::span<const double> nominal_rail_offsets_meters,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches) const;
 
     // Evaluates the same force path while also publishing its per-interface
@@ -296,6 +304,7 @@ class WheelRailContactForcePlan {
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace,
         std::span<const double> projection_station_hints_meters,
+        std::span<const double> nominal_rail_offsets_meters,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches,
         std::span<WheelRailContactInterfaceObservation>
             interface_observations) const;
@@ -342,10 +351,31 @@ class WheelRailContactForcePlan {
     void CompleteInterfaceKinematics(
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace) const;
+
+    // One interface between the completed kinematics and its contact result:
+    // the contact input with the rail placed at the given nominal offset.
+    struct PreparedInterface {
+        wheel_rail_contact::WheelRailContactInput input;
+        double effective_station_meters{0.0};
+        Eigen::Vector3d wheel_body_origin_in_track_meters{
+            Eigen::Vector3d::Zero()};
+    };
+    [[nodiscard]] PreparedInterface PrepareInterface(
+        const WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
+        double nominal_rail_offset_meters) const;
+    // The contact result of a prepared input, through the interface's exact
+    // input cache. The reference stays valid until this interface is
+    // evaluated again.
+    [[nodiscard]] const wheel_rail_contact::WheelRailContactResult&
+    EvaluatePrepared(WheelRailContactForceWorkspace& workspace,
+                     std::size_t ordinal,
+                     const wheel_rail_contact::WheelRailContactInput& input) const;
+
     void CalcAppliedForcesImpl(
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace,
         std::span<const double> projection_station_hints_meters,
+        std::span<const double> nominal_rail_offsets_meters,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches,
         std::span<WheelRailContactInterfaceObservation> interface_observations,
         bool publish_observations) const;

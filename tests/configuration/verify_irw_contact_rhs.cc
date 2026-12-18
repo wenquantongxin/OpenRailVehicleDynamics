@@ -184,7 +184,8 @@ ContactBatch EvaluateContactBatch(
         context, assembled.system().multibody_component());
     assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), workspace,
-        context.wheel_rail_projection_station_hints_meters(), batch.wrenches,
+        context.wheel_rail_projection_station_hints_meters(),
+        context.nominal_rail_offsets_meters(), batch.wrenches,
         batch.observations);
     return batch;
 }
@@ -321,6 +322,7 @@ int main(int argc, char** argv) {
         contact_plan->CalcAppliedForces(
             component.context(), *contact_workspace,
             context.wheel_rail_projection_station_hints_meters(),
+            context.nominal_rail_offsets_meters(),
             std::span(all_wrenches).subspan(kVehicleWrenchCount,
                                              kContactWrenchCount));
         active_torque_plan->CalcAppliedForces(

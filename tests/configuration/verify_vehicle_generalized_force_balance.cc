@@ -61,6 +61,7 @@ SourceWrenches EvaluateSources(const AssembledMechanicalSystem& scene) {
         wrenches.wheel_rail.resize(layout.wheel_rail.size);
         contact->CalcAppliedForces(component.context(), *contact->CreateWorkspace(),
                                    context.wheel_rail_projection_station_hints_meters(),
+                                   context.nominal_rail_offsets_meters(),
                                    wrenches.wheel_rail);
     }
     if (const auto* drive = assembled.active_torque_plan()) {

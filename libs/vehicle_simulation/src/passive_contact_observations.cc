@@ -270,7 +270,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
 
         assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
             component.context(), *contact_workspace,
-            station_hints,
+            station_hints, observation_context->nominal_rail_offsets_meters(),
             contact_wrenches, interface_observations);
 
         auto& observation = samples.observations_[sample];

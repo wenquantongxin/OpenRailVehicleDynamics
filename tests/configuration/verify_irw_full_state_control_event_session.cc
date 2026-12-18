@@ -271,6 +271,7 @@ void Run(const std::filesystem::path& vehicle_path,
     assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
         component.context(), *workspace,
         accepted.wheel_rail_projection_station_hints_meters(),
+        accepted.nominal_rail_offsets_meters(),
         contact_wrenches, observations);
     for (const auto& observation : observations) {
         Require(std::isfinite(observation.normal_force_newtons) &&

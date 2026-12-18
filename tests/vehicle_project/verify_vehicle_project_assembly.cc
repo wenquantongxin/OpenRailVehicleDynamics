@@ -142,6 +142,7 @@ std::vector<forces::WheelRailContactInterfaceObservation> ContactObservations(
         context, assembled.system().multibody_component());
     plan.CalcAppliedForcesAndObservations(view.context(), *workspace,
                                           context.wheel_rail_projection_station_hints_meters(),
+                                          context.nominal_rail_offsets_meters(),
                                           wrenches, observations);
     return observations;
 }

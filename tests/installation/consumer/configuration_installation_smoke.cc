@@ -269,6 +269,7 @@ int main(int argc, char* argv[]) {
             irw_component.context(), *irw_contact_workspace,
             irw_resolved
                 .wheel_rail_projection_station_hints_meters(),
+            irw_resolved.nominal_rail_offsets_meters(),
             irw_contact_wrenches, irw_contact_observations);
         const std::vector<std::string> expected_wheels{
             "wheel_ff_l", "wheel_ff_r", "wheel_fr_l", "wheel_fr_r",
@@ -450,6 +451,7 @@ int main(int argc, char* argv[]) {
             component.context(), *contact_workspace,
             resolved
                 .wheel_rail_projection_station_hints_meters(),
+            resolved.nominal_rail_offsets_meters(),
             contact_wrenches, contact_observations);
         for (const auto& observation : contact_observations) {
             if (observation.contact_patch_count != 1 ||

@@ -94,8 +94,8 @@ std::vector<double> internal::CalcWheelLoads(const configuration::AssembledVehic
     std::vector<forces::WheelRailContactInterfaceObservation> observations(count);
     contact->CalcAppliedForcesAndObservations(
         system.GetMultibodyComponentView(context, system.multibody_component()).context(),
-        *contact->CreateWorkspace(), context.wheel_rail_projection_station_hints_meters(), wrenches,
-        observations);
+        *contact->CreateWorkspace(), context.wheel_rail_projection_station_hints_meters(),
+        context.nominal_rail_offsets_meters(), wrenches, observations);
     std::vector<double> loads;
     for (const auto& observation : observations)
         loads.push_back(observation.vertical_support_force_on_wheel_newtons);

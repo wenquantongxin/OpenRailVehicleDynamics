@@ -118,6 +118,7 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
         wheel_rail->CalcAppliedForces(
             component.context(), *context.contact_force_workspace_,
             context.wheel_rail_projection_station_hints_meters_,
+            context.nominal_rail_offsets_meters_,
             WrenchesIn(layout.wheel_rail, context.body_wrenches_));
     }
     if (const auto* torque = system_->active_torque_plan()) {
