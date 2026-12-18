@@ -275,10 +275,6 @@ test('opening the three-car project checks and runs the train, then plays it on 
 
   await page.locator('[data-subject="settings/contact_computation"] .row-label').click();
   assert.equal(await page.locator('[data-property="profile_origin_mode"] select').inputValue(), 'profile_coordinate');
-  await page.locator('[data-row="globals"] .row-label').click();
-  await page.locator('[data-subject="settings/initial_conditions"] .row-label').click();
-  await page.locator('[data-property="rail_profile_identifier"]').getByText('uic60_rail_profile').waitFor();
-  assert.ok(await page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input').isEditable());
 
   const jobs = page.getByRole('region', { name: 'Job 任务' });
   await jobs.getByRole('button', { name: 'Run 运行', disabled: false }).click();

@@ -8,6 +8,7 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/integration_method_report.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/system_assembly/system_instance.h"
 #include "orvd/vehicle_simulation/passive_simulation_archive.h"
 #include "simulation_failure_json.h"
 #include "simulation_result_columns.h"
@@ -48,8 +49,20 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
         metadata["rail_profile_identifier"] = inputs.wheel_rail->rail_profile_identifier;
         metadata["contact_strategy_identifier"] =
             inputs.wheel_rail->wheel_rail_contact_strategy_identifier;
+        metadata["nominal_rail_offsets_meters"] = inputs.nominal_rail_offsets_meters;
     }
     return metadata;
+}
+
+std::map<std::string, double> NominalRailOffsetsByInterface(
+    const configuration::AssembledVehicleSystem& assembled,
+    const system_assembly::SystemRuntimeContext& context) {
+    std::map<std::string, double> offsets;
+    if (const auto* contact = assembled.wheel_rail_contact_force_plan())
+        for (int interface = 0; interface < contact->interface_count(); ++interface)
+            offsets.emplace(contact->interface_name(interface),
+                            context.nominal_rail_offsets_meters()[static_cast<std::size_t>(interface)]);
+    return offsets;
 }
 
 std::optional<std::filesystem::path> RecordPassiveSimulationFailure(

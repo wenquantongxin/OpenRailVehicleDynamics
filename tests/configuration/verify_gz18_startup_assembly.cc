@@ -334,8 +334,6 @@ int main(int argc, char** argv) {
                             .wheel_rail_contact_strategy_identifier ==
                         startup.wheel_rail_binding
                             .wheel_rail_contact_strategy_identifier &&
-                    baseline.rail_profile_reference_vertical_offset_meters() ==
-                        startup.rail_profile_reference_vertical_offset_meters &&
                     baseline.load_condition_identifier() ==
                         startup.load_condition_identifier,
                 "resolved identity metadata did not survive assembly");

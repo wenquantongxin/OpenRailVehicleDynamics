@@ -462,8 +462,7 @@ void VerifyRemovingLastContactCarrier(const ReferenceVehicle& gz18) {
     const auto settings = vehicle_project::RootContactSettings(after);
     Require(!RootContactDeclaration(after) && settings &&
                 Same(settings->wheel, before.contact_record->definition.wheel) &&
-                Same(settings->computation, before.contact_record->definition.computation) &&
-                settings->rail_profile_vertical_datum == before.contact_record->rail_profile_vertical_datum,
+                Same(settings->computation, before.contact_record->definition.computation),
             "removing the last carrier must remove the declaration and keep shared settings");
     Require(after.vehicle_definition.mechanical_track_station_layout
                 .wheel_pair_station_reference_body_names.empty() &&

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -26,6 +27,7 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "orvd/vehicle_simulation/simulation_failure_archive.h"
 #include "orvd/vehicle_simulation/simulation_result_metadata.h"
+#include "orvd/vehicle_simulation/passive_simulation_archive.h"
 #include "qualification_execution_conditions.h"
 #include "irw_integration_recipes.h"
 #include "orvd/configuration/simulation_sample_clock.h"
@@ -534,7 +536,8 @@ void WriteMetadata(
     const nlohmann::json& numerical_metadata,
     std::string_view controller_identifier,
     std::string_view conditioner_identifier,
-    const orvd::configuration::SimulationSampleClock& observation_clock) {
+    const orvd::configuration::SimulationSampleClock& observation_clock,
+    const std::map<std::string, double>& nominal_rail_offsets_meters) {
     auto output = vehicle_simulation::OpenSimulationResultFile(path);
     output << std::setprecision(17)
            << "{\n"
@@ -550,6 +553,8 @@ void WriteMetadata(
            << ",\n"
            << "  \"vehicle_name\": "
            << JsonString(startup.vehicle_binding.vehicle_name) << ",\n"
+           << "  \"nominal_rail_offsets_meters\": "
+           << nlohmann::json(nominal_rail_offsets_meters).dump() << ",\n"
            << "  \"track_irregularity_identifier\": "
            << JsonString(kIrregularityIdentifier) << ",\n"
            << "  \"controller_identifier\": "
@@ -800,7 +805,9 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
             numerical_recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
         CaptureExecutionConditions(*assembled.wheel_rail_contact_force_plan());
+    const auto rail_offsets = vehicle_simulation::NominalRailOffsetsByInterface(assembled, accepted);
     auto failure_metadata = numerics.metadata;
+    failure_metadata["nominal_rail_offsets_meters"] = rail_offsets;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved.vehicle_definition_path.string()},
         {"resolved_startup_state", resolved.resolved_startup_state_path.string()},
@@ -934,7 +941,7 @@ RunIrwR300Aar5V60At100HzFullStateGuidance(
                   resolved, startup, assembled, event_session, summary,
                   numerics.metadata,
                   controller_identifier, conditioner_identifier,
-                  observation_clock);
+                  observation_clock, rail_offsets);
     auto complete =
         vehicle_simulation::OpenSimulationResultFile(output_directory.working_path() / "COMPLETE");
     complete << summary.observation_count << " controlled observations\n";

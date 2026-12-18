@@ -215,7 +215,9 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
-    const auto inputs = ProjectRunInputs(session.project(), snapshot->assembly_input(), paths);
+    auto inputs = ProjectRunInputs(session.project(), snapshot->assembly_input(), paths);
+    inputs.nominal_rail_offsets_meters =
+        vehicle_simulation::NominalRailOffsetsByInterface(assembled, *context);
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
         failure_record = vehicle_simulation::RecordPassiveSimulationFailure(
             paths.output, inputs, assembled, initial, failure);

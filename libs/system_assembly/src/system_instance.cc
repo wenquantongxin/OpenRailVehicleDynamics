@@ -40,6 +40,10 @@ SystemRuntimeContext::SystemRuntimeContext(
       internal_state_layout_(internal_state_layout),
       internal_state_(Eigen::VectorXd::Zero(internal_state_layout.size())),
       nominal_forces_(Eigen::VectorXd::Zero(nominal_force_component_count)),
+      nominal_rail_offsets_meters_(
+          contact_force_plan != nullptr
+              ? static_cast<std::size_t>(contact_force_plan->interface_count())
+              : 0U),
       held_inputs_{Eigen::VectorXd::Zero(static_cast<Eigen::Index>(model.angle_parameter_names().size())),
                    Eigen::VectorXd::Zero(held_active_torque_count)},
       body_wrenches_(static_cast<std::size_t>(body_wrench_count)),
@@ -60,14 +64,6 @@ SystemRuntimeContext::SystemRuntimeContext(
             wheel_rail_projection_station_hints_meters_[
                 static_cast<std::size_t>(ordinal)] =
                 contact_force_plan->initial_projection_station_meters(ordinal);
-        }
-        for (int ordinal = 0; ordinal < contact_force_plan->interface_count();
-             ++ordinal) {
-            nominal_rail_offsets_meters_.push_back(
-                contact_force_plan
-                    ->pose_constants(
-                        contact_force_plan->interface_definition(ordinal).side)
-                    .rail_vertical_datum_meters);
         }
     }
 }
@@ -405,6 +401,22 @@ void SystemInstance::SetNominalRailOffsets(
     }
     std::copy(offsets_meters.begin(), offsets_meters.end(),
               context.nominal_rail_offsets_meters_.begin());
+}
+
+void SystemInstance::CalibrateNominalRailOffsets(
+    SystemRuntimeContext& context,
+    std::span<const double> target_vertical_support_forces_newtons) const {
+    if (context.issuer_ != identity_) {
+        Reject("the runtime context belongs to a different system");
+    }
+    if (force_plans_.wheel_rail == nullptr) {
+        Reject("this system has no wheel-rail contact plan to calibrate");
+    }
+    const auto offsets = force_plans_.wheel_rail->CalcNominalRailOffsets(
+        *context.multibody_context_, *context.contact_force_workspace_,
+        context.wheel_rail_projection_station_hints_meters_,
+        target_vertical_support_forces_newtons);
+    SetNominalRailOffsets(context, offsets);
 }
 
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,

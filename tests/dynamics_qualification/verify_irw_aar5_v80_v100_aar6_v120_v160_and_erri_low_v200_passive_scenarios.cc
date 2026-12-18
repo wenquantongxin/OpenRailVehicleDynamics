@@ -91,10 +91,10 @@ std::filesystem::path WriteIrwStartupWithModifiedNonWheelField(
     const std::filesystem::path& source,
     const std::filesystem::path& destination) {
     nlohmann::json document = nlohmann::json::parse(ReadWholeFile(source));
-    document["rail_profile_reference_vertical_offset_meters"] =
-        document.at("rail_profile_reference_vertical_offset_meters")
-                .get<double>() +
-        1.0e-6;
+    auto& load = document.at("wheel_pair_target_support_forces")
+                     .at(0)
+                     .at("left_support_force_newtons");
+    load = load.get<double>() + 1.0e-6;
     WriteJson(destination, document);
     return destination;
 }
@@ -298,23 +298,23 @@ int main(int argc, char** argv) {
         const std::filesystem::path modified_non_wheel_v80 =
             WriteIrwStartupWithModifiedNonWheelField(
                 startup_v80,
-                test_root / "startup-v80-with-modified-rail-offset.json");
+                test_root / "startup-v80-with-modified-target-load.json");
         const std::filesystem::path modified_non_wheel_v120 =
             WriteIrwStartupWithModifiedNonWheelField(
                 startup_v120,
-                test_root / "startup-v120-with-modified-rail-offset.json");
+                test_root / "startup-v120-with-modified-target-load.json");
         const std::filesystem::path modified_non_wheel_v100 =
             WriteIrwStartupWithModifiedNonWheelField(
                 startup_v100,
-                test_root / "startup-v100-with-modified-rail-offset.json");
+                test_root / "startup-v100-with-modified-target-load.json");
         const std::filesystem::path modified_non_wheel_v160 =
             WriteIrwStartupWithModifiedNonWheelField(
                 startup_v160,
-                test_root / "startup-v160-with-modified-rail-offset.json");
+                test_root / "startup-v160-with-modified-target-load.json");
         const std::filesystem::path modified_non_wheel_v200 =
             WriteIrwStartupWithModifiedNonWheelField(
                 startup_v200,
-                test_root / "startup-v200-with-modified-rail-offset.json");
+                test_root / "startup-v200-with-modified-target-load.json");
         const std::vector<std::filesystem::path> wrong_wheels_v80 =
             WriteIrwStartupsWithOneMismatchedWheelRate(
                 startup_v80, test_root, "v80");

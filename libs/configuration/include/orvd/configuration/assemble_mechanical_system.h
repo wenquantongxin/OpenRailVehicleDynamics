@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,13 @@ void RecordInitialState(const AssembledVehicleSystem& assembled,
                         const system_assembly::SystemRuntimeContext& context,
                         const track_geometry::TrackGeometry* line, MechanicalAssemblyInput& input);
 
+// The same for the velocities and internal forces alone. The positions stay as
+// the records state them; a body on the track takes its velocities in the track
+// frame at its stated station.
+void RecordInitialMotion(const AssembledVehicleSystem& assembled,
+                         const system_assembly::SystemRuntimeContext& context,
+                         const track_geometry::TrackGeometry* line, MechanicalAssemblyInput& input);
+
 // The address of the body or joint that the coordinates belong to. One of each may
 // share a solver name.
 [[nodiscard]] std::string CoordinateOwnerAddress(
@@ -53,8 +61,29 @@ void RecordInitialState(const AssembledVehicleSystem& assembled,
 // one nominal force, by its address, and nothing else may have one.
 void RequireNominalForces(const MechanicalAssemblyInput& input);
 
+// The target loads of the wheel pairs, one record for each contact carrier and
+// none besides, every load positive, each with the station of its carrier.
+//
+// Throws std::invalid_argument otherwise.
+[[nodiscard]] std::vector<ResolvedWheelPairPlacement> ResolveWheelPairPlacements(
+    const MechanicalAssemblyInput& input);
+
+// Shifts the rail of every wheel-rail interface so that, in the state of
+// `context`, it carries the target load of its wheel: the left or right load of
+// the wheel pair whose station reference body is the interface's carrier body.
+// A system without wheel-rail contact is left as it is.
+//
+// Throws std::invalid_argument when an interface has no target, and
+// std::runtime_error when a target cannot be carried (see
+// WheelRailContactForcePlan::CalcNominalRailOffsets).
+void CalibrateNominalRailOffsets(const AssembledVehicleSystem& assembled,
+                                 system_assembly::SystemRuntimeContext& context,
+                                 std::span<const ResolvedWheelPairPlacement> wheel_pairs);
+
 // The complete model in its initial state, ready to run. Contact carriers have
-// to move forward, and every nominal force and wheel load has to be stated.
+// to move forward, and every nominal force and wheel load has to be stated. The
+// rail of every wheel-rail interface is shifted so that its wheel carries its
+// target load.
 [[nodiscard]] AssembledMechanicalSystem AssembleMechanicalSystem(
     const MechanicalAssemblyInput& input);
 

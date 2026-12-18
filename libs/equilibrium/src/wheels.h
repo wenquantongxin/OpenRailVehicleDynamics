@@ -34,9 +34,6 @@ struct WheelSupport {
 [[nodiscard]] std::vector<Wheel> CollectWheels(const configuration::MechanicalAssemblyInput& input);
 [[nodiscard]] std::vector<WheelSupport> CollectWheelSupports(
     const configuration::MechanicalAssemblyInput& input, const track_geometry::TrackGeometry* line);
-[[nodiscard]] std::vector<double> CalcWheelLoads(
-    const configuration::AssembledVehicleSystem& assembled,
-    system_assembly::SystemRuntimeContext& context);
 
 // States the load of every support in the records of the wheel pairs. Throws SolutionNotFound,
 // before it states any, for a wheel that is not pushed up. Up to 1e-12 of the total weight is

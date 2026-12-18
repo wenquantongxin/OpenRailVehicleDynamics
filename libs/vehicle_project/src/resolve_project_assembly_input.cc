@@ -403,11 +403,10 @@ configuration::MechanicalAssemblyInput ResolveProjectAssemblyInput(
     input.gravitational_acceleration_meters_per_second_squared = run.gravitational_acceleration_meters_per_second_squared;
     if (run.track)
         input.track.emplace(run.track->geometry, run.track->cross_section, std::move(irregularity));
-    if (const auto& settings = run.wheel_rail_contact) {
-        const auto& datum = settings->rail_profile_vertical_datum;
-        input.contact.emplace(settings->wheel, settings->computation, datum.rail_profile_identifier,
-                              datum.offset_meters);
-    }
+    // The contact meets the rail profile of the track; without a track there is none to meet.
+    if (run.wheel_rail_contact && run.track)
+        input.contact.emplace(run.wheel_rail_contact->wheel, run.wheel_rail_contact->computation,
+                              run.track->cross_section.rail_profile.identifier());
     return input;
 }
 

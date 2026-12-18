@@ -187,43 +187,69 @@ orvd::configuration::FreeBodyStartupState& MutableBodyState(
 
 }  // namespace
 
-// The nominal rail offsets belong to a runtime context: two contexts of one plan
-// hold their own, a copy carries them, and a context evaluates exactly as a plan
-// whose shared constants carry its offset.
+// Calibrated at assembly, every interface carries its target load, and changing one target
+// moves one rail. Two contexts of one plan hold their own offsets, a copy carries them, and
+// what is not one finite offset per interface is refused with nothing written.
 void CheckNominalRailOffsetsPerContext(
     const orvd::configuration::MechanicalAssemblyInput& input) {
-    const double stated = input.contact.value().rail_profile_reference_vertical_offset_meters;
-    const double higher = stated - 1.0e-5;
+    using orvd::forces::WheelRailContactInterfaceObservation;
+    using orvd::wheel_rail_contact::WheelSide;
     const auto first = orvd::configuration::AssembleMechanicalSystem(input);
-    auto raised_input = input;
-    raised_input.contact.value().rail_profile_reference_vertical_offset_meters = higher;
-    const auto raised = orvd::configuration::AssembleMechanicalSystem(raised_input);
-
-    const auto& system = first.vehicle_system->system();
+    const auto& assembled = *first.vehicle_system;
+    const auto& system = assembled.system();
+    const auto* plan = assembled.wheel_rail_contact_force_plan();
     auto& own = *first.initial_context;
-    Require(std::ranges::all_of(own.nominal_rail_offsets_meters(),
-                                [&](double offset) { return offset == stated; }),
-            "a context does not start from the rail datum of the plan's shared "
-            "constants");
+    const auto count = static_cast<std::size_t>(plan->interface_count());
 
-    const auto forces_of = [](const orvd::configuration::AssembledVehicleSystem& assembled,
-                              orvd::system_assembly::SystemRuntimeContext& context) {
-        const auto* plan = assembled.wheel_rail_contact_force_plan();
-        std::vector<AppliedBodyWrench> wrenches(
-            static_cast<std::size_t>(plan->body_wrench_count()));
-        auto view = assembled.system().GetMultibodyComponentView(
-            context, assembled.system().multibody_component());
-        plan->CalcAppliedForces(view.context(), *plan->CreateWorkspace(),
-                                context.wheel_rail_projection_station_hints_meters(),
-                                context.nominal_rail_offsets_meters(), wrenches);
-        return wrenches;
+    const auto target_of = [&](int interface) {
+        const auto& definition = plan->interface_definition(interface);
+        std::string body;
+        for (int carrier = 0; carrier < plan->carrier_count(); ++carrier)
+            if (plan->carrier_definition(carrier).carrier_name == definition.carrier_name)
+                body = plan->carrier_definition(carrier).body_name;
+        const auto& pair = *std::ranges::find(first.wheel_pair_placements, body,
+                                              &ResolvedWheelPairPlacement::station_reference_body_name);
+        return definition.side == WheelSide::kLeft ? pair.left_support_force_newtons
+                                                   : pair.right_support_force_newtons;
     };
+    const auto forces_of = [&](orvd::system_assembly::SystemRuntimeContext& context) {
+        std::vector<AppliedBodyWrench> wrenches(count);
+        std::vector<WheelRailContactInterfaceObservation> seen(count);
+        auto view = system.GetMultibodyComponentView(context, system.multibody_component());
+        plan->CalcAppliedForcesAndObservations(
+            view.context(), *plan->CreateWorkspace(),
+            context.wheel_rail_projection_station_hints_meters(),
+            context.nominal_rail_offsets_meters(), wrenches, seen);
+        return std::pair{wrenches, seen};
+    };
+    const auto [stated_wrenches, stated_seen] = forces_of(own);
+    for (int interface = 0; interface < plan->interface_count(); ++interface) {
+        const double target = target_of(interface);
+        Require(std::abs(stated_seen[static_cast<std::size_t>(interface)]
+                             .vertical_support_force_on_wheel_newtons -
+                         target) <= 1e-5 * target,
+                "a calibrated interface does not carry its target load");
+    }
+
+    auto lighter = input;
+    auto& changed_pair = lighter.blocks.front().wheel_pair_target_support_forces.front();
+    changed_pair.left_support_force_newtons -= 10500.0;
+    const auto second = orvd::configuration::AssembleMechanicalSystem(lighter);
+    const auto moved = second.initial_context->nominal_rail_offsets_meters();
+    for (int interface = 0; interface < plan->interface_count(); ++interface) {
+        const auto& definition = plan->interface_definition(interface);
+        const bool changed = definition.side == WheelSide::kLeft &&
+                             definition.carrier_name == changed_pair.station_reference_body_name;
+        const auto i = static_cast<std::size_t>(interface);
+        Require(changed ? moved[i] > own.nominal_rail_offsets_meters()[i]
+                        : moved[i] == own.nominal_rail_offsets_meters()[i],
+                "a lighter target did not lower the rail of its own wheel alone");
+    }
+
     const auto same = [](const std::vector<AppliedBodyWrench>& a,
                          const std::vector<AppliedBodyWrench>& b) {
         return std::ranges::equal(a, b, SameWrenchComponents);
     };
-    const auto stated_forces = forces_of(*first.vehicle_system, own);
-
     Eigen::VectorXd state(system.continuous_state_size());
     system.CopyContinuousState(own, state);
     const auto context_at_same_state = [&] {
@@ -235,41 +261,36 @@ void CheckNominalRailOffsetsPerContext(
     };
     auto other = context_at_same_state();
     system.CopyContextLocalData(own, *other);
-    const std::vector<double> raised_offsets(own.nominal_rail_offsets_meters().size(),
-                                             higher);
-    system.SetNominalRailOffsets(*other, raised_offsets);
-    Require(same(forces_of(*first.vehicle_system, *other),
-                 forces_of(*raised.vehicle_system, *raised.initial_context)),
-            "a context with a raised rail does not evaluate as a plan assembled "
-            "with it");
-    Require(same(forces_of(*first.vehicle_system, own), stated_forces),
-            "setting the offsets of one context changed another");
-
+    std::vector<double> raised(own.nominal_rail_offsets_meters().begin(),
+                               own.nominal_rail_offsets_meters().end());
+    for (double& offset : raised) offset -= 1.0e-5;
+    system.SetNominalRailOffsets(*other, raised);
+    Require(forces_of(*other).second.front().vertical_support_force_on_wheel_newtons >
+                    stated_seen.front().vertical_support_force_on_wheel_newtons &&
+                same(forces_of(own).first, stated_wrenches),
+            "a raised rail in one context did not press harder there alone");
     auto copy = context_at_same_state();
     system.CopyContextLocalData(*other, *copy);
-    Require(std::ranges::equal(copy->nominal_rail_offsets_meters(), raised_offsets) &&
-                same(forces_of(*first.vehicle_system, *copy),
-                     forces_of(*first.vehicle_system, *other)),
+    Require(std::ranges::equal(copy->nominal_rail_offsets_meters(), raised) &&
+                same(forces_of(*copy).first, forces_of(*other).first),
             "copying the context-local data lost the nominal rail offsets");
 
     const auto refused_untouched = [&](auto&& attempt) {
         try {
             attempt();
         } catch (const std::invalid_argument&) {
-            return std::ranges::equal(other->nominal_rail_offsets_meters(),
-                                      raised_offsets);
+            return std::ranges::equal(other->nominal_rail_offsets_meters(), raised);
         }
         return false;
     };
-    const std::vector<double> too_few(raised_offsets.size() - 1, stated);
-    std::vector<double> not_finite(raised_offsets.size(), stated);
+    const std::vector<double> too_few(raised.size() - 1, 0.0);
+    std::vector<double> not_finite(raised.size(), 0.0);
     not_finite.back() = std::numeric_limits<double>::quiet_NaN();
     Require(refused_untouched([&] { system.SetNominalRailOffsets(*other, too_few); }) &&
                 refused_untouched(
                     [&] { system.SetNominalRailOffsets(*other, not_finite); }) &&
                 refused_untouched([&] {
-                    raised.vehicle_system->system().SetNominalRailOffsets(
-                        *other, raised_offsets);
+                    second.vehicle_system->system().SetNominalRailOffsets(*other, raised);
                 }),
             "a wrong count, a non-finite offset or a foreign context was not "
             "refused with nothing written");
@@ -414,10 +435,10 @@ int main(int argc, char** argv) {
                     contact_plan->initial_projection_station_meters(carrier),
                 "a runtime projection history was not seeded from its G53 "
                 "anchor");
-        Require(contact_plan->interface_name(2 * carrier) == name + ".right" &&
+        Require(contact_plan->interface_name(2 * carrier) == name + ".left" &&
                     contact_plan->interface_name(2 * carrier + 1) ==
-                        name + ".left",
-                "a carrier does not own one right and one left interface");
+                        name + ".right",
+                "a carrier does not own one left and one right interface");
     }
 
     Eigen::VectorXd compiled_derivatives(109);
@@ -569,8 +590,8 @@ int main(int argc, char** argv) {
         (Eigen::Vector3d(-1.0, 1.0, -1.0)).asDiagonal();
     double largest_support_arm_moment = 0.0;
     for (int carrier = 0; carrier < contact_plan->carrier_count(); ++carrier) {
-        const auto& right = baseline_contact[2 * carrier];
-        const auto& left = baseline_contact[2 * carrier + 1];
+        const auto& left = baseline_contact[2 * carrier];
+        const auto& right = baseline_contact[2 * carrier + 1];
         const auto wheelset = assembled.model().GetRigidBodyByName(
             contact_plan->carrier_name(carrier));
         Require(right.body == wheelset && left.body == wheelset,
@@ -761,7 +782,6 @@ int main(int argc, char** argv) {
 
     const auto independent_personality = orvd::configuration::AssembleGz18WheelRailContact(
         argv[4], yawed_startup.wheel_rail_binding,
-        yawed_startup.rail_profile_reference_vertical_offset_meters,
         orvd::test::LoadStandardGaugeCrossSection(argv[4]));
     using orvd::wheel_rail_contact::BuildContactPoseScalars;
     using orvd::wheel_rail_contact::PlaceRailProfileLongitudinalOrigin;
@@ -842,6 +862,10 @@ int main(int argc, char** argv) {
     };
     const auto RebuildInterface = [&](WheelSide side) {
         auto constants = independent_personality->pose_constants(side);
+        // The plan places this rail at the offset calibrated for its interface.
+        constants.rail_vertical_datum_meters =
+            yawed_scenario.initial_context->nominal_rail_offsets_meters()[
+                side == WheelSide::kLeft ? 0 : 1];
         const double gauge_sign = side == WheelSide::kLeft ? 1.0 : -1.0;
         const double effective_yaw = angles.yaw_radians - SafeAtan2Ratio(
             (shared_lateral_slope + gauge_sign * 0.5 *
@@ -1006,7 +1030,7 @@ int main(int argc, char** argv) {
             "the nonlinear field did not distinguish the three slope "
             "sampling stations");
     for (const auto& [interface, direct] :
-         {std::pair{0, &direct_right}, std::pair{1, &direct_left}}) {
+         {std::pair{1, &direct_right}, std::pair{0, &direct_left}}) {
         Require(yawed_observations[interface]
                         .rail_profile_reference_marker_track_station_meters ==
                     direct->effective_station_meters,

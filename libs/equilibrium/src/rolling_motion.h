@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <cstddef>
+#include <optional>
+#include <vector>
 
 #include "vehicle_at_rest.h"
 
@@ -22,6 +25,10 @@ struct RollingMotion {
     Eigen::VectorXd speed_steps;
     // What the input states besides. It is left as it is.
     Eigen::VectorXd other_velocities;
+    // For every mode of an axle on rails, the wheel-rail interface whose contact sets its
+    // speed: of the wheels that turn it, the one declared last, as SIMPACK sets the speed by
+    // the rail-wheel pair it treats last.
+    std::vector<std::optional<std::size_t>> setting_interfaces;
 };
 
 // Finds the motion in the pose the vehicle is in. Throws std::invalid_argument when

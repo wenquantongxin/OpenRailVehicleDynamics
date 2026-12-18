@@ -52,19 +52,8 @@ struct CarrierTargetSupportForces {
     bool operator==(const CarrierTargetSupportForces&) const = default;
 };
 
-struct RailProfileVerticalDatum {
-    std::string rail_profile_identifier;
-    double offset_meters{};
-
-    [[nodiscard]] static RailProfileVerticalDatum FromResolvedStartup(
-        const configuration::ResolvedStartupState& state);
-
-    bool operator==(const RailProfileVerticalDatum&) const = default;
-};
-
 struct ProjectContactRecord {
     configuration::VehicleContactRecord definition;
-    RailProfileVerticalDatum rail_profile_vertical_datum{};
 };
 
 struct ProjectTrack {
@@ -193,7 +182,6 @@ struct SubsystemInstance {
 struct ProjectContactSettings {
     configuration::VehicleWheelContactConfiguration wheel;
     configuration::VehicleContactComputationSettings computation;
-    RailProfileVerticalDatum rail_profile_vertical_datum;
 };
 
 struct ProjectRunSettings {
@@ -319,25 +307,20 @@ namespace internal {
 template <class Project, class Select>
 auto* RootContactField(Project& project, Select select) {
     if (auto& record = project.contact_record)
-        return select(record->definition, record->rail_profile_vertical_datum);
+        return select(record->definition);
     auto* settings = std::get_if<ProjectContactSettings>(&project.unpaired_contact);
-    return settings ? select(*settings, settings->rail_profile_vertical_datum) : nullptr;
+    return settings ? select(*settings) : nullptr;
 }
 }  // namespace internal
 
 template <class Project>
 [[nodiscard]] auto* RootWheelSettings(Project& project) {
-    return internal::RootContactField(project, [](auto& parameters, auto&) { return &parameters.wheel; });
+    return internal::RootContactField(project, [](auto& parameters) { return &parameters.wheel; });
 }
 
 template <class Project>
 [[nodiscard]] auto* RootContactComputation(Project& project) {
-    return internal::RootContactField(project, [](auto& parameters, auto&) { return &parameters.computation; });
-}
-
-template <class Project>
-[[nodiscard]] auto* RootRailDatum(Project& project) {
-    return internal::RootContactField(project, [](auto&, auto& datum) { return &datum; });
+    return internal::RootContactField(project, [](auto& parameters) { return &parameters.computation; });
 }
 
 // Convert between the document model and the editor’s local records.
@@ -345,6 +328,8 @@ template <class Project>
 [[nodiscard]] SubsystemDefinition ProjectModel(const VehicleProject& project);
 [[nodiscard]] std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& project);
 [[nodiscard]] ProjectRunSettings ProjectRun(const VehicleProject& project, double gravity);
-[[nodiscard]] configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record);
+// The rail profile is that of the track.
+[[nodiscard]] configuration::StartupWheelRailBinding StartupBindingFrom(
+    const ProjectContactRecord& record, const ProjectTrack& track);
 
 }  // namespace orvd::vehicle_project

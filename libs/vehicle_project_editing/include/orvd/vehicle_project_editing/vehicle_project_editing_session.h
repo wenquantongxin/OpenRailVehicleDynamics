@@ -187,13 +187,13 @@ class VehicleProjectEditingSession {
     // support, and what assembling the project throws. Nothing has changed then.
     LargestRemainingAccelerations SolvePreload();
 
-    // Finds the pose, the velocities, the wheel loads or lateral tyre forces and the series
-    // forces with which the vehicle starts to run freely at a speed, and overwrites the stated
-    // ones in one edit. The rail offset, for the rails of the present track, becomes zero.
-    // Nominal forces stay.
+    // Finds the state in which the vehicle starts to run at a speed and overwrites the stated
+    // one in one edit: on rails its velocities and series forces, the pose and the target wheel
+    // loads staying; on a road its pose, velocities, series forces and lateral tyre forces.
+    // Nominal forces stay. See equilibrium::SolveRunningStart.
     //
-    // Throws std::runtime_error when no such state is found, and what assembling the project
-    // throws. Nothing has changed then.
+    // Throws std::runtime_error when no such state is found or a target wheel load cannot be
+    // carried, and what assembling the project throws. Nothing has changed then.
     void SolveRunningStart(double speed_meters_per_second);
 
     // Replaces one part of the track in one edit.

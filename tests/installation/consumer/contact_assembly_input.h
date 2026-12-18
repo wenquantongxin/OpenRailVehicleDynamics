@@ -29,8 +29,7 @@ inline configuration::MechanicalAssemblyInput ContactAssemblyInput(
         startup.gravitational_acceleration_meters_per_second_squared;
     input.track = std::move(track);
     input.contact = configuration::MechanicalContactSettings{
-        contact.wheel, contact.computation, startup.wheel_rail_binding.rail_profile_identifier,
-        startup.rail_profile_reference_vertical_offset_meters};
+        contact.wheel, contact.computation, startup.wheel_rail_binding.rail_profile_identifier};
     return input;
 }
 

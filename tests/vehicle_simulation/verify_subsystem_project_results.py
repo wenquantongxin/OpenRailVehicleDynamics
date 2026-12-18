@@ -88,12 +88,8 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
     project["run"]["simulation"]["duration_nanoseconds"] = 20_000_000
     write_json(scratch / "curve.vehicle_project.json", project)
     radius, origin = "nominal_rolling_radius_meters", "profile_origin_mode"
-    datum = "rail_profile_reference_vertical_offset_meters"
     declaration = read_json(root / "vehicle_library/gz18/contact_record.json")["declaration"]
-    delta = 0.00005
-    startup = read_json(root / "vehicle_library/gz18/startup_states/moving_startup_60kmh.json")
     edits = [("wheel", radius, 0.42, 0.4201),
-             ("initial_conditions", datum, startup[datum], startup[datum] + delta),
              ("contact_computation", origin, "profile_coordinate", "track_station")]
     with editing_session(service, root) as request:
         def value(settings, name):
@@ -120,8 +116,7 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
     contact = frozen["run"]["wheel_rail_contact"]
     assert contact["parameters"]["wheel"][radius] == 0.4201
     assert contact["parameters"]["computation"][origin] == "track_station"
-    assert contact["rail_profile_vertical_datum"]["offset_meters"] == startup[datum] + delta
-    assert contact["rail_profile_vertical_datum"]["rail_profile_identifier"] == startup["wheel_rail_binding"]["rail_profile_identifier"]
+    assert list(contact) == ["parameters"]
     assert all(instance["model"]["wheel_rail_contact_declaration"] == declaration for instance in frozen["model"]["subsystems"])
     result = scratch / "edited-contact-result"
     simulate(command, edited, snapshot, result)
@@ -131,9 +126,8 @@ def verify_root_contact_settings(root, command, service, reader, scratch):
         assert len(wheels) == 24 and all(w[radius] == 0.4201 for w in wheels)
         rails = scene["assets"]["track_drawing"]["swept_sections"]
         assert len(rails) == len(original_rails) == 2
-        for old_rail, new_rail in zip(original_rails, rails, strict=True):
-            for (old_y, old_z), (new_y, new_z) in zip(old_rail, new_rail, strict=True):
-                assert old_y == new_y and math.isclose(new_z - old_z, delta, abs_tol=1e-14)
+        # The rails are drawn where the track lays them, whatever the wheels.
+        assert rails == original_rails
     other = scratch / "other-origin-result"
     simulate(command, comparison, comparison.parent, other)
     assert not filecmp.cmp(result / "contact_patches.tsv", other / "contact_patches.tsv", shallow=False)

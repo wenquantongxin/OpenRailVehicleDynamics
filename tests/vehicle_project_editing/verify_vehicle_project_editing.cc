@@ -1356,13 +1356,6 @@ void VerifyCheckLocations(const ReferenceVehicle& gz18) {
         [](VehicleProject& project) { project.initial_state.free_bodies.pop_back(); },
         free_body, "initial_state.free_bodies");
     check(
-        "rail_profile_vertical_datum.offset_meters must be finite",
-        [](VehicleProject& project) {
-            project.contact_record->rail_profile_vertical_datum.offset_meters =
-                std::numeric_limits<double>::quiet_NaN();
-        },
-        std::nullopt);
-    check(
         "repeats the group name 'group'",
         [](VehicleProject& project) {
             project.element_groups = {{.name = "group"}, {.name = "group"}};
@@ -1700,8 +1693,16 @@ void VerifyPreviewPlacesWhatTheModelPlaces(const ReferenceVehicle& reference) {
     const std::string& vehicle_name = vehicle.vehicle_name;
     VehicleProject project = AsymmetricallyPlacedProject(reference);
     VehicleProjectEditingSession session(project, ORVD_TEST_DATA_ROOT);
-    Require(session.CheckMechanics().refusals.empty(),
-            vehicle_name + " with asymmetric poses did not pass the check");
+    // So far out of place, the wheels need more than SIMPACK's 2 mm of rail shift to carry their
+    // loads, and a run is refused; the preview draws the stated poses all the same.
+    const auto report = session.CheckMechanics();
+    Require(!report.refusals.empty() &&
+                std::ranges::all_of(report.refusals,
+                                    [](const auto& refusal) {
+                                        return refusal.reason.contains("do not reach the target");
+                                    }) &&
+                session.preview(),
+            vehicle_name + " with asymmetric poses is not drawn, or refused for another reason");
     const VehicleProjectPreview& preview = *session.preview();
     RequireEveryElementAccountedFor(preview, project);
 

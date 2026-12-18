@@ -16,10 +16,7 @@ double internal::TotalWeight(const MechanicalAssemblyInput& input) {
 internal::VehicleAtRest::VehicleAtRest(const MechanicalAssemblyInput& stated)
     : input(stated), total_weight(TotalWeight(stated)) {
     configuration::RequireNominalForces(stated);
-    if (input.contact) input.contact->rail_profile_reference_vertical_offset_meters = 0.0;
-    auto on_smooth_track = input;
-    if (on_smooth_track.track) on_smooth_track.track->irregularity = nullptr;
-    assembled = configuration::AssembleMechanicalModel(on_smooth_track);
+    assembled = configuration::AssembleMechanicalModel(input);
     if (input.track) line.emplace(configuration::BuildTrackGeometry(input.track->geometry));
     std::vector<configuration::ResolvedBodyPlacement> placements;
     const auto placed =

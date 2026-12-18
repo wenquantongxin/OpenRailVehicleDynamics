@@ -36,11 +36,10 @@ struct BoundWheelRailContact {
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
     const VehicleWheelContactConfiguration& wheel,
     const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
-    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
+    const TrackCrossSection& cross_section);
 
 [[nodiscard]] std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
+    const StartupWheelRailBinding& startup_binding, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration::internal

@@ -94,8 +94,8 @@ struct VehicleProjectPreview {
     std::vector<track_geometry::TrackFramePose> path_frames{};
     // Tangent lengths beyond the first and last frames needed to reach outlying vehicles.
     std::array<double, 2> path_extension_lengths_meters{};
-    // Lateral and vertical drawing polylines swept along the path, present with a rail vertical
-    // datum.
+    // Lateral and vertical drawing polylines swept along the path, present when the project
+    // states its wheel-rail contact.
     std::vector<std::vector<std::array<double, 2>>> swept_sections{};
     // An independently placed section has its own sweep, including the visible tangent extensions.
     std::vector<std::vector<SectionFrameDrawing>> section_frames{};

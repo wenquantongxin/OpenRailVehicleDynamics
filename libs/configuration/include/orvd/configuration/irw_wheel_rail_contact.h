@@ -55,8 +55,7 @@ class IrwWheelRailContact {
         wheel_rail_contact::WheelSide side) const;
    private:
     friend std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
-        const std::filesystem::path&, const StartupWheelRailBinding&, double,
-        const TrackCrossSection&);
+        const std::filesystem::path&, const StartupWheelRailBinding&, const TrackCrossSection&);
 
     explicit IrwWheelRailContact(
         std::unique_ptr<internal::BoundWheelRailContact> implementation);
@@ -74,6 +73,6 @@ class IrwWheelRailContact {
 // unusable.
 [[nodiscard]] std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
+    const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration

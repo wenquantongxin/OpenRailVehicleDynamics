@@ -152,18 +152,11 @@ struct ResolvedStartupState {
     // and a resolved state for another load condition is another record beside
     // another vehicle definition.
     std::string load_condition_identifier;
-    // The gravity this state was resolved under. Every preload, every target
-    // wheel load and the rail offset that produces them follow from it, so a
-    // system assembled under a different gravity is not one this state
-    // describes. Gravity is not part of a vehicle's mechanical identity, which
+    // The gravity this state was resolved under. Every preload and every target
+    // wheel load follow from it, so a system assembled under a different
+    // gravity is not one this state describes. Gravity is not part of a vehicle's mechanical identity, which
     // is why it is stated here and not in the vehicle definition.
     double gravitational_acceleration_meters_per_second_squared{0.0};
-    // The signed vertical shift applied to the rail profile reference frame,
-    // along +z_T, before contact geometry is evaluated. Positive lowers the
-    // rail profile, negative raises it. It is passed through exactly as
-    // written: taking its magnitude, clamping it or repairing its sign would
-    // discard the resolution this record exists to carry.
-    double rail_profile_reference_vertical_offset_meters{0.0};
     std::vector<WheelPairTargetSupportForces>
         wheel_pair_target_support_forces;
     std::vector<FreeBodyStartupState> free_body_startup_states;

@@ -56,9 +56,9 @@ configuration::MechanicalAssemblyInput ResolveQualificationAssemblyInput(
                                                                 *irregularity_identifier));
     return vehicle_project::ResolveProjectAssemblyInput(
         root, startup.gravitational_acceleration_meters_per_second_squared, std::move(track),
-        configuration::MechanicalContactSettings{
-            std::move(record.wheel), std::move(record.computation), binding.rail_profile_identifier,
-            startup.rail_profile_reference_vertical_offset_meters});
+        configuration::MechanicalContactSettings{std::move(record.wheel),
+                                                 std::move(record.computation),
+                                                 binding.rail_profile_identifier});
 }
 
 }  // namespace orvd::dynamics_qualification::internal

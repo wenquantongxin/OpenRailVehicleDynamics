@@ -55,8 +55,8 @@ int main(int argc, char** argv) {
         const std::filesystem::path data_root = argv[2];
         const auto contact = configuration::LoadVehicleContactRecordFromJsonFile(
             data_root / "vehicle_library/gz18/contact_record.json", data_root);
-        project.unpaired_contact = vehicle_project::ProjectContactSettings{
-            contact.wheel, contact.computation, {"uic60_rail_profile", 0.0}};
+        project.unpaired_contact =
+            vehicle_project::ProjectContactSettings{contact.wheel, contact.computation};
         vehicle_project::AppendSubsystemFromFile(project, "car",
             {true, "vehicle_library/gz18/subsystem.json"}, data_root);
         const vehicle_project::VehicleProjectFileLocation file{argv[1], "smoke_vehicle"};

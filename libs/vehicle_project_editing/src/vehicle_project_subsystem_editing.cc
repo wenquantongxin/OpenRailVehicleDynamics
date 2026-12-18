@@ -25,11 +25,10 @@ std::string_view ConflictingWheelProperty(
 void AdoptContactSettings(VehicleProject& project, const SubsystemContactDefaults& source) {
     const auto& [wheel, computation] = *source.parameters;
     if (auto* declaration = RootContactDeclaration(project)) {
-        project.contact_record = ProjectContactRecord{
-            {std::move(*declaration), wheel, computation}, *source.rail_datum};
+        project.contact_record = ProjectContactRecord{{std::move(*declaration), wheel, computation}};
         project.unpaired_contact = std::monostate{};
     } else {
-        project.unpaired_contact = ProjectContactSettings{wheel, computation, *source.rail_datum};
+        project.unpaired_contact = ProjectContactSettings{wheel, computation};
     }
     if (project.initial_state.load_condition_identifier.empty())
         project.initial_state.load_condition_identifier = source.load_condition_identifier;
@@ -40,11 +39,11 @@ std::expected<bool, SubjectEditRefusal> ApplyContactDefaults(
     bool adopted = false;
     if (!RootWheelSettings(project) && !defaults.empty()) {
         const auto first = std::ranges::find_if(defaults, [](const auto& source) {
-            return source.parameters && source.rail_datum;
+            return source.parameters.has_value();
         });
         if (first == defaults.end()) {
             const auto& source = defaults.front();
-            const std::string field = source.parameters ? "rail_profile_vertical_datum" : "wheel";
+            const std::string field = "wheel";
             return std::unexpected(SubjectEditRefusal{
                 InstanceSubject{source.instance_path}, field, "Instance '" + source.instance_path +
                 "' does not supply " + field + ". Add a definition with complete wheel-rail settings first. 实例 " +

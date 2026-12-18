@@ -14,7 +14,7 @@ namespace orvd::equilibrium::internal {
 struct VehicleAtRest {
     explicit VehicleAtRest(const configuration::MechanicalAssemblyInput& stated);
 
-    // To be returned in the state found. It has a zero rail offset already.
+    // To be returned in the state found.
     configuration::MechanicalAssemblyInput input;
     double total_weight;
     std::unique_ptr<configuration::AssembledVehicleSystem> assembled;

@@ -27,7 +27,6 @@ constexpr std::string_view kRecord = R"json({
   },
   "load_condition_identifier": "fixture_load",
   "gravitational_acceleration_meters_per_second_squared": 9.7,
-  "rail_profile_reference_vertical_offset_meters": -0.0003,
   "wheel_pair_target_support_forces": [
     {
       "station_reference_body_name": "wheelset",
@@ -162,11 +161,8 @@ int main(int argc, char** argv) {
                         "fixture_contact" &&
                     state.load_condition_identifier == "fixture_load",
                 "the start-up identity fields were not mapped");
-        Require(state.gravitational_acceleration_meters_per_second_squared ==
-                        9.7 &&
-                    state.rail_profile_reference_vertical_offset_meters ==
-                        -0.0003,
-                "gravity or the rail-profile reference offset was not mapped");
+        Require(state.gravitational_acceleration_meters_per_second_squared == 9.7,
+                "gravity was not mapped");
         const auto& body = state.free_body_startup_states.front();
         Require(body.rotation_local_track_from_body.w() == 0.9689124217106447 &&
                     body.rotation_local_track_from_body.x() == 0.24740395925452294 &&

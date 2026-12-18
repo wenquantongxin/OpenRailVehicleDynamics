@@ -329,14 +329,6 @@ class DocumentReader {
                    return configuration::internal::EncodeContactParameters(
                        record.wheel, record.computation, "$.run.wheel_rail_contact.parameters");
                });
-        Expand(contact, "rail_profile_vertical_datum", file,
-               "/run/wheel_rail_contact/rail_profile_vertical_datum", "from_resolved_startup", sources,
-               [&](const auto& path) {
-                   const auto datum =
-                       RailProfileVerticalDatum::FromResolvedStartup(Startup(path));
-                   return Json{{"rail_profile_identifier", datum.rail_profile_identifier},
-                               {"offset_meters", datum.offset_meters}};
-               });
     }
 
     // A composed, runnable definition supplies the wheel its whole assembly uses. A pure
@@ -364,13 +356,12 @@ class DocumentReader {
                 SubsystemContactDefaults::Parameters parameters{std::move(settings.wheel),
                                                                 std::move(settings.computation)};
                 defaults.push_back({address, std::move(parameters),
-                                    std::move(settings.rail_profile_vertical_datum),
                                     run.at("load_condition_identifier").get<std::string>()});
                 return;
             }
         }
         if (model.wheel_rail_contact_declaration) {
-            SubsystemContactDefaults local{address, {}, {}, {}};
+            SubsystemContactDefaults local{address, {}, {}};
             for (const auto& resource : sources.resources) {
                 if (resource.import == "from_contact_record") {
                     const auto& record = Contact(Locate(resource.reference, resource.import));
@@ -378,7 +369,6 @@ class DocumentReader {
                         record.wheel, record.computation};
                 } else if (resource.import == "from_resolved_startup") {
                     const auto& startup = Startup(Locate(resource.reference, resource.import));
-                    local.rail_datum = RailProfileVerticalDatum::FromResolvedStartup(startup);
                     local.load_condition_identifier = startup.load_condition_identifier;
                 }
             }
@@ -626,8 +616,8 @@ void WriteDocument(const ProjectDocument& document, const fs::path& path, bool s
             if (!source.has_local_value && ResourceMatches(value, source, startup_usable)) {
                 WriteResourceReference(value, source, WriteReference(source.reference, path));
             } else if (saving_definition && !document.run && !source.import.empty()) {
-                // Keep the typed source for wheel parameters and the rail datum when the
-                // local contact declaration or initial state has been edited.
+                // Keep the typed source of the wheel parameters and the load condition when
+                // the local contact declaration or initial state has been edited.
                 auto& field = value.at(source.field);
                 Json local = std::move(field);
                 field = {{source.import, WriteReference(source.reference, path)}, {"value", std::move(local)}};
@@ -686,8 +676,7 @@ VehicleProject EditableProject(ProjectDocument document) {
         auto& contact = *document.run->wheel_rail_contact;
         project.contact_record = ProjectContactRecord{
             {std::move(*model.wheel_rail_contact_declaration), std::move(contact.wheel),
-             std::move(contact.computation)},
-            std::move(contact.rail_profile_vertical_datum)};
+             std::move(contact.computation)}};
     } else if (model.wheel_rail_contact_declaration) {
         project.unpaired_contact = std::move(*model.wheel_rail_contact_declaration);
     } else if (document.run && document.run->wheel_rail_contact) {
@@ -712,7 +701,7 @@ SubsystemDefinition ProjectModel(const VehicleProject& project) {
 
 std::optional<ProjectContactSettings> RootContactSettings(const VehicleProject& project) {
     if (const auto* wheel = RootWheelSettings(project))
-        return ProjectContactSettings{*wheel, *RootContactComputation(project), *RootRailDatum(project)};
+        return ProjectContactSettings{*wheel, *RootContactComputation(project)};
     return std::nullopt;
 }
 

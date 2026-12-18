@@ -84,24 +84,6 @@ std::vector<internal::WheelSupport> internal::CollectWheelSupports(
     return supports;
 }
 
-std::vector<double> internal::CalcWheelLoads(const configuration::AssembledVehicleSystem& assembled,
-                                             system_assembly::SystemRuntimeContext& context) {
-    const auto* contact = assembled.wheel_rail_contact_force_plan();
-    if (!contact) return {};
-    const auto& system = assembled.system();
-    const auto count = static_cast<std::size_t>(contact->interface_count());
-    std::vector<multibody_model::AppliedBodyWrench> wrenches(count);
-    std::vector<forces::WheelRailContactInterfaceObservation> observations(count);
-    contact->CalcAppliedForcesAndObservations(
-        system.GetMultibodyComponentView(context, system.multibody_component()).context(),
-        *contact->CreateWorkspace(), context.wheel_rail_projection_station_hints_meters(),
-        context.nominal_rail_offsets_meters(), wrenches, observations);
-    std::vector<double> loads;
-    for (const auto& observation : observations)
-        loads.push_back(observation.vertical_support_force_on_wheel_newtons);
-    return loads;
-}
-
 void internal::RecordWheelLoads(std::span<const double> loads, double total_weight,
                                 MechanicalAssemblyInput& input) {
     auto load = loads.begin();

@@ -88,13 +88,6 @@
     ],
     "interfaces": [
       {
-        "interface_name": "front_leading_wheelset.right",
-        "carrier_name": "front_leading_wheelset",
-        "wheel_body_name": "front_leading_wheelset",
-        "side": "right",
-        "independent_wheel_revolute_joint_name": null
-      },
-      {
         "interface_name": "front_leading_wheelset.left",
         "carrier_name": "front_leading_wheelset",
         "wheel_body_name": "front_leading_wheelset",
@@ -102,9 +95,9 @@
         "independent_wheel_revolute_joint_name": null
       },
       {
-        "interface_name": "front_trailing_wheelset.right",
-        "carrier_name": "front_trailing_wheelset",
-        "wheel_body_name": "front_trailing_wheelset",
+        "interface_name": "front_leading_wheelset.right",
+        "carrier_name": "front_leading_wheelset",
+        "wheel_body_name": "front_leading_wheelset",
         "side": "right",
         "independent_wheel_revolute_joint_name": null
       },
@@ -116,9 +109,9 @@
         "independent_wheel_revolute_joint_name": null
       },
       {
-        "interface_name": "rear_leading_wheelset.right",
-        "carrier_name": "rear_leading_wheelset",
-        "wheel_body_name": "rear_leading_wheelset",
+        "interface_name": "front_trailing_wheelset.right",
+        "carrier_name": "front_trailing_wheelset",
+        "wheel_body_name": "front_trailing_wheelset",
         "side": "right",
         "independent_wheel_revolute_joint_name": null
       },
@@ -130,9 +123,9 @@
         "independent_wheel_revolute_joint_name": null
       },
       {
-        "interface_name": "rear_trailing_wheelset.right",
-        "carrier_name": "rear_trailing_wheelset",
-        "wheel_body_name": "rear_trailing_wheelset",
+        "interface_name": "rear_leading_wheelset.right",
+        "carrier_name": "rear_leading_wheelset",
+        "wheel_body_name": "rear_leading_wheelset",
         "side": "right",
         "independent_wheel_revolute_joint_name": null
       },
@@ -141,6 +134,13 @@
         "carrier_name": "rear_trailing_wheelset",
         "wheel_body_name": "rear_trailing_wheelset",
         "side": "left",
+        "independent_wheel_revolute_joint_name": null
+      },
+      {
+        "interface_name": "rear_trailing_wheelset.right",
+        "carrier_name": "rear_trailing_wheelset",
+        "wheel_body_name": "rear_trailing_wheelset",
+        "side": "right",
         "independent_wheel_revolute_joint_name": null
       }
     ]

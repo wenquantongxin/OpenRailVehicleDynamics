@@ -253,11 +253,13 @@ void VerifyReferenceVehicleReadBackAsWritten(const VehicleProject& opened,
             same_bits(before.generalized_velocities(), after.generalized_velocities()) &&
             same_bits(before.series_spring_damper_forces(), after.series_spring_damper_forces()) &&
             same_bits(before.nominal_forces(), after.nominal_forces()) &&
-            std::bit_cast<std::uint64_t>(
-                original.rail_profile_reference_vertical_offset_meters()) ==
-                std::bit_cast<std::uint64_t>(
-                    reopened.rail_profile_reference_vertical_offset_meters()),
-        vehicle_name + ": assembled state, preload or rail datum changed after reopening");
+            std::ranges::equal(before.nominal_rail_offsets_meters(),
+                               after.nominal_rail_offsets_meters(),
+                               [](double a, double b) {
+                                   return std::bit_cast<std::uint64_t>(a) ==
+                                          std::bit_cast<std::uint64_t>(b);
+                               }),
+        vehicle_name + ": assembled state, preload or rail offsets changed after reopening");
     const auto path = vehicle_project::VehicleProjectFilePath(location);
     Require(Json::parse(ReadBytes(path)).at("model").at("visual_definition") == public_visual,
             vehicle_name + ": storing the visual parts changed the public asset's values");
@@ -359,7 +361,7 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
     RequireReadBackAsWritten(unfinished_gz18, {directory, "declaration_only"},
                              "contact declaration without root contact settings");
     unfinished_gz18.unpaired_contact = vehicle_project::ProjectContactSettings{
-        contact.definition.wheel, contact.definition.computation, contact.rail_profile_vertical_datum};
+        contact.definition.wheel, contact.definition.computation};
     RequireReadBackAsWritten(unfinished_gz18, {directory, "settings_only"},
                              "root contact settings without a local declaration");
 
@@ -460,11 +462,12 @@ void VerifyReadingRefusesFaultyDocuments(const VehicleProject& project,
                           {"$.model.initial_state.reference_frame", "required"},
                           "a missing initial reference frame");
 
-    Json missing_datum = document;
-    missing_datum["run"]["wheel_rail_contact"].erase("rail_profile_vertical_datum");
-    RequireReadingRefused(missing_datum.dump(), directory,
-                          {"$.run.wheel_rail_contact.rail_profile_vertical_datum", "required"},
-                          "contact settings without a rail datum");
+    Json old_datum = document;
+    old_datum["run"]["wheel_rail_contact"]["rail_profile_vertical_datum"] = {
+        {"rail_profile_identifier", "uic60"}, {"offset_meters", 0.0}};
+    RequireReadingRefused(old_datum.dump(), directory,
+                          {"$.run.wheel_rail_contact.rail_profile_vertical_datum", "unknown key"},
+                          "contact settings with a rail datum of the former format");
 
     Json unknown_key = document;
     unknown_key["vehicle_colour"] = "red";
@@ -872,20 +875,16 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
                      {"stiffness_newtons_per_meter", 8e6},
                      {"hysteresis_ratio", 0.25},
                      {"hysteresis_transition_speed_meters_per_second", 0.001}});
-    const auto startup = library(files.startup_state);
     root["run"]["wheel_rail_contact"] = {
-        {"parameters", {{"from_contact_record", library(files.contact_record)}}},
-        {"rail_profile_vertical_datum", {{"from_resolved_startup", startup}}}};
+        {"parameters", {{"from_contact_record", library(files.contact_record)}}}};
     root["run"]["gravitational_acceleration_meters_per_second_squared"] = 3.71;
     root["run"]["load_condition_identifier"] = "parent_condition";
     put(file, root);
     const auto document = ReadProjectDocument(file, data_root);
     Require(
         document.run->gravitational_acceleration_meters_per_second_squared == 3.71 &&
-            document.run->load_condition_identifier == "parent_condition" &&
-            document.run->wheel_rail_contact->rail_profile_vertical_datum ==
-                vehicle.contact_record->rail_profile_vertical_datum,
-        "child startup changed the parent's run, or its explicitly imported rail datum was lost");
+            document.run->load_condition_identifier == "parent_condition",
+        "child startup changed the parent's run");
     const auto states = ResolveSubsystemInitialStates(document.model);
     const auto& first = states.at(2).initial_state;
     const auto& second = states.at(4).initial_state;
@@ -959,9 +958,8 @@ void VerifySubsystemDocuments(const ReferenceVehicleFiles& files, const VehicleP
     const auto binding = Json::parse(ReadBytes(files.contact_record)).at("wheel").at("profile");
     const auto expected_profile = Json::parse(ReadBytes(data_root / binding.at("profile_path").get<std::string>()));
     const auto& owned_contact = owned.at("run").at("wheel_rail_contact");
-    Require(owned_contact.at("parameters").at("wheel").at("profile") == expected_profile &&
-                owned_contact.at("rail_profile_vertical_datum").contains("offset_meters"),
-            "ordinary project save still borrows the wheel settings or rail datum from a vehicle source");
+    Require(owned_contact.at("parameters").at("wheel").at("profile") == expected_profile,
+            "ordinary project save still borrows the wheel settings from a vehicle source");
 
     // Each import takes the current file contents, including nested models.
     auto draft = vehicle_project::EditableProject(ReadProjectDocument(cube_file, data_root));

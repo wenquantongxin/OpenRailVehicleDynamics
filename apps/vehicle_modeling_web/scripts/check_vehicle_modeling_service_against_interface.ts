@@ -916,10 +916,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   assert.equal(bodies.find((body: { body_name: string }) => body.body_name === 'front_bogie_frame').position_meters.x, station);
   assert.deepEqual(saved.run.wheel_rail_contact.parameters, { wheel: { ...wheel, profile }, computation });
   const startup = JSON.parse(await readFile(join(userCar, 'startup_states/moving_startup_60kmh.json'), 'utf8'));
-  assert.deepEqual(saved.run.wheel_rail_contact.rail_profile_vertical_datum, {
-    rail_profile_identifier: startup.wheel_rail_binding.rail_profile_identifier,
-    offset_meters: startup.rail_profile_reference_vertical_offset_meters,
-  });
+  assert.deepEqual(Object.keys(saved.run.wheel_rail_contact), ['parameters']);
   assert.equal(saved.run.load_condition_identifier, startup.load_condition_identifier);
   await accepted('undo');
   await accepted('save_vehicle_project');
@@ -935,7 +932,7 @@ async function checkEmptyRailProject(origin: string, startingPoint: (name: strin
   execFileSync(simulate, [frozen.file, '--data-root', snapshot, '--output', output]);
   const result = await accepted('open_result', { result_directory: output }) as { has_scene: boolean };
   assert.ok(result.has_scene);
-  return 'edited single-car example: saved station, adopted copied wheel points and rail datum, located the wheel conflict, undid and redid the addition, ran the snapshot without the source library and opened its recorded scene';
+  return 'edited single-car example: saved station, adopted copied wheel points, located the wheel conflict, undid and redid the addition, ran the snapshot without the source library and opened its recorded scene';
 }
 
 async function checkAddedSubsystem(origin: string, startingPoint: ProjectStartingPoint, directory: string, simulate: string) {

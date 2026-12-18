@@ -117,9 +117,6 @@ void RequireResolvedStartupStateInvariants(const ResolvedStartupState& state,
                "strictly positive");
     }
 
-    RequireFinite(state.rail_profile_reference_vertical_offset_meters,
-                  field("rail_profile_reference_vertical_offset_meters"));
-
     std::vector<std::string> names;
     names.reserve(state.wheel_pair_target_support_forces.size());
     for (const WheelPairTargetSupportForces& forces :

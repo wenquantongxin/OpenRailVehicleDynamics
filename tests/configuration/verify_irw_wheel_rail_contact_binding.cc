@@ -25,6 +25,9 @@
 
 namespace {
 
+// Where IRW's start calibrates its rails, as a run places them.
+constexpr double kRailOffsetMeters = 2.3002624511718752e-08;
+
 namespace fs = std::filesystem;
 
 using orvd::configuration::AssembleIrwWheelRailContact;
@@ -110,7 +113,8 @@ void CopyAsset(const fs::path& source_root, const fs::path& destination_root,
 
 WheelRailContactInput MakeStaticInput(const IrwWheelRailContact& contact,
                                       WheelSide side, double axle_height) {
-    const auto& constants = contact.pose_constants(side);
+    auto constants = contact.pose_constants(side);
+    constants.rail_vertical_datum_meters = kRailOffsetMeters;
     WheelRailPoseInput pose_input;
     pose_input.placement = WheelsetPlacement{
         .lateral_meters = 0.0,
@@ -135,9 +139,7 @@ WheelRailContactInput MakeStaticInput(const IrwWheelRailContact& contact,
     return input;
 }
 
-void CheckPersonality(const IrwWheelRailContact& contact,
-                      const ResolvedStartupState& startup,
-                      const fs::path& data_root) {
+void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_root) {
     const auto& binding = contact.binding();
     Require(
         binding.wheel_profile_identifier == orvd::configuration::kIrwWheelProfileIdentifier &&
@@ -247,11 +249,10 @@ void CheckPersonality(const IrwWheelRailContact& contact,
 
     for (const WheelSide side : {WheelSide::kRight, WheelSide::kLeft}) {
         const auto& constants = contact.pose_constants(side);
-        Require(constants.rail_vertical_datum_meters ==
-                    startup.rail_profile_reference_vertical_offset_meters &&
+        Require(constants.rail_vertical_datum_meters == 0.0 &&
                     constants.nominal_rolling_radius_meters == 0.43 &&
                     constants.apply_pitch_correction,
-                "an IRW side lost its startup rail offset or nominal radius");
+                "an IRW side does not put the rail at the track or lost its nominal radius");
     }
 }
 
@@ -321,7 +322,7 @@ void CheckIdentityRefusals(const fs::path& data_root,
         RequireRefusal(
             [&] {
                 (void)AssembleIrwWheelRailContact(
-                    data_root, wrong, startup.rail_profile_reference_vertical_offset_meters,
+                    data_root, wrong,
                     orvd::test::LoadStandardGaugeCrossSection(data_root));
             },
             "requires", "an incorrect IRW logical identity was accepted");
@@ -332,18 +333,10 @@ void CheckIdentityRefusals(const fs::path& data_root,
     RequireRefusal(
         [&] {
             (void)AssembleIrwWheelRailContact(
-                data_root, path_like, startup.rail_profile_reference_vertical_offset_meters,
+                data_root, path_like,
                 orvd::test::LoadStandardGaugeCrossSection(data_root));
         },
         "logical identity", "a path-like IRW logical identity was accepted");
-
-    RequireRefusal(
-        [&] {
-            (void)AssembleIrwWheelRailContact(
-                data_root, startup.wheel_rail_binding, std::numeric_limits<double>::quiet_NaN(),
-                orvd::test::LoadStandardGaugeCrossSection(data_root));
-        },
-        "not finite", "a non-finite IRW rail reference offset was accepted");
 
     const fs::path wheel_relative =
         "vehicle_library/irw/wheel_profiles/irw_reference_wheel_profile.json";
@@ -360,7 +353,6 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleIrwWheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters,
                 orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
         "asset declares profile_identifier",
@@ -374,7 +366,6 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleIrwWheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters,
                 orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
         "is a wheel profile", "an IRW asset with the wrong profile role was accepted");
@@ -395,9 +386,8 @@ int main(int argc, char* argv[]) {
             LoadResolvedStartupStateFromJsonFile(argv[2]);
         const auto contact = AssembleIrwWheelRailContact(
             data_root, startup.wheel_rail_binding,
-            startup.rail_profile_reference_vertical_offset_meters,
             orvd::test::LoadStandardGaugeCrossSection(data_root));
-        CheckPersonality(*contact, startup, data_root);
+        CheckPersonality(*contact, data_root);
         CheckRealEvaluation(*contact, startup);
         CheckIdentityRefusals(data_root, startup, argv[3]);
     } catch (const std::exception& error) {

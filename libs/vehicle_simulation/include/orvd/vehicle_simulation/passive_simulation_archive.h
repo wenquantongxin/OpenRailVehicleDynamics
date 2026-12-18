@@ -52,7 +52,15 @@ struct PassiveSimulationInputs {
     configuration::SimulationSettings settings;
     std::optional<PassiveTrackInputs> track;
     std::optional<configuration::StartupWheelRailBinding> wheel_rail;
+    // Where the run placed the rail of each wheel-rail interface, by its name.
+    std::map<std::string, double> nominal_rail_offsets_meters{};
 };
+
+// The nominal rail offset of every wheel-rail interface, along +z_T, by the interface's name,
+// as `context` holds it; empty without wheel-rail contact.
+[[nodiscard]] std::map<std::string, double> NominalRailOffsetsByInterface(
+    const configuration::AssembledVehicleSystem& assembled,
+    const system_assembly::SystemRuntimeContext& context);
 
 // The identifiers and frames used in the contact observation tables.
 void WriteContactObservationColumns(std::ostream& output,

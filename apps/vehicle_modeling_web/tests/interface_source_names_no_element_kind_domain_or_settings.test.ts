@@ -146,7 +146,7 @@ const titles = [
   ['Gauge narrowing (+narrower)', '轨距缩窄（变窄为正）'], ['Cross level (+right rail down)', '水平角（右轨下沉为正）'],
   ['Line geometry', '线形'], ['Track cross section', '铺轨横断面'], ['Replace cross section', '替换横断面'],
   ['Nominal gauge', '名义轨距'], ['Track gauge', '轨距'], ['Gauge measuring depth', '轨距测量深度'], ['Rail profile', '钢轨廓形'],
-  ['Rail cant', '轨底坡'], ['Rail profile identifier for vertical datum', '竖向基准所属钢轨廓形标识'],
+  ['Rail cant', '轨底坡'],
   ['Line parameters', '线形参数'], ['Horizontal alignment', '平面'], ['Longitudinal profile', '纵断面'],
   ['Superelevation', '超高'], ['Segments', '段表'], ['Quintic seams', '五次接缝表'],
   ['Start station', '起点里程'], ['Station node spacing', '站位节点间距'], ['Superelevation reference baselength', '超高参考基长'],

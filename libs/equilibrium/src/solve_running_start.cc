@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "orvd/equilibrium/solution_not_found.h"
+#include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "rolling_motion.h"
 #include "vehicle_at_rest.h"
 #include "wheels.h"
@@ -208,6 +209,47 @@ SteadyState Settle(RollingVehicle& system, double total_weight) {
     return state;
 }
 
+// On rails, as SIMPACK starts a solver: the rail is shifted for the target loads in the
+// stated state, then the vehicle is given the speed. Nothing moves it otherwise.
+configuration::MechanicalAssemblyInput StartOnRails(VehicleAtRest& vehicle, double speed) {
+    const auto motion = internal::CalcRollingMotion(vehicle, speed);
+    const auto& assembled = *vehicle.assembled;
+    const auto& system = assembled.system();
+    auto& context = *vehicle.context;
+    const VectorXd positions = context.generalized_positions();
+    VectorXd stated = VectorXd::Zero(system.continuous_state_size());
+    stated.head(positions.size()) = positions;
+    stated.segment(positions.size(), vehicle.stated_velocities.size()) = vehicle.stated_velocities;
+    system.SetContinuousState(context, stated);
+    configuration::CalibrateNominalRailOffsets(
+        assembled, context, configuration::ResolveWheelPairPlacements(vehicle.input));
+
+    const auto* contact = assembled.wheel_rail_contact_force_plan();
+    const auto radii = contact->CalcEffectiveRollingRadii(
+        system.GetMultibodyComponentView(context, system.multibody_component()).context(),
+        *contact->CreateWorkspace(), context.wheel_rail_projection_station_hints_meters(),
+        context.nominal_rail_offsets_meters());
+    VectorXd speeds = motion.speeds;
+    for (Eigen::Index mode = 0; mode < speeds.size(); ++mode)
+        if (const auto& interface = motion.setting_interfaces[static_cast<std::size_t>(mode)])
+            speeds[mode] = speed / radii[*interface];
+    RollingVehicle(vehicle, motion).Install({.positions = positions, .speeds = speeds});
+    configuration::RecordInitialMotion(assembled, context, vehicle.line ? &*vehicle.line : nullptr,
+                                       vehicle.input);
+    return std::move(vehicle.input);
+}
+
+configuration::MechanicalAssemblyInput StartOnRoad(VehicleAtRest& vehicle, double speed) {
+    const auto motion = internal::CalcRollingMotion(vehicle, speed);
+    RollingVehicle system(vehicle, motion);
+    const SteadyState state = Settle(system, vehicle.total_weight);
+    RequireBalance(vehicle, state);
+    system.Install(state);
+    configuration::RecordInitialState(*vehicle.assembled, *vehicle.context,
+                                      vehicle.line ? &*vehicle.line : nullptr, vehicle.input);
+    return std::move(vehicle.input);
+}
+
 }  // namespace
 
 configuration::MechanicalAssemblyInput SolveRunningStart(
@@ -215,16 +257,8 @@ configuration::MechanicalAssemblyInput SolveRunningStart(
     if (!(speed_meters_per_second > 0.0))
         throw std::invalid_argument("a vehicle starts to run at a positive speed");
     VehicleAtRest vehicle(input);
-    const auto motion = internal::CalcRollingMotion(vehicle, speed_meters_per_second);
-    RollingVehicle system(vehicle, motion);
-    const SteadyState state = Settle(system, vehicle.total_weight);
-    RequireBalance(vehicle, state);
-    system.Install(state);
-    configuration::RecordInitialState(*vehicle.assembled, *vehicle.context,
-                                      vehicle.line ? &*vehicle.line : nullptr, vehicle.input);
-    internal::RecordWheelLoads(internal::CalcWheelLoads(*vehicle.assembled, *vehicle.context),
-                               vehicle.total_weight, vehicle.input);
-    return std::move(vehicle.input);
+    return internal::HasTyres(vehicle.input) ? StartOnRoad(vehicle, speed_meters_per_second)
+                                             : StartOnRails(vehicle, speed_meters_per_second);
 }
 
 }  // namespace orvd::equilibrium

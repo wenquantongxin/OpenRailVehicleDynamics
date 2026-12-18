@@ -29,6 +29,9 @@
 
 namespace {
 
+// Where GZ18's start calibrates the rails of its front wheelset, as a run places them.
+constexpr double kRailOffsetMeters = -0.00030557052691430029;
+
 namespace fs = std::filesystem;
 
 using orvd::configuration::AssembleGz18WheelRailContact;
@@ -116,7 +119,8 @@ void CopyAsset(const fs::path& source_root, const fs::path& destination_root,
 WheelRailContactInput MakeInput(const Gz18WheelRailContact& contact,
                                 const ResolvedStartupState& startup,
                                 WheelSide side) {
-    const auto& constants = contact.pose_constants(side);
+    auto constants = contact.pose_constants(side);
+    constants.rail_vertical_datum_meters = kRailOffsetMeters;
     WheelRailPoseInput pose_input;
     pose_input.placement = WheelsetPlacement{
         .lateral_meters = 0.0,
@@ -156,9 +160,7 @@ WheelRailContactInput MakeInput(const Gz18WheelRailContact& contact,
     return input;
 }
 
-void CheckPersonality(const Gz18WheelRailContact& contact,
-                      const ResolvedStartupState& startup,
-                      const fs::path& data_root) {
+void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_root) {
     const auto& binding = contact.binding();
     Require(
         binding.wheel_profile_identifier == orvd::configuration::kGz18WheelProfileIdentifier &&
@@ -255,11 +257,10 @@ void CheckPersonality(const Gz18WheelRailContact& contact,
 
     for (const WheelSide side : {WheelSide::kRight, WheelSide::kLeft}) {
         const auto& constants = contact.pose_constants(side);
-        Require(constants.rail_vertical_datum_meters ==
-                    startup.rail_profile_reference_vertical_offset_meters &&
+        Require(constants.rail_vertical_datum_meters == 0.0 &&
                     constants.nominal_rolling_radius_meters == 0.42 &&
                     constants.apply_pitch_correction,
-                "a side's pose constants lost the resolved offset or radius");
+                "a side's pose constants do not put the rail at the track or lost the radius");
         Require(contact.model(side).geometry().configuration()
                         .nominal_rolling_radius_meters == 0.42 &&
                     contact.model(side).creep_coefficients().outside_rule() ==
@@ -398,7 +399,7 @@ void CheckIdentityRefusals(const fs::path& data_root,
         RequireRefusal(
             [&] {
                 (void)AssembleGz18WheelRailContact(
-                    data_root, wrong, startup.rail_profile_reference_vertical_offset_meters,
+                    data_root, wrong,
                     orvd::test::LoadStandardGaugeCrossSection(data_root));
             },
             "requires", "an incorrect logical identity was accepted");
@@ -409,7 +410,7 @@ void CheckIdentityRefusals(const fs::path& data_root,
     RequireRefusal(
         [&] {
             (void)AssembleGz18WheelRailContact(
-                data_root, path_like, startup.rail_profile_reference_vertical_offset_meters,
+                data_root, path_like,
                 orvd::test::LoadStandardGaugeCrossSection(data_root));
         },
         "logical identity", "a path-like logical identity was accepted");
@@ -429,7 +430,6 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleGz18WheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters,
                 orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
         "asset declares profile_identifier",
@@ -443,7 +443,6 @@ void CheckIdentityRefusals(const fs::path& data_root,
         [&] {
             (void)AssembleGz18WheelRailContact(
                 fixture_root, startup.wheel_rail_binding,
-                startup.rail_profile_reference_vertical_offset_meters,
                 orvd::test::LoadStandardGaugeCrossSection(fixture_root));
         },
         "is a wheel profile", "an asset whose role disagrees with its binding was accepted");
@@ -464,9 +463,8 @@ int main(int argc, char* argv[]) {
             LoadResolvedStartupStateFromJsonFile(argv[2]);
         const auto contact = AssembleGz18WheelRailContact(
             data_root, startup.wheel_rail_binding,
-            startup.rail_profile_reference_vertical_offset_meters,
             orvd::test::LoadStandardGaugeCrossSection(data_root));
-        CheckPersonality(*contact, startup, data_root);
+        CheckPersonality(*contact, data_root);
         CheckRealEvaluation(*contact, startup);
         CheckIdentityRefusals(data_root, startup, argv[3]);
     } catch (const std::exception& error) {

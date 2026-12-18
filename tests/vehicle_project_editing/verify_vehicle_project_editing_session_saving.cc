@@ -307,7 +307,6 @@ void VerifyFailedSavesChangeNothing(const ReferenceVehicle& gz18,
 
 void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::filesystem::path& folder) {
     using editing_verification::RequireAccepted;
-    using vehicle_project::RootRailDatum;
     using vehicle_project::RootWheelSettings;
     using vehicle_project_editing::InstanceSubject;
     using vehicle_project_editing::PropertySubject;
@@ -325,18 +324,17 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     vehicle_project::WriteProjectDocument(definition, edited_car.path);
     definition.file_sources.reset();
     vehicle_project::WriteProjectDocument(definition, inline_car.path);
-    const vehicle_project::ProjectFileReference no_datum{false, folder / "no-rail-datum.json"};
-    std::ofstream(no_datum.path) << R"({"model":{
+    const vehicle_project::ProjectFileReference without_start{false, folder / "without-start.json"};
+    std::ofstream(without_start.path) << R"({"model":{
         "vehicle_definition":{"data_file":"vehicle_library/gz18/vehicle_definition.json"},
         "wheel_rail_contact_declaration":{"from_contact_record":{"data_file":"vehicle_library/gz18/contact_record.json"}},
         "visual_definition":null,"initial_state":null,"element_groups":[],"subsystems":[]
     },"run":null})";
-    for (const auto& [reference, field] :
-         {std::pair{no_datum, "rail_profile_vertical_datum"}, std::pair{inline_car, "wheel"}}) {
-        const auto missing = session.AddSubsystem("incomplete", reference);
+    {
+        const auto missing = session.AddSubsystem("incomplete", inline_car);
         Require(!missing && missing.error().subject ==
                                 PropertySubject{InstanceSubject{"incomplete"}} &&
-                    missing.error().property_name == field && !session.can_undo(),
+                    missing.error().property_name == "wheel" && !session.can_undo(),
                 "a definition without available root settings must identify the missing field");
     }
     const auto first = RequireAccepted(session.AddSubsystem("first", edited_car), "add the edited first car");
@@ -344,11 +342,9 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
                 RootWheelSettings(session.project())->profile == gz18.contact_record.wheel.profile &&
                 vehicle_project::RootContactComputation(session.project())->contact_strategy_identifier ==
                     gz18.contact_record.computation.contact_strategy_identifier &&
-                *RootRailDatum(session.project()) ==
-                    vehicle_project::RailProfileVerticalDatum::FromResolvedStartup(gz18.startup_state) &&
                 session.project().initial_state.load_condition_identifier ==
                     gz18.startup_state.load_condition_identifier,
-            "the root did not adopt the wheel, computation, rail datum and load case");
+            "the root did not adopt the wheel, computation and load case");
     (void)session.Undo();
     Require(session.project().subsystems.empty() && !RootWheelSettings(session.project()) &&
                 session.project().initial_state.load_condition_identifier.empty(),
@@ -365,8 +361,9 @@ void VerifyComposedContactSettings(const ReferenceVehicle& gz18, const std::file
     RootWheelSettings(copied)->profile = points;
     VehicleProjectEditingSession configured(copied, data_root);
     RequireAccepted(configured.AddSubsystem("same_wheel", car), "same wheel from separate files");
-    RequireAccepted(configured.AddSubsystem("local_initial", no_datum), "reuse the root rail datum");
-    RequireAccepted(configured.AddSubsystem("local_records", inline_car), "reuse the root wheel and datum");
+    RequireAccepted(configured.AddSubsystem("local_initial", without_start),
+                    "a definition without a start of its own");
+    RequireAccepted(configured.AddSubsystem("local_records", inline_car), "reuse the root wheel");
 
     auto lateral = std::move(points).authored_lateral_meters();
     auto vertical = std::move(points).authored_vertical_meters();

@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import { bundledDataRoot } from '../../server/vehicle_modeling_server_command_line.ts';
-import { modelingBrowser, openMessages } from './modeling_browser.ts';
+import { modelingBrowser } from './modeling_browser.ts';
 
 async function copyTrackLibrary(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'orvd-track-'));
@@ -38,7 +38,7 @@ test('the last starting point is reachable at both window sizes and IRW opens wi
   }
 });
 
-test('replacing the section with another rail reports the datum and accepts the value for that rail', async (t) => {
+test('replacing the section with another rail of the same shape keeps the project ready to run', async (t) => {
   const files = await copyTrackLibrary(t);
   const sections = join(files, 'track_library/cross_sections');
   const section = JSON.parse(await readFile(join(sections, 'standard_gauge.json'), 'utf8'));
@@ -55,21 +55,7 @@ test('replacing the section with another rail reports the datum and accepts the 
   await replace.getByRole('combobox').selectOption({ label: 'other' });
   await replace.getByRole('button', { name: /Apply/ }).click();
   await replace.getByRole('status').filter({ hasText: 'other' }).waitFor();
-  await page.getByRole('button', { name: /Check failed/ }).waitFor();
-  const refusal = (await openMessages(page)).getByRole('button', { name: /rail vertical datum/ });
-  await refusal.click();
-  const datumProfile = page.locator('[data-property="rail_profile_identifier"]');
-  await datumProfile.getByText(profile.profile_identifier, { exact: true }).waitFor();
-  const offset = page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input');
-  const value = await offset.inputValue();
-  await offset.fill('');
-  await offset.fill(value);
-  await offset.press('Enter');
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
-  await datumProfile.getByText('other_rail', { exact: true }).waitFor();
-  await page.getByRole('button', { name: /Undo 撤销/ }).click();
-  await openMessages(page);
-  await refusal.waitFor();
 });
 
 test('choosing a curve places the vehicle on it and a confirmed replacement takes one undo', async (t) => {

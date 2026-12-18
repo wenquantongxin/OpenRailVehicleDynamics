@@ -31,8 +31,7 @@
 //
 // Settings expose project values such as gravity and load condition, or the
 // members of a configuration record, including nested members
-// (`friction.static_coefficient`). Initial conditions include the rail profile
-// vertical datum offset when the project has a contact record.
+// (`friction.static_coefficient`).
 //
 // A description says what a property holds. The element's own name is a
 // property like any other: setting it renames the element. A reference names
@@ -46,7 +45,7 @@
 // edited as an orientation stated by three angles
 // (vehicle_project_rotation_from_and_to_roll_pitch_yaw_radians.h).
 //
-// Of the settings, the gravity, the load condition, the rail datum offset, the
+// Of the settings, the gravity, the load condition, the
 // wheel's nominal rolling radius and lateral datum, and the rail's gauge,
 // gauge measuring depth, two cants and profile origin mode can be edited;
 // numeric edits must be finite. A description states

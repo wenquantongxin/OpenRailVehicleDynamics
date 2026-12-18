@@ -296,15 +296,11 @@ void VerifyStartupStateBinding(const ReferenceVehicle& gz18, const ReferenceVehi
                    "'" + gz18.startup_state.vehicle_binding.vehicle_name + "'",
                    "placing the IRW project at the GZ18 start-up poses");
 
-    auto other_contact = irw.startup_state;
-    other_contact.wheel_rail_binding.rail_profile_identifier += "_other";
-    vehicle_project::ImportInitialState(project, other_contact);
-    Require(project.contact_record->rail_profile_vertical_datum.rail_profile_identifier ==
-                other_contact.wheel_rail_binding.rail_profile_identifier,
-            "import lost the rail profile of the resolved datum");
-    RequireRefusal([&] { (void)vehicle_project::GenerateResolvedStartupState(project); },
-                   "rail vertical datum",
-                   "generating a start-up state with a mismatched rail datum");
+    auto other_rail = irw.startup_state;
+    other_rail.wheel_rail_binding.rail_profile_identifier += "_other";
+    RequireRefusal([&] { vehicle_project::ImportInitialState(project, other_rail); },
+                   "differs from that of the track",
+                   "importing a start-up state resolved on another rail profile");
 
     auto& declaration = project.contact_record->definition.declaration;
     auto& carrier = declaration.carriers.front();

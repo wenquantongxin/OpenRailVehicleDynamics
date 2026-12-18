@@ -1,9 +1,6 @@
 #include "wheel_rail_contact_personality_assembly.h"
 
-#include <cmath>
-#include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "configuration_identifier_validation.h"
@@ -32,19 +29,13 @@ using wheel_rail_contact::WheelRailContactModel;
 using wheel_rail_contact::WheelRailPoseConstants;
 using wheel_rail_contact::WheelSide;
 
-[[noreturn]] void Reject(std::string_view vehicle, const std::string& detail) {
-    throw std::invalid_argument(std::string(vehicle) +
-                                " wheel-rail contact: " + detail);
-}
-
 }  // namespace
 
 WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum, WheelSide side,
-                                         double rail_profile_reference_vertical_offset_meters,
                                          const VehicleWheelContactConfiguration& wheel) {
     return WheelRailPoseConstants{
         .rail_lateral_datum_meters = rail_gauge_datum.lateral_datum_meters,
-        .rail_vertical_datum_meters = rail_profile_reference_vertical_offset_meters,
+        .rail_vertical_datum_meters = 0.0,
         .rail_roll_radians = rail_gauge_datum.roll_radians,
         .wheel_lateral_datum_meters = side == WheelSide::kRight
                                           ? wheel.wheel_lateral_datum_magnitude_meters
@@ -55,21 +46,18 @@ WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum,
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
-    const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const VehicleContactRecord& record,
+    const StartupWheelRailBinding& startup_binding, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
     record.RequireStartupBinding(startup_binding);
     return AssembleWheelRailContact(record.wheel, record.computation,
-                                    startup_binding.rail_profile_identifier,
-                                    rail_profile_reference_vertical_offset_meters, cross_section);
+                                    startup_binding.rail_profile_identifier, cross_section);
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
     const VehicleWheelContactConfiguration& wheel,
     const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
-    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
-    constexpr std::string_view vehicle = "vehicle";
-    cross_section.RequireDatumProfile(rail_profile_identifier);
+    const TrackCrossSection& cross_section) {
+    cross_section.RequireRailProfile(rail_profile_identifier);
     wheel_rail_contact::ContactGeometryConfiguration geometry(
         cross_section.geometry_rail_cant_radians);
     geometry.nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters;
@@ -104,10 +92,6 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
         .material = settings.material,
         .creep_coefficients_outside_table = settings.creep_coefficients_outside_table,
     };
-    if (!std::isfinite(rail_profile_reference_vertical_offset_meters)) {
-        Reject(vehicle, "the rail profile reference vertical offset is not finite");
-    }
-
     const auto& rail_profile = cross_section.rail_profile;
     const auto& wheel_profile = wheel.profile;
     if (wheel_profile.role() != ProfileRole::kWheel) {
@@ -120,11 +104,9 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
     const RailGaugeDatum right_rail_gauge_datum = cross_section.LayRail(WheelSide::kRight).datum;
     const RailGaugeDatum left_rail_gauge_datum = cross_section.LayRail(WheelSide::kLeft).datum;
     const WheelRailPoseConstants right_pose_constants =
-        MakePoseConstants(right_rail_gauge_datum, WheelSide::kRight,
-                          rail_profile_reference_vertical_offset_meters, wheel);
+        MakePoseConstants(right_rail_gauge_datum, WheelSide::kRight, wheel);
     const WheelRailPoseConstants left_pose_constants =
-        MakePoseConstants(left_rail_gauge_datum, WheelSide::kLeft,
-                          rail_profile_reference_vertical_offset_meters, wheel);
+        MakePoseConstants(left_rail_gauge_datum, WheelSide::kLeft, wheel);
 
     auto right_model = std::make_unique<WheelRailContactModel>(
         wheel_profile, rail_profile, WheelSide::kRight, settings.wheel_profile_preprocessing,

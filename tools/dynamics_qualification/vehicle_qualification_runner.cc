@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <map>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -384,7 +385,8 @@ void WriteMetadata(const std::filesystem::path& path,
                    const configuration::AssembledVehicleSystem& assembled,
                    const orvd::configuration::SimulationSampleClock& clock, const vehicle_simulation::TrackBoundaryUse& before,
                    const vehicle_simulation::TrackBoundaryUse& after,
-                   std::span<const std::size_t> longest_zero_contact_runs) {
+                   std::span<const std::size_t> longest_zero_contact_runs,
+                   const std::map<std::string, double>& nominal_rail_offsets_meters) {
     nlohmann::json longitudinal_velocities = nlohmann::json::object();
     for (const auto& block : assembly_input.blocks) {
         for (const auto& state : block.free_bodies) {
@@ -421,6 +423,8 @@ void WriteMetadata(const std::filesystem::path& path,
            << JsonString(startup.wheel_rail_binding
                              .wheel_rail_contact_strategy_identifier)
            << ",\n"
+           << "  \"nominal_rail_offsets_meters\": "
+           << nlohmann::json(nominal_rail_offsets_meters).dump() << ",\n"
            << "  \"track_irregularity_identifier\": ";
     if (configuration.track_irregularity_identifier.has_value()) {
         output << JsonString(*configuration.track_irregularity_identifier);
@@ -648,7 +652,9 @@ QualificationRunSummary RunVehicleQualification(
                                                 recipe.series_force_absolute_tolerance_newtons});
     numerics.metadata["execution_conditions_at_start"] =
         CaptureExecutionConditions(*assembled.wheel_rail_contact_force_plan());
+    const auto rail_offsets = vehicle_simulation::NominalRailOffsetsByInterface(assembled, accepted);
     auto failure_metadata = numerics.metadata;
+    failure_metadata["nominal_rail_offsets_meters"] = rail_offsets;
     failure_metadata["input_paths"] = {
         {"vehicle_definition", resolved_run_configuration.vehicle_definition_path.string()},
         {"resolved_startup_state", resolved_run_configuration.resolved_startup_state_path.string()},
@@ -737,7 +743,7 @@ QualificationRunSummary RunVehicleQualification(
                   startup, assembly_input, assembled,
                   sample_clock, contact_samples.before_definition_interval,
                   contact_samples.after_definition_interval,
-                  contact_samples.longest_zero_contact_runs);
+                  contact_samples.longest_zero_contact_runs, rail_offsets);
     const Clock::time_point write_end = Clock::now();
     summary.data_and_metadata_write_wall_seconds =
         ElapsedSeconds(write_begin, write_end);

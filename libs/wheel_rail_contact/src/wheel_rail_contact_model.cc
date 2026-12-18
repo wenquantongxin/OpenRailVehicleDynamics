@@ -182,6 +182,7 @@ WheelRailContactResult WheelRailContactModel::Evaluate(
         // moment about wherever it is transported to.
         emitted.wrench = MakePairedContactWrench(wheel_surface_point, force_track,
                                                  Eigen::Vector3d::Zero());
+        emitted.rail_material_point_track_meters = rail_material_point;
         emitted.geometry = patch;
         emitted.normal = normal;
         emitted.creepages = creepages;

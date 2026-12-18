@@ -153,9 +153,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
     const wheel_rail_contact::RailGaugeDatum& datum,
     const std::vector<std::array<double, 2>>& profile, const std::vector<double>& stations,
     std::array<SectionFrameDrawing, 2>& nominal_ends) {
-    const auto nominal = configuration::internal::MakePoseConstants(
-        datum, side, track.contact->rail_profile_vertical_datum.offset_meters,
-        track.contact->wheel);
+    const auto nominal = configuration::internal::MakePoseConstants(datum, side, track.contact->wheel);
     const auto ys = std::ranges::minmax(profile, {}, [](const auto& p) { return p[0]; });
     const auto zs = std::ranges::minmax(profile, {}, [](const auto& p) { return p[1]; });
     const auto section_frame = [&](double station,
@@ -299,8 +297,7 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
                         return std::array{raw->lateral_meters()[i], raw->vertical_meters()[i]};
                     return std::array{
                         rail.datum.lateral_datum_meters + rail.rolled_lateral_meters[i],
-                        track.contact->rail_profile_vertical_datum.offset_meters +
-                            rail.rolled_vertical_meters[i]};
+                        rail.rolled_vertical_meters[i]};
                 }));
             for (std::size_t i = 0; i < points.size(); ++i) {
                 const auto [y, z] = points[i];
@@ -353,10 +350,7 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
     insert(std::nextafter(end, std::numeric_limits<double>::infinity()));
     double roll_arm = 0;
     for (const auto& rail : track.rails)
-        roll_arm = std::max(roll_arm,
-                            std::hypot(rail.datum.lateral_datum_meters,
-                                       track.contact->rail_profile_vertical_datum.offset_meters) +
-                                section.radius);
+        roll_arm = std::max(roll_arm, std::abs(rail.datum.lateral_datum_meters) + section.radius);
     const auto splines = track.irregularity->splines();
     for (const auto& channel : configuration::kIrregularityChannels) {
         const auto* spline = splines.*channel.spline;

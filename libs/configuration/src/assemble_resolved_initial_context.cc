@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/mechanical_initial_state.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "record_validation_error.h"
@@ -155,6 +156,16 @@ void internal::RecordBodyOnTrack(const WorldBodyInitialState& state,
     SetTrackPosition(body, {station, offset.y(), offset.z()});
     body.rotation_local_track_from_body =
         Eigen::Quaterniond(track_from_world) * state.world_pose.rotation_reference_from_body;
+    RecordBodyMotionOnTrack(state, line, body);
+}
+
+void internal::RecordBodyMotionOnTrack(const WorldBodyInitialState& state,
+                                       const track_geometry::TrackGeometry& line,
+                                       FreeBodyStartupState& body) {
+    const Eigen::Matrix3d track_from_world = line.EvaluateTrackFrame(body.track_station_meters)
+                                                 .pose()
+                                                 .rotation_inertial_from_track()
+                                                 .transpose();
     body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second =
         track_from_world * state.origin_velocity_in_world_meters_per_second;
     body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second =
@@ -173,12 +184,10 @@ ResolvedInitialContext::ResolvedInitialContext(
     std::unique_ptr<SystemRuntimeContext> context,
     std::vector<ResolvedWheelPairPlacement> wheel_pair_placements,
     std::vector<ResolvedBodyPlacement> body_placements,
-    double rail_profile_reference_vertical_offset_meters,
     StartupWheelRailBinding wheel_rail_binding, std::string load_condition_identifier)
     : context_(std::move(context)),
       wheel_pair_placements_(std::move(wheel_pair_placements)),
       body_placements_(std::move(body_placements)),
-      rail_profile_reference_vertical_offset_meters_(rail_profile_reference_vertical_offset_meters),
       wheel_rail_binding_(std::move(wheel_rail_binding)),
       load_condition_identifier_(std::move(load_condition_identifier)) {}
 
@@ -294,8 +303,6 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
             line, velocity,
             body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second));
     }
-    auto context = mechanical.MakeInitialRuntimeContext(system, projection_station_hints);
-
     // The placements and target loads belong to this initialized context.
     std::vector<ResolvedWheelPairPlacement> placements;
     placements.reserve(startup_state.wheel_pair_target_support_forces.size());
@@ -306,6 +313,8 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
             stations_by_body.at(forces.station_reference_body_name),
             forces.left_support_force_newtons, forces.right_support_force_newtons});
     }
+    auto context = mechanical.MakeInitialRuntimeContext(system, projection_station_hints);
+    CalibrateNominalRailOffsets(system, *context, placements);
 
     std::vector<ResolvedBodyPlacement> body_placements;
     body_placements.reserve(startup_state.free_body_startup_states.size());
@@ -314,7 +323,6 @@ ResolvedInitialContext internal::VehicleInstanceAssembler::AssembleInitialContex
     }
     return ResolvedInitialContext(
         std::move(context), std::move(placements), std::move(body_placements),
-        startup_state.rail_profile_reference_vertical_offset_meters,
         startup_state.wheel_rail_binding, startup_state.load_condition_identifier);
 }
 

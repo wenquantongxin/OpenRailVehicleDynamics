@@ -130,7 +130,7 @@ inline cfg::MechanicalAssemblyInput LibraryVehicle(const std::filesystem::path& 
 }
 
 // The same vehicle drawn at rest: its pose and nominal forces, without wheel
-// loads, series forces, speeds or a rail offset.
+// loads, series forces or speeds.
 inline cfg::MechanicalAssemblyInput StandingDraft(const std::filesystem::path& root,
                                                   const char* vehicle) {
     auto input = LibraryVehicle(root, vehicle);
@@ -146,8 +146,6 @@ inline cfg::MechanicalAssemblyInput StandingDraft(const std::filesystem::path& r
             .setZero();
     }
     for (auto& joint : block.revolute_joints) joint.angular_rate_radians_per_second = 0.0;
-    input.contact->rail_profile_reference_vertical_offset_meters =
-        std::numeric_limits<double>::quiet_NaN();
     return input;
 }
 

@@ -23,8 +23,8 @@ struct TrackCrossSection {
                                                   pose_rail_cant_radians, side);
     }
 
-    // A resolved vertical datum is tied to the rail profile it was determined with.
-    void RequireDatumProfile(std::string_view resolved_profile) const;
+    // Contact settings and start-up records name the rail they were resolved on.
+    void RequireRailProfile(std::string_view named_profile) const;
 
     bool operator==(const TrackCrossSection&) const = default;
 };

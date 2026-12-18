@@ -232,14 +232,14 @@ void CheckPhysicalObservationBatch(
                 placement.station_reference_body_name + ".";
             Require(contact_plan->interface_name(
                         static_cast<int>(2 * carrier)) ==
-                            expected_prefix + "right" &&
+                            expected_prefix + "left" &&
                         contact_plan->interface_name(
                             static_cast<int>(2 * carrier + 1)) ==
-                            expected_prefix + "left",
+                            expected_prefix + "right",
                     "the target support sides differ from the named contact "
                     "interfaces");
-            const auto& right = observations.front().interfaces[2 * carrier];
-            const auto& left =
+            const auto& left = observations.front().interfaces[2 * carrier];
+            const auto& right =
                 observations.front().interfaces[2 * carrier + 1];
             Require(std::abs(right.vertical_support_force_on_wheel_newtons -
                              placement.right_support_force_newtons) <=

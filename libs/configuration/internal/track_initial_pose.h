@@ -19,4 +19,9 @@ void RequireForwardContactCarrier(const FreeBodyStartupState& body);
 void RecordBodyOnTrack(const WorldBodyInitialState& state,
                        const track_geometry::TrackGeometry& line, FreeBodyStartupState& body);
 
+// The velocities alone, in the track frame at the station the record states.
+void RecordBodyMotionOnTrack(const WorldBodyInitialState& state,
+                             const track_geometry::TrackGeometry& line,
+                             FreeBodyStartupState& body);
+
 }  // namespace orvd::configuration::internal

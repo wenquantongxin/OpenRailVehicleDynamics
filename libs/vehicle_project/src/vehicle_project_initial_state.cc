@@ -66,18 +66,11 @@ using Binding = configuration::StartupWheelRailBinding;
 const auto kStartupBindingFields = std::to_array<StartupBindingField>({
     {"wheel_profile_identifier", &Binding::wheel_profile_identifier,
      typeid(configuration::VehicleWheelContactConfiguration), "profile.profile_identifier"},
-    {"rail_profile_identifier", &Binding::rail_profile_identifier, typeid(VehicleProject),
-     "rail_profile_identifier"},
+    {"rail_profile_identifier", &Binding::rail_profile_identifier,
+     typeid(configuration::TrackCrossSection), "rail_profile.profile_identifier"},
     {"wheel_rail_contact_strategy_identifier", &Binding::wheel_rail_contact_strategy_identifier,
      typeid(configuration::VehicleContactComputationSettings), "contact_strategy_identifier"},
 });
-
-Binding WheelRailBinding(const configuration::VehicleWheelContactConfiguration& wheel,
-                         const RailProfileVerticalDatum& rail,
-                         const configuration::VehicleContactComputationSettings& computation) {
-    return {wheel.profile.identifier(), rail.rail_profile_identifier,
-            computation.contact_strategy_identifier};
-}
 
 FreeBodyInitialState EditableBody(const configuration::FreeBodyStartupState& body) {
     return {body.body_name, configuration::internal::TrackPositionOf(body),
@@ -147,9 +140,11 @@ void RecordWheelLoads(VehicleProject& project,
 
 }  // namespace
 
-configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record) {
-    return WheelRailBinding(record.definition.wheel, record.rail_profile_vertical_datum,
-                            record.definition.computation);
+configuration::StartupWheelRailBinding StartupBindingFrom(const ProjectContactRecord& record,
+                                                          const ProjectTrack& track) {
+    return {record.definition.wheel.profile.identifier(),
+            track.cross_section.rail_profile.identifier(),
+            record.definition.computation.contact_strategy_identifier};
 }
 
 void internal::RequireProjectContactRunIdentifiers(const ProjectRunSettings& run) {
@@ -159,10 +154,13 @@ void internal::RequireProjectContactRunIdentifiers(const ProjectRunSettings& run
         }, field);
     };
     const auto& settings = *run.wheel_rail_contact;
-    const auto binding = WheelRailBinding(settings.wheel, settings.rail_profile_vertical_datum,
-                                          settings.computation);
-    for (const auto& field : kStartupBindingFields)
-        require(field.source_record, field.source_property, binding.*field.member);
+    require(typeid(configuration::VehicleWheelContactConfiguration), "profile.profile_identifier",
+            settings.wheel.profile.identifier());
+    require(typeid(configuration::VehicleContactComputationSettings), "contact_strategy_identifier",
+            settings.computation.contact_strategy_identifier);
+    if (run.track)
+        require(typeid(configuration::TrackCrossSection), "rail_profile.profile_identifier",
+                run.track->cross_section.rail_profile.identifier());
     require(typeid(VehicleProject), "load_condition_identifier", run.load_condition_identifier);
 }
 
@@ -188,8 +186,7 @@ configuration::internal::RecordLocation internal::ProjectSourceOfStartupField(
     }
     if (type == typeid(configuration::StartupVehicleBinding))
         return {typeid(configuration::VehicleDefinition), {}, field};
-    if (type == typeid(configuration::ResolvedStartupState) ||
-        type == typeid(RailProfileVerticalDatum))
+    if (type == typeid(configuration::ResolvedStartupState))
         return {typeid(VehicleProject), {}, field};
     if (type == typeid(wheel_rail_contact::ProfilePoints))
         return {typeid(configuration::VehicleWheelContactConfiguration), {}, "profile.profile_identifier"};
@@ -232,42 +229,32 @@ ProjectInitialState ProjectInitialState::FromResolvedStartup(
     return initial;
 }
 
-RailProfileVerticalDatum RailProfileVerticalDatum::FromResolvedStartup(
-    const configuration::ResolvedStartupState& state) {
-    return {state.wheel_rail_binding.rail_profile_identifier,
-            state.rail_profile_reference_vertical_offset_meters};
-}
-
 void ImportInitialState(VehicleProject& project,
                         const configuration::ResolvedStartupState& startup_state) {
     const auto& contact = ContactDefinition(project);
     auto initial = ProjectInitialState::FromResolvedStartup(
         project.vehicle_definition, contact.declaration.carriers, startup_state);
     const auto& profiles = startup_state.wheel_rail_binding;
-    const auto expected = StartupBindingFrom(*project.contact_record);
-    if (profiles.wheel_profile_identifier != expected.wheel_profile_identifier ||
+    const auto& record = project.contact_record->definition;
+    if (profiles.wheel_profile_identifier != record.wheel.profile.identifier() ||
         profiles.wheel_rail_contact_strategy_identifier !=
-            expected.wheel_rail_contact_strategy_identifier) {
+            record.computation.contact_strategy_identifier) {
         throw std::invalid_argument(
             "vehicle project: the start-up wheel profile or contact strategy differs from the "
             "contact record");
+    }
+    if (project.track &&
+        profiles.rail_profile_identifier != project.track->cross_section.rail_profile.identifier()) {
+        throw std::invalid_argument("vehicle project: the start-up rail profile '" +
+                                    profiles.rail_profile_identifier +
+                                    "' differs from that of the track, '" +
+                                    project.track->cross_section.rail_profile.identifier() + "'");
     }
 
     initial.load_condition_identifier = startup_state.load_condition_identifier;
     project.initial_state = std::move(initial);
     project.gravitational_acceleration_meters_per_second_squared =
         startup_state.gravitational_acceleration_meters_per_second_squared;
-    project.contact_record->rail_profile_vertical_datum =
-        RailProfileVerticalDatum::FromResolvedStartup(startup_state);
-}
-
-void SetRailOffsetIfPresent(VehicleProject& project, double offset_meters) {
-    auto* datum = RootRailDatum(project);
-    if (!datum)
-        return;
-    datum->offset_meters = offset_meters;
-    if (project.track)
-        datum->rail_profile_identifier = project.track->cross_section.rail_profile.identifier();
 }
 
 void RecordInitialValues(VehicleProject& project,
@@ -330,17 +317,19 @@ configuration::ResolvedStartupState GenerateResolvedStartupState(const VehiclePr
         throw std::invalid_argument(
             "vehicle project: a resolved start-up state requires gravitational acceleration");
     }
+    if (!project.track) {
+        throw std::invalid_argument(
+            "vehicle project: a resolved start-up state names the rail profile of a track");
+    }
     const auto& vehicle = project.vehicle_definition;
     RequireStartupStateCanHold(vehicle);
     RequireInitialStateInvariants(project);
-    const auto& datum = project.contact_record->rail_profile_vertical_datum;
     configuration::ResolvedStartupState state{
         .vehicle_binding = {vehicle.vehicle_name, vehicle.mechanical_definition_identifier},
-        .wheel_rail_binding = StartupBindingFrom(*project.contact_record),
+        .wheel_rail_binding = StartupBindingFrom(*project.contact_record, *project.track),
         .load_condition_identifier = initial.load_condition_identifier,
         .gravitational_acceleration_meters_per_second_squared =
             *project.gravitational_acceleration_meters_per_second_squared,
-        .rail_profile_reference_vertical_offset_meters = datum.offset_meters,
         .wheel_pair_target_support_forces = {},
         .free_body_startup_states = {},
         .revolute_joint_startup_states = initial.revolute_joints,

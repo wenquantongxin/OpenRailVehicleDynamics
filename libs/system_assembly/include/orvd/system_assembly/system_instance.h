@@ -198,8 +198,7 @@ class SystemRuntimeContext {
 
     /// Where the rail profile datum of each wheel-rail interface lies along
     /// +z_T, in the contact plan's interface order. Empty without a contact
-    /// plan. The vertical rail datum of the plan's shared constants until a
-    /// start-up initialisation states them.
+    /// plan. Zero until a start-up initialisation calibrates them.
     [[nodiscard]] std::span<const double> nominal_rail_offsets_meters() const {
         return nominal_rail_offsets_meters_;
     }
@@ -450,6 +449,14 @@ class SystemInstance {
     /// written.
     void SetNominalRailOffsets(SystemRuntimeContext& context,
                                std::span<const double> offsets_meters) const;
+
+    /// Calibrates the nominal rail offsets in the state of this context so
+    /// that every wheel-rail interface carries its target vertical support, as
+    /// WheelRailContactForcePlan::CalcNominalRailOffsets describes. The targets
+    /// follow the contact plan's interface order.
+    void CalibrateNominalRailOffsets(
+        SystemRuntimeContext& context,
+        std::span<const double> target_vertical_support_forces_newtons) const;
 
     /// Sets the supplied held inputs together at an event boundary.
     /// A foreign context, wrong count or non-finite input leaves both groups

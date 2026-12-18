@@ -14,7 +14,6 @@ struct SubsystemContactDefaults {
     };
     std::string instance_path;
     std::optional<Parameters> parameters;
-    std::optional<RailProfileVerticalDatum> rail_datum;
     std::string load_condition_identifier;
 };
 

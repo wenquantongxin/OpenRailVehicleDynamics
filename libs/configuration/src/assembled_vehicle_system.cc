@@ -216,16 +216,16 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
             if (auto& joint = interface.independent_wheel_revolute_joint)
                 joint->joint_name = SolverObjectName(std::move(joint->joint_name));
         }
-        if (!input.contact)
-            throw std::invalid_argument(
-                "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
         if (!line)
             throw std::invalid_argument(
                 "$.run.track is null: declared wheel-rail interfaces require a track");
+        if (!input.contact)
+            throw std::invalid_argument(
+                "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
         const auto& settings = *input.contact;
-        auto bound = AssembleWheelRailContact(
-            settings.wheel, settings.computation, settings.rail_profile_identifier,
-            settings.rail_profile_reference_vertical_offset_meters, input.track->cross_section);
+        auto bound = AssembleWheelRailContact(settings.wheel, settings.computation,
+                                              settings.rail_profile_identifier,
+                                              input.track->cross_section);
         contact_plan = std::make_unique<forces::WheelRailContactForcePlan>(
             *parts.model, std::move(*line), std::move(bound->runtime_personality),
             input.track->irregularity, std::move(parts.contact->carriers),

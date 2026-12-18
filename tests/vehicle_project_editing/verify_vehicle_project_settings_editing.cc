@@ -78,7 +78,6 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kTrackGeometry, "station_node_spacing_meters"},
     {ProjectSettings::kTrackGeometry, "superelevation_reference_baselength_meters"},
     {ProjectSettings::kInitialConditions, "load_condition_identifier"},
-    {ProjectSettings::kInitialConditions, "rail_profile_reference_vertical_offset_meters"},
     {ProjectSettings::kWheel, "nominal_rolling_radius_meters"},
     {ProjectSettings::kWheel, "wheel_lateral_datum_magnitude_meters"},
     {ProjectSettings::kTrackCrossSection, "track_gauge_meters"},
@@ -413,7 +412,14 @@ void VerifyWheelRadiusReachesPreview(const ReferenceVehicle& gz18) {
     const double larger = radius * 1.1;
     Require(session.SetSubjectProperty(ProjectSettings::kWheel, kRadius, larger).has_value(),
             "setting the wheel's nominal rolling radius was refused");
-    Require(session.CheckMechanics().refusals.empty() &&
+    // With their centres where they were, the larger wheels reach some 40 mm into the rails, more
+    // than SIMPACK's 2 mm of rail shift can carry, and a run is refused; the preview draws them.
+    const auto refusals = session.CheckMechanics().refusals;
+    Require(!refusals.empty() &&
+                std::ranges::all_of(refusals,
+                                    [](const auto& refusal) {
+                                        return refusal.reason.contains("do not reach the target");
+                                    }) &&
                 std::ranges::all_of(session.preview()->wheels,
                                     [larger](const auto& wheel) {
                                         return wheel.nominal_rolling_radius_meters == larger;
@@ -521,31 +527,23 @@ void VerifyCrossSectionRules(const ReferenceVehicle& reference) {
     other.rail_profile = wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
         wheel_rail_contact::ProfileRole::kRail, "other_rail", {-0.04, 0, 0.04}, {0.03, 0, 0.04});
     session.ReplaceTrackCrossSection(other);
-    constexpr auto initial = ProjectSettings::kInitialConditions;
-    constexpr auto offset = "rail_profile_reference_vertical_offset_meters";
-    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
-                                              PropertySubject{initial}, "rail_profile_identifier");
-    Require(session.SetSubjectProperty(initial, offset, 0.002).has_value(), "datum edit refused");
-    const auto state = vehicle_project::GenerateResolvedStartupState(session.project());
-    Require(state.wheel_rail_binding.rail_profile_identifier == other.rail_profile.identifier() &&
-                state.rail_profile_reference_vertical_offset_meters == 0.002,
-            "the edited datum was not resolved for the selected rail");
+    Require(vehicle_project::GenerateResolvedStartupState(session.project())
+                    .wheel_rail_binding.rail_profile_identifier == other.rail_profile.identifier(),
+            "a start-up record does not name the rail profile of the track");
     session.Undo();
-    editing_verification::RequireCheckRefusal(session.CheckMechanics(), "rail vertical datum",
-                                              PropertySubject{initial}, "rail_profile_identifier");
-    session.Undo();
-    editing_verification::RequireCheckPasses(session, "restored cross section and datum");
-    VehicleProjectEditingSession no_datum(editing_verification::PlacedProject(reference),
-                                          ORVD_TEST_DATA_ROOT);
-    no_datum.ReplaceTrackCrossSection(other);
-    editing_verification::RequireCheckPasses(no_datum, "track without vertical datum");
-    Require(!no_datum.preview()->path_frames.empty() && no_datum.preview()->swept_sections.empty(),
-            "a track without a vertical datum should draw only its centreline");
+    editing_verification::RequireCheckPasses(session, "restored cross section");
+    VehicleProjectEditingSession no_contact(editing_verification::PlacedProject(reference),
+                                            ORVD_TEST_DATA_ROOT);
+    no_contact.ReplaceTrackCrossSection(other);
+    editing_verification::RequireCheckPasses(no_contact, "track without wheel-rail settings");
+    Require(!no_contact.preview()->path_frames.empty() &&
+                no_contact.preview()->swept_sections.empty(),
+            "a track without wheel-rail settings should draw only its centreline");
 
     other.rail_profile = wheel_rail_contact::ProfilePoints::FromAuthoredOrder(
         wheel_rail_contact::ProfileRole::kWheel, "wheel", {-0.04, 0, 0.04}, {0.03, 0, 0.04});
-    no_datum.ReplaceTrackCrossSection(std::move(other));
-    editing_verification::RequireCheckRefusal(no_datum.CheckMechanics(), "is a wheel profile",
+    no_contact.ReplaceTrackCrossSection(std::move(other));
+    editing_verification::RequireCheckRefusal(no_contact.CheckMechanics(), "is a wheel profile",
                                              PropertySubject{settings},
                                              "rail_profile.profile_identifier");
 
@@ -762,10 +760,6 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
                                     "load_condition_identifier", PropertyText{"laden"})
                 .has_value() &&
             session
-                .SetSubjectProperty(ProjectSettings::kInitialConditions,
-                                    "rail_profile_reference_vertical_offset_meters", 0.002)
-                .has_value() &&
-            session
                 .SetSubjectProperty(ProjectSettings::kWheel, "nominal_rolling_radius_meters", 0.45)
                 .has_value() &&
             session
@@ -784,7 +778,6 @@ void VerifySettingsSurviveSavingAndReopening(const ReferenceVehicle& gz18,
     expected.vehicle_binding = {file.name, file.name};
     expected.gravitational_acceleration_meters_per_second_squared = 9.8;
     expected.load_condition_identifier = "laden";
-    expected.rail_profile_reference_vertical_offset_meters = 0.002;
     Require(vehicle_project::GenerateResolvedStartupState(reopened.project()) == expected,
             "the generated start-up record must reflect the saved settings");
     Require(NumberOf(reopened.project(), ProjectSettings::kGravity, kGravity) == 9.8 &&

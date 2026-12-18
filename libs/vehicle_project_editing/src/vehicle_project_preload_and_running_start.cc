@@ -1,3 +1,4 @@
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -19,14 +20,14 @@ constexpr char kNoRunningStart[] =
     "No state was found in which the vehicle starts to run freely at this speed. The project is "
     "unchanged. 未能求得车辆以该车速自由行驶的起动状态。工程未修改。";
 
-// The solvers leave out track irregularities.
 configuration::MechanicalAssemblyInput AssemblyInputOf(
-    const vehicle_project::VehicleProject& project) {
+    const vehicle_project::VehicleProject& project,
+    std::shared_ptr<const wheel_rail_contact::TrackIrregularityField> irregularity) {
     return vehicle_project::ResolveProjectAssemblyInput(
         {vehicle_project::ProjectModel(project),
          vehicle_project::ProjectRun(project, vehicle_project::RequireProjectGravity(project)),
          {}},
-        {});
+        std::move(irregularity));
 }
 
 }  // namespace
@@ -36,7 +37,7 @@ LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
     LargestRemainingAccelerations largest;
     try {
         const auto [found, remaining_accelerations] =
-            equilibrium::SolvePreload(AssemblyInputOf(edited));
+            equilibrium::SolvePreload(AssemblyInputOf(edited, nullptr));
         const auto raise = [](auto& most, const std::string& body, double magnitude) {
             if (most.body_name.empty() || magnitude > most.magnitude) most = {body, magnitude};
         };
@@ -54,11 +55,12 @@ LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
 
 void VehicleProjectEditingSession::SolveRunningStart(double speed_meters_per_second) {
     auto edited = project_;
-    vehicle_project::SetRailOffsetIfPresent(edited, 0.0);
+    // The rail is met as a run meets it, irregularities included.
+    auto irregularity = edited.track ? ResolveIrregularityField() : nullptr;
     try {
         vehicle_project::RecordInitialValues(
-            edited,
-            equilibrium::SolveRunningStart(AssemblyInputOf(edited), speed_meters_per_second));
+            edited, equilibrium::SolveRunningStart(AssemblyInputOf(edited, std::move(irregularity)),
+                                                   speed_meters_per_second));
     } catch (const equilibrium::SolutionNotFound&) {
         throw std::runtime_error(kNoRunningStart);
     }

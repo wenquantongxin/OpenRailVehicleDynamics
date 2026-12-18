@@ -79,8 +79,12 @@ void CheckRecording(const std::string& name, const cfg::MechanicalAssemblyInput&
         block.tyre_lateral_forces.clear();
     }
     cfg::RecordInitialState(assembled, *scene.initial_context, line, recorded);
-    const auto again = cfg::AssembleMechanicalSystem(recorded);
-    VectorXd found = StateOf(again.vehicle_system->system(), *again.initial_context);
+    // Placed again, the records alone make the round trip. A run would also shift its rails for
+    // the target loads in this state, which wheels lifted by 0.3 m do not carry.
+    std::vector<cfg::ResolvedBodyPlacement> replaced;
+    const auto again =
+        cfg::PlaceMechanicalInitialState(recorded, line, replaced).MakeInitialRuntimeContext(assembled);
+    VectorXd found = StateOf(system, *again);
     for (const auto& block : model.coordinate_blocks())
         if (block.kind == kFreeQuaternion) {
             auto rotation = found.segment<4>(block.positions.start());

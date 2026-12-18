@@ -35,7 +35,7 @@ struct ResolvedWheelPairPlacement {
 // The metadata is read-only. A caller may edit a `ResolvedStartupState` freely,
 // but once one has been assembled the context and the identity, placement and
 // target loads that came with it are one transaction: letting a caller change
-// the recorded rail offset while the context stayed put would produce a pair
+// the recorded target loads while the context stayed put would produce a pair
 // that describes nothing.
 //
 // Lifetime: the `AssembledVehicleSystem` this came from must outlive it, and it
@@ -62,11 +62,6 @@ class ResolvedInitialContext {
         return body_placements_;
     }
 
-    // Signed, along +z_T, exactly as the record stated it.
-    [[nodiscard]] double rail_profile_reference_vertical_offset_meters() const {
-        return rail_profile_reference_vertical_offset_meters_;
-    }
-
     [[nodiscard]] const StartupWheelRailBinding& wheel_rail_binding() const {
         return wheel_rail_binding_;
     }
@@ -79,14 +74,12 @@ class ResolvedInitialContext {
      ResolvedInitialContext(std::unique_ptr<system_assembly::SystemRuntimeContext> context,
                             std::vector<ResolvedWheelPairPlacement> wheel_pair_placements,
                             std::vector<ResolvedBodyPlacement> body_placements,
-                            double rail_profile_reference_vertical_offset_meters,
                             StartupWheelRailBinding wheel_rail_binding,
                             std::string load_condition_identifier);
 
      std::unique_ptr<system_assembly::SystemRuntimeContext> context_;
      std::vector<ResolvedWheelPairPlacement> wheel_pair_placements_;
      std::vector<ResolvedBodyPlacement> body_placements_;
-     double rail_profile_reference_vertical_offset_meters_{0.0};
      StartupWheelRailBinding wheel_rail_binding_;
      std::string load_condition_identifier_;
 };
@@ -108,10 +101,13 @@ class ResolvedInitialContext {
 // are computed and reported. Only then are names resolved and the line
 // consulted.
 //
-// Gravity is compared exactly. The preloads, the target wheel loads and the
-// rail offset were all resolved under one value of it, so a system assembled
-// under another is not the system this state describes, and no tolerance makes
-// that less true.
+// Gravity is compared exactly. The preloads and the target wheel loads were
+// resolved under one value of it, so a system assembled under another is not the
+// system this state describes, and no tolerance makes that less true.
+//
+// With wheel-rail contact, the rail of every interface is then shifted so that
+// its wheel carries its target load in the placed state; see
+// CalibrateNominalRailOffsets.
 //
 // Every free body must have one finite station. It may lie inside the finite
 // definition interval declared by the base-track asset or on TrackGeometry's

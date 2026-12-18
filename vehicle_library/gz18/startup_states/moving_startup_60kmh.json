@@ -10,7 +10,6 @@
   },
   "load_condition_identifier": "gz18_reference_load_condition",
   "gravitational_acceleration_meters_per_second_squared": 9.81,
-  "rail_profile_reference_vertical_offset_meters": -0.00030557052691430029,
   "wheel_pair_target_support_forces": [
     {
       "station_reference_body_name": "front_leading_wheelset",

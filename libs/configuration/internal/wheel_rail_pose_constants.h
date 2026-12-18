@@ -7,9 +7,10 @@ namespace orvd::configuration {
 struct VehicleWheelContactConfiguration;
 namespace internal {
 
+// The nominal constants, with the rail profile datum at the height of the track.
 [[nodiscard]] wheel_rail_contact::WheelRailPoseConstants MakePoseConstants(
     const wheel_rail_contact::RailGaugeDatum& rail, wheel_rail_contact::WheelSide side,
-    double vertical_datum, const VehicleWheelContactConfiguration& wheel);
+    const VehicleWheelContactConfiguration& wheel);
 
 }  // namespace internal
 }  // namespace orvd::configuration

@@ -33,6 +33,7 @@ struct Mode {
     VectorXd velocities;
     double speed;
     double speed_step;
+    std::optional<std::size_t> setting_interface{};
 };
 
 VectorXd Turned(const MultibodyModel& model, const VectorXd& positions, VectorXd velocity,
@@ -143,7 +144,11 @@ internal::RollingMotion internal::CalcRollingMotion(const VehicleAtRest& vehicle
     };
 
     std::vector<const MechanicalCoordinateBlock*> axles;
-    for (const auto& wheel : wheels) {
+    const std::size_t first_axle = modes.size();
+    // The wheels on rails come first, in the order of the interfaces of the contact plan.
+    for (std::size_t index = 0; index < wheels.size(); ++index) {
+        const auto& wheel = wheels[index];
+        const auto on_rails = wheel.nominal_radius_meters ? std::optional(index) : std::nullopt;
         const auto body = calc_turning_of(wheel.body_name);
         const auto pose = model.CalcPoseInWorld(multibody.context(), body);
         const Vector3d axle = pose.rotation() * wheel.axle;
@@ -162,7 +167,11 @@ internal::RollingMotion internal::CalcRollingMotion(const VehicleAtRest& vehicle
                 own = &block;
         }
         // Wheels on one axle roll as one.
-        if (!own || std::ranges::contains(axles, own)) continue;
+        if (!own) continue;
+        if (const auto known = std::ranges::find(axles, own); known != axles.end()) {
+            if (on_rails) modes[first_axle + (known - axles.begin())].setting_interface = on_rails;
+            continue;
+        }
         axles.push_back(own);
         VectorXd rolling = VectorXd::Zero(nv);
         if (const int start = own->velocities.start();
@@ -182,7 +191,7 @@ internal::RollingMotion internal::CalcRollingMotion(const VehicleAtRest& vehicle
         const double speed =
             speed_meters_per_second /
             wheel.nominal_radius_meters.value_or(kUp.dot(pose.translation()));
-        modes.push_back({std::move(rolling), speed, speed});
+        modes.push_back({std::move(rolling), speed, speed, on_rails});
     }
 
     VisitFreeBodies(model, [&](RigidBodyHandle, int start) {
@@ -203,12 +212,14 @@ internal::RollingMotion internal::CalcRollingMotion(const VehicleAtRest& vehicle
         .modes = MatrixXd(nv, count),
         .speeds = VectorXd(count),
         .speed_steps = VectorXd(count),
-        .other_velocities = IntoOwnAxes(model, positions, std::move(other_velocities))};
+        .other_velocities = IntoOwnAxes(model, positions, std::move(other_velocities)),
+        .setting_interfaces = {}};
     for (Eigen::Index i = 0; i < count; ++i) {
         auto& mode = modes[static_cast<std::size_t>(i)];
         motion.modes.col(i) = IntoOwnAxes(model, positions, std::move(mode.velocities));
         motion.speeds[i] = mode.speed;
         motion.speed_steps[i] = mode.speed_step;
+        motion.setting_interfaces.push_back(mode.setting_interface);
     }
     return motion;
 }

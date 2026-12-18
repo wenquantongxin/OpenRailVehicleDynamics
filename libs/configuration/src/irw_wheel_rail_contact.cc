@@ -65,12 +65,12 @@ const wheel_rail_contact::WheelRailContactModel& IrwWheelRailContact::model(
 
 std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section) {
+    const TrackCrossSection& cross_section) {
     const auto record = LoadVehicleContactRecordFromJsonFile(
         orvd_data_root / "vehicle_library/irw/contact_record.json", orvd_data_root);
     return std::unique_ptr<IrwWheelRailContact>(
         new IrwWheelRailContact(internal::AssembleBoundWheelRailContact(
-            startup_binding, rail_profile_reference_vertical_offset_meters, record, cross_section)));
+            startup_binding, record, cross_section)));
 }
 
 }  // namespace orvd::configuration

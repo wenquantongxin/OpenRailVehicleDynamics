@@ -13,6 +13,7 @@
 #include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/forces/vehicle_force_plan.h"
+#include "orvd/vehicle_project/generate_assembly_inputs_from_vehicle_project.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -20,14 +21,14 @@
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 #include "vehicle_project_editing/vehicle_project_editing_verification.h"
 
-// The two solves of an editing session. GZ18 and IRW, drawn without preloads, wheel loads,
-// speeds and a rail offset, get back those of the library and pass their check; each solve is
-// one step of the history. In a consist inside another project, with one car loaded, every car
-// receives what was found for it. A force component that an element is set to keep stays as
-// stated. Couplers drawn out of length carry no force after the preload. A project without
-// wheels takes a preload as well. New rails take a running start of their own. VTT, drawn at
-// rest too high above its road, starts as the library has it. A solve that finds nothing says
-// so and changes nothing.
+// The two solves of an editing session. GZ18 and IRW, drawn at rest without preloads, wheel
+// loads and speeds, get back those of the library where they stand and pass their check; each
+// solve is one step of the history. In a consist inside another project, with one car's preload
+// kept, every car receives what was found for it. A force component that an element is set to
+// keep stays as stated. Couplers drawn out of length carry no force after the preload. A
+// project without wheels takes a preload as well. Other rails are those the start-up names.
+// VTT, drawn at rest too high above its road, starts as the library has it. A solve that finds
+// nothing, or a target load no rail offset carries, says so and changes nothing.
 
 namespace {
 
@@ -64,15 +65,14 @@ void LeaveOutTheStart(ProjectInitialState& state) {
         carrier.left_support_force_newtons = carrier.right_support_force_newtons = 0.0;
 }
 
-// The initial records of the root and of every instance, and the rail offset.
+// The initial records of the root and of every instance.
 bool SameStart(const VehicleProject& first, const VehicleProject& second) {
     const auto states = [](const VehicleProject& project) {
         return ResolveSubsystemInitialStates(ProjectModel(project));
     };
-    return *RootRailDatum(first) == *RootRailDatum(second) &&
-           std::ranges::equal(states(first), states(second), [](const auto& a, const auto& b) {
-               return a.instance_path == b.instance_path && a.initial_state == b.initial_state;
-           });
+    return std::ranges::equal(states(first), states(second), [](const auto& a, const auto& b) {
+        return a.instance_path == b.instance_path && a.initial_state == b.initial_state;
+    });
 }
 
 void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
@@ -80,7 +80,6 @@ void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
                                 (name + ".simulation.json").c_str());
     auto drawn = stored;
     LeaveOutTheStart(drawn.initial_state);
-    RootRailDatum(drawn)->offset_meters = 0.0;
     VehicleProjectEditingSession session(drawn, root);
 
     session.SolvePreload();
@@ -106,11 +105,11 @@ void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
                                 }),
             name + ": a wheel pair did not receive its loads");
 
-    // The library moves the rails, the solver the vehicle.
+    // The rails are shifted, not the vehicle. Shifted at rest, they let the wheels turn some
+    // 2.5e-5 rad/s faster than the library's, which were found rolling, as SIMPACK's do.
     session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, name + " ready to run");
     const auto& started = session.project().initial_state;
-    const double offset = RootRailDatum(stored)->offset_meters;
     const auto turning = [](const vehicle_project::FreeBodyInitialState& body) {
         return body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
     };
@@ -118,12 +117,12 @@ void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
                 started.free_bodies, stored.initial_state.free_bodies,
                 [&](const auto& found, const auto& expected) {
                     return found.body_name == expected.body_name &&
-                           (found.position_meters - expected.position_meters +
-                            offset * Eigen::Vector3d::UnitZ())
-                                   .norm() < 1e-9 &&
-                           (turning(found) - turning(expected)).norm() < 1e-5;
+                           found.position_meters == expected.position_meters &&
+                           found.rotation_reference_from_body.coeffs() ==
+                               expected.rotation_reference_from_body.coeffs() &&
+                           (turning(found) - turning(expected)).norm() < 3e-5;
                 }) &&
-                RootRailDatum(session.project())->offset_meters == 0.0,
+                started.contact_carriers == held.contact_carriers,
             name + ": the running start differs from that of the library");
     Require(started.translational_spring_dampers == held.translational_spring_dampers,
             name + ": the running start changed the preloads");
@@ -242,11 +241,16 @@ void VerifyConsist(const std::filesystem::path& root) {
                     loads == expected.wheel_pair_target_support_forces,
                 "'" + path + "' did not receive what was found for it");
     }
+    // The kept preload changes the loads of the second car's wheels, and so their rails and
+    // speeds.
     const auto& cars = session.project().subsystems.front().model;
-    const auto lateral_position = [&](std::size_t car) {
-        return cars.subsystems[car].model.initial_state->free_bodies.front().position_meters.y();
+    const auto spin = [&](std::size_t car) {
+        const auto& bodies = cars.subsystems[car].model.initial_state->free_bodies;
+        return std::ranges::find(bodies, "front_leading_wheelset",
+                                 &vehicle_project::FreeBodyInitialState::body_name)
+            ->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second.y();
     };
-    Require(std::abs(lateral_position(1) - lateral_position(0)) > 1e-4,
+    Require(spin(1) != spin(0),
             "the cars do not differ, so that nothing would show a mistaken address");
     Require(cars.initial_state->series_spring_viscous_dampers.front() ==
                 configuration::SeriesSpringViscousDamperForceState{"link", 0.0},
@@ -443,7 +447,7 @@ void VerifyCouplers(const std::filesystem::path& root, const std::filesystem::pa
             "the car between two pulling couplers does not accelerate as one body");
 }
 
-// The stated offset belongs to the rails there were. It is not read.
+// Rails of another name: the start-up of the project names them.
 void VerifyOtherRails(const std::filesystem::path& root) {
     const auto example = Example(root, "gz18/subsystem.json", "gz18.simulation.json");
     auto section = example.track->cross_section;
@@ -453,19 +457,12 @@ void VerifyOtherRails(const std::filesystem::path& root) {
         auto(section.rail_profile).authored_vertical_meters());
     VehicleProjectEditingSession session(example, root);
     session.ReplaceTrackCrossSection(section);
-    Require(!session.CheckMechanics().refusals.empty(), "the offset of other rails passes");
-    session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, "GZ18 on other rails");
-    Require(*RootRailDatum(session.project()) ==
-                vehicle_project::RailProfileVerticalDatum{"other_rail", 0.0},
-            "the offset found is not that of the rails there are");
-    session.Undo();
-    Require(SameStart(session.project(), example), "the old offset is not restored");
-
-    auto without_wheels = example;
-    without_wheels.contact_record.reset();
-    SetRailOffsetIfPresent(without_wheels, 0.001);
-    Require(!RootRailDatum(without_wheels), "a project without wheel-rail settings got an offset");
+    session.SolveRunningStart(kSpeed);
+    RequireCheckPasses(session, "GZ18 started on other rails");
+    Require(vehicle_project::GenerateResolvedStartupState(session.project())
+                    .wheel_rail_binding.rail_profile_identifier == "other_rail",
+            "the start-up does not name the rails there are");
 }
 
 void VerifyRefusals(const std::filesystem::path& root) {
@@ -497,7 +494,9 @@ void VerifyRefusals(const std::filesystem::path& root) {
     std::ranges::find(bodies, "carbody", &configuration::VehicleRigidBodyDefinition::name)
         ->center_of_mass_in_body_frame_meters.y() = 2.0;
     refused(sideways, preload, "本次求得的车轮支承力未全部满足受压要求。工程未修改。");
-    refused(sideways, start, "未能求得车辆以该车速自由行驶的起动状态。工程未修改。");
+    auto overloaded = example;
+    overloaded.initial_state.contact_carriers.front().left_support_force_newtons = 1e9;
+    refused(overloaded, start, "which do not reach the target");
     refused(example, [](auto& session) { session.SolveRunningStart(0.0); },
             "a vehicle starts to run at a positive speed");
 }

@@ -239,7 +239,6 @@ ResolvedStartupState LoadResolvedStartupStateFromJsonFile(
         {"vehicle_binding", "wheel_rail_binding",
          "load_condition_identifier",
          "gravitational_acceleration_meters_per_second_squared",
-         "rail_profile_reference_vertical_offset_meters",
          "wheel_pair_target_support_forces",
          "free_body_startup_states",
          "revolute_joint_startup_states",
@@ -261,9 +260,6 @@ ResolvedStartupState LoadResolvedStartupStateFromJsonFile(
         RequireFiniteNumber(
             root.at("gravitational_acceleration_meters_per_second_squared"),
             "$.gravitational_acceleration_meters_per_second_squared");
-    state.rail_profile_reference_vertical_offset_meters = RequireFiniteNumber(
-        root.at("rail_profile_reference_vertical_offset_meters"),
-        "$.rail_profile_reference_vertical_offset_meters");
 
     state.wheel_pair_target_support_forces =
         ParseArray<WheelPairTargetSupportForces>(

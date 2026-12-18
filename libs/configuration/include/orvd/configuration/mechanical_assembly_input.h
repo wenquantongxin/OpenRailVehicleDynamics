@@ -41,7 +41,6 @@ struct MechanicalContactSettings {
     VehicleWheelContactConfiguration wheel;
     VehicleContactComputationSettings computation;
     std::string rail_profile_identifier;
-    double rail_profile_reference_vertical_offset_meters;
 };
 
 struct MechanicalAssemblyTrack {

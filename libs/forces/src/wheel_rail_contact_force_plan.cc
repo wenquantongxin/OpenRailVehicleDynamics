@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -985,6 +986,136 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                   workspace.pending_interface_observations_.end(),
                   interface_observations.begin());
     }
+}
+
+namespace {
+
+// SIMPACK: "The nominal rail offset is limited to +/- 2 mm."
+constexpr double kNominalRailOffsetLimitMeters = 2.0e-3;
+// The contact force jumps numerically, so the support closest to a target may
+// still miss it: by up to 2.13e-6 of the target as measured where one patch is
+// in contact.
+constexpr double kAdmittedSupportMiss = 1.0e-5;
+
+}  // namespace
+
+std::vector<double> WheelRailContactForcePlan::CalcNominalRailOffsets(
+    const MultibodyEvaluationContext& context,
+    WheelRailContactForceWorkspace& workspace,
+    std::span<const double> projection_station_hints_meters,
+    std::span<const double> target_vertical_support_forces_newtons) const {
+    if (target_vertical_support_forces_newtons.size() != interfaces_.size()) {
+        Reject("the target-support span has " +
+               std::to_string(target_vertical_support_forces_newtons.size()) +
+               " entries, but this plan has " +
+               std::to_string(interfaces_.size()) + " interfaces");
+    }
+    EvaluateCarrierProjections(context, workspace,
+                               projection_station_hints_meters);
+    CompleteCarrierKinematics(context, workspace);
+    CompleteInterfaceKinematics(context, workspace);
+
+    std::vector<double> offsets(interfaces_.size());
+    for (std::size_t ordinal = 0; ordinal < interfaces_.size(); ++ordinal) {
+        const double target = target_vertical_support_forces_newtons[ordinal];
+        // What the contact carries beyond the target with the rail at an offset.
+        const auto excess = [&](double offset) {
+            const WheelRailContactResult& result = EvaluatePrepared(
+                workspace, ordinal,
+                PrepareInterface(workspace, ordinal, offset).input);
+            Eigen::Vector3d force = Eigen::Vector3d::Zero();
+            for (std::size_t patch = 0; patch < result.count; ++patch) {
+                force += result.patches[patch].wrench.rail_on_wheel.force_newtons;
+            }
+            return -force.z() - target;
+        };
+        // A higher rail, at a more negative offset, carries more.
+        double high = -kNominalRailOffsetLimitMeters;
+        double low = kNominalRailOffsetLimitMeters;
+        const double at_high = excess(high);
+        const double at_low = excess(low);
+        if (!(at_high >= 0.0 && at_low <= 0.0)) {
+            throw std::runtime_error(std::format(
+                "wheel-rail interface '{}': within +/-2 mm the nominal rail offset "
+                "gives supports from {} N to {} N, which do not reach the target "
+                "of {} N",
+                interfaces_[ordinal].name, at_low + target, at_high + target,
+                target));
+        }
+        double best = std::abs(at_high) <= std::abs(at_low) ? high : low;
+        double best_miss = std::min(std::abs(at_high), std::abs(at_low));
+        // Regula falsi with the Illinois modification: when one end is kept
+        // twice, its residual is halved, for choosing the next point only.
+        double weight_high = at_high;
+        double weight_low = at_low;
+        int last_replaced = 0;  // -1 for the high end, +1 for the low end
+        while (best_miss != 0.0) {
+            double next = (high * weight_low - low * weight_high) /
+                          (weight_low - weight_high);
+            if (!(next > high && next < low)) next = high + 0.5 * (low - high);
+            if (!(next > high && next < low)) break;
+            const double at_next = excess(next);
+            if (std::abs(at_next) < best_miss) {
+                best = next;
+                best_miss = std::abs(at_next);
+            }
+            if (at_next > 0.0) {
+                high = next;
+                weight_high = at_next;
+                if (last_replaced == -1) weight_low *= 0.5;
+                last_replaced = -1;
+            } else {
+                low = next;
+                weight_low = at_next;
+                if (last_replaced == 1) weight_high *= 0.5;
+                last_replaced = 1;
+            }
+        }
+        if (best_miss > kAdmittedSupportMiss * target) {
+            throw std::runtime_error(std::format(
+                "wheel-rail interface '{}': the support closest to the target of "
+                "{} N misses it by {} N",
+                interfaces_[ordinal].name, target, best_miss));
+        }
+        offsets[ordinal] = best;
+    }
+    return offsets;
+}
+
+std::vector<double> WheelRailContactForcePlan::CalcEffectiveRollingRadii(
+    const MultibodyEvaluationContext& context,
+    WheelRailContactForceWorkspace& workspace,
+    std::span<const double> projection_station_hints_meters,
+    std::span<const double> nominal_rail_offsets_meters) const {
+    if (nominal_rail_offsets_meters.size() != interfaces_.size()) {
+        Reject("the nominal-rail-offset span has " +
+               std::to_string(nominal_rail_offsets_meters.size()) +
+               " entries, but this plan has " +
+               std::to_string(interfaces_.size()) + " interfaces");
+    }
+    EvaluateCarrierProjections(context, workspace,
+                               projection_station_hints_meters);
+    CompleteCarrierKinematics(context, workspace);
+    CompleteInterfaceKinematics(context, workspace);
+
+    std::vector<double> radii(interfaces_.size());
+    for (std::size_t ordinal = 0; ordinal < interfaces_.size(); ++ordinal) {
+        const PreparedInterface prepared = PrepareInterface(
+            workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
+        const WheelRailContactResult& result =
+            EvaluatePrepared(workspace, ordinal, prepared.input);
+        if (result.count != 1) {
+            radii[ordinal] = personality_->pose_constants(interfaces_[ordinal].side)
+                                 .nominal_rolling_radius_meters;
+            continue;
+        }
+        const WheelProfileRigidMotion& wheel = prepared.input.wheel;
+        const Eigen::Vector3d axle = wheel.rotation_track_from_profile.col(1);
+        const Eigen::Vector3d arm =
+            result.patches[0].rail_material_point_track_meters - wheel.origin_track_meters;
+        radii[ordinal] = (arm - arm.dot(axle) * axle).norm();
+    }
+    return radii;
 }
 
 }  // namespace orvd::forces

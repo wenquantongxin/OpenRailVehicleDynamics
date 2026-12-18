@@ -144,12 +144,10 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
                             "elements and the lateral tyre forces for running freely at the stated "
                             "speed.",
                             "按所填车速求自由行驶时的位姿、速度、力元的初始内力和轮胎横向力。"}
-                    : Title{"Finds the pose, the velocities, the target wheel loads and the initial "
-                            "internal forces of force elements for running straight on at the stated "
-                            "speed. Track irregularities are left out. The rail profile vertical "
-                            "datum offset becomes zero.",
-                            "按所填车速求直线运行的位姿、速度、目标轮载和力元的初始内力。不计线路不平顺，"
-                            "钢轨型面竖向基准偏移置零。"}});
+                    : Title{"Calculates initial body velocities, wheel speeds and internal forces "
+                            "at the specified speed. The pose and target wheel loads remain "
+                            "unchanged.",
+                            "按所填车速求各部件的初始速度、车轮转速和力元内力。位姿和目标轮载不变。"}});
     return row;
 }
 

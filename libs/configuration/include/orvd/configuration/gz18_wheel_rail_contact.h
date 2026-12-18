@@ -63,8 +63,7 @@ class Gz18WheelRailContact {
         wheel_rail_contact::WheelSide side) const;
    private:
     friend std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
-        const std::filesystem::path&, const StartupWheelRailBinding&, double,
-        const TrackCrossSection&);
+        const std::filesystem::path&, const StartupWheelRailBinding&, const TrackCrossSection&);
 
     explicit Gz18WheelRailContact(
         std::unique_ptr<internal::BoundWheelRailContact> implementation);
@@ -83,9 +82,9 @@ class Gz18WheelRailContact {
 //
 // Throws std::runtime_error when an asset cannot be read. Throws
 // std::invalid_argument when an identity, asset role, asset-internal identifier,
-// vertical offset, profile or GZ18 configuration is unusable.
+// profile or GZ18 configuration is unusable.
 [[nodiscard]] std::unique_ptr<Gz18WheelRailContact> AssembleGz18WheelRailContact(
     const std::filesystem::path& orvd_data_root, const StartupWheelRailBinding& startup_binding,
-    double rail_profile_reference_vertical_offset_meters, const TrackCrossSection& cross_section);
+    const TrackCrossSection& cross_section);
 
 }  // namespace orvd::configuration

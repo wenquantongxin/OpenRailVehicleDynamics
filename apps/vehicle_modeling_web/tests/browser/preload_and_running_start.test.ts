@@ -11,15 +11,12 @@ test('the initial conditions offer the preload without a value and the running s
   await page.getByRole('button', { name: /GZ18/ }).click();
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/initial_conditions"] .row-label').click();
-  const offset = page.locator('[data-property="rail_profile_reference_vertical_offset_meters"] input');
-  const stated = await offset.inputValue();
-  assert.notEqual(Number(stated), 0);
 
   const preload = page.locator('form[data-command="solve_preload"]');
   const start = page.locator('form[data-command="solve_running_start"]');
   for (const [action, note] of [
     [preload, '其余力元按静止条件参与计算，工程中的初速不变。'],
-    [start, '按所填车速求直线运行的位姿、速度、目标轮载和力元的初始内力。'],
+    [start, '按所填车速求各部件的初始速度、车轮转速和力元内力。位姿和目标轮载不变。'],
   ] as const) {
     await action.locator('.note-mark').hover();
     await page.getByRole('tooltip').filter({ hasText: note }).waitFor();
@@ -33,7 +30,6 @@ test('the initial conditions offer the preload without a value and the running s
   assert.equal(lines.length, 3);
   assert.match(lines[1]!, /最大剩余平动加速度 \S+ m\/s², \S+$/);
   assert.match(lines[2]!, /最大剩余转动加速度 \S+ rad\/s², \S+$/);
-  assert.equal(await offset.inputValue(), stated);
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await status.waitFor({ state: 'detached' });
 
@@ -45,7 +41,6 @@ test('the initial conditions offer the preload without a value and the running s
   await speed.fill('20.1234567');
   await apply.click();
   await start.getByRole('status').filter({ hasText: '20.1234567' }).waitFor();
-  assert.equal(Number(await offset.inputValue()), 0);
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
 
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
@@ -56,9 +51,8 @@ test('the initial conditions offer the preload without a value and the running s
   const saved = JSON.parse(await readFile(join(directory, 'started.vehicle_project.json'), 'utf8'));
   const carbody = saved.model.initial_state.free_bodies.find((body: { body_name: string }) => body.body_name === 'carbody');
   assert.equal(carbody.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_second.x, 20.1234567);
-
-  await page.getByRole('button', { name: /Undo 撤销/ }).click();
-  await page.waitForFunction((value) => document.querySelector<HTMLInputElement>('[data-property="rail_profile_reference_vertical_offset_meters"] input')?.value === value, stated);
+  // The rails are shifted, not the vehicle: the car body stands where the library has it.
+  assert.equal(carbody.position_meters.z, 0);
 });
 
 test('a vehicle on tyres is offered the running start alone, which puts it into its stored state', async (t) => {

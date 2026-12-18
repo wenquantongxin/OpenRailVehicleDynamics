@@ -309,6 +309,32 @@ class WheelRailContactForcePlan {
         std::span<WheelRailContactInterfaceObservation>
             interface_observations) const;
 
+    // The nominal rail offset of every interface, in plan order, at which its
+    // contact carries the target vertical support in the state of `context`:
+    // the force on the wheel along -z_T of the carrier track frame, as the
+    // observations report it. This is how SIMPACK shifts the rail at the
+    // initialisation of a solver.
+    //
+    // As there, an offset lies within +/-2 mm. Throws std::runtime_error,
+    // naming the interface, when the target lies outside the supports at the
+    // two ends, or when the support closest to it still misses it by more than
+    // 1e-5 of the target.
+    [[nodiscard]] std::vector<double> CalcNominalRailOffsets(
+        const multibody_model::MultibodyEvaluationContext& context,
+        WheelRailContactForceWorkspace& workspace,
+        std::span<const double> projection_station_hints_meters,
+        std::span<const double> target_vertical_support_forces_newtons) const;
+
+    // The radius at which each wheel rolls in the state of `context`, in plan
+    // order, for setting its spin: the distance of the rail material reference
+    // point from the axle where one patch is in contact, and otherwise the
+    // nominal rolling radius of the wheel profile, as SIMPACK does.
+    [[nodiscard]] std::vector<double> CalcEffectiveRollingRadii(
+        const multibody_model::MultibodyEvaluationContext& context,
+        WheelRailContactForceWorkspace& workspace,
+        std::span<const double> projection_station_hints_meters,
+        std::span<const double> nominal_rail_offsets_meters) const;
+
     // Re-evaluates only the unique carrier projections at one accepted
     // endpoint. The current hints select the local branches; the output is
     // written only after every carrier succeeds. No wheel contact kernel is

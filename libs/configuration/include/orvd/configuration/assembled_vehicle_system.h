@@ -145,8 +145,8 @@ class AssembledVehicleSystem {
 //
 // The description is read once and not retained.
 // An optional contact declaration is checked against that same description;
-// the system owns the resulting topology. No profile files, rail datum, line
-// or start-up state are needed for this geometric check.
+// the system owns the resulting topology. No profile files, line or start-up
+// state are needed for this geometric check.
 //
 // Throws whatever `AssembleVehicleMultibodyModel` and `BuildVehicleForcePlan`
 // throw for a description this layer cannot accept, and the declaration

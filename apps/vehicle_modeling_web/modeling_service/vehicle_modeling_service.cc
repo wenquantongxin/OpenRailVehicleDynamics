@@ -109,9 +109,7 @@
 //                          checked under
 //     vehicle_identity     the vehicle name and the mechanical definition
 //                          identifier
-//     initial_conditions   the reference frame (read-only), load condition and,
-//                          with a contact record, the rail vertical datum offset and
-//                          the profile identifier recorded with it (read-only)
+//     initial_conditions   the reference frame (read-only) and the load condition
 //     simulation_settings  duration, output interval, internal step budget and active method parameters;
 //                          integer counts and seconds use decimal text on the editing protocol
 //     wheel, contact_computation  wheel and computational settings in the contact record
@@ -172,7 +170,7 @@
 //   frame; its initial angular velocity uses the body frame. Every vector3
 //   carries component_titles, empty for unnamed components.
 //   A stated load condition uses configuration identifier syntax. Visual axes are read-only.
-//   Of the settings, line parameters, load condition, rail datum offset, gravity,
+//   Of the settings, line parameters, load condition, gravity,
 //   wheel's nominal_rolling_radius_meters and
 //   wheel_lateral_datum_magnitude_meters, and the cross section's track_gauge_meters,
 //   gauge_measuring_depth_meters and rail_cant_radians (sets the cant for positioning and contact),
@@ -202,8 +200,8 @@
 //                  "track_cross_section_path": "<path>",
 //                  "visual_definition_path": "<path>" or null}
 //     Loads the vehicle, contact, start-up, geometry and cross section. The start-up supplies the
-//     initial state and gravity and must match the vehicle, wheel and contact strategy.
-//     The check reports a mismatched rail datum or contact declaration problems. When given,
+//     initial state and gravity and must match the vehicle, wheel, contact strategy and the rail
+//     of the cross section. The check reports contact declaration problems. When given,
 //     the visual definition supplies named parts in their owning bodies' frames
 //     and the optional wheel section. Opens a new
 //     session: revision 0, empty history, no preview, no project file and
@@ -413,9 +411,10 @@
 //     left without compressive support or the project cannot be assembled for it.
 //   solve_running_start  {"speed_meters_per_second": <number>}
 //     result: {}
-//     Finds the pose, the velocities, the wheel loads or lateral tyre forces and the series
-//     forces with which the vehicle starts to run freely, and overwrites the stated ones as one
-//     edit. The rail vertical offset becomes zero; nominal forces stay.
+//     Finds the state in which the vehicle starts to run at the speed and overwrites the stated
+//     one as one edit: on rails its velocities and series forces, its pose and target wheel
+//     loads staying as stated; on a road its pose, velocities and lateral tyre forces. Nominal
+//     forces stay.
 //     Refused, changing nothing, when there is no such start or the project cannot be
 //     assembled for it. A project that check refuses can still be solved by either command.
 //
@@ -423,7 +422,7 @@
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
 //     result: {}
 //     Replaces the selected part of the embedded track in one edit and retains the individual body stations.
-//     Requires a track. Replacing its cross section retains the resolved rail datum.
+//     Requires a track.
 //
 //   set_property  {"subject": <subject>, "property": "<name>", "value": <value>}
 //     result: {"subject": <subject>}, the subject after the edit: an element
@@ -439,8 +438,7 @@
 //     element of the element's name space. Renaming changes every reference to the element and its
 //     group memberships, its initial state and, for a body, its wheel-pair reference and visual
 //     parts. References the project already holds and physical plausibility are judged by check.
-//     Moving a body's last solid shape restores its default cube in the same edit. Setting the rail
-//     vertical offset binds that value to the track's current rail profile.
+//     Moving a body's last solid shape restores its default cube in the same edit.
 //
 //   add_element  {"kind": <element kind>, "name": "<name>",
 //                 "properties": {"<property name>": <value>, ...},
@@ -603,8 +601,8 @@
 //     the preview shows an older project. Poses use the world frame. With a line, each free body
 //     uses the local track frame at its initial station. The grid uses the frame halfway between
 //     the outermost free body stations, or the line start without free bodies. The path extends
-//     along its end tangents to reach outlying vehicles. Swept sections are present with a
-//     resolved rail vertical datum.
+//     along its end tangents to reach outlying vehicles. Swept sections are present with
+//     wheel-rail settings and a track.
 //     A revolute joint's axis is a unit vector.
 //     A wheel is drawn for each contact interface of the contact record, in
 //     its declaration's interface order; a project without a contact record

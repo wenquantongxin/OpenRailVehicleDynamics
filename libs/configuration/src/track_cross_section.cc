@@ -28,10 +28,9 @@ TrackCrossSection ReadSection(const Json& value, const std::string& path,
 }
 }  // namespace
 
-void TrackCrossSection::RequireDatumProfile(std::string_view resolved_profile) const {
-    internal::RequireMatchingLogicalIdentifier(
-        resolved_profile, rail_profile.identifier(),
-        "rail profile identifier for the resolved rail vertical datum", "track cross section");
+void TrackCrossSection::RequireRailProfile(std::string_view named_profile) const {
+    internal::RequireMatchingLogicalIdentifier(named_profile, rail_profile.identifier(),
+                                               "rail profile identifier", "track cross section");
 }
 
 TrackCrossSection LoadTrackCrossSectionFromJsonFile(const std::filesystem::path& file) {

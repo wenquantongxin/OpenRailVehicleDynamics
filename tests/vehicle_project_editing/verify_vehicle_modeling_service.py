@@ -635,7 +635,10 @@ def verify_model_tree_and_settings(service_command, gz18, irw):
     wheel = {"settings": "wheel"}
     radius = "nominal_rolling_radius_meters"
     service.accepted("set_property", subject=wheel, property=radius, value=0.45)
-    assert service.accepted("check")["result"]["passed"]
+    # With their centres where they were, the larger wheels reach 30 mm into the rails, more than
+    # SIMPACK's 2 mm of rail shift can carry: a run is refused, and the preview draws them.
+    refusals = service.accepted("check")["result"]["refusals"]
+    assert refusals and all("do not reach the target" in refusal["message"] for refusal in refusals)
     preview = service.accepted("get_preview")["result"]["preview"]
     assert preview["wheels"] and all(drawn["nominal_rolling_radius_meters"] == 0.45
                                      for drawn in preview["wheels"])
@@ -680,8 +683,6 @@ def verify_preload_and_running_start(service_command, gz18):
     assert math.dist(value_of(spring, preload), stated) < 1e-6
     solved = service.accepted("solve_running_start", speed_meters_per_second=16.6666667)
     assert (solved["result"], solved["revision"]) == ({}, 3)
-    assert value_of({"settings": "initial_conditions"},
-                    "rail_profile_reference_vertical_offset_meters") == 0.0
     assert service.accepted("check")["result"]["passed"]
 
     assert "positive speed" in service.refused("solve_running_start",
@@ -989,19 +990,17 @@ def verify_project_track(service_command, vehicle, work_directory):
     service.accepted("open_vehicle_project", **location)
     assert line_length() == length + 7.5
 
-    datum = saved["run"]["wheel_rail_contact"]["rail_profile_vertical_datum"]
-    assert datum["rail_profile_identifier"] == section["rail_profile"]["profile_identifier"]
+    # Rails of another name: a run shifts them for the loads all the same, and the project
+    # records no rail offset of its own.
+    assert list(saved["run"]["wheel_rail_contact"]) == ["parameters"]
     saved["run"]["track"]["geometry"] = json.loads(curve.read_text())
     saved["run"]["track"]["cross_section"]["rail_profile"]["profile_identifier"] = "another_rail"
     (work_directory / "unfinished_line.vehicle_project.json").write_text(json.dumps(saved))
     service.accepted("open_vehicle_project", **location)
-    refusal, = service.accepted("check")["result"]["refusals"]
-    assert refusal["subject"] == {"settings": "initial_conditions"}
-    assert refusal["property"] == "rail_profile_identifier"
-    assert datum["rail_profile_identifier"] in refusal["message"] and "another_rail" in refusal["message"]
+    assert service.accepted("check")["result"]["passed"]
     service.accepted("save_vehicle_project")
     reopened = json.loads((work_directory / "unfinished_line.vehicle_project.json").read_text())
-    assert reopened["run"]["wheel_rail_contact"]["rail_profile_vertical_datum"] == datum
+    assert list(reopened["run"]["wheel_rail_contact"]) == ["parameters"]
     service.finish()
 
 
@@ -1115,8 +1114,6 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert fields[0]["value"] == "world"
     service.refused("set_property", subject=initial, property="load_condition_identifier",
                     value="not an identifier")
-    service.refused("set_property", subject=initial, property="rail_profile_reference_vertical_offset_meters",
-                    value=0.01)
     gravity = service.accepted("get_properties", subject={"settings": "gravity"})["result"]
     assert gravity["properties"][0]["value"] == 9.81, gravity
     check = service.accepted("check")["result"]
@@ -1696,8 +1693,6 @@ def verify_example_model(service, templates, vehicle_directory, projects):
     startup = json.loads((car / "startup_states/moving_startup_60kmh.json").read_text())
     for settings in (new["run"], composed["run"]):
         assert settings["wheel_rail_contact"]["parameters"]["wheel"]["profile"] == profile
-        datum = settings["wheel_rail_contact"]["rail_profile_vertical_datum"]
-        assert datum["offset_meters"] == startup["rail_profile_reference_vertical_offset_meters"]
         assert settings["load_condition_identifier"] == startup["load_condition_identifier"]
 
     # A mechanical example gets the complete run environment even without wheel-rail settings.

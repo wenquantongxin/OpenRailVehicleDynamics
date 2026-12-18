@@ -34,16 +34,13 @@ inline bool SameProject(const vehicle_project::VehicleProject& expected,
             return false;
     } else if (const auto* settings = std::get_if<vehicle_project::ProjectContactSettings>(&expected.unpaired_contact)) {
         const auto& read = std::get<vehicle_project::ProjectContactSettings>(actual.unpaired_contact);
-        if (!Same(settings->wheel, read.wheel) || !Same(settings->computation, read.computation) ||
-            settings->rail_profile_vertical_datum != read.rail_profile_vertical_datum)
+        if (!Same(settings->wheel, read.wheel) || !Same(settings->computation, read.computation))
             return false;
     }
     const auto& contact = expected.contact_record;
     return Same(expected.vehicle_definition, actual.vehicle_definition) &&
            contact.has_value() == actual.contact_record.has_value() &&
-           (!contact ||
-            (Same(contact->definition, actual.contact_record->definition) &&
-             contact->rail_profile_vertical_datum == actual.contact_record->rail_profile_vertical_datum)) &&
+           (!contact || Same(contact->definition, actual.contact_record->definition)) &&
            expected.gravitational_acceleration_meters_per_second_squared ==
                actual.gravitational_acceleration_meters_per_second_squared &&
            expected.simulation == actual.simulation && expected.track == actual.track &&

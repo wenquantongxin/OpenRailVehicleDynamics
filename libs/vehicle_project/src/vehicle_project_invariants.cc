@@ -143,18 +143,6 @@ void RequireModelGroups(const auto& model, const std::string& instance_path) {
 }  // namespace
 
 void RequireInitialStateInvariants(const VehicleProject& project) {
-    if (const auto* datum = RootRailDatum(project)) {
-        CheckInitialValue(datum->offset_meters,
-                          "initial_state.rail_profile_vertical_datum.offset_meters");
-        if (project.track) {
-            configuration::internal::WithRecordLocation(
-                typeid(*datum), {},
-                [&] {
-                    project.track->cross_section.RequireDatumProfile(datum->rail_profile_identifier);
-                },
-                "rail_profile_identifier");
-        }
-    }
     RequireInitialRecords(project, project.initial_state, {});
 }
 

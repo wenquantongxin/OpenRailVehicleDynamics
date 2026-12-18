@@ -127,6 +127,9 @@ struct WheelRailContactPatchResult {
     // and in the track frame. This is not the rail material reference point R
     // at which the relative velocity was evaluated.
     PairedContactWrench wrench;
+    // The rail material reference point R in the track frame, at which the
+    // wheel's material velocity was formed.
+    Eigen::Vector3d rail_material_point_track_meters{Eigen::Vector3d::Zero()};
 
     // What each stage produced, kept because a force that comes out wrong is
     // almost never wrong in the last stage.
