@@ -80,9 +80,9 @@ SIMPACK serves as the vehicle-level reference. Wheel–rail forces are summed pe
 
 | Vehicle | Mechanical topology | Case | Reference solver |
 |---|---|---|---|
-| GZ18 | 17 bodies, four rigid wheelsets | Tangent track + AAR6, 60 km/h, 20 s | SIMPACK Time Integration with Measurements |
-| GZ18 | 17 bodies, four rigid wheelsets | R300 + AAR5, 60 km/h, 50 s | SIMPACK Time Integration with Measurements |
-| IRW | Four axle bridges, eight independently rotating wheels | R300 + AAR5, zero-torque passive, 60 km/h, 50 s | SIMPACK Time Integration with Measurements |
+| GZ18 | 17 bodies, four rigid wheelsets | Tangent track + AAR6, 60 km/h, 20 s | SIMPACK Time Integration with Measurements, 0.125 ms maximum step |
+| GZ18 | 17 bodies, four rigid wheelsets | R300 + AAR5, 60 km/h, 50 s | SIMPACK Time Integration with Measurements, 0.125 ms maximum step |
+| IRW | Four axle bridges, eight independently rotating wheels | R300 + AAR5, zero-torque passive, 60 km/h, 50 s | SIMPACK Time Integration with Measurements, 0.125 ms maximum step |
 | IRW | Four axle bridges, eight independently rotating wheels | R300 + AAR5, 100 Hz full-state controlled, 60 km/h, 50 s | SIMPACK Realtime FIXBDF, 62.5 µs step |
 
 ### GZ18: rigid-wheelset vehicle
@@ -102,8 +102,8 @@ The 109-dimensional continuous state of GZ18 covers the carbody, two bogie frame
 
 | Case | Lateral (µm) | Yaw (µrad) | `N` (kN) | `Tx` (kN) | `Ty` (kN) |
 |---|---:|---:|---:|---:|---:|
-| Tangent track + AAR6 | `14.01–22.00 / 126.43` | `5.44–6.58 / 36.48` | `0.669 / 17.702` | `0.094 / 1.607` | `0.059 / 1.274` |
-| R300 + AAR5 | `26.16–33.78 / 187.47` | `13.16–15.54 / 132.02` | `0.798 / 44.230` | `0.184 / 8.353` | `0.166 / 10.623` |
+| Tangent track + AAR6 | `0.23–0.27 / 1.38` | `0.09–0.11 / 0.63` | `0.008 / 0.088` | `0.003 / 0.106` | `0.002 / 0.018` |
+| R300 + AAR5 | `0.94–2.04 / 13.59` | `0.61–1.44 / 12.56` | `0.094 / 20.148` | `0.018 / 4.041` | `0.023 / 5.045` |
 
 **All-wheel three-component wheel–rail forces**
 
@@ -140,7 +140,7 @@ IRW has 25 rigid bodies and a 169-dimensional continuous state, including 14 ser
 
 | Case | Lateral (mm) | Yaw (mrad) | `N` (kN) | `Tx` (kN) | `Ty` (kN) |
 |---|---:|---:|---:|---:|---:|
-| Zero-torque passive | `0.036–0.048 / 0.271` | `0.014–0.015 / 0.141` | `0.553 / 46.771` | `0.062 / 3.394` | `0.183 / 9.214` |
+| Zero-torque passive | `0.0063–0.0111 / 0.0564` | `0.0009–0.0014 / 0.0179` | `0.147 / 7.956` | `0.009 / 0.557` | `0.042 / 2.000` |
 | 100 Hz full-state controlled | `0.010–0.016 / 0.113` | `0.004–0.007 / 0.075` | `0.455 / 48.652` | `0.052 / 3.855` | `0.113 / 12.399` |
 
 </details>
@@ -163,10 +163,10 @@ Advance/control time covers numerical advancement, plus held-input synchronizati
 
 | Case | Simulated | Threads | Advance/control | Advance/control real-time factor | Full process | Full-process real-time factor |
 |---|---:|---:|---:|---:|---:|---:|
-| GZ18 tangent track + AAR6 | `20 s` | `8` | `3.926 s` | `5.095×` | `8.062 s` | `2.481×` |
-| GZ18 R300 + AAR5 | `16 s` | `8` | `3.336 s` | `4.797×` | `6.812 s` | `2.349×` |
-| IRW R300 + AAR5, passive | `50 s` | `8` | `46.101 s` | `1.085×` | `58.458 s` | `0.855×` |
-| IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `39.158 s` | `1.277×` | `51.008 s` | `0.980×` |
+| GZ18 tangent track + AAR6 | `20 s` | `8` | `2.161 s` | `9.254×` | `4.811 s` | `4.157×` |
+| GZ18 R300 + AAR5 | `16 s` | `8` | `1.803 s` | `8.875×` | `4.071 s` | `3.930×` |
+| IRW R300 + AAR5, passive | `50 s` | `8` | `37.283 s` | `1.341×` | `47.987 s` | `1.042×` |
+| IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `33.977 s` | `1.472×` | `44.130 s` | `1.133×` |
 
 Hardware, tolerances and timing ranges are documented in the [Linux evaluation](docs/performance/platform_evaluations/LINUX_X86_64.md); other platforms and timing definitions are in the [performance guide](docs/performance/README.md) (Chinese).
 
