@@ -1,13 +1,7 @@
-// The normal contact law: the elliptic integral, the segment inversion, the
-// Hertz force and the damping.
-//
-// The elliptic integral is checked against its own power series, summed here.
-// The Hertz force is checked against the classical closed form for a sphere on
-// a plane, which the general expression must reduce to when the patch comes out
-// circular. The segment inversion is checked against the one segment whose area
-// is elementary — the semicircle — and against a round trip. Nothing is
-// compared against a remembered number.
+// Check EEC height against the area law, the elliptic integral against its
+// power series and circular contact against Hertz's sphere-on-plane result.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -21,13 +15,11 @@
 namespace {
 
 using orvd::test::AllocationScope;
-using orvd::wheel_rail_contact::CircularSegmentArea;
 using orvd::wheel_rail_contact::CompleteEllipticIntegralFirstKind;
 using orvd::wheel_rail_contact::NormalContactConfiguration;
 using orvd::wheel_rail_contact::NormalContactGeometry;
 using orvd::wheel_rail_contact::NormalContactLaw;
 using orvd::wheel_rail_contact::NormalContactResult;
-using orvd::wheel_rail_contact::SolveCircularSegmentHeight;
 
 int failures = 0;
 
@@ -99,17 +91,14 @@ NormalContactConfiguration SteelConfiguration() {
     return configuration;
 }
 
-// A patch of the given width, length and overlap area, deep enough and on a
-// wheel large enough to pass every gate.
 NormalContactGeometry Patch(double width, double length, double area) {
-    NormalContactGeometry geometry;
-    geometry.arc_width_meters = width;
-    geometry.longitudinal_length_meters = length;
-    geometry.cross_section_area_square_meters = area;
-    geometry.vertical_penetration_meters = 1.5 * area / width;
-    geometry.rolling_radius_meters = 0.42;
-    geometry.common_normal_angle_radians = 0.2;
-    return geometry;
+    return {.cross_section_area_square_meters = area,
+            .arc_width_meters = width,
+            .longitudinal_length_meters = length};
+}
+
+double OverlapArea(double width, double height) {
+    return 2.0 * width * height / 3.0 + height * height * height / (2.0 * width);
 }
 
 }  // namespace
@@ -141,62 +130,17 @@ int main() {
                 "clamped one");
     }
 
-    {
-        // The one circular segment whose area is elementary: the semicircle,
-        // whose height is its radius and whose chord is its diameter.
-        const double radius = 0.037;
-        RequireClose(CircularSegmentArea(radius, 2.0 * radius),
-                     0.5 * std::numbers::pi * radius * radius, 1.0e-15,
-                     "the area of a semicircular segment is not half a circle");
-
-        // The inversion is the forward map's inverse.
-        for (const double height : {1.0e-5, 1.0e-4, 1.0e-3, 2.0e-3}) {
-            const double chord = 0.012;
-            const double area = CircularSegmentArea(height, chord);
-            RequireClose(SolveCircularSegmentHeight(chord, area), height, 1.0e-8,
-                         "the segment inversion does not undo the segment area");
-        }
-
-        // Shallow segments approach two thirds of the enclosing rectangle, and
-        // approach it from below — but they are not equal to it at the depths a
-        // rail contact reaches, which is why the exact expression is used.
-        const double chord = 0.012;
-        const double height = 1.0e-4;
-        const double shallow = (2.0 / 3.0) * chord * height;
-        const double exact = CircularSegmentArea(height, chord);
-        Require(exact > shallow,
-                "a circular segment is not larger than two thirds of its "
-                "bounding rectangle");
-        Require((exact - shallow) / exact > 1.0e-5,
-                "the shallow approximation is indistinguishable from the exact "
-                "area at this depth, so substituting it would be invisible here");
-
-        Require(SolveCircularSegmentHeight(0.0, 1.0e-6) == 0.0 &&
-                    SolveCircularSegmentHeight(0.012, 0.0) == 0.0,
-                "a segment with no chord or no area was given a height");
-    }
-
     const NormalContactLaw law{SteelConfiguration()};
 
     {
-        // The equivalent penetration, pinned against the overlap that produced
-        // it rather than against itself. A shallow segment of area A on a chord
-        // W has height very near 3A/2W, so the approach comes out at that times
-        // the equivalence factor — and a law that forgot to apply the factor,
-        // or applied its reciprocal, lands nowhere near.
-        const NormalContactConfiguration configuration = SteelConfiguration();
+        // From the onset of contact to a depth where the cubic term matters.
         const double width = 0.012;
-        const double area = 8.0e-7;
-        const NormalContactResult result = law.Solve(Patch(width, 0.0135, area), 0.0);
-        RequireClose(result.equivalent_penetration_meters,
-                     1.5 * area / width *
-                         configuration.penetration_equivalence_factor,
-                     1.0e-3,
-                     "the equivalent penetration is not the shallow segment's "
-                     "height times the equivalence factor");
-        Require(result.equivalent_penetration_meters >
-                    1.5 * SolveCircularSegmentHeight(width, area),
-                "the equivalence factor was not applied at all");
+        for (const double height : {1.0e-11, 1.0e-5, 1.0e-4, 1.0e-3, 2.0e-3}) {
+            const auto patch = Patch(width, 0.0135, OverlapArea(width, height));
+            RequireClose(law.Solve(patch, 0.0).equivalent_penetration_meters,
+                         height * SteelConfiguration().penetration_equivalence_factor, 1.0e-14,
+                         "the EEC approach does not recover the height from the overlap area");
+        }
     }
 
     {
@@ -306,40 +250,6 @@ int main() {
     }
 
     {
-        // The analytic baseline is the qualified WRL expression: vertical
-        // penetration and the local rolling radius divided by the common
-        // normal's cosine. A nonzero angle makes omitting that projection
-        // visible. The three-dimensional measurement, when present, wins
-        // exactly and clears the flag.
-        NormalContactGeometry geometry = Patch(0.012, 0.0135, 8.0e-7);
-        const NormalContactResult resolved = law.Solve(geometry, 0.0);
-        Require(resolved.in_contact &&
-                    !resolved.used_analytic_longitudinal_length_fallback,
-                "a resolved three-dimensional length was reported as a fallback");
-        Require(resolved.longitudinal_semi_axis_meters ==
-                    0.5 * geometry.longitudinal_length_meters,
-                "the explicit three-dimensional length did not override the "
-                "analytic baseline exactly");
-
-        geometry.longitudinal_length_meters = 0.0;
-        const NormalContactResult fallback = law.Solve(geometry, 0.0);
-        const double effective_radius =
-            geometry.rolling_radius_meters /
-            std::abs(std::cos(geometry.common_normal_angle_radians));
-        const double expected_semi_axis =
-            std::sqrt(2.0 * effective_radius *
-                      geometry.vertical_penetration_meters);
-        Require(fallback.in_contact &&
-                    fallback.used_analytic_longitudinal_length_fallback,
-                "an unavailable three-dimensional length did not report its "
-                "analytic fallback");
-        RequireClose(fallback.longitudinal_semi_axis_meters, expected_semi_axis,
-                     1.0e-14,
-                     "the fallback semi-axis is not the qualified analytic "
-                     "baseline");
-    }
-
-    {
         // The gates. A patch that has stopped touching comes back empty, not as
         // an exception: it happens on every step.
         const auto rejected = [&](NormalContactGeometry geometry,
@@ -347,26 +257,14 @@ int main() {
             const NormalContactResult result = law.Solve(geometry, 0.0);
             Require(!result.in_contact && result.normal_force_newtons == 0.0 &&
                         result.longitudinal_semi_axis_meters == 0.0 &&
-                        result.lateral_semi_axis_meters == 0.0 &&
-                        result.equivalent_penetration_meters == 0.0 &&
-                        !result.used_analytic_longitudinal_length_fallback,
+                        result.lateral_semi_axis_meters == 0.0,
                     what);
         };
-        NormalContactGeometry lifted = Patch(0.012, 0.0135, 8.0e-7);
-        lifted.vertical_penetration_meters = 0.0;
-        rejected(lifted, "a patch with no depth produced a force");
-        NormalContactGeometry empty = Patch(0.012, 0.0135, 8.0e-7);
-        empty.cross_section_area_square_meters = 0.0;
-        rejected(empty, "a patch with no area produced a force");
-        NormalContactGeometry narrow = Patch(0.012, 0.0135, 8.0e-7);
-        narrow.arc_width_meters = 0.0;
-        rejected(narrow, "a patch with no width produced a force");
-        NormalContactGeometry broken = Patch(0.012, 0.0135, 8.0e-7);
-        broken.cross_section_area_square_meters = std::nan("");
-        rejected(broken, "a patch with a non-finite area produced a force");
-        NormalContactGeometry radiusless = Patch(0.012, 0.0135, 8.0e-7);
-        radiusless.rolling_radius_meters = 0.0;
-        rejected(radiusless, "a patch with no local rolling radius produced a force");
+        rejected(Patch(0.012, 0.0, 8.0e-7), "a patch with no length produced a force");
+        rejected(Patch(0.012, 0.0135, 0.0), "a patch with no area produced a force");
+        rejected(Patch(0.0, 0.0135, 8.0e-7), "a patch with no width produced a force");
+        rejected(Patch(0.012, 0.0135, std::nan("")), "a patch with a non-finite area produced a force");
+        rejected(Patch(0.012, std::nan(""), 8.0e-7), "a patch with a non-finite length gave a force");
     }
 
     {
@@ -394,14 +292,15 @@ int main() {
         // A wider patch at the same equivalent penetration carries more: that
         // is where the load dependence actually comes from once the geometry
         // supplies it.
+        const double height = 7.5e-5;
         const NormalContactResult narrow_patch =
-            law.Solve(Patch(0.008, 0.0135, 4.0e-7), 0.0);
+            law.Solve(Patch(0.008, 0.0135, OverlapArea(0.008, height)), 0.0);
         const NormalContactResult wide_patch =
-            law.Solve(Patch(0.016, 0.0135, 8.0e-7), 0.0);
+            law.Solve(Patch(0.016, 0.0135, OverlapArea(0.016, height)), 0.0);
         Require(narrow_patch.in_contact && wide_patch.in_contact,
                 "the width fixture lost contact");
         RequireClose(wide_patch.equivalent_penetration_meters,
-                     narrow_patch.equivalent_penetration_meters, 1.0e-3,
+                     narrow_patch.equivalent_penetration_meters, 1.0e-14,
                      "the two width fixtures are not at the same equivalent "
                      "penetration, so they compare nothing");
         // It does increase — but by less than the width ratio. Widening the

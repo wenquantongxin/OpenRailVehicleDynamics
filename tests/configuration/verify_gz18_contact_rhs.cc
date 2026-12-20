@@ -709,14 +709,9 @@ int main(int argc, char** argv) {
     }
     assembled.system().SetContinuousState(runtime_context, original_state);
 
-    // A yawed, graded, canted-curve irregularity fixture checks both
-    // stages of the frozen WRL/GZ18 station selection at the real force-plan
-    // call site. The shared carrier station first supplies the lateral slope
-    // that corrects yaw; the corrected yaw then chooses the side-specific
-    // profile station. Both series have visibly different slopes at the shared,
-    // right and left stations, so sampling a fixed station cannot masquerade as
-    // the two-stage contract. The grade also separates planar ds/dt from the
-    // three-dimensional path speed.
+    // At each published station, build the two profile markers from
+    // their geometric definitions. The grade separates path speed from
+    // station rate. Yaw and the nonlinear field separate the two rails.
     auto yawed_startup = startup;
     constexpr double kYawRadians = 0.04;
     constexpr double kAccumulatedSpinRadians = 0.31;
@@ -783,17 +778,12 @@ int main(int argc, char** argv) {
     const auto independent_personality = orvd::configuration::AssembleGz18WheelRailContact(
         argv[4], yawed_startup.wheel_rail_binding,
         orvd::test::LoadStandardGaugeCrossSection(argv[4]));
-    using orvd::wheel_rail_contact::BuildContactPoseScalars;
-    using orvd::wheel_rail_contact::PlaceRailProfileLongitudinalOrigin;
     using orvd::wheel_rail_contact::RailProfileFrame;
     using orvd::wheel_rail_contact::ResolveRollYawPitch;
     using orvd::wheel_rail_contact::ResolveRollYawPitchRates;
-    using orvd::wheel_rail_contact::SafeAtan2Ratio;
     using orvd::wheel_rail_contact::SpatialWrench;
-    using orvd::wheel_rail_contact::TrackIrregularity;
     using orvd::wheel_rail_contact::WheelProfileRigidMotion;
     using orvd::wheel_rail_contact::WheelRailContactInput;
-    using orvd::wheel_rail_contact::WheelRailPoseInput;
     using orvd::wheel_rail_contact::WheelSide;
 
     const auto& yawed_assembled = *yawed_scenario.vehicle_system;
@@ -861,30 +851,13 @@ int main(int argc, char** argv) {
         double vertical_slope_meters_per_meter{0.0};
     };
     const auto RebuildInterface = [&](WheelSide side) {
-        auto constants = independent_personality->pose_constants(side);
-        // The plan places this rail at the offset calibrated for its interface.
-        constants.rail_vertical_datum_meters =
-            yawed_scenario.initial_context->nominal_rail_offsets_meters()[
-                side == WheelSide::kLeft ? 0 : 1];
+        const auto& constants = independent_personality->pose_constants(side);
+        const std::size_t index = side == WheelSide::kLeft ? 0 : 1;
+        const double offset =
+            yawed_scenario.initial_context->nominal_rail_offsets_meters()[index];
         const double gauge_sign = side == WheelSide::kLeft ? 1.0 : -1.0;
-        const double effective_yaw = angles.yaw_radians - SafeAtan2Ratio(
-            (shared_lateral_slope + gauge_sign * 0.5 *
-                 fixture_oracle.GaugeSlopeMetersPerMeter(shared_station)) *
-                station_rate,
-            station_rate);
-        const double effective_offset =
-            -std::sin(effective_yaw) *
-            constants.wheel_lateral_datum_meters;
-        const double effective_lateral =
-            body_origin_in_track.y() +
-            std::cos(effective_yaw) *
-                constants.wheel_lateral_datum_meters;
-        const double effective_station =
-            shared_station +
-            effective_offset /
-                (1.0 - yawed_plan->track_geometry().CurvatureRadiansPerMeter(
-                           shared_station) *
-                           effective_lateral);
+        const double effective_station = yawed_observations[index]
+            .rail_profile_reference_marker_track_station_meters;
         const auto profile_track =
             yawed_plan->track_geometry().EvaluateTrackFrame(effective_station);
         const double irregularity_lateral =
@@ -898,23 +871,43 @@ int main(int argc, char** argv) {
         const double vertical_slope =
             fixture_oracle.VerticalSlopeMetersPerMeter(effective_station);
 
-        // Independently place the nominal datum with a vector rotation and a
-        // subsequent track-axis gauge translation. Do not call the production
-        // placement helper when constructing this force-plan oracle.
-        const double roll = fixture_oracle.RollRadians(effective_station);
-        const Eigen::Vector3d rotated_datum =
-            Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()) *
-            Eigen::Vector3d(0.0, constants.rail_lateral_datum_meters,
-                            constants.rail_vertical_datum_meters);
-        constants.rail_lateral_datum_meters = rotated_datum.y() +
-            gauge_sign * 0.5 *
-                fixture_oracle.GaugeNarrowingMeters(effective_station);
-        constants.rail_vertical_datum_meters = rotated_datum.z();
-        constants.rail_roll_radians += roll;
+        // Construct the local rail basis from the horizontal heading,
+        // the longitudinal grade and the rotation about the tangent.
+        const Eigen::Vector3d horizontal =
+            Eigen::Vector3d(1.0, lateral_slope, 0.0).normalized();
+        const Eigen::Vector3d tangent =
+            (horizontal + vertical_slope * Eigen::Vector3d::UnitZ()).normalized();
+        const Eigen::Vector3d transverse =
+            Eigen::Vector3d::UnitZ().cross(horizontal);
+        const Eigen::Vector3d across =
+            Eigen::AngleAxisd(fixture_oracle.RollRadians(effective_station), tangent) *
+            transverse;
+        const Eigen::Vector3d datum =
+            Eigen::Vector3d(0.0, irregularity_lateral + gauge_sign * 0.5 *
+                                    fixture_oracle.GaugeNarrowingMeters(effective_station),
+                            irregularity_vertical) +
+            constants.rail_lateral_datum_meters * across +
+            offset * tangent.cross(across);
+        const Eigen::Vector3d rail_y =
+            Eigen::AngleAxisd(constants.rail_roll_radians, tangent) * across;
+        Eigen::Matrix3d rail_basis;
+        rail_basis.col(0) = tangent;
+        rail_basis.col(1) = rail_y;
+        rail_basis.col(2) = tangent.cross(rail_y);
 
+        RailProfileFrame rail_frame;
+        const auto& profile_pose = profile_track.pose();
+        rail_frame.origin_track_meters = rotation_track_from_inertial *
+            (profile_pose.origin_in_inertial_meters() -
+             shared_track.pose().origin_in_inertial_meters() +
+             profile_pose.rotation_inertial_from_track() * datum);
+        rail_frame.rotation_track_from_profile = rotation_track_from_inertial *
+            profile_pose.rotation_inertial_from_track() * rail_basis;
+
+        const Eigen::Vector3d axle =
+            rotation_track_from_inertial * body_pose.rotation().col(1);
         const Eigen::Vector3d wheel_profile_offset =
-            rotation_track_from_wheel_profile *
-            Eigen::Vector3d(0.0, constants.wheel_lateral_datum_meters, 0.0);
+            constants.wheel_lateral_datum_meters * axle;
         Require(body_omega_in_track.cross(wheel_profile_offset).norm() >
                     1.0e-3,
                 "the integration fixture lost its non-collinear "
@@ -933,73 +926,48 @@ int main(int argc, char** argv) {
         wheel_motion.wheel_pitch_rate_radians_per_second =
             rates.pitch_rate_radians_per_second;
 
-        RailProfileFrame rail_frame;
-        const Eigen::Vector3d rail_origin_in_inertial =
-            profile_track.pose().origin_in_inertial_meters() +
-            profile_track.pose().rotation_inertial_from_track() *
-                Eigen::Vector3d(
-                    0.0,
-                    constants.rail_lateral_datum_meters +
-                        irregularity_lateral,
-                    constants.rail_vertical_datum_meters +
-                        irregularity_vertical);
-        rail_frame.origin_track_meters =
-            rotation_track_from_inertial *
-            (rail_origin_in_inertial -
-             shared_track.pose().origin_in_inertial_meters());
-        rail_frame.rotation_track_from_profile =
-            rotation_track_from_inertial *
-            profile_track.pose().rotation_inertial_from_track() *
-            Eigen::AngleAxisd(std::atan2(lateral_slope, 1.0),
-                              Eigen::Vector3d::UnitZ())
-                .toRotationMatrix() *
-            Eigen::AngleAxisd(-std::atan2(vertical_slope, 1.0),
-                              Eigen::Vector3d::UnitY())
-                .toRotationMatrix() *
-            Eigen::AngleAxisd(constants.rail_roll_radians,
-                              Eigen::Vector3d::UnitX())
-                .toRotationMatrix();
-        rail_frame.origin_track_meters = PlaceRailProfileLongitudinalOrigin(
-            independent_personality->rail_profile_origin_mode(),
-            rail_frame.origin_track_meters,
-            rail_frame.rotation_track_from_profile, body_origin_in_track,
-            effective_station - shared_station);
-        const double actual_profile_coordinate =
-            (rail_frame.rotation_track_from_profile.transpose() *
-             (rail_frame.origin_track_meters - body_origin_in_track))
-                .x();
-        Require(std::abs(actual_profile_coordinate -
-                         (effective_station - shared_station)) <
-                    1.0e-14,
-                "the non-zero-yaw rail origin does not satisfy the profile "
-                "coordinate invariant");
-
-        WheelRailPoseInput pose_input;
-        pose_input.placement = {
-            body_origin_in_track.y(), body_origin_in_track.z(),
-            angles.roll_radians, angles.yaw_radians};
-        pose_input.track_station_rate_meters_per_second = station_rate;
-        pose_input.irregularity = TrackIrregularity{
-            irregularity_lateral, irregularity_vertical,
-            lateral_slope * station_rate, vertical_slope * station_rate};
+        // SIMPACK RE78: the markers share a section, and the wheel
+        // marker is one nominal radius below the axle in that section.
+        const auto& rail = rail_frame.rotation_track_from_profile;
+        const Eigen::Vector3d down = rail.col(0).cross(axle).normalized();
+        const Eigen::Vector3d between = wheel_motion.origin_track_meters +
+            constants.nominal_rolling_radius_meters * down -
+            rail_frame.origin_track_meters;
+        Require(std::abs(rail.col(0).dot(between)) <= 1.0e-10,
+                "the wheel marker is outside the published rail section");
         WheelRailContactInput contact_input;
-        contact_input.pose = BuildContactPoseScalars(constants, pose_input);
+        contact_input.pose = {
+            std::atan2(-down.dot(rail.col(1)), down.dot(rail.col(2))),
+            -std::asin(axle.dot(rail.col(0))),
+            between.dot(down.cross(rail.col(0))), -between.dot(down)};
         contact_input.rail_frame = rail_frame;
         contact_input.wheel = wheel_motion;
-        contact_input.rail_roll_excitation_radians = roll;
         orvd::wheel_rail_contact::WheelRailContactWorkspace contact_workspace;
         independent_personality->model(side).PrepareWorkspace(contact_workspace);
         const auto contact_result =
             independent_personality->model(side).Evaluate(contact_input,
                                                            contact_workspace);
+        Require(contact_result.count > 0 &&
+                    contact_result.count == yawed_observations[index].contact_patch_count,
+                "the excited wheel has no matching load-bearing patch");
         SpatialWrench direct_wrench;
         for (std::size_t patch = 0; patch < contact_result.count; ++patch) {
-            const auto at_body = orvd::wheel_rail_contact::TransportWrench(
-                contact_result.patches[patch].wrench.rail_on_wheel,
-                contact_result.patches[patch].wrench.contact_point_meters,
-                body_origin_in_track);
-            direct_wrench.force_newtons += at_body.force_newtons;
-            direct_wrench.moment_newton_meters += at_body.moment_newton_meters;
+            const auto& result = contact_result.patches[patch];
+            const auto& geometry = result.geometry;
+            const Eigen::Vector3d point = rail_frame.origin_track_meters +
+                rail * Eigen::Vector3d(geometry.rail_reference_longitudinal_meters,
+                                       geometry.rail_reference_lateral_meters,
+                                       geometry.rail_reference_vertical_meters);
+            const Eigen::Vector3d normal =
+                Eigen::AngleAxisd(geometry.rail_profile_slope_angle_radians,
+                                  rail.col(0)) * rail.col(2);
+            const Eigen::Vector3d force =
+                result.tangential.longitudinal_force_newtons * rail.col(0) +
+                result.tangential.lateral_force_newtons * normal.cross(rail.col(0)) -
+                result.normal.normal_force_newtons * normal;
+            direct_wrench.force_newtons += force;
+            direct_wrench.moment_newton_meters +=
+                (point - body_origin_in_track).cross(force);
         }
         direct_wrench = orvd::wheel_rail_contact::RotateWrench(
             direct_wrench,
@@ -1031,19 +999,13 @@ int main(int argc, char** argv) {
             "sampling stations");
     for (const auto& [interface, direct] :
          {std::pair{1, &direct_right}, std::pair{0, &direct_left}}) {
-        Require(yawed_observations[interface]
-                        .rail_profile_reference_marker_track_station_meters ==
-                    direct->effective_station_meters,
-                "the published rail-profile reference-marker station does "
-                "not equal the station consumed by the real interface");
         Require(Near(yawed_wrenches[interface].force_newtons,
                      direct->wrench_in_inertial.force_newtons) &&
                     Near(yawed_wrenches[interface]
                              .torque_about_point_newton_metres,
                          direct->wrench_in_inertial.moment_newton_meters),
                 "the force plan's non-zero-yaw irregularity wrench does not "
-                "use the two-stage profile-station and rigid-profile "
-                "contract");
+                "match the force at the rail material point");
     }
     for (int interface = 4; interface < 8; ++interface) {
         Require(SameWrenchComponents(

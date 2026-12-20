@@ -1,6 +1,7 @@
 #include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 
 #include <Eigen/Geometry>
@@ -79,10 +80,7 @@ WheelRailContactResult WheelRailContactModel::Evaluate(
     for (std::size_t slot = 0; slot < patches.count; ++slot) {
         const ContactPatch& patch = patches.patches[slot];
 
-        // The rail material reference point, in the track frame. The geometry
-        // gave it in the rail's own three coordinates; the rail's frame places
-        // it. This is the point at which the wheel material velocity is formed,
-        // not the point about which the eventual wrench is reduced.
+        // One material point for both relative velocity and wrench reduction.
         const Eigen::Vector3d rail_reference(patch.rail_reference_longitudinal_meters,
                                              patch.rail_reference_lateral_meters,
                                              patch.rail_reference_vertical_meters);
@@ -106,29 +104,15 @@ WheelRailContactResult WheelRailContactModel::Evaluate(
         motion.wheel_pitch_rate_radians_per_second =
             input.wheel.wheel_pitch_rate_radians_per_second;
 
-        // One frame, built once, used by all three of the closing speed, the
-        // creepages and the wrench. Building it three times is how the three
-        // end up disagreeing.
-        const double frame_angle = patch.rail_slope_angle_radians +
-                                   input.rail_roll_excitation_radians;
-        const ContactFrame frame = MakeContactFrame(frame_angle);
+        const ContactFrame frame = MakeContactFrame(
+            input.rail_frame.rotation_track_from_profile, patch.rail_profile_slope_angle_radians);
 
-        NormalContactGeometry normal_geometry;
-        normal_geometry.cross_section_area_square_meters =
-            patch.cross_section_area_square_meters;
-        normal_geometry.arc_width_meters = patch.arc_width_meters;
-        normal_geometry.longitudinal_length_meters = patch.longitudinal_length_meters;
-        normal_geometry.vertical_penetration_meters = patch.vertical_penetration_meters;
-        normal_geometry.rolling_radius_meters = patch.rolling_radius_meters;
-        normal_geometry.common_normal_angle_radians =
-            patch.common_normal_angle_radians;
-
+        const NormalContactGeometry normal_geometry{
+            patch.cross_section_area_square_meters, patch.arc_width_meters,
+            patch.longitudinal_length_meters};
         const double approach_speed = ComputeNormalApproachSpeed(motion, frame);
         const NormalContactResult normal =
             normal_law_.Solve(normal_geometry, approach_speed);
-        if (normal.used_analytic_longitudinal_length_fallback) {
-            ++result.analytic_longitudinal_length_fallback_count;
-        }
         if (!normal.in_contact || !(normal.normal_force_newtons > 0.0)) {
             // Geometrically touching but carrying nothing — a patch separating
             // fast enough that the damping has cancelled its elastic force.
@@ -159,37 +143,23 @@ WheelRailContactResult WheelRailContactModel::Evaluate(
         const Eigen::Vector3d force_track =
             frame.rotation_track_from_contact * force_contact;
 
-        // The force acts at the compliant wheel-surface point, not at the rail
-        // material reference point at which the relative velocity was formed.
-        // The profile frame's origin already contains the wheelset-to-profile
-        // lateral datum, so the patch's own authored station is used directly.
-        // Half the equivalent penetration places the force at the middle of
-        // the compliant approach, matching the qualified reference model's
-        // p_GP construction.
-        const Eigen::Vector3d wheel_surface_point_profile(
-            patch.wheel_longitudinal_meters, patch.wheel_station_meters,
-            patch.rolling_radius_meters -
-                0.5 * normal.equivalent_penetration_meters);
-        const Eigen::Vector3d wheel_surface_point =
-            input.wheel.origin_track_meters +
-            input.wheel.rotation_track_from_profile * wheel_surface_point_profile;
-
         WheelRailContactPatchResult& emitted = result.patches[result.count];
         // No moment accompanies the force at the contact point. The direct
         // moment a patch's creep would exert about its own normal is suppressed
         // in this formulation, so passing zero states that rather than omitting
         // it. Every moment the vehicle sees from this contact is the force's
         // moment about wherever it is transported to.
-        emitted.wrench = MakePairedContactWrench(wheel_surface_point, force_track,
+        emitted.wrench = MakePairedContactWrench(rail_material_point, force_track,
                                                  Eigen::Vector3d::Zero());
-        emitted.rail_material_point_track_meters = rail_material_point;
+        emitted.contact_frame = frame;
         emitted.geometry = patch;
         emitted.normal = normal;
         emitted.creepages = creepages;
         emitted.tangential = tangential;
         emitted.friction_coefficient = friction;
         emitted.approach_speed_meters_per_second = approach_speed;
-        emitted.contact_frame_angle_radians = frame_angle;
+        emitted.contact_frame_angle_radians =
+            std::atan2(-frame.normal_track.y(), frame.normal_track.z());
         ++result.count;
     }
     return result;

@@ -108,10 +108,6 @@ ContactGeometryConfiguration DefaultConfiguration() {
     ContactGeometryConfiguration configuration(0.024994792);
     configuration.nominal_rolling_radius_meters = kNominalRadius;
     configuration.envelope_bin_width_meters = 2.0e-5;
-    configuration.outline_sample_count = 1000;
-    configuration.contact_gap_epsilon_meters = 0.0;
-    configuration.island_merge_gap_tolerance_meters = 1.0e-6;
-    configuration.island_quadrature_stations = 120;
     return configuration;
 }
 
@@ -133,41 +129,19 @@ int main() {
     const WheelProfilePreprocessingConfiguration no_preparation;
 
     {
-        // The outward root search admits an angular bracket no wider than
-        // 0.25 rad, so its largest bisection half-width is 0.125 rad. Check the
-        // local mathematical contract of the even polynomial used to
-        // normalize the sum of the two endpoint direction vectors. This does
-        // not duplicate the root solver or compare it with a retained old
-        // implementation.
-        constexpr double half_width = 0.125;
-        constexpr double center_angle = 0.37;
-        const double half_width_squared = half_width * half_width;
-        const double approximate_inverse_norm =
-            0.5 *
-            (1.0 +
-             half_width_squared *
-                 (0.5 +
-                  half_width_squared *
-                      (5.0 / 24.0 +
-                       half_width_squared *
-                           (61.0 / 720.0 +
-                            half_width_squared * (1385.0 / 40320.0)))));
-        const double exact_inverse_norm = 1.0 / (2.0 * std::cos(half_width));
-        Require(std::abs(exact_inverse_norm - approximate_inverse_norm) <
-                    6.6e-12,
-                "the midpoint normalization polynomial exceeded its local "
-                "absolute error bound");
-        const double outside_angle = center_angle - half_width;
-        const double inside_angle = center_angle + half_width;
-        const double midpoint_sine =
-            (std::sin(outside_angle) + std::sin(inside_angle)) *
-            approximate_inverse_norm;
-        const double midpoint_cosine =
-            (std::cos(outside_angle) + std::cos(inside_angle)) *
-            approximate_inverse_norm;
-        Require(1.0 - std::hypot(midpoint_sine, midpoint_cosine) < 1.30e-11,
-                "the midpoint direction exceeded its local relative norm "
-                "shortfall bound");
+        // The centre of a parabolic crown lies halfway between knots of both
+        // profiles. All tabulated gaps are negative, but the cubic has two roots.
+        const auto wheel = Sample(ProfileRole::kWheel, "cylinder", 0.05, 100,
+                                  [](double) { return 0.0; });
+        const auto rail = Sample(ProfileRole::kRail, "crown", 0.05, 100,
+                                 [](double y) { return 4 * y * y; });
+        const ContactGeometrySolver solver(wheel, rail, WheelSide::kRight, no_preparation,
+                                           DefaultConfiguration());
+        ContactGeometryWorkspace workspace;
+        const auto patches = solver.Solve(StraightDown(0, 1e-8), workspace);
+        Require(patches.count == 1, "a patch strictly between knots was lost");
+        RequireAbsoluteClose(patches.patches[0].chord_width_meters, 1e-4, 1e-15,
+                             "incorrect roots of the subinterval contact");
     }
 
     // A wheel with no profile at all: a plain cylinder. Its silhouette is
@@ -223,8 +197,6 @@ int main() {
             solver.Solve(StraightDown(0.0, penetration), workspace);
 
         Require(patches.count == 1, "a single crown produced other than one patch");
-        Require(patches.island_count == 1 && patches.merged_island_count == 1,
-                "a single crown produced other than one island");
         if (patches.count == 1) {
             const auto& patch = patches.patches[0];
             RequireClose(patch.chord_width_meters, 2.0 * half_contact, 1.0e-4,
@@ -240,20 +212,14 @@ int main() {
             Require(std::abs(patch.centroid_lateral_meters) < 1.0e-6,
                     "a symmetric overlap has an off-centre centroid");
 
-            // The quadrature grid is coarser than the grid the island was found
-            // on and does not contain the crown, so the depth it reports is
-            // slightly short of the true depth. That is the design, not an
-            // error, and it is asserted rather than tolerated.
-            Require(patch.vertical_penetration_meters <= penetration,
-                    "the quadrature reported a deeper overlap than the geometry "
-                    "has");
-            RequireClose(patch.vertical_penetration_meters, penetration, 1.0e-3,
-                         "the quadrature depth is far from the true depth");
-
-            // A flat wheel's envelope has no slope, so its arc across the patch
-            // is the straight chord.
-            RequireClose(patch.arc_width_meters, patch.chord_width_meters, 1.0e-12,
-                         "a flat wheel's arc width differs from its chord width");
+            RequireClose(patch.vertical_penetration_meters, penetration, 1.0e-12,
+                         "the deepest overlap is not at the crown");
+            // Integral of sqrt(1 + (2 k y)^2) between the two roots.
+            const double incline = 2 * crown_curvature * half_contact;
+            const double arc = half_contact * (std::hypot(1.0, incline) +
+                                                std::asinh(incline) / incline);
+            RequireClose(patch.arc_width_meters, arc, 1.0e-8,
+                         "the transverse width does not follow the rail");
             RequireClose(patch.rolling_radius_meters, kNominalRadius, 1.0e-12,
                          "a flat wheel does not roll on its nominal radius");
             Require(std::abs(patch.wheel_station_meters) < 1.0e-6,
@@ -288,7 +254,7 @@ int main() {
             // Lifted clear, there is nothing.
             const ContactPatchSet clear =
                 solver.Solve(StraightDown(0.0, -1.0e-4), workspace);
-            Require(clear.count == 0 && clear.island_count == 0,
+            Require(clear.count == 0,
                     "a wheel held clear of the rail was given a patch");
         }
     }
@@ -312,12 +278,8 @@ int main() {
             const double expected_chord =
                 2.0 * std::sqrt(2.0 * kNominalRadius * penetration -
                                 penetration * penetration);
-            // The longitudinal root solve owns a 20 nm absolute chord budget.
-            // This fixture checks that physical contract against the closed
-            // form without retaining a picometre-scale historical requirement
-            // or exposing the private bisection count.
             RequireAbsoluteClose(
-                patch.longitudinal_length_meters, expected_chord, 2.0e-8,
+                patch.longitudinal_length_meters, expected_chord, 1.0e-14,
                 "the longitudinal extent is not the chord a cylinder cuts "
                 "through a plane");
             RequireClose(patch.vertical_penetration_meters, penetration, 1.0e-12,
@@ -374,22 +336,15 @@ int main() {
         }
 
         {
-            // Yaw shortens the chord the overlap is measured along.
-            //
-            // It does not move the contact along the track here, and that is
-            // the geometry rather than an omission: a cylinder against a plane
-            // touches at the bottom of the cylinder whichever way it is turned,
-            // so the contact stays on the wheelset's own cross section. The
-            // sloped-rail fixture below is where the yaw moves it.
+            // Yaw changes neither the radius nor the depth of this cylindrical section.
             ContactPoseScalars yawed = StraightDown(0.0, penetration);
             yawed.yaw_radians = 0.01;
             const ContactPatchSet turned = solver.Solve(yawed, workspace);
             Require(turned.count >= 1, "a yawed wheelset lost contact");
             if (turned.count >= 1 && patches.count == 1) {
-                Require(turned.patches[0].longitudinal_length_meters > 0.0 &&
-                            turned.patches[0].longitudinal_length_meters <
-                                patches.patches[0].longitudinal_length_meters,
-                        "yaw did not shorten the longitudinal extent");
+                RequireClose(turned.patches[0].longitudinal_length_meters,
+                             patches.patches[0].longitudinal_length_meters, 1.0e-12,
+                             "yaw changed the circular chord on a plane");
                 Require(std::abs(turned.patches[0].common_normal_angle_radians) <
                             1.0e-15,
                         "a flat rail under a yawed wheelset tilted the common "
@@ -399,29 +354,6 @@ int main() {
                             1.0e-12,
                         "a cylinder on a plane left its own cross section under "
                         "yaw");
-            }
-        }
-
-        {
-            // A deterministic deep overlap extends beyond the
-            // three-dimensional search bracket. It is a branch fixture, not a
-            // qualified vehicle state: the geometry must preserve the positive
-            // patch and publish an unavailable length for the force law to
-            // handle in the same evaluation.
-            constexpr double unresolved_penetration_meters = 0.014;
-            const ContactPatchSet unresolved = solver.Solve(
-                StraightDown(0.0, unresolved_penetration_meters), workspace);
-            Require(unresolved.count == 1,
-                    "an unresolved longitudinal length swallowed its positive "
-                    "geometry patch");
-            if (unresolved.count == 1) {
-                Require(unresolved.patches[0].longitudinal_length_meters == 0.0,
-                        "the geometry layer substituted a longitudinal length");
-                Require(unresolved.patches[0].vertical_penetration_meters > 0.0 &&
-                            unresolved.patches[0]
-                                    .cross_section_area_square_meters > 0.0,
-                        "the unresolved fixture did not preserve its measured "
-                        "cross-section");
             }
         }
 
@@ -446,8 +378,7 @@ int main() {
         // longitudinal chord. These two gently sloped profiles have their
         // largest overlap at y=0, while the wheel radius grows toward +y fast
         // enough that a shallower, non-preferred station has the longer chord.
-        // Resolving the deepest station first may establish a lower bound, but
-        // it must not turn into a midpoint-wins assumption.
+        // EEC takes the section at maximum overlap.
         constexpr double profile_slope = 0.05;
         constexpr double deepest_overlap = 5.0e-5;
         constexpr double overlap_curvature = 5.0e-5;
@@ -472,11 +403,10 @@ int main() {
             constexpr double nominal_radius = 0.42;
             const double deepest_station_chord =
                 2.0 * std::sqrt(2.0 * nominal_radius * deepest_overlap -
-                                deepest_overlap * deepest_overlap);
-            Require(patches.patches[0].longitudinal_length_meters >
-                        deepest_station_chord + 1.0e-6,
-                    "the deepest station was assumed to own the longest "
-                    "longitudinal chord");
+                                deepest_overlap * deepest_overlap / (1 + profile_slope * profile_slope));
+            RequireAbsoluteClose(patches.patches[0].longitudinal_length_meters,
+                                 deepest_station_chord, 1.0e-10,
+                                 "the chord did not use the deepest transverse section");
         }
     }
 
@@ -509,9 +439,7 @@ int main() {
     }
 
     {
-        // Two crowns. Whether they are one patch or two is decided by how deep
-        // the valley between them is, compared against the merge tolerance —
-        // and by nothing else, which is what these two fixtures separate.
+        // A gap between crowns separates patches even below one micrometre.
         const double penetration = 1.0e-4;
         const double crown_offset = 0.01;
         const auto make_rail = [&](double valley_excess) {
@@ -526,34 +454,14 @@ int main() {
                           });
         };
 
-        {
-            // The valley is half a micrometre deep: shallower than the
-            // tolerance, so the two islands are one patch.
-            const ProfilePoints rail = make_rail(5.0e-7);
+        for (double clearance : {5.0e-7, 5.0e-6}) {
+            const ProfilePoints rail = make_rail(clearance);
             const ContactGeometrySolver solver(flat_wheel, rail, WheelSide::kRight,
                                                no_preparation, DefaultConfiguration());
             ContactGeometryWorkspace workspace;
             const ContactPatchSet patches =
                 solver.Solve(StraightDown(0.0, penetration), workspace);
-            Require(patches.island_count == 2,
-                    "a double crown did not produce two islands");
-            Require(patches.merged_island_count == 1 && patches.count == 1,
-                    "two islands separated by less than the merge tolerance were "
-                    "not merged");
-        }
-
-        {
-            // Five micrometres: deeper than the tolerance, so they stay two.
-            const ProfilePoints rail = make_rail(5.0e-6);
-            const ContactGeometrySolver solver(flat_wheel, rail, WheelSide::kRight,
-                                               no_preparation, DefaultConfiguration());
-            ContactGeometryWorkspace workspace;
-            const ContactPatchSet patches =
-                solver.Solve(StraightDown(0.0, penetration), workspace);
-            Require(patches.island_count == 2 && patches.merged_island_count == 2 &&
-                        patches.count == 2,
-                    "two islands separated by more than the merge tolerance were "
-                    "merged anyway");
+            Require(patches.count == 2, "separate contact regions were merged");
             if (patches.count == 2) {
                 Require(patches.patches[0].centroid_lateral_meters <
                             patches.patches[1].centroid_lateral_meters,
@@ -586,15 +494,8 @@ int main() {
     }
 
     {
-        // A coned wheel on the crowned rail, yawed. The contact then sits where
-        // the cone's slope matches the crown's, so the rail has a real slope
-        // there, and the common normal is the rail's normal carried into the
-        // wheelset's frame — through the roll *and* through the yaw.
-        //
-        // The yaw's part of that is easy to leave out and impossible to notice
-        // on a level contact, because it multiplies the sine of an angle that is
-        // then zero. Here it is not zero, and the closed form below is written
-        // out with it.
+        // A yawed cone on a crown. The transverse normal is relative to the
+        // rolled section. Yaw enters the longitudinal and lateral projections.
         const double cone_slope = 0.05;
         const double crown_curvature = 1.667;
         const ProfilePoints coned_wheel =
@@ -629,71 +530,53 @@ int main() {
                 Require(std::abs(rail_angle) > 0.04,
                         "the coned fixture's rail slope is too small to show the "
                         "yaw factor");
-                const double expected =
-                    std::atan2(std::cos(yaw) * std::sin(rail_angle - roll),
-                               std::cos(rail_angle - roll));
-                RequireClose(patch.common_normal_angle_radians, expected, 1.0e-12,
-                             "the common normal is not the rail's normal carried "
-                             "through the roll and the yaw");
-                if (yaw != 0.0) {
-                    // Without the yaw factor the answer would simply be the
-                    // rail's slope less the roll. Confirm the fixture separates
-                    // the two.
-                    Require(std::abs(expected - (rail_angle - roll)) > 1.0e-5,
-                            "the yawed fixture does not separate the common "
-                            "normal from the plain angle difference");
-                }
+                RequireClose(patch.common_normal_angle_radians, rail_angle - roll, 1.0e-12,
+                             "the common normal is not relative to the rolled section");
+                // The rail reference point uses the wheel profile height for x
+                // and the tilted section height for y. Check both projections
+                // against the analytic crown, including the offset of its origin.
+                const double slope = 2.0 * crown_curvature * patch.centroid_lateral_meters;
+                const double tangent = (slope - std::tan(roll)) / (1.0 + slope * std::tan(roll));
+                const double radius = patch.rolling_radius_meters;
+                const double station = patch.wheel_station_meters;
+                const double x = -radius * std::sin(yaw) * tangent;
+                const double tilt = std::asin(x / (radius * std::cos(yaw)));
+                const double height = radius * std::cos(tilt);
+                const double xr = std::cos(yaw) * x - std::sin(yaw) *
+                    (station * std::cos(roll) - (radius - kNominalRadius) * std::sin(roll));
+                const double yr = std::cos(roll) *
+                    (station * std::cos(yaw) + height * std::sin(tilt) * std::sin(yaw)) +
+                    std::sin(roll) * (pose.vertical_raise_meters + kNominalRadius - height);
+                RequireClose(patch.wheel_longitudinal_meters, x, 1.0e-12,
+                             "longitudinal contact coordinate on the cone");
+                RequireClose(patch.rail_reference_longitudinal_meters, xr, 1.0e-12,
+                             "longitudinal projection onto the rail");
+                RequireClose(patch.rail_reference_lateral_meters, yr, 1.0e-12,
+                             "lateral projection onto the rail");
+                RequireClose(patch.rail_reference_vertical_meters, crown_curvature * yr * yr,
+                             1.0e-12, "the material point lies on the crown");
             }
         }
     }
 
     {
-        // What "upper envelope" means. The projected outline is collapsed to one
-        // point per lateral bin, and the point kept is the one with the most
-        // material — the part of the wheel that can actually touch. Keeping the
-        // least would keep the hidden side.
-        //
-        // At the working bin width every sample gets its own bin and the rule
-        // never bites, so the fixture coarsens the bins until a bin holds
-        // several samples, and puts a narrow ridge on an otherwise flat wheel.
-        // Kept, the ridge touches; discarded, nothing does.
-        // The ridge is a smooth bump, not a step. A step is not a profile: the
-        // spline the outline is traced with would ring at its edges and the
-        // overshoot, not the ridge, would be what touched.
-        const double ridge_height = 2.0e-4;
-        const double ridge_width = 5.0e-4;
-        const ProfilePoints ridged_wheel =
-            Sample(ProfileRole::kWheel, "ridged_wheel", 0.05, 1001,
-                   [&](double at) {
-                       const double reduced = at / ridge_width;
-                       return ridge_height * std::exp(-0.5 * reduced * reduced);
-                   });
-        const ProfilePoints flat_rail = Sample(ProfileRole::kRail, "flat_rail", 0.06,
-                                               1201, [](double) { return 0.0; });
-        ContactGeometryConfiguration configuration = DefaultConfiguration();
-        // Fifty sample spacings to a bin, so one bin holds both the ridge and
-        // the flat tread around it and the rule has to choose between them.
-        configuration.envelope_bin_width_meters = 5.0e-3;
-        configuration.rail_cant_radians = 0.0;
-        const ContactGeometrySolver solver(ridged_wheel, flat_rail,
-                                           WheelSide::kRight, no_preparation,
+        // Three points compete in the middle bin. The central ridge is
+        // the outermost material and the two flank bins are symmetric.
+        const double ridge_height = 2e-4;
+        const auto wheel = ProfilePoints::FromAuthoredOrder(
+            ProfileRole::kWheel, "ridge", {-0.01, -0.001, 0, 0.001, 0.01},
+            {0, 0, ridge_height, 0, 0});
+        const auto rail = Sample(ProfileRole::kRail, "plane", 0.06, 3,
+                                 [](double) { return 0.0; });
+        ContactGeometryConfiguration configuration(0.0);
+        configuration.envelope_bin_width_meters = 0.004;
+        const ContactGeometrySolver solver(wheel, rail, WheelSide::kRight, no_preparation,
                                            configuration);
         ContactGeometryWorkspace workspace;
-
-        // The flat part is held one hundred micrometres clear; only the ridge,
-        // two hundred tall, reaches the rail.
-        const ContactPatchSet patches =
-            solver.Solve(StraightDown(0.0, -1.0e-4), workspace);
-        Require(patches.count >= 1,
-                "the outermost material in a bin was discarded, so a ridge that "
-                "reaches the rail was not seen");
-        if (patches.count >= 1) {
-            Require(patches.patches[0].vertical_penetration_meters > 0.0 &&
-                        patches.patches[0].vertical_penetration_meters <=
-                            ridge_height - 1.0e-4 + 1.0e-9,
-                    "the ridge's overlap is not the height it stands above the "
-                    "clearance");
-        }
+        const auto patches = solver.Solve(StraightDown(0.0, -1e-4), workspace);
+        Require(patches.count == 1, "the envelope discarded the ridge");
+        RequireAbsoluteClose(patches.patches[0].vertical_penetration_meters,
+                             ridge_height - 1e-4, 1e-15, "incorrect ridge height");
         // And the same wheel held clear of even the ridge touches nothing.
         Require(solver.Solve(StraightDown(0.0, -2.5e-4), workspace).count == 0,
                 "a wheel held clear of its own ridge still found contact");
@@ -712,12 +595,11 @@ int main() {
         RequireRefusal(
             [&] {
                 ContactGeometryConfiguration configuration = DefaultConfiguration();
-                configuration.island_quadrature_stations = 2;
+                configuration.rail_profile_rescan_step_meters = -1e-3;
                 (void)ContactGeometrySolver(flat_wheel, rail, WheelSide::kRight,
                                             no_preparation, configuration);
             },
-            "at least three quadrature stations",
-            "an island quadrature too coarse to have an interior");
+            "rescan step", "a negative rail rescan step");
         RequireRefusal(
             [&] {
                 ContactGeometryConfiguration configuration = DefaultConfiguration();
@@ -725,7 +607,7 @@ int main() {
                 (void)ContactGeometrySolver(flat_wheel, rail, WheelSide::kRight,
                                             no_preparation, configuration);
             },
-            "the nominal rolling radius", "a wheel with no radius");
+            "nominal rolling radius", "a wheel with no radius");
         RequireRefusal(
             [&] {
                 const ProfilePoints stub = ProfilePoints::FromAuthoredOrder(

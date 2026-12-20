@@ -88,8 +88,6 @@ WheelRailContactConfiguration Configuration() {
     WheelRailContactConfiguration configuration{
         .geometry = orvd::wheel_rail_contact::ContactGeometryConfiguration(0.0)};
     configuration.geometry.nominal_rolling_radius_meters = kNominalRadius;
-    configuration.geometry.outline_sample_count = 1000;
-    configuration.geometry.island_quadrature_stations = 120;
     configuration.tangential.longitudinal_cells = 21;
     configuration.tangential.lateral_strips = 21;
     configuration.tangential.refinement_width = 0.01;
@@ -103,18 +101,6 @@ Eigen::Vector3d RailMaterialPoint(const WheelRailContactInput& input,
                Eigen::Vector3d(patch.rail_reference_longitudinal_meters,
                                patch.rail_reference_lateral_meters,
                                patch.rail_reference_vertical_meters);
-}
-
-Eigen::Vector3d WheelSurfacePoint(
-    const WheelRailContactInput& input,
-    const orvd::wheel_rail_contact::WheelRailContactPatchResult& patch) {
-    return input.wheel.origin_track_meters +
-           input.wheel.rotation_track_from_profile *
-               Eigen::Vector3d(
-                   patch.geometry.wheel_longitudinal_meters,
-                   patch.geometry.wheel_station_meters,
-                   patch.geometry.rolling_radius_meters -
-                       0.5 * patch.normal.equivalent_penetration_meters);
 }
 
 }  // namespace
@@ -152,10 +138,7 @@ int main() {
         // third axis.
         const WheelRailContactResult result = model.Evaluate(resting, workspace);
         Require(result.count == 1, "a resting wheel produced other than one patch");
-        Require(result.geometric_patch_count == 1 &&
-                    result.analytic_longitudinal_length_fallback_count == 0,
-                "the ordinary contact did not report one successful "
-                "three-dimensional length resolution");
+        Require(result.geometric_patch_count == 1, "one geometric patch expected");
         if (result.count == 1) {
             const auto& patch = result.patches[0];
             Require(patch.geometry.vertical_penetration_meters > 3.0e-5 &&
@@ -200,10 +183,39 @@ int main() {
     }
 
     {
-        // Rigidly roll both contacting profiles and all physical velocities.
+        // A flange-angle cone against a parallel, crowned surface. The
+        // overlap depth is h - 6y² on either side, so the centroid is at
+        // y = 0. The normal must reverse its lateral component on mirroring.
+        const auto flange = Sample(ProfileRole::kWheel, "flange", 0.02, 401,
+                                   [](double y) { return 1.5 * y; });
+        const auto shoulder = Sample(ProfileRole::kRail, "shoulder", 0.025, 501,
+                                     [](double y) { return 1.5 * y + 6.0 * y * y; });
+        for (const auto side : {WheelSide::kLeft, WheelSide::kRight}) {
+            WheelRailContactModel pair(flange, shoulder, side, no_preparation, Configuration());
+            WheelRailContactWorkspace local;
+            const double slope = side == WheelSide::kLeft ? -1.5 : 1.5;
+            const Eigen::Vector3d normal = Eigen::Vector3d(0.0, -slope, 1.0).normalized();
+            for (const double depth : {-1e-5, 1e-4, -1e-5}) {
+                auto input = resting;
+                input.pose.vertical_raise_meters = -depth;
+                input.wheel.origin_track_meters.z() += depth;
+                const auto result = pair.Evaluate(input, local);
+                Require(result.count == (depth > 0 ? 1u : 0u),
+                        "contact did not follow the opening and closing flange gap");
+                if (result.count == 1) {
+                    const auto& patch = result.patches[0];
+                    const auto& force = patch.wrench.rail_on_wheel.force_newtons;
+                    Require((force.normalized() + normal).norm() < 1e-10,
+                            "the flange reaction did not follow the mirrored rail normal");
+                }
+            }
+        }
+    }
+
+    {
+        // Rigidly rotate both contacting profiles and all physical velocities.
         // Relative geometry and contact scalars stay fixed; the resulting
-        // force must rotate by the same angle. This catches applying track
-        // roll to geometry while leaving the normal/creepage frame unrolled.
+        // force must rotate by the same angle.
         auto moving = resting;
         moving.wheel.origin_velocity_track_meters_per_second =
             Eigen::Vector3d(kSpeed, 0.03, 0.02);
@@ -213,11 +225,11 @@ int main() {
         moving.wheel.wheel_pitch_rate_radians_per_second =
             -kSpeed / kNominalRadius;
         const auto original = model.Evaluate(moving, workspace);
-        constexpr double kRoll = 0.02;
         const Eigen::Matrix3d rotation =
-            Eigen::AngleAxisd(kRoll, Eigen::Vector3d::UnitX()).toRotationMatrix();
+            (Eigen::AngleAxisd(-0.017, Eigen::Vector3d::UnitZ()) *
+             Eigen::AngleAxisd(0.008, Eigen::Vector3d::UnitY()) *
+             Eigen::AngleAxisd(0.02, Eigen::Vector3d::UnitX())).toRotationMatrix();
         auto rolled = moving;
-        rolled.rail_roll_excitation_radians = kRoll;
         rolled.rail_frame.origin_track_meters =
             rotation * moving.rail_frame.origin_track_meters;
         rolled.rail_frame.rotation_track_from_profile =
@@ -231,17 +243,20 @@ int main() {
             rotation * moving.wheel.angular_velocity_track_radians_per_second;
         const auto transformed = model.Evaluate(rolled, workspace);
         Require(original.count == 1 && transformed.count == 1,
-                "rigid track roll lost the loaded contact patch");
+                "rigid rotation lost the loaded contact patch");
         if (original.count == 1 && transformed.count == 1) {
             const auto& a = original.patches[0];
             const auto& b = transformed.patches[0];
             Require((b.wrench.rail_on_wheel.force_newtons -
                      rotation * a.wrench.rail_on_wheel.force_newtons).norm() < 1e-8,
-                    "track roll did not rotate the normal and tangential force frame");
-            Require(std::abs(b.creepages.lateral - a.creepages.lateral) < 1e-14 &&
+                    "rotation did not rotate the normal and tangential force frame");
+            Require(std::abs(b.approach_speed_meters_per_second -
+                             a.approach_speed_meters_per_second) < 1e-14 &&
+                        std::abs(b.creepages.longitudinal - a.creepages.longitudinal) < 1e-14 &&
+                        std::abs(b.creepages.lateral - a.creepages.lateral) < 1e-14 &&
                         std::abs(b.creepages.spin_per_meter -
                                  a.creepages.spin_per_meter) < 1e-14,
-                    "rigid track roll changed the physical creepages");
+                    "rigid rotation changed the physical creepages");
         }
     }
 
@@ -257,9 +272,7 @@ int main() {
         const WheelRailContactResult located = model.Evaluate(resting, workspace);
         Require(located.count == 1, "the locating solve lost its patch");
         if (located.count == 1) {
-            // Creepages are evaluated at the rail material reference point R,
-            // not at the wheel surface force point P. Pure rolling must
-            // therefore be tuned with R's lever from the profile datum.
+            // Tune pure rolling with the lever of the rail material point.
             const double lever =
                 RailMaterialPoint(resting, located.patches[0].geometry).z() -
                 axle.z();
@@ -370,156 +383,52 @@ int main() {
     }
 
     {
-        // The rail material reference point R and the wheel surface force point
-        // P are separate. Moving the rail frame moves R and therefore the
-        // relative velocity; it must not move P, whose placement comes from the
-        // wheel profile's own rigid frame.
-        const WheelRailContactResult plain = model.Evaluate(rolling, workspace);
-        Require(plain.count == 1, "the two-point fixture lost its patch");
-
-        const Eigen::Vector3d displacement(0.0, 0.05, 0.01);
-        WheelRailContactInput displaced = rolling;
-        displaced.rail_frame.origin_track_meters += displacement;
-        const WheelRailContactResult moved = model.Evaluate(displaced, workspace);
-        Require(moved.count == 1, "a displaced rail frame lost its patch");
-
-        const Eigen::Matrix3d rail_turn =
-            Eigen::AngleAxisd(0.03, Eigen::Vector3d::UnitX()).toRotationMatrix();
-        WheelRailContactInput turned = rolling;
-        turned.rail_frame.rotation_track_from_profile = rail_turn;
-        const WheelRailContactResult rotated = model.Evaluate(turned, workspace);
-        Require(rotated.count == 1, "a rotated rail frame lost its patch");
-
-        if (plain.count == 1 && moved.count == 1 && rotated.count == 1) {
-            const Eigen::Vector3d plain_r =
-                RailMaterialPoint(rolling, plain.patches[0].geometry);
-            const Eigen::Vector3d moved_r =
-                RailMaterialPoint(displaced, moved.patches[0].geometry);
-            const Eigen::Vector3d rotated_r =
-                RailMaterialPoint(turned, rotated.patches[0].geometry);
-            Require((moved_r - (plain_r + displacement)).cwiseAbs().maxCoeff() <
-                        1.0e-15,
-                    "displacing the rail frame did not displace R exactly");
-            Require((rotated_r - rail_turn * plain_r).cwiseAbs().maxCoeff() <
-                        1.0e-15,
-                    "rotating the rail frame did not rotate R exactly");
-            Require(moved.patches[0].wrench.contact_point_meters ==
-                            plain.patches[0].wrench.contact_point_meters &&
-                        rotated.patches[0].wrench.contact_point_meters ==
-                            plain.patches[0].wrench.contact_point_meters,
-                    "the rail material frame moved the wheel surface force "
-                    "point P");
-
-            Require(std::abs(moved.patches[0].creepages.longitudinal -
-                             plain.patches[0].creepages.longitudinal) > 1.0e-3,
-                    "displacing R did not reach the relative velocity");
-            Require(std::abs(rotated.patches[0].creepages.longitudinal -
-                             plain.patches[0].creepages.longitudinal) > 1.0e-4,
-                    "rotating R did not reach the relative velocity");
-            Require(rotated.patches[0].creepages.spin_per_meter ==
-                        plain.patches[0].creepages.spin_per_meter,
-                    "rotating the rail frame turned the contact normal");
-
-            const auto& reference_patch = plain.patches[0].geometry;
-            const auto& displaced_patch = moved.patches[0].geometry;
-            const auto& rotated_patch = rotated.patches[0].geometry;
-            Require(displaced_patch.vertical_penetration_meters ==
-                            reference_patch.vertical_penetration_meters &&
-                        displaced_patch.arc_width_meters ==
-                            reference_patch.arc_width_meters &&
-                        displaced_patch.rail_slope_angle_radians ==
-                            reference_patch.rail_slope_angle_radians &&
-                        displaced_patch.centroid_lateral_meters ==
-                            reference_patch.centroid_lateral_meters,
-                    "displacing the rail frame changed the patch geometry");
-            Require(rotated_patch.vertical_penetration_meters ==
-                            reference_patch.vertical_penetration_meters &&
-                        rotated_patch.rail_slope_angle_radians ==
-                            reference_patch.rail_slope_angle_radians,
-                    "rotating the rail frame changed the patch geometry");
-
-            // A common translation of R and the wheel profile datum translates
-            // P by the same amount while preserving every relative quantity.
-            WheelRailContactInput together = displaced;
-            together.wheel.origin_track_meters += displacement;
-            const WheelRailContactResult carried =
-                model.Evaluate(together, workspace);
-            Require(carried.count == 1, "the covariance fixture lost its patch");
-            if (carried.count == 1) {
-                Require((carried.patches[0].wrench.contact_point_meters -
-                         (plain.patches[0].wrench.contact_point_meters +
-                          displacement))
-                                .cwiseAbs()
-                                .maxCoeff() < 1.0e-15,
-                        "a common translation did not translate P exactly");
-                RequireClose(carried.patches[0].creepages.longitudinal,
-                             plain.patches[0].creepages.longitudinal, 1.0e-12,
-                             "a common translation changed the creepage");
-                RequireClose(carried.patches[0].normal.normal_force_newtons,
-                             plain.patches[0].normal.normal_force_newtons, 1.0e-12,
-                             "a common translation changed the normal force");
+        // Two separate contacts, one loading and one unloading. Check
+        // virtual work at the axle for each before summing their moments.
+        const auto cylinder = Sample(ProfileRole::kWheel, "cylinder", 0.05, 1001,
+                                     [](double) { return 0.0; });
+        const auto twin = Sample(ProfileRole::kRail, "two_crowns", 0.06, 1201,
+                                 [](double y) {
+                                     const double d = y * y - 1.0e-4;
+                                     return 1.5e4 * d * d;
+                                 });
+        for (const auto side : {WheelSide::kLeft, WheelSide::kRight}) {
+            WheelRailContactModel pair(cylinder, twin, side, no_preparation, Configuration());
+            WheelRailContactWorkspace local;
+            auto input = rolling;
+            input.pose.vertical_raise_meters = -1.0e-4;
+            input.pose.yaw_radians = 0.02;
+            input.wheel.angular_velocity_track_radians_per_second.x() = 1.0;
+            input.rail_frame.rotation_track_from_profile =
+                Eigen::AngleAxisd(0.001, Eigen::Vector3d::UnitY()).toRotationMatrix();
+            const auto result = pair.Evaluate(input, local);
+            Require(result.count == 2, "both crowns must carry the wheel");
+            if (result.count != 2) continue;
+            Require(result.patches[0].normal.damping_force_newtons *
+                        result.patches[1].normal.damping_force_newtons < 0.0,
+                    "the two contacts did not have opposite damping signs");
+            for (std::size_t i = 0; i < result.count; ++i) {
+                const auto& patch = result.patches[i];
+                const Eigen::Vector3d r = RailMaterialPoint(input, patch.geometry);
+                const auto& normal = patch.contact_frame.normal_track;
+                const auto& v = input.wheel.origin_velocity_track_meters_per_second;
+                const auto& w = input.wheel.angular_velocity_track_radians_per_second;
+                const auto& point = patch.wrench.contact_point_meters;
+                Require((point - r).norm() < 1e-15, "force and velocity points differ");
+                const SpatialWrench whole =
+                    TransportWrench(patch.wrench.rail_on_wheel, point, axle);
+                Require((whole.moment_newton_meters -
+                         (r - axle).cross(whole.force_newtons)).norm() < 1e-10,
+                        "wrong force moment about the axle");
+                const double nd = patch.normal.damping_force_newtons;
+                const auto damping = TransportWrench(
+                    {Eigen::Vector3d::Zero(), -nd * normal}, point, axle);
+                const double work = -v.dot(damping.force_newtons) -
+                                    w.dot(damping.moment_newton_meters);
+                Require(work > 0 && std::abs(work - nd * patch.approach_speed_meters_per_second)
+                                      < 1e-10,
+                        "damping power at the axle differs from the local dissipation");
             }
-        }
-    }
-
-    {
-        // Exercise P's independent construction with a non-trivial wheel
-        // profile frame. This deliberately perturbs only that input seam: R and
-        // the relative motion stay fixed, while P must move according to the
-        // complete profile-coordinate formula, including half the equivalent
-        // penetration.
-        const WheelRailContactResult unprofiled =
-            model.Evaluate(rolling, workspace);
-        Require(unprofiled.count == 1,
-                "the wheel-profile datum's reference solve lost its patch");
-        WheelRailContactInput profiled = rolling;
-        profiled.wheel.rotation_track_from_profile =
-            Eigen::AngleAxisd(0.021, Eigen::Vector3d::UnitX())
-                .toRotationMatrix() *
-            Eigen::AngleAxisd(-0.013, Eigen::Vector3d::UnitZ())
-                .toRotationMatrix();
-        // Move from the wheelset origin to the authored wheel-profile datum on
-        // the axle. Its velocity is moved to that same point, so the rigid-body
-        // velocity at R remains the reference solve's velocity.
-        const Eigen::Vector3d profile_datum_from_axle =
-            profiled.wheel.rotation_track_from_profile *
-            Eigen::Vector3d(0.0, 0.63, 0.0);
-        profiled.wheel.origin_track_meters += profile_datum_from_axle;
-        profiled.wheel.origin_velocity_track_meters_per_second +=
-            profiled.wheel.angular_velocity_track_radians_per_second.cross(
-                profile_datum_from_axle);
-        const WheelRailContactResult result = model.Evaluate(profiled, workspace);
-        Require(result.count == 1, "the wheel-profile-frame fixture lost its patch");
-        if (result.count == 1) {
-            const auto& patch = result.patches[0];
-            const Eigen::Vector3d expected_p = WheelSurfacePoint(profiled, patch);
-            const Eigen::Vector3d r = RailMaterialPoint(profiled, patch.geometry);
-            Require((patch.wrench.contact_point_meters - expected_p)
-                            .cwiseAbs()
-                            .maxCoeff() < 1.0e-15,
-                    "the wrench point is not the qualified wheel surface point P");
-            Require((expected_p - r).norm() > 1.0e-3,
-                    "the P/R fixture is degenerate");
-            if (unprofiled.count == 1) {
-                Require(
-                    std::abs(patch.creepages.longitudinal -
-                             unprofiled.patches[0].creepages.longitudinal) <
-                        1.0e-12,
-                    "changing the rigid reference point changed the R-based "
-                    "relative velocity");
-            }
-
-            const SpatialWrench reduced_at_r = TransportWrench(
-                patch.wrench.rail_on_wheel, patch.wrench.contact_point_meters, r);
-            const Eigen::Vector3d expected_moment =
-                (expected_p - r).cross(patch.wrench.rail_on_wheel.force_newtons);
-            Require(expected_moment.norm() > 1.0,
-                    "the P/R fixture's force has no discriminating lever arm");
-            Require((reduced_at_r.moment_newton_meters - expected_moment)
-                            .cwiseAbs()
-                            .maxCoeff() < 1.0e-9,
-                    "transporting the P-reduced wrench to R lost its lever-arm "
-                    "moment");
         }
     }
 
@@ -531,8 +440,7 @@ int main() {
         WheelRailContactInput lifted = resting;
         lifted.pose.vertical_raise_meters = 0.01;
         const WheelRailContactResult clear = model.Evaluate(lifted, workspace);
-        Require(clear.count == 0 && clear.geometric_patch_count == 0 &&
-                    clear.analytic_longitudinal_length_fallback_count == 0,
+        Require(clear.count == 0 && clear.geometric_patch_count == 0,
                 "a wheel held clear of the rail produced a patch");
 
         WheelRailContactInput flying = resting;
@@ -544,44 +452,7 @@ int main() {
         Require(separating.count == 0,
                 "a patch whose damping cancelled its elastic force was emitted "
                 "as a force");
-        Require(separating.analytic_longitudinal_length_fallback_count == 0,
-                "a separating geometric patch unexpectedly lost its resolved "
-                "three-dimensional length before the force gate");
     }
-
-    {
-        // A deterministic deep overlap makes the three-dimensional search miss
-        // its bracket. The assembled path must keep the patch, use the analytic
-        // baseline once, and expose both facts from this same evaluation. This
-        // is a branch fixture, not a qualified vehicle operating point.
-        const ProfilePoints flat_wheel =
-            Sample(ProfileRole::kWheel, "fallback_flat_wheel", 0.05, 1001,
-                   [](double) { return 0.0; });
-        const ProfilePoints flat_rail =
-            Sample(ProfileRole::kRail, "fallback_flat_rail", 0.06, 1201,
-                   [](double) { return 0.0; });
-        const WheelRailContactModel fallback_model(
-            flat_wheel, flat_rail, WheelSide::kRight, no_preparation,
-            Configuration());
-        WheelRailContactWorkspace fallback_workspace;
-        WheelRailContactInput unresolved;
-        unresolved.pose.vertical_raise_meters = -0.014;
-        unresolved.wheel.origin_track_meters = axle;
-        const WheelRailContactResult result =
-            fallback_model.Evaluate(unresolved, fallback_workspace);
-        Require(result.geometric_patch_count == 1 && result.count == 1,
-                "the assembled model swallowed a patch whose longitudinal "
-                "resolution was unavailable");
-        Require(result.analytic_longitudinal_length_fallback_count == 1,
-                "the assembled model did not report one analytic fallback");
-        if (result.count == 1) {
-            Require(result.patches[0]
-                            .normal.used_analytic_longitudinal_length_fallback &&
-                        result.patches[0].normal.normal_force_newtons > 0.0,
-                    "the fallback patch did not carry a visible positive force");
-        }
-    }
-
     {
         // Preparing capacities does not populate either exact-input cache. A
         // first real evaluation through that cold cache, followed by exact

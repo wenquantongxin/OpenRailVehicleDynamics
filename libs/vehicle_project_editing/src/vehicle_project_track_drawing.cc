@@ -132,14 +132,14 @@ double ChordErrorBound(const track_geometry::TrackGeometry& line, double start, 
 
 // The deviation of an interpolated swept face is maximal at a corner of its bounding rectangle.
 struct SectionSample {
-    double station;
     SectionFrameDrawing frame;
     std::array<Eigen::Vector3d, 4> corners;
 };
 
 double SweepError(const SectionSample& first, const SectionSample& middle,
                   const SectionSample& last) {
-    const double t = (middle.station - first.station) / (last.station - first.station);
+    const double t = (middle.frame.track_station_meters - first.frame.track_station_meters) /
+                     (last.frame.track_station_meters - first.frame.track_station_meters);
     double error = 0;
     for (std::size_t i = 0; i < middle.corners.size(); ++i)
         error = std::max(error, (middle.corners[i] -
@@ -162,6 +162,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
         const auto placed = wheel_rail_contact::PlaceRailSectionAtStation(nominal, side, field, station);
         const auto& rotation = base.rotation_inertial_from_track();
         return SectionFrameDrawing{
+            station,
             base.origin_in_inertial_meters() + rotation * placed.OffsetInTrack(),
             placed.RotationIn(rotation)};
     };
@@ -169,7 +170,7 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
                     section_frame(track.line.end_track_station_meters(), nullptr)};
     const auto at = [&](double station) {
         const auto* field = forces::IrregularityOnLineAt(track.line, track.irregularity, station);
-        SectionSample sample{station, section_frame(station, field), {}};
+        SectionSample sample{section_frame(station, field), {}};
         std::size_t i = 0;
         for (double y : {ys.min[0], ys.max[0]})
             for (double z : {zs.min[1], zs.max[1]})
@@ -181,12 +182,12 @@ std::vector<SectionFrameDrawing> DrawDisplacedSection(
     constexpr double allowance = (kTrackToleranceMeters - kSectionToleranceMeters) / 3;
     std::vector<SectionSample> samples{at(stations.front())};
     const auto refine = [&](auto& self, const SectionSample& a, const SectionSample& b) -> void {
-        const auto mid = std::midpoint(a.station, b.station);
-        if (mid > a.station && mid < b.station) {
+        const auto mid = std::midpoint(a.frame.track_station_meters, b.frame.track_station_meters);
+        if (mid > a.frame.track_station_meters && mid < b.frame.track_station_meters) {
             const auto middle = at(mid);
             if (SweepError(a, middle, b) > allowance ||
-                SweepError(a, at(std::midpoint(a.station, mid)), b) > allowance ||
-                SweepError(a, at(std::midpoint(mid, b.station)), b) > allowance) {
+                SweepError(a, at(std::midpoint(a.frame.track_station_meters, mid)), b) > allowance ||
+                SweepError(a, at(std::midpoint(mid, b.frame.track_station_meters)), b) > allowance) {
                 self(self, a, middle);
                 self(self, middle, b);
                 return;
@@ -239,9 +240,9 @@ DerivativeBounds BoundsOf(const wheel_rail_contact::NaturalCubicSpline::SegmentP
 // moves the rail origin; roll and the two slope angles also move its profile corners.
 void AddFieldStations(const wheel_rail_contact::NaturalCubicSpline& spline,
                       configuration::IrregularityComponent channel, double first, double last,
-                      double arm, double roll_arm, const auto& insert) {
+                      double arm, const auto& insert) {
     using enum configuration::IrregularityComponent;
-    const double amplitude = channel == kRoll ? roll_arm : (channel == kGauge ? 0.5 : 1.0);
+    const double amplitude = channel == kRoll ? arm : (channel == kGauge ? 0.5 : 1.0);
     const double slope_arm = channel == kRoll ? 0.0 : (channel == kGauge ? 0.5 * arm : arm);
     constexpr double tolerance = (kTrackToleranceMeters - kSectionToleranceMeters) /
                                  (3 * configuration::kIrregularityChannels.size());
@@ -348,9 +349,9 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
     };
     insert(std::nextafter(start, -std::numeric_limits<double>::infinity()));
     insert(std::nextafter(end, std::numeric_limits<double>::infinity()));
-    double roll_arm = 0;
+    double section_arm = 0;
     for (const auto& rail : track.rails)
-        roll_arm = std::max(roll_arm, std::abs(rail.datum.lateral_datum_meters) + section.radius);
+        section_arm = std::max(section_arm, std::abs(rail.datum.lateral_datum_meters) + section.radius);
     const auto splines = track.irregularity->splines();
     for (const auto& channel : configuration::kIrregularityChannels) {
         const auto* spline = splines.*channel.spline;
@@ -364,7 +365,7 @@ void DrawProjectTrack(const PreviewTrack& track, double first, double last,
         insert(b);
         insert(std::nextafter(a, -std::numeric_limits<double>::infinity()));
         insert(std::nextafter(b, std::numeric_limits<double>::infinity()));
-        AddFieldStations(*spline, channel.component, a, b, section.radius, roll_arm, insert);
+        AddFieldStations(*spline, channel.component, a, b, section_arm, insert);
     }
     std::ranges::sort(section_stations);
     section_stations.erase(std::unique(section_stations.begin(), section_stations.end()),

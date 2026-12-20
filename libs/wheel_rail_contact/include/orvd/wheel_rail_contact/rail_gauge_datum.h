@@ -6,25 +6,9 @@
 
 #include "orvd/wheel_rail_contact/profile_points.h"
 
-// Where a rail sits across the track, derived from the rail's own shape.
-//
-// A track gauge is measured between the two gauge faces at a stated depth below
-// the rail crowns, not between the crowns themselves. So the lateral position
-// of a rail's profile origin is not the half-gauge: it is the half-gauge plus
-// the distance from the gauge face to that origin, and that distance is a
-// property of the profile, read off the profile, at the cant the rail is laid
-// at.
-//
-// This is the reason the datum is computed here instead of being carried as a
-// number. The profiles this project ships are loaded at runtime and may be
-// replaced; a frozen datum would then describe the previous rail. Changing the
-// gauge, the measuring depth, the cant or the rail profile must all move it,
-// and each of those is an input a researcher is entitled to change.
-//
-// The construction is deliberately piecewise linear on the profile polyline
-// rather than on any interpolant built over it. The gauge face is a
-// measurement convention applied to measured points, and interpolating it would
-// make the answer depend on which interpolant happened to be selected.
+// The gauge is the clearance between the innermost points of the laid rail
+// heads from their crowns down to the measuring depth. Both coordinates of
+// the rail profile are natural splines in cumulative chord length.
 
 namespace orvd::wheel_rail_contact {
 

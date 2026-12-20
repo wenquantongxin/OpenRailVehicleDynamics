@@ -67,7 +67,7 @@
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
-      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968123967743, "z": 0.0}
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968911798994, "z": 0.0}
     },
     {
       "body_name": "front_trailing_wheelset",
@@ -76,7 +76,7 @@
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
-      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968123967743, "z": 0.0}
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968911798994, "z": 0.0}
     },
     {
       "body_name": "rear_leading_wheelset",
@@ -85,7 +85,7 @@
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
-      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968123967743, "z": 0.0}
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968911798994, "z": 0.0}
     },
     {
       "body_name": "rear_trailing_wheelset",
@@ -94,49 +94,49 @@
       "lateral_offset_in_local_track_frame_meters": 0.0,
       "vertical_offset_in_local_track_frame_meters": -0.42,
       "body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second": {"x": 16.666666666666668, "y": 0.0, "z": 0.0},
-      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968123967743, "z": 0.0}
+      "body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second": {"x": 0.0, "y": -39.65968911798994, "z": 0.0}
     }
   ],
   "revolute_joint_startup_states": [
     {
       "joint_name": "front_leading_right_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "front_leading_left_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "front_trailing_right_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "front_trailing_left_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "rear_leading_right_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "rear_leading_left_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "rear_trailing_right_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     },
     {
       "joint_name": "rear_trailing_left_axlebox_carrier_pivot",
       "position_radians": 0.0,
-      "angular_rate_radians_per_second": 39.65968123967743
+      "angular_rate_radians_per_second": 39.65968911798994
     }
   ],
   "ball_rpy_joint_startup_states": [],

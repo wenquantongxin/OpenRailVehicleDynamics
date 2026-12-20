@@ -9,13 +9,6 @@
 namespace orvd::wheel_rail_contact {
 namespace {
 
-// The bisection's lower bracket. Not zero: the circle through a chord and a
-// segment apex has a radius that divides by the apex height, so a height of
-// exactly zero names no circle.
-constexpr double kSegmentHeightFloor = 1.0e-15;
-constexpr double kSegmentHeightTolerance = 1.0e-14;
-constexpr int kSegmentHeightIterations = 80;
-
 // How close to a degenerate ellipse the parameter is allowed to get. At the
 // limit the integral diverges logarithmically; the clamp keeps it finite at a
 // value no contact patch reaches.
@@ -23,12 +16,12 @@ constexpr double kEllipticParameterCeiling = 1.0 - 1.0e-15;
 constexpr double kAgmTolerance = 1.0e-15;
 constexpr int kAgmIterations = 80;
 
-// The GZ18 reference law forms its analytic longitudinal baseline with the
-// rolling radius projected through the common-normal angle. The floor is the
-// same one used by the qualified WRL path and prevents a right-angle contact
-// from turning a finite radius into an infinity.
-constexpr double kContactAngleCosineFloor = 1.0e-6;
-constexpr double kRollingRadiusFloor = 1.0e-9;
+// The EEC cross-section has area A = 2 w h / 3 + h³ / (2 w).
+// With h = (4 w / 3) sinh(t), the cubic gives sinh(3t) = 27 A / (8 w²).
+double EquivalentHeight(double width, double area) {
+    const double triple_angle = std::asinh(27.0 * area / (8.0 * width * width));
+    return (4.0 / 3.0) * width * std::sinh(triple_angle / 3.0);
+}
 
 }  // namespace
 
@@ -48,38 +41,6 @@ double CompleteEllipticIntegralFirstKind(double parameter) {
         geometric = next_geometric;
     }
     return std::numbers::pi / (2.0 * arithmetic);
-}
-
-double CircularSegmentArea(double height_meters, double chord_meters) {
-    if (!(height_meters > 0.0) || !(chord_meters > 0.0)) {
-        return 0.0;
-    }
-    // The radius of the circle through the two chord ends and the apex.
-    const double radius =
-        (chord_meters * chord_meters) / (8.0 * height_meters) + 0.5 * height_meters;
-    const double cosine = std::min(std::max((radius - height_meters) / radius, -1.0), 1.0);
-    const double angle = 2.0 * std::acos(cosine);
-    return 0.5 * radius * radius * (angle - std::sin(angle));
-}
-
-double SolveCircularSegmentHeight(double chord_meters, double area_square_meters) {
-    if (!(area_square_meters > 0.0) || !(chord_meters > 0.0)) {
-        return 0.0;
-    }
-    double low = kSegmentHeightFloor;
-    double high = chord_meters;
-    for (int step = 0; step < kSegmentHeightIterations; ++step) {
-        const double middle = 0.5 * (low + high);
-        if (CircularSegmentArea(middle, chord_meters) > area_square_meters) {
-            high = middle;
-        } else {
-            low = middle;
-        }
-        if (high - low < kSegmentHeightTolerance) {
-            break;
-        }
-    }
-    return 0.5 * (low + high);
 }
 
 NormalContactLaw::NormalContactLaw(
@@ -124,45 +85,16 @@ NormalContactResult NormalContactLaw::Solve(
 
     const double width = geometry.arc_width_meters;
     const double area = geometry.cross_section_area_square_meters;
-    const double depth = geometry.vertical_penetration_meters;
-    const double rolling_radius = geometry.rolling_radius_meters;
-    if (!std::isfinite(width) || !std::isfinite(area) || !std::isfinite(depth) ||
-        !std::isfinite(rolling_radius) || !(depth > 0.0) || !(area > 0.0) ||
-        !(width > 0.0) || !(rolling_radius > kRollingRadiusFloor)) {
+    const double length = geometry.longitudinal_length_meters;
+    if (!std::isfinite(width) || !std::isfinite(area) || !std::isfinite(length) ||
+        !(width > 0.0) || !(area > 0.0) || !(length > 0.0)) {
         return result;
     }
 
     const double lateral_semi_axis = 0.5 * width;
-
-    // The qualified WRL law forms the analytic circular baseline first on
-    // every patch. A successfully resolved three-dimensional extent overrides
-    // it; when that measurement is unavailable the baseline remains and the
-    // result says so. This is force-law arithmetic, not a second geometry
-    // evaluation or a diagnostic reconstruction.
-    const double angle_cosine =
-        std::max(std::abs(std::cos(geometry.common_normal_angle_radians)),
-                 kContactAngleCosineFloor);
-    const double effective_radius = rolling_radius / angle_cosine;
-    double length =
-        2.0 * std::sqrt(std::max(0.0, 2.0 * effective_radius * depth));
-    result.used_analytic_longitudinal_length_fallback = true;
-    if (std::isfinite(geometry.longitudinal_length_meters) &&
-        geometry.longitudinal_length_meters > 0.0) {
-        length = geometry.longitudinal_length_meters;
-        result.used_analytic_longitudinal_length_fallback = false;
-    }
-    if (!(length > 0.0)) {
-        result.used_analytic_longitudinal_length_fallback = false;
-        return result;
-    }
     const double longitudinal_semi_axis = 0.5 * length;
-
-    // The overlap's cross-section, replaced by the circular segment of equal
-    // area on the same chord, and that segment's height scaled into the
-    // approach Hertz's solution is written in terms of.
-    const double segment_height = SolveCircularSegmentHeight(width, area);
     const double equivalent_penetration =
-        segment_height * configuration_.penetration_equivalence_factor;
+        EquivalentHeight(width, area) * configuration_.penetration_equivalence_factor;
     if (!(equivalent_penetration > 0.0)) {
         return result;
     }

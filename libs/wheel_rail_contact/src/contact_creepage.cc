@@ -4,16 +4,16 @@
 
 namespace orvd::wheel_rail_contact {
 
-ContactFrame MakeContactFrame(double rail_contact_angle_radians) {
-    const double cosine = std::cos(rail_contact_angle_radians);
-    const double sine = std::sin(rail_contact_angle_radians);
+ContactFrame MakeContactFrame(const Eigen::Matrix3d& rotation_track_from_rail,
+                              double rail_profile_slope_radians) {
+    const double c = std::cos(rail_profile_slope_radians);
+    const double s = std::sin(rail_profile_slope_radians);
     ContactFrame frame;
-    // A roll about +x. Written out rather than assembled from an axis-angle so
-    // that the columns are visibly orthonormal by construction and the third
-    // one is visibly the normal.
-    frame.rotation_track_from_contact << 1.0, 0.0, 0.0,
-                                          0.0, cosine, -sine,
-                                          0.0, sine, cosine;
+    frame.rotation_track_from_contact.col(0) = rotation_track_from_rail.col(0);
+    frame.rotation_track_from_contact.col(1) =
+        c * rotation_track_from_rail.col(1) + s * rotation_track_from_rail.col(2);
+    frame.rotation_track_from_contact.col(2) =
+        c * rotation_track_from_rail.col(2) - s * rotation_track_from_rail.col(1);
     frame.normal_track = frame.rotation_track_from_contact.col(2);
     return frame;
 }

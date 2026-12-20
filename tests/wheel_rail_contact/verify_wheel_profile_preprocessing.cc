@@ -1,12 +1,9 @@
-// The equal-arc wheel-profile rescan, its authored-node limit, and the
-// arc-length primitive it is built on.
-
-#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <limits>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,17 +17,13 @@ namespace {
 
 using orvd::wheel_rail_contact::AccumulateProfileArcLength;
 using orvd::wheel_rail_contact::FindLateralCoordinateAtArcLength;
-using orvd::wheel_rail_contact::IntegrateProfileArcLength;
 using orvd::wheel_rail_contact::NaturalCubicSpline;
 using orvd::wheel_rail_contact::ProfilePoints;
 using orvd::wheel_rail_contact::ProfileRole;
 using orvd::wheel_rail_contact::WheelProfileControlNodes;
-using orvd::wheel_rail_contact::WheelProfileOutline;
 using orvd::wheel_rail_contact::WheelProfilePreprocessing;
 using orvd::wheel_rail_contact::WheelProfilePreprocessingConfiguration;
 using orvd::wheel_rail_contact::WheelSide;
-
-constexpr std::size_t kOutlineSamples = 401;
 
 int failures = 0;
 
@@ -59,260 +52,110 @@ void RequireRefusal(const std::function<void()>& action, std::string_view fragme
     Require(false, what);
 }
 
-// A synthetic wheel-shaped profile: a coned tread that turns sharply into a
-// flange. The turn makes an equal-arc rescan place more nodes where the curve
-// bends, so a fixture without it cannot prove that the grid follows curve
-// length rather than lateral distance.
-ProfilePoints MakeSyntheticWheelProfile(std::string identifier,
-                                        bool authored_descending = false) {
-    std::vector<double> lateral;
-    std::vector<double> vertical;
-    constexpr int kPoints = 241;
-    for (int index = 0; index < kPoints; ++index) {
-        const double lateral_at =
-            -0.060 + 0.100 * (static_cast<double>(index) /
-                              static_cast<double>(kPoints - 1));
-        // A shallow cone over most of the width, plus a flange that rises
-        // steeply toward the inner end.
-        const double cone = -0.05 * lateral_at;
-        const double flange =
-            0.028 * std::exp(-std::pow((lateral_at + 0.050) / 0.009, 2.0));
-        lateral.push_back(lateral_at);
-        vertical.push_back(cone - flange);
+void CheckMirror(const WheelProfileControlNodes& right, const WheelProfileControlNodes& left) {
+    if (right.lateral_meters.size() != left.lateral_meters.size()) {
+        Require(false, "the two sides received different numbers of nodes");
+        return;
     }
-    if (authored_descending) {
-        std::reverse(lateral.begin(), lateral.end());
-        std::reverse(vertical.begin(), vertical.end());
+    Require(left.total_arc_length_meters == right.total_arc_length_meters,
+            "the two sides measured different curve lengths");
+    for (std::size_t i = 0; i < left.lateral_meters.size(); ++i) {
+        const std::size_t opposite = right.lateral_meters.size() - 1 - i;
+        Require(left.lateral_meters[i] == -right.lateral_meters[opposite] &&
+                    left.vertical_meters[i] == right.vertical_meters[opposite] &&
+                    left.height_slope[i] == -right.height_slope[opposite],
+                "the two sides do not mirror each other in position and slope");
     }
-    return ProfilePoints::FromAuthoredOrder(ProfileRole::kWheel,
-                                            std::move(identifier),
-                                            std::move(lateral), std::move(vertical));
 }
 
-// Arc length between two arbitrary coordinates, integrated one source-knot
-// interval at a time. The primitive under test integrates a single panel and
-// says so; a panel spanning several knots would lose most of its accuracy,
-// which would show up here as a false failure rather than as a real one.
-double ArcLengthBetween(const NaturalCubicSpline& profile,
-                        std::span<const double> knots, double from, double to) {
-    double total = 0.0;
-    double cursor = from;
-    for (std::size_t node = 0; node + 1 < knots.size(); ++node) {
-        const double segment_start = std::max(cursor, knots[node]);
-        const double segment_end = std::min(to, knots[node + 1]);
-        if (segment_end > segment_start) {
-            total += IntegrateProfileArcLength(profile, segment_start, segment_end);
-            cursor = segment_end;
-        }
-    }
-    return total;
+void CheckControlNodes() {
+    // The same three points on both surfaces, with chords of 5 and 15 mm.
+    const std::vector<double> y{0.0, 0.003, 0.018}, z{0.0, 0.004, 0.004};
+    const auto wheel = ProfilePoints::FromAuthoredOrder(ProfileRole::kWheel, "wheel", y, z);
+    const auto rail = ProfilePoints::FromAuthoredOrder(ProfileRole::kRail, "rail", y, z);
+    const WheelProfilePreprocessing plain{WheelProfilePreprocessingConfiguration{}};
+    const WheelProfilePreprocessing rescan{WheelProfilePreprocessingConfiguration{0.0029}};
+    Require(plain.step_meters() == 0.0 && rescan.step_meters() == 0.0029,
+            "a configuration did not retain its rescan step");
+
+    const auto original = plain.LayControlNodes(wheel, WheelSide::kRight);
+    Require(original.lateral_meters == y && original.vertical_meters == z &&
+                original.height_slope == NaturalCubicSpline(y, z).nodal_slopes() &&
+                original.total_arc_length_meters == 0.0,
+            "a zero step did not preserve the original nodes with their natural slopes");
+    CheckMirror(original, plain.LayRailControlNodes(rail, WheelSide::kLeft));
+
+    const auto tread = rescan.LayControlNodes(wheel, WheelSide::kRight);
+    const auto head = rescan.LayRailControlNodes(rail, WheelSide::kRight);
+    CheckMirror(tread, rescan.LayControlNodes(wheel, WheelSide::kLeft));
+    CheckMirror(head, rescan.LayRailControlNodes(rail, WheelSide::kLeft));
+
+    // The length of six chords of the parametric cubic is 20.5442 mm.
+    // The original 20 mm polygon alone would give one fewer segment here.
+    Require(std::abs(tread.total_arc_length_meters - 0.020544211552132225) < 1.0e-16 &&
+                head.total_arc_length_meters == tread.total_arc_length_meters,
+            "the rescan estimated the length on the wrong grid");
+    Require(tread.lateral_meters.size() == 9 && head.lateral_meters.size() == 8,
+            "expected eight wheel segments and seven rail segments");
+    Require(tread.lateral_meters.front() == y.front() && tread.lateral_meters.back() == y.back() &&
+                tread.vertical_meters.front() == z.front() && tread.vertical_meters.back() == z.back(),
+            "the rescan moved a physical endpoint");
+
+    // In units of the first chord, the first span has y=(11t+t^3)/4 and
+    // z=(9t-t^3)/2 mm. The wheel grid samples it at t=0, 1/2 and 1.
+    Require(std::abs(tread.lateral_meters.at(1) - 0.00140625) < 1.0e-17 &&
+                std::abs(tread.vertical_meters.at(1) - 0.0021875) < 1.0e-17 &&
+                std::abs(tread.height_slope.at(1) - 66.0 / 47.0) < 1.0e-14 &&
+                std::abs(tread.lateral_meters.at(2) - y[1]) < 1.0e-17 &&
+                std::abs(tread.height_slope.at(2) - 6.0 / 7.0) < 1.0e-14,
+            "the rescan lost the parametric spline or its slope dz/dy");
+
+    const auto reversed = ProfilePoints::FromAuthoredOrder(
+        ProfileRole::kWheel, "reversed", {y.rbegin(), y.rend()}, {z.rbegin(), z.rend()});
+    const auto backward = rescan.LayControlNodes(reversed, WheelSide::kRight);
+    Require(tread.lateral_meters == backward.lateral_meters &&
+                tread.vertical_meters == backward.vertical_meters &&
+                tread.height_slope == backward.height_slope,
+            "the authored direction changed the rescan");
+
+    RequireRefusal([&] { (void)rescan.LayControlNodes(rail, WheelSide::kRight); },
+                   "is a rail profile", "a rail profile handed to a wheel preparation");
+    RequireRefusal([&] { (void)rescan.LayRailControlNodes(wheel, WheelSide::kRight); },
+                   "is a wheel profile", "a wheel profile handed to a rail preparation");
 }
 
-double WorstOutlineDifference(const WheelProfileOutline& left,
-                              const WheelProfileOutline& right) {
-    double worst = 0.0;
-    for (std::size_t index = 0; index < left.height_meters.size(); ++index) {
-        worst = std::max(worst, std::abs(left.height_meters[index] -
-                                         right.height_meters[index]));
-    }
-    return worst;
+void CheckIntegerSegmentCount() {
+    const WheelProfilePreprocessing rescan{WheelProfilePreprocessingConfiguration{0.03125}};
+    const auto segment = [](ProfileRole role) {
+        return ProfilePoints::FromAuthoredOrder(role, "flat", {0.0, 0.125}, {0.0, 0.0});
+    };
+    const auto wheel = rescan.LayControlNodes(segment(ProfileRole::kWheel), WheelSide::kRight);
+    const auto rail = rescan.LayRailControlNodes(segment(ProfileRole::kRail), WheelSide::kRight);
+    Require(wheel.lateral_meters.size() == 6 && rail.lateral_meters.size() == 5,
+            "an exact number of steps still gives the wheel one additional segment");
 }
 
 }  // namespace
 
 int main() {
-    const ProfilePoints wheel = MakeSyntheticWheelProfile("synthetic_wheel");
+    CheckControlNodes();
+    CheckIntegerSegmentCount();
 
     RequireRefusal(
         [] {
-            (void)ProfilePoints::FromAuthoredOrder(
-                ProfileRole::kWheel, "zigzag_wheel",
-                std::vector<double>{0.0, 0.02, 0.01},
-                std::vector<double>{0.0, -0.001, -0.002});
+            (void)ProfilePoints::FromAuthoredOrder(ProfileRole::kWheel, "zigzag_wheel",
+                                                    {0.0, 0.02, 0.01}, {0.0, -0.001, -0.002});
         },
-        "one lateral direction",
-        "a profile whose authored lateral coordinate doubles back");
-
-    const WheelProfilePreprocessing plain{WheelProfilePreprocessingConfiguration{}};
-    const WheelProfilePreprocessing rescanning{
-        WheelProfilePreprocessingConfiguration{0.0015}};
-
-    Require(plain.step_meters() == 0.0 &&
-                rescanning.step_meters() == 0.0015,
-            "a configuration did not retain its equal-arc rescan step");
-    const WheelProfileControlNodes authored_nodes =
-        plain.LayControlNodes(wheel, WheelSide::kRight);
-    Require(authored_nodes.lateral_meters.empty() &&
-                authored_nodes.vertical_meters.empty() &&
-                authored_nodes.total_arc_length_meters == 0.0,
-            "a zero rescan step replaced the authored nodes");
+        "one lateral direction", "a profile whose authored lateral coordinate doubles back");
     RequireRefusal(
-        [] {
-            WheelProfilePreprocessing negative{
-                WheelProfilePreprocessingConfiguration{-0.001}};
-            (void)negative;
-        },
+        [] { (void)WheelProfilePreprocessing(WheelProfilePreprocessingConfiguration{-0.001}); },
         "not negative", "a negative rescan step");
     RequireRefusal(
         [] {
-            WheelProfilePreprocessing infinite{
-                WheelProfilePreprocessingConfiguration{
-                    std::numeric_limits<double>::infinity()}};
-            (void)infinite;
+            (void)WheelProfilePreprocessing(
+                WheelProfilePreprocessingConfiguration{std::numeric_limits<double>::infinity()});
         },
         "finite", "an infinite rescan step");
-
-    const WheelProfileOutline plain_outline =
-        plain.SampleVisibleOutline(wheel, WheelSide::kRight, kOutlineSamples);
-    const WheelProfileOutline rescan_outline =
-        rescanning.SampleVisibleOutline(wheel, WheelSide::kRight, kOutlineSamples);
-
-    Require(WorstOutlineDifference(plain_outline, rescan_outline) > 1.0e-8,
-            "the equal-arc rescan left the authored spline unchanged");
-
-    Require(rescan_outline.station_meters.front() ==
-                    plain_outline.station_meters.front() &&
-                rescan_outline.station_meters.back() ==
-                    plain_outline.station_meters.back(),
-            "a preparation moved the span the outline is sampled over");
-
-    {
-        const WheelProfileControlNodes nodes =
-            rescanning.LayControlNodes(wheel, WheelSide::kRight);
-        Require(nodes.lateral_meters.front() ==
-                        wheel.authored_lateral_meters().front() &&
-                    nodes.lateral_meters.back() ==
-                        wheel.authored_lateral_meters().back(),
-                "the rescan moved a physical endpoint");
-        Require(nodes.total_arc_length_meters > 0.100,
-                "the rescan reported an implausible curve length");
-
-        // Equal arc length is the claim, so the intervals must be equal when
-        // measured along the curve rather than across it. The last one is the
-        // remainder and is allowed to be shorter than the step, never longer.
-        const auto physical = wheel.ResolveForSide(WheelSide::kRight);
-        const NaturalCubicSpline first_pass(physical.lateral_meters(),
-                                            physical.vertical_meters());
-        double worst_interval_error = 0.0;
-        for (std::size_t node = 0; node + 2 < nodes.lateral_meters.size(); ++node) {
-            const double arc = ArcLengthBetween(
-                first_pass, physical.lateral_meters(), nodes.lateral_meters[node],
-                nodes.lateral_meters[node + 1]);
-            worst_interval_error =
-                std::max(worst_interval_error, std::abs(arc - 0.0015));
-        }
-        Require(worst_interval_error < 1.0e-12,
-                "the rescan's interior intervals are not equal in arc length");
-        const std::size_t last = nodes.lateral_meters.size() - 1;
-        const double remainder =
-            ArcLengthBetween(first_pass, physical.lateral_meters(),
-                             nodes.lateral_meters[last - 1],
-                             nodes.lateral_meters[last]);
-        Require(remainder > 0.0 && remainder <= 0.0015 + 1.0e-12,
-                "the rescan's last interval is longer than one step");
-
-        // Where the curve bends, equal steps along it must crowd together in
-        // the lateral coordinate. If they did not, the preparation would have
-        // no purpose.
-        double narrowest = 1.0;
-        double widest = 0.0;
-        for (std::size_t node = 0; node + 2 < nodes.lateral_meters.size(); ++node) {
-            const double width =
-                nodes.lateral_meters[node + 1] - nodes.lateral_meters[node];
-            narrowest = std::min(narrowest, width);
-            widest = std::max(widest, width);
-        }
-        Require(widest > 2.0 * narrowest,
-                "the rescan spaced its nodes evenly across the profile, so it "
-                "did not follow the curve");
-    }
-
-    {
-        // The left wheel must be the mirror of the right one. It is only so
-        // because the rescan runs on the physical ordering and mirrors its
-        // result; anchoring the march on an already-mirrored list moves every
-        // interior node and leaves this assertion the only thing that notices.
-        const WheelProfileControlNodes right =
-            rescanning.LayControlNodes(wheel, WheelSide::kRight);
-        const WheelProfileControlNodes left =
-            rescanning.LayControlNodes(wheel, WheelSide::kLeft);
-        Require(left.lateral_meters.size() == right.lateral_meters.size(),
-                "the two wheels received different numbers of nodes");
-        double worst = 0.0;
-        for (std::size_t node = 0; node < left.lateral_meters.size(); ++node) {
-            const std::size_t opposite = right.lateral_meters.size() - 1 - node;
-            worst = std::max(worst, std::abs(left.lateral_meters[node] +
-                                             right.lateral_meters[opposite]));
-            worst = std::max(worst, std::abs(left.vertical_meters[node] -
-                                             right.vertical_meters[opposite]));
-        }
-        Require(worst == 0.0,
-                "the left wheel's rescan is not the exact mirror of the right "
-                "wheel's");
-        Require(left.total_arc_length_meters == right.total_arc_length_meters,
-                "the two wheels measured different curve lengths");
-    }
-
-    {
-        // Authored direction is metadata, not the phase authority. Resolving
-        // both inputs to the physical right side before rescanning must make
-        // the complete replacement grid independent of input order.
-        const ProfilePoints descending =
-            MakeSyntheticWheelProfile("synthetic_wheel_reversed", true);
-        const WheelProfileControlNodes forward =
-            rescanning.LayControlNodes(wheel, WheelSide::kRight);
-        const WheelProfileControlNodes backward =
-            rescanning.LayControlNodes(descending, WheelSide::kRight);
-        Require(forward.lateral_meters == backward.lateral_meters &&
-                    forward.vertical_meters == backward.vertical_meters &&
-                    forward.total_arc_length_meters ==
-                        backward.total_arc_length_meters,
-                "authored point order changed the physical-right rescan phase");
-    }
-
-    {
-        // The replacement nodes define a second natural cubic spline, not a
-        // control polygon. Rebuild that spline independently and require every
-        // published outline value and slope to come from it; then show that the
-        // curved fixture is observably different from straight interpolation
-        // between the same replacement nodes.
-        const WheelProfileControlNodes nodes =
-            rescanning.LayControlNodes(wheel, WheelSide::kRight);
-        const NaturalCubicSpline second_pass(nodes.lateral_meters,
-                                             nodes.vertical_meters);
-        double worst_linear_difference = 0.0;
-        for (std::size_t index = 0; index < rescan_outline.station_meters.size();
-             ++index) {
-            const double station = rescan_outline.station_meters[index];
-            Require(rescan_outline.height_meters[index] ==
-                            second_pass.Evaluate(station) &&
-                        rescan_outline.height_slope[index] ==
-                            second_pass.EvaluateFirstDerivative(station),
-                    "the rescan outline did not use its second natural spline");
-            if (station <= nodes.lateral_meters.front() ||
-                station >= nodes.lateral_meters.back()) {
-                continue;
-            }
-            const auto upper = std::upper_bound(nodes.lateral_meters.begin(),
-                                                nodes.lateral_meters.end(),
-                                                station);
-            const std::size_t above =
-                static_cast<std::size_t>(upper - nodes.lateral_meters.begin());
-            const std::size_t below = above - 1;
-            const double parameter =
-                (station - nodes.lateral_meters[below]) /
-                (nodes.lateral_meters[above] - nodes.lateral_meters[below]);
-            const double linear =
-                nodes.vertical_meters[below] +
-                parameter * (nodes.vertical_meters[above] -
-                             nodes.vertical_meters[below]);
-            worst_linear_difference =
-                std::max(worst_linear_difference,
-                         std::abs(rescan_outline.height_meters[index] - linear));
-        }
-        Require(worst_linear_difference > 1.0e-8,
-                "the second natural spline collapsed to a control polygon");
-    }
 
     {
         // The arc-length primitive on its own. A straight segment's length is
@@ -339,17 +182,6 @@ int main() {
             },
             "outside the curve's range", "an arc length beyond the profile");
     }
-
-    RequireRefusal(
-        [&] {
-            const ProfilePoints rail = ProfilePoints::FromAuthoredOrder(
-                ProfileRole::kRail, "synthetic_rail",
-                std::vector<double>{-0.03, 0.0, 0.03},
-                std::vector<double>{0.01, 0.0, 0.01});
-            (void)rescanning.SampleVisibleOutline(rail, WheelSide::kRight,
-                                                  kOutlineSamples);
-        },
-        "is a rail profile", "a rail profile handed to a wheel preparation");
 
     if (failures != 0) {
         return 1;

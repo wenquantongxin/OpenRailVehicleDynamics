@@ -182,10 +182,8 @@ inline auto Members(const configuration::VehicleWheelContactConfiguration& wheel
 }
 
 inline auto Members(const configuration::VehicleContactGeometrySettings& geometry) {
-    const auto& [envelope_bin_width, outline_sample_count, contact_gap_epsilon,
-                 island_merge_gap_tolerance, island_quadrature_stations] = geometry;
-    return std::tie(envelope_bin_width, outline_sample_count, contact_gap_epsilon,
-                    island_merge_gap_tolerance, island_quadrature_stations);
+    const auto& [envelope_bin_width, rail_profile_rescan_step] = geometry;
+    return std::tie(envelope_bin_width, rail_profile_rescan_step);
 }
 
 inline auto Members(const configuration::VehicleNormalContactSettings& normal) {

@@ -113,7 +113,7 @@ void WriteContactObservationColumns(std::ostream& output,
 
 ContactPatchConvention DescribeContactPatchConvention() {
     return {"carrier-projection Track-T axes",
-            "carrier-projection Track-T origin; compliant wheel-surface point P",
+            "carrier-projection Track-T origin; rail material reference point R",
             "one row per patch in contact_patches.tsv",
             "maximum normal force; summary convenience only",
             wheel_rail_contact::kMaxContactPatches};

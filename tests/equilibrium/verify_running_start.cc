@@ -80,12 +80,27 @@ void ExpectCarried(const cfg::MechanicalAssemblyInput& start, const std::string&
     ExpectWheelLoads(*scene.vehicle_system, *scene.initial_context, start, name);
 }
 
-// The stored states are those of SIMPACK's models at 60 km/h, their wheel speeds those of ORVD's
-// former start, which balanced the wheels. Started from them, GZ18 and IRW stay where they stand,
-// run as they did and carry their loads. GZ18's wheels roll at the stored speeds to the last digit;
-// IRW's, which turn alone, roll some 2.6e-6 rad/s slower than they were balanced.
+auto ObserveContacts(const cfg::MechanicalAssemblyInput& start) {
+    const auto scene = cfg::AssembleMechanicalSystem(start);
+    const auto& assembled = *scene.vehicle_system;
+    const auto& system = assembled.system();
+    const auto* contact = assembled.wheel_rail_contact_force_plan();
+    const auto count = static_cast<std::size_t>(contact->interface_count());
+    std::vector<orvd::multibody_model::AppliedBodyWrench> wrenches(count);
+    std::vector<orvd::forces::WheelRailContactInterfaceObservation> seen(count);
+    contact->CalcAppliedForcesAndObservations(
+        system.GetMultibodyComponentView(*scene.initial_context, system.multibody_component())
+            .context(),
+        *contact->CreateWorkspace(),
+        scene.initial_context->wheel_rail_projection_station_hints_meters(),
+        scene.initial_context->nominal_rail_offsets_meters(), wrenches, seen);
+    return seen;
+}
+
+// Both vehicles start at their stored poses. Verify rolling at the actual
+// contact point of each wheel, including independently turning wheels.
 void CheckAgainstStoredStates(const std::filesystem::path& root) {
-    for (const auto& [vehicle, spin_tolerance] : {std::pair{"gz18", 0.0}, std::pair{"irw", 3e-6}}) {
+    for (const auto* vehicle : {"gz18", "irw"}) {
         const std::string name(vehicle);
         const auto stored = LibraryVehicle(root, vehicle);
         const auto start = SolveRunningStart(stored, kSpeed);
@@ -95,15 +110,21 @@ void CheckAgainstStoredStates(const std::filesystem::path& root) {
             const auto& found = OnTrack(start, expected.body_name);
             const std::string body = name + ": " + expected.body_name;
             ExpectNear((Velocity(found) - Velocity(expected)).norm(), 0.0, 1e-9, body + " in speed");
-            ExpectNear((Turning(found) - Turning(expected)).norm(), 0.0, spin_tolerance,
-                       body + " in turning");
+            ExpectNear((Turning(found) - Turning(expected)).norm(), 0.0, 1e-11, body + " in turning");
         }
-        const auto& joints = stored.blocks.front().revolute_joints;
-        for (std::size_t i = 0; i < joints.size(); ++i)
-            ExpectNear(start.blocks.front().revolute_joints[i].angular_rate_radians_per_second,
-                       joints[i].angular_rate_radians_per_second, spin_tolerance,
-                       name + ": the rate of " + joints[i].joint_name);
+        if (name == "gz18") {
+            // SIMPACK Vehicle Globals at 60 km/h with the wheels already rolling.
+            constexpr double spin = 39.6596891614061;
+            for (const auto& joint : start.blocks.front().revolute_joints)
+                ExpectNear(joint.angular_rate_radians_per_second, spin, 1e-7,
+                           "axlebox counter-rotation at " + joint.joint_name);
+        }
         ExpectCarried(start, name);
+        for (const auto& wheel : ObserveContacts(start)) {
+            Expect(wheel.contact_patch_count == 1, "one patch per wheel at the level start");
+            ExpectNear(wheel.patches[0].longitudinal_creepage, 0.0, 1e-13,
+                       name + ": each wheel rolls at its rail reference point");
+        }
     }
 }
 
@@ -162,19 +183,7 @@ void CheckSetByLastDeclared(const std::filesystem::path& root) {
                "the first two interfaces are not those of the changed wheel pair");
         if (left_last) std::swap(interfaces[0], interfaces[1]);
         const auto start = SolveRunningStart(input, kSpeed);
-        const auto scene = cfg::AssembleMechanicalSystem(start);
-        const auto& assembled = *scene.vehicle_system;
-        const auto& system = assembled.system();
-        const auto* contact = assembled.wheel_rail_contact_force_plan();
-        const auto count = static_cast<std::size_t>(contact->interface_count());
-        std::vector<orvd::multibody_model::AppliedBodyWrench> wrenches(count);
-        std::vector<orvd::forces::WheelRailContactInterfaceObservation> seen(count);
-        contact->CalcAppliedForcesAndObservations(
-            system.GetMultibodyComponentView(*scene.initial_context, system.multibody_component())
-                .context(),
-            *contact->CreateWorkspace(),
-            scene.initial_context->wheel_rail_projection_station_hints_meters(),
-            scene.initial_context->nominal_rail_offsets_meters(), wrenches, seen);
+        const auto seen = ObserveContacts(start);
         const std::string order = left_last ? "right, left" : "left, right";
         ExpectNear(seen[1].patches[0].longitudinal_creepage, 0.0, 1e-9,
                    "declared " + order + ", the last wheel rolls");

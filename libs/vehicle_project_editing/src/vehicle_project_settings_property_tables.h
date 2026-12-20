@@ -360,22 +360,10 @@ constexpr auto PropertiesOfSettingsRecord(
          {"Envelope bin width", "包络分箱宽度"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::geometry, &Geometry::envelope_bin_width_meters>())},
-        {"geometry.outline_sample_count",
-         {"Outline sample count", "轮廓采样点数"},
+        {"geometry.rail_profile_rescan_step_meters",
+         {"Rail profile resampling step", "钢轨型面重采样步长"},
          ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::geometry, &Geometry::outline_sample_count>())},
-        {"geometry.contact_gap_epsilon_meters",
-         {"Contact gap tolerance", "接触间隙容差"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::geometry, &Geometry::contact_gap_epsilon_meters>())},
-        {"geometry.island_merge_gap_tolerance_meters",
-         {"Contact island merging tolerance", "接触区域合并间隙容差"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::geometry, &Geometry::island_merge_gap_tolerance_meters>())},
-        {"geometry.island_quadrature_stations",
-         {"Integration stations per contact island", "每个接触区域的积分站数"},
-         ReadOnlySettingsMember<Record>(
-             SettingsMember<&Record::geometry, &Geometry::island_quadrature_stations>())},
+             SettingsMember<&Record::geometry, &Geometry::rail_profile_rescan_step_meters>())},
         {"normal.penetration_equivalence_factor",
          {"Equivalent penetration factor", "等效压入系数"},
          ReadOnlySettingsMember<Record>(
@@ -433,7 +421,7 @@ constexpr auto PropertiesOfSettingsRecord(
              SettingsToken(SettingsMember<&Record::creep_coefficients_outside_table>(),
                            kOutsideTableRuleTokens))},
         {"wheel_profile_preprocessing.equal_arc_length_rescan_step_meters",
-         {"Wheel profile resampling step", "车轮型面等弧长重采样步长"},
+         {"Wheel profile resampling step", "车轮型面重采样步长"},
          ReadOnlySettingsMember<Record>(
              SettingsMember<&Record::wheel_profile_preprocessing,
                             &Preprocessing::equal_arc_length_rescan_step_meters>())},

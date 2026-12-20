@@ -77,6 +77,8 @@ struct WheelDrawing {
 };
 
 struct SectionFrameDrawing {
+    // The sloped profile can be offset longitudinally from this station.
+    double track_station_meters;
     Eigen::Vector3d origin;
     Eigen::Matrix3d rotation;
 };

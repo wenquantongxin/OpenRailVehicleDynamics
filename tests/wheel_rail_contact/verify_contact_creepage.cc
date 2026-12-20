@@ -68,7 +68,7 @@ int main() {
         // The frame is a pure roll: orthonormal, right-handed, and its third
         // column is the normal.
         for (const double angle : {0.0, 0.025, -0.4, 1.2}) {
-            const ContactFrame frame = MakeContactFrame(angle);
+            const ContactFrame frame = MakeContactFrame(Eigen::Matrix3d::Identity(), angle);
             const Eigen::Matrix3d product = frame.rotation_track_from_contact.transpose() *
                                             frame.rotation_track_from_contact;
             Require((product - Eigen::Matrix3d::Identity()).cwiseAbs().maxCoeff() <
@@ -96,7 +96,7 @@ int main() {
         // Pure rolling: no relative motion at the contact, no creepage.
         const Creepages creepages =
             ComputeCreepages(Rolling(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()),
-                             MakeContactFrame(0.02), kRollingRadius, configuration);
+                             MakeContactFrame(Eigen::Matrix3d::Identity(), 0.02), kRollingRadius, configuration);
         Require(creepages.longitudinal == 0.0 && creepages.lateral == 0.0 &&
                     creepages.spin_per_meter == 0.0,
                 "pure rolling produced a creepage");
@@ -113,7 +113,7 @@ int main() {
         for (const double angle : {0.0, 0.3, -0.7}) {
             const Creepages creepages =
                 ComputeCreepages(Rolling(slip, Eigen::Vector3d::Zero()),
-                                 MakeContactFrame(angle), kRollingRadius,
+                                 MakeContactFrame(Eigen::Matrix3d::Identity(), angle), kRollingRadius,
                                  configuration);
             RequireClose(creepages.longitudinal, 0.02 / kSpeed, 1.0e-15,
                          "the longitudinal creepage is not the longitudinal slip "
@@ -133,7 +133,7 @@ int main() {
         const Eigen::Vector3d slip(0.0, 0.03, 0.01);
         const Eigen::Vector3d spin(0.0, -39.66, 0.5);
         const Creepages creepages =
-            ComputeCreepages(Rolling(slip, spin), MakeContactFrame(angle),
+            ComputeCreepages(Rolling(slip, spin), MakeContactFrame(Eigen::Matrix3d::Identity(), angle),
                              kRollingRadius, configuration);
         RequireClose(creepages.lateral,
                      (std::cos(angle) * slip.y() + std::sin(angle) * slip.z()) /
@@ -158,7 +158,7 @@ int main() {
             Rolling(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
         motion.wheel_pitch_rate_radians_per_second *= 1.01;
         const Creepages creepages = ComputeCreepages(
-            motion, MakeContactFrame(0.0), kRollingRadius, configuration);
+            motion, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius, configuration);
         RequireClose(creepages.reference_speed_meters_per_second,
                      0.5 * (kSpeed + 1.01 * kSpeed), 1.0e-15,
                      "the reference speed is not the mean of the travel and rim "
@@ -173,7 +173,7 @@ int main() {
             Rolling(Eigen::Vector3d(0.001, 0.0, 0.0), Eigen::Vector3d::Zero());
         crawling.arc_rate_meters_per_second = 0.001;
         crawling.wheel_pitch_rate_radians_per_second = -0.001 / kRollingRadius;
-        const Creepages slow = ComputeCreepages(crawling, MakeContactFrame(0.0),
+        const Creepages slow = ComputeCreepages(crawling, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0),
                                                 kRollingRadius, configuration);
         RequireClose(slow.reference_speed_meters_per_second,
                      configuration.minimum_reference_speed_meters_per_second, 0.0,
@@ -182,7 +182,7 @@ int main() {
         ContactRelativeMotion stopped = crawling;
         stopped.arc_rate_meters_per_second = 0.0;
         stopped.wheel_pitch_rate_radians_per_second = 0.0;
-        const Creepages still = ComputeCreepages(stopped, MakeContactFrame(0.0),
+        const Creepages still = ComputeCreepages(stopped, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0),
                                                  kRollingRadius, configuration);
         RequireClose(still.reference_speed_meters_per_second,
                      configuration.minimum_reference_speed_meters_per_second, 0.0,
@@ -192,7 +192,7 @@ int main() {
         reversing.arc_rate_meters_per_second = -0.001;
         reversing.wheel_pitch_rate_radians_per_second = 0.001 / kRollingRadius;
         const Creepages backwards = ComputeCreepages(
-            reversing, MakeContactFrame(0.0), kRollingRadius, configuration);
+            reversing, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius, configuration);
         RequireClose(backwards.reference_speed_meters_per_second,
                      -configuration.minimum_reference_speed_meters_per_second, 0.0,
                      "a reversing contact was not floored the other way");
@@ -204,7 +204,7 @@ int main() {
         ContactRelativeMotion above = crawling;
         above.arc_rate_meters_per_second = 0.02;
         above.wheel_pitch_rate_radians_per_second = -0.02 / kRollingRadius;
-        RequireClose(ComputeCreepages(above, MakeContactFrame(0.0), kRollingRadius,
+        RequireClose(ComputeCreepages(above, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius,
                                       configuration)
                          .reference_speed_meters_per_second,
                      0.02, 0.0, "a contact above the floor was floored anyway");
@@ -215,7 +215,7 @@ int main() {
         // while approaching. With the vertical pointing down, a wheel settling
         // onto the rail has a positive vertical velocity and must give a
         // positive closing speed.
-        const ContactFrame frame = MakeContactFrame(0.02);
+        const ContactFrame frame = MakeContactFrame(Eigen::Matrix3d::Identity(), 0.02);
         const ContactRelativeMotion settling =
             Rolling(Eigen::Vector3d(0.0, 0.0, 0.05), Eigen::Vector3d::Zero());
         Require(ComputeNormalApproachSpeed(settling, frame) > 0.0,
@@ -233,7 +233,7 @@ int main() {
 
     {
         // Both run once per patch per derivative evaluation.
-        const ContactFrame frame = MakeContactFrame(0.025);
+        const ContactFrame frame = MakeContactFrame(Eigen::Matrix3d::Identity(), 0.025);
         const ContactRelativeMotion motion =
             Rolling(Eigen::Vector3d(0.01, 0.02, 0.003),
                     Eigen::Vector3d(0.1, -39.66, 0.4));

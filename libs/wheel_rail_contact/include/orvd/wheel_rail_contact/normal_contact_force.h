@@ -17,12 +17,9 @@
 // same number, and using one where the other belongs gives a force wrong by a
 // factor near two.
 //
-// The bridge is to replace the overlap's cross-section with the circular
-// segment of the same area on the same chord, take that segment's height, and
-// scale it. The scale factor is the reciprocal of the shape factor a full
-// strip-wise solve of the same patch would produce, held constant here rather
-// than recomputed per patch — which is exactly the approximation this contact
-// law is, and the reason it is fast enough to run inside an integrator.
+// EEC relates the area A of the overlap and its width w along the rail to
+// an equivalent height h by A = 2 w h / 3 + h³ / (2 w). A fixed factor scales
+// that height into the approach used in the Hertz solution.
 //
 // ## What the two semi-axes are, and why they are not sorted
 //
@@ -54,9 +51,7 @@ struct ContactMaterial {
 
 struct NormalContactConfiguration {
     ContactMaterial material;
-    // The factor turning the equal-area segment's height into the approach
-    // Hertz's solution wants. See the header note: it is the reciprocal of a
-    // shape factor, held constant instead of solved per patch.
+    // Ratio of the Hertz approach to the equivalent height.
     double penetration_equivalence_factor{1.8181818181818181};
     // The reference pair the damping coefficient is scaled from. Only their
     // ratio and the square root matter: the coefficient is
@@ -71,22 +66,10 @@ struct NormalContactConfiguration {
 
 // The shape of one overlap, as the geometry measured it.
 struct NormalContactGeometry {
-    // The overlap's cross-sectional area and the wheel's arc across it. These
-    // two together fix the equivalent penetration; nothing else does.
+    // Cross-sectional area of the overlap and its width along the rail profile.
     double cross_section_area_square_meters{0.0};
     double arc_width_meters{0.0};
-    // How far the overlap reaches along the running direction. Zero or a
-    // non-finite value means the three-dimensional resolver could not measure
-    // it; the law then keeps the analytic baseline described below.
     double longitudinal_length_meters{0.0};
-    // The deepest vertical overlap. It gates the whole evaluation and is the
-    // penetration in the analytic longitudinal baseline.
-    double vertical_penetration_meters{0.0};
-    // The local rolling radius and common-normal angle. The GZ18 reference
-    // semantics use R_eff = R / |cos(delta)| in the analytic baseline. A
-    // successfully resolved three-dimensional length overrides that baseline.
-    double rolling_radius_meters{0.0};
-    double common_normal_angle_radians{0.0};
 };
 
 struct NormalContactResult {
@@ -114,12 +97,6 @@ struct NormalContactResult {
     // The greatest pressure in the patch, at its centre.
     double maximum_pressure_pascals{0.0};
 
-    // True exactly when the force law used
-    // 2*sqrt(2*(R/|cos(delta)|)*penetration) because the three-dimensional
-    // longitudinal extent was unavailable. It is a per-patch observation, not
-    // a cumulative run statistic.
-    bool used_analytic_longitudinal_length_fallback{false};
-
     // Whether the patch produced any force at all. False means one of the
     // validity gates rejected it, and every number above is zero.
     bool in_contact{false};
@@ -137,29 +114,6 @@ struct NormalContactResult {
 // four iterations at the eccentricities a rail contact produces.
 [[nodiscard]] double CompleteEllipticIntegralFirstKind(double parameter);
 
-// The area of a circular segment of the given chord and height.
-//
-// Exposed because the inversion below is a bisection on it, and a caller
-// checking that inversion should check it against this rather than against a
-// shallow-segment approximation. The approximation `2·chord·height/3` differs
-// by about 6e-5 relative at the depths a rail contact reaches, which is far
-// more than the inversion's own tolerance.
-[[nodiscard]] double CircularSegmentArea(double height_meters, double chord_meters);
-
-// The height of the circular segment with the given chord and area.
-//
-// Bisection, because the forward map has no elementary inverse. The bracket
-// starts just above zero rather than at zero: the segment's radius divides by
-// the height, so a height of exactly zero has no circle through it.
-//
-// Two limits worth knowing rather than guarding: an area larger than the widest
-// segment on that chord returns the chord itself, and a segment shallower than
-// about three parts in a billion of the chord cannot be resolved at all,
-// because the cosine of its half-angle rounds to one. Both are far outside what
-// a real contact produces.
-[[nodiscard]] double SolveCircularSegmentHeight(double chord_meters,
-                                                double area_square_meters);
-
 class NormalContactLaw {
   public:
     // Throws std::invalid_argument when a material or reference constant is not
@@ -170,12 +124,8 @@ class NormalContactLaw {
     // `approach_speed_meters_per_second` is positive while the two bodies close
     // on each other along the contact normal, negative while they separate.
     //
-    // Allocates nothing. A patch with no positive depth, area, width or local
-    // rolling radius comes back with `in_contact` false and every number zero:
-    // stopping contact is an ordinary event. If the three-dimensional
-    // longitudinal length is unavailable, the law retains its analytic
-    // baseline and marks the result rather than performing another geometry
-    // evaluation.
+    // Allocates nothing. A nonpositive or nonfinite area, width or length
+    // gives an empty result.
     [[nodiscard]] NormalContactResult Solve(
         const NormalContactGeometry& geometry,
         double approach_speed_meters_per_second) const;

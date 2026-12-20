@@ -434,7 +434,7 @@ void VerifyWheelRadiusReachesPreview(const ReferenceVehicle& gz18) {
         "finite", "an infinite nominal rolling radius");
 }
 
-// Measure the gauge across the displayed polylines, independently of the datum calculation.
+// Verify the placement and simplification of both displayed rail profiles.
 void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem::path& data_root) {
     namespace contact = wheel_rail_contact;
     constexpr auto settings = ProjectSettings::kTrackCrossSection;
@@ -453,13 +453,17 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
             session.SetSubjectProperty(settings, "gauge_measuring_depth_meters", depth).has_value(),
         "could not edit the gauge and its measuring depth");
     editing_verification::RequireCheckPasses(session, "edited cross section");
-    const auto& project = session.project();
+    section.track_gauge_meters = gauge;
+    section.gauge_measuring_depth_meters = depth;
+    Require(session.project().track->cross_section == section, "the gauge edits were lost");
     const auto& rails = session.preview()->swept_sections;
     const auto& contact_plan = *session.checked_assembly()->vehicle_system().wheel_rail_contact_force_plan();
     Require(rails.size() == 2, "the cross section must draw both rails");
-    const auto face = [&](const auto& points, contact::WheelSide side) {
+    const auto check_rail = [&](const auto& points, contact::WheelSide side) {
         const auto& pose = contact_plan.pose_constants(side);
-        const auto profile = project.track->cross_section.rail_profile.ResolveForSide(side);
+        Require(pose.rail_lateral_datum_meters == section.LayRail(side).datum.lateral_datum_meters,
+                "the contact plan lost the edited gauge");
+        const auto profile = section.rail_profile.ResolveForSide(side);
         const double c = std::cos(pose.rail_roll_radians), s = std::sin(pose.rail_roll_radians);
         const auto physical = [&](std::size_t i) -> Eigen::Vector2d {
             const auto y = profile.lateral_meters()[i], z = profile.vertical_meters()[i];
@@ -481,22 +485,25 @@ void VerifyEditedGauge(const ReferenceVehicle& reference, const std::filesystem:
         }
         Require(index + 1 == profile.size(),
                 "drawn rail stops before the end of the solver profile");
-        const double level =
-            (*std::ranges::min_element(points, {}, [](auto p) { return p[1]; }))[1] + depth;
-        std::vector<double> crossings;
-        for (std::size_t i = 1; i < points.size(); ++i) {
-            const auto [y0, z0] = points[i - 1];
-            const auto [y1, z1] = points[i];
-            if ((z0 < level) != (z1 < level))
-                crossings.push_back(std::lerp(y0, y1, (level - z0) / (z1 - z0)));
+        // Simplifying the measured polyline must retain both vertices of
+        // each segment through the gauge plane. The actual gauge is set on
+        // the continuous section, whose face can lie between those vertices.
+        double crown = physical(0).y();
+        for (std::size_t i = 1; i < profile.size(); ++i)
+            crown = std::min(crown, physical(i).y());
+        const auto drawn = [&](const Eigen::Vector2d& v) {
+            return std::ranges::any_of(points, [&](const auto& p) {
+                return (v - Eigen::Vector2d{p[0], p[1]}).norm() < 1e-14;
+            });
+        };
+        for (std::size_t i = 1; i < profile.size(); ++i) {
+            const auto a = physical(i - 1), b = physical(i);
+            if ((a.y() < crown + depth) != (b.y() < crown + depth))
+                Require(drawn(a) && drawn(b), "the drawing lost a gauge-plane segment");
         }
-        Require(!crossings.empty(), "the rail does not cross the measuring plane");
-        return side == contact::WheelSide::kLeft ? std::ranges::max(crossings)
-                                                 : std::ranges::min(crossings);
     };
-    const double measured =
-        face(rails[1], contact::WheelSide::kRight) - face(rails[0], contact::WheelSide::kLeft);
-    Require(std::abs(measured - gauge) < 1e-14, "the edited gauge differs from the drawn gauge");
+    check_rail(rails[0], contact::WheelSide::kLeft);
+    check_rail(rails[1], contact::WheelSide::kRight);
     for (const auto& [field, value] :
          {std::pair{"track_gauge_meters", 0.0}, std::pair{"gauge_measuring_depth_meters", 1.0}}) {
         Require(session.SetSubjectProperty(settings, field, value).has_value(),
@@ -705,7 +712,7 @@ void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
                 ": the editable settings properties are not exactly the contract's");
 
     const PropertyReading count = ReadingOf(session.project(), ProjectSettings::kContactComputation,
-                                            "geometry.outline_sample_count");
+                                            "tangential.longitudinal_cells");
     const PropertyReading rule = ReadingOf(session.project(), ProjectSettings::kContactComputation,
                                            "creep_coefficients_outside_table");
     const PropertyReading identity =
@@ -713,7 +720,7 @@ void VerifyReadOnlySettings(const ReferenceVehicle& reference) {
     Require(count.description.value_kind == PropertyValueKind::kNumber &&
                 std::get<double>(*count.value) ==
                     static_cast<double>(
-                        reference.contact_record.computation.geometry.outline_sample_count) &&
+                        reference.contact_record.computation.tangential.longitudinal_cells) &&
                 rule.description.value_kind == PropertyValueKind::kToken &&
                 identity.description.value_kind == PropertyValueKind::kText &&
                 std::get<PropertyText>(*identity.value).text == reference.definition.vehicle_name,

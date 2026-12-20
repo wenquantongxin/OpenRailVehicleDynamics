@@ -47,10 +47,7 @@ struct VehicleWheelContactConfiguration {
 
 struct VehicleContactGeometrySettings {
     double envelope_bin_width_meters{};
-    std::size_t outline_sample_count{};
-    double contact_gap_epsilon_meters{};
-    double island_merge_gap_tolerance_meters{};
-    std::size_t island_quadrature_stations{};
+    double rail_profile_rescan_step_meters{};
 };
 
 struct VehicleNormalContactSettings {

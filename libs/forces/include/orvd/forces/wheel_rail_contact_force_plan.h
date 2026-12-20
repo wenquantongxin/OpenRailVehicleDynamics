@@ -64,9 +64,9 @@ struct WheelRailContactInterfaceDefinition {
 // wrench. The carrier track frame is Track-T evaluated at the interface's
 // projection carrier station; its origin, rather than the effective rail-profile
 // station, is also the point-coordinate origin below. The contact point is the
-// compliant wheel-surface point P. Local Tx/Ty and dimensionless longitudinal/
-// lateral creepages remain attached to their own contact frame; the angle is
-// the pure roll from that frame into the carrier Track-T axes. The patch ordinal
+// rail material reference point. Local Tx/Ty and creepages are resolved in
+// the three-dimensional contact frame. The reported angle describes its
+// normal projected into the carrier track cross-section. The patch ordinal
 // is its position in this fixed array for one evaluation, not a persistent
 // identity over time.
 struct WheelRailContactPatchObservation {
@@ -183,7 +183,7 @@ class WheelRailContactForceWorkspace {
         // or structure padding. One changed bit, including the sign of zero,
         // is a miss.
         bool valid{false};
-        std::array<std::uint64_t, 37> input_key{};
+        std::array<std::uint64_t, 36> input_key{};
         wheel_rail_contact::WheelRailContactResult result;
     };
 

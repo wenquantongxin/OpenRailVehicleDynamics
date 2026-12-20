@@ -41,7 +41,6 @@ WheelRailPoseConstants MakePoseConstants(const RailGaugeDatum& rail_gauge_datum,
                                           ? wheel.wheel_lateral_datum_magnitude_meters
                                           : -wheel.wheel_lateral_datum_magnitude_meters,
         .nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters,
-        .apply_pitch_correction = true,
     };
 }
 
@@ -62,11 +61,7 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
         cross_section.geometry_rail_cant_radians);
     geometry.nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters;
     geometry.envelope_bin_width_meters = settings.geometry.envelope_bin_width_meters;
-    geometry.outline_sample_count = settings.geometry.outline_sample_count;
-    geometry.contact_gap_epsilon_meters = settings.geometry.contact_gap_epsilon_meters;
-    geometry.island_merge_gap_tolerance_meters =
-        settings.geometry.island_merge_gap_tolerance_meters;
-    geometry.island_quadrature_stations = settings.geometry.island_quadrature_stations;
+    geometry.rail_profile_rescan_step_meters = settings.geometry.rail_profile_rescan_step_meters;
     const wheel_rail_contact::WheelRailContactConfiguration contact_configuration{
         .geometry = geometry,
         .normal =

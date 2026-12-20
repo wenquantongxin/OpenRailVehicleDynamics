@@ -1860,9 +1860,8 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
                                      : wheel_rail_contact::WheelSide::kRight;
             const auto& nominal = nominal_contact.pose_constants(side);
             const auto& frames = drawing.section_frames[i];
-            // On this horizontal straight the world X of the profile origin is its exact station.
             for (const auto& frame : frames) {
-                const auto station = frame.origin.x();
+                const auto station = frame.track_station_meters;
                 const auto base = line.EvaluateTrackFrame(station).pose();
                 const auto rail = wheel_rail_contact::PlaceRailSectionAtStation(
                     nominal, side,
@@ -1939,9 +1938,10 @@ void VerifySpatialFieldDrawings(const ReferenceVehicle& vehicle,
         const auto& constants = nominal_contact.pose_constants(side);
         for (double station = 23.; station < 30.; station += 0.005) {
             const auto high = std::ranges::lower_bound(frames, station, {},
-                                                       [](const auto& f) { return f.origin.x(); });
+                                                       [](const auto& f) { return f.track_station_meters; });
             const auto& low = *std::prev(high);
-            const double t = (station - low.origin.x()) / (high->origin.x() - low.origin.x());
+            const double t = (station - low.track_station_meters) /
+                             (high->track_station_meters - low.track_station_meters);
             const auto rail =
                 wheel_rail_contact::PlaceRailSectionAtStation(constants, side, &field, station);
             for (const auto [y, z] : drawing.swept_sections[i]) {

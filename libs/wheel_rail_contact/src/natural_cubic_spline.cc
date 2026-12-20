@@ -45,129 +45,79 @@ bool SpacingsAreUniform(std::span<const double> spacings) {
     return true;
 }
 
-// Thomas elimination without pivoting. Row i reads
-// sub[i]*x[i-1] + diagonal[i]*x[i] + super[i]*x[i+1] = right_hand_side[i].
-std::vector<double> SolveTridiagonal(std::span<const double> sub,
-                                     std::span<const double> diagonal,
-                                     std::span<const double> super,
-                                     std::span<const double> right_hand_side) {
-    const std::size_t rows = diagonal.size();
-    std::vector<double> solution(rows, 0.0);
-    if (rows == 1) {
-        if (std::abs(diagonal[0]) < kSingularPivot) {
-            RejectSingular(" at row 0");
-        }
-        solution[0] = right_hand_side[0] / diagonal[0];
-        return solution;
-    }
+struct Row {
+    double lower, diagonal, upper, rhs;
+};
 
-    std::vector<double> super_prime(rows, 0.0);
-    std::vector<double> right_prime(rows, 0.0);
-    if (std::abs(diagonal[0]) < kSingularPivot) {
-        RejectSingular(" at row 0");
-    }
-    super_prime[0] = super[0] / diagonal[0];
-    right_prime[0] = right_hand_side[0] / diagonal[0];
-    for (std::size_t row = 1; row < rows; ++row) {
-        const double pivot = diagonal[row] - sub[row] * super_prime[row - 1];
-        if (std::abs(pivot) < kSingularPivot) {
-            RejectSingular("");
+// Thomas elimination. Generate each row once, storing the reduced right-hand
+// side in the solution. A moving profile reuses both buffers at every pose.
+void SolveTridiagonal(std::span<double> solution, std::span<double> upper, auto row) {
+    for (std::size_t i = 0; i < solution.size(); ++i) {
+        auto [a, b, c, rhs] = row(i);
+        if (i > 0) {
+            b -= a * upper[i - 1];
+            rhs -= a * solution[i - 1];
         }
-        super_prime[row] = (row + 1 < rows) ? (super[row] / pivot) : 0.0;
-        right_prime[row] =
-            (right_hand_side[row] - sub[row] * right_prime[row - 1]) / pivot;
+        if (std::abs(b) < kSingularPivot) RejectSingular(i == 0 ? " at row 0" : "");
+        upper[i] = c / b;
+        solution[i] = rhs / b;
     }
-
-    solution[rows - 1] = right_prime[rows - 1];
-    for (std::size_t row = rows - 1; row-- > 0;) {
-        solution[row] = right_prime[row] - super_prime[row] * solution[row + 1];
+    for (std::size_t i = solution.size(); i > 1; --i) {
+        solution[i - 2] -= upper[i - 2] * solution[i - 1];
     }
-    return solution;
 }
 
-// Equally spaced knots: the natural boundary condition is expressible directly
-// in slopes, so the system is solved for what the segment form wants and no
-// moment ever appears. Its diagonal does not depend on the spacing, which is
-// why this path survives spacings the general one refuses.
-std::vector<double> SolveNodalSlopesUniform(std::span<const double> values,
-                                            double spacing) {
-    const std::size_t count = values.size();
-    if (count == 2) {
-        const double slope = (values[1] - values[0]) / spacing;
-        return {slope, slope};
+// On a uniform grid solve for slopes directly, keeping the pivot independent
+// of the spacing. On a general grid solve for the interior second derivatives.
+void SolveNodalSlopes(std::span<const double> z, std::span<const double> h, bool uniform,
+                      std::span<double> slopes, std::span<double> scratch) {
+    const auto n = z.size();
+    if (n == 2) {
+        slopes[0] = slopes[1] = (z[1] - z[0]) / h[0];
+        return;
+    }
+    const auto upper = scratch.first(n);
+    if (uniform) {
+        const double inverse = 1.0 / h[0];
+        SolveTridiagonal(slopes, upper, [&](std::size_t i) -> Row {
+            if (i == 0) return {0, 2, 1, 3 * (z[1] - z[0]) * inverse};
+            if (i == n - 1) return {1, 2, 0, 3 * (z[i] - z[i - 1]) * inverse};
+            return {1, 4, 1, 3 * (z[i + 1] - z[i - 1]) * inverse};
+        });
+        return;
     }
 
-    std::vector<double> sub(count, 1.0);
-    std::vector<double> diagonal(count, 4.0);
-    std::vector<double> super(count, 1.0);
-    std::vector<double> right_hand_side(count, 0.0);
-    sub[0] = 0.0;
-    diagonal[0] = 2.0;
-    diagonal[count - 1] = 2.0;
-    super[count - 1] = 0.0;
-
-    const double inverse_spacing = 1.0 / spacing;
-    right_hand_side[0] = 3.0 * (values[1] - values[0]) * inverse_spacing;
-    for (std::size_t node = 1; node + 1 < count; ++node) {
-        right_hand_side[node] =
-            3.0 * (values[node + 1] - values[node - 1]) * inverse_spacing;
+    const auto moments = scratch.subspan(n, n);
+    moments.front() = moments.back() = 0.0;
+    SolveTridiagonal(moments.subspan(1, n - 2), upper, [&](std::size_t i) -> Row {
+        const double before = h[i], after = h[i + 1];
+        const double forward = (z[i + 2] - z[i + 1]) / after;
+        const double backward = (z[i + 1] - z[i]) / before;
+        return {before, 2 * (before + after), after, 6 * (forward - backward)};
+    });
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        slopes[i] = (z[i + 1] - z[i]) / h[i] - h[i] / 6 * (2 * moments[i] + moments[i + 1]);
     }
-    right_hand_side[count - 1] =
-        3.0 * (values[count - 1] - values[count - 2]) * inverse_spacing;
-
-    return SolveTridiagonal(sub, diagonal, super, right_hand_side);
-}
-
-// Unequally spaced knots: the classical moment system over the interior nodes.
-// The natural boundary condition is imposed by leaving the two end moments out
-// of the system rather than by adding rows for them, so they are exactly zero.
-std::vector<double> SolveNodalSlopesGeneral(std::span<const double> values,
-                                            std::span<const double> spacings) {
-    const std::size_t count = values.size();
-    std::vector<double> moments(count, 0.0);
-    if (count > 2) {
-        const std::size_t interior = count - 2;
-        std::vector<double> sub(interior, 0.0);
-        std::vector<double> diagonal(interior, 0.0);
-        std::vector<double> super(interior, 0.0);
-        std::vector<double> right_hand_side(interior, 0.0);
-        for (std::size_t row = 0; row < interior; ++row) {
-            const std::size_t node = row + 1;
-            const double before = spacings[node - 1];
-            const double after = spacings[node];
-            sub[row] = (row > 0) ? before : 0.0;
-            diagonal[row] = 2.0 * (before + after);
-            super[row] = (row + 1 < interior) ? after : 0.0;
-            const double forward_slope = (values[node + 1] - values[node]) / after;
-            const double backward_slope = (values[node] - values[node - 1]) / before;
-            right_hand_side[row] = 6.0 * (forward_slope - backward_slope);
-        }
-        const std::vector<double> interior_moments =
-            SolveTridiagonal(sub, diagonal, super, right_hand_side);
-        for (std::size_t row = 0; row < interior; ++row) {
-            moments[row + 1] = interior_moments[row];
-        }
-    }
-
-    std::vector<double> slopes(count, 0.0);
-    for (std::size_t node = 0; node + 1 < count; ++node) {
-        const double spacing = spacings[node];
-        const double rise = values[node + 1] - values[node];
-        slopes[node] = rise / spacing -
-                       (spacing / 6.0) * (2.0 * moments[node] + moments[node + 1]);
-    }
-    const double last_spacing = spacings[count - 2];
-    const double last_rise = values[count - 1] - values[count - 2];
-    slopes[count - 1] =
-        last_rise / last_spacing +
-        (last_spacing / 6.0) * (moments[count - 2] + 2.0 * moments[count - 1]);
-    return slopes;
+    slopes.back() = (z.back() - z[n - 2]) / h.back() + h.back() / 6 * moments[n - 2];
 }
 
 }  // namespace
 
 NaturalCubicSpline::NaturalCubicSpline(std::span<const double> knots,
                                        std::span<const double> values) {
+    std::vector<double> scratch(3 * knots.size());
+    Fit(knots, values, scratch);
+}
+
+void NaturalCubicSpline::Reserve(std::size_t count) {
+    knots_.reserve(count);
+    values_.reserve(count);
+    nodal_slopes_.reserve(count);
+    segments_.reserve(count - 1);
+}
+
+void NaturalCubicSpline::Fit(std::span<const double> knots, std::span<const double> values,
+                             std::span<double> scratch) {
     if (knots.size() != values.size()) {
         Reject("the knots and the values must have the same length, but there are " +
                std::to_string(knots.size()) + " and " +
@@ -189,7 +139,7 @@ NaturalCubicSpline::NaturalCubicSpline(std::span<const double> knots,
     }
 
     const std::size_t count = knots.size();
-    std::vector<double> spacings(count - 1, 0.0);
+    const auto spacings = scratch.first(count - 1);
     for (std::size_t node = 0; node + 1 < count; ++node) {
         const double spacing = knots[node + 1] - knots[node];
         if (!(spacing > 0.0)) {
@@ -207,11 +157,11 @@ NaturalCubicSpline::NaturalCubicSpline(std::span<const double> knots,
     if (is_uniform_) {
         uniform_spacing_ = spacings.front();
         inverse_uniform_spacing_ = 1.0 / uniform_spacing_;
-        nodal_slopes_ = SolveNodalSlopesUniform(values_, uniform_spacing_);
     } else {
         knots_.assign(knots.begin(), knots.end());
-        nodal_slopes_ = SolveNodalSlopesGeneral(values_, spacings);
     }
+    nodal_slopes_.resize(count);
+    SolveNodalSlopes(values, spacings, is_uniform_, nodal_slopes_, scratch.subspan(count));
 
     segments_.resize(count - 1);
     for (std::size_t segment = 0; segment + 1 < count; ++segment) {

@@ -73,8 +73,7 @@ std::unique_ptr<contact::WheelRailContactRuntimePersonality> MakePersonality() {
     contact::WheelRailContactConfiguration configuration{
         .geometry = contact::ContactGeometryConfiguration(0.0)};
     configuration.geometry.nominal_rolling_radius_meters = kRadius;
-    configuration.geometry.outline_sample_count = 1000;
-    configuration.geometry.island_quadrature_stations = 120;
+    configuration.geometry.rail_profile_rescan_step_meters = 0.0005;
     configuration.tangential.longitudinal_cells = 21;
     configuration.tangential.lateral_strips = 21;
     configuration.tangential.refinement_width = 0.01;

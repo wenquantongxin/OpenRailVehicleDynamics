@@ -889,7 +889,7 @@ add_test(NAME verify_track_geometry_json_loading
             ${CMAKE_CURRENT_BINARY_DIR}/configuration-fixtures)
 
 # G52a's profile layer: the two interpolants a surface is read through, the
-# qualified equal-arc wheel-profile preparation, and the shared roll-yaw-pitch
+# wheel and rail profile resampling, and the shared roll-yaw-pitch
 # kinematics. Every gate is a property the implementation claims, not a
 # remembered table of numbers.
 add_executable(verify_profile_interpolants
@@ -1077,9 +1077,7 @@ add_test(NAME verify_track_irregularity_field_source_resolution
          COMMAND verify_track_irregularity_field_source_resolution
              ${CMAKE_SOURCE_DIR})
 
-# G52c's real asset and personality boundary. The test loads the same JSON a
-# relocated consumer receives, checks the closed logical identities and derived
-# gauge geometry, then evaluates both sides after preparing their workspaces.
+# GZ18 profile binding, gauge geometry and two-patch flange contact.
 add_executable(verify_gz18_wheel_rail_contact_binding
     configuration/gz18_wheel_rail_contact_header_self_containment.cc
     configuration/verify_gz18_wheel_rail_contact_binding.cc)
@@ -1094,9 +1092,7 @@ add_test(NAME verify_gz18_wheel_rail_contact_binding
              ${CMAKE_SOURCE_DIR}/vehicle_library/gz18/startup_states/moving_startup_60kmh.json
              ${CMAKE_CURRENT_BINARY_DIR}/gz18-contact-fixtures)
 
-# G68 resolves the IRW logical identities to its S1002 wheel and the shared
-# UIC60 rail, checks the common equal-arc personality, then reaches a real
-# static contact without inventing G69's independent-wheel body kinematics.
+# IRW S1002 wheel and shared UIC60 rail profile binding.
 add_executable(verify_irw_wheel_rail_contact_binding
     configuration/irw_wheel_rail_contact_header_self_containment.cc
     configuration/verify_irw_wheel_rail_contact_binding.cc)

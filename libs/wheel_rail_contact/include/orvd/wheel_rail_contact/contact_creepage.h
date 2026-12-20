@@ -13,19 +13,9 @@
 // the contact normal that is not dimensionless at all but a rate per unit
 // length.
 //
-// ## The frame is built from the rail's slope, not from the common normal
-//
-// There are two candidate angles at a contact and they are not the same. The
-// common normal characterises the two profile surfaces geometrically. The
-// selected GZ18 formulation resolves the closing speed, the normal-force vector
-// and the tangential force in a frame built from the rail's own surface slope
-// plus its laying cant. Substituting the common normal for that rail-reference
-// angle rotates every force by their difference.
-//
-// The frame is a pure roll about the track's longitudinal axis. Its x axis is
-// therefore exactly the track tangent, which is why the longitudinal creepage's
-// numerator is the raw longitudinal relative velocity with nothing done to it.
-// There is no yaw and no wheelset roll in this frame.
+// The contact x axis follows the rail profile marker, including the
+// alignment and level slopes. The rail surface slope turns the two
+// transverse axes in this marker. Its placement includes the laying cant.
 //
 // ## The reference speed, and what happens near standstill
 //
@@ -54,9 +44,8 @@ struct ContactFrame {
     Eigen::Vector3d normal_track{Eigen::Vector3d::UnitZ()};
 };
 
-// Builds the frame from the rail's surface slope angle at the contact,
-// including the laying cant. A pure roll about the track's longitudinal axis.
-[[nodiscard]] ContactFrame MakeContactFrame(double rail_contact_angle_radians);
+[[nodiscard]] ContactFrame MakeContactFrame(
+    const Eigen::Matrix3d& rotation_track_from_rail, double rail_profile_slope_radians);
 
 // How the wheel's material at the contact point is moving relative to the
 // rail's, in track axes, together with the two rates the reference speed is

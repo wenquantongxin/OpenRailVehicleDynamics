@@ -1,6 +1,7 @@
 // The rail gauge datum derived from a rail profile, and the reduction of a
 // wheelset placement to the four scalars the contact geometry solves against.
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -11,24 +12,18 @@
 #include <Eigen/Geometry>
 
 #include "orvd/wheel_rail_contact/rail_gauge_datum.h"
+#include "orvd/wheel_rail_contact/track_irregularity_field.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 namespace {
 
 using orvd::wheel_rail_contact::ComputeRailGaugeDatum;
-using orvd::wheel_rail_contact::ContactPoseScalars;
-using orvd::wheel_rail_contact::PlaceRailProfileLongitudinalOrigin;
-using orvd::wheel_rail_contact::RailProfileOriginMode;
 using orvd::wheel_rail_contact::BuildContactPoseScalars;
 using orvd::wheel_rail_contact::ProfilePoints;
 using orvd::wheel_rail_contact::ProfileRole;
 using orvd::wheel_rail_contact::RailGaugeDatum;
-using orvd::wheel_rail_contact::SafeAtan2Ratio;
-using orvd::wheel_rail_contact::TrackIrregularity;
 using orvd::wheel_rail_contact::WheelRailPoseConstants;
-using orvd::wheel_rail_contact::WheelRailPoseInput;
 using orvd::wheel_rail_contact::WheelSide;
-using orvd::wheel_rail_contact::WheelsetPlacement;
 
 int failures = 0;
 
@@ -77,16 +72,6 @@ ProfilePoints MakeSymmetricRailProfile(std::string identifier, double half_width
                                             std::move(lateral), std::move(vertical));
 }
 
-// A wheelset running forward over a rail that is exactly where the line says it
-// is. Every test that is not about irregularity uses this, and it passes the
-// zeros explicitly rather than letting a default hide them.
-WheelRailPoseInput Running(const WheelsetPlacement& placement) {
-    WheelRailPoseInput input;
-    input.placement = placement;
-    input.track_station_rate_meters_per_second = 16.666666666666668;
-    return input;
-}
-
 }  // namespace
 
 int main() {
@@ -102,76 +87,42 @@ int main() {
         nominal.rail_roll_radians = (left ? 1.0 : -1.0) * std::atan(0.025);
         nominal.wheel_lateral_datum_meters = left ? -0.75 : 0.75;
         nominal.nominal_rolling_radius_meters = 0.46;
-        const auto zero = orvd::wheel_rail_contact::ApplyGaugeAndRollIrregularity(
-            nominal, side, 0.0, 0.0);
-        Require(zero.rail_lateral_datum_meters ==
-                    nominal.rail_lateral_datum_meters &&
-                    zero.rail_vertical_datum_meters ==
-                        nominal.rail_vertical_datum_meters &&
-                    zero.rail_roll_radians == nominal.rail_roll_radians,
-                "zero irregularity changed the rail placement");
-        const auto gauge = orvd::wheel_rail_contact::ApplyGaugeAndRollIrregularity(
-            nominal, side, 0.004, 0.0);
-        Require(std::abs(std::abs(gauge.rail_lateral_datum_meters) -
-                         std::abs(nominal.rail_lateral_datum_meters) + 0.002) <
-                    1e-14 &&
-                    gauge.rail_vertical_datum_meters ==
-                        nominal.rail_vertical_datum_meters &&
-                    gauge.rail_roll_radians == nominal.rail_roll_radians,
-                "positive gauge excitation must move each rail inward");
-        const auto roll = orvd::wheel_rail_contact::ApplyGaugeAndRollIrregularity(
-            nominal, side, 0.0, 0.002);
-        Require(std::abs(std::hypot(roll.rail_lateral_datum_meters,
-                                    roll.rail_vertical_datum_meters) -
-                         std::hypot(nominal.rail_lateral_datum_meters,
-                                    nominal.rail_vertical_datum_meters)) < 1e-14 &&
-                    (left ? roll.rail_vertical_datum_meters <
-                                nominal.rail_vertical_datum_meters
-                          : roll.rail_vertical_datum_meters >
-                                nominal.rail_vertical_datum_meters),
-                "positive roll must preserve radius and lower the right rail");
-        const auto placed = orvd::wheel_rail_contact::ApplyGaugeAndRollIrregularity(
-            nominal, side, 0.004, 0.002);
-        const double expected_y =
-            left ? -0.7511501870851369 : 0.7511514096273755;
-        const double expected_z =
-            left ? -0.0018119387572686013 : 0.0012006684529671083;
-        Require(std::abs(placed.rail_lateral_datum_meters - expected_y) < 1e-14 &&
-                    std::abs(placed.rail_vertical_datum_meters - expected_z) < 1e-14 &&
-                    std::abs(placed.rail_roll_radians -
-                             nominal.rail_roll_radians - 0.002) < 1e-14,
+        using orvd::wheel_rail_contact::PlaceRailSectionAtStation;
+        using orvd::wheel_rail_contact::TrackIrregularityField;
+        const std::array stations{0.0, 1.0};
+        const std::array zero{0.0, 0.0};
+        const std::array gauge{0.004, 0.004};
+        const std::array roll{0.002, 0.002};
+        const TrackIrregularityField level(stations, zero, stations, zero,
+                                           stations, gauge, stations, roll);
+        const auto placed = PlaceRailSectionAtStation(nominal, side, &level, 0.5);
+        const double expected_y = left ? -0.7511501870851369 : 0.7511514096273755;
+        const double expected_z = left ? -0.0018119387572686013 : 0.0012006684529671083;
+        Require(std::abs(placed.OffsetInTrack().y() - expected_y) < 1e-14 &&
+                    std::abs(placed.OffsetInTrack().z() - expected_z) < 1e-14,
                 "gauge/roll placement differs from native rail-marker experiment");
-        Require(placed.wheel_lateral_datum_meters ==
-                    nominal.wheel_lateral_datum_meters &&
-                    placed.nominal_rolling_radius_meters ==
-                    nominal.nominal_rolling_radius_meters,
-                "track excitation changed the wheel geometry");
-    }
-    {
-        // Profile-coordinate placement is measured from the wheel BODY origin,
-        // not from the authored wheel-profile datum.  At non-zero yaw the two
-        // differ along x, so this fixture would expose the historical double
-        // application of the axle-datum station offset.
-        const Eigen::Vector3d rail_origin(0.42, 0.73, -0.01);
-        const Eigen::Matrix3d rail_rotation =
-            Eigen::AngleAxisd(0.07, Eigen::Vector3d::UnitX())
-                .toRotationMatrix();
-        const Eigen::Vector3d wheel_body_origin(-0.12, 0.03, -0.41);
-        const double effective_station_offset = -0.031;
-        const Eigen::Vector3d placed = PlaceRailProfileLongitudinalOrigin(
-            RailProfileOriginMode::kProfileCoordinate, rail_origin,
-            rail_rotation, wheel_body_origin, effective_station_offset);
-        const double resulting_coordinate =
-            (rail_rotation.transpose() * (placed - wheel_body_origin)).x();
-        Require(std::abs(resulting_coordinate - effective_station_offset) <
-                    1.0e-15,
-                "profile-coordinate rail placement was not measured from the "
-                "wheel body origin");
-        Require(PlaceRailProfileLongitudinalOrigin(
-                    RailProfileOriginMode::kTrackStation, rail_origin,
-                    rail_rotation, wheel_body_origin,
-                    effective_station_offset) == rail_origin,
-                "track-station rail placement changed its origin");
+
+        // A graded, narrowing track. Both the nominal origin and the profile
+        // axes follow the tangent, the displacement stays in the track axes.
+        const std::array y{-0.002, 0.004};
+        const std::array z{0.001, -0.002};
+        const std::array narrowing{0.002, 0.006};
+        const TrackIrregularityField slopes(stations, y, stations, z, stations, narrowing,
+                                            stations, roll);
+        const auto section = PlaceRailSectionAtStation(nominal, side, &slopes, 0.5);
+        const double shift = left ? 0.002 : -0.002;
+        const Eigen::Vector3d displacement(0.0, 0.001 + shift, -0.0005);
+        const Eigen::Matrix3d tangent =
+            (Eigen::AngleAxisd(std::atan(0.006 + shift), Eigen::Vector3d::UnitZ()) *
+             Eigen::AngleAxisd(std::atan(0.003), Eigen::Vector3d::UnitY())).toRotationMatrix();
+        const Eigen::Vector3d expected = displacement +
+            tangent * Eigen::Vector3d(0.0, expected_y - shift, expected_z);
+        Require((section.OffsetInTrack() - expected).norm() < 1e-14,
+                "slopes did not rotate the nominal rail datum about the displaced track");
+        const Eigen::Matrix3d frame = section.RotationIn(Eigen::Matrix3d::Identity());
+        Require((frame - tangent * Eigen::AngleAxisd(
+                     nominal.rail_roll_radians + 0.002, Eigen::Vector3d::UnitX())).norm() < 1e-14,
+                "rail excitation or laying cant was applied twice");
     }
 
     const double half_width = 0.037;
@@ -180,6 +131,23 @@ int main() {
         MakeSymmetricRailProfile("synthetic_rail", half_width, flank_slope);
     const double gauge = 1.435;
     const double depth = 0.016;
+
+    {
+        // Three equally spaced chords give y = a t, z = a (3 - |t|) t² / 2 for |t| <= 1.
+        constexpr double a = 0.02;
+        const auto rounded = ProfilePoints::FromAuthoredOrder(
+            ProfileRole::kRail, "rounded", {-a, 0.0, a}, {a, 0.0, a});
+        const auto face = [&](double slope, double depth) {
+            return ComputeRailGaugeDatum(rounded, gauge, depth, std::atan(slope),
+                                         WheelSide::kRight).gauge_face_offset_meters;
+        };
+        // At t = -1/2 the uncanted head is 5a/16 below the crown. After canting
+        // by atan(8/9), this same point is the innermost point, above the measuring line.
+        Require(std::abs(face(0.0, 5.0 * a / 16.0) - 0.5 * a) < 1e-14,
+                "the gauge face was measured on the chords of a rounded rail");
+        Require(std::abs(face(8.0 / 9.0, a) - 2.0 * a / std::sqrt(145.0)) < 1e-14,
+                "the gauge ignored the widest point above the measuring line");
+    }
 
     {
         // With the rail laid flat, the vee's gauge face sits exactly one
@@ -255,221 +223,24 @@ int main() {
         },
         "is a wheel profile", "a wheel profile handed to a rail construction");
 
-    // --- the pose reduction ---
-    const RailGaugeDatum datum = ComputeRailGaugeDatum(
-        rail, gauge, depth, std::atan(1.0 / 40.0), WheelSide::kRight);
-    WheelRailPoseConstants constants;
-    constants.rail_lateral_datum_meters = datum.lateral_datum_meters;
-    constants.rail_vertical_datum_meters = -0.0003;
-    constants.rail_roll_radians = datum.roll_radians;
-    constants.wheel_lateral_datum_meters = 0.7465;
-    constants.nominal_rolling_radius_meters = 0.42;
-
-    {
-        // A centred, upright, unyawed wheelset whose centre sits one nominal
-        // radius above the rail datum must produce no raise and a lateral
-        // offset that is the reach beyond the rail datum.
-        WheelsetPlacement centred;
-        centred.lateral_meters = 0.0;
-        centred.vertical_meters =
-            constants.rail_vertical_datum_meters - constants.nominal_rolling_radius_meters;
-        const ContactPoseScalars scalars =
-            BuildContactPoseScalars(constants, Running(centred));
-        Require(std::abs(scalars.roll_radians + datum.roll_radians) < 1.0e-15,
-                "an upright wheelset over a canted rail did not acquire the "
-                "cant as its pair roll");
-        Require(std::abs(scalars.yaw_radians) == 0.0,
-                "an unyawed wheelset acquired a pair yaw");
-        // The wheel datum sits further out than the rail datum by the
-        // difference of the two lateral positions, resolved in the rail's axes.
-        Require(std::abs(scalars.lateral_offset_meters) > 1.0e-3,
-                "the fixture places the wheel datum on the rail datum, which "
-                "tests nothing");
-    }
-
-    {
-        // Lowering the wheelset raises nothing and lowers the raise by the same
-        // amount, to first order in the cant. The sign is the thing under test:
-        // a raise is positive up while the vertical axis points down.
-        WheelsetPlacement high;
-        high.vertical_meters = -0.42;
-        WheelsetPlacement low = high;
-        low.vertical_meters = -0.42 + 0.001;
-        const ContactPoseScalars raised =
-            BuildContactPoseScalars(constants, Running(high));
-        const ContactPoseScalars dropped =
-            BuildContactPoseScalars(constants, Running(low));
-        Require(dropped.vertical_raise_meters < raised.vertical_raise_meters,
-                "moving the wheelset down did not reduce its raise above the "
-                "rail");
-        Require(std::abs((raised.vertical_raise_meters -
-                          dropped.vertical_raise_meters) - 0.001) < 1.0e-6,
-                "a one millimetre drop did not move the raise by one millimetre");
-    }
-
-    {
-        // The pair encoding is its own inverse: decoding with the same
-        // expression recovers the rail-frame separation. The geometry solver
-        // relies on that, so it is checked here rather than assumed.
-        WheelsetPlacement placement;
-        placement.lateral_meters = -0.003;
-        placement.vertical_meters = -0.4188;
-        placement.roll_radians = -0.0024;
-        placement.yaw_radians = 0.0011;
-        const ContactPoseScalars scalars =
-            BuildContactPoseScalars(constants, Running(placement));
-        const double cosine = std::cos(scalars.roll_radians);
-        const double sine = std::sin(scalars.roll_radians);
-        const double lateral = scalars.lateral_offset_meters * cosine +
-                               scalars.vertical_raise_meters * sine;
-        const double vertical = scalars.lateral_offset_meters * sine -
-                                scalars.vertical_raise_meters * cosine;
-        const ContactPoseScalars again =
-            BuildContactPoseScalars(constants, Running(placement));
-        const double re_lateral = again.lateral_offset_meters * cosine +
-                                  again.vertical_raise_meters * sine;
-        Require(std::abs(lateral - re_lateral) == 0.0,
-                "the reduction is not a function of its inputs alone");
-        Require(std::abs(vertical) > 1.0e-6 && std::abs(lateral) > 1.0e-4,
-                "the decode fixture is degenerate");
-    }
-
-    // --- the irregularity inputs, which this project holds at zero ---
-
-    WheelsetPlacement general;
-    general.lateral_meters = 0.0017;
-    general.vertical_meters = -0.41935;
-    general.roll_radians = 0.0031;
-    general.yaw_radians = 0.0024;
-
-    {
-        // The smooth-track limit. With every irregularity number zero and the
-        // wheelset running forward, the pair roll is the wheelset roll less the
-        // rail's laying cant and the pair yaw is the wheelset yaw.
-        //
-        // This is a limit in exact arithmetic, not an identity in binary64: the
-        // general path forms a product of three rotations and extracts an angle
-        // with atan2, and that is a different sequence of roundings from a
-        // subtraction. The tolerance below is a few ulp of an angle of order
-        // one, and it is deliberately not zero. A future reader who tightens it
-        // to an exact comparison will be reverting a correction, not finding a
-        // bug.
-        const ContactPoseScalars scalars =
-            BuildContactPoseScalars(constants, Running(general));
-        const double limit_roll = general.roll_radians - constants.rail_roll_radians;
-        Require(std::abs(scalars.roll_radians - limit_roll) < 1.0e-15,
-                "the smooth-track pair roll is not the wheelset roll less the "
-                "laying cant");
-        Require(scalars.yaw_radians == general.yaw_radians,
-                "the smooth-track pair yaw is not the wheelset yaw");
-    }
-
-    {
-        // A rail displaced sideways moves the wheel relative to it, by the same
-        // amount and the other way. This is the input a smooth-track caller
-        // holds at zero, and the check is that it is genuinely an input.
-        WheelRailPoseInput displaced = Running(general);
-        displaced.irregularity.lateral_meters = 0.004;
-        const ContactPoseScalars plain =
-            BuildContactPoseScalars(constants, Running(general));
-        const ContactPoseScalars moved =
-            BuildContactPoseScalars(constants, displaced);
-        Require(std::abs((plain.lateral_offset_meters -
-                          moved.lateral_offset_meters) - 0.004) < 1.0e-7,
-                "a laterally displaced rail did not move the lateral offset by "
-                "its displacement");
-
-        WheelRailPoseInput lifted = Running(general);
-        lifted.irregularity.vertical_meters = -0.002;
-        const ContactPoseScalars raised =
-            BuildContactPoseScalars(constants, lifted);
-        Require(std::abs((raised.vertical_raise_meters -
-                          plain.vertical_raise_meters) - (-0.002)) < 1.0e-7,
-                "a rail lifted by two millimetres did not reduce the raise by "
-                "two millimetres");
-    }
-
-    {
-        // An alignment slope is an angle of attack against the rail's actual
-        // direction: it subtracts from the pair yaw and it also tilts the frame
-        // the pair roll is measured against.
-        WheelRailPoseInput sloped = Running(general);
-        sloped.irregularity.lateral_rate_meters_per_second = 0.05;
-        const ContactPoseScalars slanted =
-            BuildContactPoseScalars(constants, sloped);
-        const double expected_correction =
-            SafeAtan2Ratio(0.05,
-                           sloped.track_station_rate_meters_per_second);
-        Require(expected_correction > 1.0e-4,
-                "the alignment-slope fixture is too small to discriminate");
-        Require(std::abs(slanted.yaw_radians -
-                         (general.yaw_radians - expected_correction)) < 1.0e-15,
-                "the pair yaw did not lose the alignment slope angle");
-        const ContactPoseScalars plain =
-            BuildContactPoseScalars(constants, Running(general));
-        Require(slanted.roll_radians != plain.roll_radians,
-                "the alignment slope did not reach the pair roll, so the pair "
-                "roll is not being measured against the tangential rail frame");
-    }
-
-    {
-        // A level slope shortens the rolling-radius lever by its cosine, and
-        // that shortening is gated on its own switch rather than on whether the
-        // rates are used anywhere else.
-        WheelRailPoseInput graded = Running(general);
-        graded.irregularity.vertical_rate_meters_per_second = 0.2;
-        const ContactPoseScalars corrected =
-            BuildContactPoseScalars(constants, graded);
-
-        WheelRailPoseConstants uncorrected_constants = constants;
-        uncorrected_constants.apply_pitch_correction = false;
-        const ContactPoseScalars uncorrected =
-            BuildContactPoseScalars(uncorrected_constants, graded);
-        Require(corrected.vertical_raise_meters != uncorrected.vertical_raise_meters,
-                "the pitch correction did not reach the raise");
-
-        // The lever shortens, so the wheel datum sits closer to the wheelset
-        // centre, which on a z-down axis means it is higher — a larger raise.
-        const double grade = graded.irregularity.vertical_rate_meters_per_second /
-                             graded.track_station_rate_meters_per_second;
-        const double shortening =
-            constants.nominal_rolling_radius_meters *
-            (1.0 - std::cos(std::atan(grade)));
-        Require(std::abs((corrected.vertical_raise_meters -
-                          uncorrected.vertical_raise_meters) - shortening) <
-                    1.0e-6,
-                "the pitch correction is not the cosine shortening of the "
-                "nominal rolling radius");
-        Require(shortening > 1.0e-5,
-                "the grade fixture is too small to discriminate");
-    }
-
-    {
-        // The two traps in the guarded ratio, recorded rather than defended
-        // against. Standing still resolves to no correction; running backwards
-        // does not, because atan2 of a positive zero over a negative number is
-        // pi and not zero. A reversing caller must supply its irregularity
-        // rates and its arc rate with consistent signs; holding the rates at
-        // zero is not enough.
-        WheelRailPoseInput standing = Running(general);
-        standing.track_station_rate_meters_per_second = 0.0;
-        standing.irregularity.lateral_rate_meters_per_second = 0.05;
-        const ContactPoseScalars still =
-            BuildContactPoseScalars(constants, standing);
-        Require(still.yaw_radians == general.yaw_radians,
-                "a stationary wheelset was given an angle-of-attack correction "
-                "from a ratio with no denominator");
-
-        WheelRailPoseInput reversing = Running(general);
-        reversing.track_station_rate_meters_per_second =
-            -16.666666666666668;
-        const ContactPoseScalars backwards =
-            BuildContactPoseScalars(constants, reversing);
-        Require(std::abs(backwards.yaw_radians -
-                         (general.yaw_radians - std::acos(-1.0))) < 1.0e-15,
-                "the documented reverse-travel trap did not fire: either the "
-                "guard changed or the ratio is no longer formed from the arc "
-                "rate's sign");
+    // Start from a wheel marker of known transverse coordinates. Move
+    // one radius back to its axle, then recover the marker and pair angles.
+    for (double roll : {-0.06, 0.0, 0.043}) {
+        for (double yaw : {-0.035, 0.0, 0.025}) {
+            const Eigen::Matrix3d frame =
+                (Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()) *
+                 Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ())).toRotationMatrix();
+            const Eigen::Vector3d marker(0.0, -0.011, 0.00027);
+            const Eigen::Vector3d center = marker - 0.42 * frame.col(2);
+            const auto pose = BuildContactPoseScalars(center, frame.col(1), 0.42);
+            const Eigen::Vector3d relative = frame.transpose() * marker;
+            Require(std::abs(pose.roll_radians - roll) < 1e-15 &&
+                        std::abs(pose.yaw_radians - yaw) < 1e-15,
+                    "the axle in the rail frame gave the wrong roll or yaw");
+            Require(std::abs(pose.lateral_offset_meters * std::cos(yaw) - relative.y()) < 1e-15 &&
+                        std::abs(pose.vertical_raise_meters + relative.z()) < 1e-15,
+                    "wheel marker separation was lost in reduction to the transverse plane");
+        }
     }
 
     if (failures != 0) {

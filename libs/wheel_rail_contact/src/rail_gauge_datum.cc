@@ -3,13 +3,66 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "orvd/wheel_rail_contact/natural_cubic_spline.h"
+#include "profile_geometry_internal.h"
+
 namespace orvd::wheel_rail_contact {
+namespace {
+
+// The innermost point of the right rail can lie above the measuring plane.
+// Split the rolled profile where either coordinate turns. On each piece the
+// limiting point is an endpoint or the unique crossing of that plane.
+double GaugeFaceOffset(const NaturalCubicSpline& y, const NaturalCubicSpline& z,
+                       double depth, const std::string& identifier) {
+    std::vector<double> cuts{y.knot(0)};
+    for (std::size_t i = 0; i + 1 < y.size(); ++i) {
+        for (const auto* axis : {&y, &z}) {
+            const auto& p = axis->polynomial(i);
+            internal::ForEachExtremum(p.cubic, p.quadratic, p.linear, [&](double t) {
+                cuts.push_back(std::lerp(y.knot(i), y.knot(i + 1), t));
+            });
+        }
+        cuts.push_back(y.knot(i + 1));
+    }
+    std::ranges::sort(cuts);
+    const auto vertical = [&](double t) { return z.Evaluate(t); };
+    const auto [crown, bottom] = std::ranges::minmax(cuts, {}, vertical);
+    const double level = vertical(crown) + depth;
+    if (level > vertical(bottom)) {
+        throw RailGaugeError(RailGaugeField::kMeasuringDepth,
+                             "'" + identifier + "' never reaches " + std::to_string(depth) +
+                                 " m below its crown, so it has no gauge face");
+    }
+
+    double face = y.Evaluate(crown);
+    for (std::size_t i = 1; i < cuts.size(); ++i) {
+        double a = cuts[i - 1], b = cuts[i];
+        if (vertical(a) > vertical(b)) std::swap(a, b);
+        if (vertical(a) > level) continue;
+        face = std::min(face, y.Evaluate(a));
+        if (vertical(b) > level) {
+            while (true) {
+                const double mid = std::midpoint(a, b);
+                if (mid == a || mid == b) break;
+                if (vertical(mid) > level) {
+                    b = mid;
+                } else {
+                    a = mid;
+                }
+            }
+        }
+        face = std::min(face, y.Evaluate(b));
+    }
+    return -face;
+}
+
+}  // namespace
+
 LaidRailProfile LayRailProfile(const ProfilePoints& rail_profile, double track_gauge_meters,
                                double gauge_measuring_depth_meters, double rail_cant_radians,
                                WheelSide side) {
@@ -35,71 +88,31 @@ LaidRailProfile LayRailProfile(const ProfilePoints& rail_profile, double track_g
         throw RailGaugeError(RailGaugeField::kCant, "the rail cant is not finite");
     }
 
-    // The right rail leans toward the track centre: with the lateral axis
-    // pointing right and the vertical axis pointing down, that is a negative
-    // roll about the forward axis. The left rail is its mirror.
-    const double roll = (side == WheelSide::kRight) ? -rail_cant_radians
-                                                    : rail_cant_radians;
-
-    const auto profile = rail_profile.ResolveForSide(side);
+    // Measure the authored right rail once in its laid orientation. The
+    // opposite rail is its mirror, including the parameterisation of the head.
+    const auto profile = rail_profile.ResolveForSide(WheelSide::kRight);
     const auto lateral = profile.lateral_meters();
     const auto vertical = profile.vertical_meters();
-    const std::size_t count = lateral.size();
-    const double cosine = std::cos(roll);
-    const double sine = std::sin(roll);
-
-    std::vector<double> rolled_lateral(count, 0.0);
-    std::vector<double> rolled_vertical(count, 0.0);
-    for (std::size_t index = 0; index < count; ++index) {
-        rolled_lateral[index] = cosine * lateral[index] - sine * vertical[index];
-        rolled_vertical[index] = sine * lateral[index] + cosine * vertical[index];
+    const auto chord = internal::ChordParameters(lateral, vertical);
+    const double cosine = std::cos(-rail_cant_radians);
+    const double sine = std::sin(-rail_cant_radians);
+    std::vector<double> y(chord.size()), z(chord.size());
+    for (std::size_t i = 0; i < chord.size(); ++i) {
+        y[i] = cosine * lateral[i] - sine * vertical[i];
+        z[i] = sine * lateral[i] + cosine * vertical[i];
     }
 
-    std::vector<std::size_t> order(count);
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::sort(order.begin(), order.end(),
-              [&rolled_lateral](std::size_t left, std::size_t right) {
-                  return rolled_lateral[left] < rolled_lateral[right];
-              });
-
-    // The crown is the least vertical coordinate, because the vertical axis
-    // points down.
-    const double measuring_level = std::ranges::min(rolled_vertical) + gauge_measuring_depth_meters;
-    std::vector<double> crossings;
-    for (std::size_t index = 0; index + 1 < count; ++index) {
-        const std::size_t here = order[index];
-        const std::size_t next = order[index + 1];
-        const double below = rolled_vertical[here] - measuring_level;
-        const double above = rolled_vertical[next] - measuring_level;
-        if (below * above > 0.0) {
-            continue;
-        }
-        const double left = rolled_lateral[here];
-        const double right = rolled_lateral[next];
-        // A segment lying exactly on the measuring level contributes its
-        // midpoint; a segment crossing it contributes the crossing.
-        crossings.push_back(above == below
-                                ? 0.5 * (left + right)
-                                : left + (0.0 - below) * (right - left) / (above - below));
+    const double offset = GaugeFaceOffset({chord, y}, {chord, z}, gauge_measuring_depth_meters,
+                                          rail_profile.identifier());
+    RailGaugeDatum datum{offset, 0.5 * track_gauge_meters + offset, -rail_cant_radians};
+    if (side == WheelSide::kLeft) {
+        datum.lateral_datum_meters = -datum.lateral_datum_meters;
+        datum.roll_radians = -datum.roll_radians;
+        std::ranges::reverse(y);
+        std::ranges::reverse(z);
+        for (double& v : y) v = -v;
     }
-    if (crossings.empty()) {
-        throw RailGaugeError(RailGaugeField::kMeasuringDepth,
-                             "'" + rail_profile.identifier() + "' never reaches " +
-                                 std::to_string(gauge_measuring_depth_meters) +
-                                 " m below its crown, so it has no gauge face");
-    }
-
-    // The gauge face is the one facing the track centre.
-    const double offset =
-        side == WheelSide::kRight ? -std::ranges::min(crossings) : std::ranges::max(crossings);
-
-    RailGaugeDatum datum;
-    datum.gauge_face_offset_meters = offset;
-    datum.lateral_datum_meters = (side == WheelSide::kRight)
-                                     ? (0.5 * track_gauge_meters + offset)
-                                     : -(0.5 * track_gauge_meters + offset);
-    datum.roll_radians = roll;
-    return {datum, std::move(rolled_lateral), std::move(rolled_vertical)};
+    return {datum, std::move(y), std::move(z)};
 }
 
 RailGaugeDatum ComputeRailGaugeDatum(const ProfilePoints& rail_profile, double track_gauge_meters,

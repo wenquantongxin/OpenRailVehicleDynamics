@@ -107,22 +107,13 @@ wheel_rail_contact::ContactMaterial ParseMaterial(const Json& value, const std::
 }
 
 VehicleContactGeometrySettings ParseGeometry(const Json& value, const std::string& path) {
-    RequireExactKeys(
-        value, path,
-        {"envelope_bin_width_meters", "outline_sample_count", "contact_gap_epsilon_meters",
-         "island_merge_gap_tolerance_meters", "island_quadrature_stations"});
+    RequireExactKeys(value, path, {"envelope_bin_width_meters", "rail_profile_rescan_step_meters"});
     return {
         .envelope_bin_width_meters = RequireFiniteNumber(value.at("envelope_bin_width_meters"),
                                                          path + ".envelope_bin_width_meters"),
-        .outline_sample_count =
-            RequireIndex(value.at("outline_sample_count"), path + ".outline_sample_count"),
-        .contact_gap_epsilon_meters = RequireFiniteNumber(value.at("contact_gap_epsilon_meters"),
-                                                          path + ".contact_gap_epsilon_meters"),
-        .island_merge_gap_tolerance_meters =
-            RequireFiniteNumber(value.at("island_merge_gap_tolerance_meters"),
-                                path + ".island_merge_gap_tolerance_meters"),
-        .island_quadrature_stations = RequireIndex(value.at("island_quadrature_stations"),
-                                                   path + ".island_quadrature_stations"),
+        .rail_profile_rescan_step_meters =
+            RequireFiniteNumber(value.at("rail_profile_rescan_step_meters"),
+                                path + ".rail_profile_rescan_step_meters"),
     };
 }
 
@@ -384,10 +375,7 @@ Json EncodeContactParameters(const VehicleWheelContactConfiguration& wheel,
             {"poisson_ratio", material.poisson_ratio}}},
           {"geometry",
            {{"envelope_bin_width_meters", geometry.envelope_bin_width_meters},
-            {"outline_sample_count", geometry.outline_sample_count},
-            {"contact_gap_epsilon_meters", geometry.contact_gap_epsilon_meters},
-            {"island_merge_gap_tolerance_meters", geometry.island_merge_gap_tolerance_meters},
-            {"island_quadrature_stations", geometry.island_quadrature_stations}}},
+            {"rail_profile_rescan_step_meters", geometry.rail_profile_rescan_step_meters}}},
           {"normal",
            {{"penetration_equivalence_factor", normal.penetration_equivalence_factor},
             {"reference_damping_newton_seconds_per_meter",

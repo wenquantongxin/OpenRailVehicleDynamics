@@ -162,10 +162,7 @@
     },
     "geometry": {
       "envelope_bin_width_meters": 2e-05,
-      "outline_sample_count": 1000,
-      "contact_gap_epsilon_meters": 0.0,
-      "island_merge_gap_tolerance_meters": 1e-06,
-      "island_quadrature_stations": 120
+      "rail_profile_rescan_step_meters": 0.0005
     },
     "normal": {
       "penetration_equivalence_factor": 1.8181818181818181,

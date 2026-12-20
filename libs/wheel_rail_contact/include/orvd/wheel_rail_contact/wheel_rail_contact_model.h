@@ -55,17 +55,9 @@
 //
 // ## What comes out
 //
-// Two points deliberately remain distinct. The rail material reference point
-// is where the wheel's rigid-body velocity is evaluated. The wheel surface
-// point is where the force acts, and is the point the paired wrench is reduced
-// about. They differ through the two profiles' geometric constructions and the
-// contact compliance. Treating them as one loses the force's lever arm when a
-// consumer later reduces it about a body origin.
-//
-// One paired wrench per patch is therefore reduced about the wheel surface
-// point and written in the track frame, plus the intermediate quantities each
-// stage produced. The pair is emitted from one set of numbers, so the two
-// halves cancel exactly at that point by construction.
+// Each patch gives one paired wrench at the rail material reference point.
+// The same point and frame determine the material velocity and carry the
+// resultant force, so transport to a body origin preserves contact power.
 
 namespace orvd::wheel_rail_contact {
 
@@ -116,20 +108,12 @@ struct WheelRailContactInput {
     ContactPoseScalars pose;
     RailProfileFrame rail_frame;
     WheelProfileRigidMotion wheel;
-    // Track roll added to the contact angle for the force/creepage frame.
-    // rail_frame must already include this roll; the geometry's contact angle
-    // includes the nominal laying cant.
-    double rail_roll_excitation_radians{0.0};
 };
 
 struct WheelRailContactPatchResult {
-    // The interaction, both halves, about the compliant wheel-surface point P
-    // and in the track frame. This is not the rail material reference point R
-    // at which the relative velocity was evaluated.
+    // Both halves at the rail material point, in track axes.
     PairedContactWrench wrench;
-    // The rail material reference point R in the track frame, at which the
-    // wheel's material velocity was formed.
-    Eigen::Vector3d rail_material_point_track_meters{Eigen::Vector3d::Zero()};
+    ContactFrame contact_frame;
 
     // What each stage produced, kept because a force that comes out wrong is
     // almost never wrong in the last stage.
@@ -139,10 +123,7 @@ struct WheelRailContactPatchResult {
     TangentialContactResult tangential;
     double friction_coefficient{0.0};
     double approach_speed_meters_per_second{0.0};
-    // The angle of the frame the creepages were resolved in and the force was
-    // written in. It is the rail's surface slope angle, and is reported because
-    // a consumer resolving anything else into this contact's axes must use the
-    // same angle rather than rebuild it.
+    // Inclination of the normal projected into the track cross-section.
     double contact_frame_angle_radians{0.0};
 };
 
@@ -153,12 +134,6 @@ struct WheelRailContactResult {
     // that differs from `count` means a patch was in contact geometrically but
     // carried no load.
     std::size_t geometric_patch_count{0};
-    // Per evaluation, not cumulative. The geometry attempts one
-    // three-dimensional longitudinal resolution for every geometric patch,
-    // so `geometric_patch_count` is also the attempt count. This count says
-    // how many force-law evaluations retained the analytic baseline because
-    // that measurement was unavailable.
-    std::size_t analytic_longitudinal_length_fallback_count{0};
 };
 
 class WheelRailContactModel;
@@ -196,9 +171,8 @@ class WheelRailContactModel {
                           const WheelRailContactConfiguration& configuration);
 
     // Evaluates every patch at one pose. PrepareWorkspace sizes the complete
-    // hot-path workspace; subsequent evaluations allocate nothing. An
-    // unavailable three-dimensional longitudinal extent uses and reports the
-    // analytic baseline. The call may still propagate a configured coefficient
+    // hot-path workspace. Subsequent evaluations allocate nothing. The call
+    // may still propagate a configured coefficient
     // table's documented refusal outside its supported range or an internal
     // workspace-bound violation.
     [[nodiscard]] WheelRailContactResult Evaluate(

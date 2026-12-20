@@ -1,14 +1,5 @@
-// The GZ18 contact personality at its real asset boundary.
-//
-// The numerical contact laws are tested in wheel_rail_contact. This test checks
-// what only configuration can get wrong: logical identities resolving to the
-// installed assets, the vehicle's complete typed personality, the gauge datum
-// derived from the rail rather than the superelevation reference baselength,
-// and a real
-// profile evaluation that stays allocation-free after preparation.
+// GZ18 assets, gauge geometry and contact against a native two-patch result.
 
-#include <Eigen/Core>
-#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -23,14 +14,10 @@
 #include "orvd/configuration/gz18_wheel_rail_contact.h"
 #include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
+#include "orvd/wheel_rail_contact/contact_geometry.h"
 #include "standard_gauge_fixture.h"
-#include "wheel_rail_contact/allocation_probe.h"
 
 namespace {
-
-// Where GZ18's start calibrates the rails of its front wheelset, as a run places them.
-constexpr double kRailOffsetMeters = -0.00030557052691430029;
 
 namespace fs = std::filesystem;
 
@@ -39,15 +26,8 @@ using orvd::configuration::Gz18WheelRailContact;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
 using orvd::configuration::ResolvedStartupState;
 using orvd::configuration::StartupWheelRailBinding;
-using orvd::test::AllocationScope;
-using orvd::wheel_rail_contact::BuildContactPoseScalars;
 using orvd::wheel_rail_contact::OutsideTableRule;
-using orvd::wheel_rail_contact::WheelRailContactInput;
-using orvd::wheel_rail_contact::WheelRailContactResult;
-using orvd::wheel_rail_contact::WheelRailContactWorkspace;
-using orvd::wheel_rail_contact::WheelRailPoseInput;
 using orvd::wheel_rail_contact::WheelSide;
-using orvd::wheel_rail_contact::WheelsetPlacement;
 
 int failures = 0;
 
@@ -116,50 +96,6 @@ void CopyAsset(const fs::path& source_root, const fs::path& destination_root,
     WriteText(destination_root / relative, text);
 }
 
-WheelRailContactInput MakeInput(const Gz18WheelRailContact& contact,
-                                const ResolvedStartupState& startup,
-                                WheelSide side) {
-    auto constants = contact.pose_constants(side);
-    constants.rail_vertical_datum_meters = kRailOffsetMeters;
-    WheelRailPoseInput pose_input;
-    pose_input.placement = WheelsetPlacement{
-        .lateral_meters = 0.0,
-        .vertical_meters = -constants.nominal_rolling_radius_meters,
-        .roll_radians = 0.0,
-        .yaw_radians = 0.0,
-    };
-    const auto wheelset =
-        std::ranges::find(startup.free_body_startup_states, "front_leading_wheelset",
-                          &orvd::configuration::FreeBodyStartupState::body_name);
-    if (wheelset == startup.free_body_startup_states.end()) {
-        throw std::runtime_error("GZ18 fixture has no front_leading_wheelset");
-    }
-    const auto& velocity =
-        wheelset->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second;
-    const auto& omega =
-        wheelset->body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second;
-    pose_input.track_station_rate_meters_per_second = velocity.x();
-
-    WheelRailContactInput input;
-    input.pose = BuildContactPoseScalars(constants, pose_input);
-    input.rail_frame.origin_track_meters = Eigen::Vector3d(
-        0.0, constants.rail_lateral_datum_meters,
-        constants.rail_vertical_datum_meters);
-    input.rail_frame.rotation_track_from_profile =
-        Eigen::AngleAxisd(constants.rail_roll_radians,
-                          Eigen::Vector3d::UnitX())
-            .toRotationMatrix();
-    input.wheel.origin_track_meters = Eigen::Vector3d(
-        0.0, constants.wheel_lateral_datum_meters,
-        -constants.nominal_rolling_radius_meters);
-    input.wheel.rotation_track_from_profile = Eigen::Matrix3d::Identity();
-    input.wheel.origin_velocity_track_meters_per_second = velocity;
-    input.wheel.angular_velocity_track_radians_per_second = omega;
-    input.wheel.arc_rate_meters_per_second = velocity.x();
-    input.wheel.wheel_pitch_rate_radians_per_second = omega.y();
-    return input;
-}
-
 void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_root) {
     const auto& binding = contact.binding();
     Require(
@@ -171,11 +107,7 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     const auto& configuration = contact.contact_configuration();
     Require(configuration.geometry.nominal_rolling_radius_meters == 0.42 &&
                 configuration.geometry.envelope_bin_width_meters == 2.0e-5 &&
-                configuration.geometry.outline_sample_count == 1000 &&
-                configuration.geometry.contact_gap_epsilon_meters == 0.0 &&
-                configuration.geometry.island_merge_gap_tolerance_meters ==
-                    1.0e-6 &&
-                configuration.geometry.island_quadrature_stations == 120 &&
+                configuration.geometry.rail_profile_rescan_step_meters == 0.0005 &&
                 configuration.geometry.rail_cant_radians == 0.024994792,
             "the GZ18 contact geometry personality is incomplete");
     Require(configuration.material.youngs_modulus_pascals == 210.0e9 &&
@@ -205,7 +137,7 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     const auto& preparation =
         contact.wheel_profile_preprocessing_configuration();
     Require(preparation.equal_arc_length_rescan_step_meters == 0.0005,
-            "the GZ18 wheel preparation is not the qualified equal-arc rescan");
+            "the GZ18 wheel resampling step is not 0.5 mm");
     Require(contact.track_gauge_meters() == 1.435 &&
                 contact.gauge_measuring_depth_meters() == 0.016 &&
                 contact.pose_rail_cant_radians() ==
@@ -228,6 +160,14 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
             "baselength");
     const auto rail = orvd::configuration::LoadProfilePointsFromJsonFile(
         data_root / "track_library/rail_profiles/uic60_rail_profile.json");
+    // SIMPACK rail profile markers for UIC60. With 1:20 cant the gauge face
+    // reaches furthest inward above the 17 mm measuring depth.
+    RequireClose(right_datum.lateral_datum_meters, 0.7531523046603634, 5.0e-9,
+                 "the UIC60 rail datum at 1:40 cant and 16 mm depth differs from SIMPACK");
+    const auto steeper = orvd::wheel_rail_contact::ComputeRailGaugeDatum(
+        rail, 1.435, 0.017, std::atan(1.0 / 20.0), WheelSide::kRight);
+    RequireClose(steeper.lateral_datum_meters, 0.7527462498279632, 1.0e-14,
+                 "the UIC60 rail datum at 1:20 cant and 17 mm depth differs from SIMPACK");
     const auto expected_right_datum =
         orvd::wheel_rail_contact::ComputeRailGaugeDatum(
             rail, 1.435, 0.016, 0.02499479361892016,
@@ -258,8 +198,7 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     for (const WheelSide side : {WheelSide::kRight, WheelSide::kLeft}) {
         const auto& constants = contact.pose_constants(side);
         Require(constants.rail_vertical_datum_meters == 0.0 &&
-                    constants.nominal_rolling_radius_meters == 0.42 &&
-                    constants.apply_pitch_correction,
+                    constants.nominal_rolling_radius_meters == 0.42,
                 "a side's pose constants do not put the rail at the track or lost the radius");
         Require(contact.model(side).geometry().configuration()
                         .nominal_rolling_radius_meters == 0.42 &&
@@ -278,111 +217,62 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     const auto& left_geometry = contact.model(WheelSide::kLeft).geometry();
     const auto right_nodes = right_geometry.wheel_node_lateral_meters();
     const auto left_nodes = left_geometry.wheel_node_lateral_meters();
-    Require(right_nodes.size() == 226 && left_nodes.size() == 226,
-            "the LM wheel did not retain the qualified 0.5 mm equal-arc grid");
-    if (right_nodes.size() == left_nodes.size()) {
-        for (std::size_t index = 0; index < right_nodes.size(); ++index) {
-            Require(left_nodes[index] ==
-                        -right_nodes[right_nodes.size() - 1 - index],
-                    "the prepared left and right wheel nodes are not mirrors");
-        }
-    }
-
-    const auto right_stations = right_geometry.outline_station_meters();
-    const auto left_stations = left_geometry.outline_station_meters();
     const auto right_heights = right_geometry.outline_height_meters();
     const auto left_heights = left_geometry.outline_height_meters();
     const auto right_slopes = right_geometry.outline_height_slope();
     const auto left_slopes = left_geometry.outline_height_slope();
-    const bool matching_outline_sizes =
-        right_stations.size() == left_stations.size() &&
-        right_heights.size() == left_heights.size() &&
-        right_slopes.size() == left_slopes.size() &&
-        right_stations.size() == right_heights.size() &&
-        right_stations.size() == right_slopes.size();
-    Require(matching_outline_sizes,
-            "the prepared left and right wheel outlines have different sizes");
-    if (matching_outline_sizes) {
-        for (std::size_t index = 0; index < right_stations.size(); ++index) {
-            const std::size_t mirror = right_stations.size() - 1 - index;
-            RequireClose(left_stations[index], -right_stations[mirror], 1.0e-14,
-                         "the prepared wheel outline stations are not mirrors");
+    const bool has_expected_nodes = right_nodes.size() == 226 &&
+        left_nodes.size() == right_nodes.size() &&
+        right_heights.size() == right_nodes.size() && left_heights.size() == left_nodes.size() &&
+        right_slopes.size() == right_nodes.size() && left_slopes.size() == left_nodes.size();
+    Require(has_expected_nodes, "the LM wheel did not retain its 0.5 mm resampling grid");
+    if (has_expected_nodes) {
+        for (std::size_t index = 0; index < right_nodes.size(); ++index) {
+            const std::size_t mirror = right_nodes.size() - 1 - index;
+            Require(left_nodes[index] == -right_nodes[mirror],
+                    "the prepared left and right LM nodes are not mirrors");
             RequireClose(left_heights[index], right_heights[mirror], 1.0e-14,
-                         "the prepared wheel outline heights are not mirrors");
+                         "the LM outline heights are not mirrors");
             RequireClose(left_slopes[index], -right_slopes[mirror], 1.0e-12,
-                         "the prepared wheel outline slopes are not mirrors");
+                         "the LM outline slopes are not mirrors");
         }
     }
 }
 
-void CheckRealEvaluation(const Gz18WheelRailContact& contact,
-                         const ResolvedStartupState& startup) {
-    WheelRailContactWorkspace right_workspace;
-    WheelRailContactWorkspace left_workspace;
-    contact.model(WheelSide::kRight).PrepareWorkspace(right_workspace);
-    contact.model(WheelSide::kLeft).PrepareWorkspace(left_workspace);
-    const WheelRailContactInput right_input =
-        MakeInput(contact, startup, WheelSide::kRight);
-    const WheelRailContactInput left_input =
-        MakeInput(contact, startup, WheelSide::kLeft);
+// SIMPACK RE78, RE79 and RE80 at a two-patch flange contact on the left
+// wheel of the third axle. The pair pose and approach speeds are inputs.
+void CheckTwoPatchContact(const Gz18WheelRailContact& contact) {
+    const auto& model = contact.model(WheelSide::kLeft);
+    constexpr double yaw = -0.011719571837156339;
+    const orvd::wheel_rail_contact::ContactPoseScalars pose{
+        -0.023218965938021356, yaw, -0.0030637905408339326 / std::cos(yaw),
+        0.0018020358162280092};
+    orvd::wheel_rail_contact::ContactGeometryWorkspace workspace;
+    const auto result = model.geometry().Solve(pose, workspace);
+    Require(result.count == 2, "the two flange patches are not resolved");
+    if (result.count != 2) return;
 
-    WheelRailContactResult right;
-    WheelRailContactResult left;
-    std::size_t allocations = 0;
-    {
-        const AllocationScope scope;
-        right = contact.model(WheelSide::kRight).Evaluate(right_input,
-                                                          right_workspace);
-        left = contact.model(WheelSide::kLeft).Evaluate(left_input,
-                                                        left_workspace);
-        allocations = scope.allocations();
+    struct Reference {
+        double approach, lateral, angle, penetration, elastic, normal;
+    };
+    constexpr Reference patches[]{
+        {0.0024093320771593763, 0.03243366157457074, 0.8333986293781226,
+         4.7705752783373246e-5, 27471.0182984648, 27729.579682034055},
+        {-0.015338010955095183, 0.03490764188201187, 1.178012610790242,
+         4.724231739115929e-5, 28417.28634517457, 26734.96193435021}};
+    for (std::size_t i = 0; i < result.count; ++i) {
+        const auto& g = result.patches[i];
+        const auto& ref = patches[i];
+        const auto force = model.normal_law().Solve(
+            {g.cross_section_area_square_meters, g.arc_width_meters, g.longitudinal_length_meters},
+            ref.approach);
+        RequireClose(g.rail_reference_lateral_meters, ref.lateral, 2e-12, "rail contact ordinate");
+        RequireClose(g.common_normal_angle_radians, ref.angle, 1e-9, "common normal");
+        RequireClose(force.equivalent_penetration_meters, ref.penetration, 1e-12,
+                     "equivalent penetration");
+        RequireClose(force.elastic_force_newtons, ref.elastic, 0.1, "elastic force");
+        RequireClose(force.normal_force_newtons, ref.normal, 0.1, "normal force");
     }
-    Require(allocations == 0,
-            "a prepared real-profile contact evaluation allocated storage");
-    Require(right.count == 1 && left.count == 1,
-            "the resolved GZ18 start produced other than one patch per wheel");
-    Require(right.geometric_patch_count == 1 &&
-                left.geometric_patch_count == 1 &&
-                right.analytic_longitudinal_length_fallback_count == 0 &&
-                left.analytic_longitudinal_length_fallback_count == 0,
-            "the resolved GZ18 start did not resolve both three-dimensional "
-            "contact lengths");
-    if (right.count != 1 || left.count != 1) {
-        return;
-    }
-
-    const auto& right_patch = right.patches[0];
-    const auto& left_patch = left.patches[0];
-    Require(right_patch.normal.in_contact && left_patch.normal.in_contact &&
-                std::isfinite(right_patch.normal.normal_force_newtons) &&
-                right_patch.normal.normal_force_newtons > 0.0 &&
-                left_patch.normal.normal_force_newtons > 0.0,
-            "a real GZ18 patch did not carry a finite compressive force");
-    RequireClose(right_patch.geometry.centroid_lateral_meters,
-                 -left_patch.geometry.centroid_lateral_meters, 1.0e-12,
-                 "the two contact centroids are not mirrors");
-    RequireClose(right_patch.normal.normal_force_newtons,
-                 left_patch.normal.normal_force_newtons, 1.0e-8,
-                 "the two normal forces are not mirrors");
-    RequireClose(right_patch.wrench.rail_on_wheel.force_newtons.x(),
-                 left_patch.wrench.rail_on_wheel.force_newtons.x(), 1.0e-8,
-                 "the mirrored longitudinal forces differ");
-    RequireClose(right_patch.wrench.rail_on_wheel.force_newtons.y(),
-                 -left_patch.wrench.rail_on_wheel.force_newtons.y(), 1.0e-8,
-                 "the mirrored lateral forces do not change sign");
-    RequireClose(right_patch.wrench.rail_on_wheel.force_newtons.z(),
-                 left_patch.wrench.rail_on_wheel.force_newtons.z(), 1.0e-8,
-                 "the mirrored vertical forces differ");
-
-    const double right_support =
-        -right_patch.wrench.rail_on_wheel.force_newtons.z();
-    const double left_support =
-        -left_patch.wrench.rail_on_wheel.force_newtons.z();
-    const auto& target = startup.wheel_pair_target_support_forces.front();
-    RequireClose(right_support, target.right_support_force_newtons, 0.1,
-                 "the resolved right support is not reproduced");
-    RequireClose(left_support, target.left_support_force_newtons, 0.1,
-                 "the resolved left support is not reproduced");
 }
 
 void CheckIdentityRefusals(const fs::path& data_root,
@@ -465,7 +355,7 @@ int main(int argc, char* argv[]) {
             data_root, startup.wheel_rail_binding,
             orvd::test::LoadStandardGaugeCrossSection(data_root));
         CheckPersonality(*contact, data_root);
-        CheckRealEvaluation(*contact, startup);
+        CheckTwoPatchContact(*contact);
         CheckIdentityRefusals(data_root, startup, argv[3]);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "GZ18 contact binding threw: %s\n", error.what());

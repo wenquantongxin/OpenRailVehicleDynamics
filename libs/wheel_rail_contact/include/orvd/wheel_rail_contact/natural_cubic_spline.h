@@ -84,6 +84,12 @@ class NaturalCubicSpline {
 
    private:
     friend class ContactGeometrySolver;
+    friend class ContactGeometryWorkspace;
+
+    NaturalCubicSpline() = default;
+    void Reserve(std::size_t count);
+    void Fit(std::span<const double> knots, std::span<const double> values,
+             std::span<double> scratch);
 
     struct ValueAndFirstDerivative {
         double value{0.0};

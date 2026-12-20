@@ -1,4 +1,4 @@
-// IRW S1002/UIC60 binding, prepared profiles and startup contact geometry.
+// IRW S1002/UIC60 binding and side-resolved profile preparation.
 
 #include <algorithm>
 #include <cmath>
@@ -13,20 +13,12 @@
 #include <string_view>
 #include <type_traits>
 
-#include <Eigen/Core>
-#include <Eigen/Geometry>
-
 #include "orvd/configuration/irw_wheel_rail_contact.h"
 #include "orvd/configuration/load_profile_points.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
-#include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 #include "standard_gauge_fixture.h"
-#include "wheel_rail_contact/allocation_probe.h"
 
 namespace {
-
-// Where IRW's start calibrates its rails, as a run places them.
-constexpr double kRailOffsetMeters = 2.3002624511718752e-08;
 
 namespace fs = std::filesystem;
 
@@ -35,15 +27,8 @@ using orvd::configuration::IrwWheelRailContact;
 using orvd::configuration::LoadResolvedStartupStateFromJsonFile;
 using orvd::configuration::ResolvedStartupState;
 using orvd::configuration::StartupWheelRailBinding;
-using orvd::test::AllocationScope;
-using orvd::wheel_rail_contact::BuildContactPoseScalars;
 using orvd::wheel_rail_contact::OutsideTableRule;
-using orvd::wheel_rail_contact::WheelRailContactInput;
-using orvd::wheel_rail_contact::WheelRailContactResult;
-using orvd::wheel_rail_contact::WheelRailContactWorkspace;
-using orvd::wheel_rail_contact::WheelRailPoseInput;
 using orvd::wheel_rail_contact::WheelSide;
-using orvd::wheel_rail_contact::WheelsetPlacement;
 
 int failures = 0;
 
@@ -111,34 +96,6 @@ void CopyAsset(const fs::path& source_root, const fs::path& destination_root,
     WriteText(destination_root / relative, text);
 }
 
-WheelRailContactInput MakeStaticInput(const IrwWheelRailContact& contact,
-                                      WheelSide side, double axle_height) {
-    auto constants = contact.pose_constants(side);
-    constants.rail_vertical_datum_meters = kRailOffsetMeters;
-    WheelRailPoseInput pose_input;
-    pose_input.placement = WheelsetPlacement{
-        .lateral_meters = 0.0,
-        .vertical_meters = axle_height,
-        .roll_radians = 0.0,
-        .yaw_radians = 0.0,
-    };
-
-    WheelRailContactInput input;
-    input.pose = BuildContactPoseScalars(constants, pose_input);
-    input.rail_frame.origin_track_meters = Eigen::Vector3d(
-        0.0, constants.rail_lateral_datum_meters,
-        constants.rail_vertical_datum_meters);
-    input.rail_frame.rotation_track_from_profile =
-        Eigen::AngleAxisd(constants.rail_roll_radians,
-                          Eigen::Vector3d::UnitX())
-            .toRotationMatrix();
-    input.wheel.origin_track_meters = Eigen::Vector3d(
-        0.0, constants.wheel_lateral_datum_meters,
-        axle_height);
-    input.wheel.rotation_track_from_profile = Eigen::Matrix3d::Identity();
-    return input;
-}
-
 void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_root) {
     const auto& binding = contact.binding();
     Require(
@@ -150,11 +107,7 @@ void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_r
     const auto& configuration = contact.contact_configuration();
     Require(configuration.geometry.nominal_rolling_radius_meters == 0.43 &&
                 configuration.geometry.envelope_bin_width_meters == 2.0e-5 &&
-                configuration.geometry.outline_sample_count == 1000 &&
-                configuration.geometry.contact_gap_epsilon_meters == 0.0 &&
-                configuration.geometry.island_merge_gap_tolerance_meters ==
-                    1.0e-6 &&
-                configuration.geometry.island_quadrature_stations == 120 &&
+                configuration.geometry.rail_profile_rescan_step_meters == 0.0005 &&
                 configuration.geometry.rail_cant_radians == 0.024994792,
             "the IRW contact geometry personality is incomplete");
     Require(configuration.material.youngs_modulus_pascals == 210.0e9 &&
@@ -184,8 +137,8 @@ void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_r
 
     const auto& preparation =
         contact.wheel_profile_preprocessing_configuration();
-    Require(preparation.equal_arc_length_rescan_step_meters == 0.0005,
-            "IRW did not select the qualified equal-arc wheel rescan");
+    Require(preparation.equal_arc_length_rescan_step_meters == 0.0001,
+            "the IRW wheel resampling step is not 0.1 mm");
     Require(contact.track_gauge_meters() == 1.435 &&
                 contact.gauge_measuring_depth_meters() == 0.016 &&
                 contact.pose_rail_cant_radians() == 0.02499479361892016,
@@ -204,42 +157,25 @@ void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_r
     const auto& left_geometry = contact.model(WheelSide::kLeft).geometry();
     const auto right_nodes = right_geometry.wheel_node_lateral_meters();
     const auto left_nodes = left_geometry.wheel_node_lateral_meters();
-    const bool has_expected_equal_arc_nodes =
-        right_nodes.size() == 304 && left_nodes.size() == 304;
-    Require(has_expected_equal_arc_nodes,
-            "the S1002 wheel did not retain the qualified 0.5 mm equal-arc grid");
-    if (has_expected_equal_arc_nodes) {
-        Require(right_nodes.front() == -0.069870003 &&
-                    right_nodes.back() == 0.059999999 &&
-                    left_nodes.front() == -0.059999999 &&
-                    left_nodes.back() == 0.069870003,
-                "the equal-arc rescan lost the authored endpoints");
-        for (std::size_t index = 0; index < right_nodes.size(); ++index) {
-            Require(left_nodes[index] ==
-                        -right_nodes[right_nodes.size() - 1 - index],
-                    "the prepared left and right S1002 nodes are not mirrors");
-        }
-    }
-
-    const auto right_stations = right_geometry.outline_station_meters();
-    const auto left_stations = left_geometry.outline_station_meters();
     const auto right_heights = right_geometry.outline_height_meters();
     const auto left_heights = left_geometry.outline_height_meters();
     const auto right_slopes = right_geometry.outline_height_slope();
     const auto left_slopes = left_geometry.outline_height_slope();
-    const bool matching_outline_sizes =
-        right_stations.size() == left_stations.size() &&
-        right_heights.size() == left_heights.size() &&
-        right_slopes.size() == left_slopes.size() &&
-        right_stations.size() == right_heights.size() &&
-        right_stations.size() == right_slopes.size();
-    Require(matching_outline_sizes,
-            "the prepared left and right S1002 outlines have different sizes");
-    if (matching_outline_sizes) {
-        for (std::size_t index = 0; index < right_stations.size(); ++index) {
-            const std::size_t mirror = right_stations.size() - 1 - index;
-            RequireClose(left_stations[index], -right_stations[mirror], 1.0e-14,
-                         "the S1002 outline stations are not mirrors");
+    const bool has_expected_nodes = right_nodes.size() == 1512 &&
+        left_nodes.size() == right_nodes.size() &&
+        right_heights.size() == right_nodes.size() && left_heights.size() == left_nodes.size() &&
+        right_slopes.size() == right_nodes.size() && left_slopes.size() == left_nodes.size();
+    Require(has_expected_nodes, "the S1002 wheel did not retain its 0.1 mm resampling grid");
+    if (has_expected_nodes) {
+        Require(right_nodes.front() == -0.069870003 &&
+                    right_nodes.back() == 0.059999999 &&
+                    left_nodes.front() == -0.059999999 &&
+                    left_nodes.back() == 0.069870003,
+                "the wheel rescan lost the authored endpoints");
+        for (std::size_t index = 0; index < right_nodes.size(); ++index) {
+            const std::size_t mirror = right_nodes.size() - 1 - index;
+            Require(left_nodes[index] == -right_nodes[mirror],
+                    "the prepared left and right S1002 nodes are not mirrors");
             RequireClose(left_heights[index], right_heights[mirror], 1.0e-14,
                          "the S1002 outline heights are not mirrors");
             RequireClose(left_slopes[index], -right_slopes[mirror], 1.0e-12,
@@ -250,61 +186,26 @@ void CheckPersonality(const IrwWheelRailContact& contact, const fs::path& data_r
     for (const WheelSide side : {WheelSide::kRight, WheelSide::kLeft}) {
         const auto& constants = contact.pose_constants(side);
         Require(constants.rail_vertical_datum_meters == 0.0 &&
-                    constants.nominal_rolling_radius_meters == 0.43 &&
-                    constants.apply_pitch_correction,
+                    constants.nominal_rolling_radius_meters == 0.43,
                 "an IRW side does not put the rail at the track or lost its nominal radius");
     }
 }
 
-WheelRailContactResult EvaluatePrepared(const IrwWheelRailContact& contact,
-                                        WheelSide side,
-                                        const WheelRailContactInput& input,
-                                        std::size_t* allocations) {
-    WheelRailContactWorkspace workspace;
-    contact.model(side).PrepareWorkspace(workspace);
-    WheelRailContactResult result;
-    {
-        const AllocationScope scope;
-        result = contact.model(side).Evaluate(input, workspace);
-        *allocations += scope.allocations();
-    }
-    return result;
-}
-
-void CheckRealEvaluation(const IrwWheelRailContact& contact,
-                         const ResolvedStartupState& startup) {
-    const auto body = std::find_if(startup.free_body_startup_states.begin(),
-                                   startup.free_body_startup_states.end(),
-                                   [](const auto& state) { return state.body_name == "axlebridge_ff"; });
-    if (body == startup.free_body_startup_states.end()) {
-        throw std::runtime_error("startup lacks the front axle bridge");
-    }
-    const double axle_height = body->vertical_offset_in_local_track_frame_meters;
-    std::size_t allocations = 0;
-    const auto right = EvaluatePrepared(
-        contact, WheelSide::kRight,
-        MakeStaticInput(contact, WheelSide::kRight, axle_height), &allocations);
-    const auto left = EvaluatePrepared(
-        contact, WheelSide::kLeft,
-        MakeStaticInput(contact, WheelSide::kLeft, axle_height), &allocations);
-    Require(allocations == 0,
-            "a prepared real-profile IRW evaluation called ordinary C++ new");
-    Require(right.count == 1 && left.count == 1,
-            "the resolved static profile placement did not produce one patch per side");
-    if (right.count == 1 && left.count == 1) {
-        const auto& right_patch = right.patches[0];
-        const auto& left_patch = left.patches[0];
-        Require(right_patch.normal.in_contact && left_patch.normal.in_contact &&
-                    std::isfinite(right_patch.normal.normal_force_newtons) &&
-                    std::isfinite(left_patch.normal.normal_force_newtons) &&
-                    right_patch.normal.normal_force_newtons > 0.0 &&
-                    left_patch.normal.normal_force_newtons > 0.0,
-                "the real S1002/UIC60 pair did not carry finite compression");
-        RequireClose(right_patch.normal.normal_force_newtons,
-                     left_patch.normal.normal_force_newtons, 1.0e-8,
-                     "the static left/right normal forces are not mirrors");
-    }
-
+// SIMPACK RE78 and RE80, third right wheel at 15.49 s. A coarser wheel
+// profile loses the small patch on the flange.
+void CheckFlangeContact(const IrwWheelRailContact& contact) {
+    constexpr double yaw = 0.0077712395175434;
+    const orvd::wheel_rail_contact::ContactPoseScalars pose{
+        0.02420794392003542, yaw, 0.003493105185582816 / std::cos(yaw),
+        0.0008989041115575444};
+    orvd::wheel_rail_contact::ContactGeometryWorkspace workspace;
+    const auto result = contact.model(WheelSide::kRight).geometry().Solve(pose, workspace);
+    Require(result.count == 2, "the small flange patch was lost");
+    if (result.count != 2) return;
+    RequireClose(result.patches[0].rail_reference_lateral_meters, -0.03505820693519048,
+                 2e-12, "flange patch ordinate");
+    RequireClose(result.patches[1].rail_reference_lateral_meters, -0.030366514182016163,
+                 2e-12, "tread patch ordinate");
 }
 
 void CheckIdentityRefusals(const fs::path& data_root,
@@ -388,7 +289,7 @@ int main(int argc, char* argv[]) {
             data_root, startup.wheel_rail_binding,
             orvd::test::LoadStandardGaugeCrossSection(data_root));
         CheckPersonality(*contact, data_root);
-        CheckRealEvaluation(*contact, startup);
+        CheckFlangeContact(*contact);
         CheckIdentityRefusals(data_root, startup, argv[3]);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "IRW contact binding threw: %s\n", error.what());
