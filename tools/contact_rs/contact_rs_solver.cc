@@ -1,6 +1,7 @@
 #include "orvd/contact_rs/contact_rs_solver.h"
 
 #include <cmath>
+#include <exception>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -112,7 +113,35 @@ struct ContactRsWorkspace final : WheelRailContactSolver::Workspace {
     std::vector<contact_rs_patch> patches;
     std::vector<contact_rs_observation> observations;
     std::vector<std::size_t> patch_counts;
+    // For each wheel of a call that observes: whether its fields are kept, and
+    // the fields. A failure to keep one waits here until CONTACT-rs has returned.
+    std::vector<unsigned char> fields_wanted;
+    std::vector<std::shared_ptr<ContactRsFields>> fields;
+    std::exception_ptr field_failure;
 };
+
+// Keeps the field of a patch as CONTACT-rs gives it, with the fields of its
+// wheel. Nothing may unwind through CONTACT-rs.
+void KeepField(void* workspace, const contact_rs_field* given) noexcept {
+    auto& own = *static_cast<ContactRsWorkspace*>(workspace);
+    if (own.field_failure) {
+        return;
+    }
+    try {
+        ContactRsPatchField& field = own.fields[given->wheel]->patches.emplace_back();
+        field.longitudinal_count = given->counts[0];
+        field.lateral_count = given->counts[1];
+        field.first_longitudinal_meters = given->first[0];
+        field.first_lateral_meters = given->first[1];
+        const std::size_t count = given->counts[0] * given->counts[1];
+        field.normal_pressure_pascals.assign(given->pressure, given->pressure + count);
+        field.longitudinal_traction_pascals.assign(given->traction_x, given->traction_x + count);
+        field.lateral_traction_pascals.assign(given->traction_y, given->traction_y + count);
+        field.state.assign(given->state, given->state + count);
+    } catch (...) {
+        own.field_failure = std::current_exception();
+    }
+}
 
 using Model = std::unique_ptr<contact_rs_model, ModelDeleter>;
 
@@ -142,6 +171,13 @@ class ContactRsSolver final : public WheelRailContactSolver {
                             std::span<WheelContactObservation* const> observations,
                             Workspace& workspace) const override {
         auto& own = static_cast<ContactRsWorkspace&>(workspace);
+        own.fields_wanted.clear();
+        own.fields.clear();
+        for (const WheelContactObservation* asked : observations) {
+            own.fields_wanted.push_back(asked->detail_wanted);
+            own.fields.push_back(asked->detail_wanted ? std::make_shared<ContactRsFields>()
+                                                      : nullptr);
+        }
         Solve(wheels, own, true);
         for (std::size_t i = 0; i < wheels.size(); ++i) {
             std::vector<double>& values = observations[i]->patch_values;
@@ -154,7 +190,15 @@ class ContactRsSolver final : public WheelRailContactSolver {
                                static_cast<double>(seen.pressure_regions),
                                static_cast<double>(seen.contact_elements),
                                static_cast<double>(seen.slip_elements), patch.creepage[2]});
+                if (own.fields[i]) {
+                    // The patch tells where the grid of its field lies.
+                    ContactRsPatchField& field = own.fields[i]->patches[slot];
+                    field.rotation_track_from_contact = Map<const Matrix3d>(patch.rotation);
+                    field.longitudinal_step_meters = patch.step[0];
+                    field.lateral_step_meters = patch.step[1];
+                }
             }
+            observations[i]->detail = std::move(own.fields[i]);
         }
     }
 
@@ -240,8 +284,8 @@ class ContactRsSolver final : public WheelRailContactSolver {
         }
     }
 
-    // Solves the wheels of the workspace, and observes their patches where
-    // asked.
+    // Solves the wheels of the workspace. Asked to observe, it observes their
+    // patches and keeps the fields of the wheels the workspace names.
     void SolveWheels(ContactRsWorkspace& workspace, bool observe) const {
         const std::size_t count = workspace.wheels.size();
         workspace.patches.resize(count * kMaxContactPatches);
@@ -254,12 +298,16 @@ class ContactRsSolver final : public WheelRailContactSolver {
             observe ? contact_rs_solve_observed(
                           model_.get(), workspace.handle.get(), workspace.wheels.data(), count,
                           workspace.patches.data(), workspace.observations.data(),
-                          kMaxContactPatches, workspace.patch_counts.data(), nullptr, nullptr,
-                          nullptr, reason, sizeof reason)
+                          kMaxContactPatches, workspace.patch_counts.data(),
+                          workspace.fields_wanted.data(), KeepField, &workspace, reason,
+                          sizeof reason)
                     : contact_rs_solve(model_.get(), workspace.handle.get(),
                                        workspace.wheels.data(), count, workspace.patches.data(),
                                        kMaxContactPatches, workspace.patch_counts.data(), reason,
                                        sizeof reason);
+        if (const auto failure = std::exchange(workspace.field_failure, nullptr)) {
+            std::rethrow_exception(failure);
+        }
         if (failed != 0) {
             Fail(reason);
         }

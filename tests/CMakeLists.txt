@@ -1205,6 +1205,7 @@ set_tests_properties(verify_exchanged_contact_solver PROPERTIES PROCESSORS 8)
 if(ORVD_BUILD_CONTACT_RS)
     add_executable(verify_contact_rs_running_start
         contact_rs/contact_rs_solver_header_self_containment.cc
+        contact_rs/contact_rs_field_tables_header_self_containment.cc
         contact_rs/verify_contact_rs_running_start.cc)
     orvd_configure_first_party_target(verify_contact_rs_running_start)
     target_include_directories(verify_contact_rs_running_start
@@ -1214,7 +1215,7 @@ if(ORVD_BUILD_CONTACT_RS)
     add_test(NAME verify_contact_rs_running_start
              COMMAND verify_contact_rs_running_start ${CMAKE_SOURCE_DIR})
     # A saved project runs on CONTACT-rs through the command and is archived
-    # as a project's run.
+    # as a project's run, with the fields of the patches at listed samples.
     add_test(NAME verify_simulate_non_hertzian_contact
         COMMAND ${Python3_EXECUTABLE} -B
             ${CMAKE_CURRENT_SOURCE_DIR}/contact_rs/verify_simulate_non_hertzian_contact.py

@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <vector>
+
+#include <Eigen/Core>
 
 #include "orvd/configuration/mechanical_assembly_input.h"
 #include "orvd/configuration/track_cross_section.h"
@@ -37,9 +40,41 @@ struct ContactRsSettings {
 // Reads the settings from a JSON object with a member of each name above and no other.
 [[nodiscard]] ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path);
 
+// What the rail lays on the wheel over one loaded patch, on the grid the patch
+// was solved on. The contact frame has its origin at the patch's point, x along
+// the rail and z into the rail. Element (ix, iy) has index
+// ix + longitudinal_count * iy, and its centre lies ix and iy steps from the
+// first. Over an element the rail acts on the wheel with (longitudinal traction,
+// lateral traction, -normal pressure) times the element's area.
+struct ContactRsPatchField {
+    // The axes of the contact frame in the track frame of the solve.
+    Eigen::Matrix3d rotation_track_from_contact{Eigen::Matrix3d::Identity()};
+    std::size_t longitudinal_count{};
+    std::size_t lateral_count{};
+    double first_longitudinal_meters{};
+    double first_lateral_meters{};
+    double longitudinal_step_meters{};
+    double lateral_step_meters{};
+    std::vector<double> normal_pressure_pascals;
+    std::vector<double> longitudinal_traction_pascals;
+    std::vector<double> lateral_traction_pascals;
+    // 0 outside the contact, 1 in adhesion, 2 in slip.
+    std::vector<unsigned char> state;
+};
+
+// The detail the solver keeps of a wheel's solution: the fields of its loaded
+// patches, in their order.
+struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
+    std::vector<ContactRsPatchField> patches;
+};
+
 // The solver takes its wheels one by one. A wheel turns at the radius at which
 // the rail's moment about its axle vanishes while it rolls along the rail, and
 // at the nominal rolling radius where it is clear of the rail.
+//
+// Observed in a replay, it tells of each patch its grid steps, peak pressure,
+// regions of pressure, elements in contact and in slip, and spin creepage, and
+// keeps a wheel's ContactRsFields where the detail is wanted.
 //
 // Evaluating throws std::runtime_error with CONTACT-rs's reason when a search
 // or solve fails, an iteration stops at its limit short of the tolerance, or a

@@ -2,7 +2,8 @@
 
 The project states 60 km/h. The command starts the vehicle at another speed and archives the
 run as a project's run, naming the solver and its contact point, keeping its settings and
-adding the table of what the solver tells of each patch."""
+adding the table of what the solver tells of each patch. With samples listed, it adds the
+fields of their patches, which sum to the loads of the patch tables."""
 import filecmp
 import json
 from pathlib import Path
@@ -11,6 +12,15 @@ import sys
 import tempfile
 
 SPEED = 25.0
+
+
+def read_table(path):
+    header, *rows = (line.split("\t") for line in path.read_text().splitlines())
+    return [dict(zip(header, row)) for row in rows]
+
+
+def patch_key(row):
+    return row["sample_index"], row["interface_name"], row["patch_ordinal"]
 
 
 def main():
@@ -43,8 +53,9 @@ def main():
             child.stdin.close()
             assert child.wait() == 0
 
+        project = scratch / "gz18.vehicle_project.json"
         output = scratch / "result"
-        run = subprocess.run([command, scratch / "gz18.vehicle_project.json", root, grid, str(SPEED), output],
+        run = subprocess.run([command, project, root, grid, str(SPEED), output],
                              capture_output=True, text=True)
         assert run.returncode == 0, run.stderr
         samples = settings["duration_nanoseconds"] // settings["sample_period_nanoseconds"] + 1
@@ -74,6 +85,71 @@ def main():
             slipping, touching = (float(row[column[name]])
                                   for name in ("slip_element_count", "contact_element_count"))
             assert 0.0 <= slipping <= touching
+
+        # With samples listed in any order, the result also holds the fields of their patches,
+        # and nothing else in it changes.
+        listed = sorted({0, samples // 2, samples - 1})
+        (scratch / "field_samples.txt").write_text(f"{listed[-1]} {listed[0]}\n{listed[1]} {listed[0]}\n")
+        with_fields = scratch / "result_with_fields"
+        run = subprocess.run([command, project, root, grid, str(SPEED), with_fields,
+                              scratch / "field_samples.txt"], capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        fields = {"contact_rs_patch_field_grids.tsv", "contact_rs_patch_fields.tsv"}
+        assert {path.name for path in with_fields.iterdir()} == {path.name for path in output.iterdir()} | fields
+        for path in output.iterdir():
+            assert path.name == "performance.json" or filecmp.cmp(path, with_fields / path.name, shallow=False), path
+
+        # Every patch of the listed samples has its grid. Its elements are those the solver
+        # counted, and what the rail lays on them sums to the patch's force and moment.
+        loads = {patch_key(row): row for row in read_table(with_fields / "contact_patches.tsv")}
+        told = {patch_key(row): row for row in read_table(with_fields / table["file"])}
+        grids = read_table(with_fields / "contact_rs_patch_field_grids.tsv")
+        assert [patch_key(row) for row in grids] == [key for key in loads if int(key[0]) in listed]
+        elements = {}
+        for row in read_table(with_fields / "contact_rs_patch_fields.tsv"):
+            elements.setdefault(patch_key(row), []).append(row)
+        assert list(elements) == [patch_key(row) for row in grids]
+        tolerance = json.loads(grid.read_text())["tolerance"]
+        friction = json.loads(project.read_text())["run"]["wheel_rail_contact"]["parameters"][
+            "computation"]["friction"]["static_coefficient"]
+        for patch in grids:
+            key = patch_key(patch)
+            area = float(patch["grid_step_longitudinal_meters"]) * float(patch["grid_step_lateral_meters"])
+            x, y, p, tx, ty = ([float(row[name]) for row in elements[key]] for name in (
+                "element_center_longitudinal_meters", "element_center_lateral_meters",
+                "normal_pressure_pascals", "longitudinal_traction_on_wheel_pascals",
+                "lateral_traction_on_wheel_pascals"))
+            assert len(p) == float(told[key]["contact_element_count"])
+            assert sum(row["state"] == "slip" for row in elements[key]) == float(told[key]["slip_element_count"])
+            assert max(p) == float(told[key]["peak_normal_pressure_pascals"])
+            for row, cx, cy in zip(elements[key], x, y):
+                assert cx == float(patch["grid_first_center_longitudinal_meters"]) + int(
+                    row["element_index_longitudinal"]) * float(patch["grid_step_longitudinal_meters"])
+                assert cy == float(patch["grid_first_center_lateral_meters"]) + int(
+                    row["element_index_lateral"]) * float(patch["grid_step_lateral_meters"])
+            axes = [[float(patch[f"contact_frame_{axis}_axis_in_carrier_track_frame_{component}"])
+                     for component in "xyz"] for axis in "xyz"]
+            normal = area * sum(p)
+            spin = area * sum(a * d - b * c for a, b, c, d in zip(x, y, tx, ty))
+            # CONTACT takes a moment about the normal within its tolerance as none.
+            if abs(spin) < 0.5e-3 * tolerance * friction * normal:
+                spin = 0.0
+            in_contact = {
+                "force": (area * sum(tx), area * sum(ty), -normal),
+                "moment": (-area * sum(b * c for b, c in zip(y, p)), area * sum(a * c for a, c in zip(x, p)), spin)}
+            for name, source, column in (
+                    ("force", loads, "force_on_wheel_in_carrier_track_frame_{}_newtons"),
+                    ("moment", told, "moment_on_wheel_about_contact_point_in_carrier_track_frame_{}_newton_metres")):
+                for component, letter in enumerate("xyz"):
+                    summed = sum(in_contact[name][axis] * axes[axis][component] for axis in range(3))
+                    assert abs(summed - float(source[key][column.format(letter)])) <= 1e-9 * normal, (key, name, letter)
+
+        # A sample the run does not have is refused, and nothing is left behind.
+        (scratch / "field_samples.txt").write_text(str(samples))
+        refused = subprocess.run([command, project, root, grid, str(SPEED), scratch / "refused",
+                                  scratch / "field_samples.txt"], capture_output=True, text=True)
+        assert refused.returncode == 1 and f"none is {samples}" in refused.stderr, refused
+        assert not list(scratch.glob("refused*"))
 
         # A project that names no track is refused, and nothing is left behind.
         refused = subprocess.run([command, root / "apps/vehicle_modeling_web/project_templates"

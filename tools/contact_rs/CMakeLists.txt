@@ -2,7 +2,7 @@
 # Built on request only. Nothing here is installed or exported, and no product
 # target links it.
 
-add_library(orvd_contact_rs STATIC contact_rs_solver.cc)
+add_library(orvd_contact_rs STATIC contact_rs_solver.cc contact_rs_field_tables.cc)
 orvd_configure_first_party_target(orvd_contact_rs)
 target_include_directories(orvd_contact_rs
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

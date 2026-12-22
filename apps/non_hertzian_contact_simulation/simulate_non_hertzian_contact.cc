@@ -4,24 +4,29 @@
 // simulation settings. The vehicle starts to run at the speed given here: in its stated
 // state, the rail under every wheel is shifted for the wheel's target load, and every axle is
 // set turning. The result directory is that of a project's run, with the CONTACT-rs settings
-// beside it.
+// beside it. Given a file that lists sample indices, it also holds the pressure and tractions
+// of every loaded patch at those samples, as the tables of orvd::contact_rs::ContactRsFieldTables.
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include <Eigen/Core>
 
 #include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/simulation_sample_clock.h"
+#include "orvd/contact_rs/contact_rs_field_tables.h"
 #include "orvd/contact_rs/contact_rs_solver.h"
 #include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
@@ -51,8 +56,30 @@ double Speed(std::string_view text) {
     return speed;
 }
 
+// The samples that the file lists, separated by white space, in ascending order.
+std::vector<std::size_t> FieldSamples(const fs::path& file, std::size_t sample_count) {
+    std::ifstream input(file);
+    std::vector<std::size_t> samples;
+    for (std::string text; input >> text;) {
+        std::size_t sample{};
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), sample);
+        if (error != std::errc{} || end != text.data() + text.size() || sample >= sample_count)
+            throw std::invalid_argument("the run has " + std::to_string(sample_count) +
+                                        " samples, and none is " + text);
+        samples.push_back(sample);
+    }
+    // The list ends where the file does, or the file was not read.
+    if (!input.eof())
+        throw std::invalid_argument("cannot read the field samples in " + file.string());
+    std::ranges::sort(samples);
+    const auto repeated = std::ranges::unique(samples);
+    samples.erase(repeated.begin(), repeated.end());
+    return samples;
+}
+
 void Run(const fs::path& project_file, const fs::path& data_root, const fs::path& settings_file,
-         double speed_meters_per_second, const fs::path& output) {
+         double speed_meters_per_second, const fs::path& output,
+         const std::optional<fs::path>& field_samples_file) {
     sim::RequireFailureResultDestinationAvailable(output);
     sim::SimulationResultDirectory result(output);
     // The run reads the copy the result keeps.
@@ -66,6 +93,12 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     const auto stated = project::ReadVehicleProjectFile(location, data_root);
     if (!stated.track)
         throw std::invalid_argument("the project has no track");
+    const auto& settings = stated.simulation;
+    const cfg::SimulationSampleClock clock(settings.duration_nanoseconds,
+                                           settings.sample_period_nanoseconds);
+    const auto field_samples = field_samples_file
+                                   ? FieldSamples(*field_samples_file, clock.sample_count())
+                                   : std::vector<std::size_t>{};
     auto input = project::ResolveProjectAssemblyInput(
         {project::ProjectModel(stated),
          project::ProjectRun(stated, project::RequireProjectGravity(stated)),
@@ -88,9 +121,6 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     const auto& assembled = *scene.vehicle_system;
     auto& context = *scene.initial_context;
 
-    const auto& settings = stated.simulation;
-    const cfg::SimulationSampleClock clock(settings.duration_nanoseconds,
-                                           settings.sample_period_nanoseconds);
     const auto times = clock.MakeSampleTimesSeconds();
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(context, initial);
@@ -119,21 +149,34 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     std::cerr << "observing " << times.size() << " samples\n";
     const auto observations =
         orvd::simulate_project::ProjectContactObservations(assembled, scene.body_placements, start);
+    // The fields of the listed samples go into the result as the replay comes to them.
+    std::optional<orvd::contact_rs::ContactRsFieldTables> field_tables;
+    if (field_samples_file)
+        field_tables.emplace(result.working_path());
+    const sim::ContactDetailRequest fields{
+        field_samples, [&](const sim::VehicleContactSample& sample, std::size_t interface,
+                           const orvd::wheel_rail_contact::WheelContactDetail& detail) {
+            field_tables->Append(sample.sample_index,
+                                 assembled.wheel_rail_contact_force_plan()->interface_name(
+                                     static_cast<int>(interface)),
+                                 detail);
+        }};
     sim::PublishPassiveSimulationResult(result, assembled, clock, times, states, integration,
-                                        context, &observations, inputs);
+                                        context, &observations, inputs, {}, &fields);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 6) {
+    if (argc != 6 && argc != 7) {
         std::cerr << "usage: orvd_simulate_non_hertzian_contact PROJECT DATA_ROOT "
-                     "CONTACT_RS_SETTINGS SPEED_METERS_PER_SECOND OUTPUT_DIR\n";
+                     "CONTACT_RS_SETTINGS SPEED_METERS_PER_SECOND OUTPUT_DIR [FIELD_SAMPLES]\n";
         return 2;
     }
     try {
         Run(fs::absolute(argv[1]), fs::absolute(argv[2]), fs::absolute(argv[3]), Speed(argv[4]),
-            fs::absolute(argv[5]));
+            fs::absolute(argv[5]),
+            argc == 7 ? std::optional(fs::absolute(argv[6])) : std::nullopt);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
