@@ -60,7 +60,7 @@ IrwWheelRailContact::pose_constants(
 
 const wheel_rail_contact::WheelRailContactModel& IrwWheelRailContact::model(
     wheel_rail_contact::WheelSide side) const {
-    return implementation_->runtime_personality->model(side);
+    return implementation_->eec_fastsim_solver->model(side);
 }
 
 std::unique_ptr<IrwWheelRailContact> AssembleIrwWheelRailContact(

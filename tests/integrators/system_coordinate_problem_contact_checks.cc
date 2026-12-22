@@ -18,6 +18,7 @@
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
 #include "orvd/track_geometry/track_geometry.h"
+#include "orvd/wheel_rail_contact/eec_fastsim_solver.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h"
 #include "system_coordinate_problem.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
@@ -78,15 +79,12 @@ std::unique_ptr<contact::WheelRailContactRuntimePersonality> MakePersonality() {
     configuration.tangential.lateral_strips = 21;
     configuration.tangential.refinement_width = 0.01;
     const contact::WheelProfilePreprocessingConfiguration preparation;
-    auto right = std::make_unique<contact::WheelRailContactModel>(
-        wheel, rail, contact::WheelSide::kRight, preparation, configuration);
-    auto left = std::make_unique<contact::WheelRailContactModel>(
-        wheel, rail, contact::WheelSide::kLeft, preparation, configuration);
     contact::WheelRailPoseConstants constants;
     constants.nominal_rolling_radius_meters = kRadius;
     return std::make_unique<contact::WheelRailContactRuntimePersonality>(
-        std::move(right), std::move(left), constants, constants,
-        contact::RailProfileOriginMode::kTrackStation);
+        std::make_shared<const contact::EecFastsimSolver>(wheel, rail, preparation,
+                                                          configuration),
+        constants, constants, contact::RailProfileOriginMode::kTrackStation);
 }
 
 track::TrackGeometry MakeStraightLine() {

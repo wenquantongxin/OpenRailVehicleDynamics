@@ -23,9 +23,9 @@ void VehicleContactRecord::RequireStartupBinding(const StartupWheelRailBinding& 
 namespace internal {
 namespace {
 
+using wheel_rail_contact::EecFastsimSolver;
 using wheel_rail_contact::ProfileRole;
 using wheel_rail_contact::RailGaugeDatum;
-using wheel_rail_contact::WheelRailContactModel;
 using wheel_rail_contact::WheelRailPoseConstants;
 using wheel_rail_contact::WheelSide;
 
@@ -48,44 +48,45 @@ std::unique_ptr<BoundWheelRailContact> AssembleBoundWheelRailContact(
     const StartupWheelRailBinding& startup_binding, const VehicleContactRecord& record,
     const TrackCrossSection& cross_section) {
     record.RequireStartupBinding(startup_binding);
-    return AssembleWheelRailContact(record.wheel, record.computation,
-                                    startup_binding.rail_profile_identifier, cross_section);
+    return AssembleWheelRailContact(
+        {record.wheel, record.computation, startup_binding.rail_profile_identifier},
+        cross_section);
 }
 
 std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
-    const VehicleWheelContactConfiguration& wheel,
-    const VehicleContactComputationSettings& settings, const std::string& rail_profile_identifier,
-    const TrackCrossSection& cross_section) {
-    cross_section.RequireRailProfile(rail_profile_identifier);
+    const MechanicalContactSettings& contact, const TrackCrossSection& cross_section) {
+    const VehicleWheelContactConfiguration& wheel = contact.wheel;
+    const VehicleContactComputationSettings& computation = contact.computation;
+    cross_section.RequireRailProfile(contact.rail_profile_identifier);
     wheel_rail_contact::ContactGeometryConfiguration geometry(
         cross_section.geometry_rail_cant_radians);
     geometry.nominal_rolling_radius_meters = wheel.nominal_rolling_radius_meters;
-    geometry.envelope_bin_width_meters = settings.geometry.envelope_bin_width_meters;
-    geometry.rail_profile_rescan_step_meters = settings.geometry.rail_profile_rescan_step_meters;
+    geometry.envelope_bin_width_meters = computation.geometry.envelope_bin_width_meters;
+    geometry.rail_profile_rescan_step_meters = computation.geometry.rail_profile_rescan_step_meters;
     const wheel_rail_contact::WheelRailContactConfiguration contact_configuration{
         .geometry = geometry,
         .normal =
             {
-                .material = settings.material,
-                .penetration_equivalence_factor = settings.normal.penetration_equivalence_factor,
+                .material = computation.material,
+                .penetration_equivalence_factor = computation.normal.penetration_equivalence_factor,
                 .reference_damping_newton_seconds_per_meter =
-                    settings.normal.reference_damping_newton_seconds_per_meter,
+                    computation.normal.reference_damping_newton_seconds_per_meter,
                 .reference_stiffness_newtons_per_meter =
-                    settings.normal.reference_stiffness_newtons_per_meter,
+                    computation.normal.reference_stiffness_newtons_per_meter,
                 .damping_activation_penetration_meters =
-                    settings.normal.damping_activation_penetration_meters,
+                    computation.normal.damping_activation_penetration_meters,
             },
-        .creepage = settings.creepage,
-        .friction = settings.friction,
+        .creepage = computation.creepage,
+        .friction = computation.friction,
         .tangential =
             {
-                .longitudinal_cells = settings.tangential.longitudinal_cells,
-                .lateral_strips = settings.tangential.lateral_strips,
-                .refinement_width = settings.tangential.refinement_width,
-                .material = settings.material,
+                .longitudinal_cells = computation.tangential.longitudinal_cells,
+                .lateral_strips = computation.tangential.lateral_strips,
+                .refinement_width = computation.tangential.refinement_width,
+                .material = computation.material,
             },
-        .material = settings.material,
-        .creep_coefficients_outside_table = settings.creep_coefficients_outside_table,
+        .material = computation.material,
+        .creep_coefficients_outside_table = computation.creep_coefficients_outside_table,
     };
     const auto& rail_profile = cross_section.rail_profile;
     const auto& wheel_profile = wheel.profile;
@@ -103,27 +104,27 @@ std::unique_ptr<BoundWheelRailContact> AssembleWheelRailContact(
     const WheelRailPoseConstants left_pose_constants =
         MakePoseConstants(left_rail_gauge_datum, WheelSide::kLeft, wheel);
 
-    auto right_model = std::make_unique<WheelRailContactModel>(
-        wheel_profile, rail_profile, WheelSide::kRight, settings.wheel_profile_preprocessing,
-        contact_configuration);
-    auto left_model = std::make_unique<WheelRailContactModel>(
-        wheel_profile, rail_profile, WheelSide::kLeft, settings.wheel_profile_preprocessing,
-        contact_configuration);
+    std::shared_ptr<const EecFastsimSolver> eec_fastsim_solver;
+    if (!contact.solver)
+        eec_fastsim_solver = std::make_shared<const EecFastsimSolver>(
+            wheel_profile, rail_profile, computation.wheel_profile_preprocessing,
+            contact_configuration);
     auto runtime_personality =
         std::make_unique<wheel_rail_contact::WheelRailContactRuntimePersonality>(
-            std::move(right_model), std::move(left_model), right_pose_constants,
-            left_pose_constants, settings.profile_origin_mode);
+            contact.solver ? contact.solver : eec_fastsim_solver, right_pose_constants,
+            left_pose_constants, computation.profile_origin_mode);
 
     return std::make_unique<BoundWheelRailContact>(BoundWheelRailContact{
-        .binding = {wheel_profile.identifier(), rail_profile_identifier,
-                    settings.contact_strategy_identifier},
+        .binding = {wheel_profile.identifier(), contact.rail_profile_identifier,
+                    computation.contact_strategy_identifier},
         .contact_configuration = contact_configuration,
-        .wheel_profile_preprocessing_configuration = settings.wheel_profile_preprocessing,
+        .wheel_profile_preprocessing_configuration = computation.wheel_profile_preprocessing,
         .track_gauge_meters = cross_section.track_gauge_meters,
         .gauge_measuring_depth_meters = cross_section.gauge_measuring_depth_meters,
         .pose_rail_cant_radians = cross_section.pose_rail_cant_radians,
         .right_rail_gauge_datum = right_rail_gauge_datum,
         .left_rail_gauge_datum = left_rail_gauge_datum,
+        .eec_fastsim_solver = std::move(eec_fastsim_solver),
         .runtime_personality = std::move(runtime_personality),
     });
 }

@@ -222,10 +222,7 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
         if (!input.contact)
             throw std::invalid_argument(
                 "$.run.wheel_rail_contact is null: declared wheel-rail interfaces require contact settings");
-        const auto& settings = *input.contact;
-        auto bound = AssembleWheelRailContact(settings.wheel, settings.computation,
-                                              settings.rail_profile_identifier,
-                                              input.track->cross_section);
+        auto bound = AssembleWheelRailContact(*input.contact, input.track->cross_section);
         contact_plan = std::make_unique<forces::WheelRailContactForcePlan>(
             *parts.model, std::move(*line), std::move(bound->runtime_personality),
             input.track->irregularity, std::move(parts.contact->carriers),

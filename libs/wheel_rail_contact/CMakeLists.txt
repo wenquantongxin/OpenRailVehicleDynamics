@@ -12,6 +12,7 @@ add_library(orvd_wheel_rail_contact STATIC
     src/contact_creepage.cc
     src/contact_geometry.cc
     src/contact_wrench.cc
+    src/eec_fastsim_solver.cc
     src/kalker_coefficient_table.cc
     src/monotone_cubic_interpolant.cc
     src/natural_cubic_spline.cc

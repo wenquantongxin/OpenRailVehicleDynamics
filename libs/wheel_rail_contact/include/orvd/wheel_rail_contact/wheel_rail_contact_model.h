@@ -14,6 +14,7 @@
 #include "orvd/wheel_rail_contact/profile_points.h"
 #include "orvd/wheel_rail_contact/tangential_contact_force.h"
 #include "orvd/wheel_rail_contact/wheel_profile_preprocessing.h"
+#include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 // One wheel against one rail: from where the wheelset is to what the contact
@@ -74,40 +75,6 @@ struct WheelRailContactConfiguration {
     // What the creep coefficients do when the contact ellipse leaves the
     // tabulated range of shapes.
     OutsideTableRule creep_coefficients_outside_table{OutsideTableRule::kAsymptotic};
-};
-
-// Where the rail's own cross-section sits, in the track frame.
-struct RailProfileFrame {
-    Eigen::Vector3d origin_track_meters{Eigen::Vector3d::Zero()};
-    Eigen::Matrix3d rotation_track_from_profile{Eigen::Matrix3d::Identity()};
-};
-
-// The rigid motion of the wheel profile's datum, in the track frame.
-//
-// The origin is on the axle at authored profile coordinates y=0, z=0. Putting
-// the lateral wheelset-to-profile datum into this origin avoids carrying the
-// same datum a second time through the contact model. The orientation maps the
-// profile coordinates [circumferential x, lateral y, radial-down z] into the
-// track frame and deliberately excludes wheel spin: an axisymmetric profile
-// does not change its geometry when the wheel spins. The angular velocity, in
-// contrast, is the wheel body's actual angular velocity and includes spin.
-struct WheelProfileRigidMotion {
-    Eigen::Vector3d origin_track_meters{Eigen::Vector3d::Zero()};
-    Eigen::Matrix3d rotation_track_from_profile{Eigen::Matrix3d::Identity()};
-    Eigen::Vector3d origin_velocity_track_meters_per_second{
-        Eigen::Vector3d::Zero()};
-    Eigen::Vector3d angular_velocity_track_radians_per_second{
-        Eigen::Vector3d::Zero()};
-    // How fast the contact advances along the line.
-    double arc_rate_meters_per_second{0.0};
-    // The wheel's rotation about its own axle, negative running forward.
-    double wheel_pitch_rate_radians_per_second{0.0};
-};
-
-struct WheelRailContactInput {
-    ContactPoseScalars pose;
-    RailProfileFrame rail_frame;
-    WheelProfileRigidMotion wheel;
 };
 
 struct WheelRailContactPatchResult {

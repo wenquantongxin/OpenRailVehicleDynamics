@@ -8,11 +8,10 @@
 #include "orvd/wheel_rail_contact/natural_cubic_spline.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 #include "orvd/wheel_rail_contact/wheel_profile_preprocessing.h"
+#include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 namespace orvd::wheel_rail_contact {
-
-inline constexpr std::size_t kMaxContactPatches = 16;
 
 struct ContactGeometryConfiguration {
     explicit ContactGeometryConfiguration(double rail_cant) : rail_cant_radians(rail_cant) {}

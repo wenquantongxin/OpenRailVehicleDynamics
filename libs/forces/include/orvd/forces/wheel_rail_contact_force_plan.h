@@ -64,7 +64,7 @@ struct WheelRailContactInterfaceDefinition {
 // wrench. The carrier track frame is Track-T evaluated at the interface's
 // projection carrier station; its origin, rather than the effective rail-profile
 // station, is also the point-coordinate origin below. The contact point is the
-// rail material reference point. Local Tx/Ty and creepages are resolved in
+// reference point of the patch wrench. Local Tx/Ty and creepages are resolved in
 // the three-dimensional contact frame. The reported angle describes its
 // normal projected into the carrier track cross-section. The patch ordinal
 // is its position in this fixed array for one evaluation, not a persistent
@@ -110,18 +110,18 @@ class WheelRailContactForceWorkspace;
 
 namespace internal {
 
-// Seeds only the exact per-interface input-key/result caches. Contact-core
-// workspaces and all other evaluation scratch remain context-owned.
+// Seeds only the exact per-interface input-key/load caches. Solver workspaces
+// and all other evaluation scratch remain context-owned.
 void SeedExactWheelRailContactEvaluationCaches(
     const WheelRailContactForceWorkspace& source,
     WheelRailContactForceWorkspace& destination);
 
 }  // namespace internal
 
-// Mutable scratch for one runtime context. Each frozen interface owns one
-// heavy contact-core workspace so the independent wheel evaluations can run
-// concurrently without thread-indexed storage or shared mutable caches. The
-// carrier, result and failure arrays are sized once with the frozen plan.
+// Mutable scratch for one runtime context. Each solver call owns one solver
+// workspace so the independent calls can run concurrently without
+// thread-indexed storage or shared mutable caches. The carrier, result and
+// failure arrays are sized once with the frozen plan.
 class WheelRailContactForceWorkspace {
    public:
     ~WheelRailContactForceWorkspace();
@@ -176,15 +176,23 @@ class WheelRailContactForceWorkspace {
         double wheel_pitch_rate_radians_per_second{0.0};
     };
 
+    // One interface between the completed kinematics and its contact load:
+    // the contact input with the rail placed at a nominal offset.
+    struct PreparedInterface {
+        wheel_rail_contact::WheelRailContactInput input;
+        double effective_station_meters{0.0};
+        Eigen::Vector3d wheel_body_origin_in_track_meters{
+            Eigen::Vector3d::Zero()};
+    };
+
     struct InterfaceEvaluationCache {
-        // The canonical key contains every double consumed by
-        // WheelRailContactModel::Evaluate: pose (4), rail frame (12), and wheel
-        // rigid motion (20). It is built field by field rather than from Eigen
-        // or structure padding. One changed bit, including the sign of zero,
-        // is a miss.
+        // The canonical key contains every double of a contact input: pose
+        // (4), rail frame (12), and wheel rigid motion (20). It is built field
+        // by field rather than from Eigen or structure padding. One changed
+        // bit, including the sign of zero, is a miss.
         bool valid{false};
         std::array<std::uint64_t, 36> input_key{};
-        wheel_rail_contact::WheelRailContactResult result;
+        wheel_rail_contact::WheelContactLoad load;
     };
 
     WheelRailContactForceWorkspace(
@@ -192,11 +200,14 @@ class WheelRailContactForceWorkspace {
         std::size_t interface_count);
 
     const WheelRailContactForcePlan* issuer_;
-    std::vector<wheel_rail_contact::WheelRailContactWorkspace>
-        contact_workspaces_;
+    std::vector<
+        std::unique_ptr<wheel_rail_contact::WheelRailContactSolver::Workspace>>
+        solver_workspaces_;
     std::vector<InterfaceEvaluationCache> interface_evaluation_caches_;
     std::vector<CarrierScratch> carriers_;
     std::vector<InterfaceScratch> interfaces_;
+    std::vector<PreparedInterface> prepared_;
+    std::vector<wheel_rail_contact::WheelContactTask> solver_tasks_;
     std::vector<multibody_model::AppliedBodyWrench> pending_wrenches_;
     std::vector<WheelRailContactInterfaceObservation>
         pending_interface_observations_;
@@ -248,7 +259,7 @@ class WheelRailContactForcePlan {
     }
     [[nodiscard]] int body_wrench_count() const { return interface_count(); }
 
-    // Implementation cap for independently evaluated contact interfaces.
+    // Implementation cap for contact solver calls running side by side.
     [[nodiscard]] int maximum_worker_count() const noexcept;
     // Requested count in the calling thread's current OpenMP environment,
     // including serial execution inside an existing parallel region. This is
@@ -326,9 +337,7 @@ class WheelRailContactForcePlan {
         std::span<const double> target_vertical_support_forces_newtons) const;
 
     // The radius at which each wheel rolls in the state of `context`, in plan
-    // order, for setting its spin: the distance of the rail material reference
-    // point from the axle where one patch is in contact, and otherwise the
-    // nominal rolling radius of the wheel profile, as SIMPACK does.
+    // order, for setting its spin, as the contact solver gives it.
     [[nodiscard]] std::vector<double> CalcEffectiveRollingRadii(
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace,
@@ -378,24 +387,18 @@ class WheelRailContactForcePlan {
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace) const;
 
-    // One interface between the completed kinematics and its contact result:
-    // the contact input with the rail placed at the given nominal offset.
-    struct PreparedInterface {
-        wheel_rail_contact::WheelRailContactInput input;
-        double effective_station_meters{0.0};
-        Eigen::Vector3d wheel_body_origin_in_track_meters{
-            Eigen::Vector3d::Zero()};
-    };
-    [[nodiscard]] PreparedInterface PrepareInterface(
-        const WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
-        double nominal_rail_offset_meters) const;
-    // The contact result of a prepared input, through the interface's exact
-    // input cache. The reference stays valid until this interface is
-    // evaluated again.
-    [[nodiscard]] const wheel_rail_contact::WheelRailContactResult&
-    EvaluatePrepared(WheelRailContactForceWorkspace& workspace,
+    [[nodiscard]] WheelRailContactForceWorkspace::PreparedInterface
+    PrepareInterface(const WheelRailContactForceWorkspace& workspace,
                      std::size_t ordinal,
-                     const wheel_rail_contact::WheelRailContactInput& input) const;
+                     double nominal_rail_offset_meters) const;
+    // Brings the cached loads of the prepared interfaces [first, last) up to
+    // date. Only an interface whose input has changed goes to the solver, in
+    // one call for the range.
+    void SolvePrepared(WheelRailContactForceWorkspace& workspace,
+                       std::size_t first, std::size_t last) const;
+    [[nodiscard]] std::size_t solver_call_count() const {
+        return interfaces_.size() / interfaces_per_solver_call_;
+    }
 
     void CalcAppliedForcesImpl(
         const multibody_model::MultibodyEvaluationContext& context,
@@ -414,6 +417,8 @@ class WheelRailContactForcePlan {
         track_irregularity_;
     std::vector<CarrierBinding> carriers_;
     std::vector<InterfaceBinding> interfaces_;
+    // Interfaces in plan order go to the solver in calls of this many.
+    std::size_t interfaces_per_solver_call_{1};
     std::vector<WheelRailContactCarrierDefinition> carrier_definitions_;
     std::vector<WheelRailContactInterfaceDefinition> interface_definitions_;
 };

@@ -49,9 +49,9 @@ using wheel_rail_contact::RollYawPitchAngles;
 using wheel_rail_contact::RollYawPitchRates;
 using wheel_rail_contact::SpatialWrench;
 using wheel_rail_contact::TrackIrregularityField;
+using wheel_rail_contact::WheelContactLoad;
 using wheel_rail_contact::WheelProfileRigidMotion;
 using wheel_rail_contact::WheelRailContactInput;
-using wheel_rail_contact::WheelRailContactResult;
 using wheel_rail_contact::WheelSide;
 
 constexpr int kMaximumContactWorkerCount = 8;
@@ -132,10 +132,11 @@ WheelRailContactForceWorkspace::WheelRailContactForceWorkspace(
     const WheelRailContactForcePlan* issuer, std::size_t carrier_count,
     std::size_t interface_count)
     : issuer_(issuer),
-      contact_workspaces_(interface_count),
       interface_evaluation_caches_(interface_count),
       carriers_(carrier_count),
       interfaces_(interface_count),
+      prepared_(interface_count),
+      solver_tasks_(interface_count),
       pending_wrenches_(interface_count),
       pending_interface_observations_(interface_count),
       pending_failures_(interface_count) {}
@@ -168,7 +169,7 @@ void internal::SeedExactWheelRailContactEvaluationCaches(
         }
         destination_cache.valid = false;
         destination_cache.input_key = source_cache.input_key;
-        destination_cache.result = source_cache.result;
+        destination_cache.load = source_cache.load;
         destination_cache.valid = true;
     }
 }
@@ -318,6 +319,9 @@ WheelRailContactForcePlan::WheelRailContactForcePlan(
                    "' has no wheel-rail interface");
         }
     }
+    if (personality_->solver().TakesAllWheelsAtOnce()) {
+        interfaces_per_solver_call_ = interfaces_.size();
+    }
 }
 
 int WheelRailContactForcePlan::maximum_worker_count() const noexcept {
@@ -328,7 +332,7 @@ int WheelRailContactForcePlan::requested_worker_count() const noexcept {
     return omp_in_parallel() != 0
                ? 1
                : std::min({maximum_worker_count(),
-                           static_cast<int>(interfaces_.size()),
+                           static_cast<int>(solver_call_count()),
                            omp_get_max_threads()});
 }
 
@@ -376,9 +380,10 @@ WheelRailContactForcePlan::CreateWorkspace() const {
     auto workspace = std::unique_ptr<WheelRailContactForceWorkspace>(
         new WheelRailContactForceWorkspace(this, carriers_.size(),
                                            interfaces_.size()));
-    for (std::size_t ordinal = 0; ordinal < interfaces_.size(); ++ordinal) {
-        personality_->model(interfaces_[ordinal].side)
-            .PrepareWorkspace(workspace->contact_workspaces_[ordinal]);
+    workspace->solver_workspaces_.reserve(solver_call_count());
+    for (std::size_t call = 0; call < solver_call_count(); ++call) {
+        workspace->solver_workspaces_.push_back(
+            personality_->solver().CreateWorkspace());
     }
     return workspace;
 }
@@ -634,7 +639,8 @@ void WheelRailContactForcePlan::CalcAppliedForcesAndObservations(
                           interface_observations, true);
 }
 
-WheelRailContactForcePlan::PreparedInterface WheelRailContactForcePlan::PrepareInterface(
+WheelRailContactForceWorkspace::PreparedInterface
+WheelRailContactForcePlan::PrepareInterface(
     const WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
     double nominal_rail_offset_meters) const {
     const InterfaceBinding& interface = interfaces_[ordinal];
@@ -745,7 +751,7 @@ WheelRailContactForcePlan::PreparedInterface WheelRailContactForcePlan::PrepareI
     RequireFinite(rail_frame.rotation_track_from_profile,
                   "rail profile rotation");
 
-    PreparedInterface prepared;
+    WheelRailContactForceWorkspace::PreparedInterface prepared;
     prepared.input.pose = BuildContactPoseScalars(
         center_in_rail, rail_frame.rotation_track_from_profile.transpose() * axle,
         nominal_constants.nominal_rolling_radius_meters);
@@ -756,29 +762,33 @@ WheelRailContactForcePlan::PreparedInterface WheelRailContactForcePlan::PrepareI
     return prepared;
 }
 
-const WheelRailContactResult& WheelRailContactForcePlan::EvaluatePrepared(
-    WheelRailContactForceWorkspace& workspace, std::size_t ordinal,
-    const WheelRailContactInput& input) const {
-    const InterfaceBinding& interface = interfaces_[ordinal];
-    WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
-        workspace.interface_evaluation_caches_[ordinal];
-    const std::array<std::uint64_t, 36> input_key =
-        MakeContactInputKey(input);
-    if (!cache.valid || cache.input_key != input_key) {
-        WheelRailContactResult evaluated =
-            personality_->model(interface.side)
-                .Evaluate(input, workspace.contact_workspaces_[ordinal]);
-        cache.result = std::move(evaluated);
+void WheelRailContactForcePlan::SolvePrepared(
+    WheelRailContactForceWorkspace& workspace, std::size_t first,
+    std::size_t last) const {
+    std::size_t task_count = 0;
+    for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
+        WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
+            workspace.interface_evaluation_caches_[ordinal];
+        const WheelRailContactInput& input = workspace.prepared_[ordinal].input;
+        const std::array<std::uint64_t, 36> input_key =
+            MakeContactInputKey(input);
+        if (cache.valid && cache.input_key == input_key) {
+            continue;
+        }
+        cache.valid = false;
         cache.input_key = input_key;
-        cache.valid = true;
+        workspace.solver_tasks_[first + task_count++] = {
+            interfaces_[ordinal].side, &input, &cache.load};
     }
-    const WheelRailContactResult& result = cache.result;
-    if (result.count > result.patches.size()) {
-        throw std::runtime_error(
-            "wheel-rail contact force plan: interface '" +
-            interface.name + "' returned too many contact patches");
+    if (task_count == 0) {
+        return;
     }
-    return result;
+    personality_->solver().Evaluate(
+        std::span(workspace.solver_tasks_).subspan(first, task_count),
+        *workspace.solver_workspaces_[first / interfaces_per_solver_call_]);
+    for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
+        workspace.interface_evaluation_caches_[ordinal].valid = true;
+    }
 }
 
 void WheelRailContactForcePlan::CalcAppliedForcesImpl(
@@ -816,31 +826,31 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     // model or context query is permitted while independent interfaces run.
     const multibody_model::FrameHandle world_frame = model_->world_frame();
 
-    const auto evaluate_interface = [&](std::size_t ordinal) {
+    const auto transport_interface = [&](std::size_t ordinal) {
         const InterfaceBinding& interface = interfaces_[ordinal];
         const auto& carrier = workspace.carriers_[interface.carrier_ordinal];
-        const PreparedInterface prepared = PrepareInterface(
-            workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
+        const WheelRailContactForceWorkspace::PreparedInterface& prepared =
+            workspace.prepared_[ordinal];
         const Eigen::Vector3d& wheel_body_origin_in_track =
             prepared.wheel_body_origin_in_track_meters;
-        const WheelRailContactResult& result =
-            EvaluatePrepared(workspace, ordinal, prepared.input);
+        const WheelContactLoad& load =
+            workspace.interface_evaluation_caches_[ordinal].load;
         SpatialWrench accumulated_in_track;
         WheelRailContactInterfaceObservation* observation = nullptr;
         if (publish_observations) {
             auto& pending =
                 workspace.pending_interface_observations_[ordinal];
             pending = {};
-            pending.contact_patch_count = result.count;
+            pending.contact_patch_count = load.patch_count;
             pending.rail_profile_reference_marker_track_station_meters =
                 prepared.effective_station_meters;
             observation = &pending;
         }
-        for (std::size_t patch = 0; patch < result.count; ++patch) {
-            const auto& wheel_wrench =
-                result.patches[patch].wrench.rail_on_wheel;
-            const Eigen::Vector3d& contact_point =
-                result.patches[patch].wrench.contact_point_meters;
+        for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
+            const wheel_rail_contact::ContactPatchLoad& patch =
+                load.patches[slot];
+            const auto& wheel_wrench = patch.rail_on_wheel;
+            const Eigen::Vector3d& contact_point = patch.point_meters;
             RequireFinite(contact_point, "contact point");
             RequireFinite(wheel_wrench.force_newtons, "contact force");
             RequireFinite(wheel_wrench.moment_newton_meters,
@@ -858,9 +868,9 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                     ->total_force_on_wheel_in_carrier_track_frame_newtons +=
                     wheel_wrench.force_newtons;
                 observation->normal_force_newtons +=
-                    result.patches[patch].normal.normal_force_newtons;
+                    patch.normal_force_newtons;
                 WheelRailContactPatchObservation& patch_observation =
-                    observation->patches[patch];
+                    observation->patches[slot];
                 patch_observation
                     .contact_point_in_carrier_track_frame_meters =
                     contact_point;
@@ -868,21 +878,18 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                     .force_on_wheel_in_carrier_track_frame_newtons =
                     wheel_wrench.force_newtons;
                 patch_observation.normal_force_newtons =
-                    result.patches[patch].normal.normal_force_newtons;
+                    patch.normal_force_newtons;
                 patch_observation
                     .longitudinal_force_on_wheel_in_contact_frame_newtons =
-                    result.patches[patch]
-                        .tangential.longitudinal_force_newtons;
+                    patch.longitudinal_force_newtons;
                 patch_observation
                     .lateral_force_on_wheel_in_contact_frame_newtons =
-                    result.patches[patch]
-                        .tangential.lateral_force_newtons;
+                    patch.lateral_force_newtons;
                 patch_observation.longitudinal_creepage =
-                    result.patches[patch].creepages.longitudinal;
-                patch_observation.lateral_creepage =
-                    result.patches[patch].creepages.lateral;
+                    patch.longitudinal_creepage;
+                patch_observation.lateral_creepage = patch.lateral_creepage;
                 patch_observation.contact_frame_angle_radians =
-                    result.patches[patch].contact_frame_angle_radians;
+                    patch.contact_frame_angle_radians;
             }
         }
         if (publish_observations) {
@@ -904,33 +911,44 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
             accumulated_in_inertial.moment_newton_meters,
             accumulated_in_inertial.force_newtons};
     };
+    // One solver call: its interfaces are placed, solved and transported.
+    const auto evaluate_call = [&](std::size_t call) {
+        const std::size_t first = call * interfaces_per_solver_call_;
+        const std::size_t last = first + interfaces_per_solver_call_;
+        for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
+            workspace.prepared_[ordinal] = PrepareInterface(
+                workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
+        }
+        SolvePrepared(workspace, first, last);
+        for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
+            transport_interface(ordinal);
+        }
+    };
 
+    const std::size_t call_count = solver_call_count();
     const int worker_count = requested_worker_count();
     if (worker_count <= 1) {
         // Preserve the true serial path for one-thread qualification runs and
         // avoid paying for an OpenMP team when there is no parallel work.
-        for (std::size_t ordinal = 0; ordinal < interfaces_.size(); ++ordinal) {
-            evaluate_interface(ordinal);
+        for (std::size_t call = 0; call < call_count; ++call) {
+            evaluate_call(call);
         }
     } else {
         std::fill(workspace.pending_failures_.begin(),
                   workspace.pending_failures_.end(), nullptr);
 #pragma omp parallel for schedule(static) num_threads(worker_count)
-        for (std::ptrdiff_t signed_ordinal = 0;
-             signed_ordinal <
-             static_cast<std::ptrdiff_t>(interfaces_.size());
-             ++signed_ordinal) {
-            const std::size_t ordinal =
-                static_cast<std::size_t>(signed_ordinal);
+        for (std::ptrdiff_t signed_call = 0;
+             signed_call < static_cast<std::ptrdiff_t>(call_count);
+             ++signed_call) {
+            const std::size_t call = static_cast<std::size_t>(signed_call);
             try {
-                evaluate_interface(ordinal);
+                evaluate_call(call);
             } catch (...) {
                 // C++ exceptions cannot cross an OpenMP structured block.
-                // Each worker writes only its fixed interface slot; after the
-                // implicit barrier the caller rethrows the lowest wheel ordinal
+                // Each worker writes only the fixed slot of its call; after
+                // the implicit barrier the caller rethrows the lowest call
                 // and publishes no partial batch.
-                workspace.pending_failures_[ordinal] =
-                    std::current_exception();
+                workspace.pending_failures_[call] = std::current_exception();
             }
         }
         for (const std::exception_ptr& failure :
@@ -982,12 +1000,14 @@ std::vector<double> WheelRailContactForcePlan::CalcNominalRailOffsets(
         const double target = target_vertical_support_forces_newtons[ordinal];
         // What the contact carries beyond the target with the rail at an offset.
         const auto excess = [&](double offset) {
-            const WheelRailContactResult& result = EvaluatePrepared(
-                workspace, ordinal,
-                PrepareInterface(workspace, ordinal, offset).input);
+            workspace.prepared_[ordinal] =
+                PrepareInterface(workspace, ordinal, offset);
+            SolvePrepared(workspace, ordinal, ordinal + 1);
+            const WheelContactLoad& load =
+                workspace.interface_evaluation_caches_[ordinal].load;
             Eigen::Vector3d force = Eigen::Vector3d::Zero();
-            for (std::size_t patch = 0; patch < result.count; ++patch) {
-                force += result.patches[patch].wrench.rail_on_wheel.force_newtons;
+            for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
+                force += load.patches[slot].rail_on_wheel.force_newtons;
             }
             return -force.z() - target;
         };
@@ -1062,20 +1082,13 @@ std::vector<double> WheelRailContactForcePlan::CalcEffectiveRollingRadii(
 
     std::vector<double> radii(interfaces_.size());
     for (std::size_t ordinal = 0; ordinal < interfaces_.size(); ++ordinal) {
-        const PreparedInterface prepared = PrepareInterface(
-            workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
-        const WheelRailContactResult& result =
-            EvaluatePrepared(workspace, ordinal, prepared.input);
-        if (result.count != 1) {
-            radii[ordinal] = personality_->pose_constants(interfaces_[ordinal].side)
-                                 .nominal_rolling_radius_meters;
-            continue;
-        }
-        const WheelProfileRigidMotion& wheel = prepared.input.wheel;
-        const Eigen::Vector3d axle = wheel.rotation_track_from_profile.col(1);
-        const Eigen::Vector3d arm =
-            result.patches[0].wrench.contact_point_meters - wheel.origin_track_meters;
-        radii[ordinal] = (arm - arm.dot(axle) * axle).norm();
+        radii[ordinal] = personality_->solver().CalcEffectiveRollingRadius(
+            interfaces_[ordinal].side,
+            PrepareInterface(workspace, ordinal,
+                             nominal_rail_offsets_meters[ordinal])
+                .input,
+            *workspace.solver_workspaces_[ordinal /
+                                          interfaces_per_solver_call_]);
     }
     return radii;
 }

@@ -26,19 +26,17 @@ void RequirePoseConstants(const WheelRailPoseConstants& constants,
 }  // namespace
 
 WheelRailContactRuntimePersonality::WheelRailContactRuntimePersonality(
-    std::unique_ptr<WheelRailContactModel> right_model,
-    std::unique_ptr<WheelRailContactModel> left_model,
+    std::shared_ptr<const WheelRailContactSolver> solver,
     WheelRailPoseConstants right_pose_constants,
     WheelRailPoseConstants left_pose_constants,
     RailProfileOriginMode rail_profile_origin_mode)
-    : right_model_(std::move(right_model)),
-      left_model_(std::move(left_model)),
+    : solver_(std::move(solver)),
       right_pose_constants_(right_pose_constants),
       left_pose_constants_(left_pose_constants),
       rail_profile_origin_mode_(rail_profile_origin_mode) {
-    if (right_model_ == nullptr || left_model_ == nullptr) {
+    if (solver_ == nullptr) {
         throw std::invalid_argument(
-            "wheel-rail runtime personality: both side models are required");
+            "wheel-rail runtime personality: the contact solver is required");
     }
     RequirePoseConstants(right_pose_constants_, "right");
     RequirePoseConstants(left_pose_constants_, "left");

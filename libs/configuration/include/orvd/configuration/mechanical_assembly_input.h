@@ -12,6 +12,7 @@
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/wheel_rail_contact/track_irregularity_field.h"
+#include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 
 namespace orvd::configuration {
 
@@ -41,6 +42,9 @@ struct MechanicalContactSettings {
     VehicleWheelContactConfiguration wheel;
     VehicleContactComputationSettings computation;
     std::string rail_profile_identifier;
+    // The contact theory of this calculation. Without one it is EEC and
+    // FASTSIM as `computation` states them.
+    std::shared_ptr<const wheel_rail_contact::WheelRailContactSolver> solver{};
 };
 
 struct MechanicalAssemblyTrack {

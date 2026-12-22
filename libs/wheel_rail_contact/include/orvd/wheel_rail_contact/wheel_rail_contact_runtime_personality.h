@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "orvd/wheel_rail_contact/wheel_rail_contact_model.h"
+#include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 #include "orvd/wheel_rail_contact/wheel_rail_pose.h"
 
 // The immutable part of a vehicle's wheel-rail contact personality that an
@@ -10,7 +10,7 @@
 //
 // Asset identities, source-facing configuration and scientific inspection
 // remain the configuration layer's concern.  This narrower value owns exactly
-// the two side models, fixed pose constants and rail-origin convention the
+// the contact solver, fixed pose constants and rail-origin convention the
 // runtime needs, so a compiled force plan can own all of its dependencies
 // without depending back on configuration.
 
@@ -19,8 +19,7 @@ namespace orvd::wheel_rail_contact {
 class WheelRailContactRuntimePersonality {
    public:
     WheelRailContactRuntimePersonality(
-        std::unique_ptr<WheelRailContactModel> right_model,
-        std::unique_ptr<WheelRailContactModel> left_model,
+        std::shared_ptr<const WheelRailContactSolver> solver,
         WheelRailPoseConstants right_pose_constants,
         WheelRailPoseConstants left_pose_constants,
         RailProfileOriginMode rail_profile_origin_mode);
@@ -34,8 +33,8 @@ class WheelRailContactRuntimePersonality {
     WheelRailContactRuntimePersonality& operator=(
         WheelRailContactRuntimePersonality&&) = delete;
 
-    [[nodiscard]] const WheelRailContactModel& model(WheelSide side) const {
-        return side == WheelSide::kRight ? *right_model_ : *left_model_;
+    [[nodiscard]] const WheelRailContactSolver& solver() const {
+        return *solver_;
     }
     [[nodiscard]] const WheelRailPoseConstants& pose_constants(
         WheelSide side) const {
@@ -47,8 +46,7 @@ class WheelRailContactRuntimePersonality {
     }
 
    private:
-    std::unique_ptr<WheelRailContactModel> right_model_;
-    std::unique_ptr<WheelRailContactModel> left_model_;
+    std::shared_ptr<const WheelRailContactSolver> solver_;
     WheelRailPoseConstants right_pose_constants_;
     WheelRailPoseConstants left_pose_constants_;
     RailProfileOriginMode rail_profile_origin_mode_;
