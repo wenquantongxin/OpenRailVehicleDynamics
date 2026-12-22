@@ -37,7 +37,8 @@ void PublishPassiveSimulationResult(
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
     const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact_plan,
-    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample) {
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample,
+    const ContactDetailRequest* contact_detail) {
     const auto& working = directory.working_path();
     Json metadata = PassiveRunMetadata(inputs, assembled, sampled_states.col(0));
     const int positions = assembled.model().num_generalized_positions();
@@ -63,7 +64,7 @@ void PublishPassiveSimulationResult(
         ScopedIntegrationTimer timer(observation_seconds);
         return WriteMechanicalObservations(working, assembled.system(), assembled.compiled_plan(), accepted,
                                            clock, sample_times, sampled_states, contact_plan,
-                                           held_inputs_at_sample);
+                                           held_inputs_at_sample, contact_detail);
     }();
     const auto& contact_samples = mechanical.wheel_rail;
     if (!contact_samples)
@@ -80,6 +81,17 @@ void PublishPassiveSimulationResult(
             {"local_tangential_forces", convention.local_tangential_forces},
             {"primary_patch_rule", convention.primary_patch_rule},
             {"maximum_returned_patch_count", convention.maximum_returned_patch_count}};
+        if (const auto solver_columns = contact_samples->solver_patch_columns();
+            !solver_columns.empty()) {
+            // The contact theory's own table, row for row beside the patch table.
+            Json columns = Json::array();
+            for (const auto& column : kContactPatchMomentColumns)
+                columns.push_back({{"name", column.name}, {"unit", column.unit}});
+            for (const auto& column : solver_columns)
+                columns.push_back({{"name", column.name}, {"unit", column.unit}});
+            metadata["contact_observation_contract"]["solver_patch_table"] = {
+                {"file", kContactSolverPatchesFile}, {"columns", std::move(columns)}};
+        }
         const auto& line = contact->track_geometry();
         metadata["base_track_definition_interval_meters"] = {line.start_track_station_meters(),
                                                              line.end_track_station_meters()};

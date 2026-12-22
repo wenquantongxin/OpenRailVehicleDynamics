@@ -1,12 +1,17 @@
 // A vehicle on a contact solver from outside. A spring under every wheel of GZ18 stands in
 // for a contact theory and takes its wheels one by one or all at once: the start and the run
 // both go through it, the moment of a patch reaches the wheel body with its power kept, and
-// both ways of taking the wheels give the same forces to the last bit.
+// both ways of taking the wheels give the same forces to the last bit. Asked to observe, it
+// tells more of each patch than its load, and keeps a detail where one is wanted: each
+// wheel gets what was told of it, and nothing is solved that the context already holds.
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -16,7 +21,9 @@
 #include <Eigen/Dense>
 
 #include "equilibrium/equilibrium_fixtures.h"
+#include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/equilibrium/solve_running_start.h"
+#include "orvd/vehicle_simulation/passive_contact_observations.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 
 namespace {
@@ -77,6 +84,34 @@ class SpringSolver final : public contact::WheelRailContactSolver {
         return kRollingRadius;
     }
 
+    // Of each patch: where its rail datum lies sideways, its drag, and its twisting moment.
+    std::span<const contact::PatchObservationColumn> PatchObservationColumns() const override {
+        static constexpr contact::PatchObservationColumn columns[]{
+            {"rail_datum_lateral_meters", "m"},     {"drag_force_x_newtons", "N"},
+            {"drag_force_y_newtons", "N"},          {"twist_moment_x_newton_metres", "N·m"},
+            {"twist_moment_y_newton_metres", "N·m"}, {"twist_moment_z_newton_metres", "N·m"}};
+        return columns;
+    }
+
+    void EvaluateAndObserve(std::span<const contact::WheelContactTask> wheels,
+                            std::span<contact::WheelContactObservation* const> observations,
+                            Workspace& workspace) const override {
+        Evaluate(wheels, workspace);
+        for (std::size_t i = 0; i < wheels.size(); ++i) {
+            auto& given = *observations[i];
+            for (std::size_t slot = 0; slot < wheels[i].load->patch_count; ++slot) {
+                const auto& patch = wheels[i].load->patches[slot];
+                const auto& wrench = patch.rail_on_wheel;
+                given.patch_values.insert(
+                    given.patch_values.end(),
+                    {patch.point_meters.y(), wrench.force_newtons.x(), wrench.force_newtons.y(),
+                     wrench.moment_newton_meters.x(), wrench.moment_newton_meters.y(),
+                     wrench.moment_newton_meters.z()});
+            }
+            if (given.detail_wanted) given.detail = std::make_shared<contact::WheelContactDetail>();
+        }
+    }
+
     // How often it was asked, and the power its loads of the last call put into their wheels.
     mutable int calls{0};
     mutable int radii{0};
@@ -113,8 +148,9 @@ bool Same(const ContactForces& a, const ContactForces& b) {
 }
 
 // The contact forces of GZ18 on the spring solver: as it starts to run, and after its second
-// wheelset alone has been pushed.
-std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root, bool all_at_once) {
+// wheelset alone has been pushed. The table of the observed replay goes into `tables`.
+std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root,
+                                          const std::filesystem::path& tables, bool all_at_once) {
     const std::string name = all_at_once ? "all wheels at once" : "wheel by wheel";
     const auto solver = std::make_shared<SpringSolver>(all_at_once);
     auto stated = LibraryVehicle(root, "gz18");
@@ -196,19 +232,135 @@ std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root, boo
     (void)assembled.compiled_plan().CalcJointReactions(context);
     Expect(calls_of_the_observation > calls_before && solver->calls == calls_of_the_observation,
            name + ": the joint reactions after an observation in the context ask the solver nothing");
+
+    // Asked for what the solver tells beyond the loads. The calls it takes to solve so many
+    // wheels: one for them all, or one for each.
+    const auto calls_for = [&](int solved_wheels) { return all_at_once ? 1 : solved_wheels; };
+    std::vector<orvd::forces::WheelRailContactSolverObservation> told(count);
+    const auto ask = [&](bool with_detail) {
+        for (auto& one : told) one.solver.detail_wanted = with_detail;
+        const int before = solver->calls;
+        system.CalcWheelRailContactObservations(context, wheels, told);
+        return solver->calls - before;
+    };
+    // Every interface has what the solver told of its own wheel, and its patch's moment.
+    const auto each_has_its_own = [&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& patch = wheels[i].patches[0];
+            const auto& values = told[i].solver.patch_values;
+            if (!(wheels[i].contact_patch_count == 1 && values.size() == 6 &&
+                  values[0] == patch.contact_point_in_carrier_track_frame_meters.y() &&
+                  values[1] == patch.force_on_wheel_in_carrier_track_frame_newtons.x() &&
+                  values[2] == patch.force_on_wheel_in_carrier_track_frame_newtons.y() &&
+                  Same(told[i].patch_moment_on_wheel_in_carrier_track_frame_newton_meters[0],
+                       Vector3d(values[3], values[4], values[5]))))
+                return false;
+        }
+        return true;
+    };
+    const auto details = [&] {
+        std::vector<const contact::WheelContactDetail*> kept;
+        for (const auto& one : told) kept.push_back(one.solver.detail.get());
+        return kept;
+    };
+    const auto none = std::vector<const contact::WheelContactDetail*>(count, nullptr);
+    const auto push = [&](int carrier) {
+        const auto wheelset = model.GetRigidBodyByName(plan->carrier_definition(carrier).body_name);
+        state[system.generalized_velocities_state_range().start() +
+              model.GetFreeBodyVelocityRange(wheelset).start()] += 0.01;
+        system.SetContinuousState(context, state);
+    };
+
+    // The loads in the context were not observed: every wheel is solved again, once.
+    Expect(ask(false) == calls_for(static_cast<int>(count)) && each_has_its_own() && details() == none,
+           name + ": an observation of loads solved without one solves every wheel again");
+    Expect(ask(false) == 0 && each_has_its_own(), name + ": and is then held by the context");
+    // Their detail was not kept: solved once more, and held with it.
+    Expect(ask(true) == calls_for(static_cast<int>(count)) && each_has_its_own(),
+           name + ": a detail not kept is solved for");
+    const auto kept = details();
+    Expect(std::ranges::none_of(kept, [](const auto* detail) { return detail == nullptr; }),
+           name + ": every wheel has its detail");
+    calls_before = solver->calls;
+    (void)assembled.compiled_plan().CalcJointReactions(context);
+    Expect(ask(true) == 0 && solver->calls == calls_before && details() == kept,
+           name + ": the joint reactions and a second asking find the same solution");
+    Expect(ask(false) == 0 && details() == none,
+           name + ": a detail held is not handed over where none is wanted");
+
+    // Only the wheels of the wheelset that moved are solved, and are told of themselves.
+    push(2);
+    Expect(ask(false) == calls_for(2) && each_has_its_own(),
+           name + ": only the two wheels that moved are solved and observed");
+    // Loads solved without an observation replace the ones observed before.
+    push(3);
+    (void)assembled.compiled_plan().CalcJointReactions(context);
+    Expect(ask(false) == calls_for(2) && each_has_its_own(),
+           name + ": loads replaced by the run are solved again to be observed");
+
+    // A replay of four samples of one state, with the detail of the second and the last
+    // wanted: the first sample is solved, the second once more for its detail, and the
+    // rest is found. The solver's columns go into a table beside the patch table.
+    const orvd::vehicle_simulation::PassiveContactObservationPlan replay(
+        assembled, scene.body_placements, {});
+    const cfg::SimulationSampleClock clock(3'000'000, 1'000'000);
+    const auto times = clock.MakeSampleTimesSeconds();
+    const Eigen::MatrixXd states = state.replicate(1, static_cast<Eigen::Index>(times.size()));
+    const std::array<std::size_t, 2> wanted{1, 3};
+    std::vector<std::array<std::size_t, 2>> taken;
+    const orvd::vehicle_simulation::ContactDetailRequest request{
+        wanted, [&](const orvd::vehicle_simulation::VehicleContactSample& sample,
+                    std::size_t interface, const contact::WheelContactDetail&) {
+            taken.push_back({static_cast<std::size_t>(sample.sample_index), interface});
+        }};
+    calls_before = solver->calls;
+    const auto samples = replay.Replay(
+        context, clock, times, states,
+        [&](const auto&, orvd::system_assembly::SystemRuntimeContext& replayed) {
+            (void)assembled.compiled_plan().CalcJointReactions(replayed);
+        },
+        {}, &request);
+    Expect(solver->calls - calls_before == 2 * calls_for(static_cast<int>(count)),
+           name + ": a replay solves a state once, and once more for a detail it lacks");
+    std::vector<std::array<std::size_t, 2>> expected_taken;
+    for (std::size_t sample : wanted)
+        for (std::size_t i = 0; i < count; ++i) expected_taken.push_back({sample, i});
+    Expect(taken == expected_taken,
+           name + ": the details of the wanted samples are handed over, interface by interface");
+    std::filesystem::create_directory(tables);
+    samples.WriteTables(tables);
+    std::ifstream table(tables / "contact_solver_patches.tsv");
+    std::string header, row;
+    std::getline(table, header);
+    std::size_t rows = 0;
+    while (std::getline(table, row)) ++rows;
+    Expect(samples.solver_patch_columns().size() == 6 && rows == times.size() * count &&
+               header.ends_with("\ttwist_moment_x_newton_metres\ttwist_moment_y_newton_metres"
+                                "\ttwist_moment_z_newton_metres"),
+           name + ": the solver's columns are written row for row beside the patch table");
     return seen;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::printf("usage: verify_exchanged_contact_solver <repository root>\n");
+    if (argc != 3) {
+        std::printf("usage: verify_exchanged_contact_solver <repository root> <fixture directory>\n");
         return 2;
     }
     const std::filesystem::path root(argv[1]);
-    const auto wheel_by_wheel = RunOnSprings(root, false);
-    const auto all_at_once = RunOnSprings(root, true);
+    // The tables go into a directory that this run makes and removes.
+    std::filesystem::create_directories(argv[2]);
+    const auto tables =
+        std::filesystem::path(argv[2]) /
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    if (!std::filesystem::create_directory(tables)) {
+        std::printf("the fixture directory %s is taken\n", tables.string().c_str());
+        return 1;
+    }
+    const auto wheel_by_wheel = RunOnSprings(root, tables / "wheel_by_wheel", false);
+    const auto all_at_once = RunOnSprings(root, tables / "all_at_once", true);
+    std::filesystem::remove_all(tables);
     Expect(Same(wheel_by_wheel[0], all_at_once[0]),
            "wheel by wheel and all at once give the same forces at the start");
     Expect(Same(wheel_by_wheel[1], all_at_once[1]),

@@ -47,6 +47,16 @@ struct VehicleContactSample final {
     std::vector<scene_observation::BodyState> world_bodies;
 };
 
+// The samples at which a replay asks the contact theory to keep the detail of
+// its solutions, in ascending order, and who takes each interface's detail
+// while the tables of that sample are gathered.
+struct ContactDetailRequest final {
+    std::span<const std::size_t> sample_indices;
+    std::function<void(const VehicleContactSample& sample, std::size_t interface_ordinal,
+                       const wheel_rail_contact::WheelContactDetail& detail)>
+        consume;
+};
+
 struct TrackBoundaryUse final {
     bool observed{false};
     std::string carrier_name;
@@ -65,6 +75,12 @@ class PassiveContactSamples {
     double observation_wall_seconds;
 
     [[nodiscard]] const auto& world_body_names() const { return world_body_names_; }
+    // What the contact theory gave with each patch, beside the patch table. None
+    // for a theory with nothing of its own.
+    [[nodiscard]] std::span<const wheel_rail_contact::PatchObservationColumn> solver_patch_columns()
+        const {
+        return solver_patch_columns_;
+    }
     void WriteTables(const std::filesystem::path& directory) const;
 
   private:
@@ -87,6 +103,10 @@ class PassiveContactSamples {
     std::vector<std::string> world_body_names_;
     std::vector<VehicleContactSample> observations_;
     std::vector<ContactPatchSample> patch_observations_;
+    // For each row of the patch table: the moment of the rail on the wheel about
+    // the contact point in the carrier track frame, then the theory's columns.
+    std::span<const wheel_rail_contact::PatchObservationColumn> solver_patch_columns_;
+    std::vector<double> solver_patch_values_;
     SpringObservationSamples springs_;
 };
 
@@ -102,14 +122,16 @@ class PassiveContactObservationPlan {
     [[nodiscard]] const scene_observation::SceneTopology& scene_topology() const { return topology_; }
 
     // Replay the exact binary64 times requested from the integrator. The optional
-    // consumer sees the same context and forces as the tabular sample.
+    // consumer sees the same context and forces as the tabular sample. The contact
+    // of a sample is solved once, also where its detail is asked for.
     [[nodiscard]] PassiveContactSamples Replay(
         const system_assembly::SystemRuntimeContext& accepted,
         const configuration::SimulationSampleClock& sample_clock,
         std::span<const double> sample_times, const Eigen::Ref<const Eigen::MatrixXd>& dense_states,
         const std::function<void(const VehicleContactSample&,
                                  system_assembly::SystemRuntimeContext&)>& consume_sample = {},
-        const SampleHeldInputs& held_inputs_at_sample = {}) const;
+        const SampleHeldInputs& held_inputs_at_sample = {},
+        const ContactDetailRequest* detail = nullptr) const;
 
   private:
     const configuration::AssembledVehicleSystem& assembled_;

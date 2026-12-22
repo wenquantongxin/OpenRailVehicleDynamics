@@ -1186,15 +1186,18 @@ add_test(NAME verify_running_start
 set_tests_properties(verify_running_start PROPERTIES PROCESSORS 8)
 
 # A contact solver from outside: a spring under every wheel of GZ18 goes through
-# the start and the run, taking its wheels one by one or all at once.
+# the start, the run and a replay that observes it, taking its wheels one by one
+# or all at once.
 add_executable(verify_exchanged_contact_solver
     wheel_rail_contact/wheel_rail_contact_solver_header_self_containment.cc
     equilibrium/verify_exchanged_contact_solver.cc)
 orvd_configure_first_party_target(verify_exchanged_contact_solver)
 target_include_directories(verify_exchanged_contact_solver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(verify_exchanged_contact_solver PRIVATE orvd_equilibrium)
+target_link_libraries(verify_exchanged_contact_solver
+    PRIVATE orvd_equilibrium orvd_vehicle_simulation)
 add_test(NAME verify_exchanged_contact_solver
-         COMMAND verify_exchanged_contact_solver ${CMAKE_SOURCE_DIR})
+         COMMAND verify_exchanged_contact_solver ${CMAKE_SOURCE_DIR}
+             ${CMAKE_CURRENT_BINARY_DIR}/exchanged-contact-solver-fixtures)
 set_tests_properties(verify_exchanged_contact_solver PROPERTIES PROCESSORS 8)
 
 # Check target wheel loads and which wheel sets the speed of a rigid

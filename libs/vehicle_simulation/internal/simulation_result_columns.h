@@ -15,6 +15,7 @@ inline constexpr char kTyreObservationsFile[] = "tyre_observations.tsv";
 inline constexpr char kJointReactionsFile[] = "joint_reactions.tsv";
 inline constexpr char kTyreFrame[] = "tyre_forward_left_up";
 inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
+inline constexpr char kContactSolverPatchesFile[] = "contact_solver_patches.tsv";
 inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampers.tsv";
 inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
 
@@ -81,6 +82,15 @@ inline constexpr ResultColumn kContactPatchColumns[]{
     {"force_on_wheel_in_carrier_track_frame_x_newtons", "N", ResultColumnFrame::kCarrierTrack},
     {"force_on_wheel_in_carrier_track_frame_y_newtons", "N", ResultColumnFrame::kCarrierTrack},
     {"force_on_wheel_in_carrier_track_frame_z_newtons", "N", ResultColumnFrame::kCarrierTrack}};
+// Of the rail on the wheel, about the patch's contact point. The contact theory's own
+// columns follow these in its table.
+inline constexpr ResultColumn kContactPatchMomentColumns[]{
+    {"moment_on_wheel_about_contact_point_in_carrier_track_frame_x_newton_metres", "N·m",
+     ResultColumnFrame::kCarrierTrack},
+    {"moment_on_wheel_about_contact_point_in_carrier_track_frame_y_newton_metres", "N·m",
+     ResultColumnFrame::kCarrierTrack},
+    {"moment_on_wheel_about_contact_point_in_carrier_track_frame_z_newton_metres", "N·m",
+     ResultColumnFrame::kCarrierTrack}};
 // The parent acts on the child. Components use world axes; moments are about the child joint origin.
 inline constexpr ResultColumn kJointReactionColumns[]{
     {"force_x_newtons", "N", ResultColumnFrame::kWorld},

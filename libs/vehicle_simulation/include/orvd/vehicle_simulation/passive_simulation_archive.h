@@ -34,6 +34,7 @@ namespace orvd::vehicle_simulation {
 // Inputs in effect when each output state was sampled, including at input events.
 using SampleHeldInputs = std::function<const system_assembly::HeldInputs&(std::size_t)>;
 
+struct ContactDetailRequest;
 struct IntegrationFailure;
 class PassiveContactObservationPlan;
 class SimulationResultDirectory;
@@ -80,13 +81,16 @@ void WriteContactObservationColumns(std::ostream& output,
 
 // Writes the trajectory, observations and numerical accounts, then publishes the complete
 // directory. Observations use the accepted context's load and damping parameters.
-// Supply the input history when held inputs changed at events during the run.
+// Supply the input history when held inputs changed at events during the run. A contact
+// detail request is served while the contact tables are gathered, before the directory
+// is published: what its consumer writes into the working directory goes with the rest.
 void PublishPassiveSimulationResult(
     SimulationResultDirectory& directory, const configuration::AssembledVehicleSystem& assembled,
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& sampled_states, const VehicleIntegration& integration,
     const system_assembly::SystemRuntimeContext& accepted, const PassiveContactObservationPlan* contact,
-    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample = {});
+    const PassiveSimulationInputs& inputs, const SampleHeldInputs& held_inputs_at_sample = {},
+    const ContactDetailRequest* contact_detail = nullptr);
 
 // The path is present only if this call published the failure archive.
 [[nodiscard]] std::optional<std::filesystem::path> RecordPassiveSimulationFailure(

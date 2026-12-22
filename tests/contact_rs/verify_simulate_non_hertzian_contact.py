@@ -1,7 +1,8 @@
 """Run a saved GZ18 project on CONTACT-rs through the command's file and process interfaces.
 
 The project states 60 km/h. The command starts the vehicle at another speed and archives the
-run as a project's run, naming the solver and its contact point and keeping its settings."""
+run as a project's run, naming the solver and its contact point, keeping its settings and
+adding the table of what the solver tells of each patch."""
 import filecmp
 import json
 from pathlib import Path
@@ -56,6 +57,23 @@ def main():
         speeds = metadata["initial_longitudinal_velocities_meters_per_second"]
         assert speeds and all(speed == SPEED for speed in speeds.values()), speeds
         assert len(metadata["nominal_rail_offsets_meters"]) == 8
+
+        # What CONTACT-rs tells of each patch lies row for row beside the patch table.
+        table = metadata["contact_observation_contract"]["solver_patch_table"]
+        rows = [line.split("\t") for line in (output / table["file"]).read_text().splitlines()]
+        patches = [line.split("\t") for line in (output / "contact_patches.tsv").read_text().splitlines()]
+        assert rows[0][5:] == [column["name"] for column in table["columns"]], rows[0]
+        assert len(rows) == len(patches) == 1 + 8 * samples
+        assert [row[:5] for row in rows] == [row[:5] for row in patches]
+        column = {name: rows[0].index(name) for name in rows[0]}
+        step = json.loads(grid.read_text())["longitudinal_step_meters"]
+        for row in rows[1:]:
+            assert float(row[column["grid_step_longitudinal_meters"]]) == step
+            assert float(row[column["peak_normal_pressure_pascals"]]) > 0.0
+            assert float(row[column["pressure_region_count"]]) == 1.0
+            slipping, touching = (float(row[column[name]])
+                                  for name in ("slip_element_count", "contact_element_count"))
+            assert 0.0 <= slipping <= touching
 
         # A project that names no track is refused, and nothing is left behind.
         refused = subprocess.run([command, root / "apps/vehicle_modeling_web/project_templates"

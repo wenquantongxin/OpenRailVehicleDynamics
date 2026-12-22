@@ -197,7 +197,7 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     std::span<const double> sample_times, const Eigen::Ref<const Eigen::MatrixXd>& dense_states,
     const std::function<void(const VehicleContactSample&,
                              system_assembly::SystemRuntimeContext&)>& consume_sample,
-    const SampleHeldInputs& held_inputs_at_sample) const {
+    const SampleHeldInputs& held_inputs_at_sample, const ContactDetailRequest* detail) const {
     const auto& assembled = assembled_;
     PassiveContactSamples samples(assembled, sample_clock.sample_count(), representative_names_, world_bodies_.names());
     const auto carrier_count = carriers_.size();
@@ -206,6 +206,13 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     assembled.system().CopyContextLocalData(
         accepted, *observation_context);
     std::vector<WheelRailContactInterfaceObservation> interface_observations(interface_count);
+    // Asked of the contact theory only where it has columns of its own or its detail is wanted.
+    samples.solver_patch_columns_ =
+        assembled.wheel_rail_contact_force_plan()->solver_patch_observation_columns();
+    const std::size_t solver_column_count = samples.solver_patch_columns_.size();
+    auto detail_samples = detail ? detail->sample_indices : std::span<const std::size_t>{};
+    std::vector<forces::WheelRailContactSolverObservation> solver_observations(
+        solver_column_count != 0 || !detail_samples.empty() ? interface_count : 0);
     std::vector<ProjectionHistory> carrier_projection_histories(carrier_count);
     for (std::size_t index = 0; index < carrier_projection_histories.size();
          ++index) {
@@ -226,6 +233,10 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         observation.representative_bodies.resize(representative_bodies_.size());
     }
     samples.patch_observations_.reserve(sample_clock.sample_count() * interface_count);
+    if (solver_column_count != 0) {
+        samples.solver_patch_values_.reserve(samples.patch_observations_.capacity() *
+                                             (3 + solver_column_count));
+    }
     std::vector<std::size_t> current_zero_contact_runs(interface_count);
     samples.longest_zero_contact_runs.resize(interface_count);
     auto pending_carrier_projection_histories = carrier_projection_histories;
@@ -263,10 +274,13 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         auto component = assembled.system().GetMultibodyComponentView(
             *observation_context, assembled.system().multibody_component());
 
+        const bool detail_wanted = !detail_samples.empty() && detail_samples.front() == sample;
+        if (detail_wanted) detail_samples = detail_samples.subspan(1);
+        for (auto& asked : solver_observations) asked.solver.detail_wanted = detail_wanted;
         // In the context itself, so that what the sample's consumer evaluates
         // of the forces finds the contact solved.
-        assembled.system().CalcWheelRailContactObservations(*observation_context,
-                                                            interface_observations);
+        assembled.system().CalcWheelRailContactObservations(
+            *observation_context, interface_observations, solver_observations);
 
         auto& observation = samples.observations_[sample];
         observation.sample_index = static_cast<std::uint64_t>(sample);
@@ -293,6 +307,17 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
                     observation.time_nanoseconds, observation.time_seconds,
                     interface, patch,
                     interface_observations[interface].patches[patch]});
+                if (solver_column_count == 0) continue;
+                const auto& given = solver_observations[interface];
+                const Eigen::Vector3d& moment =
+                    given.patch_moment_on_wheel_in_carrier_track_frame_newton_meters[patch];
+                samples.solver_patch_values_.insert(samples.solver_patch_values_.end(),
+                                                    moment.data(), moment.data() + 3);
+                const auto values =
+                    std::span(given.solver.patch_values)
+                        .subspan(patch * solver_column_count, solver_column_count);
+                samples.solver_patch_values_.insert(samples.solver_patch_values_.end(),
+                                                    values.begin(), values.end());
             }
         }
         pending_representative_body_projection_histories = representative_body_projection_histories;
@@ -319,6 +344,12 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         RecordBoundaryUse(assembled, observation,
                           &samples.before_definition_interval,
                           &samples.after_definition_interval);
+        if (detail_wanted) {
+            for (std::size_t interface = 0; interface < interface_count; ++interface) {
+                if (const auto& kept = solver_observations[interface].solver.detail)
+                    detail->consume(observation, interface, *kept);
+            }
+        }
         if (consume_sample) {
             consume_sample(observation, *observation_context);
         }

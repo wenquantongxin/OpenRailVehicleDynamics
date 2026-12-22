@@ -159,15 +159,18 @@ void internal::SeedExactWheelRailContactEvaluationCaches(
             source.interface_evaluation_caches_[ordinal];
         auto& destination_cache =
             destination.interface_evaluation_caches_[ordinal];
-        if (!source_cache.valid) {
-            destination_cache.valid = false;
-            continue;
-        }
-        if (destination_cache.valid &&
+        if (source_cache.valid && destination_cache.valid &&
             destination_cache.input_key == source_cache.input_key) {
             continue;
         }
+        // The load changes hands without what was observed of the one before.
+        if (!destination.interface_observation_caches_.empty()) {
+            destination.interface_observation_caches_[ordinal].valid = false;
+        }
         destination_cache.valid = false;
+        if (!source_cache.valid) {
+            continue;
+        }
         destination_cache.input_key = source_cache.input_key;
         destination_cache.load = source_cache.load;
         destination_cache.valid = true;
@@ -621,7 +624,7 @@ void WheelRailContactForcePlan::CalcAppliedForces(
     std::span<AppliedBodyWrench> body_wrenches) const {
     CalcAppliedForcesImpl(context, workspace,
                           projection_station_hints_meters,
-                          nominal_rail_offsets_meters, body_wrenches, {},
+                          nominal_rail_offsets_meters, body_wrenches, {}, {},
                           false);
 }
 
@@ -631,12 +634,12 @@ void WheelRailContactForcePlan::CalcAppliedForcesAndObservations(
     std::span<const double> projection_station_hints_meters,
     std::span<const double> nominal_rail_offsets_meters,
     std::span<AppliedBodyWrench> body_wrenches,
-    std::span<WheelRailContactInterfaceObservation>
-        interface_observations) const {
+    std::span<WheelRailContactInterfaceObservation> interface_observations,
+    std::span<WheelRailContactSolverObservation> solver_observations) const {
     CalcAppliedForcesImpl(context, workspace,
                           projection_station_hints_meters,
                           nominal_rail_offsets_meters, body_wrenches,
-                          interface_observations, true);
+                          interface_observations, solver_observations, true);
 }
 
 WheelRailContactForceWorkspace::PreparedInterface
@@ -764,7 +767,8 @@ WheelRailContactForcePlan::PrepareInterface(
 
 void WheelRailContactForcePlan::SolvePrepared(
     WheelRailContactForceWorkspace& workspace, std::size_t first,
-    std::size_t last) const {
+    std::size_t last,
+    std::span<const WheelRailContactSolverObservation> asked) const {
     std::size_t task_count = 0;
     for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
         WheelRailContactForceWorkspace::InterfaceEvaluationCache& cache =
@@ -772,7 +776,28 @@ void WheelRailContactForcePlan::SolvePrepared(
         const WheelRailContactInput& input = workspace.prepared_[ordinal].input;
         const std::array<std::uint64_t, 36> input_key =
             MakeContactInputKey(input);
-        if (cache.valid && cache.input_key == input_key) {
+        bool current = cache.valid && cache.input_key == input_key;
+        if (!asked.empty()) {
+            // The cached solution serves only where it was observed as far as
+            // is asked now.
+            auto& observed = workspace.interface_observation_caches_[ordinal];
+            const bool detail_wanted = asked[ordinal].solver.detail_wanted;
+            current = current && observed.valid &&
+                      (!detail_wanted || observed.observation.detail != nullptr);
+            if (!current) {
+                observed.valid = false;
+                observed.observation.detail_wanted = detail_wanted;
+                observed.observation.patch_values.clear();
+                observed.observation.detail.reset();
+                workspace.solver_observations_[first + task_count] =
+                    &observed.observation;
+            }
+        } else if (!current &&
+                   !workspace.interface_observation_caches_.empty()) {
+            // A new load comes without an observation.
+            workspace.interface_observation_caches_[ordinal].valid = false;
+        }
+        if (current) {
             continue;
         }
         cache.valid = false;
@@ -783,11 +808,24 @@ void WheelRailContactForcePlan::SolvePrepared(
     if (task_count == 0) {
         return;
     }
-    personality_->solver().Evaluate(
-        std::span(workspace.solver_tasks_).subspan(first, task_count),
-        *workspace.solver_workspaces_[first / interfaces_per_solver_call_]);
+    const auto tasks =
+        std::span(workspace.solver_tasks_).subspan(first, task_count);
+    auto& solver_workspace =
+        *workspace.solver_workspaces_[first / interfaces_per_solver_call_];
+    if (asked.empty()) {
+        personality_->solver().Evaluate(tasks, solver_workspace);
+    } else {
+        personality_->solver().EvaluateAndObserve(
+            tasks,
+            std::span(workspace.solver_observations_)
+                .subspan(first, task_count),
+            solver_workspace);
+    }
     for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
         workspace.interface_evaluation_caches_[ordinal].valid = true;
+        if (!asked.empty()) {
+            workspace.interface_observation_caches_[ordinal].valid = true;
+        }
     }
 }
 
@@ -798,6 +836,7 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     std::span<const double> nominal_rail_offsets_meters,
     std::span<AppliedBodyWrench> body_wrenches,
     std::span<WheelRailContactInterfaceObservation> interface_observations,
+    std::span<WheelRailContactSolverObservation> solver_observations,
     bool publish_observations) const {
     if (body_wrenches.size() != interfaces_.size()) {
         Reject("the output span has " + std::to_string(body_wrenches.size()) +
@@ -816,6 +855,18 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                std::to_string(nominal_rail_offsets_meters.size()) +
                " entries, but this plan has " +
                std::to_string(interfaces_.size()) + " interfaces");
+    }
+    if (!solver_observations.empty()) {
+        if (solver_observations.size() != interfaces_.size()) {
+            Reject("the solver-observation span has " +
+                   std::to_string(solver_observations.size()) +
+                   " entries, but this plan has " +
+                   std::to_string(interfaces_.size()) + " interfaces");
+        }
+        if (workspace.interface_observation_caches_.empty()) {
+            workspace.interface_observation_caches_.resize(interfaces_.size());
+            workspace.solver_observations_.resize(interfaces_.size());
+        }
     }
     EvaluateCarrierProjections(context, workspace,
                                projection_station_hints_meters);
@@ -919,7 +970,7 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
             workspace.prepared_[ordinal] = PrepareInterface(
                 workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
         }
-        SolvePrepared(workspace, first, last);
+        SolvePrepared(workspace, first, last, solver_observations);
         for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
             transport_interface(ordinal);
         }
@@ -966,6 +1017,21 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
                   workspace.pending_interface_observations_.end(),
                   interface_observations.begin());
     }
+    for (std::size_t ordinal = 0; ordinal < solver_observations.size();
+         ++ordinal) {
+        const WheelContactLoad& load =
+            workspace.interface_evaluation_caches_[ordinal].load;
+        const wheel_rail_contact::WheelContactObservation& observed =
+            workspace.interface_observation_caches_[ordinal].observation;
+        WheelRailContactSolverObservation& given = solver_observations[ordinal];
+        for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
+            given.patch_moment_on_wheel_in_carrier_track_frame_newton_meters
+                [slot] = load.patches[slot].rail_on_wheel.moment_newton_meters;
+        }
+        given.solver.patch_values = observed.patch_values;
+        given.solver.detail =
+            given.solver.detail_wanted ? observed.detail : nullptr;
+    }
 }
 
 namespace {
@@ -1002,7 +1068,7 @@ std::vector<double> WheelRailContactForcePlan::CalcNominalRailOffsets(
         const auto excess = [&](double offset) {
             workspace.prepared_[ordinal] =
                 PrepareInterface(workspace, ordinal, offset);
-            SolvePrepared(workspace, ordinal, ordinal + 1);
+            SolvePrepared(workspace, ordinal, ordinal + 1, {});
             const WheelContactLoad& load =
                 workspace.interface_evaluation_caches_[ordinal].load;
             Eigen::Vector3d force = Eigen::Vector3d::Zero();

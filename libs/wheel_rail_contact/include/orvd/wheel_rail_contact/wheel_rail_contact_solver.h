@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include <Eigen/Core>
 
@@ -85,6 +87,29 @@ struct WheelContactTask {
     WheelContactLoad* load{nullptr};
 };
 
+// A quantity a theory gives with each patch when a run is replayed.
+struct PatchObservationColumn {
+    std::string_view name;
+    std::string_view unit;
+};
+
+// What a theory keeps of a solution for its own tools to read. Nothing else
+// looks inside.
+class WheelContactDetail {
+  public:
+    virtual ~WheelContactDetail() = default;
+};
+
+// What a theory hands back for one wheel beyond its load, when a replay asks.
+struct WheelContactObservation {
+    // Asked of the theory: keep the detail of this solution too.
+    bool detail_wanted{false};
+    // The theory's columns for each patch, patch after patch.
+    std::vector<double> patch_values;
+    // Null where the theory keeps none or none was wanted.
+    std::shared_ptr<const WheelContactDetail> detail;
+};
+
 // A theory of wheel-rail contact. It is immutable; threads share it and bring
 // their workspaces.
 class WheelRailContactSolver {
@@ -107,6 +132,20 @@ class WheelRailContactSolver {
     // beside any other wheels.
     virtual void Evaluate(std::span<const WheelContactTask> wheels,
                           Workspace& workspace) const = 0;
+
+    // What this theory gives with each patch when a replay observes it. A
+    // theory with nothing of its own gives none.
+    [[nodiscard]] virtual std::span<const PatchObservationColumn> PatchObservationColumns() const {
+        return {};
+    }
+
+    // As Evaluate, with the same loads, and fills the observation of each
+    // wheel beside it.
+    virtual void EvaluateAndObserve(std::span<const WheelContactTask> wheels,
+                                    std::span<WheelContactObservation* const>,
+                                    Workspace& workspace) const {
+        Evaluate(wheels, workspace);
+    }
 
     // The radius that sets the spin of a wheel in this pose when the vehicle
     // starts to run. The vehicle may still stand.

@@ -421,7 +421,8 @@ void SystemInstance::CalibrateNominalRailOffsets(
 
 void SystemInstance::CalcWheelRailContactObservations(
     SystemRuntimeContext& context,
-    std::span<forces::WheelRailContactInterfaceObservation> interface_observations) const {
+    std::span<forces::WheelRailContactInterfaceObservation> interface_observations,
+    std::span<forces::WheelRailContactSolverObservation> solver_observations) const {
     if (context.issuer_ != identity_) {
         Reject("the runtime context belongs to a different system");
     }
@@ -435,7 +436,7 @@ void SystemInstance::CalcWheelRailContactObservations(
         context.nominal_rail_offsets_meters_,
         std::span(context.body_wrenches_)
             .subspan(static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size)),
-        interface_observations);
+        interface_observations, solver_observations);
 }
 
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,

@@ -53,6 +53,6 @@ void ApplySampleHeldInputs(const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan, const system_assembly::SystemRuntimeContext& accepted,
     const configuration::SimulationSampleClock& clock, std::span<const double> sample_times,
     const Eigen::Ref<const Eigen::MatrixXd>& states, const PassiveContactObservationPlan* wheel_rail = nullptr,
-    const SampleHeldInputs& held_inputs_at_sample = {});
+    const SampleHeldInputs& held_inputs_at_sample = {}, const ContactDetailRequest* contact_detail = nullptr);
 
 }  // namespace orvd::vehicle_simulation

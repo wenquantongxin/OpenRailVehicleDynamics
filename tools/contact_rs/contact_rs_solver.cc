@@ -21,8 +21,10 @@ using Eigen::Matrix3d;
 using Eigen::Vector3d;
 using wheel_rail_contact::ContactPatchLoad;
 using wheel_rail_contact::kMaxContactPatches;
+using wheel_rail_contact::PatchObservationColumn;
 using wheel_rail_contact::ProfilePoints;
 using wheel_rail_contact::WheelContactLoad;
+using wheel_rail_contact::WheelContactObservation;
 using wheel_rail_contact::WheelContactTask;
 using wheel_rail_contact::WheelRailContactInput;
 using wheel_rail_contact::WheelRailContactSolver;
@@ -34,6 +36,14 @@ using wheel_rail_contact::WheelSide;
 constexpr double kTrialSpeedMetersPerSecond = 1.0;
 // How closely the share of turning is found.
 constexpr double kTurningShareResolution = 1.0e-9;
+
+// What CONTACT-rs tells of a patch beyond its load: the grid it was solved on,
+// its pressure and contact area, and the spin of the wheel on the rail.
+constexpr PatchObservationColumn kPatchObservationColumns[]{
+    {"grid_step_longitudinal_meters", "m"}, {"grid_step_lateral_meters", "m"},
+    {"peak_normal_pressure_pascals", "Pa"}, {"pressure_region_count", "1"},
+    {"contact_element_count", "1"},         {"slip_element_count", "1"},
+    {"spin_creepage_per_meter", "1/m"}};
 
 struct ModelDeleter {
     void operator()(contact_rs_model* model) const { contact_rs_model_destroy(model); }
@@ -96,9 +106,11 @@ struct ContactRsWorkspace final : WheelRailContactSolver::Workspace {
     std::unique_ptr<contact_rs_workspace, WorkspaceDeleter> handle{
         contact_rs_workspace_create()};
     // The wheels of one call, their patches kMaxContactPatches apart, and how
-    // many each has.
+    // many each has. The observations lie beside the patches of a call that
+    // observes.
     std::vector<contact_rs_wheel> wheels;
     std::vector<contact_rs_patch> patches;
+    std::vector<contact_rs_observation> observations;
     std::vector<std::size_t> patch_counts;
 };
 
@@ -118,17 +130,30 @@ class ContactRsSolver final : public WheelRailContactSolver {
 
     void Evaluate(std::span<const WheelContactTask> wheels,
                   Workspace& workspace) const override {
+        Solve(wheels, static_cast<ContactRsWorkspace&>(workspace), false);
+    }
+
+    [[nodiscard]] std::span<const PatchObservationColumn> PatchObservationColumns()
+        const override {
+        return kPatchObservationColumns;
+    }
+
+    void EvaluateAndObserve(std::span<const WheelContactTask> wheels,
+                            std::span<WheelContactObservation* const> observations,
+                            Workspace& workspace) const override {
         auto& own = static_cast<ContactRsWorkspace&>(workspace);
-        own.wheels.clear();
-        for (const WheelContactTask& wheel : wheels) {
-            own.wheels.push_back(ToWheel(wheel.side, *wheel.input));
-        }
-        Solve(own);
+        Solve(wheels, own, true);
         for (std::size_t i = 0; i < wheels.size(); ++i) {
-            WheelContactLoad& load = *wheels[i].load;
-            load.patch_count = own.patch_counts[i];
-            for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
-                load.patches[slot] = ToLoad(own.patches[i * kMaxContactPatches + slot]);
+            std::vector<double>& values = observations[i]->patch_values;
+            for (std::size_t slot = 0; slot < own.patch_counts[i]; ++slot) {
+                const contact_rs_patch& patch = own.patches[i * kMaxContactPatches + slot];
+                const contact_rs_observation& seen =
+                    own.observations[i * kMaxContactPatches + slot];
+                values.insert(values.end(),
+                              {patch.step[0], patch.step[1], seen.peak_pressure,
+                               static_cast<double>(seen.pressure_regions),
+                               static_cast<double>(seen.contact_elements),
+                               static_cast<double>(seen.slip_elements), patch.creepage[2]});
             }
         }
     }
@@ -152,7 +177,7 @@ class ContactRsSolver final : public WheelRailContactSolver {
                 -turning_share * kTrialSpeedMetersPerSecond / nominal_rolling_radius_meters_ *
                 axle;
             own.wheels.assign(1, wheel);
-            Solve(own);
+            SolveWheels(own, false);
             double moment = 0.0;
             for (std::size_t slot = 0; slot < own.patch_counts[0]; ++slot) {
                 const ContactPatchLoad load = ToLoad(own.patches[slot]);
@@ -198,15 +223,44 @@ class ContactRsSolver final : public WheelRailContactSolver {
     }
 
   private:
-    // Solves the wheels of the workspace.
-    void Solve(ContactRsWorkspace& workspace) const {
-        workspace.patches.resize(workspace.wheels.size() * kMaxContactPatches);
-        workspace.patch_counts.resize(workspace.wheels.size());
+    // Solves the wheels and gives each its load.
+    void Solve(std::span<const WheelContactTask> wheels, ContactRsWorkspace& own,
+               bool observe) const {
+        own.wheels.clear();
+        for (const WheelContactTask& wheel : wheels) {
+            own.wheels.push_back(ToWheel(wheel.side, *wheel.input));
+        }
+        SolveWheels(own, observe);
+        for (std::size_t i = 0; i < wheels.size(); ++i) {
+            WheelContactLoad& load = *wheels[i].load;
+            load.patch_count = own.patch_counts[i];
+            for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
+                load.patches[slot] = ToLoad(own.patches[i * kMaxContactPatches + slot]);
+            }
+        }
+    }
+
+    // Solves the wheels of the workspace, and observes their patches where
+    // asked.
+    void SolveWheels(ContactRsWorkspace& workspace, bool observe) const {
+        const std::size_t count = workspace.wheels.size();
+        workspace.patches.resize(count * kMaxContactPatches);
+        workspace.patch_counts.resize(count);
         char reason[256];
-        if (contact_rs_solve(model_.get(), workspace.handle.get(), workspace.wheels.data(),
-                             workspace.wheels.size(), workspace.patches.data(),
-                             kMaxContactPatches, workspace.patch_counts.data(), reason,
-                             sizeof reason) != 0) {
+        if (observe) {
+            workspace.observations.resize(count * kMaxContactPatches);
+        }
+        const auto failed =
+            observe ? contact_rs_solve_observed(
+                          model_.get(), workspace.handle.get(), workspace.wheels.data(), count,
+                          workspace.patches.data(), workspace.observations.data(),
+                          kMaxContactPatches, workspace.patch_counts.data(), nullptr, nullptr,
+                          nullptr, reason, sizeof reason)
+                    : contact_rs_solve(model_.get(), workspace.handle.get(),
+                                       workspace.wheels.data(), count, workspace.patches.data(),
+                                       kMaxContactPatches, workspace.patch_counts.data(), reason,
+                                       sizeof reason);
+        if (failed != 0) {
             Fail(reason);
         }
     }

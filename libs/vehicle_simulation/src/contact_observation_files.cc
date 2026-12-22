@@ -119,6 +119,30 @@ void PassiveContactSamples::WriteTables(const std::filesystem::path& directory) 
     }
     patch_observation_output.close();
 
+    if (!solver_patch_columns_.empty()) {
+        // Row for row beside the patch table.
+        auto output = OpenSimulationResultFile(directory / kContactSolverPatchesFile);
+        output << std::setprecision(17);
+        WriteSampleColumns(output);
+        output << '\t' << kInterfaceNameColumn << '\t' << kPatchOrdinalColumn;
+        WriteQuantityColumns(output, kContactPatchMomentColumns);
+        for (const auto& column : solver_patch_columns_) output << '\t' << column.name;
+        output << '\n';
+        const std::size_t width = std::size(kContactPatchMomentColumns) + solver_patch_columns_.size();
+        for (std::size_t row = 0; row < patch_observations_.size(); ++row) {
+            const ContactPatchSample& observation = patch_observations_[row];
+            output << observation.sample_index << '\t' << observation.time_nanoseconds << '\t'
+                   << observation.time_seconds << '\t'
+                   << assembled.wheel_rail_contact_force_plan()->interface_name(
+                          static_cast<int>(observation.interface_ordinal))
+                   << '\t' << observation.patch_ordinal;
+            for (double value : std::span(solver_patch_values_).subspan(row * width, width))
+                output << '\t' << value;
+            output << '\n';
+        }
+        output.close();
+    }
+
     springs_.WriteTables(directory);
 }
 

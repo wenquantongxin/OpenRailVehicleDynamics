@@ -82,7 +82,7 @@ MechanicalObservations WriteMechanicalObservations(
     const system_assembly::CompiledSystemPlan& plan, const system_assembly::SystemRuntimeContext& accepted,
     const configuration::SimulationSampleClock& clock, std::span<const double> times,
     const Eigen::Ref<const Eigen::MatrixXd>& states, const PassiveContactObservationPlan* wheel_rail,
-    const SampleHeldInputs& held_inputs_at_sample) {
+    const SampleHeldInputs& held_inputs_at_sample, const ContactDetailRequest* contact_detail) {
     std::optional<TyreTable> tyres;
     if (const auto* tyre_plan = system.tyre_road_contact_force_plan())
         tyres.emplace(directory, *tyre_plan);
@@ -116,7 +116,7 @@ MechanicalObservations WriteMechanicalObservations(
         result.wheel_rail.emplace(wheel_rail->Replay(accepted, clock, times, states,
             [&](const VehicleContactSample& sample, system_assembly::SystemRuntimeContext& context) {
                 sample_loads(sample.sample_index, sample.time_nanoseconds, sample.time_seconds, context);
-            }, held_inputs_at_sample));
+            }, held_inputs_at_sample, contact_detail));
     } else {
         auto context = system.CreateDefaultRuntimeContext(0.0);
         system.CopyContextLocalData(accepted, *context);

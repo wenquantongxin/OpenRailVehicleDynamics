@@ -560,6 +560,8 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
         assert row[body_and_wheel] == reference_row[body_and_wheel]
     for filename in ("continuous_states.tsv", "observations.tsv", "contact_patches.tsv", "COMPLETE"):
         assert filecmp.cmp(reference / filename, actual / filename, shallow=False), (scratch.name, filename)
+    # The default contact solver tells nothing of its own beside the patch table.
+    assert not (actual / "contact_solver_patches.tsv").exists()
     compare_metadata(expected, read_json(actual / "metadata.json"), project_file)
     performance = read_json(actual / "performance.json")
     reference_performance = read_json(reference / "performance.json")

@@ -105,6 +105,17 @@ struct WheelRailContactInterfaceObservation {
         patches{};
 };
 
+// What a replay may ask of an interface beyond its observation, where the
+// contact theory gives more than loads. The asker sets `solver.detail_wanted`
+// before the evaluation.
+struct WheelRailContactSolverObservation {
+    // Of the rail on the wheel about each patch's contact point, in the carrier
+    // track frame like the patch's force.
+    std::array<Eigen::Vector3d, wheel_rail_contact::kMaxContactPatches>
+        patch_moment_on_wheel_in_carrier_track_frame_newton_meters{};
+    wheel_rail_contact::WheelContactObservation solver;
+};
+
 class WheelRailContactForcePlan;
 class WheelRailContactForceWorkspace;
 
@@ -195,6 +206,13 @@ class WheelRailContactForceWorkspace {
         wheel_rail_contact::WheelContactLoad load;
     };
 
+    // What the theory observed of the solution in the evaluation cache, while
+    // it is that solution's.
+    struct InterfaceObservationCache {
+        bool valid{false};
+        wheel_rail_contact::WheelContactObservation observation;
+    };
+
     WheelRailContactForceWorkspace(
         const WheelRailContactForcePlan* issuer, std::size_t carrier_count,
         std::size_t interface_count);
@@ -204,6 +222,9 @@ class WheelRailContactForceWorkspace {
         std::unique_ptr<wheel_rail_contact::WheelRailContactSolver::Workspace>>
         solver_workspaces_;
     std::vector<InterfaceEvaluationCache> interface_evaluation_caches_;
+    // Empty until a replay first asks for the theory's observations.
+    std::vector<InterfaceObservationCache> interface_observation_caches_;
+    std::vector<wheel_rail_contact::WheelContactObservation*> solver_observations_;
     std::vector<CarrierScratch> carriers_;
     std::vector<InterfaceScratch> interfaces_;
     std::vector<PreparedInterface> prepared_;
@@ -287,6 +308,12 @@ class WheelRailContactForcePlan {
         return personality_->pose_constants(side);
     }
 
+    // What the contact theory gives with each patch when a replay observes it.
+    [[nodiscard]] std::span<const wheel_rail_contact::PatchObservationColumn>
+    solver_patch_observation_columns() const {
+        return personality_->solver().PatchObservationColumns();
+    }
+
     [[nodiscard]] std::unique_ptr<WheelRailContactForceWorkspace>
     CreateWorkspace() const;
 
@@ -311,14 +338,18 @@ class WheelRailContactForcePlan {
     // Totals use the common Track-T frame; local Tx/Ty remain in the valid
     // prefix of each interface's fixed patch array. Every output span is
     // replaced only after all interfaces succeed.
+    //
+    // Given one solver observation for each interface, the contact theory is
+    // asked for what it gives beyond the loads as well. An interface whose
+    // cached solution lacks what is asked is solved again.
     void CalcAppliedForcesAndObservations(
         const multibody_model::MultibodyEvaluationContext& context,
         WheelRailContactForceWorkspace& workspace,
         std::span<const double> projection_station_hints_meters,
         std::span<const double> nominal_rail_offsets_meters,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches,
-        std::span<WheelRailContactInterfaceObservation>
-            interface_observations) const;
+        std::span<WheelRailContactInterfaceObservation> interface_observations,
+        std::span<WheelRailContactSolverObservation> solver_observations = {}) const;
 
     // The nominal rail offset of every interface, in plan order, at which its
     // contact carries the target vertical support in the state of `context`:
@@ -392,10 +423,12 @@ class WheelRailContactForcePlan {
                      std::size_t ordinal,
                      double nominal_rail_offset_meters) const;
     // Brings the cached loads of the prepared interfaces [first, last) up to
-    // date. Only an interface whose input has changed goes to the solver, in
-    // one call for the range.
-    void SolvePrepared(WheelRailContactForceWorkspace& workspace,
-                       std::size_t first, std::size_t last) const;
+    // date, and what the theory observes of them where `asked` is not empty.
+    // Only an interface whose input has changed, or whose cached solution
+    // lacks what is asked, goes to the solver, in one call for the range.
+    void SolvePrepared(WheelRailContactForceWorkspace& workspace, std::size_t first,
+                       std::size_t last,
+                       std::span<const WheelRailContactSolverObservation> asked) const;
     [[nodiscard]] std::size_t solver_call_count() const {
         return interfaces_.size() / interfaces_per_solver_call_;
     }
@@ -407,6 +440,7 @@ class WheelRailContactForcePlan {
         std::span<const double> nominal_rail_offsets_meters,
         std::span<multibody_model::AppliedBodyWrench> body_wrenches,
         std::span<WheelRailContactInterfaceObservation> interface_observations,
+        std::span<WheelRailContactSolverObservation> solver_observations,
         bool publish_observations) const;
 
     const multibody_model::MultibodyModel* model_;
