@@ -186,6 +186,16 @@ std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root, boo
     if (all_at_once)
         Expect(solver->calls == calls_before + 1 && solver->powers.size() == 2,
                name + ": one call takes only the two wheels that moved");
+
+    // Observed in the context itself, the contact is solved once: the forces that the joint
+    // reactions need in the same state are found there.
+    std::vector<orvd::forces::WheelRailContactInterfaceObservation> wheels(count);
+    calls_before = solver->calls;
+    system.CalcWheelRailContactObservations(context, wheels);
+    const int calls_of_the_observation = solver->calls;
+    (void)assembled.compiled_plan().CalcJointReactions(context);
+    Expect(calls_of_the_observation > calls_before && solver->calls == calls_of_the_observation,
+           name + ": the joint reactions after an observation in the context ask the solver nothing");
     return seen;
 }
 

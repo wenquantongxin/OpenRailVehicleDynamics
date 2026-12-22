@@ -23,6 +23,7 @@ class MultibodyModel;
 
 namespace orvd::forces {
 class WheelRailContactForceWorkspace;
+struct WheelRailContactInterfaceObservation;
 }
 
 namespace orvd::system_assembly {
@@ -457,6 +458,14 @@ class SystemInstance {
     void CalibrateNominalRailOffsets(
         SystemRuntimeContext& context,
         std::span<const double> target_vertical_support_forces_newtons) const;
+
+    /// Evaluates the wheel-rail contact in the state of this context, with its
+    /// projection hints and nominal rail offsets, and gives the observation of
+    /// every interface in the contact plan's order. An evaluation of the
+    /// forces in the same state then finds the loads already solved.
+    void CalcWheelRailContactObservations(
+        SystemRuntimeContext& context,
+        std::span<forces::WheelRailContactInterfaceObservation> interface_observations) const;
 
     /// Sets the supplied held inputs together at an event boundary.
     /// A foreign context, wrong count or non-finite input leaves both groups

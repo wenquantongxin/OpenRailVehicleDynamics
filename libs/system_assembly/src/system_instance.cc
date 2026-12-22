@@ -419,6 +419,25 @@ void SystemInstance::CalibrateNominalRailOffsets(
     SetNominalRailOffsets(context, offsets);
 }
 
+void SystemInstance::CalcWheelRailContactObservations(
+    SystemRuntimeContext& context,
+    std::span<forces::WheelRailContactInterfaceObservation> interface_observations) const {
+    if (context.issuer_ != identity_) {
+        Reject("the runtime context belongs to a different system");
+    }
+    if (force_plans_.wheel_rail == nullptr) {
+        Reject("this system has no wheel-rail contact plan to observe");
+    }
+    const BodyWrenchSlice slice = body_wrench_layout_.wheel_rail;
+    force_plans_.wheel_rail->CalcAppliedForcesAndObservations(
+        *context.multibody_context_, *context.contact_force_workspace_,
+        context.wheel_rail_projection_station_hints_meters_,
+        context.nominal_rail_offsets_meters_,
+        std::span(context.body_wrenches_)
+            .subspan(static_cast<std::size_t>(slice.start), static_cast<std::size_t>(slice.size)),
+        interface_observations);
+}
+
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,
                                    HeldInputUpdate update) const {
     if (context.issuer_ != identity_) {

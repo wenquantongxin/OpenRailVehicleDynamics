@@ -14,7 +14,6 @@ namespace orvd::vehicle_simulation {
 namespace {
 using Clock = std::chrono::steady_clock;
 using forces::WheelRailContactInterfaceObservation;
-using multibody_model::AppliedBodyWrench;
 using track_geometry::TrackStationRegion;
 
 ContactInterfaceSample SummarizeInterfaceObservation(
@@ -206,10 +205,6 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
     auto observation_context = assembled.system().CreateDefaultRuntimeContext(0.0);
     assembled.system().CopyContextLocalData(
         accepted, *observation_context);
-    auto contact_workspace = assembled.wheel_rail_contact_force_plan()->CreateWorkspace();
-    std::vector<AppliedBodyWrench> contact_wrenches(
-        static_cast<std::size_t>(
-            assembled.wheel_rail_contact_force_plan()->body_wrench_count()));
     std::vector<WheelRailContactInterfaceObservation> interface_observations(interface_count);
     std::vector<ProjectionHistory> carrier_projection_histories(carrier_count);
     for (std::size_t index = 0; index < carrier_projection_histories.size();
@@ -268,10 +263,10 @@ PassiveContactSamples PassiveContactObservationPlan::Replay(
         auto component = assembled.system().GetMultibodyComponentView(
             *observation_context, assembled.system().multibody_component());
 
-        assembled.wheel_rail_contact_force_plan()->CalcAppliedForcesAndObservations(
-            component.context(), *contact_workspace,
-            station_hints, observation_context->nominal_rail_offsets_meters(),
-            contact_wrenches, interface_observations);
+        // In the context itself, so that what the sample's consumer evaluates
+        // of the forces finds the contact solved.
+        assembled.system().CalcWheelRailContactObservations(*observation_context,
+                                                            interface_observations);
 
         auto& observation = samples.observations_[sample];
         observation.sample_index = static_cast<std::uint64_t>(sample);
