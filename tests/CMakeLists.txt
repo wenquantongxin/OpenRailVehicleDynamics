@@ -1197,6 +1197,22 @@ add_test(NAME verify_exchanged_contact_solver
          COMMAND verify_exchanged_contact_solver ${CMAKE_SOURCE_DIR})
 set_tests_properties(verify_exchanged_contact_solver PROPERTIES PROCESSORS 8)
 
+# Check target wheel loads and which wheel sets the speed of a rigid
+# wheelset with unequal loads on CONTACT-rs.
+if(ORVD_BUILD_CONTACT_RS)
+    add_executable(verify_contact_rs_running_start
+        contact_rs/contact_rs_solver_header_self_containment.cc
+        contact_rs/verify_contact_rs_running_start.cc)
+    orvd_configure_first_party_target(verify_contact_rs_running_start)
+    target_include_directories(verify_contact_rs_running_start
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(verify_contact_rs_running_start
+        PRIVATE orvd_contact_rs orvd_equilibrium)
+    add_test(NAME verify_contact_rs_running_start
+             COMMAND verify_contact_rs_running_start ${CMAKE_SOURCE_DIR})
+    set_tests_properties(verify_contact_rs_running_start PROPERTIES PROCESSORS 8)
+endif()
+
 # The same for vehicles on tyres, and VTT against the static equilibria of its
 # SIMPACK model.
 add_executable(verify_running_start_on_road equilibrium/verify_running_start_on_road.cc)

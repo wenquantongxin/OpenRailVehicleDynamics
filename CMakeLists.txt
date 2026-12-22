@@ -215,6 +215,27 @@ if(ORVD_BUILD_SIMPACK_REALTIME_TOOLS)
     list(APPEND ORVD_PRODUCT_MODULE_DIRECTORIES tools/simpack_realtime)
 endif()
 
+option(ORVD_BUILD_CONTACT_RS
+       "Build the optional CONTACT-rs wheel-rail contact solver" OFF)
+set(ORVD_CONTACT_RS_ROOT "" CACHE PATH
+    "CONTACT-rs installation root with include/contact_rs.h and lib/libcontact_rs_c.so")
+if(ORVD_BUILD_CONTACT_RS)
+    set(ORVD_CONTACT_RS_LIBRARY "${ORVD_CONTACT_RS_ROOT}/lib/libcontact_rs_c.so")
+    if(NOT EXISTS "${ORVD_CONTACT_RS_ROOT}/include/contact_rs.h" OR
+       NOT EXISTS "${ORVD_CONTACT_RS_LIBRARY}")
+        message(FATAL_ERROR
+            "CONTACT-rs header and library were not found below "
+            "ORVD_CONTACT_RS_ROOT='${ORVD_CONTACT_RS_ROOT}'")
+    endif()
+    add_library(ContactRs::contact_rs_c SHARED IMPORTED GLOBAL)
+    set_target_properties(ContactRs::contact_rs_c PROPERTIES
+        IMPORTED_LOCATION "${ORVD_CONTACT_RS_LIBRARY}"
+        IMPORTED_NO_SONAME TRUE
+        INTERFACE_INCLUDE_DIRECTORIES "${ORVD_CONTACT_RS_ROOT}/include")
+    # Development-time tooling as above: neither installed nor exported.
+    add_subdirectory(tools/contact_rs)
+endif()
+
 option(ORVD_BUILD_STATE_STREAM "Build the optional Linux UDP state stream component" OFF)
 set(ORVD_STATE_STREAM_COMPONENT_BUILT FALSE)
 if(ORVD_BUILD_STATE_STREAM)

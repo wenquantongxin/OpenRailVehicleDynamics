@@ -1,0 +1,246 @@
+#include "orvd/contact_rs/contact_rs_solver.h"
+
+#include <cmath>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <Eigen/Geometry>
+#include <contact_rs.h>
+
+#include "orvd/wheel_rail_contact/contact_wrench.h"
+
+namespace orvd::contact_rs {
+namespace {
+
+using Eigen::Map;
+using Eigen::Matrix3d;
+using Eigen::Vector3d;
+using wheel_rail_contact::ContactPatchLoad;
+using wheel_rail_contact::kMaxContactPatches;
+using wheel_rail_contact::ProfilePoints;
+using wheel_rail_contact::WheelContactLoad;
+using wheel_rail_contact::WheelContactTask;
+using wheel_rail_contact::WheelRailContactInput;
+using wheel_rail_contact::WheelRailContactSolver;
+using wheel_rail_contact::WheelSide;
+
+// The speed that a wheel's trial motions share between running and turning
+// for its rolling radius. Creepages are ratios, so the radius does not depend
+// on it.
+constexpr double kTrialSpeedMetersPerSecond = 1.0;
+// How closely the share of turning is found.
+constexpr double kTurningShareResolution = 1.0e-9;
+
+struct ModelDeleter {
+    void operator()(contact_rs_model* model) const { contact_rs_model_destroy(model); }
+};
+struct WorkspaceDeleter {
+    void operator()(contact_rs_workspace* workspace) const {
+        contact_rs_workspace_destroy(workspace);
+    }
+};
+
+[[noreturn]] void Fail(const char* reason) {
+    throw std::runtime_error(std::string("CONTACT-rs: ") + reason);
+}
+
+// The authored points as CONTACT-rs reads them: pairs (y, z).
+std::vector<double> Pairs(const ProfilePoints& profile) {
+    const std::span<const double> lateral = profile.authored_lateral_meters();
+    const std::span<const double> vertical = profile.authored_vertical_meters();
+    std::vector<double> pairs;
+    pairs.reserve(2 * lateral.size());
+    for (std::size_t i = 0; i < lateral.size(); ++i) {
+        pairs.push_back(lateral[i]);
+        pairs.push_back(vertical[i]);
+    }
+    return pairs;
+}
+
+contact_rs_wheel ToWheel(WheelSide side, const WheelRailContactInput& input) {
+    contact_rs_wheel wheel;
+    wheel.side = side == WheelSide::kRight ? CONTACT_RS_RIGHT : CONTACT_RS_LEFT;
+    Map<Vector3d>(wheel.rail_origin) = input.rail_frame.origin_track_meters;
+    Map<Matrix3d>(wheel.rail_rotation) = input.rail_frame.rotation_track_from_profile;
+    Map<Vector3d>(wheel.wheel_origin) = input.wheel.origin_track_meters;
+    Map<Matrix3d>(wheel.wheel_rotation) = input.wheel.rotation_track_from_profile;
+    Map<Vector3d>(wheel.wheel_velocity) = input.wheel.origin_velocity_track_meters_per_second;
+    Map<Vector3d>(wheel.wheel_angular_velocity) =
+        input.wheel.angular_velocity_track_radians_per_second;
+    return wheel;
+}
+
+ContactPatchLoad ToLoad(const contact_rs_patch& patch) {
+    const Map<const Matrix3d> rotation_track_from_contact(patch.rotation);
+    ContactPatchLoad load;
+    load.point_meters = Map<const Vector3d>(patch.point);
+    load.rail_on_wheel.force_newtons = Map<const Vector3d>(patch.force);
+    load.rail_on_wheel.moment_newton_meters = Map<const Vector3d>(patch.moment);
+    const Vector3d force_in_contact =
+        rotation_track_from_contact.transpose() * load.rail_on_wheel.force_newtons;
+    load.normal_force_newtons = -force_in_contact.z();
+    load.longitudinal_force_newtons = force_in_contact.x();
+    load.lateral_force_newtons = force_in_contact.y();
+    load.longitudinal_creepage = patch.creepage[0];
+    load.lateral_creepage = patch.creepage[1];
+    load.contact_frame_angle_radians = std::atan2(-rotation_track_from_contact(1, 2),
+                                                  rotation_track_from_contact(2, 2));
+    return load;
+}
+
+struct ContactRsWorkspace final : WheelRailContactSolver::Workspace {
+    std::unique_ptr<contact_rs_workspace, WorkspaceDeleter> handle{
+        contact_rs_workspace_create()};
+    // The wheels of one call, their patches kMaxContactPatches apart, and how
+    // many each has.
+    std::vector<contact_rs_wheel> wheels;
+    std::vector<contact_rs_patch> patches;
+    std::vector<std::size_t> patch_counts;
+};
+
+using Model = std::unique_ptr<contact_rs_model, ModelDeleter>;
+
+class ContactRsSolver final : public WheelRailContactSolver {
+  public:
+    ContactRsSolver(Model model, double nominal_rolling_radius_meters)
+        : model_(std::move(model)),
+          nominal_rolling_radius_meters_(nominal_rolling_radius_meters) {}
+
+    [[nodiscard]] bool TakesAllWheelsAtOnce() const override { return false; }
+
+    [[nodiscard]] std::unique_ptr<Workspace> CreateWorkspace() const override {
+        return std::make_unique<ContactRsWorkspace>();
+    }
+
+    void Evaluate(std::span<const WheelContactTask> wheels,
+                  Workspace& workspace) const override {
+        auto& own = static_cast<ContactRsWorkspace&>(workspace);
+        own.wheels.clear();
+        for (const WheelContactTask& wheel : wheels) {
+            own.wheels.push_back(ToWheel(wheel.side, *wheel.input));
+        }
+        Solve(own);
+        for (std::size_t i = 0; i < wheels.size(); ++i) {
+            WheelContactLoad& load = *wheels[i].load;
+            load.patch_count = own.patch_counts[i];
+            for (std::size_t slot = 0; slot < load.patch_count; ++slot) {
+                load.patches[slot] = ToLoad(own.patches[i * kMaxContactPatches + slot]);
+            }
+        }
+    }
+
+    [[nodiscard]] double CalcEffectiveRollingRadius(WheelSide side,
+                                                    const WheelRailContactInput& input,
+                                                    Workspace& workspace) const override {
+        auto& own = static_cast<ContactRsWorkspace&>(workspace);
+        const Vector3d axle = input.wheel.rotation_track_from_profile.col(1);
+        const Vector3d forward = input.rail_frame.rotation_track_from_profile.col(0);
+        contact_rs_wheel wheel = ToWheel(side, input);
+        // The wheel runs along the rail and turns about its axle, sharing one
+        // speed between the two: only running at a share of 0, only turning at
+        // 1, and rolling at the nominal radius at one half. The rail turns the
+        // wheel backwards about its axle where it turns less than it rolls,
+        // and forwards where it turns more.
+        const auto axle_moment = [&](double turning_share) {
+            Map<Vector3d>(wheel.wheel_velocity) =
+                (1.0 - turning_share) * kTrialSpeedMetersPerSecond * forward;
+            Map<Vector3d>(wheel.wheel_angular_velocity) =
+                -turning_share * kTrialSpeedMetersPerSecond / nominal_rolling_radius_meters_ *
+                axle;
+            own.wheels.assign(1, wheel);
+            Solve(own);
+            double moment = 0.0;
+            for (std::size_t slot = 0; slot < own.patch_counts[0]; ++slot) {
+                const ContactPatchLoad load = ToLoad(own.patches[slot]);
+                moment += axle.dot(wheel_rail_contact::TransportWrench(
+                                       load.rail_on_wheel, load.point_meters,
+                                       input.wheel.origin_track_meters)
+                                       .moment_newton_meters);
+            }
+            return moment;
+        };
+        double low = 0.0;
+        double high = 1.0;
+        double weight_low = axle_moment(low);
+        if (own.patch_counts[0] == 0) {
+            return nominal_rolling_radius_meters_;
+        }
+        double weight_high = axle_moment(high);
+        if (!(weight_low < 0.0 && weight_high > 0.0)) {
+            Fail("the rail's moment about the axle does not change sign between a wheel that "
+                 "only runs and one that only turns");
+        }
+        // Regula falsi with the Illinois modification: when one end is kept
+        // twice, its moment is halved, for choosing the next share only.
+        int last_replaced = 0;  // -1 for the low end, +1 for the high end
+        while (high - low > kTurningShareResolution) {
+            double next = (low * weight_high - high * weight_low) / (weight_high - weight_low);
+            if (!(next > low && next < high)) next = low + 0.5 * (high - low);
+            const double at_next = axle_moment(next);
+            if (at_next < 0.0) {
+                low = next;
+                weight_low = at_next;
+                if (last_replaced == -1) weight_high *= 0.5;
+                last_replaced = -1;
+            } else {
+                high = next;
+                weight_high = at_next;
+                if (last_replaced == 1) weight_low *= 0.5;
+                last_replaced = 1;
+            }
+        }
+        const double turning_share = low + 0.5 * (high - low);
+        return nominal_rolling_radius_meters_ * (1.0 - turning_share) / turning_share;
+    }
+
+  private:
+    // Solves the wheels of the workspace.
+    void Solve(ContactRsWorkspace& workspace) const {
+        workspace.patches.resize(workspace.wheels.size() * kMaxContactPatches);
+        workspace.patch_counts.resize(workspace.wheels.size());
+        char reason[256];
+        if (contact_rs_solve(model_.get(), workspace.handle.get(), workspace.wheels.data(),
+                             workspace.wheels.size(), workspace.patches.data(),
+                             kMaxContactPatches, workspace.patch_counts.data(), reason,
+                             sizeof reason) != 0) {
+            Fail(reason);
+        }
+    }
+
+    Model model_;
+    double nominal_rolling_radius_meters_;
+};
+
+}  // namespace
+
+std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
+    const ContactRsSettings& settings, const configuration::MechanicalContactSettings& contact,
+    const configuration::TrackCrossSection& cross_section) {
+    const contact_rs_settings model_settings{
+        .nominal_radius = contact.wheel.nominal_rolling_radius_meters,
+        .youngs_modulus = contact.computation.material.youngs_modulus_pascals,
+        .poisson_ratio = contact.computation.material.poisson_ratio,
+        .friction_coefficient = contact.computation.friction.static_coefficient,
+        .longitudinal_step = settings.longitudinal_step_meters,
+        .lateral_step = settings.lateral_step_meters,
+        .tolerance = settings.tolerance,
+        .inner_iteration_limit = settings.inner_iteration_limit,
+        .outer_iteration_limit = settings.outer_iteration_limit,
+        .element_limit = settings.element_limit,
+    };
+    const std::vector<double> rail = Pairs(cross_section.rail_profile);
+    const std::vector<double> wheel = Pairs(contact.wheel.profile);
+    char reason[256];
+    Model model(contact_rs_model_create(&model_settings, rail.data(), rail.size() / 2,
+                                        wheel.data(), wheel.size() / 2, reason, sizeof reason));
+    if (model == nullptr) {
+        Fail(reason);
+    }
+    return std::make_shared<const ContactRsSolver>(std::move(model),
+                                                   contact.wheel.nominal_rolling_radius_meters);
+}
+
+}  // namespace orvd::contact_rs

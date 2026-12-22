@@ -101,7 +101,6 @@ class WheelRailContactSolver {
     // given one wheel, and the calls run side by side.
     [[nodiscard]] virtual bool TakesAllWheelsAtOnce() const = 0;
 
-    // Sized in full: a later call allocates nothing.
     [[nodiscard]] virtual std::unique_ptr<Workspace> CreateWorkspace() const = 0;
 
     // The same input gives the same load to the last bit, in any workspace and

@@ -26,6 +26,7 @@ class EecFastsimSolver final : public WheelRailContactSolver {
         delete;
 
     [[nodiscard]] bool TakesAllWheelsAtOnce() const override { return false; }
+    // Sized in full: a later call allocates nothing.
     [[nodiscard]] std::unique_ptr<Workspace> CreateWorkspace() const override;
     void Evaluate(std::span<const WheelContactTask> wheels,
                   Workspace& workspace) const override;
