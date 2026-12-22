@@ -1210,7 +1210,15 @@ if(ORVD_BUILD_CONTACT_RS)
         PRIVATE orvd_contact_rs orvd_equilibrium)
     add_test(NAME verify_contact_rs_running_start
              COMMAND verify_contact_rs_running_start ${CMAKE_SOURCE_DIR})
-    set_tests_properties(verify_contact_rs_running_start PROPERTIES PROCESSORS 8)
+    # A saved project runs on CONTACT-rs through the command and is archived
+    # as a project's run.
+    add_test(NAME verify_simulate_non_hertzian_contact
+        COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/contact_rs/verify_simulate_non_hertzian_contact.py
+            ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_non_hertzian_contact>
+            $<TARGET_FILE:orvd_vehicle_modeling_service>)
+    set_tests_properties(verify_contact_rs_running_start verify_simulate_non_hertzian_contact
+        PROPERTIES PROCESSORS 8)
 endif()
 
 # The same for vehicles on tyres, and VTT against the static equilibria of its

@@ -39,6 +39,14 @@ class PassiveContactObservationPlan;
 class SimulationResultDirectory;
 class VehicleIntegration;
 
+struct ContactPatchConvention {
+    std::string_view interface_totals_frame, contact_point_origin;
+    std::string_view local_tangential_forces, primary_patch_rule;
+    std::size_t maximum_returned_patch_count;
+};
+// How the contact tables read with the default contact solver.
+[[nodiscard]] ContactPatchConvention DescribeContactPatchConvention();
+
 struct PassiveTrackInputs {
     std::map<std::string, double> longitudinal_velocities_meters_per_second;
     // An external dataset is identified by a library name or a resolved manifest path.
@@ -54,6 +62,9 @@ struct PassiveSimulationInputs {
     std::optional<configuration::StartupWheelRailBinding> wheel_rail;
     // Where the run placed the rail of each wheel-rail interface, by its name.
     std::map<std::string, double> nominal_rail_offsets_meters{};
+    // Where a contact point is measured from and which point of a patch it is.
+    // Another contact solver has another point.
+    std::string contact_point_origin{DescribeContactPatchConvention().contact_point_origin};
 };
 
 // The nominal rail offset of every wheel-rail interface, along +z_T, by the interface's name,
@@ -66,13 +77,6 @@ struct PassiveSimulationInputs {
 void WriteContactObservationColumns(std::ostream& output,
                                     const forces::WheelRailContactForcePlan& contact,
                                     std::optional<std::string_view> schema_identifier);
-
-struct ContactPatchConvention {
-    std::string_view interface_totals_frame, contact_point_origin;
-    std::string_view local_tangential_forces, primary_patch_rule;
-    std::size_t maximum_returned_patch_count;
-};
-[[nodiscard]] ContactPatchConvention DescribeContactPatchConvention();
 
 // Writes the trajectory, observations and numerical accounts, then publishes the complete
 // directory. Observations use the accepted context's load and damping parameters.

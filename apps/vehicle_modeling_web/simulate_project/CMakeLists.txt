@@ -1,4 +1,11 @@
+# What the entries that run a project share for its archive.
+add_library(orvd_project_run_records STATIC project_run_records.cc)
+orvd_configure_first_party_target(orvd_project_run_records)
+target_include_directories(orvd_project_run_records PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(orvd_project_run_records PUBLIC orvd_vehicle_project orvd_vehicle_simulation)
+
 add_executable(orvd_simulate_project simulate_vehicle_project.cc project_scene_assets.cc)
 orvd_configure_first_party_target(orvd_simulate_project)
 target_link_libraries(orvd_simulate_project PRIVATE
-    orvd_scene_record orvd_vehicle_project_editing orvd_vehicle_simulation nlohmann_json::nlohmann_json)
+    orvd_project_run_records orvd_scene_record orvd_vehicle_project_editing
+    orvd_vehicle_simulation nlohmann_json::nlohmann_json)

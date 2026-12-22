@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 
 #include "orvd/configuration/mechanical_assembly_input.h"
@@ -32,6 +33,9 @@ struct ContactRsSettings {
     // effect from 100 on.
     std::size_t element_limit{};
 };
+
+// Reads the settings from a JSON object with a member of each name above and no other.
+[[nodiscard]] ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path);
 
 // The solver takes its wheels one by one. A wheel turns at the radius at which
 // the rail's moment about its axle vanishes while it rolls along the rail, and

@@ -11,6 +11,7 @@
 #include <contact_rs.h>
 
 #include "orvd/wheel_rail_contact/contact_wrench.h"
+#include "strict_json.h"
 
 namespace orvd::contact_rs {
 namespace {
@@ -215,6 +216,26 @@ class ContactRsSolver final : public WheelRailContactSolver {
 };
 
 }  // namespace
+
+ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
+    namespace json = configuration::strict_json;
+    const auto settings = json::ParseStrictJson(json::ReadWholeFile(path, "CONTACT-rs settings"));
+    json::RequireExactKeys(settings, "$",
+                           {"longitudinal_step_meters", "lateral_step_meters", "tolerance",
+                            "inner_iteration_limit", "outer_iteration_limit", "element_limit"});
+    const auto number = [&](const char* name) {
+        return json::RequireFiniteNumber(settings.at(name), std::string("$.") + name);
+    };
+    const auto count = [&](const char* name) {
+        return json::RequireIndex(settings.at(name), std::string("$.") + name);
+    };
+    return {.longitudinal_step_meters = number("longitudinal_step_meters"),
+            .lateral_step_meters = number("lateral_step_meters"),
+            .tolerance = number("tolerance"),
+            .inner_iteration_limit = count("inner_iteration_limit"),
+            .outer_iteration_limit = count("outer_iteration_limit"),
+            .element_limit = count("element_limit")};
+}
 
 std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
     const ContactRsSettings& settings, const configuration::MechanicalContactSettings& contact,

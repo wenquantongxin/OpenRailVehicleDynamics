@@ -76,7 +76,7 @@ void PublishPassiveSimulationResult(
         const auto convention = DescribeContactPatchConvention();
         metadata["contact_observation_contract"] = {
             {"interface_totals_frame", convention.interface_totals_frame},
-            {"contact_point_origin", convention.contact_point_origin},
+            {"contact_point_origin", inputs.contact_point_origin},
             {"local_tangential_forces", convention.local_tangential_forces},
             {"primary_patch_rule", convention.primary_patch_rule},
             {"maximum_returned_patch_count", convention.maximum_returned_patch_count}};

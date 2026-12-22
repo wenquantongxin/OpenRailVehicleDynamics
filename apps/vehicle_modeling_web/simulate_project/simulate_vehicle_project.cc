@@ -8,7 +8,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -25,6 +24,7 @@
 #include "orvd/vehicle_simulation/simulation_failure_archive.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/vehicle_integration.h"
+#include "project_run_records.h"
 #include "project_scene_assets.h"
 
 namespace {
@@ -49,38 +49,6 @@ std::optional<ProjectRunPaths> ParsePaths(int argc, char** argv) {
             return std::nullopt;
     }
     return paths;
-}
-
-vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
-    const vehicle_project::VehicleProject& project,
-    const configuration::MechanicalAssemblyInput& assembly, const ProjectRunPaths& paths) {
-    const auto& vehicle = project.vehicle_definition;
-    vehicle_simulation::PassiveSimulationInputs inputs{
-        paths.project, paths.data_root, vehicle.vehicle_name,
-        vehicle.mechanical_definition_identifier,
-        project.initial_state.load_condition_identifier,
-        *project.gravitational_acceleration_meters_per_second_squared, project.simulation,
-        std::nullopt, std::nullopt};
-    if (project.track) {
-        auto& track = inputs.track.emplace();
-        for (const auto& block : assembly.blocks) {
-            for (const auto& state : block.free_bodies) {
-                if (const auto* body = std::get_if<configuration::FreeBodyStartupState>(&state))
-                    track.longitudinal_velocities_meters_per_second.emplace(
-                        configuration::SolverObjectName(body->body_name),
-                        body->body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second.x());
-            }
-        }
-        const auto& source = project.track->irregularity;
-        if (const auto* library = std::get_if<vehicle_project::LibraryIrregularity>(&source))
-            track.external_irregularity = library->identifier;
-        else if (const auto* imported = std::get_if<vehicle_project::ImportedIrregularity>(&source))
-            track.external_irregularity = paths.project.parent_path() / imported->manifest_path;
-    }
-    if (const auto& contact = assembly.contact)
-        inputs.wheel_rail.emplace(contact->wheel.profile.identifier(), contact->rail_profile_identifier,
-                                  contact->computation.contact_strategy_identifier);
-    return inputs;
 }
 
 std::string CheckDiagnostic(const vehicle_project_editing::MechanicalCheckMessage& message) {
@@ -117,27 +85,6 @@ void WriteProgress(const nlohmann::json& event) {
 void WriteFailure(const std::string& reason, const std::optional<fs::path>& record) {
     const nlohmann::json location = record ? nlohmann::json(record->string()) : nlohmann::json(nullptr);
     WriteProgress({{"phase", "failed"}, {"reason", reason}, {"failure_record", location}});
-}
-
-vehicle_simulation::PassiveContactObservationPlan ProjectContactObservations(
-    const vehicle_project::AssembledVehicleProject& project) {
-    const auto& assembled = project.vehicle_system();
-    const auto& contact = *assembled.wheel_rail_contact_force_plan();
-    std::unordered_set<std::string_view> carrier_bodies;
-    for (int carrier = 0; carrier < contact.carrier_count(); ++carrier)
-        carrier_bodies.insert(contact.carrier_definition(carrier).body_name);
-    std::vector<std::string> track_bodies, world_bodies;
-    for (const auto& placement : project.body_placements()) {
-        if (!carrier_bodies.contains(placement.body_name))
-            track_bodies.push_back(placement.body_name);
-    }
-    for (const auto& block : project.assembly_input().blocks) {
-        if (block.uses_track_coordinates)
-            continue;
-        for (const auto& body : block.mechanics.rigid_bodies)
-            world_bodies.push_back(configuration::SolverObjectName(body.name));
-    }
-    return {assembled, project.body_placements(), track_bodies, world_bodies};
 }
 
 void WriteProjectScene(
@@ -215,7 +162,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
-    auto inputs = ProjectRunInputs(session.project(), snapshot->assembly_input(), paths);
+    auto inputs = simulate_project::ProjectRunInputs(
+        session.project(), snapshot->assembly_input(), paths.project, paths.data_root);
     inputs.nominal_rail_offsets_meters =
         vehicle_simulation::NominalRailOffsetsByInterface(assembled, *context);
     const auto record_failure = [&](const vehicle_simulation::IntegrationFailure& failure) {
@@ -243,7 +191,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
     if (assembled.wheel_rail_contact_force_plan())
-        observation_plan.emplace(ProjectContactObservations(*snapshot));
+        observation_plan.emplace(simulate_project::ProjectContactObservations(
+            assembled, snapshot->body_placements(), snapshot->assembly_input()));
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()
                                        : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),

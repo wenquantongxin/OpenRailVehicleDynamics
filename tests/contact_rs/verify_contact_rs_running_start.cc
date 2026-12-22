@@ -22,7 +22,6 @@ namespace {
 using namespace orvd::test;
 
 constexpr double kSpeed = 60.0 / 3.6;
-constexpr double kTolerance = 1e-5;
 constexpr double kLoadShift = 10500.0;  // N, from the left wheel of the first axle to its right
 
 }  // namespace
@@ -36,14 +35,11 @@ int main(int argc, char** argv) {
     auto& first_axle = stated.blocks.front().wheel_pair_target_support_forces.front();
     first_axle.left_support_force_newtons -= kLoadShift;
     first_axle.right_support_force_newtons += kLoadShift;
-    stated.contact->solver = orvd::contact_rs::MakeContactRsSolver(
-        {.longitudinal_step_meters = 5e-4,
-         .lateral_step_meters = 5e-4,
-         .tolerance = kTolerance,
-         .inner_iteration_limit = 999,
-         .outer_iteration_limit = 100,
-         .element_limit = 100000},
-        *stated.contact, stated.track->cross_section);
+    const auto settings = orvd::contact_rs::ReadContactRsSettings(
+        std::filesystem::path(argv[1]) /
+        "apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm.json");
+    stated.contact->solver =
+        orvd::contact_rs::MakeContactRsSolver(settings, *stated.contact, stated.track->cross_section);
     const auto start = orvd::equilibrium::SolveRunningStart(stated, kSpeed);
 
     const auto scene = cfg::AssembleMechanicalSystem(start);
@@ -72,7 +68,7 @@ int main(int argc, char** argv) {
                                 : pair.right_support_force_newtons;
         Expect(seen[i].contact_patch_count == 1, wheel.interface_name + " has one patch");
         // As closely as the rail is shifted for it.
-        ExpectNear(seen[i].vertical_support_force_on_wheel_newtons, load, kTolerance * load,
+        ExpectNear(seen[i].vertical_support_force_on_wheel_newtons, load, settings.tolerance * load,
                    "the load of " + wheel.interface_name);
         // The wrench is reduced about the wheelset's origin, which lies on the axle.
         const Eigen::Vector3d axle =
@@ -80,7 +76,7 @@ int main(int argc, char** argv) {
         const double moment = wrenches[i].torque_about_point_newton_metres.dot(axle);
         // A longitudinal force of the size the solver's tolerance leaves undetermined.
         const double undetermined =
-            10.0 * kTolerance * load * stated.contact->wheel.nominal_rolling_radius_meters;
+            10.0 * settings.tolerance * load * stated.contact->wheel.nominal_rolling_radius_meters;
         if (wheel.wheel_body_name ==
                 cfg::SolverObjectName(first_axle.station_reference_body_name) &&
             wheel.side == orvd::wheel_rail_contact::WheelSide::kLeft) {

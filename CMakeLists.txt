@@ -234,6 +234,7 @@ if(ORVD_BUILD_CONTACT_RS)
         INTERFACE_INCLUDE_DIRECTORIES "${ORVD_CONTACT_RS_ROOT}/include")
     # Development-time tooling as above: neither installed nor exported.
     add_subdirectory(tools/contact_rs)
+    add_subdirectory(apps/non_hertzian_contact_simulation)
 endif()
 
 option(ORVD_BUILD_STATE_STREAM "Build the optional Linux UDP state stream component" OFF)

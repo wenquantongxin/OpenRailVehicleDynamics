@@ -1,0 +1,8 @@
+{
+  "longitudinal_step_meters": 0.0001,
+  "lateral_step_meters": 0.0001,
+  "tolerance": 1e-05,
+  "inner_iteration_limit": 999,
+  "outer_iteration_limit": 100,
+  "element_limit": 100000
+}
