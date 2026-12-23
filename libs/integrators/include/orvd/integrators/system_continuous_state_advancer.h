@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -109,6 +110,11 @@ class SystemContinuousStateAdvancer final {
     /// because synchronization reinitializes the numerical backend.
     [[nodiscard]] ContinuousStateIntegrationStatistics
     integration_statistics() const;
+
+    /// What the advances so far measured of the wheel-rail contact, where the
+    /// configuration asked for it. Construction and synchronization are not
+    /// timed, and a failed advance counts for the time it took.
+    [[nodiscard]] std::optional<WheelRailContactTimings> wheel_rail_contact_timings() const;
 
     /// The identity of the concrete configured runtime.
     [[nodiscard]] std::string_view method_identifier() const noexcept;

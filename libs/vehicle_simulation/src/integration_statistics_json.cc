@@ -33,10 +33,22 @@ nlohmann::json IntegrationWorkToJson(const IntegrationWorkLedger& work) {
 }
 
 nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings) {
-    return {{"backend_construction_wall_seconds", timings.backend_construction_wall_seconds},
-            {"advance_wall_seconds", timings.advance_wall_seconds},
-            {"synchronization_wall_seconds", timings.synchronization_wall_seconds},
-            {"total_wall_seconds", timings.total_wall_seconds()}};
+    nlohmann::json result{
+        {"backend_construction_wall_seconds", timings.backend_construction_wall_seconds},
+        {"advance_wall_seconds", timings.advance_wall_seconds},
+        {"synchronization_wall_seconds", timings.synchronization_wall_seconds},
+        {"total_wall_seconds", timings.total_wall_seconds()}};
+    if (const auto& contact = timings.wheel_rail_contact) {
+        result["trial_context_wheel_rail_contact_wall_seconds"] =
+            contact->trial_context_wheel_rail_contact_wall_seconds;
+        if (const auto& jacobian = contact->parallel_jacobian) {
+            result["parallel_jacobian_columns_wall_seconds"] = jacobian->columns_wall_seconds;
+            result["parallel_jacobian_columns_worker_seconds"] = jacobian->columns_worker_seconds;
+            result["parallel_jacobian_wheel_rail_contact_worker_seconds"] =
+                jacobian->wheel_rail_contact_worker_seconds;
+        }
+    }
+    return result;
 }
 
 std::string SerializeIntegrationPerformance(

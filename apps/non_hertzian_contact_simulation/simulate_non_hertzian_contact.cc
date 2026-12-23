@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
@@ -130,9 +131,12 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
         "carrier-projection Track-T origin; reference point of the patch's force and moment";
     inputs.nominal_rail_offsets_meters = sim::NominalRailOffsetsByInterface(assembled, context);
 
+    auto integration_configuration =
+        sim::MakeVehicleIntegrationConfiguration(settings.integration, assembled.system());
+    // The result tells how long the advance spends in the contact.
+    integration_configuration.times_wheel_rail_contact = true;
     sim::VehicleIntegration integration(
-        sim::MakeVehicleIntegrationConfiguration(settings.integration, assembled.system()),
-        assembled, context, clock.terminal_time_seconds(),
+        std::move(integration_configuration), assembled, context, clock.terminal_time_seconds(),
         [&](const sim::IntegrationFailure& failure) {
             if (const auto record =
                     sim::RecordPassiveSimulationFailure(output, inputs, assembled, initial, failure))

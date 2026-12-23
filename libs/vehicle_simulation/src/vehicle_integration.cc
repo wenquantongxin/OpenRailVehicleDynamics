@@ -104,6 +104,7 @@ VehicleIntegration::VehicleIntegration(
                 std::move(config), integrators::NoCallTimeAppliedForces{});
         }
         ledger_.BeginEpoch(advancer_->integration_statistics());
+        timings_.wheel_rail_contact = advancer_->wheel_rail_contact_timings();
     } catch (...) {
         RecordFailure("construction", terminal, std::current_exception());
         throw;
@@ -116,6 +117,7 @@ std::string_view VehicleIntegration::method_identifier() const noexcept {
 
 void VehicleIntegration::Capture() {
     ledger_.Capture(advancer_->integration_statistics());
+    timings_.wheel_rail_contact = advancer_->wheel_rail_contact_timings();
 }
 
 Eigen::MatrixXd VehicleIntegration::Advance(
@@ -152,6 +154,7 @@ void VehicleIntegration::Synchronize() {
             advancer_->SynchronizeAfterAcceptedContextChange();
         }
         ledger_.BeginEpoch(advancer_->integration_statistics());
+        timings_.wheel_rail_contact = advancer_->wheel_rail_contact_timings();
     } catch (...) {
         RecordFailure("synchronization", accepted_.time_seconds(), std::current_exception());
         throw;

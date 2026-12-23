@@ -4,6 +4,7 @@
 // both ways of taking the wheels give the same forces to the last bit. Asked to observe, it
 // tells more of each patch than its load, and keeps a detail where one is wanted: each
 // wheel gets what was told of it, and nothing is solved that the context already holds.
+// An integration that is asked tells how long its advances spent in the contact.
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/equilibrium/solve_running_start.h"
 #include "orvd/vehicle_simulation/passive_contact_observations.h"
+#include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "orvd/wheel_rail_contact/wheel_rail_contact_solver.h"
 
 namespace {
@@ -37,6 +40,7 @@ constexpr double kStiffness = 1e8;  // N for every metre of raise lost
 constexpr double kReach = 1e-3;     // the raise at which the wheel leaves the rail
 constexpr double kDrag = 2e3;       // N s/m against the wheel's sliding at the point
 constexpr double kTwist = 30.0;     // N m s/rad against the wheel's turning
+constexpr double kFailingSeconds = 1e-3;  // what a call takes that is told to fail
 
 // One patch at the rail datum.
 class SpringSolver final : public contact::WheelRailContactSolver {
@@ -50,6 +54,12 @@ class SpringSolver final : public contact::WheelRailContactSolver {
     }
 
     void Evaluate(std::span<const contact::WheelContactTask> wheels, Workspace&) const override {
+        if (wheels.size() < fails_below_wheel_count) {
+            const auto until = std::chrono::steady_clock::now() +
+                               std::chrono::duration<double>(kFailingSeconds);
+            while (std::chrono::steady_clock::now() < until) {}
+            throw std::runtime_error("the spring solver was told to fail");
+        }
         const std::scoped_lock lock(mutex_);
         ++calls;
         powers.clear();
@@ -116,6 +126,8 @@ class SpringSolver final : public contact::WheelRailContactSolver {
     mutable int calls{0};
     mutable int radii{0};
     mutable std::vector<double> powers;
+    // A call for fewer wheels than this takes kFailingSeconds and fails.
+    std::size_t fails_below_wheel_count{0};
 
   private:
     bool takes_all_wheels_at_once_;
@@ -145,6 +157,90 @@ bool Same(const ContactForces& a, const ContactForces& b) {
             return false;
     }
     return true;
+}
+
+// An integration times the wheel-rail contact where it is asked to, and then only what its
+// advances evaluate. Zhai's method evaluates the contact as it is made and as it is
+// synchronized, and has no parallel Jacobian. CVODE has one: the seconds of its workers lie
+// within their batches, and the batches and the trial context's contact within the advance.
+// An evaluation that fails counts for the time it took.
+void CheckContactTimings(const cfg::AssembledVehicleSystem& assembled,
+                         orvd::system_assembly::SystemRuntimeContext& context,
+                         SpringSolver& solver, const std::string& name) {
+    namespace integrators = orvd::integrators;
+    using orvd::vehicle_simulation::VehicleIntegration;
+    const auto integrate = [&](integrators::SystemIntegrationMethodConfiguration method, bool timed) {
+        integrators::SystemIntegrationConfiguration configuration{std::move(method)};
+        configuration.times_wheel_rail_contact = timed;
+        return std::make_unique<VehicleIntegration>(
+            std::move(configuration), assembled, context, context.time_seconds() + 1.0,
+            [](const orvd::vehicle_simulation::IntegrationFailure&) {});
+    };
+    const auto advance = [&](VehicleIntegration& integration, double duration) {
+        const std::array<double, 2> times{context.time_seconds(), context.time_seconds() + duration};
+        (void)integration.Advance(times[1], times);
+    };
+    const integrators::CvodeBdf2Configuration cvode{
+        {1e-6, Eigen::VectorXd::Constant(assembled.system().continuous_state_size(), 1e-8)}};
+
+    const auto plain = integrate(cvode, false);
+    advance(*plain, 1e-3);
+    Expect(!plain->timings().wheel_rail_contact,
+           name + ": an integration that is not asked times no contact");
+
+    const auto zhai = integrate(integrators::ZhaiConfiguration{1e-4}, true);
+    zhai->Synchronize();
+    const auto made = zhai->timings().wheel_rail_contact;
+    Expect(made && made->trial_context_wheel_rail_contact_wall_seconds == 0.0 &&
+               !made->parallel_jacobian,
+           name + ": making and synchronizing an integration is not timed");
+    advance(*zhai, 2e-4);
+    const double advanced =
+        zhai->timings().wheel_rail_contact->trial_context_wheel_rail_contact_wall_seconds;
+    zhai->Synchronize();
+    Expect(advanced > 0.0 && advanced <= zhai->timings().advance_wall_seconds &&
+               zhai->timings().wheel_rail_contact->trial_context_wheel_rail_contact_wall_seconds ==
+                   advanced,
+           name + ": the contact of an advance is timed, and synchronizing adds nothing to it");
+
+    const auto timed = integrate(cvode, true);
+    advance(*timed, 1e-3);
+    const auto& timings = timed->timings();
+    const double trial = timings.wheel_rail_contact->trial_context_wheel_rail_contact_wall_seconds;
+    const auto& columns = timings.wheel_rail_contact->parallel_jacobian;
+    const int workers = timed->ledger()
+                            .total_statistics()
+                            .requested_dense_finite_difference_jacobian_worker_count;
+    Expect(columns && trial > 0.0 && columns->wheel_rail_contact_worker_seconds > 0.0 &&
+               columns->wheel_rail_contact_worker_seconds <= columns->columns_worker_seconds &&
+               columns->columns_worker_seconds <= workers * columns->columns_wall_seconds &&
+               trial + columns->columns_wall_seconds <= timings.advance_wall_seconds,
+           name + ": the parallel Jacobian's columns and the contact within them are timed");
+
+    // Told to fail calls for fewer wheels than all, the solver fails the first evaluation of
+    // an advance where it takes its wheels one by one, and otherwise the Jacobian's columns,
+    // which ask it for the wheels they have moved.
+    const auto failing = integrate(cvode, true);
+    solver.fails_below_wheel_count =
+        static_cast<std::size_t>(assembled.wheel_rail_contact_force_plan()->interface_count());
+    bool failed = false;
+    try {
+        advance(*failing, 1e-3);
+    } catch (const std::exception&) {
+        failed = true;
+    }
+    solver.fails_below_wheel_count = 0;
+    const auto& spent = *failing->timings().wheel_rail_contact;
+    const auto& among = *spent.parallel_jacobian;
+    Expect(failed &&
+               (solver.TakesAllWheelsAtOnce() ? among.wheel_rail_contact_worker_seconds
+                                              : spent.trial_context_wheel_rail_contact_wall_seconds) >=
+                   kFailingSeconds &&
+               among.wheel_rail_contact_worker_seconds <= among.columns_worker_seconds &&
+               among.columns_worker_seconds <= workers * among.columns_wall_seconds &&
+               spent.trial_context_wheel_rail_contact_wall_seconds + among.columns_wall_seconds <=
+                   failing->timings().advance_wall_seconds,
+           name + ": an evaluation that fails counts for the time it took");
 }
 
 // The contact forces of GZ18 on the spring solver: as it starts to run, and after its second
@@ -338,6 +434,7 @@ std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root,
                header.ends_with("\ttwist_moment_x_newton_metres\ttwist_moment_y_newton_metres"
                                 "\ttwist_moment_z_newton_metres"),
            name + ": the solver's columns are written row for row beside the patch table");
+    CheckContactTimings(assembled, context, *solver, name);
     return seen;
 }
 

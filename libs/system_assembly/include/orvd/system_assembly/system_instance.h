@@ -219,6 +219,20 @@ class SystemRuntimeContext {
         return wheel_rail_projection_station_hints_meters_;
     }
 
+    /// Whether SystemInstance::TimeWheelRailContact has this context's
+    /// wheel-rail contact evaluations timed.
+    [[nodiscard]] bool wheel_rail_contact_is_timed() const {
+        return wheel_rail_contact_is_timed_;
+    }
+
+    /// What this context's wheel-rail contact evaluations took while they were
+    /// timed: wall-clock seconds from entry to return or failure, on the
+    /// thread that evaluated. It measures this context alone and is never
+    /// copied to another.
+    [[nodiscard]] double timed_wheel_rail_contact_seconds() const {
+        return timed_wheel_rail_contact_seconds_;
+    }
+
    private:
     friend class SystemInstance;
     friend class CompiledSystemPlan;
@@ -256,6 +270,8 @@ class SystemRuntimeContext {
     std::unique_ptr<forces::WheelRailContactForceWorkspace>
         contact_force_workspace_;
     std::vector<double> wheel_rail_projection_station_hints_meters_;
+    bool wheel_rail_contact_is_timed_{false};
+    double timed_wheel_rail_contact_seconds_{0.0};
     Eigen::VectorXd internal_state_derivatives_;
     /// Scratch for the multibody facade's own [qdot; vdot], which is shorter
     /// than this system's state.  It belongs to the context and not to the
@@ -470,6 +486,11 @@ class SystemInstance {
         SystemRuntimeContext& context,
         std::span<forces::WheelRailContactInterfaceObservation> interface_observations,
         std::span<forces::WheelRailContactSolverObservation> solver_observations = {}) const;
+
+    /// Starts or stops timing the wheel-rail contact evaluations of this
+    /// context. None is timed until asked: reading the clock shows in the time
+    /// of a fast contact theory.
+    void TimeWheelRailContact(SystemRuntimeContext& context, bool timed) const;
 
     /// Sets the supplied held inputs together at an event boundary.
     /// A foreign context, wrong count or non-finite input leaves both groups

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -58,6 +59,12 @@ static_assert(SelectParallelJacobianWorkerCount(15) == 12);
 static_assert(SelectParallelJacobianWorkerCount(16) == 16);
 static_assert(SelectParallelJacobianWorkerCount(31) == 16);
 static_assert(SelectParallelJacobianWorkerCount(32) == 32);
+
+using Clock = std::chrono::steady_clock;
+
+[[nodiscard]] double SecondsSince(Clock::time_point begin) {
+    return std::chrono::duration<double>(Clock::now() - begin).count();
+}
 
 [[nodiscard]] int ResolveParallelJacobianWorkerCount(
     const system_assembly::SystemInstance& system) {
@@ -136,6 +143,9 @@ class SystemDenseFiniteDifferenceJacobian final
                 "shape");
         }
 
+        // The workers are timed as the context they work for is.
+        const bool timed = source_context_->wheel_rail_contact_is_timed();
+        const auto begin = timed ? Clock::now() : Clock::time_point{};
         const auto projection_hints =
             source_context_
                 ->wheel_rail_projection_station_hints_meters();
@@ -143,6 +153,7 @@ class SystemDenseFiniteDifferenceJacobian final
             system_->SetTimeContinuousStateAndWheelRailProjectionHints(
                 *worker->context, time_seconds, continuous_state,
                 projection_hints);
+            system_->TimeWheelRailContact(*worker->context, timed);
         }
         std::fill(failures_.begin(), failures_.end(), nullptr);
         std::fill(attempted_.begin(), attempted_.end(), 0U);
@@ -153,6 +164,9 @@ class SystemDenseFiniteDifferenceJacobian final
                 omp_get_thread_num())];
 #pragma omp for schedule(dynamic, 1)
             for (int column = 0; column < state_size_; ++column) {
+                // A column counts for the time it took, also where it fails.
+                const auto column_begin =
+                    timed ? Clock::now() : Clock::time_point{};
                 try {
                     worker.state = continuous_state;
                     worker.state[column] += increments[column];
@@ -167,6 +181,9 @@ class SystemDenseFiniteDifferenceJacobian final
                     failures_[static_cast<std::size_t>(column)] =
                         std::current_exception();
                 }
+                if (timed) {
+                    worker.timed_columns_seconds += SecondsSince(column_begin);
+                }
             }
         }
 
@@ -180,7 +197,23 @@ class SystemDenseFiniteDifferenceJacobian final
                     failures_[static_cast<std::size_t>(column)];
             }
         }
+        if (timed) {
+            timed_columns_wall_seconds_ += SecondsSince(begin);
+        }
         return result;
+    }
+
+    // What its columns took while timed. Each worker adds up its own columns,
+    // and the workers are added up here.
+    [[nodiscard]] WheelRailContactTimings::ParallelJacobian timings() const {
+        WheelRailContactTimings::ParallelJacobian total{
+            .columns_wall_seconds = timed_columns_wall_seconds_};
+        for (const auto& worker : workers_) {
+            total.columns_worker_seconds += worker->timed_columns_seconds;
+            total.wheel_rail_contact_worker_seconds +=
+                worker->context->timed_wheel_rail_contact_seconds();
+        }
+        return total;
     }
 
     [[nodiscard]] bool IsRecoverableFailure(
@@ -202,6 +235,7 @@ class SystemDenseFiniteDifferenceJacobian final
         std::unique_ptr<SystemRhsBridge> rhs;
         Eigen::VectorXd state;
         Eigen::VectorXd derivatives;
+        double timed_columns_seconds{0.0};
     };
 
     const system_assembly::SystemInstance* system_;
@@ -211,6 +245,7 @@ class SystemDenseFiniteDifferenceJacobian final
     std::vector<std::unique_ptr<Worker>> workers_;
     std::vector<std::exception_ptr> failures_;
     std::vector<unsigned char> attempted_;
+    double timed_columns_wall_seconds_{0.0};
 };
 
 template <class Configuration, int Order>
@@ -372,6 +407,15 @@ class SystemContinuousStateBackend::Implementation final {
             return std::remove_reference_t<decltype(*runtime)>::kIdentifier;
         }, runtime_);
     }
+    std::optional<WheelRailContactTimings::ParallelJacobian> parallel_jacobian_timings() const {
+        return std::visit(
+            [](const auto& runtime) -> std::optional<WheelRailContactTimings::ParallelJacobian> {
+                if constexpr (requires { runtime->jacobian; }) {
+                    if (runtime->jacobian) return runtime->jacobian->timings();
+                }
+                return std::nullopt;
+            }, runtime_);
+    }
     void SynchronizeContextLocalDataFrom(
         const system_assembly::SystemRuntimeContext& accepted) {
         std::visit([&](auto& runtime) { runtime->SynchronizeContextLocalDataFrom(accepted); }, runtime_);
@@ -409,6 +453,11 @@ const ContinuousStateAdvancer& SystemContinuousStateBackend::advancer()
 
 std::string_view SystemContinuousStateBackend::method_identifier() const noexcept {
     return implementation_->method_identifier();
+}
+
+std::optional<WheelRailContactTimings::ParallelJacobian>
+SystemContinuousStateBackend::parallel_jacobian_timings() const {
+    return implementation_->parallel_jacobian_timings();
 }
 
 void SystemContinuousStateBackend::SynchronizeContextLocalDataFrom(

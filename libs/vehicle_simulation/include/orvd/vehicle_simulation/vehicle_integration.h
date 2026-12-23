@@ -4,6 +4,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -44,6 +45,10 @@ struct IntegrationTimings final {
     double backend_construction_wall_seconds{};
     double advance_wall_seconds{};
     double synchronization_wall_seconds{};
+    // What the advances measured of the wheel-rail contact, where the
+    // configuration asked for it. These seconds lie within the advances and
+    // are no part of the total.
+    std::optional<integrators::WheelRailContactTimings> wheel_rail_contact;
 
     [[nodiscard]] double total_wall_seconds() const noexcept;
 };

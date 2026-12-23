@@ -568,6 +568,8 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
     assert performance["integration_work"] == reference_performance["integration_work"]
     assert performance["integrator_recipe_identifier"] == reference_performance["integrator_recipe_identifier"]
     assert performance["numerical_timings"].keys() == reference_performance["numerical_timings"].keys()
+    # Nor is its contact timed.
+    assert "trial_context_wheel_rail_contact_wall_seconds" not in performance["numerical_timings"]
     assert all(value >= 0 for value in performance["numerical_timings"].values())
 
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -48,6 +49,31 @@ struct SystemIntegrationConfiguration final {
     SystemIntegrationMethodConfiguration method;
     /// Maximum successful internal steps in one public advance; must be positive.
     std::size_t maximum_internal_steps_per_advance;
+    /// Whether the advances time their wheel-rail contact evaluations and the
+    /// columns of the parallel finite-difference Jacobian. Not unless asked:
+    /// reading the clock shows in the time of a fast contact theory.
+    bool times_wheel_rail_contact{false};
+};
+
+/// What the advances of an integration that times its wheel-rail contact have
+/// measured. An evaluation counts from entry to return or failure. Wall seconds
+/// are those of the advancing thread. Worker seconds add up what workers took
+/// that ran at the same time: they are no wall time.
+struct WheelRailContactTimings final {
+    /// The contact evaluations on the trial context.
+    double trial_context_wheel_rail_contact_wall_seconds{};
+
+    /// The columns of the parallel finite-difference Jacobian: the batches,
+    /// the columns on their workers, and the contact evaluations within those
+    /// columns.
+    struct ParallelJacobian final {
+        double columns_wall_seconds{};
+        double columns_worker_seconds{};
+        double wheel_rail_contact_worker_seconds{};
+    };
+    /// Absent where the method has no such Jacobian: what the contact costs its
+    /// Jacobian then lies within the trial context's seconds.
+    std::optional<ParallelJacobian> parallel_jacobian;
 };
 
 }  // namespace orvd::integrators

@@ -1198,7 +1198,9 @@ target_link_libraries(verify_exchanged_contact_solver
 add_test(NAME verify_exchanged_contact_solver
          COMMAND verify_exchanged_contact_solver ${CMAKE_SOURCE_DIR}
              ${CMAKE_CURRENT_BINARY_DIR}/exchanged-contact-solver-fixtures)
-set_tests_properties(verify_exchanged_contact_solver PROPERTIES PROCESSORS 8)
+# With eight threads CVODE has its parallel Jacobian, whose columns are timed.
+set_tests_properties(verify_exchanged_contact_solver PROPERTIES PROCESSORS 8
+    ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
 
 # Check target wheel loads and which wheel sets the speed of a rigid
 # wheelset with unequal loads on CONTACT-rs.
@@ -1223,6 +1225,9 @@ if(ORVD_BUILD_CONTACT_RS)
             $<TARGET_FILE:orvd_vehicle_modeling_service>)
     set_tests_properties(verify_contact_rs_running_start verify_simulate_non_hertzian_contact
         PROPERTIES PROCESSORS 8)
+    # With eight threads the run has its parallel Jacobian, whose columns are timed.
+    set_tests_properties(verify_simulate_non_hertzian_contact PROPERTIES
+        ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
 endif()
 
 # The same for vehicles on tyres, and VTT against the static equilibria of its

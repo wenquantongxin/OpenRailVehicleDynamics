@@ -1,5 +1,6 @@
 #include "orvd/system_assembly/compiled_system_plan.h"
 
+#include <chrono>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,27 @@
 
 namespace orvd::system_assembly {
 namespace {
+
+// Adds the wall time of its life to a total where one is kept, however the life
+// ends.
+class Stopwatch final {
+   public:
+    explicit Stopwatch(double* total_seconds)
+        : total_seconds_(total_seconds),
+          begin_(total_seconds ? Clock::now() : Clock::time_point{}) {}
+    ~Stopwatch() {
+        if (total_seconds_) {
+            *total_seconds_ += std::chrono::duration<double>(Clock::now() - begin_).count();
+        }
+    }
+    Stopwatch(const Stopwatch&) = delete;
+    Stopwatch& operator=(const Stopwatch&) = delete;
+
+   private:
+    using Clock = std::chrono::steady_clock;
+    double* total_seconds_;
+    Clock::time_point begin_;
+};
 
 std::span<multibody_model::AppliedBodyWrench> WrenchesIn(
     BodyWrenchSlice slice, std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) {
@@ -115,6 +137,9 @@ MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(
             zdot(states.series_force));
     }
     if (const auto* wheel_rail = system_->wheel_rail_contact_force_plan()) {
+        const Stopwatch timed(context.wheel_rail_contact_is_timed_
+                                  ? &context.timed_wheel_rail_contact_seconds_
+                                  : nullptr);
         wheel_rail->CalcAppliedForces(
             component.context(), *context.contact_force_workspace_,
             context.wheel_rail_projection_station_hints_meters_,

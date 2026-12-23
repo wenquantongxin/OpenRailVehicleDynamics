@@ -148,6 +148,7 @@ class SystemContinuousStateAdvancer::Implementation final {
         NoCallTimeAppliedForces no_call_time_applied_forces)
         : maximum_internal_steps_(ValidateWorkBudget(
               configuration.maximum_internal_steps_per_advance)),
+          times_wheel_rail_contact_(configuration.times_wheel_rail_contact),
           system_(&system),
           accepted_context_(&accepted_context),
           candidate_state_(system.continuous_state_size()) {
@@ -180,6 +181,13 @@ class SystemContinuousStateAdvancer::Implementation final {
 
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
         return Backend().integration_statistics();
+    }
+
+    [[nodiscard]] std::optional<WheelRailContactTimings> ContactTimings() const {
+        if (!times_wheel_rail_contact_) return std::nullopt;
+        return WheelRailContactTimings{
+            candidate_context_->timed_wheel_rail_contact_seconds(),
+            backend_->parallel_jacobian_timings()};
     }
 
     [[nodiscard]] std::string_view MethodIdentifier() const noexcept {
@@ -219,6 +227,9 @@ class SystemContinuousStateAdvancer::Implementation final {
             next_sample = 1;
         }
 
+        // Only what an advance evaluates is timed: construction and
+        // synchronization evaluate on the same context.
+        system_->TimeWheelRailContact(*candidate_context_, times_wheel_rail_contact_);
         try {
             bool reached_target = false;
             std::size_t successful_internal_step_count = 0;
@@ -319,9 +330,11 @@ class SystemContinuousStateAdvancer::Implementation final {
                 candidate_context_
                     ->wheel_rail_projection_station_hints_meters());
         } catch (...) {
+            system_->TimeWheelRailContact(*candidate_context_, false);
             requires_synchronization_ = true;
             throw;
         }
+        system_->TimeWheelRailContact(*candidate_context_, false);
     }
 
     void SynchronizeAfterAcceptedContextChange() {
@@ -366,6 +379,7 @@ class SystemContinuousStateAdvancer::Implementation final {
     }
 
     const std::size_t maximum_internal_steps_;
+    const bool times_wheel_rail_contact_;
     const system_assembly::SystemInstance* system_;
     system_assembly::SystemRuntimeContext* accepted_context_;
     // Declared before backend_ because its RHS borrows this context.
@@ -389,6 +403,11 @@ SystemContinuousStateAdvancer::SystemContinuousStateAdvancer(
     }
 
 SystemContinuousStateAdvancer::~SystemContinuousStateAdvancer() = default;
+
+std::optional<WheelRailContactTimings>
+SystemContinuousStateAdvancer::wheel_rail_contact_timings() const {
+    return implementation_->ContactTimings();
+}
 
 std::string_view SystemContinuousStateAdvancer::method_identifier() const noexcept {
     return implementation_->MethodIdentifier();

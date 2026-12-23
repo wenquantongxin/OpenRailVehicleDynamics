@@ -1,9 +1,10 @@
 """Run a saved GZ18 project on CONTACT-rs through the command's file and process interfaces.
 
 The project states 60 km/h. The command starts the vehicle at another speed and archives the
-run as a project's run, naming the solver and its contact point, keeping its settings and
-adding the table of what the solver tells of each patch. With samples listed, it adds the
-fields of their patches, which sum to the loads of the patch tables."""
+run as a project's run, naming the solver and its contact point, keeping its settings,
+adding the table of what the solver tells of each patch, and telling how long the advance
+spent in the contact. With samples listed, it adds the fields of their patches, which sum to
+the loads of the patch tables."""
 import filecmp
 import json
 from pathlib import Path
@@ -85,6 +86,15 @@ def main():
             slipping, touching = (float(row[column[name]])
                                   for name in ("slip_element_count", "contact_element_count"))
             assert 0.0 <= slipping <= touching
+
+        # The advance is timed: its contact on the integration's own context, and the columns
+        # of the parallel Jacobian on its eight workers with the contact within them.
+        timings = json.loads((output / "performance.json").read_text())["numerical_timings"]
+        trial, columns, on_workers, contact_on_workers = (timings[name] for name in (
+            "trial_context_wheel_rail_contact_wall_seconds", "parallel_jacobian_columns_wall_seconds",
+            "parallel_jacobian_columns_worker_seconds", "parallel_jacobian_wheel_rail_contact_worker_seconds"))
+        assert 0.0 < trial and 0.0 < contact_on_workers <= on_workers <= 8 * columns, timings
+        assert trial + columns <= timings["advance_wall_seconds"], timings
 
         # With samples listed in any order, the result also holds the fields of their patches,
         # and nothing else in it changes.

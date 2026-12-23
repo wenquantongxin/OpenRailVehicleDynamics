@@ -439,6 +439,13 @@ void SystemInstance::CalcWheelRailContactObservations(
         interface_observations, solver_observations);
 }
 
+void SystemInstance::TimeWheelRailContact(SystemRuntimeContext& context, bool timed) const {
+    if (context.issuer_ != identity_) {
+        Reject("the runtime context belongs to a different system");
+    }
+    context.wheel_rail_contact_is_timed_ = timed;
+}
+
 void SystemInstance::SetHeldInputs(SystemRuntimeContext& context,
                                    HeldInputUpdate update) const {
     if (context.issuer_ != identity_) {

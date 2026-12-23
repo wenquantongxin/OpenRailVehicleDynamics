@@ -158,6 +158,26 @@ void CheckExceptionSafeTiming() {
             "numerical lifetime total contains construction, advance and synchronization");
 }
 
+// The record tells of the wheel-rail contact only what was measured: nothing where the
+// integration was not asked, and the parallel Jacobian's columns only where the method has
+// them. None of it enters the total.
+void CheckContactTimingRecord() {
+    IntegrationTimings times;
+    times.advance_wall_seconds = 2.0;
+    Require(IntegrationTimingsToJson(times).size() == 4, "an integration that was not asked records no contact time");
+    times.wheel_rail_contact.emplace().trial_context_wheel_rail_contact_wall_seconds = 1.25;
+    const auto trial = IntegrationTimingsToJson(times);
+    Require(trial.size() == 5 && trial.at("trial_context_wheel_rail_contact_wall_seconds") == 1.25,
+            "a method without the parallel Jacobian records the trial context's contact time alone");
+    times.wheel_rail_contact->parallel_jacobian = {0.5, 3.0, 2.5};
+    const auto full = IntegrationTimingsToJson(times);
+    Require(full.size() == 8 && full.at("parallel_jacobian_columns_wall_seconds") == 0.5 &&
+                full.at("parallel_jacobian_columns_worker_seconds") == 3.0 &&
+                full.at("parallel_jacobian_wheel_rail_contact_worker_seconds") == 2.5 &&
+                full.at("total_wall_seconds") == 2.0,
+            "the columns of the parallel Jacobian are recorded beside it and outside the total");
+}
+
 class TemporaryDirectory final {
    public:
     explicit TemporaryDirectory(const std::filesystem::path& fixture_directory) {
@@ -247,6 +267,7 @@ int main(int argc, char** argv) {
         CheckLedgerDeltasAndIdentity();
         CheckActualCoreInitializationAndFailedReset();
         CheckExceptionSafeTiming();
+        CheckContactTimingRecord();
         CheckFailureSidecarAndClassification(argv[1]);
         std::cout << "simulation run accounting verified\n";
         return 0;
