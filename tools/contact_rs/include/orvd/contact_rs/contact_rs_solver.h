@@ -35,6 +35,14 @@ struct ContactRsSettings {
     // Elements of one patch's grid from which CONTACT doubles its steps. In
     // effect from 100 on.
     std::size_t element_limit{};
+    // Grids whose operators the workspace of a wheel keeps: those it used
+    // last, and one where this is zero.
+    std::size_t grid_capacity{};
+    // Converged normal solutions kept for all workspaces together: those used
+    // last, and none where this is zero. One is used again where the normal
+    // problem of a patch is the same to the last bit; the tangential problem is
+    // solved anew. Like the grids kept, they spare work and change no result.
+    std::size_t normal_solution_capacity{};
 };
 
 // Reads the settings from a JSON object with a member of each name above and no other.
@@ -68,9 +76,10 @@ struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
     std::vector<ContactRsPatchField> patches;
 };
 
-// The solver takes its wheels one by one. A wheel turns at the radius at which
-// the rail's moment about its axle vanishes while it rolls along the rail, and
-// at the nominal rolling radius where it is clear of the rail.
+// The solver takes its wheels one by one, each in a workspace of its own; the
+// workspaces share the normal solutions they find. A wheel turns at the radius
+// at which the rail's moment about its axle vanishes while it rolls along the
+// rail, and at the nominal rolling radius where it is clear of the rail.
 //
 // Observed in a replay, it tells of each patch its grid steps, peak pressure,
 // regions of pressure, elements in contact and in slip, and spin creepage, and

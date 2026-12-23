@@ -49,6 +49,11 @@ constexpr PatchObservationColumn kPatchObservationColumns[]{
 struct ModelDeleter {
     void operator()(contact_rs_model* model) const { contact_rs_model_destroy(model); }
 };
+struct NormalCacheDeleter {
+    void operator()(contact_rs_normal_cache* cache) const {
+        contact_rs_normal_cache_destroy(cache);
+    }
+};
 struct WorkspaceDeleter {
     void operator()(contact_rs_workspace* workspace) const {
         contact_rs_workspace_destroy(workspace);
@@ -104,8 +109,10 @@ ContactPatchLoad ToLoad(const contact_rs_patch& patch) {
 }
 
 struct ContactRsWorkspace final : WheelRailContactSolver::Workspace {
-    std::unique_ptr<contact_rs_workspace, WorkspaceDeleter> handle{
-        contact_rs_workspace_create()};
+    ContactRsWorkspace(std::size_t grid_capacity, const contact_rs_normal_cache* normal_cache)
+        : handle(contact_rs_workspace_create_sharing(grid_capacity, normal_cache)) {}
+
+    std::unique_ptr<contact_rs_workspace, WorkspaceDeleter> handle;
     // The wheels of one call, their patches kMaxContactPatches apart, and how
     // many each has. The observations lie beside the patches of a call that
     // observes.
@@ -147,14 +154,17 @@ using Model = std::unique_ptr<contact_rs_model, ModelDeleter>;
 
 class ContactRsSolver final : public WheelRailContactSolver {
   public:
-    ContactRsSolver(Model model, double nominal_rolling_radius_meters)
+    ContactRsSolver(Model model, const ContactRsSettings& settings,
+                    double nominal_rolling_radius_meters)
         : model_(std::move(model)),
+          normal_cache_(contact_rs_normal_cache_create(settings.normal_solution_capacity)),
+          grid_capacity_(settings.grid_capacity),
           nominal_rolling_radius_meters_(nominal_rolling_radius_meters) {}
 
     [[nodiscard]] bool TakesAllWheelsAtOnce() const override { return false; }
 
     [[nodiscard]] std::unique_ptr<Workspace> CreateWorkspace() const override {
-        return std::make_unique<ContactRsWorkspace>();
+        return std::make_unique<ContactRsWorkspace>(grid_capacity_, normal_cache_.get());
     }
 
     void Evaluate(std::span<const WheelContactTask> wheels,
@@ -314,6 +324,9 @@ class ContactRsSolver final : public WheelRailContactSolver {
     }
 
     Model model_;
+    // The normal solutions that the workspaces of this solver share.
+    std::unique_ptr<contact_rs_normal_cache, NormalCacheDeleter> normal_cache_;
+    std::size_t grid_capacity_;
     double nominal_rolling_radius_meters_;
 };
 
@@ -324,7 +337,8 @@ ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
     const auto settings = json::ParseStrictJson(json::ReadWholeFile(path, "CONTACT-rs settings"));
     json::RequireExactKeys(settings, "$",
                            {"longitudinal_step_meters", "lateral_step_meters", "tolerance",
-                            "inner_iteration_limit", "outer_iteration_limit", "element_limit"});
+                            "inner_iteration_limit", "outer_iteration_limit", "element_limit",
+                            "grid_capacity", "normal_solution_capacity"});
     const auto number = [&](const char* name) {
         return json::RequireFiniteNumber(settings.at(name), std::string("$.") + name);
     };
@@ -336,7 +350,9 @@ ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
             .tolerance = number("tolerance"),
             .inner_iteration_limit = count("inner_iteration_limit"),
             .outer_iteration_limit = count("outer_iteration_limit"),
-            .element_limit = count("element_limit")};
+            .element_limit = count("element_limit"),
+            .grid_capacity = count("grid_capacity"),
+            .normal_solution_capacity = count("normal_solution_capacity")};
 }
 
 std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
@@ -362,7 +378,7 @@ std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
     if (model == nullptr) {
         Fail(reason);
     }
-    return std::make_shared<const ContactRsSolver>(std::move(model),
+    return std::make_shared<const ContactRsSolver>(std::move(model), settings,
                                                    contact.wheel.nominal_rolling_radius_meters);
 }
 
