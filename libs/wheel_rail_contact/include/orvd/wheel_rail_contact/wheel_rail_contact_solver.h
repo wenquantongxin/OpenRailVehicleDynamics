@@ -128,8 +128,20 @@ class WheelRailContactSolver {
 
     [[nodiscard]] virtual std::unique_ptr<Workspace> CreateWorkspace() const = 0;
 
-    // The same input gives the same load to the last bit, in any workspace and
-    // beside any other wheels.
+    // Whether the theory solves for finite differences by a method of its own,
+    // whose loads need not be those of CreateWorkspace's workspaces to the last
+    // bit. Both ends of a finite difference are then solved in
+    // finite-difference workspaces.
+    [[nodiscard]] virtual bool UsesDistinctFiniteDifferenceMethod() const { return false; }
+
+    // A workspace in which the theory solves by its method for finite
+    // differences.
+    [[nodiscard]] virtual std::unique_ptr<Workspace> CreateFiniteDifferenceWorkspace() const {
+        return CreateWorkspace();
+    }
+
+    // The same input gives the same load to the last bit beside any other
+    // wheels, in any workspace of the same method.
     virtual void Evaluate(std::span<const WheelContactTask> wheels,
                           Workspace& workspace) const = 0;
 

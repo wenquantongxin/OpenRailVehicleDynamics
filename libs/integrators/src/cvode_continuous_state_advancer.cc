@@ -236,7 +236,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                 "is already attached");
         }
         if (provider.continuous_state_size() != state_size_ ||
-            provider.requested_worker_count() < 2) {
+            provider.requested_worker_count() < 1) {
             throw std::invalid_argument(
                 "CVODE continuous-state advancer: the dense Jacobian provider "
                 "does not match this backend");
@@ -533,18 +533,21 @@ class CvodeContinuousStateAdvancer::Implementation final {
             self.custom_jacobian_rhs_evaluations_ +=
                 static_cast<std::uint64_t>(
                     batch.attempted_right_hand_side_evaluation_count);
-            if (batch.lowest_column_failure != nullptr) {
-                std::rethrow_exception(batch.lowest_column_failure);
+            if (batch.first_failure != nullptr) {
+                std::rethrow_exception(batch.first_failure);
             }
+            // A provider with a baseline of its own evaluated that too.
+            const bool own_baseline = batch.baseline_derivatives != nullptr;
             if (batch.attempted_right_hand_side_evaluation_count !=
-                self.state_size_) {
+                self.state_size_ + (own_baseline ? 1 : 0)) {
                 throw std::runtime_error(
                     "CVODE continuous-state advancer: the dense Jacobian "
                     "provider did not evaluate every state column");
             }
 
             const double* const baseline_derivative_data =
-                N_VGetArrayPointer(state_derivatives);
+                own_baseline ? batch.baseline_derivatives->data()
+                             : N_VGetArrayPointer(state_derivatives);
             for (int column = 0; column < self.state_size_; ++column) {
                 double* const output_column =
                     SUNDenseMatrix_Column(jacobian, column);

@@ -176,6 +176,11 @@ void CheckContactTimingRecord() {
                 full.at("parallel_jacobian_wheel_rail_contact_worker_seconds") == 2.5 &&
                 full.at("total_wall_seconds") == 2.0,
             "the columns of the parallel Jacobian are recorded beside it and outside the total");
+    times.wheel_rail_contact->parallel_jacobian->baseline = {0.25, 0.125};
+    const auto paired = IntegrationTimingsToJson(times);
+    Require(paired.size() == 10 && paired.at("parallel_jacobian_baseline_wall_seconds") == 0.25 &&
+                paired.at("parallel_jacobian_baseline_wheel_rail_contact_wall_seconds") == 0.125,
+            "the baselines of a Jacobian that evaluates its own are recorded with its columns");
 }
 
 class TemporaryDirectory final {

@@ -4,7 +4,9 @@
 // both ways of taking the wheels give the same forces to the last bit. Asked to observe, it
 // tells more of each patch than its load, and keeps a detail where one is wanted: each
 // wheel gets what was told of it, and nothing is solved that the context already holds.
-// An integration that is asked tells how long its advances spent in the contact.
+// An integration that is asked tells how long its advances spent in the contact. Told to
+// take finite differences by a method of its own, the solver has both ends of CVODE's
+// differences solved by it, whatever the threads.
 
 #include <algorithm>
 #include <array>
@@ -21,6 +23,7 @@
 #include <vector>
 
 #include <Eigen/Dense>
+#include <omp.h>
 
 #include "equilibrium/equilibrium_fixtures.h"
 #include "orvd/configuration/simulation_sample_clock.h"
@@ -41,6 +44,13 @@ constexpr double kReach = 1e-3;     // the raise at which the wheel leaves the r
 constexpr double kDrag = 2e3;       // N s/m against the wheel's sliding at the point
 constexpr double kTwist = 30.0;     // N m s/rad against the wheel's turning
 constexpr double kFailingSeconds = 1e-3;  // what a call takes that is told to fail
+// What every spring bears more where the solver takes finite differences its own way; how
+// long the runs last that compare the two ways, which is long enough for a second Jacobian;
+// and how far a state may then lie from the plain run. Measured: 1.6e-8 with both ends of
+// every difference from those springs, and 3.9e-5 or more with one end from each.
+constexpr double kFiniteDifferenceSupport = 1e3;
+constexpr double kPairedRunSeconds = 3e-3;
+constexpr double kPairedAgreement = 1e-6;
 
 // One patch at the rail datum.
 class SpringSolver final : public contact::WheelRailContactSolver {
@@ -48,12 +58,25 @@ class SpringSolver final : public contact::WheelRailContactSolver {
     explicit SpringSolver(bool takes_all_wheels_at_once)
         : takes_all_wheels_at_once_(takes_all_wheels_at_once) {}
 
+    // Where it takes finite differences by a method of its own.
+    struct FiniteDifferenceWorkspace final : Workspace {};
+
     bool TakesAllWheelsAtOnce() const override { return takes_all_wheels_at_once_; }
     std::unique_ptr<Workspace> CreateWorkspace() const override {
         return std::make_unique<Workspace>();
     }
+    bool UsesDistinctFiniteDifferenceMethod() const override {
+        return distinct_finite_differences;
+    }
+    std::unique_ptr<Workspace> CreateFiniteDifferenceWorkspace() const override {
+        if (distinct_finite_differences) return std::make_unique<FiniteDifferenceWorkspace>();
+        return CreateWorkspace();
+    }
 
-    void Evaluate(std::span<const contact::WheelContactTask> wheels, Workspace&) const override {
+    void Evaluate(std::span<const contact::WheelContactTask> wheels,
+                  Workspace& workspace) const override {
+        const bool differencing =
+            dynamic_cast<const FiniteDifferenceWorkspace*>(&workspace) != nullptr;
         if (wheels.size() < fails_below_wheel_count) {
             const auto until = std::chrono::steady_clock::now() +
                                std::chrono::duration<double>(kFailingSeconds);
@@ -62,11 +85,13 @@ class SpringSolver final : public contact::WheelRailContactSolver {
         }
         const std::scoped_lock lock(mutex_);
         ++calls;
+        if (differencing) finite_difference_solves += static_cast<int>(wheels.size());
         powers.clear();
         for (const auto& task : wheels) {
             const auto& wheel = task.input->wheel;
             const double support =
-                kStiffness * (kReach - task.input->pose.vertical_raise_meters);
+                kStiffness * (kReach - task.input->pose.vertical_raise_meters) +
+                (differencing ? finite_difference_support_newtons : 0.0);
             *task.load = {};
             powers.push_back(0.0);
             if (!(support > 0.0)) continue;
@@ -128,6 +153,12 @@ class SpringSolver final : public contact::WheelRailContactSolver {
     mutable std::vector<double> powers;
     // A call for fewer wheels than this takes kFailingSeconds and fails.
     std::size_t fails_below_wheel_count{0};
+    // Told so before an integration is made, the solver takes finite differences by a method
+    // of its own: in the workspaces for them every spring bears this much more.
+    bool distinct_finite_differences{false};
+    double finite_difference_support_newtons{0.0};
+    // The wheels solved in those workspaces.
+    mutable int finite_difference_solves{0};
 
   private:
     bool takes_all_wheels_at_once_;
@@ -241,6 +272,106 @@ void CheckContactTimings(const cfg::AssembledVehicleSystem& assembled,
                spent.trial_context_wheel_rail_contact_wall_seconds + among.columns_wall_seconds <=
                    failing->timings().advance_wall_seconds,
            name + ": an evaluation that fails counts for the time it took");
+}
+
+// Where the solver takes finite differences by a method of its own, both ends of every
+// difference in CVODE's Jacobian are solved by it: the provider evaluates a baseline before
+// the columns and loads their unmoved wheels from it, whatever the threads. With springs
+// that bear more in the workspaces for differences, the run stays within kPairedAgreement of
+// the plain one, which a difference with one end from each method does not, and two threads
+// give what eight do. The baselines are timed apart from the columns.
+void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
+                            orvd::system_assembly::SystemRuntimeContext& context,
+                            SpringSolver& solver, const std::string& name) {
+    namespace integrators = orvd::integrators;
+    using orvd::vehicle_simulation::VehicleIntegration;
+    const auto& system = assembled.system();
+    const int state_size = system.continuous_state_size();
+    const auto wheels =
+        static_cast<std::uint64_t>(assembled.wheel_rail_contact_force_plan()->interface_count());
+    const int threads = omp_get_max_threads();
+
+    // Every run starts where the context stands now.
+    const double start = context.time_seconds();
+    Eigen::VectorXd initial(state_size);
+    system.CopyContinuousState(context, initial);
+    const auto current_hints = context.wheel_rail_projection_station_hints_meters();
+    const std::vector<double> hints(current_hints.begin(), current_hints.end());
+
+    struct Run {
+        bool failed{false};
+        Eigen::VectorXd end;
+        std::uint64_t jacobians{};
+        std::uint64_t jacobian_evaluations{};
+        int workers{};
+        std::uint64_t finite_difference_solves{};
+        orvd::vehicle_simulation::IntegrationTimings timings;
+    };
+    const auto run = [&](int with_threads) {
+        system.SetTimeContinuousStateAndWheelRailProjectionHints(context, start, initial, hints);
+        omp_set_num_threads(with_threads);
+        solver.finite_difference_solves = 0;
+        integrators::SystemIntegrationConfiguration configuration{
+            integrators::CvodeBdf2Configuration{
+                {1e-6, Eigen::VectorXd::Constant(state_size, 1e-8)}}};
+        configuration.times_wheel_rail_contact = true;
+        VehicleIntegration integration(std::move(configuration), assembled, context, start + 1.0,
+                                       [](const orvd::vehicle_simulation::IntegrationFailure&) {});
+        Run result;
+        const std::array<double, 2> times{start, start + kPairedRunSeconds};
+        try {
+            result.end = integration.Advance(times[1], times).col(1);
+        } catch (const std::exception&) {
+            result.failed = true;
+        }
+        const auto& statistics = integration.ledger().total_statistics();
+        result.jacobians = statistics.jacobian_evaluation_count;
+        result.jacobian_evaluations = statistics.linear_solver_right_hand_side_evaluation_count;
+        result.workers = statistics.requested_dense_finite_difference_jacobian_worker_count;
+        result.finite_difference_solves =
+            static_cast<std::uint64_t>(solver.finite_difference_solves);
+        result.timings = integration.timings();
+        return result;
+    };
+    const auto same = [](const Eigen::VectorXd& a, const Eigen::VectorXd& b) {
+        return (a.array() == b.array()).all();
+    };
+    const auto columns = static_cast<std::uint64_t>(state_size);
+
+    const Run plain = run(threads);
+    Expect(!plain.failed && plain.jacobians > 0 &&
+               plain.jacobian_evaluations == plain.jacobians * columns &&
+               plain.finite_difference_solves == 0 &&
+               !plain.timings.wheel_rail_contact->parallel_jacobian->baseline,
+           name + ": with one method the columns are differenced from the integrator's derivative");
+
+    solver.distinct_finite_differences = true;
+    solver.finite_difference_support_newtons = kFiniteDifferenceSupport;
+    const Run more = run(threads);
+    Expect(!more.failed && more.jacobians > 0 &&
+               more.jacobian_evaluations == more.jacobians * (columns + 1) &&
+               more.finite_difference_solves >= more.jacobians * wheels &&
+               (more.end - plain.end).cwiseAbs().maxCoeff() <= kPairedAgreement,
+           name + ": springs that bear more at both ends of a difference leave the run in place");
+    const auto& spent = *more.timings.wheel_rail_contact;
+    const auto& baseline = spent.parallel_jacobian->baseline;
+    Expect(baseline && baseline->wheel_rail_contact_wall_seconds > 0.0 &&
+               baseline->wheel_rail_contact_wall_seconds <= baseline->wall_seconds &&
+               spent.trial_context_wheel_rail_contact_wall_seconds + baseline->wall_seconds +
+                       spent.parallel_jacobian->columns_wall_seconds <=
+                   more.timings.advance_wall_seconds,
+           name + ": the baselines and the contact within them are timed apart from the columns");
+
+    const Run two = run(2);
+    Expect(!two.failed && two.workers == 1 && two.jacobians > 0 &&
+               two.jacobian_evaluations == two.jacobians * (columns + 1) &&
+               same(two.end, more.end),
+           name + ": two threads take the differences that eight take, to the last bit");
+
+    solver.finite_difference_support_newtons = 0.0;
+    solver.distinct_finite_differences = false;
+    omp_set_num_threads(threads);
+    system.SetTimeContinuousStateAndWheelRailProjectionHints(context, start, initial, hints);
 }
 
 // The contact forces of GZ18 on the spring solver: as it starts to run, and after its second
@@ -435,6 +566,7 @@ std::array<ContactForces, 2> RunOnSprings(const std::filesystem::path& root,
                                 "\ttwist_moment_z_newton_metres"),
            name + ": the solver's columns are written row for row beside the patch table");
     CheckContactTimings(assembled, context, *solver, name);
+    CheckPairedDifferences(assembled, context, *solver, name);
     return seen;
 }
 

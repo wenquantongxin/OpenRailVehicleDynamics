@@ -1194,7 +1194,7 @@ add_executable(verify_exchanged_contact_solver
 orvd_configure_first_party_target(verify_exchanged_contact_solver)
 target_include_directories(verify_exchanged_contact_solver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(verify_exchanged_contact_solver
-    PRIVATE orvd_equilibrium orvd_vehicle_simulation)
+    PRIVATE orvd_equilibrium orvd_vehicle_simulation OpenMP::OpenMP_CXX)
 add_test(NAME verify_exchanged_contact_solver
          COMMAND verify_exchanged_contact_solver ${CMAKE_SOURCE_DIR}
              ${CMAKE_CURRENT_BINARY_DIR}/exchanged-contact-solver-fixtures)

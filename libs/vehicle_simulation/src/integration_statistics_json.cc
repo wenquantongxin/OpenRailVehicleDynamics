@@ -46,6 +46,11 @@ nlohmann::json IntegrationTimingsToJson(const IntegrationTimings& timings) {
             result["parallel_jacobian_columns_worker_seconds"] = jacobian->columns_worker_seconds;
             result["parallel_jacobian_wheel_rail_contact_worker_seconds"] =
                 jacobian->wheel_rail_contact_worker_seconds;
+            if (const auto& baseline = jacobian->baseline) {
+                result["parallel_jacobian_baseline_wall_seconds"] = baseline->wall_seconds;
+                result["parallel_jacobian_baseline_wheel_rail_contact_wall_seconds"] =
+                    baseline->wheel_rail_contact_wall_seconds;
+            }
         }
     }
     return result;

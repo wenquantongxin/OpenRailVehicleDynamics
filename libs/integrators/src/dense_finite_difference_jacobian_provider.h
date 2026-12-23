@@ -16,7 +16,12 @@ namespace internal {
 
 struct DenseFiniteDifferenceJacobianBatchResult final {
     std::int64_t attempted_right_hand_side_evaluation_count{};
-    std::exception_ptr lowest_column_failure;
+    // Of the baseline, or else of the lowest column that failed.
+    std::exception_ptr first_failure;
+    // f(t, y) as the provider evaluated it first, where the columns are to be
+    // differenced from that and not from the caller's. It is the provider's
+    // and holds until its next batch.
+    const Eigen::VectorXd* baseline_derivatives{nullptr};
 };
 
 class DenseFiniteDifferenceJacobianProvider {
@@ -28,10 +33,13 @@ class DenseFiniteDifferenceJacobianProvider {
 
     // Evaluates f(t, y + increment[j] e_j) for every state column. The output
     // is preallocated as state_size by state_size, with one derivative vector
-    // per column. The baseline derivative and differencing arithmetic remain
-    // owned by CVODE's adapter so this provider contains no backend formula.
-    // A failed column is returned rather than thrown so the adapter can first
-    // account for every RHS evaluation actually attempted by the batch.
+    // per column. The differencing arithmetic remains owned by CVODE's adapter
+    // so this provider contains no backend formula. So does the baseline
+    // derivative, unless the provider evaluates f(t, y) first and returns it:
+    // it does where its columns are solved by a method that need not give the
+    // adapter's baseline to the last bit.
+    // A failed evaluation is returned rather than thrown so the adapter can
+    // first account for every RHS evaluation actually attempted by the batch.
     [[nodiscard]] virtual DenseFiniteDifferenceJacobianBatchResult
     CalcPerturbedDerivatives(
         double time_seconds,

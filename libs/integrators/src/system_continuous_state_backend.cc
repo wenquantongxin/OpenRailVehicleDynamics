@@ -66,12 +66,22 @@ using Clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(Clock::now() - begin).count();
 }
 
+// The workers of the system's dense Jacobian, and none where CVODE takes its
+// own differences on the candidate context. A contact theory that solves for
+// finite differences by a method of its own has them taken here whatever the
+// threads, by one worker where there are no more.
 [[nodiscard]] int ResolveParallelJacobianWorkerCount(
     const system_assembly::SystemInstance& system) {
-    if (system.wheel_rail_contact_force_plan() == nullptr || omp_get_dynamic() != 0) {
+    if (system.wheel_rail_contact_force_plan() == nullptr) {
         return 0;
     }
-    return SelectParallelJacobianWorkerCount(omp_get_max_threads());
+    const int workers =
+        omp_get_dynamic() != 0
+            ? 0
+            : SelectParallelJacobianWorkerCount(omp_get_max_threads());
+    return workers == 0 && system.uses_distinct_finite_difference_method()
+               ? 1
+               : workers;
 }
 
 class SystemDenseFiniteDifferenceJacobian final
@@ -89,21 +99,21 @@ class SystemDenseFiniteDifferenceJacobian final
           worker_count_(worker_count),
           failures_(static_cast<std::size_t>(state_size_)),
           attempted_(static_cast<std::size_t>(state_size_)) {
-        if (std::find(kSupportedParallelJacobianWorkerCounts.cbegin(),
+        if (worker_count_ != 1 &&
+            std::find(kSupportedParallelJacobianWorkerCounts.cbegin(),
                       kSupportedParallelJacobianWorkerCounts.cend(),
                       worker_count_) ==
-            kSupportedParallelJacobianWorkerCounts.cend()) {
+                kSupportedParallelJacobianWorkerCounts.cend()) {
             throw std::invalid_argument(
-                "system dense Jacobian: worker count must be four, eight, "
-                "twelve, sixteen, or thirty-two");
+                "system dense Jacobian: worker count must be one, four, "
+                "eight, twelve, sixteen, or thirty-two");
         }
 
         Eigen::VectorXd initial_state(state_size_);
         system_->CopyContinuousState(*source_context_, initial_state);
-        workers_.reserve(static_cast<std::size_t>(worker_count_));
-        for (int ordinal = 0; ordinal < worker_count_; ++ordinal) {
+        const auto make_worker = [&] {
             auto worker = std::make_unique<Worker>();
-            worker->context = system_->CreateDefaultRuntimeContext(
+            worker->context = system_->CreateFiniteDifferenceRuntimeContext(
                 source_context_->time_seconds());
             system_->SetTimeContinuousStateAndWheelRailProjectionHints(
                 *worker->context, source_context_->time_seconds(),
@@ -116,7 +126,14 @@ class SystemDenseFiniteDifferenceJacobian final
             worker->rhs->SynchronizeContextLocalDataFrom(*source_context_);
             worker->state.resize(state_size_);
             worker->derivatives.resize(state_size_);
-            workers_.push_back(std::move(worker));
+            return worker;
+        };
+        workers_.reserve(static_cast<std::size_t>(worker_count_));
+        for (int ordinal = 0; ordinal < worker_count_; ++ordinal) {
+            workers_.push_back(make_worker());
+        }
+        if (system_->uses_distinct_finite_difference_method()) {
+            baseline_ = make_worker();
         }
     }
 
@@ -145,15 +162,50 @@ class SystemDenseFiniteDifferenceJacobian final
 
         // The workers are timed as the context they work for is.
         const bool timed = source_context_->wheel_rail_contact_is_timed();
-        const auto begin = timed ? Clock::now() : Clock::time_point{};
         const auto projection_hints =
             source_context_
                 ->wheel_rail_projection_station_hints_meters();
-        for (const auto& worker : workers_) {
+
+        // A column takes the loads of the wheels it leaves alone from the
+        // unperturbed state. Where the contact theory solves for finite
+        // differences as it solves for loads, that is the context the
+        // integrator evaluated, and its derivative is the baseline. Otherwise
+        // the baseline is evaluated here first, by the method of the columns.
+        DenseFiniteDifferenceJacobianBatchResult result;
+        const system_assembly::SystemRuntimeContext* unperturbed =
+            source_context_;
+        const auto place_at_unperturbed_state = [&](Worker& worker) {
             system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-                *worker->context, time_seconds, continuous_state,
+                *worker.context, time_seconds, continuous_state,
                 projection_hints);
-            system_->TimeWheelRailContact(*worker->context, timed);
+            system_->TimeWheelRailContact(*worker.context, timed);
+        };
+        if (baseline_) {
+            Worker& baseline = *baseline_;
+            place_at_unperturbed_state(baseline);
+            // It counts for the time it took, also where it fails.
+            const auto baseline_begin =
+                timed ? Clock::now() : Clock::time_point{};
+            result.attempted_right_hand_side_evaluation_count = 1;
+            try {
+                baseline.rhs->CalcTimeDerivatives(
+                    time_seconds, continuous_state, baseline.derivatives);
+            } catch (...) {
+                result.first_failure = std::current_exception();
+            }
+            if (timed) {
+                baseline.timed_seconds += SecondsSince(baseline_begin);
+            }
+            if (result.first_failure != nullptr) {
+                return result;
+            }
+            result.baseline_derivatives = &baseline.derivatives;
+            unperturbed = baseline.context.get();
+        }
+
+        const auto begin = timed ? Clock::now() : Clock::time_point{};
+        for (const auto& worker : workers_) {
+            place_at_unperturbed_state(*worker);
         }
         std::fill(failures_.begin(), failures_.end(), nullptr);
         std::fill(attempted_.begin(), attempted_.end(), 0U);
@@ -172,7 +224,7 @@ class SystemDenseFiniteDifferenceJacobian final
                     worker.state[column] += increments[column];
                     system_assembly::internal::
                         SeedExactWheelRailContactEvaluationCaches(
-                            *source_context_, *worker.context);
+                            *unperturbed, *worker.context);
                     attempted_[static_cast<std::size_t>(column)] = 1U;
                     worker.rhs->CalcTimeDerivatives(
                         time_seconds, worker.state, worker.derivatives);
@@ -182,18 +234,17 @@ class SystemDenseFiniteDifferenceJacobian final
                         std::current_exception();
                 }
                 if (timed) {
-                    worker.timed_columns_seconds += SecondsSince(column_begin);
+                    worker.timed_seconds += SecondsSince(column_begin);
                 }
             }
         }
 
-        DenseFiniteDifferenceJacobianBatchResult result;
         for (int column = 0; column < state_size_; ++column) {
             result.attempted_right_hand_side_evaluation_count +=
                 attempted_[static_cast<std::size_t>(column)] != 0U ? 1 : 0;
-            if (result.lowest_column_failure == nullptr &&
+            if (result.first_failure == nullptr &&
                 failures_[static_cast<std::size_t>(column)] != nullptr) {
-                result.lowest_column_failure =
+                result.first_failure =
                     failures_[static_cast<std::size_t>(column)];
             }
         }
@@ -204,14 +255,20 @@ class SystemDenseFiniteDifferenceJacobian final
     }
 
     // What its columns took while timed. Each worker adds up its own columns,
-    // and the workers are added up here.
+    // and the workers are added up here. The baselines stand apart.
     [[nodiscard]] WheelRailContactTimings::ParallelJacobian timings() const {
         WheelRailContactTimings::ParallelJacobian total{
             .columns_wall_seconds = timed_columns_wall_seconds_};
         for (const auto& worker : workers_) {
-            total.columns_worker_seconds += worker->timed_columns_seconds;
+            total.columns_worker_seconds += worker->timed_seconds;
             total.wheel_rail_contact_worker_seconds +=
                 worker->context->timed_wheel_rail_contact_seconds();
+        }
+        if (baseline_) {
+            total.baseline = {
+                .wall_seconds = baseline_->timed_seconds,
+                .wheel_rail_contact_wall_seconds =
+                    baseline_->context->timed_wheel_rail_contact_seconds()};
         }
         return total;
     }
@@ -226,6 +283,9 @@ class SystemDenseFiniteDifferenceJacobian final
         for (const auto& worker : workers_) {
             worker->rhs->SynchronizeContextLocalDataFrom(source_context);
         }
+        if (baseline_) {
+            baseline_->rhs->SynchronizeContextLocalDataFrom(source_context);
+        }
     }
 
    private:
@@ -235,7 +295,8 @@ class SystemDenseFiniteDifferenceJacobian final
         std::unique_ptr<SystemRhsBridge> rhs;
         Eigen::VectorXd state;
         Eigen::VectorXd derivatives;
-        double timed_columns_seconds{0.0};
+        // What its evaluations took while timed.
+        double timed_seconds{0.0};
     };
 
     const system_assembly::SystemInstance* system_;
@@ -243,6 +304,9 @@ class SystemDenseFiniteDifferenceJacobian final
     int state_size_;
     int worker_count_;
     std::vector<std::unique_ptr<Worker>> workers_;
+    // Evaluates the unperturbed state for the columns, where the contact theory
+    // solves for finite differences by a method of its own.
+    std::unique_ptr<Worker> baseline_;
     std::vector<std::exception_ptr> failures_;
     std::vector<unsigned char> attempted_;
     double timed_columns_wall_seconds_{0.0};

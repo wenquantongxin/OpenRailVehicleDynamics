@@ -122,7 +122,8 @@ class WheelRailContactForceWorkspace;
 namespace internal {
 
 // Seeds only the exact per-interface input-key/load caches. Solver workspaces
-// and all other evaluation scratch remain context-owned.
+// and all other evaluation scratch remain context-owned. The keys tell inputs
+// apart and not methods: the two workspaces solve by the same method.
 void SeedExactWheelRailContactEvaluationCaches(
     const WheelRailContactForceWorkspace& source,
     WheelRailContactForceWorkspace& destination);
@@ -317,6 +318,16 @@ class WheelRailContactForcePlan {
     [[nodiscard]] std::unique_ptr<WheelRailContactForceWorkspace>
     CreateWorkspace() const;
 
+    // Whether the contact theory solves for finite differences by a method of
+    // its own. Both ends of a finite difference then lie in finite-difference
+    // workspaces, where the theory solves by it. With one method, such a
+    // workspace is as any other.
+    [[nodiscard]] bool uses_distinct_finite_difference_method() const {
+        return personality_->solver().UsesDistinctFiniteDifferenceMethod();
+    }
+    [[nodiscard]] std::unique_ptr<WheelRailContactForceWorkspace>
+    CreateFiniteDifferenceWorkspace() const;
+
     // Evaluates every frozen interface once.  Every valid call writes exactly
     // `body_wrench_count()` entries, one equivalent wrench at each wheel-body
     // origin.  A no-contact interface writes a valid zero wrench rather than
@@ -422,6 +433,10 @@ class WheelRailContactForcePlan {
     PrepareInterface(const WheelRailContactForceWorkspace& workspace,
                      std::size_t ordinal,
                      double nominal_rail_offset_meters) const;
+
+    [[nodiscard]] std::unique_ptr<WheelRailContactForceWorkspace> CreateWorkspace(
+        bool for_finite_differences) const;
+
     // Brings the cached loads of the prepared interfaces [first, last) up to
     // date, and what the theory observes of them where `asked` is not empty.
     // Only an interface whose input has changed, or whose cached solution

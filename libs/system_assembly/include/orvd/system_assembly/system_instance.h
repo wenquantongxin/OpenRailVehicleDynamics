@@ -37,7 +37,8 @@ namespace internal {
 using SystemIdentity = std::uint64_t;
 
 // Seeds only exact wheel--rail input-key/result caches between two contexts
-// of the same system. The caches are evaluation accelerators, not state.
+// of the same system, whose contact workspaces solve by the same method. The
+// caches are evaluation accelerators, not state.
 void SeedExactWheelRailContactEvaluationCaches(
     const SystemRuntimeContext& source, SystemRuntimeContext& destination);
 }
@@ -246,7 +247,9 @@ class SystemRuntimeContext {
                          int held_active_torque_count,
                          int body_wrench_count,
                          const forces::WheelRailContactForcePlan*
-                             contact_force_plan);
+                             contact_force_plan,
+                         std::unique_ptr<forces::WheelRailContactForceWorkspace>
+                             contact_force_workspace);
 
     internal::SystemIdentity issuer_;
     double time_seconds_;
@@ -398,6 +401,17 @@ class SystemInstance {
     [[nodiscard]] std::unique_ptr<SystemRuntimeContext>
     CreateDefaultRuntimeContext(double initial_time_seconds) const;
 
+    /// The same, for the two ends of a finite difference: its wheel-rail
+    /// contact is solved by the contact theory's method for finite differences.
+    /// Where the theory has one method, this is the context above.
+    [[nodiscard]] std::unique_ptr<SystemRuntimeContext>
+    CreateFiniteDifferenceRuntimeContext(double initial_time_seconds) const;
+
+    /// Whether the wheel-rail contact theory solves for finite differences by
+    /// a method of its own. A finite difference then takes both its ends from
+    /// finite-difference contexts and neither from any other.
+    [[nodiscard]] bool uses_distinct_finite_difference_method() const;
+
     /// Copies the frozen `[q; v; z]` continuous-state layout into `output`.
     /// `output` must already have `continuous_state_size()` entries.
     void CopyContinuousState(
@@ -515,6 +529,11 @@ class SystemInstance {
         SystemRuntimeContext& context, MultibodyComponentIndex component) const;
 
    private:
+    [[nodiscard]] std::unique_ptr<SystemRuntimeContext> CreateRuntimeContext(
+        double initial_time_seconds,
+        std::unique_ptr<forces::WheelRailContactForceWorkspace>
+            contact_force_workspace) const;
+
     void RequireNominalForceOfThisSystem(const SystemRuntimeContext& context,
                                          internal::SystemIdentity element_identity,
                                          bool finite) const;

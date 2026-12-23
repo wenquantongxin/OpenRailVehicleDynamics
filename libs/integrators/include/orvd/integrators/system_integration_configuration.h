@@ -70,6 +70,18 @@ struct WheelRailContactTimings final {
         double columns_wall_seconds{};
         double columns_worker_seconds{};
         double wheel_rail_contact_worker_seconds{};
+
+        /// The baselines the columns were differenced from, and the contact
+        /// evaluations within them. They come before the columns of their
+        /// Jacobian and are no part of the seconds above.
+        struct Baseline final {
+            double wall_seconds{};
+            double wheel_rail_contact_wall_seconds{};
+        };
+        /// Absent where the columns are differenced from the integrator's own
+        /// derivative, as they are unless the contact theory solves for finite
+        /// differences by a method of its own.
+        std::optional<Baseline> baseline{};
     };
     /// Absent where the method has no such Jacobian: what the contact costs its
     /// Jacobian then lies within the trial context's seconds.

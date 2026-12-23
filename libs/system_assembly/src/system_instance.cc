@@ -32,7 +32,9 @@ SystemRuntimeContext::SystemRuntimeContext(
     SystemInternalStateLayout internal_state_layout,
     int nominal_force_component_count, int held_active_torque_count,
     int body_wrench_count,
-    const forces::WheelRailContactForcePlan* contact_force_plan)
+    const forces::WheelRailContactForcePlan* contact_force_plan,
+    std::unique_ptr<forces::WheelRailContactForceWorkspace>
+        contact_force_workspace)
     : issuer_(issuer),
       time_seconds_(initial_time_seconds),
       multibody_context_(model.CreateDefaultContext()),
@@ -47,9 +49,7 @@ SystemRuntimeContext::SystemRuntimeContext(
       held_inputs_{Eigen::VectorXd::Zero(static_cast<Eigen::Index>(model.angle_parameter_names().size())),
                    Eigen::VectorXd::Zero(held_active_torque_count)},
       body_wrenches_(static_cast<std::size_t>(body_wrench_count)),
-      contact_force_workspace_(contact_force_plan != nullptr
-                                   ? contact_force_plan->CreateWorkspace()
-                                   : nullptr),
+      contact_force_workspace_(std::move(contact_force_workspace)),
       wheel_rail_projection_station_hints_meters_(
           contact_force_plan != nullptr
               ? static_cast<std::size_t>(contact_force_plan->carrier_count())
@@ -237,13 +237,38 @@ int SystemInstance::continuous_state_size() const {
 
 std::unique_ptr<SystemRuntimeContext>
 SystemInstance::CreateDefaultRuntimeContext(double initial_time_seconds) const {
+    const auto* contact = force_plans_.wheel_rail;
+    return CreateRuntimeContext(
+        initial_time_seconds,
+        contact != nullptr ? contact->CreateWorkspace() : nullptr);
+}
+
+std::unique_ptr<SystemRuntimeContext>
+SystemInstance::CreateFiniteDifferenceRuntimeContext(
+    double initial_time_seconds) const {
+    const auto* contact = force_plans_.wheel_rail;
+    return CreateRuntimeContext(
+        initial_time_seconds,
+        contact != nullptr ? contact->CreateFiniteDifferenceWorkspace() : nullptr);
+}
+
+bool SystemInstance::uses_distinct_finite_difference_method() const {
+    const auto* contact = force_plans_.wheel_rail;
+    return contact != nullptr && contact->uses_distinct_finite_difference_method();
+}
+
+std::unique_ptr<SystemRuntimeContext> SystemInstance::CreateRuntimeContext(
+    double initial_time_seconds,
+    std::unique_ptr<forces::WheelRailContactForceWorkspace>
+        contact_force_workspace) const {
     if (!std::isfinite(initial_time_seconds)) {
         Reject("the initial time must be finite");
     }
     return std::unique_ptr<SystemRuntimeContext>(new SystemRuntimeContext(
         identity_, *multibody_model_, initial_time_seconds,
         internal_state_layout_, nominal_force_component_count_,
-        held_active_torque_count_, body_wrench_layout_.size(), force_plans_.wheel_rail));
+        held_active_torque_count_, body_wrench_layout_.size(), force_plans_.wheel_rail,
+        std::move(contact_force_workspace)));
 }
 
 void SystemInstance::CopyContinuousState(

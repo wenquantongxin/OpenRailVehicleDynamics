@@ -380,13 +380,25 @@ double WheelRailContactForcePlan::initial_projection_station_meters(
 
 std::unique_ptr<WheelRailContactForceWorkspace>
 WheelRailContactForcePlan::CreateWorkspace() const {
+    return CreateWorkspace(false);
+}
+
+std::unique_ptr<WheelRailContactForceWorkspace>
+WheelRailContactForcePlan::CreateFiniteDifferenceWorkspace() const {
+    return CreateWorkspace(true);
+}
+
+std::unique_ptr<WheelRailContactForceWorkspace>
+WheelRailContactForcePlan::CreateWorkspace(bool for_finite_differences) const {
     auto workspace = std::unique_ptr<WheelRailContactForceWorkspace>(
         new WheelRailContactForceWorkspace(this, carriers_.size(),
                                            interfaces_.size()));
+    const auto& solver = personality_->solver();
     workspace->solver_workspaces_.reserve(solver_call_count());
     for (std::size_t call = 0; call < solver_call_count(); ++call) {
         workspace->solver_workspaces_.push_back(
-            personality_->solver().CreateWorkspace());
+            for_finite_differences ? solver.CreateFiniteDifferenceWorkspace()
+                                   : solver.CreateWorkspace());
     }
     return workspace;
 }
