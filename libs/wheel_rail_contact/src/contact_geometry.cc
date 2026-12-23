@@ -236,8 +236,9 @@ ContactPatch MakePatch(const Overlap& overlap, double right, const Projection& p
     patch.rail_reference_lateral_meters = y;
     patch.rail_reference_vertical_meters = rail.Evaluate(y);
 
-    // The longitudinal chord uses the meridian at maximum overlap, which
-    // need not pass through the centroid of the section.
+    // Estimate the longitudinal chord using the rolling radius at maximum
+    // overlap. This station can differ from the one at the lateral coordinate
+    // of the section centroid.
     const double deepest = overlap.deepest;
     const double slope = rail.EvaluateFirstDerivative(deepest);
     const auto deepest_section =

@@ -38,6 +38,7 @@ CMake 根据目标系统、编译器和命令行前端配置平台差异：
 | `WIN32` | 拒绝 MSVC／clang-cl 风格 frontend；当前资格支持限定为 MSYS2 UCRT64 GCC 与 CLANG64 Clang；运行期依赖检查识别 Windows API-set |
 | `UNIX`＋GNU frontend＋非交叉编译 | 注册两个直接调用本机构建编译器的开发期源码探针 |
 | `CMAKE_SYSTEM_NAME STREQUAL Linux` | 可选 SIMPACK Realtime adapter 和 `state_stream` UDP 发送组件 |
+| `ORVD_BUILD_CONTACT_RS`＋`ORVD_CONTACT_RS_ROOT` | 可选 CONTACT-rs 轮轨接触求解器及其仿真程序；只构建，不安装、不导出 |
 | `CMAKE_CXX_COMPILER_ID` | 选择 GNU／Clang／AppleClang 告警策略，并识别 AppleClang OpenMP forwarding |
 | `CMAKE_CXX_COMPILER_FRONTEND_VARIANT` | 区分 GNU 风格和 MSVC 风格命令行 |
 | `find_package(... CONFIG REQUIRED)` | 通过 imported target 恢复 Eigen、fmt、SUNDIALS 和 JSON |

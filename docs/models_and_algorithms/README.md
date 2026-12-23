@@ -24,7 +24,7 @@
 ### 多体动力学
 
 - [多体动力学方程](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)从刚体树的广义坐标出发，将施加于刚体的力和力矩换算为广义力，用铰接体算法求加速度。关节反力与完整状态导数的计算也在本篇。
-- [起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)说明如何用自由体的位姿与速度、关节坐标与速率、力律内变量构造初态，并区分连续状态与重力、名义力、保持输入等配套量。
+- [起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)说明如何用自由体的位姿与速度、关节坐标与速率、力律内变量构造初态，并区分连续状态与重力、名义力、名义钢轨偏移、保持输入等配套量。
 
 ### 数值方法
 
@@ -43,7 +43,7 @@
 - [奇对称饱和分段线性阻尼力元](force_elements/SATURATED_PIECEWISE_LINEAR_DAMPER.md)由正向速度的力曲线构造反向响应，说明末节点以外的饱和力与阻尼耗散。
 - [参考架线性衬套](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.md)在参考安装架中定义平动弹性、平动阻尼和转动阻尼，求出两端的力与力矩。
 - [点对点串联弹簧—双斜率阻尼力元](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)沿两端连线传递轴向力，由两段阻尼特性和伸缩运动求内力的变化率。
-- [点对点迟滞弹簧](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)用伸缩量确定力的上下包络，用伸缩速度描述加载与卸载之间的过渡，并分析往复运动中的耗能。
+- [点对点迟滞弹簧](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)用伸缩量与名义力确定力的上下包络，用伸缩速度描述加载与卸载之间的过渡，并分析往复运动中的耗能。
 
 ### 轮胎—路面接触
 
@@ -56,27 +56,27 @@
 
 ### 轨道不平顺
 
-- [轨道不平顺谱及其空间随机实现](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.md)给出 AAR 与 ERRI 谱及其有限频带采样方法，再说明横向、竖向、轨距和滚转四个分量如何共同确定左右钢轨的位置与朝向。
+- [轨道不平顺谱及其空间随机实现](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.md)给出 AAR 与 ERRI 谱及其有限频带采样方法，再说明横向、竖向、轨距和侧滚四个分量如何共同确定左右钢轨的位置与朝向。
 
 ### 轮轨接触
 
 #### 从型面到接触斑
 
-- [型面点列与插值](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.md)从测量点构造可插值的型面，说明车轮如何按弧长重采样、钢轨如何确定轨距基准。
-- [轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)把三维位姿化为接触几何所需的滚转、摇头、横移和抬升，说明不平顺如何进入这四个量。
-- [接触几何](wheel_rail_contact/CONTACT_GEOMETRY.md)由型面和相对位姿确定接触斑，给出各斑的位置、尺寸、穿透量和局部方向。
+- [型面点列与插值](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.md)从测量点构造可插值的型面，说明车轮与钢轨型面如何按累积弦长重采样、钢轨如何确定轨距基准。
+- [轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)把钢轨截面放置到空间，再把车轮相对该截面的三维位姿化为接触几何所需的滚转、摇头、横移和抬升，说明不平顺如何进入截面的放置。
+- [接触几何](wheel_rail_contact/CONTACT_GEOMETRY.md)由型面和相对位姿确定轮轨互穿的区间，每个区间成为一个接触斑，给出各斑的位置、面积、宽度、纵向弦长、穿透量和局部方向。
 
 #### 接触斑上的法向力与切向力
 
-- [法向接触力](wheel_rail_contact/NORMAL_CONTACT_FORCE.md)把型面重叠换算为等效穿透量，通过 Hertz 关系求弹性力，再由法向接近速度计入阻尼。
-- [蠕滑率与接触坐标系](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.md)将接触处的相对运动表达在接触系中，求纵向、横向和自旋蠕滑率以及法向接近速度。
+- [法向接触力](wheel_rail_contact/NORMAL_CONTACT_FORCE.md)把重叠面积与宽度换算为等效穿透量，通过 Hertz 关系求弹性力，再由法向接近速度计入阻尼。
+- [蠕滑率与接触坐标系](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.md)由放置到空间的钢轨截面与轨面坡角构造接触系，将接触处的相对运动表达在其中，求纵向、横向和自旋蠕滑率以及法向接近速度。
 - [Kalker 线性蠕滑系数](wheel_rail_contact/KALKER_COEFFICIENTS.md)说明怎样从材料泊松比和接触椭圆半轴比得到切向模型所用的系数，包括细长椭圆的情形。
 - [切向接触力：FASTSIM 条带推进](wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.md)沿接触斑内的条带计算切向应力，区分黏着与滑动，由应力积分得到纵横向力。
 
 #### 车轮与钢轨各自的载荷
 
-- [单轮接触模型组装与成对扳手](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.md)在每个接触斑上合成法向力与切向力，区分钢轨材料参考点和车轮受力点，给出轮轨两侧的力和力矩。
-- [轮轨接触力计划的运动学装配](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)从多体状态求各轮轨接口的运动与不平顺输入，再将各接触斑的载荷换算到车轮刚体原点并求和。
+- [单轮接触模型组装与成对扳手](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.md)在每个接触斑上合成法向力与切向力，在钢轨材料参考点上给出轮轨两侧的力和力矩，并列出一种接触理论接收和交回的物理量，以及默认模型的有效滚动半径。
+- [轮轨接触力计划的运动学装配](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)从多体状态求各轮轨接口的运动与钢轨截面放置，将各接触斑的载荷换算到车轮刚体原点并求和，并说明名义钢轨偏移如何由目标轮载标定。
 
 ## 与技术文档的边界
 

@@ -2,37 +2,35 @@
 
 # Single-wheel contact-model assembly and paired wrench
 
-This chapter explains how `WheelRailContactModel` assembles contact geometry, normal force, creepages, Kalker coefficients and FASTSIM tangential force into the spatial wrenches of the patches in one wheel-rail pairing. It focuses on what passes between the physical stages, why rail material reference point `R` differs from wheel-side force application point `P` and how forces and moments change reduction point and basis.
+This chapter explains how `WheelRailContactModel` assembles contact geometry, normal force, creepages, Kalker coefficients and FASTSIM tangential force into the spatial wrenches of the patches in one wheel-rail pairing. This physical chain is the contact theory ORVD uses by default, called the default model below. The chapter focuses on what passes between the physical stages, the two roles of rail material reference point `R`, how forces and moments change reduction point and basis, and which physical quantities a contact theory receives and returns; the effective rolling radius of the default model is also defined here.
 
 ## 1. Five-stage physical chain
 
 Contact between one wheel and one rail consists of five theoretical stages:
 
-1. **Contact geometry**: wheel and rail profiles plus relative pose produce zero or more patches, together with each patch's position, width, area, penetration, local radius and surface directions.
-2. **Normal contact**: patch geometry and normal approach speed produce normal force $N$, equivalent penetration $\delta_{\mathrm{eq}}$ and contact-ellipse semi-axes $a$ and $b$.
+1. **Contact geometry**: wheel and rail profiles plus relative pose produce zero or more patches, together with each patch's rail material reference point, width along the rail surface, overlap area, longitudinal chord length, local radius and rail profile slope angle.
+2. **Normal contact**: the patch's area, width, longitudinal chord length and normal approach speed produce normal force $N$, equivalent penetration $\delta_{\mathrm{eq}}$ and contact-ellipse semi-axes $a$ and $b$.
 3. **Creepages**: relative translation, relative rotation and rolling reference speed in the contact frame produce $\xi_x$, $\xi_y$ and $\xi_{sp}$.
 4. **Kalker coefficients**: semi-axis ratio $a/b$ and material Poisson's ratio produce $C_{11}$, $C_{22}$ and $C_{23}$, from which the tangential local flexibilities follow.
 5. **Tangential contact**: $N$, $a$, $b$, friction coefficient, creepages and local flexibilities produce $F_x$ and $F_y$ in the contact frame.
 
-The assembly layer then transforms $(F_x,F_y,N)$ into a force in the track frame, places it at wheel-side application point `P`, and forms a paired wrench. The internal theory of each stage is described in [contact geometry](CONTACT_GEOMETRY.en.md), [normal contact force](NORMAL_CONTACT_FORCE.en.md), [creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md), [Kalker linear creepage coefficients](KALKER_COEFFICIENTS.en.md) and [FASTSIM tangential contact](TANGENTIAL_CONTACT_FASTSIM.en.md).
+The assembly layer then transforms $(F_x,F_y,N)$ into a force in the track frame, places it at rail material reference point `R`, and forms a paired wrench. The internal theory of each stage is described in [contact geometry](CONTACT_GEOMETRY.en.md), [normal contact force](NORMAL_CONTACT_FORCE.en.md), [creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md), [Kalker linear creepage coefficients](KALKER_COEFFICIENTS.en.md) and [FASTSIM tangential contact](TANGENTIAL_CONTACT_FASTSIM.en.md).
 
 ## 2. Input kinematics and the stationary-rail assumption
 
-Contact geometry consumes only the relative-pose scalars of the wheel and rail profiles. Mechanical assembly additionally needs the rigid placement of the rail profile in track frame `T` and the position, orientation, velocity and wheel-body angular velocity of the wheel-profile datum. Path rate and wheel rotation rate separately enter the creepage reference speed.
+Contact geometry consumes only the relative-pose scalars of the wheel and rail profiles. Mechanical assembly additionally needs the rigid placement of the rail profile in track frame `T` and the position, velocity and wheel-body angular velocity of the wheel-profile datum. Path rate and wheel rotation rate separately enter the creepage reference speed. The spin-free wheel-profile orientation is also part of the contact input (Section 7.1); the default model takes only its axle direction, for the effective rolling radius of Section 7.3.
 
 In this model, the rail is a geometric constraint carried by the line, not a state- and inertia-bearing rigid body in the vehicle multibody tree. Rail material velocity is therefore zero. Relative velocity at contact is supplied entirely by wheel rigid-body motion evaluated at the designated rail material point. This assumption does not state that rail dynamics are absent in general; it states that they are not degrees of freedom of the current contact element.
 
-## 3. Two distinct points: R and P
+## 3. Rail material reference point R
 
-### 3.1 Rail material reference point R
-
-The geometry stage supplies the coordinates $\mathbf r_R$ of `R` in the rail profile's own three-dimensional coordinates: its longitudinal component follows the profile's extrusion direction, while its lateral and vertical components lie in the profile cross-section. The rail profile is placed in the track frame at origin $\mathbf o_c$ and attitude $R_{T\mathrm{rail}}$, the latter carrying the alignment and vertical irregularity slope angles in addition to the rail cant, together with the attitude difference between the track frames at the carrier station and at the effective station:
+The geometry stage supplies the coordinates $\mathbf r_R=(x_R,Y_R,Z_R)$ of `R` in the rail profile frame: the lateral coordinate is that of the centroid of the overlap region, the vertical coordinate is the height of the undeformed rail surface there, and the longitudinal coordinate is composed, through the pose yaw and the pose roll, from the centroid's longitudinal coordinate on the wheel, its wheel station and its radial offset; see Section 3.7 of [contact geometry](CONTACT_GEOMETRY.en.md). The rail profile is placed in the track frame at origin $\mathbf o_c$ with attitude $R_{TT_\ell}$; in addition to the rail cant, the latter carries the two slope angles of the alignment and vertical irregularities, the roll irregularity, and the attitude difference between the track frames at the carrier station and at the section station; see Section 3.3 of [wheel-rail pose reduction and irregularity inputs](WHEEL_RAIL_POSE_REDUCTION.en.md):
 
 $$
-\mathbf x_R=\mathbf o_c+R_{T\mathrm{rail}}\mathbf r_R.
+\mathbf x_R=\mathbf o_c+R_{TT_\ell}\,\mathbf r_R.
 $$
 
-Let $\mathbf o_W$ and $\mathbf v_o$ be the position and velocity of the datum of wheel-profile frame W, and let $\boldsymbol\omega$ be the actual wheel-body angular velocity. Wheel material velocity at `R` and the relative angular velocity are
+Let $\mathbf o_W$ and $\mathbf v_o$ be the position and velocity of the wheel-profile datum, and let $\boldsymbol\omega$ be the actual wheel-body angular velocity. Wheel material velocity at `R` and the relative angular velocity are
 
 $$
 \Delta\mathbf v
@@ -41,38 +39,13 @@ $$
 \Delta\boldsymbol\omega=\boldsymbol\omega.
 $$
 
-The purpose of `R` is to compare wheel and rail material velocities at a common spatial point. It is neither the force application point on the wheel nor the pressure centroid.
+The wheel-profile orientation excludes wheel spin: the geometric placement of an axisymmetric profile does not change with spin, whereas spin is contained in $\boldsymbol\omega$ and affects material velocity.
 
-### 3.2 Wheel-side force application point P
-
-The wheel-profile frame W used here excludes wheel spin; its origin is the profile datum on the axle, and its $z$ axis points radially downward, as in [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md). The third component below, and $z_{\mathrm{rev}}$ further down, both rest on that origin: only when the vertical coordinate is measured from the axle does the vertical coordinate of a wheel-surface point equal the local radius. The [contact geometry](CONTACT_GEOMETRY.en.md) chapter internally uses profile height relative to the nominal rolling circle, $h_w=r-r_0$; it differs by $r_0$ from the radial coordinate measured from the axle in W.
-
-Let $x_w$, $y_w$ and $r$ be the patch's longitudinal coordinate, lateral station and undeformed local radius on the wheel profile. The implementation defines the force reduction point by
-
-$$
-\mathbf r_P=
-\begin{bmatrix}
-x_w\\y_w\\r-\frac{1}{2}\delta_{\mathrm{eq}}
-\end{bmatrix},
-\qquad
-\mathbf x_P=\mathbf o_W+R_{TW}\mathbf r_P,
-$$
-
-where $R_{TW}$ is the wheel-profile orientation with wheel spin omitted. Spin does not alter the geometric placement of an axisymmetric profile, but it remains part of $\boldsymbol\omega$ and affects material velocity.
-
-Point `P` is first of all a model convention for wrench reduction. At the same $(x_w,y_w)$, the downward radial coordinate on the lower half of the undeformed surface of revolution would be
-
-$$
-z_{\mathrm{rev}}=\sqrt{\max(0,r^2-x_w^2)},
-$$
-
-whereas the expression above uses $r-\delta_{\mathrm{eq}}/2$. Consequently `P` is not an exact material point on the undeformed surface of revolution: it is obtained by extruding the local profile longitudinally and then shifting it inward by half the equivalent penetration along the wheel-profile $z$ axis. That inward shift is present at every $x_w$, $x_w=0$ included; a nonzero $x_w$ adds the further difference $r-z_{\mathrm{rev}}$ between the extruded surface and the surface of revolution, and that difference vanishes at $x_w=0$. This distinction sets the lever arm used by later wrench transport but does not alter the $x_w$ found by contact geometry.
-
-`R` and `P` arise from different constructions: the former serves relative velocity, while the latter serves force application. Identifying them changes the lever arm and moment when the contact force is transported to the wheel-body origin.
+`R` serves two purposes at once. First, wheel and rail material velocities are compared at this one spatial position, which yields the normal approach speed and the creepages. Second, the contact force is applied at this very point, and the paired wrench is reduced about it. Because the same point is used for velocity and for force, the power of the contact force is the inner product of the force and the relative velocity at this point. `R` is a point on the undeformed rail surface; it is neither a wheel-surface point nor the pressure centroid, and the model defines no separate wheel-side force application point. Taking `R` on the undeformed rail surface as the application point is a choice of the default model and does not hold for every contact theory: other contact theories may return application points of their own (Section 7.2).
 
 ## 4. Force in the contact frame
 
-Contact frame `C` is constructed from the patch's `rail_slope_angle_radians`, with rotation $R_{TC}$ into the track frame. The same contact frame is used for normal approach speed, creepages and final force transformation, preventing the three parts from using different surface directions.
+Contact frame `C` is composed from the attitude of the rail profile frame and the patch's `rail_profile_slope_angle_radians`, with rotation $R_{TC}=R_{TT_\ell}R_x(\alpha_r)$ into the track frame; see Section 2.1 of [creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md). The same contact frame is used for normal approach speed, creepages and final force transformation, preventing the three parts from using different surface directions.
 
 The normal $+z_C$ points into the rail, so the normal component of the rail-on-wheel force is $-N$. The forces in the contact and track frames are
 
@@ -83,13 +56,13 @@ $$
 \mathbf f_T=R_{TC}\mathbf f_C.
 $$
 
-The current model does not output a direct spin moment about the patch normal, so at application point `P`,
+The default model does not output a direct spin moment about the patch normal, so at application point `R`,
 
 $$
-\mathbf m_P=\mathbf 0.
+\mathbf m_R=\mathbf 0.
 $$
 
-Contact moments observed by the vehicle at other reference points arise from the lever arm of $\mathbf f_T$, not from adding a within-patch spin moment here.
+Contact moments observed by the vehicle at other reference points arise from the lever arm of $\mathbf f_T$, not from adding a within-patch spin moment here. The zero direct moment within a patch is likewise a choice of the default model only: other contact theories may give a non-zero moment about their own application points (Section 7.2).
 
 ## 5. Spatial-wrench algebra
 
@@ -119,7 +92,7 @@ This is `RotateWrench`. Changing point and changing basis are different operatio
 
 ### 5.3 Paired wrench
 
-`MakePairedContactWrench` constructs both halves of the interaction from one wheel-side force and moment, expressed in the same basis and reduced about the same point `P`:
+`MakePairedContactWrench` constructs both halves of the interaction, $(\mathbf m,\mathbf f)$ and $(-\mathbf m,-\mathbf f)$, from one wheel-side moment and force $(\mathbf m,\mathbf f)$; the two are expressed in the same basis and reduced about the same point. The default model takes `R` as this point, with $\mathbf m=\mathbf m_R=\mathbf 0$ and $\mathbf f=\mathbf f_T$:
 
 $$
 \mathcal W_{\mathrm{rail\ on\ wheel}}=(\mathbf 0,\mathbf f_T),
@@ -138,36 +111,78 @@ patches = contact_geometry(relative_pose)
 for each geometric patch:
     x_R = place_rail_reference_point(patch, rail_profile_frame)
     relative_motion = wheel_rigid_motion_at(x_R) - stationary_rail_motion
-    frame = contact_frame(patch.rail_slope_angle)
+    frame = contact_frame(rail_profile_frame.rotation, patch.rail_profile_slope_angle)
 
     v_n = dot(frame.normal, relative_motion.velocity)
-    normal = normal_contact(patch.geometry, v_n)
+    normal = normal_contact(patch.area, patch.arc_width, patch.longitudinal_length, v_n)
     if normal load is not positive: continue
 
-    creepages = contact_creepages(relative_motion, frame, patch.local_radius)
+    creepages = contact_creepages(relative_motion, frame, patch.rolling_radius)
     mu = friction_law(creepages)
     (F_x, F_y) = tangential_contact(normal, creepages, mu)
 
     f_C = (F_x, F_y, -N)
     f_T = frame.rotation * f_C
-    x_P = place_wheel_side_application_point(patch, normal.equivalent_penetration)
-    emit paired_wrench(point = x_P, force = f_T, direct_moment = 0)
+    emit paired_wrench(point = x_R, force = f_T, direct_moment = 0)
 ```
 
-Tangential force is not evaluated when normal load is non-positive, because no normal constraint remains to provide Coulomb friction capacity. With multiple patches, each patch independently follows the chain above. For each wheel-rail interface, the vehicle force plan transports the rail-on-wheel wrench of every patch from its own point `P` to the wheel-body origin, sums the wrenches in the carrier-station track frame, then rotates the total into the inertial frame and applies it to the wheel body. Because the rail is not a rigid body in the multibody tree, the wheel-on-rail half of the pair is not applied as a rigid-body external force.
+Tangential force is not evaluated when normal load is non-positive, because no normal constraint remains to provide Coulomb friction capacity; such a patch does not enter the result. With multiple patches, each patch independently follows the chain above.
 
-## 7. Model scope and approximations
+## 7. Inputs and outputs of a contact theory
+
+The physical chain of Sections 1 to 6 is one contact theory; the source calls a contact theory a contact solver, and the default model is the one named `EecFastsimSolver`. Vehicle force assembly depends only on the physical quantities a contact theory receives and returns, not on its internal steps; these quantities are the same for every contact theory. How they are formed from the multibody state and how the returned loads are combined into the wrench on the wheel body is described in [Contact force plan kinematics](CONTACT_FORCE_PLAN_KINEMATICS.en.md).
+
+### 7.1 Quantities received
+
+For one wheel and its rail, a contact theory receives the side of the wheel and the following quantities (`WheelRailContactInput`):
+
+- The four pose scalars: pose roll $\varphi$, pose yaw $\beta$, lateral offset $d_y$ and vertical raise $d_z^{\uparrow}$, positive upward, measured between the wheel-profile datum and the rail profile frame; see Section 3.5 of [wheel-rail pose reduction and irregularity inputs](WHEEL_RAIL_POSE_REDUCTION.en.md).
+- The origin $\mathbf o_c$ and attitude $R_{TT_\ell}$ of the rail profile frame in track frame `T`.
+- The rigid motion of the wheel-profile datum, every quantity expressed in `T`. The datum is the centre of that side's nominal rolling circle on the axle, with position $\mathbf o_W$ and velocity $\mathbf v_o$; the wheel-profile orientation excludes spin, and its three columns point along the circumferential direction, the axle direction and radially downward; the wheel-body angular velocity $\boldsymbol\omega$ includes spin.
+- Path rate $\dot\ell$ and the rotation rate $\Omega$ of the wheel about its axle. $\dot\ell$ is positive when advancing in the direction of increasing station, and $\Omega$ is negative in forward rolling.
+
+`T` is taken at the carrier station. The input contains no rail velocity: rail material is stationary (Section 2), so $\mathbf v_o$ and $\boldsymbol\omega$ are the velocity and angular velocity relative to the rail.
+
+### 7.2 Quantities returned
+
+A contact theory returns zero or more loaded contact patches. Each patch gives the following quantities (`ContactPatchLoad`):
+
+- The position $\mathbf x$ of the application point in `T`.
+- The rail-on-wheel wrench $(\mathbf m,\mathbf f)$, expressed in `T`, with the moment taken about $\mathbf x$.
+- The three components of the same force in the contact frame of the patch: the longitudinal force $F_x$ and lateral force $F_y$ on the wheel, and the normal force $N$, positive in compression. The contact normal points into the rail, the normal component of the rail-on-wheel force is $-N$, and the components of $\mathbf f$ in the contact frame are therefore $(F_x,F_y,-N)$.
+- The longitudinal and lateral creepages $\xi_x$ and $\xi_y$.
+- The contact-frame angle $\alpha_C=\operatorname{atan2}(-n_{T,y},\,n_{T,z})$, the inclination of the contact normal $\mathbf n_T$ within the cross-section of the track frame.
+
+The default model supplies these quantities as described in Sections 3 to 6: the loaded patches are those with $N>0$, $\mathbf x=\mathbf x_R$, $\mathbf m=\mathbf m_R=\mathbf 0$ and $\mathbf f=\mathbf f_T$, that is, the rail-on-wheel half of the paired wrench; $\xi_x$ and $\xi_y$ have the velocity of the wheel relative to the rail as numerator and, together with $\alpha_C$, are formed as in Sections 3.2 and 2.1 of [creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md).
+
+For each wheel-rail interface, the vehicle force plan transports the rail-on-wheel wrench of every patch from its own application point to the wheel-body origin, sums the wrenches in the carrier-station track frame, then rotates the total into the inertial frame and applies it to the wheel body. Because the rail is not a rigid body in the multibody tree, the wheel-on-rail half of the pair is not applied as a rigid-body external force.
+
+### 7.3 Effective rolling radius
+
+A contact theory also gives, for the contact input of one wheel, an effective rolling radius $r_{\mathrm{eff}}$. It does not enter the contact force; it only sets the rotation rate of a wheel of a starting vehicle: when the vehicle starts to run at speed $v$, the rotation rate it sets has magnitude $v/r_{\mathrm{eff}}$. The vehicle may still be at rest when this radius is evaluated.
+
+When exactly one patch is loaded, the default model takes the distance from point `R` to the axle:
+
+$$
+r_{\mathrm{eff}}=\left\lVert(\mathbf x_R-\mathbf o_W)-\bigl[(\mathbf x_R-\mathbf o_W)\cdot\mathbf a\bigr]\mathbf a\right\rVert,
+$$
+
+where $\mathbf a$ is the unit vector of the axle direction, the second column of the wheel-profile orientation, unrelated to the reduction point $\mathbf a$ of Section 5.1. With no loaded patch, or with more than one, it takes the nominal rolling radius $r_0$ of the profile.
+
+## 8. Model scope and approximations
 
 The assembly inherits the applicability limits and non-smooth features of its stages: patch appearance, disappearance and merging; unilateral normal contact; the low-speed creepage reference convention; piecewise-linear Kalker coefficients and their asymptotic junctions; and FASTSIM adhesion-slip transitions and adaptive strips. Assembly does not remove these features.
 
-The current model also makes four explicit choices: rail material is stationary within the contact element; patches have no direct elastic coupling to one another; direct within-patch spin moment is zero; and `P` uses the application point above, obtained by profile extrusion and an inward shift of half the equivalent penetration along the wheel-profile $z$ axis, rather than an exact material point on the undeformed surface of revolution. Introducing any of these quantities into vehicle dynamics requires extending the corresponding physical stage; they cannot be recovered uniquely from the existing paired force wrench.
+The default model also makes four explicit choices: rail material is stationary within the contact element; patches have no direct elastic coupling to one another; direct within-patch spin moment is zero; and the contact force is applied at reference point `R` on the undeformed rail surface rather than at the pressure centroid. The stationary rail follows from the contact input itself, which contains no rail velocity, and is the same for every contact theory; the other three are choices of the default model, and other contact theories may differ. Introducing any of these quantities into vehicle dynamics requires extending the corresponding physical stage; they cannot be recovered uniquely from the existing paired force wrench.
 
-## 8. Source mapping
+## 9. Source mapping
 
 | Theoretical object | Primary implementation |
 |---|---|
-| Five-stage assembly and construction of `R` and `P` | `WheelRailContactModel::Evaluate`; see [`wheel_rail_contact_model.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc) |
-| Model input and per-patch result | `WheelRailContactInput`, `WheelRailContactPatchResult`; see [`wheel_rail_contact_model.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_model.h) |
+| Five-stage assembly and construction of `R` | `WheelRailContactModel::Evaluate`; see [`wheel_rail_contact_model.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc) |
+| Per-patch result | `WheelRailContactPatchResult`; see [`wheel_rail_contact_model.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_model.h) |
+| Quantities a contact theory receives and returns | `WheelRailContactInput`, `ContactPatchLoad`; see [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
+| Quantities returned by the default model and its effective rolling radius | `EecFastsimSolver::Evaluate`, `EecFastsimSolver::CalcEffectiveRollingRadius`; see [`eec_fastsim_solver.cc`](../../../libs/wheel_rail_contact/src/eec_fastsim_solver.cc) |
 | Contact frame and relative motion | `ContactFrame`, `ContactRelativeMotion`; see [`contact_creepage.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h) |
 | Wrench point transport and basis rotation | `TransportWrench`, `RotateWrench`; see [`contact_wrench.cc`](../../../libs/wheel_rail_contact/src/contact_wrench.cc) |
 | Paired wrench | `PairedContactWrench`, `MakePairedContactWrench`; see [`contact_wrench.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_wrench.h) and [`contact_wrench.cc`](../../../libs/wheel_rail_contact/src/contact_wrench.cc) |

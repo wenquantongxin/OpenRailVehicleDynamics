@@ -14,7 +14,7 @@
 | [0003](0003-abstract-advancer-cvode-first.md) | 抽象推进器接口 + 首版只实现 CVODE 后端 | Accepted |
 | [0004](0004-focused-dynamics-qualification.md) | 多模型本地性质门 + 单个高耦合在线漂移门 | Accepted |
 | [0005](0005-bind-wheel-rail-low-level-strategies-by-vehicle.md) | 轮轨低层策略由分车型绑定收口为 0.5 mm 等弧长重扫、镜像同相位和抑制侧滚输运 | Accepted |
-| [0006](0006-deterministic-wheel-contact-openmp-batch.md) | 八接口轮轨接触采用每接口独占工作区的确定性 OpenMP 批求值 | Accepted |
+| [0006](0006-deterministic-wheel-contact-openmp-batch.md) | 八接口轮轨接触采用每次求解调用独占工作区的确定性 OpenMP 批求值 | Accepted |
 | [0007](0007-finite-typed-vehicle-control-event-session.md) | 车辆周期控制采用有限类型化事件会话，不建立通用事件总线 | Accepted |
 | [0008](0008-build-installed-archives-for-shared-module-consumers.md) | 安装归档统一支持普通 C++ 与进程内共享模块消费者 | Accepted |
 | [0009](0009-cvode-default-radau5-research-backend.md) | CVODE 默认配方与纯 C++ Radau5 参考后端 | Accepted |

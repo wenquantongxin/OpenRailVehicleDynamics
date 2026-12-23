@@ -53,7 +53,8 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 机械定义在装配时读取一次，此后对定义的修改不影响已装配的系统；系统另保留各实例的名称集合，供起动状态核对。
 
 轮轨接触声明由 `BuildVehicleContactTopology` 对照机械定义检查：每个载体是一个不同的自由体，左右各带一个接口；刚性轮对的接口作用于载体自身，独立车轮的接口指名连接载体与车轮的回转副。
-`AssembleGz18WheelRailContact` 与 `AssembleIrwWheelRailContact` 从显式数据根装配两种已安装的接触配置，各自持有左右两侧的接触模型与固定几何量。
+`AssembleGz18WheelRailContact` 与 `AssembleIrwWheelRailContact` 从显式数据根装配两种已安装的接触配置，各自持有接触求解器与左右两侧的固定几何量。
+接触求解器在装配时选定：`MechanicalContactSettings::solver` 给出一个 `WheelRailContactSolver` 时用它，不给时由型面、预处理设置与接触计算设置建立 `EecFastsimSolver`。
 
 ## 初始状态
 
@@ -67,20 +68,24 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 | 串联元件内力 | `SeriesSpringViscousDamperForceState`、`PointToPointSeriesSpringBilinearDamperForceState` |
 | 轮胎横向力 | `TyreLateralForceInitialState` |
 | 三向平动元件名义力 | `TranslationalSpringDamperNominalForce` |
+| 点对点迟滞弹簧名义力 | `PointToPointHystereticSpringNominalForce` |
 | 轮对目标轮载 | `WheelPairTargetSupportForces` |
 
 两条路径得到初始上下文：
 
 - `AssembleMechanicalSystem` 按块读取上表的初始量。自由体可以逐个采用世界坐标或线路坐标，线路坐标要求输入带线路。结果 `AssembledMechanicalSystem` 含系统、借用该系统的初始上下文、线路坐标刚体的站位，以及各轮对的站位与目标轮载。
-- `AssembleResolvedInitialContext` 把一份 `ResolvedStartupState` 写到已装配的系统上。这份记录以线路坐标给出全部自由体，并声明它所对应的车辆、轮轨对象、载荷工况、重力与钢轨型面竖向基准偏移。结果 `ResolvedInitialContext` 持有上下文和只读的配套事实。记录里没有移动副与轮胎横向力，带这两族状态的系统走 `AssembleMechanicalSystem`。
+- `AssembleResolvedInitialContext` 把一份 `ResolvedStartupState` 写到已装配的系统上。这份记录以线路坐标给出全部自由体，并声明它所对应的车辆、轮轨对象、载荷工况与重力。结果 `ResolvedInitialContext` 持有上下文和只读的配套事实。记录里没有移动副、轮胎横向力与迟滞弹簧名义力，带这三族量的系统走 `AssembleMechanicalSystem`。
 
 `MechanicalInitialState::MakeInitialRuntimeContext` 是两条路径共用的写入步骤：位姿、关节坐标与内变量按名称写入 `[q;v;z]`，名义力写入上下文参数。
-目标轮载随装配结果保留，供初态核对使用。
+两条路径都在初始上下文建立之后调用 `CalibrateNominalRailOffsets`：在初始状态上移动每个轮轨接口的钢轨，使该车轮承受它的目标轮载；接口的目标取其载体所属轮对在该侧的目标轮载。目标轮载随装配结果保留。
+
+`AssembleMechanicalSystem` 的各步也单独提供，供平衡与起动状态的求解在装配与初态之间插入自己的计算：`AssembleMechanicalModel` 装配输入声明的全部内容而不放置刚体，不读速率、名义力与轮载；`RecordInitialState` 把一个上下文所持的位置、速度与内力写回输入的初始记录，`RecordInitialMotion` 只写回速度与内力；`RequireNominalForces` 检查名义力，`ResolveWheelPairPlacements` 取出各轮对的站位与目标轮载。
 
 装配遵守以下规则：
 
 - 全部检查先于任何写入；失败不留下写了一半的上下文。
-- 名称恰好覆盖：每个状态分量有且只有一个初始量，名义力与三向平动元件一一对应，目标轮载与轮轨载体一一对应。
+- 名称恰好覆盖：每个状态分量有且只有一个初始量，名义力与三向平动元件、点对点迟滞弹簧一一对应，目标轮载与轮轨载体一一对应。
+- 目标轮载须能在名义钢轨偏移 ±2 mm 之内承受，否则装配抛 `std::runtime_error` 并指明接口。
 - 轮轨载体的刚体采用线路坐标，初始纵向速度为正；目标轮载严格为正。
 - 站位须有限，可以落在线路定义区间之外的切线延长上。
 - `AssembleResolvedInitialContext` 依次检查记录自身的不变量、标识与重力、名称与线路；重力按相等比较。

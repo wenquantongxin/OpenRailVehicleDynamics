@@ -13,15 +13,15 @@
 | 横向 | $y(s)$ | m | 两轨整体沿轨型系横向的位移，向右为正 |
 | 竖向 | $z(s)$ | m | 两轨整体沿轨型系竖向的位移，向下为正 |
 | 轨距 | $g(s)$ | m | 轨距相对名义值的变窄量，正值变窄，左右轨各向中心线移动 $g/2$ |
-| 滚转 | $\phi(s)$ | rad | 两轨组成的轨平面绕轨型系 $+x$ 的转角，正转使右轨下沉、左轨抬升 |
+| 侧滚 | $\phi(s)$ | rad | 两轨组成的轨平面绕轨型系 $+x$ 的转角，正转使右轨下沉、左轨抬升 |
 
-交叉水平（cross-level）是滚转的另一种表达：记两轨参考点的高差为 $u$，右轨低于左轨时为正，则小角度下 $u$ 与 $\phi$ 由第 2.3 节的基长相联系。轨距与交叉水平都是长度，横向与竖向也是长度，滚转是角度；四个分量各自独立定义在站位上。
+交叉水平（cross-level）是侧滚的另一种表达：记两轨参考点的高差为 $u$，右轨低于左轨时为正，则小角度下 $u$ 与 $\phi$ 由第 2.3 节的基长相联系。轨距与交叉水平都是长度，横向与竖向也是长度，侧滚是角度；四个分量各自独立定义在站位上。
 
 线路平面曲线与超高属于[线路几何与轨道坐标系](../track_geometry/TRACK_GEOMETRY_AND_FRAMES.md)，纵坡与竖曲线属于[轨道竖向剖面建模及其三维耦合](../track_geometry/TRACK_VERTICAL_PROFILE_MODELLING.md)；焊缝、波磨、擦伤等局部确定性缺陷由专门的确定性模型描述。本篇只处理平稳随机部分。
 
 一个随机不平顺工况由三个相互独立的选择共同定义：谱公式规定各空间频率上的二阶统计能量，有限频带规定保留的最长与最短波长，随机实现规定各离散频率的相位。相同的谱和频带可以产生无穷多条 realization；改变随机种子只改变相位，改变截止频率则改变方差与动力学含义。
 
-每个分量有两种来源：由谱生成一条 realization（第 5 节），或以给定的站位点列供给。给定点列自带相位、门控与插值历史，按原样使用。两种来源最终进入同一种场对象（第 6 节）。AAR5、AAR6 与 ERRI Low／High 在本篇中是谱参数集的名称，ERRI Low／High 区分不平顺幅值等级。
+横向与竖向分量有两种来源：由谱生成一条 realization（第 5 节），或以给定的站位点列供给；轨距与侧滚分量以给定的点列供给，未给出时恒为零。给定点列自带相位、门控与插值历史，按原样使用。两种来源最终进入同一种场对象（第 6 节）。AAR5、AAR6 与 ERRI Low／High 在本篇中是谱参数集的名称，ERRI Low／High 区分不平顺幅值等级。
 
 ## 2. 谱变量、单位与换算
 
@@ -63,9 +63,9 @@ $$
 
 速度决定空间激励到车辆时间响应的映射，线路本身的空间 PSD 与速度无关。
 
-### 2.3 高差谱与滚转角谱的换算
+### 2.3 高差谱与侧滚角谱的换算
 
-交叉水平以高差 $u$ 描述，滚转以角度 $\phi$ 描述。设高差的两个测点横向相距 $b_{\mathrm{ref}}$，小角度下
+交叉水平以高差 $u$ 描述，侧滚以角度 $\phi$ 描述。设高差的两个测点横向相距 $b_{\mathrm{ref}}$，小角度下
 
 $$
 \phi=\frac{u}{b_{\mathrm{ref}}},
@@ -126,7 +126,7 @@ $a_0=0$ 是该谱在低角波数端按 $\Omega^{-2}$ 增长的来源。
 
 #### 3.1.2 轨距与交叉水平
 
-轨距变窄量 $g$ 与交叉水平高差 $u$ 共用一个双截止谱，第二截止角波数 $\Omega_s$ 随等级取值：
+**仅理论：** 轨距变窄量 $g$ 与交叉水平高差 $u$ 共用一个双截止谱，第二截止角波数 $\Omega_s$ 随等级取值：
 
 $$
 S_{g}(\Omega)=S_{u}(\Omega)
@@ -146,7 +146,7 @@ a_4=1,
 b_0=4kA_v\cdot10^{-4}\,\Omega_c^2.
 $$
 
-滚转角谱由第 2.3 节的基长换算得到，模板系数中只有分子变化：$b_{0,\phi}=b_0/b_{\mathrm{ref}}^2$。
+侧滚角谱由第 2.3 节的基长换算得到，模板系数中只有分子变化：$b_{0,\phi}=b_0/b_{\mathrm{ref}}^2$。随机实现不生成轨距与侧滚分量，这两个分量以点列供给。
 
 ### 3.2 ERRI B176 谱
 
@@ -194,7 +194,7 @@ Low 与 High 在同一方向上只有 $b_0$ 不同，谱形相同；若频率网
 
 #### 3.2.2 交叉水平角谱
 
-ERRI B176 直接定义滚转角 $\phi$ 的谱，归一化长度取两轨中心间距的一半 $b=0.75\,\mathrm m$，并引入第三个截止角波数 $\Omega_s$；同一形式见 Xin 等的 [Research on characterization methods for track irregularities](https://doi.org/10.1007/s40534-024-00367-z) 式 9，该文把 $b$ 定义为左右轮心距的一半，并把角谱单位写成 $\mathrm{1/(rad/m)}$，与本篇的 $\mathrm{rad^2/(rad/m)}$ 同义：
+**仅理论：** ERRI B176 直接定义侧滚角 $\phi$ 的谱，归一化长度取两轨中心间距的一半 $b=0.75\,\mathrm m$，并引入第三个截止角波数 $\Omega_s$；同一形式见 Xin 等的 [Research on characterization methods for track irregularities](https://doi.org/10.1007/s40534-024-00367-z) 式 9，该文把 $b$ 定义为左右轮心距的一半，并把角谱单位写成 $\mathrm{1/(rad/m)}$，与本篇的 $\mathrm{rad^2/(rad/m)}$ 同义：
 
 $$
 S_{\phi}(\Omega)
@@ -220,7 +220,7 @@ a_4=\Omega_r^2+\Omega_c^2+\Omega_s^2,
 a_6=1.
 $$
 
-代入参数表：$b_2$ 在 Low 为 $4.87399\times10^{-7}$、在 High 为 $1.305533\times10^{-6}$；$a_0=5.535659\times10^{-5}$，$a_2=0.1308172$，$a_4=0.8722335$。本篇收录这个角谱以完整给出该族的角谱约定；当前随机实现生成横向与竖向位移通道，滚转角通道以点列供给。
+代入参数表：$b_2$ 在 Low 为 $4.87399\times10^{-7}$、在 High 为 $1.305533\times10^{-6}$；$a_0=5.535659\times10^{-5}$，$a_2=0.1308172$，$a_4=0.8722335$。本篇收录这个角谱以完整给出该族的角谱约定；随机实现只生成横向与竖向位移通道，轨距与侧滚角通道以点列供给。
 
 ### 3.3 谱形性质与导数矩
 
@@ -398,13 +398,23 @@ $$
 
 ### 6.3 左右轨放置与朝向
 
-四个分量在每根钢轨各自的站位上采样，并共同决定该轨轨型参考点的位置与朝向。记名义轨型原点在轨型系中的位置为 $\boldsymbol p_0$，它由轨距基准与轨底坡确定，见[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md) §2.4。放置约定为先绕轨型系 $x$ 轴旋转滚转角，再沿横向与竖向平移：
+四个分量在每根钢轨各自的站位上采样，并共同决定该轨轨型参考点的位置与朝向；该站位落在线路定义区间之外时，四个分量的值与坡度都按零处理。记名义轨型原点在轨型系横截面内的位置为 $\boldsymbol p_0$，它由轨距基准与该轮轨接口的名义钢轨竖向偏移确定，见[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md) §2.4。不平顺先给出截面的转动
 
 $$
-\boldsymbol p=R_x(\phi)\,\boldsymbol p_0+\left(0,\;y\pm\frac{g}{2},\;z\right)^{\mathsf T},
+Q=R_z(\widehat\psi)\,R_y(\widehat\theta)\,R_x(\phi),
+\qquad
+\widehat\psi=\arctan\!\left(y'\pm\frac{g'}{2}\right),
+\qquad
+\widehat\theta=-\arctan z',
 $$
 
-轨距项左轨取正号、右轨取负号，使正的 $g$ 把两轨各拉近中心线 $g/2$；正的 $\phi$ 使右轨下沉、左轨抬升。轨型朝向由轨底坡角加 $\phi$ 的滚转、由横向坡度 $y'\pm g'/2$ 构成的偏航以及由竖向坡度 $z'$ 构成的俯仰组成。把轨距项沿旋转后的轨平面分配，与上式的差别是 $\phi\,g/2$ 量级的项；把横向与竖向平移也放到旋转之前，差别还含 $\phi\,y$ 与 $\phi\,z$ 量级的项。这些差别都是两个小量的乘积，对各小扰动联合计阶为二阶。这些位置与朝向如何进入轮轨位姿，见[轮轨位姿归约与不平顺输入](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。
+名义原点随截面一同转动，再沿横向与竖向平移：
+
+$$
+\boldsymbol p=Q\,\boldsymbol p_0+\left(0,\;y\pm\frac{g}{2},\;z\right)^{\mathsf T},
+$$
+
+两式中的轨距项都是左轨取正号、右轨取负号，使正的 $g$ 把两轨各拉近中心线 $g/2$；正的 $\phi$ 使右轨下沉、左轨抬升。偏航 $\widehat\psi$（方向不平顺角）由该轨的横向坡度构成，俯仰 $\widehat\theta$（高低不平顺角）由竖向坡度构成，其符号使钢轨沿站位下降对应绕 $+y$ 的负转角。轨距分量因此既平移该轨，又经坡度 $g'$ 进入该轨的偏航；侧滚分量只以角度 $\phi$ 进入 $Q$，它的坡度不进入放置。轨型朝向是 $Q$ 再乘以绕型面自身纵轴的轨底坡滚转：轨底坡使型面绕自身基准转动，不移动基准。横向、竖向与轨距三个平移分量在转动之外施加；若改为随截面一同转动，差别是不平顺角与不平顺位移的乘积，对各小扰动联合计阶为二阶。这些位置与朝向如何进入轮轨位姿，见[轮轨位姿归约与不平顺输入](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)第 3.3 节。
 
 ## 7. 理论假设与适用范围
 
@@ -440,4 +450,4 @@ vertical_seed = SplitMix64(realization_seed XOR 0x564552544943414C)
 | 五次包络与横向、竖向通道生成 | `Smoothstep5`、`TrackIrregularityPlacementWeight`、`GenerateAarTrackIrregularity`、`GenerateErriB176TrackIrregularity`；公共类型见 [`track_irregularity_generation.h`](../../../libs/track_irregularity/include/orvd/track_irregularity/track_irregularity_generation.h) |
 | 生成点列或给定点列到场 | `ResolveTrackIrregularityField`，见 [`resolve_track_irregularity_field.cc`](../../../libs/configuration/src/resolve_track_irregularity_field.cc)；`LoadTrackIrregularityFieldFromDataRoot`，见 [`load_track_irregularity_field.cc`](../../../libs/configuration/src/load_track_irregularity_field.cc) |
 | 四个分量的样条求值与定义域外为零 | `TrackIrregularityField::LateralDisplacementMeters`、`VerticalDisplacementMeters`、`GaugeNarrowingMeters`、`RollRadians` 及对应的坡度函数，见 [`track_irregularity_field.cc`](../../../libs/wheel_rail_contact/src/track_irregularity_field.cc) |
-| 左右轨放置与朝向 | `ApplyGaugeAndRollIrregularity`，见 [`wheel_rail_pose.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_pose.cc)；按站位采样与坡度合成在 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
+| 左右轨放置与朝向 | `PlaceRailSectionAtStation`、`RailAlignmentSlope`，见 [`wheel_rail_pose.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_pose.cc)；截面站位的确定在 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；线路定义区间之外的置零见 `IrregularityOnLineAt`，在 [`track_irregularity_on_line.h`](../../../libs/forces/include/orvd/forces/track_irregularity_on_line.h) |

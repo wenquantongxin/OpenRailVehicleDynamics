@@ -17,11 +17,9 @@
 // the asset author wrote it, in the asset's own order; `SideResolvedProfile`
 // holds it mirrored for the wheel it belongs to and sorted ascending in the
 // lateral coordinate. The distinction preserves asset provenance while giving
-// every interpolant the increasing abscissa it requires. Production wheel
-// preparation always resolves the physical right-hand ordering first, lays its
-// replacement grid there, and mirrors that result to the left; independently
-// preparing an already-mirrored list would shift the grid's remainder interval
-// and break the two sides' common phase.
+// every interpolant the increasing abscissa it requires. Control nodes are
+// always laid on the physical right-hand ordering and then mirrored to the
+// left, so the nodes of the two sides are mirror images of each other exactly.
 //
 // The coordinates are metres in the profile's own frame: lateral across the
 // track, vertical positive downward, consistent with the inertial frame this

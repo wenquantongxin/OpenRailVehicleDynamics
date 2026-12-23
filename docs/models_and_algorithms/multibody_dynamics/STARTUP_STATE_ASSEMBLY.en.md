@@ -14,7 +14,7 @@ The initial quantities may be given in groups, each covering one part of the mod
 
 This chapter states the initial state of a free body in world quantities. A model with a line may state a free body in track coordinates instead, which Section 3.8 of [Line geometry and track frames](../track_geometry/TRACK_GEOMETRY_AND_FRAMES.en.md) converts to the same set of world quantities.
 
-The initial quantities are given. How equilibrium poses, preloads and rates are obtained is outside this chapter, which describes how they enter the state and the parameters.
+The initial quantities are given; this chapter describes how they enter the state and the parameters. How equilibrium poses, preloads and rates are obtained is outside this chapter. The library provides two solves of its own: the preload solve, which finds the nominal forces and the target wheel loads at a given pose, and the solve that finds the start-up state at a given speed, see [`libs/equilibrium`](../../../libs/equilibrium/README.md); the results of both are still given in the form of the initial quantities of this chapter.
 
 ### 1.2 Notation
 
@@ -30,12 +30,14 @@ The initial quantities are given. How equilibrium poses, preloads and rates are 
 | $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, $\boldsymbol\omega_{FM\_F}$ | The three angles of a Ball-RPY joint and the angular velocity of the child frame relative to the parent frame, expressed in the parent frame | Conventions §4.3 |
 | $F_i$ | Internal force of series element $i$, the axial force on its reference end | Section 2 |
 | $\mathbf f_0$ | Nominal force of a translational element, expressed in its reference-end frame | Translational chapter §2.3 |
+| $F_0$ | Nominal force of a point-to-point hysteretic spring, positive in tension | Hysteretic chapter §1 |
+| $F_i^\ast$, $z_{r,i}$ | Target wheel load and nominal rail offset of wheel-rail interface $i$ | Force-plan chapter §8 |
 | $g$, $\mathbf g_I$ | Magnitude of gravitational acceleration and the gravity vector $g\,\mathbf e_z^I$ | Conventions §2.1; multibody chapter §2.4 |
 | $[q;v;z]$, $y_0$, $N(q)$ | Continuous state, its initial value and the position-derivative map | Conventions §5.1; time-integration chapter §1.1 |
 
 ### 1.3 Relation to the conventions and to the other chapters
 
-Frame, rotation-matrix and angular-velocity subscripts follow Section 4.1 of the conventions: $R_{IB}$ takes body-frame components to components in I, $\boldsymbol\omega_{IB\_B}$ is the angular velocity of B relative to I expressed in B, and $\mathbf v_{IBo\_I}$ is the velocity of the origin of B relative to I expressed in I. The series and translational chapters are [Series spring–viscous damper](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) and [Translational spring–damper](../force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md). Sans-serif $\mathsf q$ is a unit quaternion, not the generalized position $q$. $g$ denotes only the magnitude of gravitational acceleration, as in Section 2.4 of the multibody chapter. $F_i$ follows the force state $F$ of the series chapter.
+Frame, rotation-matrix and angular-velocity subscripts follow Section 4.1 of the conventions: $R_{IB}$ takes body-frame components to components in I, $\boldsymbol\omega_{IB\_B}$ is the angular velocity of B relative to I expressed in B, and $\mathbf v_{IBo\_I}$ is the velocity of the origin of B relative to I expressed in I. The series, translational, hysteretic and force-plan chapters are [Series spring–viscous damper](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md), [Translational spring–damper](../force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md), [Point-to-point hysteretic spring](../force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md) and [Contact force plan kinematics](../wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md). Sans-serif $\mathsf q$ is a unit quaternion, not the generalized position $q$. $g$ denotes only the magnitude of gravitational acceleration, as in Section 2.4 of the multibody chapter. $F_i$ follows the force state $F$ of the series chapter.
 
 ## 2. The given initial quantities
 
@@ -49,9 +51,13 @@ This section states the given initial quantities in terms of physical quantities
 
 **Every Ball-RPY joint.** The three angles $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, composed as $R_{FM}=R_z(\mathrm{yaw})R_y(\mathrm{pitch})R_x(\mathrm{roll})$ by Section 4.3 of the conventions; and the angular velocity $\boldsymbol\omega_{FM\_F}$ of the child frame M relative to the parent frame F, expressed in F. A weld joint has no coordinates and no initial quantities.
 
-**Every internal variable.** Its initial value, with the unit and sign given by the force law that defines it. The internal force $F_i$ of series element $i$ is in N: a [fixed-axis element](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) is positive along the stated axis of its reference frame; a [point-to-point element](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) is positive in tension, from the reference end toward the opposite end.
+**Every internal variable.** Its initial value, with the unit and sign given by the force law that defines it. The internal force $F_i$ of series element $i$ is in N: a [fixed-axis element](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.en.md) is positive along the stated axis of its reference frame; a [point-to-point element](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) is positive in tension, from the reference end toward the opposite end. The relaxed lateral force of a tyre is in N and positive along the lateral axis $\mathbf e_y$ of its contact axes, see Section 7 of [Tyre-road contact: the Pacejka similarity model](../tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.en.md).
 
 **Every three-axis translational spring–damper.** The nominal force $\mathbf f_0$: a constant vector acting on the reference end and expressed in the reference-end frame, whose meaning is given in Section 2.3 of [Translational spring–damper](../force_elements/TRANSLATIONAL_SPRING_DAMPER.en.md).
+
+**Every point-to-point hysteretic spring.** The nominal force $F_0$: the spring force at the nominal length, positive in tension, whose meaning is given in Section 1 of [Point-to-point hysteretic spring](../force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md).
+
+**Every wheelset.** The left and right target wheel loads: the magnitudes of the support force that the rail exerts on the wheel of that side along the $-z$ direction of the track frame, both positive. A model with wheel-rail contact is given one pair for every contact carrier.
 
 **Quantities common to the whole model.** The magnitude $g$ of gravitational acceleration.
 
@@ -65,7 +71,8 @@ The table below collects the frames in which the initial quantities are stated a
 | $\theta_j$, $\dot\theta_j$; $d_j$, $\dot d_j$ | Joint axis | Single-axis joint segments of $q_0$ and $v_0$ (Section 4.1) |
 | $(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})$, $\boldsymbol\omega_{FM\_F}$ | F | Ball-RPY segments of $q_0$ and $v_0$ (Section 4.2) |
 | Initial values of the internal variables | Defined by the owning force law | $z_0$ (Section 4.3) |
-| $\mathbf f_0$ | Reference-end frame | Context parameter (Section 5.1) |
+| $\mathbf f_0$, $F_0$ | Reference-end frame; along the line joining the two attachment points | Context parameter (Section 5.1) |
+| Target wheel loads | Track frame at the carrier station | Calibration of the nominal rail offset (Section 5.4) |
 | $g$ | I | Model constant (Section 5.2) |
 
 ## 3. Free bodies
@@ -116,6 +123,8 @@ where the braces denote filling each segment by name; the position of a segment 
 
 The nominal force $\mathbf f_0$ of each three-axis translational element is written into the parameters of the runtime context, not into the state: it is read at every right-hand-side evaluation, never integrated, and the integrator's trial context copies the same set of values. Its mathematical role is given in Section 2.3 of the translational chapter: it is the value of the elastic part at coincident origins and the only term of the law that can move the force-free configuration away from coincident origins. The given $\mathbf f_0$ therefore changes the force-displacement relation of each translational element without changing $y_0$.
 
+The nominal force $F_0$ of a point-to-point hysteretic spring is stored and read in the same way: it is the spring force at the nominal length, and it enters the spring force and, through the magnitude of the spring force, the hysteresis amplitude, see Section 1 of the hysteretic chapter. Every translational element and every hysteretic spring must have exactly one given nominal force, even if it is zero; other elements cannot carry a nominal force.
+
 ### 5.2 Gravity
 
 Assembly is given only the magnitude of gravity: $\mathbf g_I=g\,\mathbf e_z^I$ with $g>0$, directed along $+z$ of I (Section 2.1 of the conventions); the multibody layer itself accepts any constant vector (Section 2.4 of the multibody chapter). The initial values of the internal variables and the nominal forces are one set of quantities obtained under one value of $g$, and the equilibrium they describe presupposes that the model takes this $g$. $g$ is a model constant and does not belong to $y_0$.
@@ -124,27 +133,37 @@ Assembly is given only the magnitude of gravity: $\mathbf g_I=g\,\mathbf e_z^I$ 
 
 By Section 5.1 of the conventions a held input is constant between consecutive input events and is not integrated. Held inputs live in the runtime context and have no given initial quantities: they are all zero in a fresh context and are written by input events from then on.
 
+### 5.4 Nominal rail offsets
+
+A model with wheel-rail contact stores in addition one nominal rail offset $z_{r,i}$ for every wheel-rail interface: it moves the rail profile of that interface as a whole along the vertical, see Section 3.6 of [Wheel-rail pose reduction and irregularity inputs](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md). The offset is not among the given initial quantities. After $y_0$ has been written into the context, the assembly calibrates it from the target wheel loads on the initial state: for every interface the offset is found at which its vertical support force equals the target wheel load $F_i^\ast$, the offset being limited to within $\pm2\ \mathrm{mm}$; the algorithm is given in Section 8 of the force-plan chapter. The calibration uses the initial state with all the given velocities; the target of an interface is the target wheel load, on that side, of the wheelset to which its carrier belongs.
+
+Like the nominal forces, the offsets are stored in the runtime context: they are only read at every right-hand-side evaluation, never integrated, and the trial contexts copy the same set of values; in a fresh context that has not been calibrated they are all zero. The target wheel loads themselves do not enter the right-hand side; they only determine the offsets. When the initial pose and the target wheel loads are incompatible, so that the required offset exceeds the limit, the assembly terminates with an error.
+
+Every assembly calibrates on its own $y_0$. The solve of the start-up state in [`libs/equilibrium`](../../../libs/equilibrium/README.md) first performs the same calibration once on its input state in order to set the rotation speeds of the wheels; that set of offsets is used only within that solve and does not enter the assembly with the velocities it returns, see Section 8.2 of the force-plan chapter.
+
 ## 6. Mathematical properties and conditions of applicability
 
 - **Kinematic consistency.** $\mathsf q_{IB}$ is a unit quaternion and $R_{IB}$ a proper rotation; the overall sign of the quaternion carries no physics, $\pm\mathsf q_{IB}$ giving the same $R_{IB}$. Each free-body segment of $v_0$ is an angular velocity and an origin velocity expressed in I, the same definition as the free-body generalized velocity of Section 2.1 of the multibody chapter, so $\dot q_0=N(q_0)v_0$ is defined directly and no projection or normalization is needed at startup.
 - **Velocities are given independently.** Joint rates and free-body velocities are mutually independent initial quantities, and the assembly imposes no kinematic relation among them, a rolling relation included; the equations of motion contain no rolling constraint either, so spin and translation are coupled from $t_0$ on by the complete dynamics.
-- **Initial loads.** Forces at $t_0$ follow from the force laws evaluated at $(q_0,v_0,z_0)$ with the nominal forces. The resulting $\dot v(t_0)$ determines the initial mechanical transient; the internal variables evolve by their respective state equations.
+- **Initial loads.** Forces at $t_0$ follow from the force laws evaluated at $(q_0,v_0,z_0)$ with the nominal forces and the nominal rail offsets; the calibration makes the vertical support force of every wheel-rail interface at $t_0$ equal to its target wheel load, with a relative deviation of at most $10^{-5}$. The resulting $\dot v(t_0)$ determines the initial mechanical transient; the internal variables evolve by their respective state equations.
 - **Domain.** $\lVert\mathsf q_{IB}\rVert=1$. The three angles of a Ball-RPY joint are themselves unrestricted, but $\cos(\mathrm{pitch})=0$ makes $N(q)$ singular and the integration cannot start there (Section 3.2 of the multibody chapter).
-- **Quantities outside $y_0$.** The time $t_0$, the nominal forces and the held inputs live in the context and not in the continuous state, consistent with Section 5.1 of the conventions.
+- **Quantities outside $y_0$.** The time $t_0$, the nominal forces, the nominal rail offsets and the held inputs live in the context and not in the continuous state, consistent with Section 5.1 of the conventions.
 
 ## 7. Source mapping
 
 | Theoretical object | Main implementation |
 |---|---|
 | Initial quantities given in groups | `MechanicalAssemblyBlock`, in [`mechanical_assembly_input.h`](../../../libs/configuration/include/orvd/configuration/mechanical_assembly_input.h) |
-| Initial quantities of free bodies and prismatic joints | `WorldBodyInitialState`, `PrismaticJointInitialState`, in [`mechanical_initial_state.h`](../../../libs/configuration/include/orvd/configuration/mechanical_initial_state.h) |
-| Initial quantities of revolute joints, Ball-RPY joints, series internal forces and nominal forces | `RevoluteJointStartupState`, `BallRpyJointStartupState`, `SeriesSpringViscousDamperForceState`, `PointToPointSeriesSpringBilinearDamperForceState`, `TranslationalSpringDamperNominalForce`, in [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
+| Initial quantities of free bodies, prismatic joints, tyre lateral forces and hysteretic-spring nominal forces | `WorldBodyInitialState`, `PrismaticJointInitialState`, `TyreLateralForceInitialState`, `PointToPointHystereticSpringNominalForce`, in [`mechanical_initial_state.h`](../../../libs/configuration/include/orvd/configuration/mechanical_initial_state.h) |
+| Initial quantities of revolute joints, Ball-RPY joints, series internal forces, nominal forces and target wheel loads | `RevoluteJointStartupState`, `BallRpyJointStartupState`, `SeriesSpringViscousDamperForceState`, `PointToPointSeriesSpringBilinearDamperForceState`, `TranslationalSpringDamperNominalForce`, `WheelPairTargetSupportForces`, in [`resolved_startup_state.h`](../../../libs/configuration/include/orvd/configuration/resolved_startup_state.h) |
 | Formation of $\boldsymbol\omega_{IB\_I}$, the joint rates and $z_0$; exact cover of the state ranges | `MechanicalInitialState::MakeInitialRuntimeContext`, in [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
 | Writing poses and joint coordinates by name into the segments of $q_0$ | `CalcInitialGeneralizedPositions`, in [`initial_positions.h`](../../../libs/configuration/include/orvd/configuration/initial_positions.h) |
 | Assembly of the system together with its initial context | `AssembleMechanicalSystem`, in [`assemble_mechanical_system.h`](../../../libs/configuration/include/orvd/configuration/assemble_mechanical_system.h) |
 | Component order within a free-body segment | `MultibodyModel::GetFreeBodyPositionRange`, `MultibodyModel::GetFreeBodyVelocityRange`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | Position of the $z$ block within the state | `SystemInstance::internal_state_range`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | Writing $y_0$ and $t_0$ into the runtime context | `SystemInstance::SetTimeAndContinuousState`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
-| Nominal force $\mathbf f_0$ as a context parameter | `SystemInstance::SetNominalForce`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
+| Nominal forces $\mathbf f_0$ and $F_0$ as context parameters | The two overloads of `SystemInstance::SetNominalForce`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h); `RequireNominalForces`, in [`assemble_mechanical_system.h`](../../../libs/configuration/include/orvd/configuration/assemble_mechanical_system.h) |
+| Storage and calibration of the nominal rail offsets | `SystemInstance::SetNominalRailOffsets`, `CalibrateNominalRailOffsets`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h); `ResolveWheelPairPlacements`, `CalibrateNominalRailOffsets`, in [`assemble_mechanical_system.h`](../../../libs/configuration/include/orvd/configuration/assemble_mechanical_system.h) |
+| Preload solve and solve of the start-up state | `SolvePreload`, `SolveRunningStart`, in [`solve_preload.h`](../../../libs/equilibrium/include/orvd/equilibrium/solve_preload.h) and [`solve_running_start.h`](../../../libs/equilibrium/include/orvd/equilibrium/solve_running_start.h) |
 | Held inputs and their writing | `HeldInputs`, `SystemInstance::SetHeldInputs`, in [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | Gravity direction and the model's gravity constant | `GravitationalAccelerationInInertial`, in [`track_inertial_frame.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_inertial_frame.h); `MultibodyModel::gravity_vector`, in [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |

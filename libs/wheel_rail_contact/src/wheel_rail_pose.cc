@@ -31,8 +31,9 @@ PlacedRailSection PlaceRailSectionAtStation(const WheelRailPoseConstants& nomina
                    AngleAxisd(pitch, Vector3d::UnitY()) *
                    AngleAxisd(roll, Vector3d::UnitX())).toRotationMatrix();
     }
-    // Gauge translates the section. Laying cant turns the profile about
-    // its own datum, after the excitation has placed it.
+    // Gauge shifts the section and, through its slope, turns it in yaw.
+    // Laying cant turns the profile about its own datum, after the
+    // excitation has placed it.
     const Vector3d datum(0.0, nominal.rail_lateral_datum_meters,
                         nominal.rail_vertical_datum_meters);
     return {displacement + tangent * datum,

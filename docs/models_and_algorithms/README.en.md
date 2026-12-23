@@ -24,7 +24,7 @@ All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en
 ### Multibody dynamics
 
 - The chapter on [multibody equations of motion](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md) relates body forces and moments to the generalized forces of a rigid-body tree and uses the articulated-body algorithm to solve for acceleration. It also covers joint reactions and the complete state derivative.
-- [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md) builds the initial state from free-body poses and velocities, joint coordinates and rates, and the internal variables of force laws. It identifies the accompanying quantities supplied separately, including gravity, nominal forces and held inputs.
+- [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md) builds the initial state from free-body poses and velocities, joint coordinates and rates, and the internal variables of force laws. It identifies the accompanying quantities supplied separately, including gravity, nominal forces, nominal rail offsets and held inputs.
 
 ### Numerical methods
 
@@ -43,7 +43,7 @@ All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en
 - [Odd-symmetric saturated piecewise-linear damper](force_elements/SATURATED_PIECEWISE_LINEAR_DAMPER.en.md) constructs the response at negative velocities from the positive-velocity curve and explains force saturation beyond the last node and the resulting dissipation.
 - [Reference-frame linear bushing](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.en.md) defines translational elasticity, translational damping and rotational damping in the reference attachment frame and calculates the forces and moments at both ends.
 - [Point-to-point series spring–bilinear damper](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.en.md) transmits an axial force along the line between its attachments. The extension rate and the two-slope damper law determine how fast the internal force changes.
-- [Point-to-point hysteretic spring](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md) relates extension to the upper and lower force envelopes, uses the extension rate to describe the transition between loading and unloading, and examines the energy dissipated over a cycle.
+- [Point-to-point hysteretic spring](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.en.md) relates extension and the nominal force to the upper and lower force envelopes, uses the extension rate to describe the transition between loading and unloading, and examines the energy dissipated over a cycle.
 
 ### Tyre-road contact
 
@@ -62,21 +62,21 @@ All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en
 
 #### From profiles to contact patches
 
-- [Profiles and interpolants](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.en.md) covers the construction of interpolants from measured profile points, wheel-profile resampling by arc length and the determination of the rail gauge datum.
-- [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md) reduces a three-dimensional pose to the roll, yaw, lateral offset and vertical raise needed by the contact geometry. It describes how irregularities enter these four quantities.
-- [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md) identifies patches from the profiles and their relative pose and determines the location, size, penetration and local orientation of each patch.
+- [Profiles and interpolants](wheel_rail_contact/PROFILES_AND_INTERPOLANTS.en.md) covers the construction of interpolants from measured profile points, the resampling of wheel and rail profiles by cumulative chord length and the determination of the rail gauge datum.
+- [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md) places the rail section in space and then reduces the three-dimensional pose of the wheel relative to that section to the roll, yaw, lateral offset and vertical raise needed by the contact geometry. It describes how irregularities enter the placement of the section.
+- [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md) determines the intervals of wheel-rail interpenetration from the profiles and their relative pose; each interval becomes one contact patch, and the location, area, width, longitudinal chord length, penetration and local orientation of each patch are given.
 
 #### Normal and tangential forces on a patch
 
-- [Normal contact force](wheel_rail_contact/NORMAL_CONTACT_FORCE.en.md) converts profile overlap into equivalent penetration, obtains the elastic force from the Hertz relation and uses the normal approach speed to account for damping.
-- [Creepages and the contact frame](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.en.md) expresses relative motion in the contact frame to obtain longitudinal, lateral and spin creepage and the normal approach speed.
+- [Normal contact force](wheel_rail_contact/NORMAL_CONTACT_FORCE.en.md) converts overlap area and width into equivalent penetration, obtains the elastic force from the Hertz relation and uses the normal approach speed to account for damping.
+- [Creepages and the contact frame](wheel_rail_contact/CREEPAGE_AND_CONTACT_FRAME.en.md) constructs the contact frame from the rail section placed in space and the rail profile slope angle, and expresses the relative motion at the contact in it to obtain longitudinal, lateral and spin creepage and the normal approach speed.
 - The chapter on [Kalker linear creepage coefficients](wheel_rail_contact/KALKER_COEFFICIENTS.en.md) explains how to obtain the coefficients for the tangential model from Poisson's ratio and the semi-axis ratio of the contact ellipse, including the slender-ellipse limit.
 - [Tangential contact force: FASTSIM strip marching](wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.en.md) computes tangential stresses along strips in the patch, distinguishes adhesion and slip, and integrates the stresses to obtain longitudinal and lateral force.
 
 #### Loads on the wheel and rail
 
-- [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md) combines the normal and tangential forces on each patch, distinguishes the rail material reference point from the point of application on the wheel, and gives the forces and moments on both sides.
-- [Contact force plan kinematics](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md) obtains motion and irregularity inputs for each wheel-rail interface from the multibody state, then shifts the patch loads to the wheel-body origin and sums them.
+- [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md) combines the normal and tangential forces on each patch, gives the forces and moments on both sides at the rail material reference point, and lists the physical quantities a contact theory receives and returns, with the effective rolling radius of the default model.
+- [Contact force plan kinematics](wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.en.md) obtains the motion and the rail-section placement of each wheel-rail interface from the multibody state, shifts the patch loads to the wheel-body origin and sums them, and describes how the nominal rail offset is calibrated from the target wheel load.
 
 ## Boundary with technical documentation
 

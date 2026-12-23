@@ -246,3 +246,34 @@ target_link_libraries(my_closed_loop PRIVATE ORVD::simpack_realtime)
 只有构建 ORVD 时启用了该组件、安装包包含对应目标、且消费端能找到 `spck_rt.h` 和
 `linux64/libspck_rt.a` 时，请求才会成功。CMake 在非 Linux 宿主会直接拒绝构建选项。默认 ORVD
 产品、安装包和默认测试集合不依赖 SIMPACK。
+
+## 可选 CONTACT-rs 轮轨接触求解器
+
+该组件默认关闭，只在本机已有 CONTACT-rs 的 C 接口安装时启用。它只在构建树中使用：不安装、不导出，
+默认 ORVD 产品、安装包和默认测试集合不依赖 CONTACT-rs。
+
+```sh
+cmake -S "$ORVD_SOURCE_ROOT" -B /absolute/path/to/contact-rs-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DCMAKE_PREFIX_PATH="$ORVD_GCC_PREFIX" \
+  -DORVD_BUILD_CONTACT_RS=ON \
+  -DORVD_CONTACT_RS_ROOT=/absolute/path/to/contact-rs
+
+cmake --build /absolute/path/to/contact-rs-build
+```
+
+`ORVD_CONTACT_RS_ROOT` 下须有 `include/contact_rs.h` 与 `lib/libcontact_rs_c.so`，缺少时配置以错误终止。
+开关打开后另构建 `orvd_simulate_non_hertzian_contact` 及其测试；求解器与程序的用法见
+[`tools/contact_rs`](../../tools/contact_rs/README.md) 与
+[`apps/non_hertzian_contact_simulation`](../../apps/non_hertzian_contact_simulation/README.md)。
+
+三件事各自独立：
+
+- **ORVD 是否构建这一组件**，由上面两个变量决定。
+- **所用的 CONTACT-rs 安装是否带 CUDA 设备**，由 CONTACT-rs 安装时决定，ORVD 的构建不检查也不区分。
+  带设备的库在加载时需要 CUDA 的运行库。
+- **是否登记在设备上求解的测试**，由 `-DORVD_TEST_CONTACT_RS_CUDA=ON` 决定，缺省关闭。它只登记
+  测试，要求 `ORVD_CONTACT_RS_ROOT` 指向带 CUDA 设备的安装，并要求运行测试的机器有可用的 CUDA 设备。
+
+一次运行是否在设备上求解，由交给程序的求解器设置文件决定，与以上构建选项无关。

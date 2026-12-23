@@ -43,7 +43,10 @@ Newmark 与 Zhai 要求系统具有机械坐标，给定的步长须为有限正
 
 Newmark 对内变量使用梯形法则，联立求解端点的坐标加速度和内变量。每次 Newton 迭代都对完整残差作前向差分。Zhai 用相邻两端点的坐标加速度和内变量导数显式递推。
 
-各后端共用轮轨载荷的并行求值能力。CVODE 在满足并行条件时还可并行计算差分雅可比矩阵的各列。各推进器独立持有数值计算所需的工作区。
+各后端共用轮轨载荷的并行求值能力。各推进器独立持有数值计算所需的工作区。
+
+CVODE 的差分雅可比矩阵有两种形成方式。带轮轨接触的系统在 OpenMP 不启用动态线程数、可用线程不少于 4 个时，由系统的列提供者在 4、8、12、16 或 32 个工作线程上并行求各列；否则由 CVODE 在试算上下文上自己取差分。接触求解器另有差分方法时，矩阵总由列提供者形成，线程达不到上述条件时只用一个工作线程。
+列提供者的各列在[系统的差分上下文](../system_assembly/README.md#模型与上下文)中求值。接触求解器另有差分方法时，各列的基线也先在差分上下文中求出，差商两端由同一种方法给出，形成一张矩阵多一次右端求值；否则沿用积分器自己的基线导数。依据见[时间积分方法](../../docs/models_and_algorithms/numerical_methods/TIME_INTEGRATION_METHODS.md)第 2.3 节。
 
 ## Newmark 的尺度
 
@@ -84,6 +87,18 @@ Newmark 与 Zhai 都按网格起点和整数步号确定时刻。目标落在两
 
 `maximum_internal_steps_per_advance` 限制一次公开推进中成功的内步数，须为正整数，默认值 `kDefaultMaximumInternalStepsPerAdvance` 为 1,000,000。
 `integration_statistics()` 返回自最近一次成功初始化以来的工作量，包括右端求值、迭代和线性求解准备。成功同步后重新计数，初始化求值计入新的一段。
+
+`SystemIntegrationConfiguration::times_wheel_rail_contact` 为真时，各次推进对轮轨接触求值和列提供者所求的差分雅可比矩阵各列计时，`wheel_rail_contact_timings()` 返回到目前为止的累计值 `WheelRailContactTimings`；缺省不计时，此时没有返回值。一次求值从进入算到返回或失败。构造与同步不计时，失败的推进照常计入。
+
+| 计时量 | 含义 |
+|---|---|
+| `trial_context_wheel_rail_contact_wall_seconds` | 试算上下文中轮轨接触求值的墙钟时间 |
+| `parallel_jacobian.columns_wall_seconds` | 列提供者各批求列的墙钟时间 |
+| `parallel_jacobian.columns_worker_seconds` | 各列在工作线程上所用时间之和 |
+| `parallel_jacobian.wheel_rail_contact_worker_seconds` | 其中轮轨接触求值所用时间之和 |
+| `parallel_jacobian.baseline` | 各列基线的墙钟时间及其中轮轨接触求值的墙钟时间，不含在以上三项中 |
+
+矩阵不经列提供者形成时没有 `parallel_jacobian`，接触在矩阵上的开销含在试算上下文一项里；经列提供者形成时就有，工作线程只有一个时也是如此。各列沿用积分器自己的基线时没有 `baseline`。工作线程的时间是各线程所用时间之和，线程多于一个时不是墙钟时间。怎样用这些量见[性能文档](../../docs/performance/README.md#计时定义)。
 
 ## 接受态与同步
 

@@ -9,6 +9,7 @@
 | [场景查看器](../apps/scene_viewer_web/README.md) | 打开场景记录或观察实时状态流 |
 | [VTT 闭环控制](../apps/vtt_control/README.md) | 运行避障任务，回放车辆运动并查看铰反力 |
 | [车辆运行工具](../tools/dynamics_qualification/README.md) | 从源码树运行轨道车辆的被动与受控工况 |
+| [非 Hertz 接触仿真](../apps/non_hertzian_contact_simulation/README.md) | 以可选的 [CONTACT-rs 求解器](../tools/contact_rs/README.md)运行轨道车辆工程 |
 
 ## 模型与接口
 
@@ -17,7 +18,7 @@
 | [模型与算法（中文）](models_and_algorithms/README.md) · [English](models_and_algorithms/README.en.md) | 理论与推导，各篇共用[坐标与记号约定](models_and_algorithms/CONVENTIONS_AND_NOTATION.md) |
 | [车辆与编组资产](../vehicle_library/README.md) | 随包模型、部件参数与源码树中的参考模型 |
 | [工程文件](../libs/vehicle_project/README.md) · [工程编辑](../libs/vehicle_project_editing/README.md) | 打开与保存工程、编辑模型、检查与预览 |
-| [配置与装配](../libs/configuration/README.md) · [系统装配](../libs/system_assembly/README.md) | 从配置建立模型与初态，将多体模型和载荷组装为可推进的系统 |
+| [配置与装配](../libs/configuration/README.md) · [系统装配](../libs/system_assembly/README.md) · [平衡与起动](../libs/equilibrium/README.md) | 从配置建立模型与初态，将多体模型和载荷组装为可推进的系统，求预载与起动状态 |
 | [多体模型](../libs/multibody_model/README.md) · [多体运行时](../libs/multibody_runtime/README.md) | 刚体与关节的运动学和动力学，以及状态、参数与缓存的管理 |
 | [线路几何](../libs/track_geometry/README.md) · [轨道不平顺](../libs/track_irregularity/README.md) | 线路坐标与站位投影、由谱生成空间不平顺 |
 | [轮轨接触](../libs/wheel_rail_contact/README.md) · [轮胎与路面接触](../libs/tyre_road_contact/README.md) · [力元与载荷](../libs/forces/README.md) | 接触力计算、元件本构与载荷施加 |

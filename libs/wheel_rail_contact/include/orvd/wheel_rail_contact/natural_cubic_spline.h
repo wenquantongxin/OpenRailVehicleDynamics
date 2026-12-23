@@ -20,9 +20,8 @@
 // property of the data, detected here, and the detection tolerance is part of
 // the contract: a grid that passes it is evaluated on the idealised grid
 // `x0 + i*h`, so a caller whose spacings differ by more than rounding must not
-// expect its own knots back. The wheel profile shipped with a reference vehicle
-// is uniform to a part in 1e12 and therefore takes that path; a profile
-// resampled at equal arc length is not, and takes the other.
+// expect its own knots back. Equal increments of cumulative chord length in
+// profile resampling need not give equally spaced lateral coordinates.
 //
 // Outside the knot range the value is held flat at the end value. That is a
 // deliberate choice and not the usual polynomial continuation: a profile has no

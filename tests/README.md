@@ -25,6 +25,7 @@ ctest --preset release                      # 运行该预设的全部测试
 | 两个独立实现对同一场景的观测是否在容差内一致 | [场景与观测定义](contract/)、[ORVD](orvd_candidate/)、[Drake](drake_reference/)、[比较程序](comparison/) |
 | 控制器给出什么指令，执行器实际施加什么 | [控制器](control/)、[执行器](actuation/) |
 | 怎样从配置建立模型与初态，绑定参数并处理控制事件 | [配置与装配](configuration/) |
+| 预载与起动状态能否求出，换用另一个接触求解器后车辆力计划是否照常工作 | [平衡与起动](equilibrium/)、[CONTACT-rs 求解器](contact_rs/)（随可选组件构建；在 CUDA 设备上求解的两项另由 `ORVD_TEST_CONTACT_RS_CUDA` 登记） |
 | 工程能否编辑、装配、运行，结果能否读回 | [工程读写与装配](vehicle_project/)、[工程编辑与建模服务](vehicle_project_editing/)、[工程仿真与结果](vehicle_simulation/) |
 | 整车模型与应用能否组合运行 | [GZ18 与 IRW 车辆装配](vehicle_library/)、[整车动力学工况](dynamics_qualification/)、[VTT 控制应用的净距、铰力指标与回放](vtt_control/) |
 | 场景中的刚体与观测能否记录、读回 | [场景观测](scene_observation/)、[场景记录](scene_record/) |

@@ -30,9 +30,9 @@ class EecFastsimSolver final : public WheelRailContactSolver {
     [[nodiscard]] std::unique_ptr<Workspace> CreateWorkspace() const override;
     void Evaluate(std::span<const WheelContactTask> wheels,
                   Workspace& workspace) const override;
-    // The distance of the rail material reference point from the axle where
-    // one patch is in contact, and otherwise the nominal rolling radius of the
-    // wheel profile, as SIMPACK does.
+    // For a single loaded patch, the distance from the axle to the rail
+    // material reference point. With no loaded patch or more than one, the
+    // nominal rolling radius of the wheel profile.
     [[nodiscard]] double CalcEffectiveRollingRadius(
         WheelSide side, const WheelRailContactInput& input,
         Workspace& workspace) const override;

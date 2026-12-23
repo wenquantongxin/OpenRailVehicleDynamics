@@ -6,7 +6,7 @@ This chapter explains how a one-sided spatial power spectral density (PSD) becom
 
 ## 1. Irregularity components and coordinate conventions
 
-Track irregularity is the stationary random geometric deviation superimposed on the ideal line. This chapter describes it with four components, all expressed in the track frame, with the planar-projected station $s$ of [Coordinates and notation](../CONVENTIONS_AND_NOTATION.en.md) as the independent variable and the signs of its §2.9.
+Track irregularity is the stationary random geometric deviation superimposed on the ideal line. This chapter describes it with four components, all expressed in the track frame, with the planar-projected station $s$ of [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) as the independent variable and the signs of its §2.9.
 
 | Component | Symbol | Unit | Meaning and sign |
 |---|---|---|---|
@@ -21,7 +21,7 @@ Horizontal curvature and superelevation belong to [Track geometry and track fram
 
 A random irregularity case is defined by three independent choices: the spectral formula fixes the second-order energy at each spatial frequency, the finite band fixes the longest and shortest retained wavelengths, and the random realization fixes the phase at each discrete frequency. One spectrum and band admit infinitely many realizations; changing the seed changes only the phases, while changing a cutoff changes the variance and the dynamic meaning.
 
-Each component has two possible sources: a realization generated from a spectrum (section 5), or a supplied station series. A supplied series carries its own phases, gating and interpolation history and is used as it is. Both sources end up in the same field object (section 6). AAR5, AAR6 and ERRI Low/High name spectral parameter sets in this chapter; ERRI Low/High distinguishes amplitude levels.
+The lateral and vertical components have two possible sources: a realization generated from a spectrum (section 5), or a supplied station series; the gauge and roll components are supplied as station series and are identically zero when none is given. A supplied series carries its own phases, gating and interpolation history and is used as it is. Both sources end up in the same field object (section 6). AAR5, AAR6 and ERRI Low/High name spectral parameter sets in this chapter; ERRI Low/High distinguishes amplitude levels.
 
 ## 2. Spectral variables, units and conversions
 
@@ -126,7 +126,7 @@ $a_0=0$ is the origin of the $\Omega^{-2}$ growth of this spectrum at low angula
 
 #### 3.1.2 Gauge and cross-level
 
-The gauge narrowing $g$ and the cross-level height difference $u$ share one double-cutoff spectrum whose second cutoff $\Omega_s$ depends on the class:
+**Theory only:** The gauge narrowing $g$ and the cross-level height difference $u$ share one double-cutoff spectrum whose second cutoff $\Omega_s$ depends on the class:
 
 $$
 S_{g}(\Omega)=S_{u}(\Omega)
@@ -146,7 +146,7 @@ a_4=1,
 b_0=4kA_v\cdot10^{-4}\,\Omega_c^2.
 $$
 
-The roll-angle spectrum follows from the base-length conversion of section 2.3; only the numerator changes, $b_{0,\phi}=b_0/b_{\mathrm{ref}}^2$.
+The roll-angle spectrum follows from the base-length conversion of section 2.3; only the numerator changes, $b_{0,\phi}=b_0/b_{\mathrm{ref}}^2$. The random realization does not generate the gauge and roll components; these two components are supplied as series.
 
 ### 3.2 ERRI B176 spectra
 
@@ -194,7 +194,7 @@ Low and High differ only in $b_0$ within one direction and have the same spectra
 
 #### 3.2.2 Cross-level angle spectrum
 
-ERRI B176 defines the spectrum of the roll angle $\phi$ directly, with half the rail-centre spacing $b=0.75\,\mathrm m$ as the normalizing length and a third cutoff wavenumber $\Omega_s$; the same form is equation 9 of Xin et al., [Research on characterization methods for track irregularities](https://doi.org/10.1007/s40534-024-00367-z), which defines $b$ as half the distance between the left and right wheel centres and writes the unit of the angle spectrum as $\mathrm{1/(rad/m)}$, the same quantity as $\mathrm{rad^2/(rad/m)}$ here:
+**Theory only:** ERRI B176 defines the spectrum of the roll angle $\phi$ directly, with half the rail-centre spacing $b=0.75\,\mathrm m$ as the normalizing length and a third cutoff wavenumber $\Omega_s$; the same form is equation 9 of Xin et al., [Research on characterization methods for track irregularities](https://doi.org/10.1007/s40534-024-00367-z), which defines $b$ as half the distance between the left and right wheel centres and writes the unit of the angle spectrum as $\mathrm{1/(rad/m)}$, the same quantity as $\mathrm{rad^2/(rad/m)}$ here:
 
 $$
 S_{\phi}(\Omega)
@@ -220,7 +220,7 @@ a_4=\Omega_r^2+\Omega_c^2+\Omega_s^2,
 a_6=1.
 $$
 
-Substituting the parameter table, $b_2$ is $4.87399\times10^{-7}$ for Low and $1.305533\times10^{-6}$ for High; $a_0=5.535659\times10^{-5}$, $a_2=0.1308172$, $a_4=0.8722335$. This chapter records the angle spectrum to give the family's angle convention in full; the current random realization generates the lateral and vertical displacement channels, and the roll channel is supplied as a series.
+Substituting the parameter table, $b_2$ is $4.87399\times10^{-7}$ for Low and $1.305533\times10^{-6}$ for High; $a_0=5.535659\times10^{-5}$, $a_2=0.1308172$, $a_4=0.8722335$. This chapter records the angle spectrum to give the family's angle convention in full; the random realization generates only the lateral and vertical displacement channels, and the gauge and roll channels are supplied as series.
 
 ### 3.3 Spectral shape and derivative moments
 
@@ -398,13 +398,23 @@ The generated samples are multiplied by the envelope and cropped to $[s_0,s_1]$.
 
 ### 6.3 Placement and orientation of the two rails
 
-The four components are sampled at each rail's own station and together fix the position and orientation of that rail's profile reference point. Let $\boldsymbol p_0$ be the nominal profile origin in the track frame, determined by the gauge datum and the rail cant as in [Coordinates and notation](../CONVENTIONS_AND_NOTATION.en.md) §2.4. The placement convention rotates about the track $x$ axis by the roll angle first and then translates laterally and vertically:
+The four components are sampled at each rail's own station and together fix the position and orientation of that rail's profile reference point; where that station lies outside the defined interval of the line, the values and slopes of all four components are taken as zero. Let $\boldsymbol p_0$ be the position of the nominal profile origin within the cross-section of the track frame, determined by the rail gauge datum and the nominal rail vertical offset of that wheel-rail interface as in [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) §2.4. The irregularity first gives the rotation of the section
 
 $$
-\boldsymbol p=R_x(\phi)\,\boldsymbol p_0+\left(0,\;y\pm\frac{g}{2},\;z\right)^{\mathsf T},
+Q=R_z(\widehat\psi)\,R_y(\widehat\theta)\,R_x(\phi),
+\qquad
+\widehat\psi=\arctan\!\left(y'\pm\frac{g'}{2}\right),
+\qquad
+\widehat\theta=-\arctan z',
 $$
 
-with the positive sign of the gauge term on the left rail and the negative sign on the right, so that a positive $g$ draws both rails $g/2$ toward the centreline, and with a positive $\phi$ lowering the right rail and raising the left. The profile orientation consists of the roll given by the laying cant plus $\phi$, the yaw formed from the lateral slope $y'\pm g'/2$, and the pitch formed from the vertical slope $z'$. Distributing the gauge term along the rolled rail plane differs from the expression above by a term of size $\phi\,g/2$; placing the lateral and vertical translations before the rotation as well adds differences of size $\phi\,y$ and $\phi\,z$. Each of these differences is a product of two small quantities and is of second order in the perturbations taken jointly. How these positions and orientations enter the wheel-rail pose is given in [Wheel-rail pose reduction and irregularity inputs](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md).
+the nominal origin turns together with the section and is then translated laterally and vertically:
+
+$$
+\boldsymbol p=Q\,\boldsymbol p_0+\left(0,\;y\pm\frac{g}{2},\;z\right)^{\mathsf T},
+$$
+
+with the positive sign of the gauge term, in both expressions, on the left rail and the negative sign on the right, so that a positive $g$ draws both rails $g/2$ toward the centreline, and with a positive $\phi$ lowering the right rail and raising the left. The yaw $\widehat\psi$ (the alignment angle) is formed from that rail's lateral slope and the pitch $\widehat\theta$ (the vertical irregularity angle) from the vertical slope, with its sign taken so that a rail descending along the station is a negative rotation about $+y$. The gauge component therefore both translates the rail and, through its slope $g'$, enters that rail's yaw; the roll component enters $Q$ through the angle $\phi$ alone, and its slope does not enter the placement. The profile orientation is $Q$ multiplied by the rail-cant roll about the profile's own longitudinal axis: rail cant turns the profile about its own datum and does not move the datum. The three translation components, lateral, vertical and gauge, are applied outside the rotation; letting them turn together with the section instead would differ by products of an irregularity angle and an irregularity displacement, which are of second order in the perturbations taken jointly. How these positions and orientations enter the wheel-rail pose is given in [Wheel-rail pose reduction and irregularity inputs](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md), section 3.3.
 
 ## 7. Theoretical assumptions and applicability
 
@@ -440,4 +450,4 @@ The addition, the odd multiplications and the xor-shifts are all invertible, so 
 | Quintic envelope and lateral/vertical channel generation | `Smoothstep5`, `TrackIrregularityPlacementWeight`, `GenerateAarTrackIrregularity`, `GenerateErriB176TrackIrregularity`; common types in [`track_irregularity_generation.h`](../../../libs/track_irregularity/include/orvd/track_irregularity/track_irregularity_generation.h) |
 | Generated or supplied series to field | `ResolveTrackIrregularityField` in [`resolve_track_irregularity_field.cc`](../../../libs/configuration/src/resolve_track_irregularity_field.cc); `LoadTrackIrregularityFieldFromDataRoot` in [`load_track_irregularity_field.cc`](../../../libs/configuration/src/load_track_irregularity_field.cc) |
 | Spline evaluation of the four components and zero outside the domain | `TrackIrregularityField::LateralDisplacementMeters`, `VerticalDisplacementMeters`, `GaugeNarrowingMeters`, `RollRadians` and the corresponding slope functions in [`track_irregularity_field.cc`](../../../libs/wheel_rail_contact/src/track_irregularity_field.cc) |
-| Placement and orientation of the two rails | `ApplyGaugeAndRollIrregularity` in [`wheel_rail_pose.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_pose.cc); station-wise sampling and slope composition in [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
+| Placement and orientation of the two rails | `PlaceRailSectionAtStation`, `RailAlignmentSlope` in [`wheel_rail_pose.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_pose.cc); determination of the section station in [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc); zero outside the defined interval of the line in `IrregularityOnLineAt`, in [`track_irregularity_on_line.h`](../../../libs/forces/include/orvd/forces/track_irregularity_on_line.h) |

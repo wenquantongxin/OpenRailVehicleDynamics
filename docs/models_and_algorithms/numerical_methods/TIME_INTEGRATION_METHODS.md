@@ -173,7 +173,7 @@ J_{:,j}\approx\frac{f(t,\,y+\Delta_j\mathbf e_j)-f(t,\,y)}{\Delta_j},
 \qquad j=1,\dots,n_x,
 $$
 
-其中 $\mathbf e_j$ 是第 $j$ 个坐标单位向量，$f(t,y)$ 是求解器在该点已经算出的基线导数，因此形成一次 $J$ 需要 $n_x$ 次额外的右端求值。扰动按存储值施加：$q$ 中每个四元数的四个分量也各自作为普通标量加上 $\Delta_j$，不作单位球面投影，右端按被扰动后的存储值求值（位置导数映射同样按存储值使用四元数，见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.1 节）。所得的列因此是实现所定义的 $f$ 对该存储分量的偏导数，其中包含右端对非单位四元数的延拓方式，而不是单位四元数流形上的切向导数；对 $v$、$z$ 以及非四元数的位置坐标，两种理解一致。
+其中 $\mathbf e_j$ 是第 $j$ 个坐标单位向量，$f(t,y)$ 是该点的基线导数。扰动按存储值施加：$q$ 中每个四元数的四个分量也各自作为普通标量加上 $\Delta_j$，不作单位球面投影，右端按被扰动后的存储值求值（位置导数映射同样按存储值使用四元数，见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.1 节）。所得的列因此是实现所定义的 $f$ 对该存储分量的偏导数，其中包含右端对非单位四元数的延拓方式，而不是单位四元数流形上的切向导数；对 $v$、$z$ 以及非四元数的位置坐标，两种理解一致。
 
 增量 $\Delta_j$ 沿用 CVODE 内建稠密差商的尺度规则（见前引的 [CVODE 数学说明](https://sundials.readthedocs.io/en/latest/cvode/Mathematics_link.html)）：
 
@@ -189,9 +189,31 @@ $$
 
 这里 $U$ 是 CVODE 的单位舍入，双精度下为 `DBL_EPSILON`；$w_j$ 是求解器本步持有、在本批差分中固定的误差权重，按第 1.4 节由 `rtol` 与 `atol` 对本步的参考状态 $y^{(w)}$ 形成，该参考状态不必是差分所在的试算点，$\lVert\cdot\rVert_{\mathrm{WRMS}}$ 是同节的加权范数；$h$ 是当前内部步长；$\mu=1000$ 是定义增量下限 $\Delta_{\min}$ 的无量纲常数。第一项使增量正比于分量自身的量级，是单边差商在截断误差与舍入误差之间的常规折中；第二项防止 $y_j$ 接近零时增量随之消失：$\Delta_{\min}$ 以 $\lvert h\rvert\,\lVert f\rVert_{\mathrm{WRMS}}$ 度量一步内状态变化的加权量级，再经 $1/w_j=\operatorname{rtol}\lvert y^{(w)}_j\rvert+\operatorname{atol}_j$ 换算到第 $j$ 个分量的量纲。差商的分母是名义增量 $\Delta_j$，不是浮点求和后实际实现的增量；这一点与第 3.5 节 Radau5 核的做法不同。
 
-在实现上，这一差分有两条组织方式，二者按同一增量规则与同一分母定义同一个差分 Jacobian。一是 CVODE 稠密线性求解器的内建差商。二是 ORVD 的自有列提供者：[`dense_finite_difference_jacobian_provider.h`](../../../libs/integrators/src/dense_finite_difference_jacobian_provider.h) 的 `DenseFiniteDifferenceJacobianProvider` 只负责求各列的扰动导数 $f(t,y+\Delta_j\mathbf e_j)$，其系统实现是 [`system_continuous_state_backend.cc`](../../../libs/integrators/src/system_continuous_state_backend.cc) 的 `CalcPerturbedDerivatives`，它在独立的试算上下文中对每一列复制 $y$、加上 $\Delta_j$ 并调用第 1.1 节的完整右端；增量 $\Delta_j$、基线导数 $f(t,y)$ 与差商本身由 [`cvode_continuous_state_advancer.cc`](../../../libs/integrators/src/cvode_continuous_state_advancer.cc) 的 `EvaluateDenseJacobian` 按上式持有，提供者内不含任何差分公式。
+上面的差商默认基线与扰动点的导数出自同一个求值过程。右端含有迭代求解的子问题时，例如接触问题，同一个数学函数可以有不止一种求值过程：迭代方法不同，或者同一方法运行在不同的硬件上。各过程都在自己的停止条件下结束，所得的值彼此接近，却不逐位相同；它们之间的差不由迭代的容差直接给出，一般远大于舍入。记求解器推进时所用的求值过程为 $f$，各列扰动点所用的为 $g$。基线取自 $f$ 而扰动点取自 $g$ 时，差商分解为
 
-差分 Jacobian 不改变 BDF 非线性残差方程本身：$\mathcal F_{\mathrm{BDF}}$ 始终用精确的右端求值；但 $J$ 的误差会影响 modified Newton 迭代的收敛行为，有限精度、有限停止条件下得到的端点不保证完全相同，它也决定同一个 $J$ 可以复用多久。形成后的 $J$ 进入第 2.2 节的迭代矩阵，可在同一步的多次迭代以及相邻步之间复用，$\gamma_{\mathrm{BDF}}$ 改变时只需重新形成并分解 $I_{n_x}-\gamma_{\mathrm{BDF}}J$；何时重新差分由求解器的刷新策略决定，属于求解器设置。
+$$
+\frac{g(t,\,y+\Delta_j\mathbf e_j)-f(t,\,y)}{\Delta_j}
+=\frac{g(t,\,y+\Delta_j\mathbf e_j)-g(t,\,y)}{\Delta_j}
++\frac{g(t,\,y)-f(t,\,y)}{\Delta_j}.
+$$
+
+右端第一项是 $g$ 自身的差商。第二项是两种过程在同一点的差除以增量，与偏导数无关。把各列合起来，混用给差分矩阵添上一项
+
+$$
+\bigl[g(t,y)-f(t,y)\bigr]
+\begin{bmatrix}1/\Delta_1&\cdots&1/\Delta_{n_x}\end{bmatrix},
+$$
+
+它的秩至多为一：同一个向量 $g(t,y)-f(t,y)$ 按 $1/\Delta_j$ 进入每一列。增量按前述规则取得很小，对量级为一的分量，其第一项在双精度下约为 $1.5\times10^{-8}$；两种过程之间的差即使很小，除以增量之后也可能被放大到与偏导数相当，甚至更大。因此每一列差商的两端取自同一个过程，即对相同的输入给出相同浮点结果的求值，这一附加项随之消失：
+
+- $g$ 与 $f$ 是同一过程时，求解器在该点已经算出的 $f(t,y)$ 就是基线，形成一次 $J$ 需要 $n_x$ 次额外的右端求值；
+- $g$ 与 $f$ 不同时，先用 $g$ 在未扰动点求出基线 $g(t,y)$，各列再对它取差商，形成一次 $J$ 需要 $n_x+1$ 次额外的右端求值。
+
+后一种情形得到的是 $g$ 的差分近似，它与 $f$ 的差分近似一般不相同。BDF 的残差仍按 $f$ 求值，$J$ 只进入 modified Newton 的迭代矩阵，影响的是迭代的收敛，不是残差方程。两种情形下，增量 $\Delta_j$ 都按前述规则由求解器的基线导数 $f(t,y)$ 形成，它只提供尺度。第 3.5 节的 Radau5 核与第 4.3 节的 Newmark 迭代各自在同一个求值过程内取差分，两端本来同法。
+
+在实现上，这一差分有两条组织方式，二者使用同一增量规则与同一分母；各列与基线都由求解器自己的右端求值时，二者给出同一个差分矩阵。一是 CVODE 稠密线性求解器的内建差商，扰动点与基线都由求解器自己的右端求值。二是 ORVD 的自有列提供者：[`dense_finite_difference_jacobian_provider.h`](../../../libs/integrators/src/dense_finite_difference_jacobian_provider.h) 的 `DenseFiniteDifferenceJacobianProvider` 求各列的扰动导数；各列所用的求值过程与求解器的不同时，它先在未扰动点求出自己的基线，与各列一并交回。其系统实现是 [`system_continuous_state_backend.cc`](../../../libs/integrators/src/system_continuous_state_backend.cc) 的 `CalcPerturbedDerivatives`，它在独立的试算上下文中对每一列复制 $y$、加上 $\Delta_j$ 并调用第 1.1 节的完整右端。增量 $\Delta_j$ 与差商本身由 [`cvode_continuous_state_advancer.cc`](../../../libs/integrators/src/cvode_continuous_state_advancer.cc) 的 `EvaluateDenseJacobian` 按上式持有，基线取提供者交回的那一份，没有交回时取求解器的 $f(t,y)$；提供者内不含任何差分公式。
+
+差分 Jacobian 不改变 BDF 非线性残差方程本身：$\mathcal F_{\mathrm{BDF}}$ 始终用求解器的右端 $f$ 求值，不经差分；但 $J$ 的误差会影响 modified Newton 迭代的收敛行为，有限精度、有限停止条件下得到的端点不保证完全相同，它也决定同一个 $J$ 可以复用多久。形成后的 $J$ 进入第 2.2 节的迭代矩阵，可在同一步的多次迭代以及相邻步之间复用，$\gamma_{\mathrm{BDF}}$ 改变时只需重新形成并分解 $I_{n_x}-\gamma_{\mathrm{BDF}}J$；何时重新差分由求解器的刷新策略决定，属于求解器设置。
 
 ### 2.4 精度与稳定性
 

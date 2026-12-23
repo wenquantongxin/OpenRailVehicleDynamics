@@ -47,7 +47,8 @@ WheelProfileControlNodes Rescan(const ProfilePoints& authored, double step) {
     const NaturalCubicSpline y(chord, lateral), z(chord, vertical);
     WheelProfileControlNodes nodes;
     nodes.total_arc_length_meters = EstimateLength(y, z);
-    // SIMPACK uses one more segment on a wheel than on a rail of the same length.
+    // For comparison with SIMPACK, use one more segment for the wheel than for
+    // the rail at the same estimated length and rescan step.
     const double segments = std::floor(nodes.total_arc_length_meters / step) +
                             (authored.role() == ProfileRole::kWheel ? 1 : 0);
     if (!(segments >= 1 && segments < static_cast<double>(nodes.lateral_meters.max_size()))) {

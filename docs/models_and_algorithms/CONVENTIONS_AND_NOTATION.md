@@ -66,33 +66,42 @@ $$
 
 轮轨型面的横向坐标沿轨道右侧为正，竖向坐标向下为正。侧号记为 $\varsigma$：右侧 $\varsigma=+1$，左侧 $\varsigma=-1$（`WheelSide`）。资产点列经 `ResolveForSide` 变成物理侧点列：两侧都按横向坐标升序重排，右侧保留作者书写的横向符号，左侧先做横向镜像。作者点列允许递减书写，因此右侧的顺序同样可能改变。代码落点见 [`profile_points.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/profile_points.h) 的 `ProfilePoints::ResolveForSide`。
 
-不旋转的轮型面系 W 采用 `[周向 x，横向 y，径向向下 z]`。其原点位于车轴上的型面基准，姿态不包含车轮自旋；轴对称型面的几何不随自旋改变。字母 `P` 专用于接触力的轮侧作用点；它由接触组装中的换点约定定义，不默认等同于未变形回转面上的精确材料点。
+不旋转的轮型面系 W 采用 `[周向 x，横向 y，径向向下 z]`。其原点位于车轴上的型面基准，即该侧标称滚动圆的圆心，姿态不包含车轮自旋；轴对称型面的几何不随自旋改变。
 
-位姿归约与型面放置链中的轨底坡幅值记为 $\phi_c$，是一个正数；某一侧钢轨按侧带符号的轨底坡滚转为
+位姿归约与型面放置链中的轨底坡幅值记为 $\phi_c$，以钢轨向轨道中心倾斜为正；某一侧钢轨按侧带符号的轨底坡滚转为
 
 $$
 \phi_r=-\varsigma\,\phi_c
 $$
 
-即右侧钢轨向轨道中心倾斜，在横向向右、竖向向下的约定下是绕纵轴的负滚转（`RailGaugeDatum::roll_radians`）。左右横向基准和轨距面偏移只有在作者轨型关于其自身横向零点 $y=0$ 镜像对称时才互为镜像；这不是任意轨型的无条件性质。代码落点见 [`rail_gauge_datum.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/rail_gauge_datum.h) 的 `ComputeRailGaugeDatum`。
+即 $\phi_c>0$ 时右侧钢轨向轨道中心倾斜，在横向向右、竖向向下的约定下是绕纵轴的负滚转（`RailGaugeDatum::roll_radians`）。轨距基准只在右轨上构造一次，左轨取其精确镜像：左右轨距面偏移相等，横向基准与滚转互为相反数。代码落点见 [`rail_gauge_datum.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/rail_gauge_datum.h) 的 `LayRailProfile` 与 `ComputeRailGaugeDatum`。
 
-### 2.4 钢轨侧参考系与型面放置
+### 2.4 钢轨型面系与型面放置
 
-轨底坡系 $T_c$ 是位姿标量编码与二维接触几何使用的横截面参考系。它相对当前轨型系 T 含按侧带符号的轨底坡滚转 $\phi_r$ 与滚转不平顺 $\phi_\epsilon$ 之和：
+钢轨型面系 $T_\ell$ 是放置到空间的钢轨横截面自身的轴系：它的 $y$–$z$ 平面是二维接触几何比较轮、轨两条型面曲线的横截面，$x$ 轴是该处钢轨的纵向。位姿标量、接触几何中的高度与穿透、钢轨材料参考点和接触坐标系都以这一个坐标系为准。
 
-$$
-R_{TT_c}=R_x(\phi_r+\phi_\epsilon)
-$$
-
-轮、轨型面基准之间的横竖分离、二维接触几何中的高度比较，以及竖向穿透与其法向投影，都按这个横截面参考表达。$T_c$ 不是钢轨型面在三维空间中的完整放置系：钢轨型面的放置原点另记为 $\mathbf o_c$，由名义轨型原点先绕轨型系 $x$ 轴转 $\phi_\epsilon$、再叠加横向与竖向不平顺 $y_\epsilon$、$z_\epsilon$ 以及按侧带符号的半轨距变窄量 $\pm g_\epsilon/2$ 得到；放置姿态记为 $R_{T\mathrm{rail}}$。后者除轨底坡与滚转不平顺外还含方向与高低不平顺的两个斜率角，并含承载站位与有效型面站位两处轨型系之间的姿态差，因此不能写成 $R_{TT_c}$。
-
-局部切向钢轨系 $T_\ell$ 是位姿滚转提取所用的另一个参考系；它在轨底坡与滚转不平顺的姿态之上再叠加两个由不平顺空间斜率形成的角：由该侧横向坡度 $y_\epsilon'\pm g_\epsilon'/2$ 形成的方向不平顺角 $\psi_\epsilon$ 与由竖向坡度 $z_\epsilon'$ 形成的高低不平顺角 $\theta_\epsilon$，
+钢轨截面取在该侧自己的截面站位 $s_e$ 上。在该站位的轨型系中，不平顺给出截面的位移与姿态，名义基准随之转动，轨底坡再使型面绕自身基准转动：
 
 $$
-R_{TT_\ell}=R_z(\psi_\epsilon)R_y(\theta_\epsilon)R_x(\phi_r+\phi_\epsilon)
+\mathbf o_c^{(s_e)}=\begin{bmatrix}0\\ y_\epsilon-\varsigma g_\epsilon/2\\ z_\epsilon\end{bmatrix}
++Q\begin{bmatrix}0\\y_r\\z_r\end{bmatrix},
+\qquad
+R_{T(s_e)T_\ell}=Q\,R_x(\phi_r),
+\qquad
+Q=R_z(\widehat\psi_\epsilon)\,R_y(\widehat\theta_\epsilon)\,R_x(\phi_\epsilon).
 $$
 
-其中 $\theta_\epsilon$ 的符号取法使钢轨沿站位下降对应绕 $+y$ 的负转角。在位姿归约内，$T_\ell$ 只用于度量位姿滚转 $\varphi$，横竖分离不在其中度量；两个不平顺斜率为零时，同一站位上的 $T_\ell$ 与 $T_c$ 重合。两角的构造见[轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。
+$y_r$ 是由轨距基准给出的型面原点横向基准，$z_r$ 是该轮轨接口的名义钢轨竖向偏移，沿 $+z$ 为正。方向不平顺角由该侧横向坡度形成，高低不平顺角由竖向坡度形成：
+
+$$
+\widehat\psi_\epsilon=\arctan\!\left(y_\epsilon'-\varsigma\frac{g_\epsilon'}{2}\right),
+\qquad
+\widehat\theta_\epsilon=-\arctan z_\epsilon'.
+$$
+
+$\widehat\theta_\epsilon$ 的负号使钢轨沿站位下降对应绕 $+y$ 的负转角。$y_\epsilon$、$z_\epsilon$、$g_\epsilon$、$\phi_\epsilon$ 与坡度 $y_\epsilon'$、$z_\epsilon'$、$g_\epsilon'$ 都在 $s_e$ 处取值。轨距不平顺既把该侧截面向中心线平移 $g_\epsilon/2$，又以坡度 $g_\epsilon'/2$ 进入该侧的方向不平顺角；侧滚不平顺只以角度 $\phi_\epsilon$ 进入 $Q$，它的坡度不进入放置。
+
+轮轨接口的载体是它的站位参考刚体，不旋转的轮型面系 W 的姿态取自载体：刚性轮对的载体是轮对，独立旋转车轮的载体是车轴体。载体原点在中心线上的投影站位记为 $s_c$。轮轨各量所用的轨型系 T 取在 $s_c$ 上，$s_e$ 处的原点与姿态再经两处站位的轨型系换到 T，所得放置原点记为 $\mathbf o_c$，放置姿态记为 $R_{TT_\ell}$。无不平顺且坡度与超高不变的直线上 $R_{TT_\ell}=R_x(\phi_r)$。完整构造与截面站位的确定见[轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。
 
 ### 2.5 平面曲率、纵坡与超高
 
@@ -110,56 +119,54 @@ $$
 
 `ContactPoseScalars` 用四个标量描述轮型面相对轨型面的内禀几何位姿：滚转 $\varphi$、冲角 $\beta$、横向偏移 $d_y$ 和竖向抬升 $d_z^{\uparrow}$。竖向抬升向上为正，是本项目 `+z` 向下约定中唯一反向的位移正号。代码定义见 [`wheel_rail_pose.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) 的 `ContactPoseScalars`。
 
-这四个量在轮、轨型面基准之间度量，不等同于两个刚体原点之间的平移或完整相对姿态。轮、轨型面基准之间的横竖分离在轨底坡系 $T_c$ 中度量；两个偏移 $d_y$、$d_z^{\uparrow}$ 由该分离再经一次含滚转 $\varphi$ 的自逆反射编码得到，只有 $\varphi=0$ 时 $d_y$ 才等于 $T_c$ 中的横向分离、$d_z^{\uparrow}$ 才等于 $T_c$ 中竖向分离的反号，编码式见[轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。滚转 $\varphi$ 相对局部切向钢轨系 $T_\ell$ 度量。冲角 $\beta$ 是轮对摇头与方向不平顺所给局部钢轨方向之差；实现以 $\operatorname{atan2}(\dot\eta_y,\dot s)$ 形成该方向角。它不是某个旋转矩阵的单一欧拉角分量。
+这四个量在轮型面基准与钢轨型面系之间度量，不等同于两个刚体原点之间的平移或完整相对姿态。把车轴方向与轮型面基准表达到钢轨型面系 $T_\ell$ 中：滚转 $\varphi$ 是车轴在钢轨横截面内的投影相对截面横轴的倾角，冲角 $\beta$ 是车轴偏离该横截面的角。二者等于姿态 $R_{T_\ell W}=R_{TT_\ell}^{\mathsf T}R_{TW}$ 按第 4.4 节 X-Z-Y 顺序解析出的滚转与摇头；该解析的俯仰是绕车轴的转动，不进入位姿标量。参考系是钢轨型面系而不是轨型系 T，所以二者一般不等于轮型面系相对 T 的滚转与摇头。
+
+自轮型面基准出发，沿钢轨横截面内垂直于车轴投影并指向下方的方向量出标称滚动半径 $r_0$，得到标称滚动圆上的一点，称为标称滚动圆的最低点。它的横、竖坐标经一次含滚转 $\varphi$ 的自逆反射编码为两个偏移 $d_y$、$d_z^{\uparrow}$；只有 $\varphi=0$ 时 $d_y$ 才等于该点的横坐标、$d_z^{\uparrow}$ 才等于其竖坐标的反号。编码式见[轮轨位姿归约与不平顺输入](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)。
 
 ### 2.7 接触几何中的高度与穿透
 
-接触几何把轮面高度与轨面高度写在轨底坡系 $T_c$ 的同一个横截面坐标中。设 $z_r(Y)$ 为钢轨横截面高度，$H(Y)$ 为轮面投影到该横截面所得的单值上包络，竖向互穿函数为
+接触几何把轮面高度与轨面高度写在钢轨型面系 $T_\ell$ 的同一个横截面坐标中。设 $z_r(Y)$ 为钢轨横截面高度，$H(Y)$ 为轮面投影到该横截面所得的单值包络，竖向互穿函数为
 
 $$
 g(Y)=H(Y)-z_r(Y)
 $$
 
-$g>0$ 表示未变形曲面发生几何互穿；接触判定另取一个间隙阈值 $\epsilon$，判据是严格不等式 $g>\epsilon$，见[接触几何](wheel_rail_contact/CONTACT_GEOMETRY.md)。此处的 $H(Y)$ 是投影上包络，与第 2.5 节的 Hermite 混合多项式 $H(\xi)$ 不是同一函数；此处的 $g(Y)$ 以横截面横坐标为自变量，与第 2.1 节以站位为自变量的纵坡 $g(s)$ 也不是同一个量。
+$g>0$ 表示未变形曲面发生几何互穿，也是接触的判据：每个使 $g>0$ 的极大连通区间是一个接触斑，见[接触几何](wheel_rail_contact/CONTACT_GEOMETRY.md)。此处的 $H(Y)$ 是投影包络，与第 2.5 节的 Hermite 混合多项式 $H(\xi)$ 不是同一函数；此处的 $g(Y)$ 以横截面横坐标为自变量，与第 2.1 节以站位为自变量的纵坡 $g(s)$ 也不是同一个量；此处的 $z_r(Y)$ 是轨面高度函数，与第 2.4 节的名义钢轨竖向偏移 $z_r$ 也不是同一个量。
 
-竖向穿透 $\delta_v$（`vertical_penetration_meters`）是沿 $T_c$ 竖向的最深重叠；法向穿透 $\delta_n$（`normal_penetration_meters`）是同一深度在局部轨面法向上的投影；等效穿透 $\delta_{\mathrm{eq}}$（`equivalent_penetration_meters`）是法向力律实际使用的穿透。
+竖向穿透 $\delta_v$（`vertical_penetration_meters`）是沿 $T_\ell$ 竖向的最深重叠；法向穿透 $\delta_n$（`normal_penetration_meters`）是同一深度在局部轨面法向上的投影；等效穿透 $\delta_{\mathrm{eq}}$（`equivalent_penetration_meters`）是法向力律实际使用的穿透。
 
-每个斑保留两种角：公法线角 $\gamma$（`common_normal_angle_radians`）用于纵向尺度构造，几何接触角 $\alpha_{\mathrm{geom}}$（`rail_slope_angle_radians`）是接触坐标系角的几何部分，第 2.8 节在其上叠加滚转不平顺后得到接触坐标系和力的表达系。两者不能互换。轨面在斑形心处的自身坡角记为 $\alpha_r$，是接触几何的内部量。
+每个斑保留三种角。轨面在斑形心处的自身坡角 $\alpha_r$（`rail_profile_slope_angle_radians`）在钢轨型面系内度量，接触坐标系由它构造，见第 2.8 节。公法线角 $\gamma=\alpha_r-\varphi$（`common_normal_angle_radians`）是轨面法向相对轮型面轴系的倾角，用于把形心换算到轮上的位置。名义截面坡角 $\alpha=\alpha_r-\varsigma c_r$（`rail_slope_angle_radians`）在 $\alpha_r$ 上叠加接触几何自带的名义轨底坡幅值 $c_r$（`ContactGeometryConfiguration::rail_cant_radians`），只作报告。三者不能互换。
 
 滚动半径使用小写字母：标称滚动半径记为 $r_0$（`nominal_rolling_radius_meters`），接触处的局部滚动半径记为 $r$（`rolling_radius_meters`）。旋转矩阵使用大写 $R$；材料参考点 `R` 只作为点标号或位置向量下标出现。
 
 ### 2.8 接触坐标系 C
 
-接触坐标系 C 相对轨型系 T 只绕纵向轴转过接触坐标系角 $\alpha_C$：
+接触坐标系 C 由钢轨型面系绕其纵轴转过轨面自身坡角得到：
 
 $$
-R_{TC}=
+R_{TC}=R_{TT_\ell}\,R_x(\alpha_r),
+\qquad
+R_x(\alpha_r)=
 \begin{bmatrix}
 1&0&0\\
-0&\cos\alpha_C&-\sin\alpha_C\\
-0&\sin\alpha_C&\cos\alpha_C
+0&\cos\alpha_r&-\sin\alpha_r\\
+0&\sin\alpha_r&\cos\alpha_r
 \end{bmatrix}
 $$
 
-其第三轴是接触法向。接触几何链另以 $c_r$ 记自身采用的轨底坡幅值（`ContactGeometryConfiguration::rail_cant_radians`），于是接触几何的输出角为
+其第一轴是钢轨的纵向，第三轴是接触法向，指入钢轨。钢轨型面系已含铺设所用的轨底坡 $\phi_r=-\varsigma\phi_c$、不平顺与线路在截面站位的姿态，接触坐标系因此是一个三维姿态。无不平顺且坡度与超高不变的直线上，它退化为绕轨型系纵轴的纯滚转 $R_x(\phi_r+\alpha_r)$。逐斑报告的接触坐标系角 $\alpha_C$ 是接触法向 $\mathbf n_T$ 在轨型系横截面内的倾角：
 
 $$
-\alpha_{\mathrm{geom}}=\alpha_r-\varsigma c_r.
+\alpha_C=\operatorname{atan2}(-n_{T,y},\,n_{T,z}).
 $$
 
-接触坐标系在其上再加该站位的滚转不平顺 $\phi_\epsilon$：
+上述直线上 $\alpha_C=\phi_r+\alpha_r$。法向、接触力与蠕滑率都在 C 中表达。铺设轨底坡幅值 $\phi_c$ 进入钢轨型面系，从而进入接触坐标系；接触几何自带的 $c_r$ 只进入第 2.7 节的报告角 $\alpha$。二者代表相同类型的几何角，各自独立给定，不能在推导中直接视为同一个数。
 
-$$
-\alpha_C=\alpha_{\mathrm{geom}}+\phi_\epsilon,\qquad R_{TC}=R_x(\alpha_C).
-$$
-
-法向、接触力与蠕滑率都在由 $\alpha_C$ 构造的 C 中表达。当前实现有意分别保存 $c_r$ 与位姿链的 $\phi_c$；二者代表相同类型的几何角，但不能在推导中直接视为同一个数。公法线角 $\gamma$ 则由接触几何在消去配对滚转与冲角后形成，用于纵向尺度构造；它与 $\alpha_C$ 不是同一个角。
-
-纵向与横向蠕滑率记为 $\xi_x$、$\xi_y$（`longitudinal`、`lateral`），自旋蠕滑率记为 $\xi_{sp}$（`spin_per_meter`），单位为 $\mathrm{m}^{-1}$；三者与切向力都在 C 中表达。`ContactFrame` 与 `Creepages` 的代码定义见 [`contact_creepage.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h)。$\alpha_C$ 的合成见 [`wheel_rail_contact_model.cc`](../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc)，$R_{TC}$ 的构造实现见 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc) 的 `MakeContactFrame`。
+纵向与横向蠕滑率记为 $\xi_x$、$\xi_y$（`longitudinal`、`lateral`），自旋蠕滑率记为 $\xi_{sp}$（`spin_per_meter`），单位为 $\mathrm{m}^{-1}$；三者与切向力都在 C 中表达。`ContactFrame` 与 `Creepages` 的代码定义见 [`contact_creepage.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h)，$R_{TC}$ 的构造实现见 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc) 的 `MakeContactFrame`，$\alpha_C$ 的形成见 [`wheel_rail_contact_model.cc`](../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc)。
 
 ### 2.9 轨道不平顺的表达系
 
-轨道不平顺以四个分量在轨型系中表达，自变量仍为站位 $s$：横向位移 $y_\epsilon$ 向右为正，竖向位移 $z_\epsilon$ 向下为正，轨距变窄量 $g_\epsilon$ 以正值表示变窄且左右轨各向中心线移动一半，滚转角 $\phi_\epsilon$ 绕 $+x$ 正转使右轨下沉。下标 $\epsilon$ 标明不平顺量，把它们与第 2.1 节的纵坡 $g$ 和第 2.2 节的超高角 $\phi$ 区分开；谱文档在自身范围内把这四个量写作 $y$、$z$、$g$、$\phi$。四个分量的谱、生成与左右轨施加见[轨道不平顺谱及其空间随机实现](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.md)。空间斜率乘以站位速率形成相应的采样变化率；该变化率描述车辆沿固定空间场取样，不自动等同于钢轨材料点速度。
+轨道不平顺以四个分量在轨型系中表达，自变量仍为站位 $s$：横向位移 $y_\epsilon$ 向右为正，竖向位移 $z_\epsilon$ 向下为正，轨距变窄量 $g_\epsilon$ 以正值表示变窄且左右轨各向中心线移动一半，侧滚角 $\phi_\epsilon$ 绕 $+x$ 正转使右轨下沉。下标 $\epsilon$ 标明不平顺量，把它们与第 2.1 节的纵坡 $g$ 和第 2.2 节的超高角 $\phi$ 区分开；谱文档在自身范围内把这四个量写作 $y$、$z$、$g$、$\phi$。四个分量的谱、生成与左右轨施加见[轨道不平顺谱及其空间随机实现](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.md)。四个分量的值以及横向、竖向与轨距三个分量的坡度只进入钢轨截面站位的确定与截面的放置，见第 2.4 节；钢轨是固定在空间中的几何，不平顺不产生钢轨材料点速度。
 
 ## 3. 站位、弧长与速率
 
@@ -170,7 +177,7 @@ $$
 \dot\ell=\sqrt{1+g^2}\,\dot s
 $$
 
-因此非零纵坡上，平面站位速率 $\dot s$ 与三维路径速率 $\dot\ell$ 不可互换。位姿归约中的方向角以 $\dot s$ 为基准；当前蠕滑实现使用三维路径速率形成参考速度。具体映射分别见 [`wheel_rail_pose.cc`](../../libs/wheel_rail_contact/src/wheel_rail_pose.cc) 与 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc)。
+因此非零纵坡上，平面站位速率 $\dot s$ 与三维路径速率 $\dot\ell$ 不可互换。载体相对轨型系的角速度以 $\dot s$ 形成；蠕滑的参考速度使用三维路径速率。具体映射分别见 [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) 与 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc)。
 
 轨型系随站位的角变化率记为 $\boldsymbol\omega_{IT}$，即在 I 中表达，并满足
 
@@ -245,7 +252,7 @@ $$
 
 $q$ 和 $v$ 分别为广义位置和广义速度。其余随系统一同积分的连续状态称为内变量，合记为 $z$。每个分量的物理含义、单位、正号与演化方程由相应的模型给出。
 
-时间、投影种子与保持输入单独存储。保持输入在相邻两次输入事件之间取常值，不参与连续状态的积分。
+时间、投影种子、名义力、名义钢轨偏移与保持输入单独存储，都不参与连续状态的积分。保持输入在相邻两次输入事件之间取常值。名义力与名义钢轨偏移的定义见[起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)第 5 节。
 
 ### 5.2 扳手的取矩点与表达系
 
@@ -257,7 +264,7 @@ $$
 
 改变表达系与改变取矩点是两个不同运算。
 
-轮轨相互作用以成对扳手表示；在同一取矩点和表达系中，两半的力与力矩互为相反数。轮侧力作用点 `P` 与计算相对速度所用的轨面材料参考点 `R` 是不同的点，其位置向量分别写作 $\mathbf x_P$、$\mathbf x_R$，以免与旋转矩阵 $R$ 混淆。
+轮轨相互作用以成对扳手表示；在同一取矩点和表达系中，两半的力与力矩互为相反数。默认的接触模型中，接触力的作用点与计算相对速度所用的点是同一个点，即未变形轨面上的材料参考点 `R`；其位置向量写作 $\mathbf x_R$，以免与旋转矩阵 $R$ 混淆。其他接触理论可以交回各自的作用点，见[单轮接触模型组装与成对扳手](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.md)第 7.2 节。
 
 ### 5.3 逆动力学符号
 
@@ -304,8 +311,8 @@ $\tau_{\mathrm{gravity}}$ 和 $\tau_{\mathrm{damping}}$ 表示施加在系统上
 | 型面 | profile | `ProfilePoints` |
 | 轨距基准 | rail gauge datum | `RailGaugeDatum` |
 | 轨底坡 | rail cant | `rail_cant_radians` |
-| 轨底坡系 | rail-cant frame | — |
-| 局部切向钢轨系 | local tangential rail frame | — |
+| 钢轨型面系 | rail profile frame | `RailProfileFrame` |
+| 名义钢轨偏移 | nominal rail offset | `nominal_rail_offsets_meters` |
 | 方向不平顺角 | alignment angle | — |
 | 高低不平顺角 | vertical irregularity angle | — |
 | 冲角 | angle of attack | `ContactPoseScalars::yaw_radians` |
@@ -314,7 +321,8 @@ $\tau_{\mathrm{gravity}}$ 和 $\tau_{\mathrm{damping}}$ 表示施加在系统上
 | 法向穿透 | normal penetration | `normal_penetration_meters` |
 | 等效穿透 | equivalent penetration | `equivalent_penetration_meters` |
 | 公法线角 | common-normal angle | `common_normal_angle_radians` |
-| 接触坐标系角 | contact-frame angle | `rail_slope_angle_radians` |
+| 轨面自身坡角 | rail profile slope angle | `rail_profile_slope_angle_radians` |
+| 接触坐标系角 | contact-frame angle | `contact_frame_angle_radians` |
 | 接触坐标系 | contact frame | `ContactFrame` |
 | 纵向蠕滑率 | longitudinal creepage | `longitudinal` |
 | 横向蠕滑率 | lateral creepage | `lateral` |

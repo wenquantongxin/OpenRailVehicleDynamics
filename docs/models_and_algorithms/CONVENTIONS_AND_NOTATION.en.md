@@ -66,33 +66,42 @@ Positive curvature turns right. Upward grade is positive, hence $dz/ds=-g$.
 
 The lateral coordinate of a wheel or rail profile is positive to the right of the track and its vertical coordinate is positive downward. The side sign is $\varsigma$: $+1$ for the right side and $-1$ for the left (`WheelSide`). An authored point list becomes a physical-side list through `ResolveForSide`: both sides are sorted into ascending lateral order, the right side retaining the authored lateral sign and the left side being mirrored laterally first. An authored list may be written in descending order, so the ordering of the right side can change as well. The code location is [`profile_points.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/profile_points.h), in `ProfilePoints::ResolveForSide`.
 
-The non-spinning wheel-profile frame W uses `[circumferential x, lateral y, radial-down z]`. Its origin is the profile datum on the axle, and its orientation excludes wheel spin because the geometry of an axisymmetric profile is unchanged by spin. The letter `P` is reserved for the wheel-side application point of the contact force. It is defined by the wrench-reduction convention in the assembly model and is not assumed to be an exact material point on the undeformed surface of revolution.
+The non-spinning wheel-profile frame W uses `[circumferential x, lateral y, radial-down z]`. Its origin is the profile datum on the axle, that is, the center of that side's nominal rolling circle, and its orientation excludes wheel spin because the geometry of an axisymmetric profile is unchanged by spin.
 
-The rail-cant magnitude used by pose reduction and profile placement is $\phi_c$, a positive number, and the signed cant roll of one rail of the pair is
+The rail-cant magnitude used by pose reduction and profile placement is $\phi_c$, positive when the rail leans toward the track center, and the signed cant roll of one rail of the pair is
 
 $$
 \phi_r=-\varsigma\,\phi_c
 $$
 
-that is, the right rail leans toward the track center, which with the lateral axis pointing right and the vertical axis pointing down is a negative roll about the longitudinal axis (`RailGaugeDatum::roll_radians`). The lateral datum and gauge-face offset mirror between sides only when the authored rail profile is itself mirror-symmetric about its own lateral zero $y=0$; this is not an unconditional property of an arbitrary profile. The code location is [`rail_gauge_datum.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/rail_gauge_datum.h), in `ComputeRailGaugeDatum`.
+that is, for $\phi_c>0$ the right rail leans toward the track center, which with the lateral axis pointing right and the vertical axis pointing down is a negative roll about the longitudinal axis (`RailGaugeDatum::roll_radians`). The rail gauge datum is constructed once, on the right rail, and the left rail takes its exact mirror image: the gauge-face offsets of the two sides are equal, and the lateral datums and the rolls are negatives of one another. The code location is [`rail_gauge_datum.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/rail_gauge_datum.h), in `LayRailProfile` and `ComputeRailGaugeDatum`.
 
-### 2.4 Rail-side reference frames and profile placement
+### 2.4 Rail profile frame and profile placement
 
-The rail-cant frame $T_c$ is the cross-sectional reference used to encode the pose scalars and solve the two-dimensional contact geometry. Relative to the current track frame T, it contains the sum of the side-signed rail-cant roll $\phi_r$ and the roll irregularity $\phi_\epsilon$:
+The rail profile frame $T_\ell$ is the rail cross-section's own axis system as placed in space: its $y$–$z$ plane is the cross-section in which two-dimensional contact geometry compares the wheel and rail profile curves, and its $x$ axis is the longitudinal direction of the rail at that location. The pose scalars, the heights and penetration in contact geometry, the rail material reference point and the contact frame all refer to this one frame.
 
-$$
-R_{TT_c}=R_x(\phi_r+\phi_\epsilon)
-$$
-
-The lateral and vertical separation between the wheel and rail profile datums, the height comparison in the two-dimensional contact geometry and the vertical penetration together with its projection onto the normal are all expressed in this cross-sectional reference. The frame $T_c$ is not the rail profile's complete placement in three-dimensional space: the placed profile origin is written $\mathbf o_c$ and is obtained by rotating the nominal profile origin about the track $x$ axis by $\phi_\epsilon$ and adding the lateral and vertical irregularities $y_\epsilon$, $z_\epsilon$ together with the side-signed half gauge narrowing $\pm g_\epsilon/2$; its attitude is $R_{T\mathrm{rail}}$. In addition to rail cant and roll irregularity, that attitude contains the alignment and vertical-irregularity slope angles and the attitude difference between the track frames at the carrier station and the effective profile station; it therefore cannot be written as $R_{TT_c}$.
-
-The local tangential rail frame $T_\ell$ is a second reference used to extract pose roll. On top of the rail-cant and roll-irregularity attitude it adds two angles formed from the spatial irregularity slopes, the alignment angle $\psi_\epsilon$ formed from that rail's lateral slope $y_\epsilon'\pm g_\epsilon'/2$ and the vertical irregularity angle $\theta_\epsilon$ formed from the vertical slope $z_\epsilon'$:
+The rail section is taken at that side's own section station $s_e$. In the track frame at that station, the irregularity gives the displacement and attitude of the section, the nominal datum turns with it, and rail cant then turns the profile about its own datum:
 
 $$
-R_{TT_\ell}=R_z(\psi_\epsilon)R_y(\theta_\epsilon)R_x(\phi_r+\phi_\epsilon)
+\mathbf o_c^{(s_e)}=\begin{bmatrix}0\\ y_\epsilon-\varsigma g_\epsilon/2\\ z_\epsilon\end{bmatrix}
++Q\begin{bmatrix}0\\y_r\\z_r\end{bmatrix},
+\qquad
+R_{T(s_e)T_\ell}=Q\,R_x(\phi_r),
+\qquad
+Q=R_z(\widehat\psi_\epsilon)\,R_y(\widehat\theta_\epsilon)\,R_x(\phi_\epsilon).
 $$
 
-The sign of $\theta_\epsilon$ is taken so that a rail descending along the station is a negative rotation about $+y$. Within pose reduction, $T_\ell$ is used only to measure the pose roll $\varphi$; the lateral and vertical separation is not measured in it. When both irregularity slopes vanish, $T_\ell$ coincides with $T_c$ at the same station. The construction of the two angles is given in [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md).
+Here $y_r$ is the lateral datum of the profile origin given by the rail gauge datum, and $z_r$ is the nominal rail vertical offset of that wheel-rail interface, positive along $+z$. The alignment angle is formed from that side's lateral slope and the vertical irregularity angle from the vertical slope:
+
+$$
+\widehat\psi_\epsilon=\arctan\!\left(y_\epsilon'-\varsigma\frac{g_\epsilon'}{2}\right),
+\qquad
+\widehat\theta_\epsilon=-\arctan z_\epsilon'.
+$$
+
+The minus sign of $\widehat\theta_\epsilon$ makes a rail descending along the station a negative rotation about $+y$. The values $y_\epsilon$, $z_\epsilon$, $g_\epsilon$, $\phi_\epsilon$ and the slopes $y_\epsilon'$, $z_\epsilon'$, $g_\epsilon'$ are all taken at $s_e$. The gauge irregularity both translates that side's section by $g_\epsilon/2$ toward the centerline and enters that side's alignment angle through the slope $g_\epsilon'/2$; the roll irregularity enters $Q$ through the angle $\phi_\epsilon$ alone, and its slope does not enter the placement.
+
+The carrier of a wheel-rail interface is its station-reference rigid body, from which the attitude of the non-spinning wheel-profile frame W is taken: for a rigid wheelset the carrier is the wheelset, and for independently rotating wheels it is the axle body. The station at which the carrier origin projects onto the centerline is written $s_c$. The track frame T used by the wheel-rail quantities is taken at $s_c$, and the origin and attitude at $s_e$ are then converted to T through the track frames at the two stations; the resulting placed origin is written $\mathbf o_c$ and the placed attitude $R_{TT_\ell}$. On a straight line without irregularity and with constant grade and superelevation, $R_{TT_\ell}=R_x(\phi_r)$. The complete construction and the determination of the section station are given in [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md).
 
 ### 2.5 Planar curvature, grade and superelevation
 
@@ -110,56 +119,54 @@ Applied to a curvature transition, it gives a Bloss-type curvature law; it is no
 
 `ContactPoseScalars` describes the intrinsic pose of the wheel profile relative to the rail profile through four scalars: roll $\varphi$, angle of attack $\beta$, lateral offset $d_y$ and vertical raise $d_z^{\uparrow}$. Vertical raise is positive upward, the only displacement sign here that runs opposite to the project's downward-positive `+z` convention. The code definition is in [`wheel_rail_pose.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h), in `ContactPoseScalars`.
 
-These quantities are measured between the wheel and rail profile datums. They are neither the translation between two rigid-body origins nor a complete relative attitude. The lateral and vertical separation between the wheel and rail profile datums is measured in the rail-cant frame $T_c$; the two offsets $d_y$ and $d_z^{\uparrow}$ are obtained from that separation through one further self-inverse reflection involving the roll $\varphi$, so only at $\varphi=0$ does $d_y$ equal the lateral separation in $T_c$ and $d_z^{\uparrow}$ the negated vertical separation in $T_c$; the encoding is given in [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md). The roll $\varphi$ is measured against the local tangential rail frame $T_\ell$. The angle of attack $\beta$ is the wheelset yaw less the local rail direction supplied by the alignment irregularity; the implementation forms that direction as $\operatorname{atan2}(\dot\eta_y,\dot s)$. It is not a single Euler-angle component of a rotation matrix.
+These quantities are measured between the wheel profile datum and the rail profile frame. They are neither the translation between two rigid-body origins nor a complete relative attitude. With the axle direction and the wheel profile datum expressed in the rail profile frame $T_\ell$, the roll $\varphi$ is the inclination, relative to the lateral axis of the section, of the projection of the axle onto the rail cross-section, and the angle of attack $\beta$ is the angle by which the axle departs from that cross-section. The two equal the roll and yaw that the X-Z-Y resolution of Section 4.4 gives for the attitude $R_{T_\ell W}=R_{TT_\ell}^{\mathsf T}R_{TW}$; the pitch of that resolution is a rotation about the axle and does not enter the pose scalars. The reference is the rail profile frame and not the track frame T, so the two are in general not the roll and yaw of the wheel-profile frame relative to T.
+
+Laying off the nominal rolling radius $r_0$ from the wheel profile datum, along the direction that lies in the rail cross-section, is perpendicular to the projection of the axle and points downward, gives a point on the nominal rolling circle, called the lowest point of the nominal rolling circle. Its lateral and vertical coordinates are encoded as the two offsets $d_y$ and $d_z^{\uparrow}$ through one self-inverse reflection involving the roll $\varphi$; only at $\varphi=0$ does $d_y$ equal the lateral coordinate of that point and $d_z^{\uparrow}$ its negated vertical coordinate. The encoding is given in [Wheel-rail pose reduction and irregularity inputs](wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.en.md).
 
 ### 2.7 Heights and penetration in contact geometry
 
-Contact geometry writes the wheel and rail heights in one cross-sectional coordinate system, that of the rail-cant frame $T_c$. With $z_r(Y)$ the rail cross-sectional height and $H(Y)$ the single-valued upper envelope of the wheel surface projected onto that cross-section, the vertical overlap function is
+Contact geometry writes the wheel and rail heights in one cross-sectional coordinate system, that of the rail profile frame $T_\ell$. With $z_r(Y)$ the rail cross-sectional height and $H(Y)$ the single-valued envelope of the wheel surface projected onto that cross-section, the vertical overlap function is
 
 $$
 g(Y)=H(Y)-z_r(Y)
 $$
 
-$g>0$ denotes geometric interpenetration of the undeformed surfaces; contact detection applies a further gap threshold $\epsilon$ as the strict inequality $g>\epsilon$, given in [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md). The $H(Y)$ here is that projected envelope and is not the same function as the Hermite blending polynomial $H(\xi)$ of Section 2.5; likewise $g(Y)$ takes the cross-sectional lateral coordinate as its argument and is not the grade $g(s)$ of Section 2.1, which takes station.
+$g>0$ denotes geometric interpenetration of the undeformed surfaces and is also the criterion for contact: each maximal connected interval on which $g>0$ is one contact patch, as given in [Contact geometry](wheel_rail_contact/CONTACT_GEOMETRY.en.md). The $H(Y)$ here is that projected envelope and is not the same function as the Hermite blending polynomial $H(\xi)$ of Section 2.5; likewise $g(Y)$ takes the cross-sectional lateral coordinate as its argument and is not the grade $g(s)$ of Section 2.1, which takes station; and the $z_r(Y)$ here is the rail-surface height function and is not the same quantity as the nominal rail vertical offset $z_r$ of Section 2.4.
 
-Vertical penetration $\delta_v$ (`vertical_penetration_meters`) is the deepest overlap along the vertical axis of the rail-cant frame $T_c$; normal penetration $\delta_n$ (`normal_penetration_meters`) is the projection of the same depth onto the local rail-surface normal; equivalent penetration $\delta_{\mathrm{eq}}$ (`equivalent_penetration_meters`) is the penetration the normal force law actually uses.
+Vertical penetration $\delta_v$ (`vertical_penetration_meters`) is the deepest overlap along the vertical axis of the rail profile frame $T_\ell$; normal penetration $\delta_n$ (`normal_penetration_meters`) is the projection of the same depth onto the local rail-surface normal; equivalent penetration $\delta_{\mathrm{eq}}$ (`equivalent_penetration_meters`) is the penetration the normal force law actually uses.
 
-Each patch retains two angles: the common-normal angle $\gamma$ (`common_normal_angle_radians`) contributes to construction of the longitudinal scale, whereas the geometric contact angle $\alpha_{\mathrm{geom}}$ (`rail_slope_angle_radians`) is the geometric part of the contact-frame angle; Section 2.8 adds the roll irregularity to it to obtain the contact frame and the frame in which forces are expressed. They are not interchangeable. The rail surface's own slope angle at the patch centroid is written $\alpha_r$ and is internal to contact geometry.
+Each patch retains three angles. The rail profile slope angle $\alpha_r$ at the patch centroid (`rail_profile_slope_angle_radians`) is measured in the rail profile frame, and the contact frame is constructed from it, as given in Section 2.8. The common-normal angle $\gamma=\alpha_r-\varphi$ (`common_normal_angle_radians`) is the inclination of the rail-surface normal relative to the wheel-profile axes and is used to convert the centroid to its position on the wheel. The nominal cross-section slope angle $\alpha=\alpha_r-\varsigma c_r$ (`rail_slope_angle_radians`) adds to $\alpha_r$ the nominal rail-cant magnitude $c_r$ carried by contact geometry itself (`ContactGeometryConfiguration::rail_cant_radians`) and is used for reporting only. The three are not interchangeable.
 
 Rolling radii use a lowercase letter: the nominal rolling radius is $r_0$ (`nominal_rolling_radius_meters`) and the local rolling radius at the contact is $r$ (`rolling_radius_meters`). Rotation matrices use an uppercase $R$; the material reference point `R` appears only as a point label or a subscript on its position vector.
 
 ### 2.8 Contact frame C
 
-The contact frame C differs from the track frame T only by a rotation through the contact-frame angle $\alpha_C$ about the longitudinal axis:
+The contact frame C is obtained from the rail profile frame by a rotation about its longitudinal axis through the rail profile slope angle:
 
 $$
-R_{TC}=
+R_{TC}=R_{TT_\ell}\,R_x(\alpha_r),
+\qquad
+R_x(\alpha_r)=
 \begin{bmatrix}
 1&0&0\\
-0&\cos\alpha_C&-\sin\alpha_C\\
-0&\sin\alpha_C&\cos\alpha_C
+0&\cos\alpha_r&-\sin\alpha_r\\
+0&\sin\alpha_r&\cos\alpha_r
 \end{bmatrix}
 $$
 
-Its third axis is the contact normal. The contact-geometry chain separately writes its own rail-cant magnitude as $c_r$ (`ContactGeometryConfiguration::rail_cant_radians`), so that the output angle of contact geometry is
+Its first axis is the longitudinal direction of the rail and its third axis is the contact normal, pointing into the rail. The rail profile frame already contains the rail cant used in laying, $\phi_r=-\varsigma\phi_c$, the irregularity and the attitude of the line at the section station, so the contact frame is a three-dimensional attitude. On a straight line without irregularity and with constant grade and superelevation it reduces to a pure roll about the longitudinal axis of the track frame, $R_x(\phi_r+\alpha_r)$. The contact-frame angle $\alpha_C$ reported for each patch is the inclination of the contact normal $\mathbf n_T$ within the cross-section of the track frame:
 
 $$
-\alpha_{\mathrm{geom}}=\alpha_r-\varsigma c_r.
+\alpha_C=\operatorname{atan2}(-n_{T,y},\,n_{T,z}).
 $$
 
-The contact frame adds the roll irregularity $\phi_\epsilon$ at that station on top of it:
+On such a straight line $\alpha_C=\phi_r+\alpha_r$. The normal, the contact forces and the creepages are expressed in C. The laying rail-cant magnitude $\phi_c$ enters the rail profile frame and through it the contact frame; the $c_r$ carried by contact geometry itself enters only the reported angle $\alpha$ of Section 2.7. They are the same kind of geometric angle, each is specified independently, and they must not be treated as numerically identical in a derivation.
 
-$$
-\alpha_C=\alpha_{\mathrm{geom}}+\phi_\epsilon,\qquad R_{TC}=R_x(\alpha_C).
-$$
-
-The normal, the contact forces and the creepages are expressed in the frame C built from $\alpha_C$. The current implementation deliberately stores $c_r$ separately from the pose chain's $\phi_c$. They are the same kind of geometric angle but must not be treated as numerically identical in a derivation. Contact geometry forms the common-normal angle $\gamma$ after removing pair roll and angle of attack, and the normal law uses it to construct a longitudinal scale; $\gamma$ and $\alpha_C$ are distinct.
-
-Longitudinal and lateral creepages are written $\xi_x$ and $\xi_y$ (`longitudinal`, `lateral`), and spin creepage is written $\xi_{sp}$ (`spin_per_meter`) with unit $\mathrm{m}^{-1}$; all three, and the tangential forces, are expressed in C. The code definitions of `ContactFrame` and `Creepages` are in [`contact_creepage.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h). The composition of $\alpha_C$ is in [`wheel_rail_contact_model.cc`](../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc), and the construction of $R_{TC}$ is implemented in [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc), in `MakeContactFrame`.
+Longitudinal and lateral creepages are written $\xi_x$ and $\xi_y$ (`longitudinal`, `lateral`), and spin creepage is written $\xi_{sp}$ (`spin_per_meter`) with unit $\mathrm{m}^{-1}$; all three, and the tangential forces, are expressed in C. The code definitions of `ContactFrame` and `Creepages` are in [`contact_creepage.h`](../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h), the construction of $R_{TC}$ is implemented in [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc), in `MakeContactFrame`, and the formation of $\alpha_C$ is in [`wheel_rail_contact_model.cc`](../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc).
 
 ### 2.9 Track-irregularity frame
 
-Track irregularity is expressed in the track frame by four components that remain functions of station $s$: the lateral displacement $y_\epsilon$ positive to the right, the vertical displacement $z_\epsilon$ positive downward, the gauge narrowing $g_\epsilon$ positive when the gauge narrows with each rail moving half of it toward the centreline, and the roll angle $\phi_\epsilon$ positive about $+x$ when the right rail drops. The subscript $\epsilon$ marks irregularity quantities and keeps them apart from the grade $g$ of Section 2.1 and the superelevation angle $\phi$ of Section 2.2; within its own scope the spectra chapter writes these four quantities as $y$, $z$, $g$ and $\phi$. The spectra, generation and placement on the two rails are given in [Track-irregularity spectra and their spatial random realization](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.en.md). A spatial slope multiplied by station rate gives the corresponding sampling rate. That rate describes a vehicle sampling a fixed spatial field and is not automatically the velocity of a rail material point.
+Track irregularity is expressed in the track frame by four components that remain functions of station $s$: the lateral displacement $y_\epsilon$ positive to the right, the vertical displacement $z_\epsilon$ positive downward, the gauge narrowing $g_\epsilon$ positive when the gauge narrows with each rail moving half of it toward the centreline, and the roll angle $\phi_\epsilon$ positive about $+x$ when the right rail drops. The subscript $\epsilon$ marks irregularity quantities and keeps them apart from the grade $g$ of Section 2.1 and the superelevation angle $\phi$ of Section 2.2; within its own scope the spectra chapter writes these four quantities as $y$, $z$, $g$ and $\phi$. The spectra, generation and placement on the two rails are given in [Track-irregularity spectra and their spatial random realization](track_irregularity_spectra/TRACK_IRREGULARITY_SPECTRA.en.md). The values of the four components and the slopes of the lateral, vertical and gauge components enter only the determination of the rail section station and the placement of the section, as given in Section 2.4; the rail is geometry fixed in space, and the irregularity produces no velocity of a rail material point.
 
 ## 3. Station, arc length and rates
 
@@ -170,7 +177,7 @@ $$
 \dot\ell=\sqrt{1+g^2}\,\dot s
 $$
 
-Planar station rate $\dot s$ and three-dimensional path speed $\dot\ell$ therefore cannot be exchanged on a non-zero grade. Direction angles in pose reduction are based on $\dot s$; the current creepage implementation uses three-dimensional path speed to construct its reference speed. The mappings are in [`wheel_rail_pose.cc`](../../libs/wheel_rail_contact/src/wheel_rail_pose.cc) and [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc).
+Planar station rate $\dot s$ and three-dimensional path speed $\dot\ell$ therefore cannot be exchanged on a non-zero grade. The angular velocity of the carrier relative to the track frame is formed with $\dot s$; the creepage reference speed uses the three-dimensional path speed. The mappings are in [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) and [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc).
 
 Let $\boldsymbol\omega_{IT}$ be the station derivative of track-frame orientation, expressed in I. It satisfies
 
@@ -245,7 +252,7 @@ $$
 
 $q$ and $v$ are the generalized positions and velocities. The remaining continuous states integrated with the mechanical system are the internal variables, denoted collectively by $z$. The corresponding model defines the physical meaning, unit, sign convention and evolution equation of each component.
 
-Time, projection seeds and held inputs are stored separately. A held input is constant between consecutive input events and is not integrated with the continuous state.
+Time, projection seeds, nominal forces, nominal rail offsets and held inputs are stored separately, and none of them is integrated with the continuous state. A held input is constant between consecutive input events. Nominal forces and nominal rail offsets are defined in section 5 of [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md).
 
 ### 5.2 Wrench reduction point and expressed-in frame
 
@@ -257,7 +264,7 @@ $$
 
 Changing the expressed-in frame and moving the reduction point are distinct operations.
 
-Wheel-rail interaction is represented by a paired wrench. At a common reduction point and in a common expressed-in frame, the forces and moments of its two halves are exact opposites. The wheel-side force application point `P` and the rail-material reference point `R` used to evaluate relative velocity are distinct points; their position vectors are written $\mathbf x_P$ and $\mathbf x_R$ so that neither is confused with a rotation matrix $R$.
+Wheel-rail interaction is represented by a paired wrench. At a common reduction point and in a common expressed-in frame, the forces and moments of its two halves are exact opposites. In the default contact model, the application point of the contact force and the point used to evaluate relative velocity are one and the same point, the material reference point `R` on the undeformed rail surface; its position vector is written $\mathbf x_R$ so that it is not confused with a rotation matrix $R$. Other contact theories may return application points of their own; see section 7.2 of [Single-wheel contact-model assembly and paired wrench](wheel_rail_contact/CONTACT_MODEL_ASSEMBLY_AND_WRENCH.en.md).
 
 ### 5.3 Inverse-dynamics sign
 
@@ -304,8 +311,8 @@ The letter $N$ has two established uses: in the multibody and numerical chain it
 | 型面 | profile | `ProfilePoints` |
 | 轨距基准 | rail gauge datum | `RailGaugeDatum` |
 | 轨底坡 | rail cant | `rail_cant_radians` |
-| 轨底坡系 | rail-cant frame | — |
-| 局部切向钢轨系 | local tangential rail frame | — |
+| 钢轨型面系 | rail profile frame | `RailProfileFrame` |
+| 名义钢轨偏移 | nominal rail offset | `nominal_rail_offsets_meters` |
 | 方向不平顺角 | alignment angle | — |
 | 高低不平顺角 | vertical irregularity angle | — |
 | 冲角 | angle of attack | `ContactPoseScalars::yaw_radians` |
@@ -314,7 +321,8 @@ The letter $N$ has two established uses: in the multibody and numerical chain it
 | 法向穿透 | normal penetration | `normal_penetration_meters` |
 | 等效穿透 | equivalent penetration | `equivalent_penetration_meters` |
 | 公法线角 | common-normal angle | `common_normal_angle_radians` |
-| 接触坐标系角 | contact-frame angle | `rail_slope_angle_radians` |
+| 轨面自身坡角 | rail profile slope angle | `rail_profile_slope_angle_radians` |
+| 接触坐标系角 | contact-frame angle | `contact_frame_angle_radians` |
 | 接触坐标系 | contact frame | `ContactFrame` |
 | 纵向蠕滑率 | longitudinal creepage | `longitudinal` |
 | 横向蠕滑率 | lateral creepage | `lateral` |
