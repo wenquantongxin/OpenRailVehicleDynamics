@@ -130,14 +130,19 @@ class WheelRailContactSolver {
 
     // Whether the theory solves for finite differences by a method of its own,
     // whose loads need not be those of CreateWorkspace's workspaces to the last
-    // bit. Both ends of a finite difference are then solved in
-    // finite-difference workspaces.
+    // bit. A finite difference taken in finite-difference workspaces has both
+    // its ends solved in them.
     [[nodiscard]] virtual bool UsesDistinctFiniteDifferenceMethod() const { return false; }
 
     // A workspace in which the theory solves by its method for finite
     // differences.
     [[nodiscard]] virtual std::unique_ptr<Workspace> CreateFiniteDifferenceWorkspace() const {
         return CreateWorkspace();
+    }
+
+    // As TakesAllWheelsAtOnce, of the calls in finite-difference workspaces.
+    [[nodiscard]] virtual bool TakesAllWheelsAtOnceForFiniteDifferences() const {
+        return TakesAllWheelsAtOnce();
     }
 
     // The same input gives the same load to the last bit beside any other

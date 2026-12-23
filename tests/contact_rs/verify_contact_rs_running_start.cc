@@ -1,8 +1,9 @@
-// GZ18 starts to run on CONTACT-rs, on straight and level track with a 0.5 mm grid. The rail
-// under every wheel is shifted until the wheel carries its target load in one patch, and every
-// axle is set turning at the radius at which the rail does not turn its wheel declared last.
-// The wheels of the first axle carry different loads: there the rail turns the other wheel.
-// On the other axles, what it does to either wheel has no moment about the axle.
+// GZ18 starts to run on CONTACT-rs, on straight and level track, with a 0.5 mm grid or with
+// the settings of a file given. The rail under every wheel is shifted until the wheel carries
+// its target load in one patch, and every axle is set turning at the radius at which the rail
+// does not turn its wheel declared last. The wheels of the first axle carry different loads:
+// there the rail turns the other wheel. On the other axles, what it does to either wheel has
+// no moment about the axle.
 
 #include <cmath>
 #include <cstdio>
@@ -27,8 +28,8 @@ constexpr double kLoadShift = 10500.0;  // N, from the left wheel of the first a
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::printf("usage: verify_contact_rs_running_start <repository root>\n");
+    if (argc != 2 && argc != 3) {
+        std::printf("usage: verify_contact_rs_running_start <repository root> [settings]\n");
         return 2;
     }
     auto stated = LibraryVehicle(argv[1], "gz18");
@@ -36,8 +37,9 @@ int main(int argc, char** argv) {
     first_axle.left_support_force_newtons -= kLoadShift;
     first_axle.right_support_force_newtons += kLoadShift;
     const auto settings = orvd::contact_rs::ReadContactRsSettings(
-        std::filesystem::path(argv[1]) /
-        "apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm.json");
+        argc == 3 ? std::filesystem::path(argv[2])
+                  : std::filesystem::path(argv[1]) /
+                        "apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm.json");
     stated.contact->solver =
         orvd::contact_rs::MakeContactRsSolver(settings, *stated.contact, stated.track->cross_section);
     const auto start = orvd::equilibrium::SolveRunningStart(stated, kSpeed);

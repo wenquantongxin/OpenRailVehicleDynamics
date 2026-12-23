@@ -216,9 +216,12 @@ class WheelRailContactForceWorkspace {
 
     WheelRailContactForceWorkspace(
         const WheelRailContactForcePlan* issuer, std::size_t carrier_count,
-        std::size_t interface_count);
+        std::size_t interface_count, std::size_t interfaces_per_solver_call);
 
     const WheelRailContactForcePlan* issuer_;
+    // Interfaces in plan order go to the solver in calls of this many, each
+    // call in a solver workspace of its own.
+    std::size_t interfaces_per_solver_call_;
     std::vector<
         std::unique_ptr<wheel_rail_contact::WheelRailContactSolver::Workspace>>
         solver_workspaces_;
@@ -283,9 +286,10 @@ class WheelRailContactForcePlan {
 
     // Implementation cap for contact solver calls running side by side.
     [[nodiscard]] int maximum_worker_count() const noexcept;
-    // Requested count in the calling thread's current OpenMP environment,
-    // including serial execution inside an existing parallel region. This is
-    // not a measurement of the team size granted by the OpenMP runtime.
+    // Requested count for an evaluation in a workspace of CreateWorkspace, in
+    // the calling thread's current OpenMP environment, including serial
+    // execution inside an existing parallel region. This is not a measurement
+    // of the team size granted by the OpenMP runtime.
     [[nodiscard]] int requested_worker_count() const noexcept;
     [[nodiscard]] std::string_view carrier_name(int index) const;
     [[nodiscard]] std::string_view interface_name(int index) const;
@@ -319,9 +323,9 @@ class WheelRailContactForcePlan {
     CreateWorkspace() const;
 
     // Whether the contact theory solves for finite differences by a method of
-    // its own. Both ends of a finite difference then lie in finite-difference
-    // workspaces, where the theory solves by it. With one method, such a
-    // workspace is as any other.
+    // its own. A finite difference taken in finite-difference workspaces,
+    // where the theory solves by it, has both its ends in them. With one
+    // method, such a workspace is as any other.
     [[nodiscard]] bool uses_distinct_finite_difference_method() const {
         return personality_->solver().UsesDistinctFiniteDifferenceMethod();
     }
@@ -444,9 +448,8 @@ class WheelRailContactForcePlan {
     void SolvePrepared(WheelRailContactForceWorkspace& workspace, std::size_t first,
                        std::size_t last,
                        std::span<const WheelRailContactSolverObservation> asked) const;
-    [[nodiscard]] std::size_t solver_call_count() const {
-        return interfaces_.size() / interfaces_per_solver_call_;
-    }
+    // The count requested for this many solver calls side by side.
+    [[nodiscard]] int RequestedWorkerCount(std::size_t solver_call_count) const noexcept;
 
     void CalcAppliedForcesImpl(
         const multibody_model::MultibodyEvaluationContext& context,
@@ -466,8 +469,6 @@ class WheelRailContactForcePlan {
         track_irregularity_;
     std::vector<CarrierBinding> carriers_;
     std::vector<InterfaceBinding> interfaces_;
-    // Interfaces in plan order go to the solver in calls of this many.
-    std::size_t interfaces_per_solver_call_{1};
     std::vector<WheelRailContactCarrierDefinition> carrier_definitions_;
     std::vector<WheelRailContactInterfaceDefinition> interface_definitions_;
 };

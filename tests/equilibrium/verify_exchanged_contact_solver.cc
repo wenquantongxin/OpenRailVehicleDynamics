@@ -6,7 +6,8 @@
 // wheel gets what was told of it, and nothing is solved that the context already holds.
 // An integration that is asked tells how long its advances spent in the contact. Told to
 // take finite differences by a method of its own, the solver has both ends of CVODE's
-// differences solved by it, whatever the threads.
+// differences solved by it, whatever the threads, and may take the wheels one by one there
+// while it takes them all at once for its loads.
 
 #include <algorithm>
 #include <array>
@@ -72,6 +73,9 @@ class SpringSolver final : public contact::WheelRailContactSolver {
         if (distinct_finite_differences) return std::make_unique<FiniteDifferenceWorkspace>();
         return CreateWorkspace();
     }
+    bool TakesAllWheelsAtOnceForFiniteDifferences() const override {
+        return takes_all_wheels_at_once_ && !finite_differences_one_by_one;
+    }
 
     void Evaluate(std::span<const contact::WheelContactTask> wheels,
                   Workspace& workspace) const override {
@@ -86,6 +90,8 @@ class SpringSolver final : public contact::WheelRailContactSolver {
         const std::scoped_lock lock(mutex_);
         ++calls;
         if (differencing) finite_difference_solves += static_cast<int>(wheels.size());
+        auto& largest = differencing ? largest_finite_difference_call : largest_load_call;
+        largest = std::max(largest, wheels.size());
         powers.clear();
         for (const auto& task : wheels) {
             const auto& wheel = task.input->wheel;
@@ -157,8 +163,14 @@ class SpringSolver final : public contact::WheelRailContactSolver {
     // of its own: in the workspaces for them every spring bears this much more.
     bool distinct_finite_differences{false};
     double finite_difference_support_newtons{0.0};
-    // The wheels solved in those workspaces.
+    // Told so too, it takes the wheels one by one in those workspaces whatever it does for
+    // its loads.
+    bool finite_differences_one_by_one{false};
+    // The wheels solved in those workspaces, and the most wheels a call had there and in the
+    // workspaces for loads.
     mutable int finite_difference_solves{0};
+    mutable std::size_t largest_finite_difference_call{0};
+    mutable std::size_t largest_load_call{0};
 
   private:
     bool takes_all_wheels_at_once_;
@@ -279,7 +291,9 @@ void CheckContactTimings(const cfg::AssembledVehicleSystem& assembled,
 // the columns and loads their unmoved wheels from it, whatever the threads. With springs
 // that bear more in the workspaces for differences, the run stays within kPairedAgreement of
 // the plain one, which a difference with one end from each method does not, and two threads
-// give what eight do. The baselines are timed apart from the columns.
+// give what eight do. The baselines are timed apart from the columns. A solver that takes
+// all wheels at once for its loads may take them one by one for differences: its calls there
+// have one wheel each, and the run ends where it did.
 void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                             orvd::system_assembly::SystemRuntimeContext& context,
                             SpringSolver& solver, const std::string& name) {
@@ -305,12 +319,16 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
         std::uint64_t jacobian_evaluations{};
         int workers{};
         std::uint64_t finite_difference_solves{};
+        std::size_t largest_finite_difference_call{};
+        std::size_t largest_load_call{};
         orvd::vehicle_simulation::IntegrationTimings timings;
     };
     const auto run = [&](int with_threads) {
         system.SetTimeContinuousStateAndWheelRailProjectionHints(context, start, initial, hints);
         omp_set_num_threads(with_threads);
         solver.finite_difference_solves = 0;
+        solver.largest_finite_difference_call = 0;
+        solver.largest_load_call = 0;
         integrators::SystemIntegrationConfiguration configuration{
             integrators::CvodeBdf2Configuration{
                 {1e-6, Eigen::VectorXd::Constant(state_size, 1e-8)}}};
@@ -330,6 +348,8 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
         result.workers = statistics.requested_dense_finite_difference_jacobian_worker_count;
         result.finite_difference_solves =
             static_cast<std::uint64_t>(solver.finite_difference_solves);
+        result.largest_finite_difference_call = solver.largest_finite_difference_call;
+        result.largest_load_call = solver.largest_load_call;
         result.timings = integration.timings();
         return result;
     };
@@ -367,6 +387,17 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                two.jacobian_evaluations == two.jacobians * (columns + 1) &&
                same(two.end, more.end),
            name + ": two threads take the differences that eight take, to the last bit");
+
+    if (solver.TakesAllWheelsAtOnce()) {
+        solver.finite_differences_one_by_one = true;
+        const Run apart = run(threads);
+        solver.finite_differences_one_by_one = false;
+        Expect(!apart.failed && apart.largest_load_call == wheels &&
+                   apart.finite_difference_solves > 0 &&
+                   apart.largest_finite_difference_call == 1 && same(apart.end, more.end),
+               name + ": differences taken wheel by wheel beside loads taken all at once end "
+                      "where the run did");
+    }
 
     solver.finite_difference_support_newtons = 0.0;
     solver.distinct_finite_differences = false;

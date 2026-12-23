@@ -1,10 +1,13 @@
 #include "orvd/contact_rs/contact_rs_solver.h"
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -54,10 +57,8 @@ struct NormalCacheDeleter {
         contact_rs_normal_cache_destroy(cache);
     }
 };
-struct WorkspaceDeleter {
-    void operator()(contact_rs_workspace* workspace) const {
-        contact_rs_workspace_destroy(workspace);
-    }
+struct DeviceDeleter {
+    void operator()(contact_rs_device* device) const { contact_rs_device_destroy(device); }
 };
 
 [[noreturn]] void Fail(const char* reason) {
@@ -109,10 +110,18 @@ ContactPatchLoad ToLoad(const contact_rs_patch& patch) {
 }
 
 struct ContactRsWorkspace final : WheelRailContactSolver::Workspace {
-    ContactRsWorkspace(std::size_t grid_capacity, const contact_rs_normal_cache* normal_cache)
-        : handle(contact_rs_workspace_create_sharing(grid_capacity, normal_cache)) {}
+    ~ContactRsWorkspace() override {
+        for (contact_rs_workspace* handle : handles) {
+            contact_rs_workspace_destroy(handle);
+        }
+    }
 
-    std::unique_ptr<contact_rs_workspace, WorkspaceDeleter> handle;
+    // The device that solves the wheels of a call together. Null where they
+    // are solved on the host.
+    std::unique_ptr<contact_rs_device, DeviceDeleter> device;
+    // CONTACT-rs's workspaces, made as calls need them: one on the host, and
+    // on the device one for each wheel of a call.
+    std::vector<contact_rs_workspace*> handles;
     // The wheels of one call, their patches kMaxContactPatches apart, and how
     // many each has. The observations lie beside the patches of a call that
     // observes.
@@ -159,12 +168,35 @@ class ContactRsSolver final : public WheelRailContactSolver {
         : model_(std::move(model)),
           normal_cache_(contact_rs_normal_cache_create(settings.normal_solution_capacity)),
           grid_capacity_(settings.grid_capacity),
+          solves_loads_on_cuda_(settings.solves_loads_on_cuda),
           nominal_rolling_radius_meters_(nominal_rolling_radius_meters) {}
 
-    [[nodiscard]] bool TakesAllWheelsAtOnce() const override { return false; }
+    [[nodiscard]] bool TakesAllWheelsAtOnce() const override { return solves_loads_on_cuda_; }
 
     [[nodiscard]] std::unique_ptr<Workspace> CreateWorkspace() const override {
-        return std::make_unique<ContactRsWorkspace>(grid_capacity_, normal_cache_.get());
+        auto workspace = std::make_unique<ContactRsWorkspace>();
+        if (solves_loads_on_cuda_) {
+            char reason[256];
+            workspace->device.reset(contact_rs_device_create(reason, sizeof reason));
+            if (workspace->device == nullptr) {
+                Fail(reason);
+            }
+        }
+        return workspace;
+    }
+
+    // With the device for the loads, the host solves for finite differences,
+    // wheel by wheel as a solver without the device does.
+    [[nodiscard]] bool UsesDistinctFiniteDifferenceMethod() const override {
+        return solves_loads_on_cuda_;
+    }
+
+    [[nodiscard]] std::unique_ptr<Workspace> CreateFiniteDifferenceWorkspace() const override {
+        return std::make_unique<ContactRsWorkspace>();
+    }
+
+    [[nodiscard]] bool TakesAllWheelsAtOnceForFiniteDifferences() const override {
+        return false;
     }
 
     void Evaluate(std::span<const WheelContactTask> wheels,
@@ -294,27 +326,52 @@ class ContactRsSolver final : public WheelRailContactSolver {
         }
     }
 
-    // Solves the wheels of the workspace. Asked to observe, it observes their
-    // patches and keeps the fields of the wheels the workspace names.
+    // Solves the wheels of the workspace: together on its device, each in a
+    // workspace of CONTACT-rs of its own, or one after another on the host.
+    // Asked to observe, it observes their patches and keeps the fields of the
+    // wheels the workspace names.
     void SolveWheels(ContactRsWorkspace& workspace, bool observe) const {
         const std::size_t count = workspace.wheels.size();
+        contact_rs_device* const device = workspace.device.get();
+        const std::size_t handle_count = device != nullptr ? count : 1;
+        workspace.handles.reserve(handle_count);
+        while (workspace.handles.size() < handle_count) {
+            workspace.handles.push_back(
+                contact_rs_workspace_create_sharing(grid_capacity_, normal_cache_.get()));
+        }
         workspace.patches.resize(count * kMaxContactPatches);
         workspace.patch_counts.resize(count);
         char reason[256];
         if (observe) {
             workspace.observations.resize(count * kMaxContactPatches);
         }
-        const auto failed =
-            observe ? contact_rs_solve_observed(
-                          model_.get(), workspace.handle.get(), workspace.wheels.data(), count,
-                          workspace.patches.data(), workspace.observations.data(),
-                          kMaxContactPatches, workspace.patch_counts.data(),
-                          workspace.fields_wanted.data(), KeepField, &workspace, reason,
-                          sizeof reason)
-                    : contact_rs_solve(model_.get(), workspace.handle.get(),
-                                       workspace.wheels.data(), count, workspace.patches.data(),
-                                       kMaxContactPatches, workspace.patch_counts.data(), reason,
-                                       sizeof reason);
+        std::int32_t failed;
+        if (device != nullptr) {
+            failed = observe
+                         ? contact_rs_solve_observed_on_device(
+                               model_.get(), device, workspace.handles.data(),
+                               workspace.wheels.data(), count, workspace.patches.data(),
+                               workspace.observations.data(), kMaxContactPatches,
+                               workspace.patch_counts.data(), workspace.fields_wanted.data(),
+                               KeepField, &workspace, reason, sizeof reason)
+                         : contact_rs_solve_on_device(
+                               model_.get(), device, workspace.handles.data(),
+                               workspace.wheels.data(), count, workspace.patches.data(),
+                               kMaxContactPatches, workspace.patch_counts.data(), reason,
+                               sizeof reason);
+        } else {
+            contact_rs_workspace* const handle = workspace.handles.front();
+            failed = observe
+                         ? contact_rs_solve_observed(
+                               model_.get(), handle, workspace.wheels.data(), count,
+                               workspace.patches.data(), workspace.observations.data(),
+                               kMaxContactPatches, workspace.patch_counts.data(),
+                               workspace.fields_wanted.data(), KeepField, &workspace, reason,
+                               sizeof reason)
+                         : contact_rs_solve(model_.get(), handle, workspace.wheels.data(), count,
+                                            workspace.patches.data(), kMaxContactPatches,
+                                            workspace.patch_counts.data(), reason, sizeof reason);
+        }
         if (const auto failure = std::exchange(workspace.field_failure, nullptr)) {
             std::rethrow_exception(failure);
         }
@@ -327,6 +384,7 @@ class ContactRsSolver final : public WheelRailContactSolver {
     // The normal solutions that the workspaces of this solver share.
     std::unique_ptr<contact_rs_normal_cache, NormalCacheDeleter> normal_cache_;
     std::size_t grid_capacity_;
+    bool solves_loads_on_cuda_;
     double nominal_rolling_radius_meters_;
 };
 
@@ -335,10 +393,13 @@ class ContactRsSolver final : public WheelRailContactSolver {
 ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
     namespace json = configuration::strict_json;
     const auto settings = json::ParseStrictJson(json::ReadWholeFile(path, "CONTACT-rs settings"));
-    json::RequireExactKeys(settings, "$",
-                           {"longitudinal_step_meters", "lateral_step_meters", "tolerance",
-                            "inner_iteration_limit", "outer_iteration_limit", "element_limit",
-                            "grid_capacity", "normal_solution_capacity"});
+    constexpr std::array<std::string_view, 9> names{
+        "longitudinal_step_meters", "lateral_step_meters",   "tolerance",
+        "inner_iteration_limit",    "outer_iteration_limit", "element_limit",
+        "grid_capacity",            "normal_solution_capacity",
+        "solves_loads_on_cuda"};
+    // All but the last are required.
+    json::RequireObjectKeys(settings, "$", names, std::span(names).first(8));
     const auto number = [&](const char* name) {
         return json::RequireFiniteNumber(settings.at(name), std::string("$.") + name);
     };
@@ -352,7 +413,10 @@ ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
             .outer_iteration_limit = count("outer_iteration_limit"),
             .element_limit = count("element_limit"),
             .grid_capacity = count("grid_capacity"),
-            .normal_solution_capacity = count("normal_solution_capacity")};
+            .normal_solution_capacity = count("normal_solution_capacity"),
+            .solves_loads_on_cuda =
+                settings.contains("solves_loads_on_cuda") &&
+                json::RequireBool(settings.at("solves_loads_on_cuda"), "$.solves_loads_on_cuda")};
 }
 
 std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(

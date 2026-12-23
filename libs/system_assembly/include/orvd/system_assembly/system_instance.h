@@ -408,8 +408,8 @@ class SystemInstance {
     CreateFiniteDifferenceRuntimeContext(double initial_time_seconds) const;
 
     /// Whether the wheel-rail contact theory solves for finite differences by
-    /// a method of its own. A finite difference then takes both its ends from
-    /// finite-difference contexts and neither from any other.
+    /// a method of its own. A finite difference taken in finite-difference
+    /// contexts then takes both its ends from them and neither from any other.
     [[nodiscard]] bool uses_distinct_finite_difference_method() const;
 
     /// Copies the frozen `[q; v; z]` continuous-state layout into `output`.

@@ -130,8 +130,9 @@ std::array<std::uint64_t, 36> MakeContactInputKey(
 
 WheelRailContactForceWorkspace::WheelRailContactForceWorkspace(
     const WheelRailContactForcePlan* issuer, std::size_t carrier_count,
-    std::size_t interface_count)
+    std::size_t interface_count, std::size_t interfaces_per_solver_call)
     : issuer_(issuer),
+      interfaces_per_solver_call_(interfaces_per_solver_call),
       interface_evaluation_caches_(interface_count),
       carriers_(carrier_count),
       interfaces_(interface_count),
@@ -322,9 +323,6 @@ WheelRailContactForcePlan::WheelRailContactForcePlan(
                    "' has no wheel-rail interface");
         }
     }
-    if (personality_->solver().TakesAllWheelsAtOnce()) {
-        interfaces_per_solver_call_ = interfaces_.size();
-    }
 }
 
 int WheelRailContactForcePlan::maximum_worker_count() const noexcept {
@@ -332,10 +330,16 @@ int WheelRailContactForcePlan::maximum_worker_count() const noexcept {
 }
 
 int WheelRailContactForcePlan::requested_worker_count() const noexcept {
+    return RequestedWorkerCount(
+        personality_->solver().TakesAllWheelsAtOnce() ? 1 : interfaces_.size());
+}
+
+int WheelRailContactForcePlan::RequestedWorkerCount(
+    std::size_t solver_call_count) const noexcept {
     return omp_in_parallel() != 0
                ? 1
                : std::min({maximum_worker_count(),
-                           static_cast<int>(solver_call_count()),
+                           static_cast<int>(solver_call_count),
                            omp_get_max_threads()});
 }
 
@@ -390,12 +394,17 @@ WheelRailContactForcePlan::CreateFiniteDifferenceWorkspace() const {
 
 std::unique_ptr<WheelRailContactForceWorkspace>
 WheelRailContactForcePlan::CreateWorkspace(bool for_finite_differences) const {
+    const auto& solver = personality_->solver();
+    const bool all_at_once =
+        for_finite_differences ? solver.TakesAllWheelsAtOnceForFiniteDifferences()
+                               : solver.TakesAllWheelsAtOnce();
+    const std::size_t call_count = all_at_once ? 1 : interfaces_.size();
     auto workspace = std::unique_ptr<WheelRailContactForceWorkspace>(
         new WheelRailContactForceWorkspace(this, carriers_.size(),
-                                           interfaces_.size()));
-    const auto& solver = personality_->solver();
-    workspace->solver_workspaces_.reserve(solver_call_count());
-    for (std::size_t call = 0; call < solver_call_count(); ++call) {
+                                           interfaces_.size(),
+                                           interfaces_.size() / call_count));
+    workspace->solver_workspaces_.reserve(call_count);
+    for (std::size_t call = 0; call < call_count; ++call) {
         workspace->solver_workspaces_.push_back(
             for_finite_differences ? solver.CreateFiniteDifferenceWorkspace()
                                    : solver.CreateWorkspace());
@@ -823,7 +832,8 @@ void WheelRailContactForcePlan::SolvePrepared(
     const auto tasks =
         std::span(workspace.solver_tasks_).subspan(first, task_count);
     auto& solver_workspace =
-        *workspace.solver_workspaces_[first / interfaces_per_solver_call_];
+        *workspace.solver_workspaces_[first /
+                                      workspace.interfaces_per_solver_call_];
     if (asked.empty()) {
         personality_->solver().Evaluate(tasks, solver_workspace);
     } else {
@@ -976,8 +986,8 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     };
     // One solver call: its interfaces are placed, solved and transported.
     const auto evaluate_call = [&](std::size_t call) {
-        const std::size_t first = call * interfaces_per_solver_call_;
-        const std::size_t last = first + interfaces_per_solver_call_;
+        const std::size_t first = call * workspace.interfaces_per_solver_call_;
+        const std::size_t last = first + workspace.interfaces_per_solver_call_;
         for (std::size_t ordinal = first; ordinal < last; ++ordinal) {
             workspace.prepared_[ordinal] = PrepareInterface(
                 workspace, ordinal, nominal_rail_offsets_meters[ordinal]);
@@ -988,8 +998,8 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
         }
     };
 
-    const std::size_t call_count = solver_call_count();
-    const int worker_count = requested_worker_count();
+    const std::size_t call_count = workspace.solver_workspaces_.size();
+    const int worker_count = RequestedWorkerCount(call_count);
     if (worker_count <= 1) {
         // Preserve the true serial path for one-thread qualification runs and
         // avoid paying for an OpenMP team when there is no parallel work.
@@ -1165,8 +1175,8 @@ std::vector<double> WheelRailContactForcePlan::CalcEffectiveRollingRadii(
             PrepareInterface(workspace, ordinal,
                              nominal_rail_offsets_meters[ordinal])
                 .input,
-            *workspace.solver_workspaces_[ordinal /
-                                          interfaces_per_solver_call_]);
+            *workspace.solver_workspaces_[
+                ordinal / workspace.interfaces_per_solver_call_]);
     }
     return radii;
 }

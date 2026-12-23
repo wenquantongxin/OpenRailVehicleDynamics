@@ -1228,6 +1228,27 @@ if(ORVD_BUILD_CONTACT_RS)
     # With eight threads the run has its parallel Jacobian, whose columns are timed.
     set_tests_properties(verify_simulate_non_hertzian_contact PROPERTIES
         ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
+
+    # The same two with the loads solved on the CUDA device, for a CONTACT-rs
+    # installation that was built with CUDA.
+    option(ORVD_TEST_CONTACT_RS_CUDA
+        "Test CONTACT-rs on its CUDA device; the installation has to be built with CUDA" OFF)
+    if(ORVD_TEST_CONTACT_RS_CUDA)
+        set(ORVD_CONTACT_RS_CUDA_SETTINGS
+            ${PROJECT_SOURCE_DIR}/apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm_cuda.json)
+        add_test(NAME verify_contact_rs_running_start_on_cuda
+                 COMMAND verify_contact_rs_running_start ${CMAKE_SOURCE_DIR}
+                     ${ORVD_CONTACT_RS_CUDA_SETTINGS})
+        add_test(NAME verify_simulate_non_hertzian_contact_on_cuda
+            COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/contact_rs/verify_simulate_non_hertzian_contact.py
+                ${PROJECT_SOURCE_DIR} $<TARGET_FILE:orvd_simulate_non_hertzian_contact>
+                $<TARGET_FILE:orvd_vehicle_modeling_service> ${ORVD_CONTACT_RS_CUDA_SETTINGS})
+        set_tests_properties(verify_contact_rs_running_start_on_cuda
+            verify_simulate_non_hertzian_contact_on_cuda PROPERTIES PROCESSORS 8)
+        set_tests_properties(verify_simulate_non_hertzian_contact_on_cuda PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=8;OMP_THREAD_LIMIT=8;OMP_DYNAMIC=FALSE")
+    endif()
 endif()
 
 # The same for vehicles on tyres, and VTT against the static equilibria of its

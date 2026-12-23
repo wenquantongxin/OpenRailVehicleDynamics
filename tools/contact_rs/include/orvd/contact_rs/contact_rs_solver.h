@@ -43,9 +43,16 @@ struct ContactRsSettings {
     // problem of a patch is the same to the last bit; the tangential problem is
     // solved anew. Like the grids kept, they spare work and change no result.
     std::size_t normal_solution_capacity{};
+    // Whether the loads of a run are solved on the CUDA device, all wheels of
+    // an evaluation together, by CONTACT-rs's methods for the device. Finite
+    // differences taken in finite-difference workspaces, as CVODE's Jacobian
+    // is, are then still solved on the host, by the methods of a solver
+    // without the device.
+    bool solves_loads_on_cuda{false};
 };
 
-// Reads the settings from a JSON object with a member of each name above and no other.
+// Reads the settings from a JSON object with a member of each name above and no
+// other. `solves_loads_on_cuda` may be left out for false.
 [[nodiscard]] ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path);
 
 // What the rail lays on the wheel over one loaded patch, on the grid the patch
@@ -81,6 +88,13 @@ struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
 // at which the rail's moment about its axle vanishes while it rolls along the
 // rail, and at the nominal rolling radius where it is clear of the rail.
 //
+// Told to solve its loads on the CUDA device, it takes all wheels at once in a
+// workspace that has a device of its own, and one by one on the host in the
+// workspaces for finite differences. The two solve by different numerical
+// methods, and their loads need not agree to the last bit. A workspace with a
+// device is used and destroyed by the thread that made it, with the same CUDA
+// device and context current to that thread throughout.
+//
 // Observed in a replay, it tells of each patch its grid steps, peak pressure,
 // regions of pressure, elements in contact and in slip, and spin creepage, and
 // keeps a wheel's ContactRsFields where the detail is wanted.
@@ -88,8 +102,9 @@ struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
 // Evaluating throws std::runtime_error with CONTACT-rs's reason when a search
 // or solve fails, an iteration stops at its limit short of the tolerance, or a
 // wheel has more loaded patches than kMaxContactPatches. So does the radius
-// when the rail's moment has no such zero, and so does this function when
-// CONTACT-rs refuses the profiles or the settings.
+// when the rail's moment has no such zero, making a workspace when CONTACT-rs
+// has no device to give, and this function when CONTACT-rs refuses the profiles
+// or the settings.
 [[nodiscard]] std::shared_ptr<const wheel_rail_contact::WheelRailContactSolver>
 MakeContactRsSolver(const ContactRsSettings& settings,
                     const configuration::MechanicalContactSettings& contact,

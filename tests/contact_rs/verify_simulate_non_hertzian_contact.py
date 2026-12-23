@@ -4,7 +4,10 @@ The project states 60 km/h. The command starts the vehicle at another speed and 
 run as a project's run, naming the solver and its contact point, keeping its settings,
 adding the table of what the solver tells of each patch, and telling how long the advance
 spent in the contact. With samples listed, it adds the fields of their patches, which sum to
-the loads of the patch tables."""
+the loads of the patch tables.
+
+The run has a 0.5 mm grid on the host, or the CONTACT-rs settings of a file given. With its
+loads on the CUDA device, CVODE's Jacobian is still differenced on the host."""
 import filecmp
 import json
 from pathlib import Path
@@ -25,9 +28,10 @@ def patch_key(row):
 
 
 def main():
-    root, command, service = map(Path, sys.argv[1:])
+    root, command, service, *given = map(Path, sys.argv[1:])
     assets = root / "vehicle_library/gz18"
-    grid = root / "apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm.json"
+    grid = given[0] if given else (
+        root / "apps/non_hertzian_contact_simulation/contact_rs_settings/grid_0.5mm.json")
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
         settings = json.loads(
@@ -94,7 +98,24 @@ def main():
             "trial_context_wheel_rail_contact_wall_seconds", "parallel_jacobian_columns_wall_seconds",
             "parallel_jacobian_columns_worker_seconds", "parallel_jacobian_wheel_rail_contact_worker_seconds"))
         assert 0.0 < trial and 0.0 < contact_on_workers <= on_workers <= 8 * columns, timings
-        assert trial + columns <= timings["advance_wall_seconds"], timings
+        # The Jacobian has a column for every state. With the loads on the device, the columns
+        # are differenced from a baseline that is evaluated on the host before them and timed
+        # apart, with the contact within it.
+        work = json.loads((output / "performance.json").read_text())["integration_work"][
+            "integration_statistics"]
+        states = len((output / "continuous_states.tsv").read_text().splitlines()[0].split("\t")) - 3
+        evaluations = work["linear_solver_right_hand_side_evaluation_count"]
+        baseline, contact_in_baseline = (timings.get(name) for name in (
+            "parallel_jacobian_baseline_wall_seconds",
+            "parallel_jacobian_baseline_wheel_rail_contact_wall_seconds"))
+        if json.loads(grid.read_text()).get("solves_loads_on_cuda", False):
+            assert evaluations == work["jacobian_evaluation_count"] * (states + 1), work
+            assert 0.0 < contact_in_baseline <= baseline, timings
+            assert trial + columns + baseline <= timings["advance_wall_seconds"], timings
+        else:
+            assert evaluations == work["jacobian_evaluation_count"] * states, work
+            assert baseline is None and contact_in_baseline is None, timings
+            assert trial + columns <= timings["advance_wall_seconds"], timings
 
         # With samples listed in any order, the result also holds the fields of their patches,
         # and nothing else in it changes.
