@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -130,6 +131,11 @@ class CallbackProblem final : public CoordinateSecondOrderProblem {
                 Eigen::VectorXd::Constant(nz_, z)};
     }
 
+    bool IsRecoverableFailure(const std::exception_ptr&) const noexcept override {
+        return allow_retry;
+    }
+
+    bool allow_retry{};
     Evaluation evaluate_;
     Projection project;
     int evaluation_count{};
@@ -527,6 +533,41 @@ void VerifyFailedReinitializationTransaction() {
                "the new projection reference governs subsequent accepted states");
 }
 
+void VerifyCallbackRetry() {
+    for (bool during_projection : {false, true}) {
+        const std::range_error cause("trial failed");
+        int trials = 0;
+        CallbackProblem problem(1, 0,
+            [&](double t, ConstVector q, ConstVector, ConstVector, MutableVector b, MutableVector) {
+                // The first perturbed Newton evaluation fails on the long step.
+                if (!during_projection && t == 1.0 && ++trials == 2) throw cause;
+                b[0] = -q[0];
+            });
+        problem.allow_retry = true;
+        problem.project = [&](ConstVector, MutableVector q, MutableVector) {
+            if (during_projection && ++trials == 1) {
+                q[0] = 42.0;
+                throw cause;
+            }
+            return false;
+        };
+        const auto initial = problem.InitialState(1.0);
+        const auto config = Configuration(problem, 1.0);
+        NewmarkCore core(problem, config, initial);
+        const auto rejected = core.AdvanceOneStep();
+        Expect(!rejected, "a recoverable callback rejects the step");
+        ExpectThrows<std::range_error>([&] { std::rethrow_exception(rejected.error()); },
+                                       "recoverable callback keeps its cause");
+        ExpectStateUnchanged(ReadState(core, problem), initial, "trial preserves accepted state");
+        NewmarkCore fresh(problem, config, initial);
+        Expect(core.AdvanceOneStep(0.5) == NewmarkCore::StepResult::kAccepted &&
+                   fresh.AdvanceOneStep(0.5) == NewmarkCore::StepResult::kAccepted,
+               "half step converges after a callback rejection");
+        ExpectStateUnchanged(ReadState(core, problem), ReadState(fresh, problem),
+                             "retry uses the accepted derivatives");
+    }
+}
+
 void VerifyDirectRetry() {
     HarmonicOscillatorProblem oscillator(1.0);
     auto config = Configuration(oscillator, 1.0, 0.01);
@@ -778,6 +819,7 @@ int main() {
         VerifyFullQuaternionResidualBeforeProjection();
         VerifyFailedReinitializationTransaction();
         VerifyDirectRetry();
+        VerifyCallbackRetry();
         VerifyFailureTransactions();
         VerifyValidationAndQuaternionRestart();
         std::cout << "Newmark core verification passed\n";

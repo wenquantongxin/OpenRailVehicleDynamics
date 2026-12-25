@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -20,6 +21,7 @@
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
+#include "orvd/track_geometry/track_station_projection.h"
 
 void VerifySystemCoordinateProblemContactIsolation();
 
@@ -244,6 +246,10 @@ void VerifyRhsAndRoundTrip() {
     fixture.system->SetTimeAndContinuousState(*accepted, 0.0, initial);
     SystemCoordinateProblem bridge(*fixture.system, *fixture.plan, *trial, NoCallTimeAppliedForces{});
     SystemRhsBridge rhs(*fixture.system, *fixture.plan, *direct, NoCallTimeAppliedForces{});
+    const auto failure = std::make_exception_ptr(
+        orvd::track_geometry::TrackStationProjectionIterationLimit("projection"));
+    Expect(rhs.IsRecoverableFailure(failure) && !bridge.IsRecoverableFailure(failure),
+           "Newmark keeps its failure policy on systems without constraints");
     const auto physical = fixture.ExactPhysicalState(0.31);
     const auto coordinates = bridge.MakeCoordinateState(0.31, physical);
     Eigen::VectorXd round_trip(physical.size());

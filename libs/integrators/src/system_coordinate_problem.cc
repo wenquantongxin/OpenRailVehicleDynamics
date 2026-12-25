@@ -377,6 +377,13 @@ void SystemCoordinateProblem::Evaluate(
     implementation_->Evaluate(time, q, s, z, b, g);
 }
 
+bool SystemCoordinateProblem::IsRecoverableFailure(
+    const std::exception_ptr& failure) const noexcept {
+    // Keep the existing failure policy for systems without endpoint correction.
+    const auto& rhs = implementation_->rhs_;
+    return rhs.corrects_step_ends() && rhs.IsRecoverableFailure(failure);
+}
+
 bool SystemCoordinateProblem::ProjectEndpoint(
     const Eigen::Ref<const Eigen::VectorXd>& reference_positions,
     const CoordinateState& step_start, CoordinateState& candidate) {

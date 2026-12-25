@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -69,6 +70,12 @@ class CoordinateSecondOrderProblem {
         const Eigen::Ref<const Eigen::VectorXd>& s,
         const Eigen::Ref<const Eigen::VectorXd>& z,
         Eigen::Ref<Eigen::VectorXd> b, Eigen::Ref<Eigen::VectorXd> g) = 0;
+
+    // A method that supports step rejection may retry a failed evaluation or projection
+    // from the same accepted state with a shorter step.
+    [[nodiscard]] virtual bool IsRecoverableFailure(const std::exception_ptr&) const noexcept {
+        return false;
+    }
 
     // Called after prediction or convergence, outside the residual and finite differences.
     // The reference positions are from initialization. The step starts at the last accepted

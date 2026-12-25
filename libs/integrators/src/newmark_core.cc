@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <expected>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -124,7 +126,7 @@ class NewmarkCore::Implementation final {
         residual_scales_.swap(prepared_residual_scales);
     }
 
-    StepResult Advance(double h, std::optional<double> endpoint = std::nullopt) {
+    StepAttempt Advance(double h, std::optional<double> endpoint = std::nullopt) {
         state_.ValidateStepSize(h);
         if (endpoint.has_value()) state_.ValidateExplicitEndpoint(h, *endpoint);
         try {
@@ -137,6 +139,10 @@ class NewmarkCore::Implementation final {
             state_.CommitCandidate();
             return StepResult::kAccepted;
         } catch (...) {
+            const auto failure = std::current_exception();
+            if (state_.problem_.IsRecoverableFailure(failure)) {
+                return std::unexpected(failure);
+            }
             state_.requires_reinitialization_ = true;
             throw;
         }
@@ -295,15 +301,16 @@ void NewmarkCore::CopyCurrentState(Eigen::Ref<Eigen::VectorXd> q,
     implementation_->state_.CopyCurrentState(q, s, z);
 }
 
-NewmarkCore::StepResult NewmarkCore::AdvanceOneStep() {
+NewmarkCore::StepAttempt NewmarkCore::AdvanceOneStep() {
     return implementation_->Advance(implementation_->configuration_.step_size_seconds);
 }
 
-NewmarkCore::StepResult NewmarkCore::AdvanceOneStep(double step_size_seconds) {
+NewmarkCore::StepAttempt NewmarkCore::AdvanceOneStep(double step_size_seconds) {
     return implementation_->Advance(step_size_seconds);
 }
 
-NewmarkCore::StepResult NewmarkCore::AdvanceOneStep(double step_size_seconds, double endpoint_time_seconds) {
+NewmarkCore::StepAttempt NewmarkCore::AdvanceOneStep(double step_size_seconds,
+                                                    double endpoint_time_seconds) {
     return implementation_->Advance(step_size_seconds, endpoint_time_seconds);
 }
 

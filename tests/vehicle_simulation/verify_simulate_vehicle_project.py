@@ -588,34 +588,28 @@ def verify_constraints(command, root, scratch):
     assert "velocities contradict 'coupler_pin along" in result.stderr and "changed by" in result.stderr
     assert 1e-4 < started()["v.0"] < 1e-3 and started()["v.1"] != 0 and started()["v.2"] != 0
 
-    def use_radau5(project):
-        project["run"]["simulation"]["integration"]["method"] = "radau5"
-
-    def use_zhai(project):
+    def use_method(project, method):
         settings = project["run"]["simulation"]
-        settings["duration_nanoseconds"] = 50_000_000
-        settings["integration"] = coordinate_parameters(root, "zhai")
-        settings["integration"]["step_size_nanoseconds"] = 1_000_000
+        if method == "radau5":
+            settings["integration"]["method"] = method
+        else:
+            settings["duration_nanoseconds"] = 50_000_000
+            settings["integration"] = coordinate_parameters(root, method)
+            settings["integration"]["step_size_nanoseconds"] = 1_000_000
 
-    for edit in (use_radau5, use_zhai):
-        _, project = run(edit)
+    for method in ("radau5", "zhai", "newmark"):
+        _, project = run(lambda p: use_method(p, method))
         metadata = read_json(output / "metadata.json")
         settings = project["run"]["simulation"]
-        method = metadata["numerical_execution_contract"]["integrator_recipe_identifier"]
-        assert method == settings["integration"]["method"]
+        assert metadata["numerical_execution_contract"]["integrator_recipe_identifier"] == method
         assert metadata["terminal_time_nanoseconds"] == settings["duration_nanoseconds"]
         check_project_scene(output, project)
-
-    def use_newmark(project):
-        project["run"]["simulation"]["integration"] = coordinate_parameters(root, "newmark")
 
     for edit, reason in (
             (turn_rocker(5e-3), "Closing would change joint 'rocker_bearing' by"),
             (lambda project: marker(project, "rocker_end").update(x=5.0), "no closed position was found nearby"),
             (lambda project: joint(project, "crank_bearing").update(angular_rate_radians_per_second=1.0),
-             "the stated velocities contradict 'coupler_pin"),
-            (use_newmark,
-             "simulation_settings.method: only cvode_bdf2, cvode_bdf5, radau5 and zhai")):
+             "the stated velocities contradict 'coupler_pin")):
         failure, _ = run(edit, success=False)
         assert reason in failure.stderr, failure.stderr
         assert progress(failure)[-1] == {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}

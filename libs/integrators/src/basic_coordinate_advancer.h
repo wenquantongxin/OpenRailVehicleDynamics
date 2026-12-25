@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -88,13 +89,15 @@ class BasicCoordinateAdvancerImplementation {
 
         requires_reinitialization_ = true;
         dense_interval_.reset();
+        std::exception_ptr first_failure;
         try {
             const double start = public_time_;
             StepChoice step = ChooseStep(stop);
             unsigned rejected = 0;
-            while (!StepPolicy::TryAdvance(core_, step.h, step.end)) {
+            while (!StepPolicy::TryAdvance(core_, step.h, step.end, first_failure)) {
                 ++rejected;
                 if (!step_policy_.ReduceAfterRejection(step.h)) {
+                    if (first_failure) std::rethrow_exception(first_failure);
                     using Reason = ContinuousStateNumericalFailure::Reason;
                     throw ContinuousStateNumericalFailure(
                         rejected == 1 ? Reason::kNonlinearConvergenceFailure
@@ -131,6 +134,10 @@ class BasicCoordinateAdvancerImplementation {
             output = public_state_;
             return {start, step.end, step.end == stop};
         } catch (const CoordinateIntegrationFailure& failure) {
+            if (first_failure &&
+                failure.reason() == CoordinateIntegrationFailure::Reason::kStepSizeUnderflow) {
+                std::rethrow_exception(first_failure);
+            }
             RethrowCoordinateNumericalFailure(failure);
         }
     }

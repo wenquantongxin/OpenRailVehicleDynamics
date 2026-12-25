@@ -1,5 +1,7 @@
 #pragma once
 
+#include <exception>
+
 #include "coordinate_second_order_problem.h"
 
 namespace orvd::integrators::internal {
@@ -10,7 +12,7 @@ class FixedCoordinateStepPolicy final {
     explicit FixedCoordinateStepPolicy(double h) : h_(h) {}
     [[nodiscard]] double step_size() const { return h_; }
     template <typename Core>
-    static bool TryAdvance(Core& core, double h, double end) {
+    static bool TryAdvance(Core& core, double h, double end, std::exception_ptr&) {
         core.AdvanceOneStep(h, end);
         return true;
     }
@@ -27,8 +29,10 @@ class NewmarkRecoveryStepPolicy final {
     explicit NewmarkRecoveryStepPolicy(double h) : nominal_h_(h), h_(h) {}
     [[nodiscard]] double step_size() const { return h_; }
     template <typename Core>
-    static bool TryAdvance(Core& core, double h, double end) {
-        return core.AdvanceOneStep(h, end) == Core::StepResult::kAccepted;
+    static bool TryAdvance(Core& core, double h, double end, std::exception_ptr& first_failure) {
+        const auto trial = core.AdvanceOneStep(h, end);
+        if (!trial && !first_failure) first_failure = trial.error();
+        return trial == Core::StepResult::kAccepted;
     }
     bool ReduceAfterRejection(double attempted_h) {
         success_streak_ = 0;

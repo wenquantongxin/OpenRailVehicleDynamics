@@ -52,16 +52,6 @@ void ValidateConfiguration(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
     system_assembly::SystemRuntimeContext& accepted) {
-    if (system.constraints() != nullptr &&
-        !std::holds_alternative<CvodeBdf2Configuration>(configuration.method) &&
-        !std::holds_alternative<CvodeBdf5Configuration>(configuration.method) &&
-        !std::holds_alternative<Radau5Configuration>(configuration.method) &&
-        !std::holds_alternative<ZhaiConfiguration>(configuration.method)) {
-        throw std::invalid_argument(std::format(
-            "system integration: only {}, {}, {} and {} keep constraints closed",
-            method_words::kCvodeBdf2, method_words::kCvodeBdf5, method_words::kRadau5,
-            method_words::kZhai));
-    }
     // Check method parameters before model binding and backend allocation.
     const auto z = system.internal_state_range();
     std::visit([&](const auto& method) {

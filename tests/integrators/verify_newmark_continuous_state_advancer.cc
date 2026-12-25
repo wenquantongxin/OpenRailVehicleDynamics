@@ -2,6 +2,7 @@
 #include "basic_coordinate_advancer.h"
 
 #include <deque>
+#include <exception>
 #include <vector>
 
 namespace {
@@ -11,7 +12,7 @@ using namespace orvd::integrators::internal::test;
 
 // Script only the core outcome to isolate clock/publication boundaries. Real
 // Newton recovery is exercised by the core and real-system contract tests.
-enum class Action { kAccept, kReject, kCallbackFailure, kBadExport };
+enum class Action { kAccept, kReject, kRetryable, kCallbackFailure, kBadExport };
 struct Attempts {
     std::deque<Action> actions;
     std::vector<double> h;
@@ -27,12 +28,16 @@ class ScriptCore {
     ScriptCore(SystemCoordinateProblem&, ScriptConfiguration configuration,
                const CoordinateState& initial)
         : attempts_(std::move(configuration.attempts)), state_(initial) { Reinitialize(initial); }
-    StepResult AdvanceOneStep(double h, double end) {
+    NewmarkCore::StepAttempt AdvanceOneStep(double h, double end) {
         attempts_->h.push_back(h);
         attempts_->end.push_back(end);
         ++work_.right_hand_side_evaluation_count;
         const Action action = attempts_->actions.empty() ? Action::kAccept : attempts_->actions.front();
         if (!attempts_->actions.empty()) attempts_->actions.pop_front();
+        if (action == Action::kRetryable) {
+            return std::unexpected(std::make_exception_ptr(
+                std::range_error("trial " + std::to_string(attempts_->h.size()))));
+        }
         if (action == Action::kCallbackFailure) {
             throw CoordinateIntegrationFailure(CoordinateIntegrationFailure::Reason::kNonlinearConvergenceFailure,
                                                "callback origin");
@@ -118,13 +123,46 @@ void CheckRecoveryClockAndPublication() {
             "a rejected short boundary halves its actual interval, not nominal H");
 }
 
+void CheckCallbackRecovery() {
+    SimpleSystem fixture;
+    auto attempts = std::make_shared<Attempts>();
+    attempts->actions = {Action::kRetryable, Action::kAccept};
+    Adapter adapter(*fixture.problem, 0.0, Eigen::Vector2d(0.0, 1.0), {1.0, attempts}, "test");
+    Eigen::VectorXd output(2);
+    const auto step = adapter.Advance(2.0, output);
+    Require(step.end_time_seconds == 0.5 && attempts->h == std::vector<double>({1.0, 0.5}),
+            "a recoverable callback halves the attempted step");
+    const auto accepted = output;
+    attempts->actions.assign(10, Action::kRetryable);
+    attempts->actions.back() = Action::kReject;  // Newton exhaustion must not hide the cause.
+    bool caught = false;
+    try {
+        (void)adapter.Advance(2.0, output);
+    } catch (const std::range_error& error) {
+        caught = std::string(error.what()) == "trial 3";
+    }
+    Require(caught && attempts->h.back() == 1.0 / 1024.0 && attempts->actions.empty(),
+            "the floor reports the first callback failure since the last accepted step");
+    Require(output == accepted && adapter.current_time_seconds() == 0.5,
+            "failed retries do not publish a trial");
+    adapter.CopyCurrentState(output);
+    Require(output == accepted, "the published endpoint survives all retries");
+
+    // Here the clock cannot represent even the first half step.
+    const double late = std::ldexp(1.0, 52);
+    adapter.Reinitialize(late, accepted);
+    attempts->actions = {Action::kRetryable};
+    Throws<std::range_error>([&] { (void)adapter.Advance(late + 1.0, output); },
+                             "clock resolution must not mask the callback failure");
+}
+
 void CheckTerminalFailures() {
     using Reason = ContinuousStateNumericalFailure::Reason;
     for (int mode = 0; mode < 6; ++mode) {
         SimpleSystem fixture;
         auto attempts = std::make_shared<Attempts>();
         attempts->actions.assign(12, Action::kReject);
-        if (mode == 2) attempts->actions = {Action::kReject, Action::kCallbackFailure};
+        if (mode == 2) attempts->actions = {Action::kRetryable, Action::kCallbackFailure};
         if (mode == 3) attempts->actions = {Action::kReject, Action::kBadExport};
         const double h = mode == 4 ? std::numeric_limits<double>::denorm_min() : 1.0;
         const double start = mode == 5 ? std::ldexp(1.0, 52) : 0.0;
@@ -141,7 +179,7 @@ void CheckTerminalFailures() {
         } catch (const std::invalid_argument&) { caught = mode == 3; }
         Require(caught, "terminal retry/export/time failure classification");
         Require(attempts->h.size() == (mode == 0 ? 11u : mode == 2 || mode == 3 ? 2u : 1u),
-                "floor bounds attempts; callbacks and export failures never retry");
+                "the floor, fatal callbacks and export failures end retries");
         Require(adapter.current_time_seconds() == start && (output.array() == 91.0).all() &&
                     !adapter.dense_output_interval() && adapter.integration_statistics().successful_internal_step_count == 0,
                 "failed publication preserves output, public endpoint and successful-step accounting");
@@ -158,6 +196,7 @@ int main() {
     if (RunBasicCoordinateAdvancerContract<NewmarkContinuousStateAdvancer>() != 0) return 1;
     try {
         CheckRecoveryClockAndPublication();
+        CheckCallbackRecovery();
         CheckTerminalFailures();
         return 0;
     } catch (const std::exception& error) {

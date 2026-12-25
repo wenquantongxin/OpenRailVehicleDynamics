@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exception>
 #include <memory>
 
 #include "orvd/integrators/system_rhs_bridge.h"
@@ -93,6 +94,9 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
                   const Eigen::Ref<const Eigen::VectorXd>& z,
                   Eigen::Ref<Eigen::VectorXd> b,
                   Eigen::Ref<Eigen::VectorXd> g) override;
+
+    [[nodiscard]] bool IsRecoverableFailure(
+        const std::exception_ptr& failure) const noexcept override;
 
     // Restore free quaternion lengths at fixed physical velocity. Apply any system
     // correction in physical coordinates before mapping velocities back to rates.

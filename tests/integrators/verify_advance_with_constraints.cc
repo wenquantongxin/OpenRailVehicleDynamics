@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <numbers>
@@ -14,6 +15,7 @@
 
 #include "../multibody_constraints/rectangular_bricard.h"
 #include "cvode_continuous_state_advancer.h"
+#include "newmark_continuous_state_advancer.h"
 #include "radau5_continuous_state_advancer.h"
 #include "system_coordinate_problem.h"
 #include "system_integration_test_configuration.h"
@@ -33,6 +35,8 @@ using namespace orvd::system_assembly;
 using Eigen::Vector2d;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
+using orvd::integrators::internal::NewmarkContinuousStateAdvancer;
+using orvd::integrators::internal::ZhaiContinuousStateAdvancer;
 using orvd::multibody_model::JointHandle;
 using orvd::multibody_model::MultibodyModel;
 using orvd::multibody_model::RigidBodyHandle;
@@ -435,9 +439,10 @@ void CheckDeadPoint() {
 
     // The advance ends next to the dead point, for loose tolerances and after a restart as for
     // others, and hands over what it reached.
-    const std::array<SystemIntegrationMethodConfiguration, 4> methods{
+    const std::array<SystemIntegrationMethodConfiguration, 5> methods{
         CvodeBdf5Configuration{Tolerances(1e-3)}, CvodeBdf5Configuration{Tolerances(1e-7)},
-        Radau5Configuration{Tolerances(1e-7)}, ZhaiConfiguration{0.001}};
+        Radau5Configuration{Tolerances(1e-7)}, ZhaiConfiguration{0.001},
+        test::NewmarkSettings(0.05, 0)};
     for (const auto& method : methods) {
         FourBar linkage(parallelogram);
         linkage.Start(start_angle, rate);
@@ -456,6 +461,8 @@ void CheckDeadPoint() {
                 }
             },
             "'end_pin along", "no way past the dead point");
+        // The first nominal Newmark step from 0.95 ends at the singular position.
+        // The later samples require at least one reduced step to have succeeded.
         Expect(samples.cols() == 3, "samples up to where it stopped");
         for (Eigen::Index i = 0; i < samples.cols(); ++i)
             ExpectNear(linkage.Angle(samples.col(i)),
@@ -507,7 +514,9 @@ void CheckDeadPoint() {
                "at the rate that its energy gives");
 }
 
-void CheckSpringFourBar() {
+void CheckSpringFourBar(test::TestIntegrationMethod method) {
+    const bool newmark = method == test::TestIntegrationMethod::kNewmark;
+    const std::string name = newmark ? "Newmark spring linkage" : "Zhai spring linkage";
     constexpr double initial_angle = 5.0 * pi / 6.0, stop = 0.05;
     const auto state = [](const FourBar& linkage) {
         VectorXd result(6);
@@ -533,21 +542,31 @@ void CheckSpringFourBar() {
         const double step = stop / count;
         FourBar linkage(kCrankAndRocker, true);
         linkage.Start(initial_angle, 0.0);
-        auto motion = linkage.MakeAdvancer(ZhaiConfiguration{step});
+        SystemIntegrationMethodConfiguration integration = ZhaiConfiguration{step};
+        if (newmark) integration = test::NewmarkSettings(step, 0);
+        auto motion = linkage.MakeAdvancer(integration);
         const int split = count * 2 / 5;
         VectorXd checkpoint;
         for (int i = 1; i <= count; ++i) {
             motion.AdvanceTo(i * step);
-            ExpectNear(linkage.CalcLargestError(), 0.0, 1e-12, "Zhai spring linkage endpoint");
+            ExpectNear(linkage.CalcLargestError(), 0.0, 1e-12, name + " endpoint");
             if (i == split) checkpoint = state(linkage);
         }
+        Expect(motion.integration_statistics().successful_internal_step_count ==
+                   static_cast<std::uint64_t>(count),
+               name + " takes one step per interval");
         const auto continuous = state(linkage);
+        Expect(continuous.tail(3).norm() > 0.01, name + " moves from rest");
         const double position = (continuous - expected).head(3).norm();
         const double velocity = (continuous - expected).tail(3).norm();
         const double force = (pin_force(linkage) - expected_force).norm();
-        ExpectNear(position, 0.0, position_limit, "Zhai spring linkage angles against BDF5");
-        ExpectNear(velocity, 0.0, velocity_limit, "Zhai spring linkage rates against BDF5");
-        ExpectNear(force, 0.0, force_limit, "Zhai spring linkage pin force against BDF5");
+        ExpectNear(position, 0.0, position_limit, name + " angles against BDF5");
+        ExpectNear(velocity, 0.0, velocity_limit, name + " rates against BDF5");
+        ExpectNear(force, 0.0, force_limit, name + " pin force against BDF5");
+        position_limit = position / 3.0;
+        velocity_limit = velocity / 3.0;
+        force_limit = force / 3.0;
+        if (newmark) continue;
 
         // Stopping on the grid preserves the history. Explicit synchronization clears it
         // and must give the same result as starting a fresh integration at the checkpoint.
@@ -567,24 +586,23 @@ void CheckSpringFourBar() {
         ExpectNear(rate, 0.0, restart_velocity_limit, "Zhai restart changes rates by O(h²)");
         restart_position_limit = turn / 3.0;
         restart_velocity_limit = rate / 3.0;
-        position_limit = position / 3.0;
-        velocity_limit = velocity / 3.0;
-        force_limit = force / 3.0;
     }
 }
 
-VectorXd CheckZhaiSteps(const SystemInstance& system, const CompiledSystemPlan& plan,
-                        const SystemRuntimeContext& start, double stop, const std::string& name) {
+template <typename Advancer>
+VectorXd CheckCoordinateSteps(const SystemInstance& system, const CompiledSystemPlan& plan,
+                              const SystemRuntimeContext& start, double stop,
+                              const auto& configuration, const std::string& name) {
     auto trial = system.CreateDefaultRuntimeContext(start.time_seconds());
     using orvd::integrators::internal::SystemCoordinateProblem;
-    using orvd::integrators::internal::ZhaiContinuousStateAdvancer;
     SystemCoordinateProblem problem(system, plan, *trial, NoCallTimeAppliedForces{});
     problem.SynchronizeContextLocalDataFrom(start);
     VectorXd state(system.continuous_state_size());
     system.CopyContinuousState(start, state);
-    ZhaiContinuousStateAdvancer steps(problem, start.time_seconds(), state,
-                                      ZhaiConfiguration{0.001});
+    Advancer steps(problem, start.time_seconds(), state, configuration);
     CheckClosedSteps(system, *trial, steps, stop, name);
+    Expect(steps.diagnostics().endpoint_projection_change_count > 0,
+           name + ": the problem reports corrections so endpoint derivatives can be refreshed");
     steps.CopyCurrentState(state);
     return state;
 }
@@ -609,7 +627,8 @@ void CheckTurningBody() {
     state << -2, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 3, 0;
     system.SetTimeAndContinuousState(*start, 0.0, state);
     plan.RequireIndependentConstraints(*start);
-    const auto final_state = CheckZhaiSteps(system, plan, *start, 0.05, "Zhai pinned body");
+    const auto final_state = CheckCoordinateSteps<ZhaiContinuousStateAdvancer>(
+        system, plan, *start, 0.05, ZhaiConfiguration{0.001}, "Zhai pinned body");
     ExpectNear(final_state.head(4).norm(), 2.0, 1e-14, "Zhai keeps the quaternion length");
     ExpectNear(final_state[3], -2.0 * std::sin(0.075), 1e-6, "Zhai retains the rotation");
     ExpectNear(final_state[9], 3.0, 1e-4, "Zhai angular velocity in physical coordinates");
@@ -629,11 +648,16 @@ void CheckRectangularBricard() {
     const SystemIntegrationConfiguration integration{CvodeBdf5Configuration{tolerances}};
     SystemContinuousStateAdvancer motion(system, plan, *accepted, integration,
                                           NoCallTimeAppliedForces{});
-    const auto zhai = CheckZhaiSteps(system, plan, *accepted, 0.05, "Zhai Bricard");
+    const auto zhai = CheckCoordinateSteps<ZhaiContinuousStateAdvancer>(
+        system, plan, *accepted, 0.05, ZhaiConfiguration{0.001}, "Zhai Bricard");
+    const auto newmark = CheckCoordinateSteps<NewmarkContinuousStateAdvancer>(
+        system, plan, *accepted, 0.05, test::NewmarkSettings(0.001, 0), "Newmark Bricard");
     const std::array times{0.0, 0.05, 0.2};
     const auto samples = motion.AdvanceToWithDenseStateSamples(times.back(), times);
     ExpectNear((zhai - samples.col(1)).head(5).norm(), 0.0, 1e-5, "Zhai Bricard angles");
     ExpectNear((zhai - samples.col(1)).tail(5).norm(), 0.0, 1e-5, "Zhai Bricard rates");
+    ExpectNear((newmark - samples.col(1)).head(5).norm(), 0.0, 1e-5, "Newmark Bricard angles");
+    ExpectNear((newmark - samples.col(1)).tail(5).norm(), 0.0, 1e-5, "Newmark Bricard rates");
     motion.SynchronizeAfterAcceptedContextChange();
     motion.AdvanceTo(0.4);
 
@@ -661,11 +685,6 @@ void CheckRectangularBricard() {
 }
 
 void CheckRefusals() {
-    FourBar linkage(kCrankAndRocker);
-    linkage.Start(0.4, 1.0);
-    ExpectThrows<std::invalid_argument>(
-        [&] { (void)linkage.MakeAdvancer(test::NewmarkSettings(0.001, 0)); }, "zhai",
-        "a method that does not close constraints");
     FourBar flat({0.3, 0.8, 0.3, 0.8, 9.81});
     ExpectThrows<std::invalid_argument>(
         [&] { (void)flat.MakeAdvancer(CvodeBdf5Configuration{Tolerances(1e-7)}); },
@@ -678,7 +697,8 @@ int main() {
     CheckGearedPendulum();
     CheckOneTurn();
     CheckLoads();
-    CheckSpringFourBar();
+    CheckSpringFourBar(test::TestIntegrationMethod::kZhai);
+    CheckSpringFourBar(test::TestIntegrationMethod::kNewmark);
     CheckTurningBody();
     CheckDeadPoint();
     CheckRectangularBricard();
