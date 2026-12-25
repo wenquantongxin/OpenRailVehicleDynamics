@@ -488,6 +488,34 @@ void CheckStarts() {
                    "a pin holds what the joints ensure already");
     expect_refused(Linkage(), 0.0, {"'pin along", "dead point"}, "a dead point is no start");
 
+    // One rod, and the abscissa of its end held: this says the less, the nearer the rod lies to the
+    // x axis. What decides is where the rod is once its end is held, not where it was stated to be.
+    const auto assemble_rod = [](double stated_angle, double held_angle) {
+        MultibodyModel model;
+        const double length = 0.7, moment = length * length / 3.0;
+        const Vector3d along(length, 0.0, 0.0);
+        const auto rod = model.AddRigidBody(
+            "rod", {1.0, 0.5 * along, {1e-3 * moment, moment, moment}, Vector3d::Zero()});
+        model.AddRevoluteJoint("turn", model.world_frame(), model.body_frame(rod),
+                               Vector3d::UnitZ(), 0.0);
+        const auto end = model.AddFixedFrame("end", rod, {Matrix3d::Identity(), along});
+        const auto held_at = model.AddFixedFrame(
+            "held_at", WorldFrameOwner{},
+            {Matrix3d::Identity(), {length * std::cos(held_angle), 0.0, 0.0}});
+        model.Finalize();
+        const MultibodyConstraints constraints(
+            model, {{"abscissa", held_at, end, {true, false, false}, HeldRotation::kNothing}});
+        ConstraintWorkspace workspace(constraints);
+        const auto context = model.CreateDefaultContext();
+        model.SetGeneralizedState(context.get(), VectorXd::Constant(1, stated_angle),
+                                  VectorXd::Zero(1));
+        constraints.AssemblePositions(*context, workspace);
+    };
+    assemble_rod(0.00096, 0.00104);
+    ExpectThrows<std::invalid_argument>([&] { assemble_rod(0.00104, 0.00096); },
+                                        Parts{"'abscissa along x'", "say no more"},
+                                        "a start is judged where it closes");
+
     // The crank is stated, the others follow.
     Linkage moving;
     moving.Set(1.0, 0.0);

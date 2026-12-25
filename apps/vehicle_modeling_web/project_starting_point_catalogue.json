@@ -22,6 +22,20 @@
       "source": { "mechanism": { "name": "thrown_wing_nut" } }
     },
     {
+      "name": "spring_four_bar",
+      "title": { "en": "Four-bar linkage with a spring", "zh": "弹簧四连杆" },
+      "description": { "en": "The simplest closed loop: a pin joins three rods and the ground into a ring. Change the damping and watch the swing and the force in the pin.", "zh": "最简单的闭合回路：一个销把三根杆和机架连成环。改阻尼，看摆动和销上的力怎样变。" },
+      "category": { "en": "Mechanisms", "zh": "机构" },
+      "source": { "mechanism": { "name": "spring_four_bar" } }
+    },
+    {
+      "name": "pantograph",
+      "title": { "en": "Pantograph", "zh": "受电弓" },
+      "description": { "en": "Two loops and one freedom. A spring raises the arms; the head rises by up to 1.8 m, almost straight and level.", "zh": "两个回路、一个自由度。弹簧把臂托起，弓头最高升起约 1.8 m，近乎直线并保持水平。" },
+      "category": { "en": "Mechanisms", "zh": "机构" },
+      "source": { "mechanism": { "name": "pantograph" } }
+    },
+    {
       "name": "empty_rail",
       "title": { "en": "Empty rail project", "zh": "空轨道工程" },
       "description": { "en": "2,000 m of straight, level, standard-gauge track. Add subsystems to build the model.", "zh": "2000 m 平直线路，标准轨距。添加子系统组合模型。" },

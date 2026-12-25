@@ -9,6 +9,7 @@
 
 #include "orvd/configuration/simulation_sample_clock.h"
 #include "orvd/forces/tyre_road_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/scene_observation/body_state.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
@@ -88,8 +89,11 @@ MechanicalObservations WriteMechanicalObservations(
         tyres.emplace(directory, *tyre_plan);
 
     const auto& model = system.multibody_model();
+    // A constraint holds bodies together as a joint does, and its force is listed with theirs:
+    // what the body of its first frame does to that of the second, about the origin of the second.
+    const auto* constraints = system.constraints();
     std::ofstream reactions;
-    if (model.num_joints() != 0) {
+    if (model.num_joints() != 0 || constraints != nullptr) {
         reactions = OpenSampleTable(directory / kJointReactionsFile);
         reactions << '\t' << kElementNameColumn;
         WriteQuantityColumns(reactions, kJointReactionColumns);
@@ -102,11 +106,24 @@ MechanicalObservations WriteMechanicalObservations(
             tyres->Sample(index, ns, seconds, component.context(), context.tyre_lateral_forces());
         }
         if (reactions.is_open()) {
-            for (const auto& wrench : plan.CalcJointReactions(context)) {
-                reactions << index << '\t' << ns << '\t' << seconds << '\t' << model.GetJointName(wrench.joint);
-                for (double value : wrench.force_in_world_newtons) reactions << '\t' << value;
-                for (double value : wrench.torque_in_world_newton_metres) reactions << '\t' << value;
+            const auto write = [&](std::string_view name, const Eigen::Vector3d& force,
+                                   const Eigen::Vector3d& torque) {
+                reactions << index << '\t' << ns << '\t' << seconds << '\t' << name;
+                for (double value : force) reactions << '\t' << value;
+                for (double value : torque) reactions << '\t' << value;
                 reactions << '\n';
+            };
+            for (const auto& wrench : plan.CalcJointReactions(context))
+                write(model.GetJointName(wrench.joint), wrench.force_in_world_newtons,
+                      wrench.torque_in_world_newton_metres);
+            if (constraints != nullptr) {
+                // The reactions of the joints have left the multipliers of this state behind.
+                const auto component =
+                    system.GetMultibodyComponentView(context, system.multibody_component());
+                for (const auto& reaction : constraints->CalcReactions(
+                         component.context(), component.constraint_workspace()->multipliers()))
+                    write(reaction.constraint_name, reaction.force_in_world_newtons,
+                          reaction.torque_in_world_newton_metres);
             }
         }
     };

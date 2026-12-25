@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "configuration_identifier_validation.h"
@@ -28,7 +29,8 @@ bool FrameDeclaration::Allows(FrameUse use) const {
     switch (use) {
         case FrameUse::kMarkerOwner: return is_origin;
         case FrameUse::kJointParent:
-        case FrameUse::kForceEnd: return true;
+        case FrameUse::kForceEnd:
+        case FrameUse::kConstraintEnd: return true;
         case FrameUse::kJointChild: return body != nullptr;
         case FrameUse::kBodyOrigin: return body != nullptr && is_origin;
     }
@@ -41,7 +43,9 @@ std::string FrameReferenceError(FrameUse use, const std::string& name) {
         case FrameUse::kMarkerOwner: return message + "the world origin or a rigid body at this level.";
         case FrameUse::kJointParent: return message + "the world origin or a frame at this level.";
         case FrameUse::kJointChild: return message + "a frame on a rigid body at this level.";
-        case FrameUse::kForceEnd: return message + "the world origin or a frame declared at this level or below.";
+        case FrameUse::kForceEnd:
+        case FrameUse::kConstraintEnd:
+            return message + "the world origin or a frame declared at this level or below.";
         case FrameUse::kBodyOrigin: return message + "a rigid body at this level.";
     }
     std::unreachable();
@@ -220,6 +224,39 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                                vehicle.point_to_point_linear_spring_dampers);
     require_force_declarations("point_to_point_hysteretic_springs",
                                vehicle.point_to_point_hysteretic_springs);
+
+    if (vehicle.frame_pair_constraints.empty()) return;
+    // A constraint is told from the joints by name wherever their forces are listed together.
+    std::unordered_set<std::string> joint_and_constraint_names;
+    const auto take_joint_names = [&](const auto& joints) {
+        for (const auto& joint : joints) joint_and_constraint_names.insert(joint.name);
+    };
+    take_joint_names(vehicle.revolute_joints);
+    take_joint_names(vehicle.ball_rpy_joints);
+    take_joint_names(vehicle.weld_joints);
+    take_joint_names(vehicle.prismatic_joints);
+    for (std::size_t index = 0; index < vehicle.frame_pair_constraints.size(); ++index) {
+        const auto& constraint = vehicle.frame_pair_constraints[index];
+        const std::string constraint_path = ElementPath(path + ".constraints", index);
+        const auto refuse = [&](const std::string& reason, const char* field) {
+            throw RecordValidationError(typeid(constraint), constraint.name,
+                                        constraint_path + "." + field + " " + reason, field);
+        };
+        if (constraint.name.empty()) refuse("must be a non-empty constraint name", "name");
+        if (!joint_and_constraint_names.insert(constraint.name).second)
+            refuse("repeats '" + constraint.name + "', the name of a joint or another constraint",
+                   "name");
+        RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.first_frame_name, constraint,
+                     constraint_path, "first_frame_name");
+        RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.second_frame_name, constraint,
+                     constraint_path, "second_frame_name");
+        if (constraint.first_frame_name == constraint.second_frame_name)
+            refuse("names the first frame again", "second_frame_name");
+        if (constraint.origins_held_along == std::array<bool, 3>{} &&
+            constraint.held_rotation == multibody_constraints::HeldRotation::kNothing)
+            refuse("leaves the origins free while no rotation is held: the constraint holds "
+                   "nothing", "origins_held_along");
+    }
 }
 
 void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const std::string& path) {

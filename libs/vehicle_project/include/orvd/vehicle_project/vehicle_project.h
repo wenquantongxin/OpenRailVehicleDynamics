@@ -109,6 +109,7 @@ enum class ElementKind {
     kReferenceFrameLinearBushing,
     kPointToPointLinearSpringDamper,
     kPointToPointHystereticSpring,
+    kFramePairConstraint,
     kContactCarrier,
     kContactInterface,
     kTyreRoadContact,

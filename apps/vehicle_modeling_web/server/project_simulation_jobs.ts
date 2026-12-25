@@ -31,6 +31,7 @@ function runFrozenProject(report: ProjectJob, command: string, file: string, dat
   const progress = createInterface({ input: child.stdout });
   let workingDirectories: string[] = [];
   let failure: { failure_record: string | null; reason: string } | undefined;
+  let stopped: string | null = null;
   let diagnostic = '';
   child.once('error', (error) => { diagnostic = error.message; });
   createInterface({ input: child.stderr }).on('line', (line) => { diagnostic = line; });
@@ -41,6 +42,7 @@ function runFrozenProject(report: ProjectJob, command: string, file: string, dat
       return;
     }
     report.phase = event.phase;
+    stopped = event.stopped_by_constraints ?? stopped;
     if (event.phase === 'check') workingDirectories = event.working_directories;
     report.time_seconds = event.accepted_time_seconds ?? report.time_seconds;
     report.end_time_seconds = event.terminal_time_seconds ?? report.end_time_seconds;
@@ -56,8 +58,9 @@ function runFrozenProject(report: ProjectJob, command: string, file: string, dat
     if (failure) {
       outcome = { status: 'failed', failure_record: failure.failure_record, reason: failure.reason };
     } else if (workingDirectories.length && existsSync(output)) {
-      // The rename can finish before the worker writes its terminal line.
-      outcome = { status: 'completed', phase: 'complete', result_directory: output };
+      // The rename can finish before the worker writes its terminal line. A run that its
+      // constraints stopped has its results up to there, and says why.
+      outcome = { status: 'completed', phase: 'complete', result_directory: output, reason: stopped };
     } else if (child.killed && signal === 'SIGKILL') {
       outcome = { status: 'cancelled' };
     } else {

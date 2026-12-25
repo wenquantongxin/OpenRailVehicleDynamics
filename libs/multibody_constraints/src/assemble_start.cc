@@ -31,7 +31,6 @@ StartCorrection MultibodyConstraints::AssemblePositions(MultibodyEvaluationConte
     Eigen::Index widest{}, most{};
     const double widest_gap = errors.cwiseAbs().maxCoeff(&widest);
     const bool is_nearly_closed = widest_gap <= kLargestUnaskedChange;
-    if (is_nearly_closed) RequireIndependentEquations(context, workspace);
 
     const std::string open = "multibody constraints: the stated positions leave open " +
                              ListErrors(errors, std::min(kLargestUnaskedChange, 0.5 * widest_gap));
@@ -54,6 +53,9 @@ StartCorrection MultibodyConstraints::AssemblePositions(MultibodyEvaluationConte
             std::format("{}. Closing would change {} by {:.2e}. Without being asked for, gaps and "
                         "changes are taken for rounding up to {:.0e} m or rad",
                         open, NameVelocity(most), changes[most], kLargestUnaskedChange));
+    // Where the motion starts, not where it was stated to: next to a singular position the two
+    // can differ in what they allow.
+    RequireIndependentEquations(context, workspace);
     return {equation_names_[static_cast<std::size_t>(widest)], widest_gap, NameVelocity(most),
             changes[most]};
 }

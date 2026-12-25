@@ -40,7 +40,7 @@ CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
     "rigid_body", "fixed_frame", "angle_driven_frame",
     "revolute_joint", "ball_rpy_joint", "prismatic_joint", "weld_joint",
-    *FORCE_ELEMENT_KINDS, *CONTACT_ELEMENT_KINDS,
+    *FORCE_ELEMENT_KINDS, "frame_pair_constraint", *CONTACT_ELEMENT_KINDS,
     "tyre_road_contact", "active_torque_couple",
     "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
@@ -50,7 +50,7 @@ WORLD_ORIGIN = {"kind": "fixed_frame", "name": "world", "builtin": True,
 DRAWING_LIST_KINDS = {
     "rigid_bodies": {"rigid_body"}, "fixed_frames": {"fixed_frame"},
     "revolute_joints": {"revolute_joint"}, "ball_rpy_joints": {"ball_rpy_joint"},
-    "weld_joints": {"weld_joint"}, "force_elements": set(FORCE_ELEMENT_KINDS),
+    "weld_joints": {"weld_joint"}, "force_elements": {*FORCE_ELEMENT_KINDS, "frame_pair_constraint"},
     "wheels": {"contact_interface"},
 }
 DRAWN_ELEMENT_KINDS = set().union(*DRAWING_LIST_KINDS.values())
@@ -69,7 +69,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
 DOMAINS = [("Globals", True), ("Bodies", True), ("World markers", True), ("Angle-driven frames", True),
-           ("Joints", True), ("Force elements", True), ("Constraints", False), ("Tyre-road", True),
+           ("Joints", True), ("Force elements", True), ("Constraints", True), ("Tyre-road", True),
            ("Wheel-rail", True), ("Track", True), ("Subsystems", True)]
 SETTINGS_WORDS = ["simulation_settings", "gravity", "vehicle_identity", "initial_conditions", "wheel",
                   "contact_computation", "track_geometry", "track_cross_section", "track_irregularity",
@@ -1180,6 +1180,101 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert template_path.read_bytes() == template_bytes, "the template was written"
 
 
+def verify_constraints(service_command, mechanisms, work_directory):
+    """The four bars of the mechanism library, which a constraint closes: the constraint in the tree, its
+    properties and its drawing; a second one created, renamed and removed, undone and redone; its name kept
+    apart from those of the joints; a frame taking the constraint with it, by name and by removal; and what
+    the check refuses: a constraint that holds nothing, one that repeats the first, and a method that does
+    not keep constraints closed."""
+    service = Service(service_command)
+    service.accepted("new_project_from_template", directory=str(mechanisms / "spring_four_bar"),
+                     name="spring_four_bar")
+    pin = {"kind": "frame_pair_constraint", "name": "coupler_pin"}
+
+    def properties_of(element):
+        reading = service.accepted("get_properties", subject={"element": element})["result"]
+        return {prop["name"]: prop["value"] for prop in reading["properties"]}
+
+    def set_property(element, name, value):
+        return service.accepted("set_property", subject={"element": element}, property=name, value=value)
+
+    def constraints_row():
+        return next(node for node in service.accepted("get_model_tree")["result"]["nodes"]
+                    if node["key"] == "constraints")
+
+    row = constraints_row()
+    assert (row["provided"], row["creates"]) == (True, [{"kind": pin["kind"], "fixed_properties": {}}])
+    assert [element_of(child) for child in row["children"]] == [pin]
+    assert properties_of(pin) == {"name": "coupler_pin", "first_frame_name": "coupler_end",
+                                  "second_frame_name": "rocker_end", "origins_held_along": "xz",
+                                  "held_rotation": "nothing"}
+    assert service.accepted("check")["result"]["passed"]
+    drawing, = (drawing for drawing in service.accepted("get_preview")["result"]["preview"]["force_elements"]
+                if drawing["element"] == pin)
+    assert near(drawing["reference_end_in_drawing_frame_meters"], drawing["opposite_end_in_drawing_frame_meters"])
+
+    # A second one between the same two bodies says nothing new.
+    second = {"kind": pin["kind"], "name": "second_pin"}
+    refusal = service.refused("add_element", **second, properties={"first_frame_name": "coupler_end"})
+    assert refusal["property"] == "second_frame_name"
+    ends = {"first_frame_name": "coupler", "second_frame_name": "rocker_end", "origins_held_along": "x"}
+    assert service.accepted("add_element", **second, properties=ends)["result"] == {"element": second}
+    assert properties_of(second) == {"name": "second_pin", **ends, "held_rotation": "nothing"}
+    report = service.accepted("check")["result"]
+    assert not report["passed"] and "second_pin along x" in report["refusals"][0]["message"], report
+    refusal = service.refused("set_property", subject={"element": second}, property="name",
+                              value="crank_bearing")
+    assert refusal["property"] == "name" and "revolute joint 'crank_bearing'" in refusal["message"]
+    # Names head the rows of result tables, which tabs and line breaks divide.
+    for name in ("pin\t123", "pin\n"):
+        refusal = service.refused("set_property", subject={"element": second}, property="name", value=name)
+        assert refusal["property"] == "name" and "control character" in refusal["message"]
+    renamed = {"kind": pin["kind"], "name": "spare_pin"}
+    assert set_property(second, "name", renamed["name"])["result"] == {"subject": {"element": renamed}}
+    assert [element_of(child) for child in constraints_row()["children"]] == [pin, renamed]
+    assert service.accepted("remove_element", element=renamed)["result"] == {"removed_elements": [renamed]}
+    assert service.accepted("check")["result"]["passed"]
+    service.accepted("undo")
+    assert [element_of(child) for child in constraints_row()["children"]] == [pin, renamed]
+    service.accepted("redo")
+    assert [element_of(child) for child in constraints_row()["children"]] == [pin]
+
+    # What it holds, and the frame it holds.
+    refusal = service.refused("set_property", subject={"element": pin}, property="held_rotation", value="some")
+    assert refusal["property"] == "held_rotation"
+    set_property(pin, "origins_held_along", "none")
+    require_check_refusal(service, {"element": pin}, "holds nothing", "origins_held_along")
+    service.accepted("undo")
+    end = {"kind": "fixed_frame", "name": "rocker_end"}
+    spring = {"kind": "point_to_point_linear_spring_damper", "name": "diagonal_spring"}
+    set_property(end, "name", "rocker_tip")
+    assert properties_of(pin)["second_frame_name"] == "rocker_tip"
+    service.accepted("undo")
+    assert service.accepted("get_removal_consequences", element=end)["result"] == {
+        "removed_elements": [end, spring, pin]}
+
+    # The methods that do not bring the end of a step back to where the constraints are met.
+    settings = {"settings": "simulation_settings"}
+    service.accepted("set_property", subject=settings, property="method", value="radau5")
+    require_check_refusal(service, settings, "keep the constraints", "method")
+    service.accepted("undo")
+    assert service.accepted("check")["result"]["passed"]
+
+    # A definition is written with its constraints, and with their empty list once the last one is gone.
+    def saved_definition(name):
+        service.accepted("save_vehicle_project_as", name=name, directory=str(work_directory))
+        saved = json.loads((work_directory / f"{name}.vehicle_project.json").read_text(encoding="utf-8"))
+        return saved["model"]["vehicle_definition"]
+
+    library = json.loads((mechanisms / "spring_four_bar/spring_four_bar.vehicle_project.json").read_text())
+    assert saved_definition("closed_bars")["constraints"] == library["model"]["vehicle_definition"]["constraints"]
+    service.accepted("remove_element", element=pin)
+    assert saved_definition("open_bars")["constraints"] == []
+    service.accepted("open_vehicle_project", directory=str(work_directory), name="open_bars")
+    assert constraints_row()["children"] == [] and service.accepted("check")["result"]["passed"]
+    service.finish()
+
+
 def product_of_rows(first, second):
     """The product of two 3x3 matrices given as rows."""
     return [[sum(first[row][k] * second[k][column] for k in range(3)) for column in range(3)]
@@ -2270,6 +2365,7 @@ def main():
     verify_new_project_from_template(service_command, templates, work_directory)
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)
+    verify_constraints(service_command, vehicle_library.parent / "mechanism_library", work_directory)
     assert {path: path.read_bytes() for path in reference_files} == reference_files, (
         "a reference vehicle's file changed")
     print("vehicle modelling service protocol passed")

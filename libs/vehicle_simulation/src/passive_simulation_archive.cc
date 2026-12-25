@@ -58,6 +58,10 @@ void PublishPassiveSimulationResult(
         ContinuousStateObservationContract(clock);
     metadata["completed"] = true;
     metadata["sample_count"] = clock.sample_count();
+    // The samples end where the run stopped, sooner than was asked for.
+    if (const auto& reason = integration.stopped_by_constraints())
+        metadata["stopped_by_constraints"] = {{"accepted_time_seconds", accepted.time_seconds()},
+                                              {"reason", *reason}};
     double observation_seconds = 0.0;
     double write_seconds = 0.0;
     auto mechanical = [&] {

@@ -40,6 +40,7 @@
       "active_torque_couples": [],
       "angle_driven_frames": [],
       "ball_rpy_joints": [],
+      "constraints": [],
       "fixed_frames": [
         {
           "body_name": "world",

@@ -141,6 +141,8 @@ struct AssemblyNames {
             declare(records, names, &Record::name);
         };
         VisitMechanicalJointFamilies([&](auto member) { declare_family(member, joints); });
+        // Their forces are listed with those of the joints.
+        declare_family(&cfg::VehicleDefinition::frame_pair_constraints, joints);
         VisitMechanicalForceFamilies([&](auto member) { declare_family(member, forces); });
         declare_family(&cfg::VehicleDefinition::tyre_road_contacts, tyres);
         if (const auto& contact = definition.wheel_rail_contact_declaration) {
@@ -166,7 +168,8 @@ void CollectDefinitions(const SubsystemDefinition& model, const std::string& pat
                            ordered);
 }
 
-// Only parent-owned forces with descendant endpoints move to the final connection list.
+// Only parent-owned forces and constraints with descendant endpoints move to the final
+// connection list.
 // Other records keep their declaration order within each block.
 bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition& connections,
                       const AssemblyNames& names, const std::string& path) {
@@ -230,6 +233,23 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
             }
         }
     });
+    for (auto& constraint : std::exchange(mechanics.frame_pair_constraints, {})) {
+        const bool connects_descendants = constraint.first_frame_name.contains('/') ||
+                                          constraint.second_frame_name.contains('/');
+        constraint.name = SubsystemObjectAddress(path, constraint.name);
+        const auto end = [&](const std::string& frame, const char* field) {
+            return names.Frame(path, frame, {typeid(constraint), constraint.name, field},
+                               cfg::FrameUse::kConstraintEnd);
+        };
+        constraint.first_frame_name = end(constraint.first_frame_name, "first_frame_name");
+        constraint.second_frame_name = end(constraint.second_frame_name, "second_frame_name");
+        if (connects_descendants) {
+            connections.frame_pair_constraints.push_back(std::move(constraint));
+        } else {
+            has_records = true;
+            mechanics.frame_pair_constraints.push_back(std::move(constraint));
+        }
+    }
     return has_records;
 }
 

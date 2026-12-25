@@ -314,9 +314,18 @@ AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput
                 internal::RequireForwardContactCarrier(*track_bodies.at(carrier.body_name));
     auto wheel_pairs = ResolveWheelPairPlacements(input);
     auto context = initial.MakeInitialRuntimeContext(*system);
+    std::optional<StartOnConstraints> start;
+    if (const auto* constraints = system->constraints()) {
+        const auto component = system->system().GetMultibodyComponentView(
+            *context, system->system().multibody_component());
+        auto& workspace = *component.constraint_workspace();
+        const auto positions = constraints->AssemblePositions(component.context(), workspace);
+        // No velocity gives way to the others: those stated have to agree.
+        start = {positions, constraints->AssembleVelocities({}, component.context(), workspace)};
+    }
     CalibrateNominalRailOffsets(*system, *context, wheel_pairs);
     return {std::move(system), std::move(context), std::move(body_placements),
-            std::move(wheel_pairs)};
+            std::move(wheel_pairs), std::move(start)};
 }
 
 }  // namespace orvd::configuration

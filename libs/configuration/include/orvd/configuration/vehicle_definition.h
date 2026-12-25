@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include "orvd/configuration/point_to_point_spring_definitions.h"
 #include "orvd/forces/active_torque_couple_definition.h"
 #include "orvd/forces/tyre_road_contact_definition.h"
+#include "orvd/multibody_constraints/frame_pair_constraint.h"
 #include "orvd/multibody_model/multibody_model_handles.h"
 
 // The mechanical description of a vehicle: the rigid bodies, the frames
@@ -213,6 +215,20 @@ struct VehicleReferenceFrameLinearBushingDefinition {
         Eigen::Vector3d::Zero()};
 };
 
+// Holds two frames together in chosen directions and so closes a chain of
+// bodies that the joints leave open. What is held is stated as in
+// multibody_constraints::FramePairConstraint: the origins along axes of the
+// first frame, and of the rotation of the second frame against the first.
+// Unless told otherwise it keeps the origins together like a ball joint.
+struct VehicleFramePairConstraintDefinition {
+    std::string name;
+    std::string first_frame_name;
+    std::string second_frame_name;
+    std::array<bool, 3> origins_held_along{true, true, true};
+    multibody_constraints::HeldRotation held_rotation{
+        multibody_constraints::HeldRotation::kNothing};
+};
+
 // Free bodies providing the common station of each left/right wheel pair.
 //
 // Both interfaces use the same initial station. Each interface declares which
@@ -256,12 +272,21 @@ struct VehicleDefinition {
     std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
     std::vector<forces::ActiveTorqueCoupleDefinition> active_torque_couples{};
     std::vector<forces::TyreRoadContactDefinition> tyre_road_contacts{};
+    // In a file these are the rows of `constraints` whose kind is frame_pair.
+    std::vector<VehicleFramePairConstraintDefinition> frame_pair_constraints{};
 };
 
-enum class FrameUse { kMarkerOwner, kJointParent, kJointChild, kForceEnd, kBodyOrigin };
+enum class FrameUse {
+    kMarkerOwner,
+    kJointParent,
+    kJointChild,
+    kForceEnd,
+    kConstraintEnd,
+    kBodyOrigin
+};
 
 constexpr bool AllowsDescendantFrames(FrameUse use) {
-    return use == FrameUse::kForceEnd;
+    return use == FrameUse::kForceEnd || use == FrameUse::kConstraintEnd;
 }
 
 // A null body denotes the world. A marker and its owner share a body, but

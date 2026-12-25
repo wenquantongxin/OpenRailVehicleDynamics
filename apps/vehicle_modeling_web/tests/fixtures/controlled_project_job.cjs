@@ -56,12 +56,16 @@ if (args[0] === '--data-root') {
         break;
       case 'publication': progress({ phase: 'publication' }); break;
       case 'publish':
+      case 'publish-stopped':
       case 'publish-before-report':
         const project = JSON.parse(fs.readFileSync(file, 'utf8'));
         const sample = JSON.parse(fs.readFileSync(path.join(path.dirname(file), project.source), 'utf8'));
         fs.writeFileSync(path.join(partial, 'observed.json'), JSON.stringify({ name: project.name, sample }));
         fs.renameSync(partial, output);
         if (instruction === 'publish') progress({ phase: 'complete', output_directory: output });
+        if (instruction === 'publish-stopped') {
+          progress({ phase: 'complete', output_directory: output, stopped_by_constraints: 'no motion past a dead point' });
+        }
         break;
       case 'fail':
         fs.mkdirSync(failurePartial);

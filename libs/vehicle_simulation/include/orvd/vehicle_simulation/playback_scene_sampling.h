@@ -31,9 +31,12 @@ struct PlaybackSamplingTimes {
 
 class PlaybackSceneSampler {
    public:
+    // Without dense intermediate samples every frame after the first is the end of an advance.
+    // With them the last frame is, unless the run stopped between two frames.
     PlaybackSceneSampler(const multibody_model::MultibodyModel& model,
                          const scene_observation::SceneTopology& topology,
-                         bool dense_intermediate_samples = true);
+                         bool dense_intermediate_samples = true,
+                         bool ends_at_accepted_endpoint = true);
 
     [[nodiscard]] bool has_wheel_spin_angles() const noexcept {
         return wheel_spin_sampler_.available();
@@ -45,6 +48,7 @@ class PlaybackSceneSampler {
 
    private:
     bool dense_intermediate_samples_;
+    bool ends_at_accepted_endpoint_;
     scene_observation::BodyStateSampler body_sampler_;
     scene_observation::WheelSpinAngleSampler wheel_spin_sampler_;
 };

@@ -295,7 +295,6 @@ test('unavailable tree rows disclose their notes without changing the selection'
   await tree.locator('[data-row="globals"] .row-toggle').click();
 
   for (const [key, description] of [
-    ['constraints', '闭合运动链的约束。'],
     ['views', '三维视图的保存视角。'],
   ] as const) {
     const row = tree.locator(`[data-row="${key}"]`);

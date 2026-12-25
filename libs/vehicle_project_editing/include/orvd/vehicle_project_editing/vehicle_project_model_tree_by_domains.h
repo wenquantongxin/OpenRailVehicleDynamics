@@ -29,7 +29,8 @@
 //   elements has no row. The joints row creates no joint on its own: it
 //   attaches one of the bodies it lists, the free bodies that can take a joint
 //   and the unattached ones.
-// - Constraints: not provided yet.
+// - Constraints: one list, which creates a constraint between two frames. Like joints and
+//   force elements it is there at every level that has mechanics of its own.
 // - Wheel-rail: the wheel and the contact computation, which are
 //   settings, and the contact carriers, each with the contact interfaces
 //   naming it; interfaces naming a carrier the project does not have are

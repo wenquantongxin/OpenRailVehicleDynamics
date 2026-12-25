@@ -12,6 +12,7 @@
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
@@ -90,6 +91,10 @@ class AssembledVehicleSystem {
     [[nodiscard]] const forces::TyreRoadContactForcePlan* tyre_road_contact_force_plan() const {
         return tyre_road_contact_force_plan_.get();
     }
+    // What closes chains of bodies besides the joints, or null.
+    [[nodiscard]] const multibody_constraints::MultibodyConstraints* constraints() const {
+        return constraints_.get();
+    }
     [[nodiscard]] const system_assembly::SystemInstance& system() const {
         return *system_;
     }
@@ -117,6 +122,7 @@ class AssembledVehicleSystem {
          std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
          std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan,
          std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan,
+         std::unique_ptr<multibody_constraints::MultibodyConstraints> constraints,
          std::vector<VehicleInstanceBinding> instance_bindings,
          std::optional<VehicleContactTopology> checked_contact_topology = std::nullopt);
 
@@ -127,6 +133,7 @@ class AssembledVehicleSystem {
      std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan_;
      std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan_;
      std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan_;
+     std::unique_ptr<multibody_constraints::MultibodyConstraints> constraints_;
      std::unique_ptr<system_assembly::SystemInstance> system_;
      std::unique_ptr<system_assembly::CompiledSystemPlan> compiled_plan_;
      std::vector<VehicleInstanceBinding> instance_bindings_;

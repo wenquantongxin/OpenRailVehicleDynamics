@@ -147,6 +147,16 @@ test('cancel on either side of the atomic rename leaves one outcome and allows a
   }
 });
 
+test('a run that its constraints stopped is completed with what it reached, and says why', async (t) => {
+  const { command, worker } = await jobServer(t);
+  const { job } = (await command('start_job')).result;
+  const child = await worker();
+  await child.instruct('publish-stopped');
+  const ended = (await command('cancel_job', { job_id: job.job_id })).result.job;
+  assert.deepEqual([ended.status, ended.result_directory, ended.failure_record, ended.reason],
+    ['completed', child.output, null, 'no motion past a dead point']);
+});
+
 test('a native failure keeps its archive; an unreported exit uses the last diagnostic', async (t) => {
   const { command, worker } = await jobServer(t);
   for (const instruction of ['fail', 'crash']) {

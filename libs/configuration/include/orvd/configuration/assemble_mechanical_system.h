@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -11,12 +12,21 @@
 
 namespace orvd::configuration {
 
+// How far a stated start was from meeting the constraints, and what the initial context holds
+// instead. What is no rounding is refused, not corrected.
+struct StartOnConstraints {
+    multibody_constraints::StartCorrection positions;
+    multibody_constraints::StartCorrection velocities;
+};
+
 // The initial context borrows its system. Only track-referenced bodies have station metadata.
 struct AssembledMechanicalSystem {
     std::unique_ptr<AssembledVehicleSystem> vehicle_system;
     std::unique_ptr<system_assembly::SystemRuntimeContext> initial_context;
     std::vector<ResolvedBodyPlacement> body_placements;
     std::vector<ResolvedWheelPairPlacement> wheel_pair_placements;
+    // Where the system has constraints.
+    std::optional<StartOnConstraints> start_on_constraints;
 };
 
 // Checks the mechanical and contact declarations without placing bodies or loading contact assets.

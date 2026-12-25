@@ -55,7 +55,7 @@ struct MechanicalAssemblyTrack {
 
 struct MechanicalAssemblyInput {
     std::vector<MechanicalAssemblyBlock> blocks;
-    // Force elements whose endpoints reach into descendant instances.
+    // Force elements and constraints whose endpoints reach into descendant instances.
     VehicleDefinition connections;
     double gravitational_acceleration_meters_per_second_squared;
     std::optional<MechanicalAssemblyTrack> track;

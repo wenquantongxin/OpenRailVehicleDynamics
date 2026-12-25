@@ -1,11 +1,14 @@
 #include "orvd/vehicle_project_editing/vehicle_project_editing_session.h"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
+#include <format>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -551,6 +554,17 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
                                    std::string(internal::SimulationPropertyForField(error.field)),
                                    error.what()});
     }
+    const auto method =
+        configuration::IntegrationMethodWord(project_.simulation.integration.method);
+    if (checked_assembly_ && checked_assembly_->vehicle_system().constraints() &&
+        method != integrators::method_words::kCvodeBdf2 &&
+        method != integrators::method_words::kCvodeBdf5) {
+        report.refusals.push_back(
+            {ProjectSettings::kSimulationSettings, "method",
+             std::format("only {} and {} keep the constraints of this model closed",
+                         integrators::method_words::kCvodeBdf2,
+                         integrators::method_words::kCvodeBdf5)});
+    }
     return report;
 }
 
@@ -648,6 +662,24 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         try {
             checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
                 declaration->AssembleInitialState(line, irregularity));
+            // Numbers stated to nine decimals pass for exact ones: metres, radians, or these per
+            // second.
+            constexpr double kWorthTelling = 1e-9;
+            const auto tell = [&](const multibody_constraints::StartCorrection& correction,
+                                  std::string_view missed) {
+                if (correction.error_before > kWorthTelling ||
+                    std::abs(correction.change) > kWorthTelling)
+                    report.warnings.push_back(
+                        {std::nullopt, std::nullopt,
+                         std::format("The stated {} '{}' by {:.2e}. The model starts where its "
+                                     "constraints are met, with {} changed by {:.2e}.",
+                                     missed, correction.equation_name, correction.error_before,
+                                     correction.coordinate_name, correction.change)});
+            };
+            if (const auto& start = checked_assembly_->start_on_constraints()) {
+                tell(start->positions, "positions leave open");
+                tell(start->velocities, "velocities contradict");
+            }
         } catch (const std::exception& refusal) {
             startup_refusal = LocateRefusal(project_, refusal);
         }

@@ -92,6 +92,8 @@ inline constexpr ResultColumn kContactPatchMomentColumns[]{
     {"moment_on_wheel_about_contact_point_in_carrier_track_frame_z_newton_metres", "N·m",
      ResultColumnFrame::kCarrierTrack}};
 // The parent acts on the child. Components use world axes; moments are about the child joint origin.
+// A constraint is listed with the joints: the body of its first frame acts on that of its second,
+// about the origin of the second frame.
 inline constexpr ResultColumn kJointReactionColumns[]{
     {"force_x_newtons", "N", ResultColumnFrame::kWorld},
     {"force_y_newtons", "N", ResultColumnFrame::kWorld},

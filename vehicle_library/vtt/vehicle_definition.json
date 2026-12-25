@@ -313,6 +313,7 @@
       "parent_frame_name": "car2_rear"
     }
   ],
+  "constraints": [],
   "fixed_frames": [
     {
       "body_name": "car1",

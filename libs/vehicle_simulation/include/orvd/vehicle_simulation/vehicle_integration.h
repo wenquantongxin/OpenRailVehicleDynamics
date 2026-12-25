@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <span>
 #include <string_view>
 
@@ -87,8 +88,18 @@ class VehicleIntegration final {
 
     /// Returns one column per sample time. With an empty state, progress follows
     /// those times and the accepted context reaches stop without numerical work.
+    ///
+    /// A system with constraints may stop next to a singular position of theirs.
+    /// The columns of the sample times it has reached then come back alone,
+    /// stopped_by_constraints() says why, and the accepted context holds the end
+    /// of the last step. Every column of such a system meets the constraints:
+    /// the samples between the ends of steps are closed like these, by as much
+    /// as reading them off the dense output had left them open.
     Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times,
                             const std::function<void(double)>& on_accepted_step = {});
+    [[nodiscard]] const std::optional<std::string>& stopped_by_constraints() const {
+        return stopped_by_constraints_;
+    }
     void Synchronize();
     [[nodiscard]] std::string_view method_identifier() const noexcept;
     [[nodiscard]] const IntegrationWorkLedger& ledger() const { return ledger_; }
@@ -104,6 +115,7 @@ class VehicleIntegration final {
     IntegrationWorkLedger ledger_;
     IntegrationTimings timings_;
     std::unique_ptr<integrators::SystemContinuousStateAdvancer> advancer_;
+    std::optional<std::string> stopped_by_constraints_;
 };
 
 }  // namespace orvd::vehicle_simulation

@@ -8,6 +8,7 @@
       "angle_driven_frames": [], "prismatic_joints": [],
       "active_torque_couples": [], "tyre_road_contacts": [],
       "revolute_joints": [], "ball_rpy_joints": [], "weld_joints": [],
+      "constraints": [],
       "translational_spring_dampers": [], "roll_spring_damper_couples": [],
       "point_to_point_series_spring_bilinear_dampers": [], "series_spring_viscous_dampers": [],
       "saturated_piecewise_linear_dampers": [], "reference_frame_linear_bushings": [],

@@ -44,6 +44,7 @@
       "active_torque_couples": [],
       "angle_driven_frames": [],
       "ball_rpy_joints": [],
+      "constraints": [],
       "fixed_frames": [],
       "mechanical_definition_identifier": "thrown_wing_nut",
       "mechanical_track_station_layout": {

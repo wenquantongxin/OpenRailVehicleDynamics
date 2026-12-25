@@ -2,6 +2,8 @@
 
 #include "orvd/configuration/load_vehicle_definition.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -392,6 +394,49 @@ forces::TyreRoadContactDefinition ParseTyreRoadContact(
             RequireFiniteNumber(value.at("lateral_friction"), path + ".lateral_friction")};
 }
 
+// The words of a file for what a constraint holds of the rotation, in the order of the enumerators.
+constexpr std::array<std::string_view, 4> kHeldRotationWords{
+    "nothing", "first_x_perpendicular_to_second_y", "z_axes_parallel", "everything"};
+constexpr std::array<std::string_view, 3> kAxisWords{"x", "y", "z"};
+
+// Rows of `constraints` state their kind first; the other keys follow from it.
+VehicleFramePairConstraintDefinition ParseConstraint(const Json& value, const std::string& path) {
+    RequireObject(value, path);
+    if (!value.contains("kind")) throw std::invalid_argument(path + ".kind is required");
+    if (RequireString(value.at("kind"), path + ".kind") != "frame_pair")
+        ThrowExpected(path + ".kind", "'frame_pair'");
+    RequireExactKeys(value, path,
+                     {"kind", "name", "first_frame_name", "second_frame_name",
+                      "origins_held_along", "held_rotation"});
+    VehicleFramePairConstraintDefinition constraint;
+    constraint.name = RequireString(value.at("name"), path + ".name");
+    constraint.first_frame_name =
+        RequireString(value.at("first_frame_name"), path + ".first_frame_name");
+    constraint.second_frame_name =
+        RequireString(value.at("second_frame_name"), path + ".second_frame_name");
+    const Json& axes = value.at("origins_held_along");
+    const std::string axes_path = path + ".origins_held_along";
+    RequireArray(axes, axes_path);
+    constraint.origins_held_along = {};
+    for (std::size_t index = 0; index < axes.size(); ++index) {
+        const std::string word = RequireString(axes[index], ElementPath(axes_path, index));
+        const auto axis =
+            static_cast<std::size_t>(std::ranges::find(kAxisWords, word) - kAxisWords.begin());
+        if (axis == kAxisWords.size() || std::exchange(constraint.origins_held_along[axis], true))
+            ThrowExpected(ElementPath(axes_path, index), "'x', 'y' or 'z', each at most once");
+    }
+    const auto rotation = static_cast<std::size_t>(
+        std::ranges::find(kHeldRotationWords,
+                          RequireString(value.at("held_rotation"), path + ".held_rotation")) -
+        kHeldRotationWords.begin());
+    if (rotation == kHeldRotationWords.size())
+        ThrowExpected(path + ".held_rotation",
+                      "'nothing', 'first_x_perpendicular_to_second_y', 'z_axes_parallel' or "
+                      "'everything'");
+    constraint.held_rotation = static_cast<multibody_constraints::HeldRotation>(rotation);
+    return constraint;
+}
+
 template <typename Element, typename Parse>
 std::vector<Element> ParseArray(const Json& root, const std::string& root_path,
                                 const std::string& key, Parse parse) {
@@ -459,6 +504,9 @@ Json EncodeForceEnds(const Element& element) {
 std::optional<std::string_view> LocalRecordNameError(std::string_view name) {
     if (name.empty()) return "an element's name cannot be empty";
     if (name.contains('/')) return "a local name cannot contain '/': it separates subsystem instances";
+    // Names head the rows and columns of result tables, which tabs and line breaks divide.
+    if (std::ranges::any_of(name, [](unsigned char character) { return character < ' '; }))
+        return "a name cannot contain a tab, a line break or another control character";
     return {};
 }
 
@@ -503,8 +551,8 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path,
         {"vehicle_name", "mechanical_definition_identifier", "mechanical_track_station_layout",
          "rigid_bodies", "fixed_frames", "angle_driven_frames", "revolute_joints", "ball_rpy_joints",
-         "prismatic_joints", "weld_joints", "active_torque_couples", "tyre_road_contacts",
-         "translational_spring_dampers", "roll_spring_damper_couples",
+         "prismatic_joints", "weld_joints", "constraints", "active_torque_couples",
+         "tyre_road_contacts", "translational_spring_dampers", "roll_spring_damper_couples",
          "series_spring_viscous_dampers", "point_to_point_series_spring_bilinear_dampers",
          "saturated_piecewise_linear_dampers", "reference_frame_linear_bushings",
          "point_to_point_linear_spring_dampers", "point_to_point_hysteretic_springs"});
@@ -560,6 +608,8 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path, "tyre_road_contacts", [&](const Json& value, const std::string& at) {
             return ParseTyreRoadContact(value, at, declaring_file);
         });
+    vehicle.frame_pair_constraints = ParseArray<VehicleFramePairConstraintDefinition>(
+        root, path, "constraints", ParseConstraint);
     return vehicle;
 }
 
@@ -717,6 +767,19 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"longitudinal_friction", tyre.longitudinal_friction},
                 {"lateral_friction", tyre.lateral_friction}};
     });
+    result["constraints"] =
+        EncodeArray(vehicle.frame_pair_constraints, [](const auto& constraint) -> Json {
+            Json axes = Json::array();
+            for (std::size_t axis = 0; axis < kAxisWords.size(); ++axis)
+                if (constraint.origins_held_along[axis]) axes.push_back(kAxisWords[axis]);
+            return {{"kind", "frame_pair"},
+                    {"name", constraint.name},
+                    {"first_frame_name", constraint.first_frame_name},
+                    {"second_frame_name", constraint.second_frame_name},
+                    {"origins_held_along", std::move(axes)},
+                    {"held_rotation",
+                     kHeldRotationWords[static_cast<std::size_t>(constraint.held_rotation)]}};
+        });
     strict_json::RequireFiniteJsonNumbers(result, path);
     return result;
 }

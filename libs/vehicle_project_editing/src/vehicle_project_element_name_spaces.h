@@ -10,7 +10,8 @@
 
 // The name spaces elements are named in, as the kernel has them: rigid bodies
 // and fixed frames share one, since a frame is named by either. Joint kinds share
-// one, mechanical force element kinds share one, and contact carriers,
+// one with the constraints, whose forces are listed with theirs; mechanical force
+// element kinds share one, and contact carriers,
 // contact interfaces and tyre contacts each have their own. Within a name space a name
 // identifies one element, so a reference, which names kinds of one name space,
 // identifies the element it names. Kinds of different name spaces may share a name.
@@ -23,6 +24,7 @@ inline constexpr std::array kJointKinds{vehicle_project::ElementKind::kRevoluteJ
                                         vehicle_project::ElementKind::kBallRpyJoint,
                                         vehicle_project::ElementKind::kPrismaticJoint,
                                         vehicle_project::ElementKind::kWeldJoint};
+inline constexpr std::array kConstraintKinds{vehicle_project::ElementKind::kFramePairConstraint};
 inline constexpr std::array kForceElementKinds{
     vehicle_project::ElementKind::kTranslationalSpringDamper,
     vehicle_project::ElementKind::kRollSpringDamperCouple,

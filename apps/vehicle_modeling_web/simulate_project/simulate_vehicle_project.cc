@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -91,9 +93,10 @@ void WriteProjectScene(
     const fs::path& directory, const vehicle_project_editing::VehicleProjectEditingSession& session,
     const configuration::AssembledVehicleSystem& assembled, scene_observation::SceneTopology topology,
     const vehicle_simulation::PlaybackSamplingTimes& samples, const Eigen::MatrixXd& states,
-    bool dense_intermediate_samples) {
+    bool dense_intermediate_samples, bool ends_at_accepted_endpoint) {
     const auto& project = session.project();
-    const vehicle_simulation::PlaybackSceneSampler sampler(assembled.model(), topology, dense_intermediate_samples);
+    const vehicle_simulation::PlaybackSceneSampler sampler(
+        assembled.model(), topology, dense_intermediate_samples, ends_at_accepted_endpoint);
     scene_record::SceneRecordWriter writer(
         directory, {.topology = std::move(topology), .scalar_definitions = {},
                     .nominal_sample_period_seconds =
@@ -156,9 +159,9 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     auto context = snapshot->CreateRunContext();
     const auto& assembled = snapshot->vehicle_system();
     const auto& settings = session.project().simulation;
-    const configuration::SimulationSampleClock clock(settings.duration_nanoseconds,
-                                                     settings.sample_period_nanoseconds);
-    const auto samples = vehicle_simulation::MakePlaybackSamplingTimes(
+    configuration::SimulationSampleClock clock(settings.duration_nanoseconds,
+                                               settings.sample_period_nanoseconds);
+    auto samples = vehicle_simulation::MakePlaybackSamplingTimes(
         clock, settings.frame_period_nanoseconds);
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(*context, initial);
@@ -187,6 +190,26 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         }
     };
     auto sampled_states = integration.Advance(clock.terminal_time_seconds(), samples.times_seconds, report_step);
+    const auto& stopped = integration.stopped_by_constraints();
+    if (stopped) {
+        // What was reached is published as the run of a shorter duration: up to the last time of
+        // the output clock among the samples that came back.
+        const auto reached = std::ranges::count_if(samples.output_columns, [&](std::size_t column) {
+            return column < static_cast<std::size_t>(sampled_states.cols());
+        });
+        if (reached < 2) throw std::runtime_error(*stopped);
+        std::cerr << *stopped << '\n';
+        WriteProgress({{"phase", "advance"}, {"accepted_time_seconds", context->time_seconds()},
+                       {"stopped_by_constraints", *stopped}});
+        inputs.settings.duration_nanoseconds = static_cast<std::int64_t>(
+            clock.TargetTimeNanoseconds(static_cast<std::uint64_t>(reached - 1)));
+        clock = configuration::SimulationSampleClock(inputs.settings.duration_nanoseconds,
+                                                     settings.sample_period_nanoseconds);
+        samples = vehicle_simulation::MakePlaybackSamplingTimes(
+            clock, settings.frame_period_nanoseconds);
+        sampled_states.conservativeResize(Eigen::NoChange,
+                                          static_cast<Eigen::Index>(samples.times_seconds.size()));
+    }
     WriteProgress({{"phase", "observation"}, {"accepted_time_seconds", context->time_seconds()},
                    {"sample_count", clock.sample_count()}});
     std::optional<vehicle_simulation::PassiveContactObservationPlan> observation_plan;
@@ -196,7 +219,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     WriteProjectScene(result.working_path() / "scene_record", session, assembled,
                       observation_plan ? observation_plan->scene_topology()
                                        : scene_observation::DescribeSceneTopology(assembled.model(), nullptr),
-                      samples, sampled_states, integration.ledger().integration_required());
+                      samples, sampled_states, integration.ledger().integration_required(),
+                      !stopped.has_value());
     // Both clocks are ordered, so table columns can be compacted in place after recording.
     if (samples.output_columns.size() != samples.times_seconds.size()) {
         for (std::size_t index = 0; index < samples.output_columns.size(); ++index)
@@ -208,8 +232,12 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     vehicle_simulation::PublishPassiveSimulationResult(
         result, assembled, clock, times, sampled_states, integration, *context,
         observation_plan ? &*observation_plan : nullptr, inputs);
-    WriteProgress({{"phase", "complete"}, {"accepted_time_seconds", context->time_seconds()},
-                   {"sample_count", times.size()}, {"output_directory", paths.output.string()}});
+    nlohmann::json complete{{"phase", "complete"},
+                            {"accepted_time_seconds", context->time_seconds()},
+                            {"sample_count", times.size()},
+                            {"output_directory", paths.output.string()}};
+    if (stopped) complete["stopped_by_constraints"] = *stopped;
+    WriteProgress(complete);
     return 0;
 }
 }  // namespace

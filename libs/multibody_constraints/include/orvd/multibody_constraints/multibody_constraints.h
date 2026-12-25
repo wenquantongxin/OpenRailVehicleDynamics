@@ -111,7 +111,8 @@ class MultibodyConstraints final {
     //
     // Throws std::invalid_argument. The message names what is open, and what closing it would move
     // or that no closed position was found; or the equations that say no more than others and the
-    // joints do. The positions in `context` are then of no use.
+    // joints do at the closed position, as RequireIndependentEquations finds them. The positions
+    // in `context` are then of no use.
     StartCorrection AssemblePositions(multibody_model::MultibodyEvaluationContext& context,
                                       ConstraintWorkspace& workspace) const;
 

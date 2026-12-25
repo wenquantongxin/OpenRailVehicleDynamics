@@ -17,6 +17,9 @@ using vehicle_project::ElementKind;
 // force plan refuses one name for two force elements of any of its kinds.
 constexpr std::array kBodyAndFrameNameSpace{ElementKind::kRigidBody, ElementKind::kFixedFrame,
                                            ElementKind::kAngleDrivenFrame};
+constexpr std::array kJointAndConstraintNameSpace{
+    ElementKind::kRevoluteJoint, ElementKind::kBallRpyJoint, ElementKind::kPrismaticJoint,
+    ElementKind::kWeldJoint, ElementKind::kFramePairConstraint};
 constexpr std::array kContactCarrierNameSpace{ElementKind::kContactCarrier};
 constexpr std::array kContactInterfaceNameSpace{ElementKind::kContactInterface};
 constexpr std::array kTyreRoadContactNameSpace{ElementKind::kTyreRoadContact};
@@ -24,7 +27,8 @@ constexpr std::array kTyreRoadContactNameSpace{ElementKind::kTyreRoadContact};
 constexpr std::array kTorqueChannelNameSpace{ElementKind::kActiveTorqueCouple};
 
 constexpr std::array<std::span<const ElementKind>, 8> kNameSpaces{
-    kBodyAndFrameNameSpace, kJointKinds, kForceElementKinds, kContactCarrierNameSpace,
+    kBodyAndFrameNameSpace, kJointAndConstraintNameSpace, kForceElementKinds,
+    kContactCarrierNameSpace,
     kContactInterfaceNameSpace, kTyreRoadContactNameSpace, kTorqueChannelNameSpace, kVisualPartKinds};
 
 std::span<const ElementKind> NameSpaceOf(ElementKind kind) {

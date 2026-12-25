@@ -664,6 +664,7 @@
       "child_frame_name": "rear_carbody_interface_body"
     }
   ],
+  "constraints": [],
   "translational_spring_dampers": [
     {
       "name": "front_left_air_spring",

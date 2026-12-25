@@ -90,6 +90,8 @@ class CompiledSystemPlan {
     /// All declared joints at the current evaluation point, with the same
     /// applied loads as a derivative evaluation. The parent acts on the child
     /// at the child joint origin, with force and moment expressed in world axes.
+    /// Constraints carry their share: their multipliers at this point are left in
+    /// the constraint workspace of `context`, for the reactions of the constraints.
     [[nodiscard]] std::vector<multibody_model::JointReaction> CalcJointReactions(
         SystemRuntimeContext& context) const;
 

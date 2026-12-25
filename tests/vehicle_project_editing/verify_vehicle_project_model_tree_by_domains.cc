@@ -287,7 +287,7 @@ void VerifyEveryElementOnceInItsPlace(const VehicleProject& project) {
         {.en = "Force elements", .zh = "力元"}, {.en = "Constraints", .zh = "约束"},
         {.en = "Tyre-road", .zh = "轮胎与路面"}, {.en = "Wheel-rail", .zh = "轮轨"}, {.en = "Track", .zh = "线路"},
         {.en = "Subsystems", .zh = "子系统"}};
-    const std::vector<bool> domains_provided = {true, true, true, true, true, true, false, true, true, true, true};
+    const std::vector<bool> domains_provided(domain_titles.size(), true);
     Require(tree.size() == domain_titles.size(), vehicle_name + ": the tree has an unexpected domain count");
     for (std::size_t index = 0; index < tree.size(); ++index) {
         Require(tree[index].title == domain_titles[index] &&

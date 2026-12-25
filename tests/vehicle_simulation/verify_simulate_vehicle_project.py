@@ -220,7 +220,7 @@ def scene_frames(directory, table, indices):
             yield layout.unpack(data.read(layout.size))
 
 
-def check_project_scene(directory, project):
+def check_project_scene(directory, project, ends_at_accepted_endpoint=True):
     scene = read_json(directory / "scene_record/scene.json")
     assets = scene["assets"]
     assert read_json(directory / "scene_record" / assets["visual_definition_file"]) == project["model"]["visual_definition"]
@@ -236,7 +236,8 @@ def check_project_scene(directory, project):
     for index, (tick, row) in enumerate(zip(ticks, rows, strict=True)):
         assert row[columns["time_nanoseconds"]] == tick and row[columns["sample_index"]] == index
         assert math.isclose(row[columns["time_seconds"]], tick * 1e-9, rel_tol=1e-15)
-        assert row[columns["phase"]] == (0 if index == 0 else 2 if tick == terminal else 1)
+        assert row[columns["phase"]] == (
+            0 if index == 0 else 2 if tick == terminal and ends_at_accepted_endpoint else 1)
     return scene, rows
 
 
@@ -460,6 +461,91 @@ def verify_refusals(command, template, root, scratch):
             {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}]
         assert occupied.is_file()
         occupied.unlink()
+
+
+def verify_constraints(command, root, scratch):
+    """The four bars of the mechanism library, which a pin closes. What the stated positions leave open is closed
+    where it could be rounding and refused otherwise, as are velocities that the pin does not allow and a method
+    that does not keep it closed. A linkage that comes to a dead point gives what it has reached, and says so."""
+    library = read_json(root / "mechanism_library/spring_four_bar/spring_four_bar.vehicle_project.json")
+    file, output = scratch / "linkage.vehicle_project.json", scratch / "linkage-result"
+
+    def joint(project, name):
+        return next(record for record in project["model"]["initial_state"]["revolute_joints"]
+                    if record["joint_name"] == name)
+
+    def marker(project, name):
+        return next(frame["position_in_body_frame_meters"]
+                    for frame in project["model"]["vehicle_definition"]["fixed_frames"] if frame["name"] == name)
+
+    def run(edit, success=True):
+        project = copy.deepcopy(library)
+        edit(project)
+        write_json(file, project)
+        shutil.rmtree(output, ignore_errors=True)
+        return simulate(command, file, root, output, success=success), project
+
+    def turn_rocker(angle):
+        return lambda project: joint(project, "rocker_bearing").update(
+            position_radians=joint(project, "rocker_bearing")["position_radians"] + angle)
+
+    def started():
+        with (output / "continuous_states.tsv").open() as states:
+            return {key: float(value) for key, value in next(csv.DictReader(states, delimiter="\t")).items()}
+
+    result, project = run(turn_rocker(3e-5))
+    assert "positions leave open 'coupler_pin along x' by" in result.stderr
+    assert "joint 'rocker_bearing' changed by" in result.stderr
+    assert 1e-5 < abs(started()["q.2"] - joint(project, "rocker_bearing")["position_radians"]) < 1e-4
+    # A rate that could be rounding is fitted like a gap that could be, and told.
+    result, _ = run(lambda project: joint(project, "crank_bearing").update(angular_rate_radians_per_second=1e-3))
+    assert "velocities contradict 'coupler_pin along" in result.stderr and "changed by" in result.stderr
+    assert 1e-4 < started()["v.0"] < 1e-3 and started()["v.1"] != 0 and started()["v.2"] != 0
+
+    def use_radau5(project):
+        project["run"]["simulation"]["integration"]["method"] = "radau5"
+
+    for edit, reason in (
+            (turn_rocker(5e-3), "Closing would change joint 'rocker_bearing' by"),
+            (lambda project: marker(project, "rocker_end").update(x=5.0), "no closed position was found nearby"),
+            (lambda project: joint(project, "crank_bearing").update(angular_rate_radians_per_second=1.0),
+             "the stated velocities contradict 'coupler_pin"),
+            (use_radau5, "simulation_settings.method: only cvode_bdf2 and cvode_bdf5 keep the constraints")):
+        failure, _ = run(edit, success=False)
+        assert reason in failure.stderr, failure.stderr
+        assert progress(failure)[-1] == {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}
+
+    def make_parallelogram(project):
+        """Crank and rocker as long as each other, coupler as long as the ground: they pass a line once a turn."""
+        marker(project, "crank_end")["x"] = marker(project, "rocker_end")["x"] = 0.3
+        marker(project, "coupler_end")["x"] = marker(project, "rocker_pivot")["x"] = 0.8
+        project["model"]["vehicle_definition"]["point_to_point_linear_spring_dampers"] = []
+        for name, sign in (("crank_bearing", 1), ("coupler_bearing", -1), ("rocker_bearing", 1)):
+            joint(project, name).update(position_radians=sign * 0.4, angular_rate_radians_per_second=sign * 12.0)
+        project["run"]["simulation"]["duration_nanoseconds"] = 1_000_000_000
+
+    result, project = run(make_parallelogram)
+    last = progress(result)[-1]
+    reason = last["stopped_by_constraints"]
+    assert "singular position" in reason and "'coupler_pin along" in reason and reason in result.stderr
+    settings = project["run"]["simulation"]
+    period, count = settings["sample_period_nanoseconds"], last["sample_count"]
+    assert 2 <= count < settings["duration_nanoseconds"] // period
+    reached = (count - 1) * period
+    assert reached * 1e-9 <= last["accepted_time_seconds"] < (reached + period) * 1e-9
+    metadata = read_json(output / "metadata.json")
+    assert (metadata["completed"], metadata["sample_count"], metadata["terminal_time_nanoseconds"]) == (
+        True, count, reached)
+    assert metadata["stopped_by_constraints"] == {"accepted_time_seconds": last["accepted_time_seconds"],
+                                                  "reason": reason}
+    assert (output / "COMPLETE").read_text() == f"{count} samples\n"
+    for table, rows_per_sample in (("continuous_states.tsv", 1), ("observations.tsv", 1), ("joint_reactions.tsv", 4)):
+        with (output / table).open() as rows:
+            times = [int(row["time_nanoseconds"]) for row in csv.DictReader(rows, delimiter="\t")]
+        assert times == [index * period for index in range(count) for _ in range(rows_per_sample)], table
+    # The run ended between two frames: its last one is read off the dense output like those before it.
+    settings["duration_nanoseconds"] = reached
+    check_project_scene(output, project, ends_at_accepted_endpoint=False)
 
 
 def compare_metadata(expected, actual, project_file):
@@ -700,6 +786,7 @@ def main():
         verify_hanging_spring(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
+        verify_constraints(command, root, scratch)
         verify_tyre_tolerance_and_state_columns(command, reader, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"
         for name, executable, vehicle, line, dataset, recipe in (

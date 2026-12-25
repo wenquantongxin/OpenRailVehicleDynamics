@@ -1,6 +1,7 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 
 #include "integration_timing.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 
 #include <exception>
 #include <optional>
@@ -133,9 +134,37 @@ Eigen::MatrixXd VehicleIntegration::Advance(
             return Eigen::MatrixXd(0, static_cast<Eigen::Index>(sample_times.size()));
         }
         Eigen::MatrixXd states;
+        stopped_by_constraints_.reset();
         {
             ScopedIntegrationTimer timer(timings_.advance_wall_seconds);
-            states = advancer_->AdvanceToWithDenseStateSamples(stop, sample_times, on_accepted_step);
+            try {
+                states = advancer_->AdvanceToWithDenseStateSamples(stop, sample_times,
+                                                                   on_accepted_step);
+            } catch (integrators::AdvanceStoppedByConstraints& stopped) {
+                stopped_by_constraints_ = stopped.what();
+                states = std::move(stopped.state_samples);
+            }
+            if (const auto* constraints = system_.constraints()) {
+                // Between the ends of steps a sample is read off a polynomial and meets the
+                // constraints only as closely as that follows the motion. The first column is the
+                // state the advance started from and the last, of an advance that reached its
+                // stop, the end of a step: these two stay as they were accepted.
+                const auto context = system_.CreateDefaultRuntimeContext(0.0);
+                system_.CopyContextLocalData(accepted_, *context);
+                const auto component =
+                    system_.GetMultibodyComponentView(*context, system_.multibody_component());
+                auto& workspace = *component.constraint_workspace();
+                const Eigen::Index read_off =
+                    states.cols() - (stopped_by_constraints_.has_value() ? 0 : 1);
+                for (Eigen::Index column = 1; column < read_off; ++column) {
+                    system_.SetTimeAndContinuousState(
+                        *context, sample_times[static_cast<std::size_t>(column)],
+                        states.col(column));
+                    constraints->ClosePositions(component.context(), workspace);
+                    constraints->CloseVelocities(component.context(), workspace);
+                    system_.CopyContinuousState(*context, states.col(column));
+                }
+            }
         }
         Capture();
         return states;

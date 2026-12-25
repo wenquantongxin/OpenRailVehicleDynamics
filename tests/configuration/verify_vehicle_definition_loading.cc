@@ -206,6 +206,7 @@ constexpr std::string_view kRecord = R"json({
   ],
   "active_torque_couples": [],
   "tyre_road_contacts": [],
+  "constraints": [],
   "point_to_point_linear_spring_dampers": [{
     "name":"linear_link", "reference_frame_name":"longibar_child_frame",
     "opposite_frame_name":"carbody", "nominal_length_meters":0.8,
@@ -390,7 +391,26 @@ void CheckRejections(const std::filesystem::path& path) {
         std::string contents;
         std::vector<std::string> fragments;
     };
+    // One constraint between two bodies, with one of its words replaced.
+    const auto with_constraint = [&](std::string_view word, std::string_view replacement) {
+        const std::string row = ReplaceOnce(
+            R"({"kind": "frame_pair", "name": "pin", "first_frame_name": "carbody",
+                "second_frame_name": "longibar", "origins_held_along": ["x", "z"],
+                "held_rotation": "nothing"})",
+            word, replacement);
+        return ReplaceOnce(valid, R"("constraints": [])", R"("constraints": [)" + row + "]");
+    };
     const std::vector<RejectionCase> cases{
+        {ReplaceOnce(valid, "  \"constraints\": [],\n", ""), {"$.constraints", "required"}},
+        {with_constraint("frame_pair", "distance"), {"$.constraints[0].kind", "'frame_pair'"}},
+        {with_constraint(R"(["x", "z"])", R"(["x", "x"])"),
+         {"$.constraints[0].origins_held_along[1]", "each at most once"}},
+        {with_constraint("\"nothing\"", "\"all\""),
+         {"$.constraints[0].held_rotation", "'z_axes_parallel'"}},
+        {with_constraint("\"pin\"", "\"longibar_ball\""),
+         {"$.constraints[0].name", "'longibar_ball'", "a joint or another constraint"}},
+        {with_constraint(R"(["x", "z"])", "[]"),
+         {"$.constraints[0].origins_held_along", "holds nothing"}},
         {ReplaceOnce(valid, R"("angle_driven_frames": [])", R"("angle_driven_frames": [{
             "name":"input_frame", "parent_frame_name":"carbody", "angle_channel_name":"part/angle",
             "zero_position_in_parent_frame_meters":{"x":0,"y":0,"z":0},
@@ -619,6 +639,21 @@ void CheckMechanicalRecordRoundtrip() {
     spring.opposite_frame_name = anchor.name;
     RequireVehicleDefinitionDeclarationInvariants(world_ends, std::string(path));
     require_roundtrip(world_ends);
+
+    auto closed = fixture;
+    closed.frame_pair_constraints.push_back(
+        {"pin", "carbody", "longibar", {true, false, true},
+         orvd::multibody_constraints::HeldRotation::kZAxesParallel});
+    RequireVehicleDefinitionDeclarationInvariants(closed, std::string(path));
+    require_roundtrip(closed);
+    Require(EncodeVehicleDefinitionToJson(closed, std::string(path)).at("constraints") ==
+                strict_json::Json::array({{{"kind", "frame_pair"},
+                                           {"name", "pin"},
+                                           {"first_frame_name", "carbody"},
+                                           {"second_frame_name", "longibar"},
+                                           {"origins_held_along", {"x", "z"}},
+                                           {"held_rotation", "z_axes_parallel"}}}),
+            "a constraint must be written by kind, with what it holds in words");
 
     const auto encoded_fixture = EncodeVehicleDefinitionToJson(fixture, std::string(path));
     auto missing_key = encoded_fixture;

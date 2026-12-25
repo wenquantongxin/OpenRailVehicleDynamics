@@ -80,9 +80,46 @@ struct DeclaredMechanics {
     std::unique_ptr<forces::VehicleForcePlan> forces;
     std::unique_ptr<forces::ActiveTorqueCouplePlan> torques;
     std::unique_ptr<forces::TyreRoadContactForcePlan> tyres;
+    std::unique_ptr<multibody_constraints::MultibodyConstraints> constraints;
     std::vector<VehicleInstanceBinding> bindings;
     std::optional<VehicleContactTopology> contact;
 };
+
+// The constraints of all blocks and of the connections, or null where there are none. What they
+// are not yet combined with is refused at the first of them.
+std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
+    const MechanicalAssemblyInput& input, const multibody_model::MultibodyModel& model) {
+    std::vector<multibody_constraints::FramePairConstraint> constraints;
+    const VehicleFramePairConstraintDefinition* first = nullptr;
+    const auto append = [&](const VehicleDefinition& mechanics) {
+        for (const auto& constraint : mechanics.frame_pair_constraints) {
+            if (first == nullptr) first = &constraint;
+            const auto frame = [&](const std::string& name) {
+                return model.GetFrameByName(SolverObjectName(name));
+            };
+            constraints.push_back({SolverObjectName(constraint.name),
+                                   frame(constraint.first_frame_name),
+                                   frame(constraint.second_frame_name),
+                                   constraint.origins_held_along, constraint.held_rotation});
+        }
+    };
+    for (const auto& block : input.blocks) append(block.mechanics);
+    append(input.connections);
+    if (constraints.empty()) return nullptr;
+    const auto refuse_with = [&](bool present, const char* what) {
+        if (present)
+            throw internal::RecordValidationError(
+                typeid(*first), first->name,
+                std::string("constraints are not yet calculated together with ") + what, "name");
+    };
+    for (const auto& block : input.blocks) {
+        refuse_with(block.contact.has_value(), "wheel-rail contact");
+        refuse_with(!block.mechanics.tyre_road_contacts.empty(), "tyres");
+        refuse_with(!block.mechanics.angle_driven_frames.empty(), "frames driven by input angles");
+    }
+    return std::make_unique<multibody_constraints::MultibodyConstraints>(model,
+                                                                         std::move(constraints));
+}
 
 DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
     auto model = std::make_unique<multibody_model::MultibodyModel>();
@@ -136,8 +173,9 @@ DeclaredMechanics BuildDeclaration(const MechanicalAssemblyInput& input) {
     std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_plan;
     if (!tyres.empty())
         tyre_plan = std::make_unique<forces::TyreRoadContactForcePlan>(*model, std::move(tyres));
+    auto constraints = BuildConstraints(input, *model);
     return {std::move(model), std::move(force_plan), std::move(torque_plan), std::move(tyre_plan),
-            std::move(bindings), std::move(topology)};
+            std::move(constraints), std::move(bindings), std::move(topology)};
 }
 
 }  // namespace
@@ -153,6 +191,7 @@ AssembledVehicleSystem::AssembledVehicleSystem(
     std::unique_ptr<forces::WheelRailContactForcePlan> contact_force_plan,
     std::unique_ptr<forces::ActiveTorqueCouplePlan> active_torque_plan,
     std::unique_ptr<forces::TyreRoadContactForcePlan> tyre_road_contact_force_plan,
+    std::unique_ptr<multibody_constraints::MultibodyConstraints> constraints,
     std::vector<VehicleInstanceBinding> instance_bindings,
     std::optional<VehicleContactTopology> checked_contact_topology)
     : model_(std::move(model)),
@@ -160,13 +199,15 @@ AssembledVehicleSystem::AssembledVehicleSystem(
       contact_force_plan_(std::move(contact_force_plan)),
       active_torque_plan_(std::move(active_torque_plan)),
       tyre_road_contact_force_plan_(std::move(tyre_road_contact_force_plan)),
+      constraints_(std::move(constraints)),
       instance_bindings_(std::move(instance_bindings)),
       checked_contact_topology_(std::move(checked_contact_topology)) {
     const system_assembly::SystemAssemblyDescription description(
         *model_, {.vehicle = force_plan_.get(),
                   .wheel_rail = contact_force_plan_.get(),
                   .active_torque = active_torque_plan_.get(),
-                  .tyre_road = tyre_road_contact_force_plan_.get()});
+                  .tyre_road = tyre_road_contact_force_plan_.get()},
+        constraints_.get());
     system_ = std::make_unique<system_assembly::SystemInstance>(description);
     compiled_plan_ = std::make_unique<system_assembly::CompiledSystemPlan>(*system_);
 }
@@ -178,7 +219,8 @@ std::unique_ptr<AssembledVehicleSystem> AssembleMechanicalDeclaration(
     auto parts = BuildDeclaration(input);
     return std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
         std::move(parts.model), std::move(parts.forces), nullptr, std::move(parts.torques),
-        std::move(parts.tyres), std::move(parts.bindings), std::move(parts.contact)));
+        std::move(parts.tyres), std::move(parts.constraints), std::move(parts.bindings),
+        std::move(parts.contact)));
 }
 
 std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
@@ -230,7 +272,8 @@ std::unique_ptr<AssembledVehicleSystem> internal::VehicleInstanceAssembler::Buil
     }
     return std::unique_ptr<AssembledVehicleSystem>(new AssembledVehicleSystem(
         std::move(parts.model), std::move(parts.forces), std::move(contact_plan),
-        std::move(parts.torques), std::move(parts.tyres), std::move(parts.bindings)));
+        std::move(parts.torques), std::move(parts.tyres), std::move(parts.constraints),
+        std::move(parts.bindings)));
 }
 
 }  // namespace orvd::configuration

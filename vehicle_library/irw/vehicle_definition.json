@@ -2939,6 +2939,7 @@
       "child_frame_name": "dum_rear"
     }
   ],
+  "constraints": [],
   "translational_spring_dampers": [
     {
       "name": "front_ps_spring_A1",

@@ -417,6 +417,36 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     RequireRefusal(parent, {"link", "right/x.body", "opposite_frame_name"});
 }
 
+// A parent holds the cubes of two instances together by their origins. And: a constraint is refused
+// at the frame it does not find, and beside wheel-rail contact.
+void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
+    auto parent = train;
+    parent.run->track.reset();
+    parent.run->wheel_rail_contact.reset();
+    auto& model = parent.model;
+    model.vehicle_definition.point_to_point_hysteretic_springs.clear();
+    model.initial_state.emplace();
+    model.subsystems = {Instance("left", cube), Instance("right", cube)};
+    auto& tie = model.vehicle_definition.frame_pair_constraints.emplace_back();
+    tie.name = "tie";
+    tie.first_frame_name = "left/body";
+    tie.second_frame_name = "right/body";
+    const auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
+    const auto* constraints = assembled.vehicle_system->constraints();
+    Require(constraints != nullptr && constraints->equation_count() == 3 &&
+                assembled.start_on_constraints &&
+                assembled.start_on_constraints->positions.equation_name.starts_with("tie along"),
+            "a parent's constraint between two instances was not assembled and closed");
+    tie.second_frame_name = "right/nobody";
+    RequireRefusal(parent, {"tie", "second_frame_name", "right/nobody"});
+
+    auto& coupling = train.model.vehicle_definition.frame_pair_constraints.emplace_back();
+    coupling.name = "coupling";
+    coupling.first_frame_name = "car_1/rear_coupler_mount";
+    coupling.second_frame_name = "car_2/front_coupler_mount";
+    RequireRefusal(train, {"constraints are not yet calculated together with wheel-rail contact"});
+}
+
 void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemDefinition cube,
                      const fs::path& root) {
     auto& couplers = parent.model.vehicle_definition.point_to_point_hysteretic_springs;
@@ -499,6 +529,7 @@ int main(int argc, char** argv) {
         VerifyNestedStation(train, cube.model);
         VerifyInstanceAngleChannels(cube);
         VerifyParentForceState(train, cube.model);
+        VerifyParentConstraint(train, cube.model);
         VerifyLocations(train, car.model, cube.model, root);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

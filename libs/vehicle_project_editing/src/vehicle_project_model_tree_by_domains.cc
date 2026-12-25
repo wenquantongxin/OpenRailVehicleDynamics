@@ -293,6 +293,10 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     for (const auto& couple : model.vehicle_definition.active_torque_couples)
         forces.children.push_back(ElementRow(keys, {ElementKind::kActiveTorqueCouple, couple.channel_name}));
     rows.push_back(std::move(forces));
+    auto constraints = DescribeElementList(model, keys, "constraints", {"Constraints", "约束"},
+                                           internal::kConstraintKinds);
+    constraints.creates.push_back({.kind = ElementKind::kFramePairConstraint});
+    rows.push_back(std::move(constraints));
 }
 
 void AppendTyreRoadRow(std::vector<ModelTreeNode>& rows, const auto& model, ElementRowKeys& keys,
@@ -407,10 +411,6 @@ std::vector<ModelTreeNode> DescribeModelTree(
     if (!definition)
         domains.push_back(DescribeGlobals(project));
     AppendMechanicalRows(domains, project, project, keys);
-    if (!definition)
-        domains.push_back(NotProvidedRow(
-            "constraints", {.en = "Constraints", .zh = "约束"},
-            {.en = "Constraints that close kinematic loops.", .zh = "闭合运动链的约束。"}));
     AppendTyreRoadRow(domains, project, keys, tyre_properties);
     if (definition) {
         if (RootContactDeclaration(project))
@@ -521,6 +521,8 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-to-point linear spring-damper", .zh = "点对点线性弹簧阻尼"};
         case ElementKind::kPointToPointHystereticSpring:
             return {.en = "Point-to-point hysteretic spring", .zh = "点对点迟滞弹簧"};
+        case ElementKind::kFramePairConstraint:
+            return {.en = "Frame pair constraint", .zh = "坐标系对约束"};
         case ElementKind::kVisualBox:
             return {.en = "Box", .zh = "长方体"};
         case ElementKind::kVisualCylinder:

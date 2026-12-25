@@ -64,6 +64,11 @@ class AssembledVehicleProject {
         return *assembled_.initial_context;
     }
     [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> CreateRunContext() const;
+    // As in configuration::AssembledMechanicalSystem.
+    [[nodiscard]] const std::optional<configuration::StartOnConstraints>& start_on_constraints()
+        const {
+        return assembled_.start_on_constraints;
+    }
     [[nodiscard]] std::optional<std::array<double, 2>> initial_track_station_range_meters() const {
         return track_range_;
     }

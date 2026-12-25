@@ -138,6 +138,20 @@ inline constexpr ValueTokens<std::array<bool, 3>, 8> kAxisSetTokens{
                 {false, true, true},
                 {true, true, true}}}};
 
+// What a constraint holds of the rotation of its second frame against the first.
+inline constexpr ValueTokens<multibody_constraints::HeldRotation, 4> kHeldRotationTokens{
+    .choices = TokenChoices(std::to_array<TitledChoice>({
+        {"nothing", {"Nothing", "不保持"}},
+        {"first_x_perpendicular_to_second_y",
+         {"First x axis perpendicular to second y axis", "第一 X 轴垂直于第二 Y 轴"}},
+        {"z_axes_parallel", {"Z axes parallel", "两 Z 轴平行"}},
+        {"everything", {"Everything", "全部保持"}},
+    })),
+    .values = {multibody_constraints::HeldRotation::kNothing,
+               multibody_constraints::HeldRotation::kFirstXPerpendicularToSecondY,
+               multibody_constraints::HeldRotation::kZAxesParallel,
+               multibody_constraints::HeldRotation::kEverything}};
+
 // The fields of a saturated piecewise-linear damper curve's rows: every member
 // of a curve point, in declaration order.
 inline constexpr std::array kSaturatedPiecewiseLinearDamperCurveRowFields{
@@ -198,6 +212,7 @@ using RecordMember =
                  ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
                  TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
+                 ValueTokenMember<Record, multibody_constraints::HeldRotation>,
                  ValueTokenMember<Record, std::array<bool, 3>>, ValueTokenMember<Record, bool>,
                  SaturatedPiecewiseLinearDamperCurve Record::*>;
 
@@ -392,6 +407,26 @@ constexpr auto PropertiesOfRecord(
         {"damping_newton_seconds_per_meter",
          {"Damping", "阻尼"},
          &Record::damping_newton_seconds_per_meter},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::VehicleFramePairConstraintDefinition>) {
+    using Record = configuration::VehicleFramePairConstraintDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"first_frame_name", {"First frame", "第一坐标系"},
+         Reference(&Record::first_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kConstraintEnd)},
+        {"second_frame_name", {"Second frame", "第二坐标系"},
+         Reference(&Record::second_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kConstraintEnd)},
+        {"origins_held_along",
+         {"Origins held together along axes of the first frame",
+          "沿第一坐标系的轴保持原点重合"},
+         Token(&Record::origins_held_along, kAxisSetTokens)},
+        {"held_rotation", {"Rotation held", "保持的相对转动"},
+         Token(&Record::held_rotation, kHeldRotationTokens)},
     });
 }
 

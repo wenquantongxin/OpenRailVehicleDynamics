@@ -67,9 +67,10 @@
 //                  saturated_piecewise_linear_damper,
 //                  reference_frame_linear_bushing,
 //                  point_to_point_linear_spring_damper,
-//                  point_to_point_hysteretic_spring, contact_carrier,
-//                  contact_interface, tyre_road_contact, active_torque_couple,
-//                  visual_box, visual_cylinder, visual_sphere, visual_axes
+//                  point_to_point_hysteretic_spring, frame_pair_constraint,
+//                  contact_carrier, contact_interface, tyre_road_contact,
+//                  active_torque_couple, visual_box, visual_cylinder,
+//                  visual_sphere, visual_axes
 //   settings word  one of gravity, vehicle_identity, initial_conditions, simulation_settings,
 //                  wheel, contact_computation, track_geometry, track_cross_section,
 //                  track_irregularity, spectrum_parameters, alignment, longitudinal_level,
@@ -88,8 +89,9 @@
 //
 // Name spaces
 //   Rigid bodies, fixed frames and angle-driven frames share one name space,
-//   in which "world" is taken as well; the four joint kinds share one; the
-//   eight force element kinds share one; the four visual part kinds share one;
+//   in which "world" is taken as well; the four joint kinds share one with the
+//   constraints; the eight force element kinds share one; the four visual part
+//   kinds share one;
 //   contact carriers, contact interfaces, tyre-road contacts and active torque
 //   couples have one each.
 //   No two elements of one name space have the same name, while elements of
@@ -266,7 +268,7 @@
 //       Joints          one list of the joints, in outline order
 //       Force elements  one list of the force elements, in outline order, then
 //                       the active torque couples
-//       Constraints     not provided
+//       Constraints     one list of the constraints, in outline order
 //       Tyre-road       the tyre-road contacts, each offering replace_tyre_parameters
 //       Wheel-rail      the wheel and contact computation settings and
 //                       the contact carriers, each with the contact interfaces
@@ -276,7 +278,7 @@
 //       Track           line geometry with its profile tables, cross section and irregularity
 //                       with its spectrum parameters and channels, or unconfigured
 //       Subsystems      instance rows in declaration order, each with its local domains and instances
-//     A model-only project has no Globals, Constraints or Track, and Wheel-rail only with a
+//     A model-only project has no Globals or Track, and Wheel-rail only with a
 //     contact declaration.
 //     Keys are unique in the tree. Element keys follow the element name, descendants
 //     follow their parent, and sequence row keys follow declaration indices.
@@ -592,8 +594,9 @@
 //                   "nominal_rolling_radius_meters": <number>}, ...]}}
 //     Every drawing names the element it shows, by kind and name. The kind is
 //     the one the drawing's list implies, a force element's being one of the
-//     eight force-element kinds. Each rigid body, fixed frame, revolute, Ball-RPY
-//     and weld joint, force element and contact interface has one drawing;
+//     eight force-element kinds or a constraint, whose ends are the origins of
+//     its two frames. Each rigid body, fixed frame, revolute, Ball-RPY
+//     and weld joint, force element, constraint and contact interface has one drawing;
 //     angle-driven frames, prismatic joints, tyre-road contacts and active
 //     torque couples have none.
 //     The latest mechanically valid preview. project_revision is the

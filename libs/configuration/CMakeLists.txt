@@ -59,8 +59,8 @@ target_include_directories(orvd_configuration
     PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>)
 
 target_link_libraries(orvd_configuration
-    PUBLIC orvd_actuation orvd_control orvd_forces orvd_integrators orvd_multibody_model
-           orvd_system_assembly orvd_track_geometry orvd_track_irregularity
+    PUBLIC orvd_actuation orvd_control orvd_forces orvd_integrators orvd_multibody_constraints
+           orvd_multibody_model orvd_system_assembly orvd_track_geometry orvd_track_irregularity
            orvd_wheel_rail_contact
     PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)
 
