@@ -36,10 +36,15 @@ void ForEachReference(Model& model, Visitor&& visit) {
                     std::visit([&]<typename Member>(const Member& member) {
                         if constexpr (kIsReferenceMember<Member>) {
                             auto& name = record.*member.member;
-                            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(name)>, std::string>)
+                            using Name = std::remove_cvref_t<decltype(name)>;
+                            if constexpr (std::is_same_v<Name, ReferenceNumberRows>) {
+                                for (auto& term : name)
+                                    visit(holder, term.joint_name, member);
+                            } else if constexpr (std::is_same_v<Name, std::string>) {
                                 visit(holder, name, member);
-                            else if (name)
+                            } else if (name) {
                                 visit(holder, *name, member);
+                            }
                         }
                     }, property.member);
                 }

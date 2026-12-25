@@ -405,7 +405,27 @@ void CheckRejections(const std::filesystem::path& path) {
             "first_frame_name":"carbody", "second_frame_name":"longibar")";
         return ReplaceOnce(valid, R"("constraints": [])", start + std::string(field) + "}]");
     };
+    const std::string term =
+        R"({"joint_name":"front_bogie_leading_left_axlebox_pivot_joint","coefficient":1})";
+    const auto with_terms = [&](const std::string& terms) {
+        return ReplaceOnce(valid, R"("constraints": [])",
+                           R"("constraints": [{"kind":"coordinate_coupling","name":"tie",)"
+                           R"("constant":0,"terms":[)" + terms + "]}]");
+    };
     const std::vector<RejectionCase> cases{
+        {with_terms(""), {"$.constraints[0].terms", "nonzero"}},
+        {with_terms(term + "," + term), {"terms[1].joint_name", "repeats"}},
+        {with_terms(ReplaceOnce(term, ":1", ":0")), {"terms", "nonzero"}},
+        {with_terms(R"({"joint_name":"longibar_ball","coefficient":1})"),
+         {"terms[0].joint_name", "revolute or prismatic"}},
+        {with_terms(R"({"joint_name":"missing","coefficient":1})"),
+         {"terms[0].joint_name", "missing"}},
+        {with_terms(R"({"joint_name":"x"})"), {"terms[0].coefficient", "required"}},
+        {with_terms(ReplaceOnce(term, ":1", R"(:1,"extra":1)")),
+         {"terms[0].extra", "unknown key"}},
+        {ReplaceOnce(with_terms(term), R"("constant":0,)", ""), {"constant", "required"}},
+        {ReplaceOnce(with_terms(term), R"("constant":0)", R"("constant":0,"x":0)"),
+         {"constraints[0].x", "unknown key"}},
         {ReplaceOnce(valid, "  \"constraints\": [],\n", ""), {"$.constraints", "required"}},
         {with_constraint("frame_pair", "other"), {"$.constraints[0].kind", "'distance'"}},
         {with_distance(""), {"$.constraints[0].distance_meters", "required"}},
@@ -666,11 +686,14 @@ void CheckMechanicalRecordRoundtrip() {
             "a constraint must be written by kind, with what it holds in words");
     closed.frame_pair_constraints.front().constraint_order = 1;
     closed.distance_constraints = {{"first", "world", "longibar", 0.25, 0},
-                                   {"last", "world", "carbody", 2.0, 2}};
+                                   {"last", "world", "carbody", 2.0, 3}};
+    closed.coordinate_couplings.push_back(
+        {"stop", {{fixture.revolute_joints.front().name, -2.0}}, 1.5, 2});
     require_roundtrip(closed);
     const auto rows = EncodeVehicleDefinitionToJson(closed, std::string(path)).at("constraints");
     Require(rows.at(0).at("kind") == "distance" && rows.at(0).at("distance_meters") == 0.25 &&
-                rows.at(1).at("name") == "pin" && rows.at(2).at("name") == "last",
+                rows.at(1).at("name") == "pin" && rows.at(2).at("kind") == "coordinate_coupling" &&
+                rows.at(2).at("constant") == 1.5 && rows.at(3).at("name") == "last",
             "constraints of different kinds lost their declaration order");
 
     const auto encoded_fixture = EncodeVehicleDefinitionToJson(fixture, std::string(path));

@@ -76,9 +76,17 @@ export function SelectionPropertyPanel(props: {
   </div> : propertyList;
   const removal = state.pendingRemoval && <ElementRemovalConfirmation removal={state.pendingRemoval} kinds={state.elementKinds} onConfirm={props.onConfirmRemoval} onCancel={props.onCancelRemoval} />;
   const head = (subject: RemovableSubject, name: string, kindTitle: { en: string; zh: string }) =>
-    <SelectedElementHead name={name} kindTitle={kindTitle} removalPending={removal !== null}
-      refusal={state.commandRefusal?.source === 'get_removal_consequences' || state.commandRefusal?.source === 'remove_element' ? state.commandRefusal : null}
-      onRemove={state.canRemove ? () => props.onRequestRemoval(subject) : null} />;
+    <>
+      <SelectedElementHead name={name} kindTitle={kindTitle} removalPending={removal !== null}
+        refusal={state.commandRefusal?.source === 'get_removal_consequences'
+          || state.commandRefusal?.source === 'remove_element' ? state.commandRefusal : null}
+        onRemove={state.canRemove ? () => props.onRequestRemoval(subject) : null} />
+      {state.selectionNote && (
+        <p className="form-note" role="status">
+          <BilingualTitleText title={state.selectionNote} />
+        </p>
+      )}
+    </>;
   let shown;
   if (creation !== null) {
     const { row, kinds, chosen } = creation;
@@ -154,7 +162,6 @@ export function SelectionPropertyPanel(props: {
     );
   } else if ('instance' in selection) {
     shown = <>{head(selection, selection.instance, selectedPath!.at(-2)!.title!)}
-      {state.selectionNote && <p className="form-note" role="status"><BilingualTitleText title={state.selectionNote} /></p>}
       {removal ?? properties}</>;
   } else {
     shown = (

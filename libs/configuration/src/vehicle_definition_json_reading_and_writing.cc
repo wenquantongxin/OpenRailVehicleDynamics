@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -413,6 +414,26 @@ void ParseConstraint(const Json& value, const std::string& path, std::size_t ord
             RequireString(value.at("second_frame_name"), path + ".second_frame_name");
         constraint.constraint_order = order;
     };
+    if (kind == "coordinate_coupling") {
+        RequireExactKeys(value, path, {"kind", "name", "terms", "constant"});
+        auto& coupling = vehicle.coordinate_couplings.emplace_back();
+        coupling.name = RequireString(value.at("name"), path + ".name");
+        coupling.constraint_order = order;
+        coupling.constant = RequireFiniteNumber(value.at("constant"), path + ".constant");
+        const auto& terms = value.at("terms");
+        RequireArray(terms, path + ".terms");
+        for (std::size_t i = 0; i < terms.size(); ++i) {
+            const auto at = ElementPath(path + ".terms", i);
+            const auto& term = terms[i];
+            RequireObject(term, at);
+            RequireExactKeys(term, at, {"joint_name", "coefficient"});
+            const auto name = RequireString(term.at("joint_name"), at + ".joint_name");
+            RequireObjectAddress(name, at + ".joint_name");
+            coupling.terms.push_back(
+                {name, RequireFiniteNumber(term.at("coefficient"), at + ".coefficient")});
+        }
+        return;
+    }
     if (kind == "distance") {
         RequireExactKeys(value, path, {"kind", "name", "first_frame_name", "second_frame_name",
                                        "distance_meters"});
@@ -422,7 +443,8 @@ void ParseConstraint(const Json& value, const std::string& path, std::size_t ord
             RequireFiniteNumber(value.at("distance_meters"), path + ".distance_meters");
         return;
     }
-    if (kind != "frame_pair") ThrowExpected(path + ".kind", "'frame_pair' or 'distance'");
+    if (kind != "frame_pair")
+        ThrowExpected(path + ".kind", "'frame_pair', 'distance' or 'coordinate_coupling'");
     RequireExactKeys(value, path,
                      {"kind", "name", "first_frame_name", "second_frame_name",
                       "origins_held_along", "held_rotation"});
@@ -784,8 +806,17 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"lateral_friction", tyre.lateral_friction}};
     });
     Json constraints = Json::array();
-    VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
-        if constexpr (requires { constraint.distance_meters; }) {
+    VisitConstraintsInOrder(vehicle, [&]<class Record>(const Record& constraint) {
+        if constexpr (std::same_as<Record, VehicleCoordinateCouplingDefinition>) {
+            Json terms = Json::array();
+            for (const auto& term : constraint.terms)
+                terms.push_back({{"joint_name", term.joint_name},
+                                 {"coefficient", term.coefficient}});
+            constraints.push_back({{"kind", "coordinate_coupling"},
+                                   {"name", constraint.name},
+                                   {"terms", std::move(terms)},
+                                   {"constant", constraint.constant}});
+        } else if constexpr (std::same_as<Record, VehicleDistanceConstraintDefinition>) {
             constraints.push_back({{"kind", "distance"},
                                    {"name", constraint.name},
                                    {"first_frame_name", constraint.first_frame_name},

@@ -1,6 +1,7 @@
 #include "orvd/configuration/assembled_vehicle_system.h"
 
 #include <algorithm>
+#include <concepts>
 #include <iterator>
 #include <stdexcept>
 #include <utility>
@@ -92,17 +93,29 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
     std::vector<multibody_constraints::Constraint> constraints;
     std::optional<internal::RecordLocation> first;
     const auto append = [&](const VehicleDefinition& mechanics) {
-        VisitConstraintsInOrder(mechanics, [&](const auto& constraint) {
+        VisitConstraintsInOrder(mechanics, [&]<class Record>(const Record& constraint) {
             if (!first) first.emplace(typeid(constraint), constraint.name, "name");
             const auto name = SolverObjectName(constraint.name);
-            const auto from = model.GetFrameByName(SolverObjectName(constraint.first_frame_name));
-            const auto to = model.GetFrameByName(SolverObjectName(constraint.second_frame_name));
-            if constexpr (requires { constraint.distance_meters; }) {
-                constraints.push_back(multibody_constraints::DistanceConstraint{
-                    name, from, to, constraint.distance_meters});
+            if constexpr (std::same_as<Record, VehicleCoordinateCouplingDefinition>) {
+                multibody_constraints::CoordinateCouplingConstraint coupling{
+                    name, {}, constraint.constant};
+                for (const auto& term : constraint.terms) {
+                    const auto joint = model.GetJointByName(SolverObjectName(term.joint_name));
+                    coupling.terms.push_back({joint, term.coefficient});
+                }
+                constraints.push_back(std::move(coupling));
             } else {
-                constraints.push_back(multibody_constraints::FramePairConstraint{
-                    name, from, to, constraint.origins_held_along, constraint.held_rotation});
+                const auto frame = [&](const auto& address) {
+                    return model.GetFrameByName(SolverObjectName(address));
+                };
+                const auto from = frame(constraint.first_frame_name);
+                const auto to = frame(constraint.second_frame_name);
+                if constexpr (std::same_as<Record, VehicleDistanceConstraintDefinition>)
+                    constraints.push_back(multibody_constraints::DistanceConstraint{
+                        name, from, to, constraint.distance_meters});
+                else
+                    constraints.push_back(multibody_constraints::FramePairConstraint{
+                        name, from, to, constraint.origins_held_along, constraint.held_rotation});
             }
         });
     };

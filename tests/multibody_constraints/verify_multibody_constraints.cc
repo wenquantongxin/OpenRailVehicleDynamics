@@ -810,9 +810,15 @@ void CheckRackAndPinion() {
                    std::abs(acceleration[speed] - 2.0) < 1e-13,
                "rack and pinion share the inertia");
         const auto loads = mesh.CalcCouplingLoads(workspace.multipliers());
-        const auto torque = std::get<AppliedRevoluteJointTorque>(loads.at(0).load);
-        const auto force = std::get<AppliedPrismaticJointForce>(loads.at(1).load);
-        Expect(loads.size() == 2 && torque.joint == shaft && force.joint == slide &&
+        if (loads.size() != 2 ||
+            !std::holds_alternative<AppliedRevoluteJointTorque>(loads[0].load) ||
+            !std::holds_alternative<AppliedPrismaticJointForce>(loads[1].load)) {
+            Expect(false, "pinion torque and rack force must both be reported in term order");
+            continue;
+        }
+        const auto torque = std::get<AppliedRevoluteJointTorque>(loads[0].load);
+        const auto force = std::get<AppliedPrismaticJointForce>(loads[1].load);
+        Expect(torque.joint == shaft && force.joint == slide &&
                    std::abs(torque.torque_newton_metres + 2.0) < 1e-13 &&
                    std::abs(force.force_newtons - 8.0) < 1e-13 &&
                    std::abs(workspace.multipliers()[0] - 8.0) < 1e-13,
@@ -833,6 +839,19 @@ void CheckRackAndPinion() {
                "close both position and speed after a long turn");
         Expect(!mesh.DescribeSingularPosition(*context, workspace), "constant rank");
     }
+
+    // Equal magnitudes: divide by the first coefficient (-2). A unit torque
+    // accelerates both coordinates at 1/(0.75+4), with -4/(0.75+4) on the shaft.
+    const MultibodyConstraints tied(
+        model, {CoordinateCouplingConstraint{"tie", {{shaft, -2.0}, {slide, 2.0}}, 0.0}});
+    ConstraintWorkspace work(tied);
+    context = model.CreateDefaultContext();
+    tied.RequireIndependentEquations(*context, work);
+    VectorXd acceleration = VectorXd::Zero(2);
+    acceleration[spin] = 1.0 / 0.75;
+    tied.ApplyConstraintForces(*context, work, acceleration);
+    Expect(std::abs(work.multipliers()[0] + 4.0 / 4.75) < 1e-14,
+           "first coefficient fixes the sign of the normalized multiplier on a tie");
 }
 
 // Two spatial constraints hold the free body's origin at (1,0,0). Between and after them
@@ -888,6 +907,10 @@ void CheckMixedLoads() {
     Expect(loads.size() == 4 && loads[0].constraint_name == "mesh" &&
                loads[1].constraint_name == "mesh" && loads[2].constraint_name == "mesh" &&
                loads[3].constraint_name == "stop" &&
+               std::holds_alternative<AppliedRevoluteJointTorque>(loads[0].load) &&
+               std::holds_alternative<AppliedPrismaticJointForce>(loads[1].load) &&
+               std::holds_alternative<AppliedPrismaticJointForce>(loads[2].load) &&
+               std::holds_alternative<AppliedPrismaticJointForce>(loads[3].load) &&
                std::get<AppliedRevoluteJointTorque>(loads[0].load).torque_newton_metres == 4.0 &&
                std::get<AppliedPrismaticJointForce>(loads[1].load).force_newtons == -2.0 &&
                std::get<AppliedPrismaticJointForce>(loads[2].load).force_newtons == 1.0 &&

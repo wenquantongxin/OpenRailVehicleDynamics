@@ -463,6 +463,66 @@ def verify_refusals(command, template, root, scratch):
         occupied.unlink()
 
 
+def verify_vertical_rack(command, reader, template, root, scratch):
+    """A falling rack with z = 0.25 theta. Its weight must also accelerate the pinion."""
+    mechanisms = root / "mechanism_library"
+    project = read_json(mechanisms / "geared_pendulum/geared_pendulum.vehicle_project.json")
+    model = project["model"]
+    vehicle = model["vehicle_definition"]
+    rack, pinion = vehicle["rigid_bodies"]
+    rack["mass_kilograms"] = 4.0
+    rack["center_of_mass_in_body_frame_meters"]["z"] = 0.0
+    pinion["inertia_moments_about_center_of_mass_kilogram_square_meters"] = dict(x=.5, y=.75, z=.5)
+    vehicle["revolute_joints"].pop(0)
+    vehicle["prismatic_joints"].append({
+        "name": "slide", "child_frame_name": rack["name"], "parent_frame_name": "world",
+        "axis_in_parent_frame": dict(x=0, y=0, z=1), "damping_newton_seconds_per_meter": 0})
+    vehicle["constraints"][0].update(
+        name="mesh", terms=[dict(joint_name="slide", coefficient=1),
+                            dict(joint_name="axle", coefficient=-.25)])
+    initial = model["initial_state"]
+    initial["revolute_joints"].pop(0)
+    initial["revolute_joints"][0]["position_radians"] = 0
+    initial["prismatic_joints"].append(
+        dict(joint_name="slide", displacement_meters=0, linear_rate_meters_per_second=0))
+    project["run"]["simulation"]["duration_nanoseconds"] = 100_000_000
+    # Include the instance in both dotted names. The free cube has no effect on the rack.
+    project["model"] = read_json(template)["model"]
+    project["model"]["subsystems"] = [{"name": "unit", "model": model}]
+    file, output = scratch / "rack.vehicle_project.json", scratch / "rack-result"
+    write_json(file, project)
+    simulate(command, file, root, output)
+
+    # alpha = 4 g r / (0.75 + 4 r²), F = 4 (r alpha - g), torque = 0.75 alpha.
+    gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
+    alpha = 4 * gravity * .25 / (.75 + 4 * .25**2)
+    with (output / "observations.tsv").open() as stream:
+        samples = list(csv.DictReader(stream, delimiter="\t"))
+    assert len(samples) > 1
+    for row in samples:
+        t = float(row["time_seconds"])
+        speed = float(row["unit.wheel.angular_velocity_y_radians_per_second"])
+        velocity = float(row["unit.pendulum.linear_velocity_z_meters_per_second"])
+        assert abs(speed - alpha * t) < 1e-10 and abs(velocity - .25 * alpha * t) < 1e-10
+    for file, joint, quantity, expected in (
+            ("coupling_forces.tsv", "slide", "force_newtons", 4 * (.25 * alpha - gravity)),
+            ("coupling_torques.tsv", "axle", "torque_newton_metres", .75 * alpha)):
+        with (output / file).open() as stream:
+            for row, sample in zip(csv.DictReader(stream, delimiter="\t"), samples, strict=True):
+                assert list(row) == ["sample_index", "time_nanoseconds", "time_seconds",
+                                     "element_name", "joint_name", quantity, "is_unique"]
+                assert all(row[k] == sample[k] for k in list(row)[:3])
+                assert (row["element_name"], row["joint_name"], row["is_unique"]) == (
+                    "unit.mesh", "unit." + joint, "1")
+                assert abs(float(row[quantity]) - expected) < 1e-12
+        with result_reader(reader, output) as query:
+            load, unique = query("list_channels", table=file)["channels"]
+            assert load["object"] == unique["object"] == "unit.mesh"
+            assert load["joint_name"] == unique["joint_name"] == "unit." + joint
+            assert load["title"]["en"] == "Coupling " + quantity.split("_")[0]
+            assert unique["quantity"] == "is_unique"
+
+
 def verify_constraints(command, root, scratch):
     """The four bars of the mechanism library, which a pin closes. What the stated positions leave open is closed
     where it could be rounding and refused otherwise, as are velocities that the pin does not allow and a method
@@ -787,6 +847,7 @@ def main():
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         verify_constraints(command, root, scratch)
+        verify_vertical_rack(command, reader, template, root, scratch)
         verify_tyre_tolerance_and_state_columns(command, reader, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"
         for name, executable, vehicle, line, dataset, recipe in (

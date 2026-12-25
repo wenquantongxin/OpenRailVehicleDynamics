@@ -12,6 +12,8 @@ namespace orvd::vehicle_simulation {
 inline constexpr char kObservationsFile[] = "observations.tsv";
 inline constexpr char kContinuousStatesFile[] = "continuous_states.tsv";
 inline constexpr char kTyreObservationsFile[] = "tyre_observations.tsv";
+inline constexpr char kCouplingTorquesFile[] = "coupling_torques.tsv";
+inline constexpr char kCouplingForcesFile[] = "coupling_forces.tsv";
 inline constexpr char kJointReactionsFile[] = "joint_reactions.tsv";
 inline constexpr char kTyreFrame[] = "tyre_forward_left_up";
 inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
@@ -23,6 +25,7 @@ inline constexpr std::array kObservationJoinKey{"sample_index", "time_nanosecond
 inline constexpr char kTimeSecondsColumn[] = "time_seconds";
 inline constexpr char kInterfaceNameColumn[] = "interface_name";
 inline constexpr char kPatchOrdinalColumn[] = "patch_ordinal";
+inline constexpr char kJointNameColumn[] = "joint_name";
 inline constexpr char kElementNameColumn[] = "element_name";
 inline constexpr char kPositionColumnPrefix[] = "q.";
 inline constexpr char kVelocityColumnPrefix[] = "v.";
@@ -92,7 +95,7 @@ inline constexpr ResultColumn kContactPatchMomentColumns[]{
     {"moment_on_wheel_about_contact_point_in_carrier_track_frame_z_newton_metres", "N·m",
      ResultColumnFrame::kCarrierTrack}};
 // The parent acts on the child. Components use world axes; moments are about the child joint origin.
-// A constraint is listed with the joints: the body of its first frame acts on that of its second,
+// For spatial constraints the body of the first frame acts on that of the second,
 // about the origin of the second frame.
 inline constexpr ResultColumn kJointReactionColumns[]{
     {"force_x_newtons", "N", ResultColumnFrame::kWorld},
@@ -112,6 +115,11 @@ inline constexpr ResultColumn kElementLength{"length_meters", "m"};
 inline constexpr ResultColumn kElementLengthRate{"length_rate_meters_per_second", "m/s"};
 inline constexpr ResultColumn kSpringForce{"spring_force_newtons", "N"};
 inline constexpr ResultColumn kElementForce{"force_newtons", "N"};
+// A coordinate coupling applies one signed load along each named joint axis.
+inline constexpr ResultColumn kIsUnique{"is_unique", "1"};
+inline constexpr ResultColumn kCouplingTorqueColumns[]{
+    {"torque_newton_metres", "N·m"}, kIsUnique};
+inline constexpr ResultColumn kCouplingForceColumns[]{kElementForce, kIsUnique};
 inline constexpr ResultColumn kLinearDamperColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"damping_force_newtons", "N"}, kElementForce};
 inline constexpr ResultColumn kHystereticSpringColumns[]{

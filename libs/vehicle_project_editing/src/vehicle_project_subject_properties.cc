@@ -78,6 +78,12 @@ PropertyDescription DescribeMember(std::string_view name, internal::TextMember<R
     return Described(name, PropertyValueKind::kText);
 }
 
+template <typename Record>
+PropertyDescription DescribeMember(std::string_view name,
+                                   const ReferenceMember<Record, ReferenceNumberRows>&) {
+    return {.name = name, .value_kind = PropertyValueKind::kReferenceNumberRows};
+}
+
 template <typename Record, typename Name>
 PropertyDescription DescribeMember(std::string_view name,
                                    const ReferenceMember<Record, Name>& reference) {
@@ -218,7 +224,10 @@ PropertyValue ReadMember(const Record& record, internal::TextMember<Record> text
 
 template <typename Record, typename Name>
 PropertyValue ReadMember(const Record& record, const ReferenceMember<Record, Name>& reference) {
-    return ReferencedElementName{record.*reference.member};
+    if constexpr (std::is_same_v<Name, ReferenceNumberRows>)
+        return record.*reference.member;
+    else
+        return ReferencedElementName{record.*reference.member};
 }
 
 template <typename Record>

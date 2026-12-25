@@ -19,7 +19,8 @@ constexpr std::array kBodyAndFrameNameSpace{ElementKind::kRigidBody, ElementKind
                                            ElementKind::kAngleDrivenFrame};
 constexpr std::array kJointAndConstraintNameSpace{
     ElementKind::kRevoluteJoint, ElementKind::kBallRpyJoint, ElementKind::kPrismaticJoint,
-    ElementKind::kWeldJoint, ElementKind::kFramePairConstraint, ElementKind::kDistanceConstraint};
+    ElementKind::kWeldJoint, ElementKind::kFramePairConstraint, ElementKind::kDistanceConstraint,
+    ElementKind::kCoordinateCouplingConstraint};
 constexpr std::array kContactCarrierNameSpace{ElementKind::kContactCarrier};
 constexpr std::array kContactInterfaceNameSpace{ElementKind::kContactInterface};
 constexpr std::array kTyreRoadContactNameSpace{ElementKind::kTyreRoadContact};

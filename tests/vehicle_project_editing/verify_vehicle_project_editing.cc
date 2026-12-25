@@ -95,6 +95,7 @@ using vehicle_project_editing::PropertyValue;
 using vehicle_project_editing::PropertyValueKind;
 using vehicle_project_editing::ReferencedElementName;
 using vehicle_project_editing::RigidBodyDrawing;
+using vehicle_project_editing::ReferenceNumberRows;
 using vehicle_project_editing::SaturatedPiecewiseLinearDamperCurve;
 using vehicle_project_editing::SubjectEditRefusal;
 using vehicle_project_editing::VehicleProjectEditingSession;
@@ -144,6 +145,8 @@ PropertyValueKind KindOfHeldValue(const PropertyValue& value) {
                 return PropertyValueKind::kElementReference;
             } else if constexpr (std::is_same_v<Held, PropertyToken>) {
                 return PropertyValueKind::kToken;
+            } else if constexpr (std::is_same_v<Held, ReferenceNumberRows>) {
+                return PropertyValueKind::kReferenceNumberRows;
             } else {
                 return PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve;
             }

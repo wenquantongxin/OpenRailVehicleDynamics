@@ -241,6 +241,22 @@ struct VehicleDistanceConstraintDefinition {
     std::size_t constraint_order{};
 };
 
+struct VehicleCoordinateCouplingTermDefinition {
+    std::string joint_name;
+    double coefficient{};
+
+    friend bool operator==(const VehicleCoordinateCouplingTermDefinition&,
+                           const VehicleCoordinateCouplingTermDefinition&) = default;
+};
+
+// A linear combination of joint positions in radians or metres, in term order.
+struct VehicleCoordinateCouplingDefinition {
+    std::string name;
+    std::vector<VehicleCoordinateCouplingTermDefinition> terms;
+    double constant{};
+    std::size_t constraint_order{};
+};
+
 // Free bodies providing the common station of each left/right wheel pair.
 //
 // Both interfaces use the same initial station. Each interface declares which
@@ -284,12 +300,14 @@ struct VehicleDefinition {
     std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
     std::vector<forces::ActiveTorqueCoupleDefinition> active_torque_couples{};
     std::vector<forces::TyreRoadContactDefinition> tyre_road_contacts{};
-    // The two families share the order of the constraints array in the file.
+    // All kinds share the order of the constraints array in the file.
     std::vector<VehicleFramePairConstraintDefinition> frame_pair_constraints{};
     std::vector<VehicleDistanceConstraintDefinition> distance_constraints{};
+    std::vector<VehicleCoordinateCouplingDefinition> coordinate_couplings{};
 
     [[nodiscard]] bool HasConstraints() const {
-        return !frame_pair_constraints.empty() || !distance_constraints.empty();
+        return !frame_pair_constraints.empty() || !distance_constraints.empty() ||
+               !coordinate_couplings.empty();
     }
 };
 
@@ -297,11 +315,14 @@ struct VehicleDefinition {
 template <typename Visitor>
 void VisitConstraintsInOrder(const VehicleDefinition& vehicle, Visitor&& visit) {
     using Record = std::variant<const VehicleFramePairConstraintDefinition*,
-                                const VehicleDistanceConstraintDefinition*>;
+                                const VehicleDistanceConstraintDefinition*,
+                                const VehicleCoordinateCouplingDefinition*>;
     std::vector<Record> records;
-    records.reserve(vehicle.frame_pair_constraints.size() + vehicle.distance_constraints.size());
+    records.reserve(vehicle.frame_pair_constraints.size() + vehicle.distance_constraints.size() +
+                    vehicle.coordinate_couplings.size());
     for (const auto& pair : vehicle.frame_pair_constraints) records.emplace_back(&pair);
     for (const auto& link : vehicle.distance_constraints) records.emplace_back(&link);
+    for (const auto& coupling : vehicle.coordinate_couplings) records.emplace_back(&coupling);
     std::stable_sort(records.begin(), records.end(), [](const Record& left, const Record& right) {
         const auto order = [](const auto* record) { return record->constraint_order; };
         return std::visit(order, left) < std::visit(order, right);
@@ -316,6 +337,8 @@ void VisitConstraintsInOrder(const VehicleDefinition& vehicle, Visitor&& visit) 
         next = std::max(next, pair.constraint_order + 1);
     for (const auto& link : vehicle.distance_constraints)
         next = std::max(next, link.constraint_order + 1);
+    for (const auto& coupling : vehicle.coordinate_couplings)
+        next = std::max(next, coupling.constraint_order + 1);
     return next;
 }
 

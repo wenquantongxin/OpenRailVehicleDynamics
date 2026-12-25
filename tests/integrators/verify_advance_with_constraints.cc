@@ -275,14 +275,21 @@ void CheckGearedPendulum() {
     const auto balance = plan.CalcGeneralizedForceBalance(*context, derivatives.tail(3));
     ExpectNear(balance.Residual().norm(), 0.0, 1e-13, "coupling loads in the force balance");
     const auto reactions = plan.CalcJointReactions(*context);
+    if (reactions.size() != 3) {
+        Expect(false, "expected reactions at both shafts and the slide");
+        return;
+    }
     ExpectNear(reactions.at(0).torque_in_world_newton_metres.y(), -n * torque, 1e-13,
                "pivot torque");
     ExpectNear(reactions.at(1).torque_in_world_newton_metres.y(), torque, 1e-13, "axle torque");
     ExpectNear(reactions.at(2).force_in_world_newtons.z(), -gravity, 1e-13, "slide support");
     const auto loads = constraints.CalcCouplingLoads(workspace.multipliers());
     using orvd::multibody_model::AppliedRevoluteJointTorque;
-    ExpectNear(std::get<AppliedRevoluteJointTorque>(loads.at(1).load).torque_newton_metres,
-               torque, 1e-13, "gear torque from the wheel's own inertia");
+    const auto* gear = loads.size() >= 2
+        ? std::get_if<AppliedRevoluteJointTorque>(&loads[1].load) : nullptr;
+    Expect(gear && gear->joint == axle &&
+               std::abs(gear->torque_newton_metres - torque) <= 1e-13,
+           "gear torque from the wheel's own inertia");
 
     // Integrate dt from the energy equation with sin(theta/2) = sin(amplitude/2) sin(phi).
     const double k = std::sin(0.5 * amplitude);

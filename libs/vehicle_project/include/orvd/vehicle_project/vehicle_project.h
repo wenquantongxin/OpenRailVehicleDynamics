@@ -111,6 +111,7 @@ enum class ElementKind {
     kPointToPointHystereticSpring,
     kFramePairConstraint,
     kDistanceConstraint,
+    kCoordinateCouplingConstraint,
     kContactCarrier,
     kContactInterface,
     kTyreRoadContact,
@@ -129,6 +130,11 @@ enum class ElementKind {
 [[nodiscard]] constexpr ElementKind ConstraintKind(
     const configuration::VehicleDistanceConstraintDefinition&) {
     return ElementKind::kDistanceConstraint;
+}
+
+[[nodiscard]] constexpr ElementKind ConstraintKind(
+    const configuration::VehicleCoordinateCouplingDefinition&) {
+    return ElementKind::kCoordinateCouplingConstraint;
 }
 
 [[nodiscard]] constexpr ElementKind VisualPartKind(const VisualBox&) {

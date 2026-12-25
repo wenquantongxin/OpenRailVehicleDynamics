@@ -19,6 +19,7 @@ struct ResultCurveChannel {
     std::string reference_frame;  // Empty for frame-independent scalars.
     std::string column_name;      // As written in the TSV header.
     std::optional<int> patch_ordinal;  // Within the interface at each sample.
+    std::string joint_name{};     // For a coupling, which joint receives this load.
 };
 
 struct ResultCurvePoint {

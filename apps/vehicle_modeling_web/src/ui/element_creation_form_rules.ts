@@ -42,6 +42,8 @@ export function fixedPropertyReading(property: PropertyDescription, fixed: Fixed
 
 function blankEntry(property: PropertyDescription): FormEntry {
   switch (property.valueKind) {
+    case 'reference_number_rows':
+      throw new Error('Read-only rows cannot be entered at creation');
     case 'number':
       return { valueKind: 'number', texts: [''] };
     case 'vector3':

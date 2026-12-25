@@ -10,6 +10,13 @@ struct QuantityTitle {
     std::string_view chinese;
 };
 
+// In a coupling table force_newtons is a single term, not a spring's resultant.
+inline constexpr QuantityTitle kCouplingLoadTitles[] = {
+    {"torque_newton_metres", "Coupling torque", "耦合力矩"},
+    {"force_newtons", "Coupling force", "耦合力"},
+    {"is_unique", "Unique", "是否唯一"},
+};
+
 inline constexpr QuantityTitle kQuantityTitles[] = {
     {"track_station_meters", "Track station", "线路里程"},
     {"lateral_meters", "Lateral displacement", "横移"},

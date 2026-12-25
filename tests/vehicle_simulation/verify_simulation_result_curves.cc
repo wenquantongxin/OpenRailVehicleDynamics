@@ -76,10 +76,18 @@ void WriteFixture(const fs::path& directory) {
     auto hysteresis = OpenSimulationResultFile(directory / "point_to_point_hysteretic_springs.tsv");
     linear << clock << "element_name\tdamping_force_newtons\n";
     hysteresis << clock << "element_name\thysteresis_force_newtons\n";
+    auto torques = OpenSimulationResultFile(directory / "coupling_torques.tsv");
+    auto forces = OpenSimulationResultFile(directory / "coupling_forces.tsv");
+    torques << clock << "element_name\tjoint_name\ttorque_newton_metres\tis_unique\n";
+    forces << clock << "element_name\tjoint_name\tforce_newtons\tis_unique\n";
     constexpr std::array pattern{0, 19, 4, -7, 8, 3};
     for (int sample = 0; sample <= kLastSample; ++sample) {
         const auto keys = std::to_string(sample) + '\t' + std::to_string(sample * kPeriod) +
                           '\t' + std::to_string(sample * 0.001) + '\t';
+        torques << keys << "gear\tunit.axle\t" << sample << "\t1\n"
+                << keys << "gear\thinge\t" << sample + 1 << "\t1\n"
+                << keys << "rack\tunit.axle\t" << -sample << "\t1\n";
+        forces << keys << "rack\tslide\t" << 2 * sample << "\t1\n";
         const auto value = pattern[sample % pattern.size()];
         observations << keys << value << '\t' << -value << "\t0\t42\n";
         if (sample != 2050) {
@@ -95,6 +103,8 @@ void WriteFixture(const fs::path& directory) {
     states.close();
     linear.close();
     hysteresis.close();
+    torques.close();
+    forces.close();
 }
 
 std::size_t Channel(const std::vector<ResultCurveChannel>& channels, std::string_view column,
@@ -116,7 +126,7 @@ void CheckSegment(const std::vector<ResultCurvePoint>& points, std::initializer_
 void VerifyCurves(const fs::path& directory) {
     SimulationResultCurves result(directory);
     Require(result.start_time_nanoseconds() == 0 && result.terminal_time_nanoseconds() == kLastSample * kPeriod &&
-            result.tables().size() == 5, "wrong result time range or set of available tables");
+            result.tables().size() == 7, "wrong result time range or set of available tables");
     const auto& observed = result.channels("observations.tsv");
     const auto lateral = Channel(observed, "car.1.wheel.lateral_meters", "car.1.wheel", "m");
     const auto yaw = Channel(observed, "car.1.wheel.yaw_radians", "car.1.wheel", "rad");
@@ -171,6 +181,34 @@ void VerifyCurves(const fs::path& directory) {
     const auto no_patches = result.ReadSample("contact_patches.tsv", patch_indices, 2050 * kPeriod);
     Require(no_patches.time_nanoseconds == 2050 * kPeriod &&
             no_patches.values == Values{std::nullopt, std::nullopt}, "an output may have no patch rows at all");
+
+    // Neither the coupling nor the joint identifies a row on its own.
+    const auto on = [&](const char* table, const char* coupling, const char* joint,
+                        const char* quantity, const char* unit) {
+        const auto& channels = result.channels(table);
+        const auto found = std::ranges::find_if(channels, [&](const auto& channel) {
+            return channel.object == coupling && channel.joint_name == joint &&
+                   channel.quantity == quantity && channel.unit == unit;
+        });
+        Require(found != channels.end(), "missing coupling channel or wrong unit");
+        return static_cast<std::size_t>(found - channels.begin());
+    };
+    const auto torque = "coupling_torques.tsv";
+    const auto force = "coupling_forces.tsv";
+    const std::array loads{on(torque, "gear", "unit.axle", "torque_newton_metres", "N·m"),
+                           on(torque, "rack", "unit.axle", "torque_newton_metres", "N·m"),
+                           on(torque, "gear", "hinge", "torque_newton_metres", "N·m"),
+                           on(torque, "gear", "hinge", "is_unique", "1")};
+    Require(result.ReadSample(torque, loads, 300 * kPeriod).values == Values{300, -300, 301, 1},
+            "torques on the same joint or from the same coupling were mixed");
+    const auto lines = result.ReadWindow(torque, loads, kPeriod, 2 * kPeriod, 10);
+    CheckSegment(lines.at(0).segments.at(0), {{kPeriod, 1}, {2 * kPeriod, 2}});
+    CheckSegment(lines.at(1).segments.at(0), {{kPeriod, -1}, {2 * kPeriod, -2}});
+    CheckSegment(lines.at(2).segments.at(0), {{kPeriod, 2}, {2 * kPeriod, 3}});
+    const std::array rack{on(force, "rack", "slide", "force_newtons", "N"),
+                          on(force, "rack", "slide", "is_unique", "1")};
+    Require(result.ReadSample(force, rack, 13 * kPeriod).values == Values{26, 1},
+            "the prismatic term is missing");
 
     const auto check_element = [&](const char* table, const char* column, const char* name, double value) {
         const std::array index{Channel(result.channels(table), column, name, "N")};

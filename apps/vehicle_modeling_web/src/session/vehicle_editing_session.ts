@@ -565,7 +565,12 @@ export class VehicleEditingSession {
         this.publish({ attachmentChange: { ...change, refusal: answer.refusal } });
         return;
       }
-      this.publish({ ...clearedPanel, ...(await this.readProject(this.current.selection)) });
+      const { note } = answer.result as { note?: BilingualTitle };
+      this.publish({
+        ...clearedPanel,
+        ...(await this.readProject(this.current.selection)),
+        selectionNote: note ?? null,
+      });
       accepted = true;
     }).then(() => accepted);
   }

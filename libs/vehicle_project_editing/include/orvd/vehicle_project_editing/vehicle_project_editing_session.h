@@ -271,11 +271,13 @@ class VehicleProjectEditingSession {
     // conflicting body and for a kind that is no joint kind; naming them, when
     // an element naming the replaced joint cannot name the new one's kind; and,
     // with the joint as the refusal's subject, for the joint's name and
-    // properties and for an end that is not where it must be.
+    // properties and for an end that is not where it must be. The optional note
+    // reports a change of units in a coordinate coupling using the replaced joint.
     [[nodiscard]] std::expected<std::optional<vehicle_project::ElementReference>,
                                 SubjectEditRefusal>
     SetRigidBodyAttachment(const std::string& body_name,
-                           const RigidBodyAttachmentChoice& attachment);
+                           const RigidBodyAttachmentChoice& attachment,
+                           std::optional<Title>* note = nullptr);
 
     // Removes the selected element or instance and its dependent elements. The
     // preview and confirmation use one plan for this subject at the current revision.

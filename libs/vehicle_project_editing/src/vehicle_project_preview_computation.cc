@@ -3,6 +3,7 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -108,11 +109,14 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
         draw_force_elements(ElementKind::kPointToPointHystereticSpring,
                             vehicle.point_to_point_hysteretic_springs);
         // Mark coincident origins or draw the link between separated origins.
-        VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
-            preview.force_elements.push_back(
-                {{vehicle_project::ConstraintKind(constraint), constraint.name},
-                 pose_of_frame(constraint.first_frame_name).translation(),
-                 pose_of_frame(constraint.second_frame_name).translation()});
+        VisitConstraintsInOrder(vehicle, [&]<typename Record>(const Record& constraint) {
+            using Coupling = configuration::VehicleCoordinateCouplingDefinition;
+            if constexpr (!std::same_as<Record, Coupling>) {
+                preview.force_elements.push_back(
+                    {{vehicle_project::ConstraintKind(constraint), constraint.name},
+                     pose_of_frame(constraint.first_frame_name).translation(),
+                     pose_of_frame(constraint.second_frame_name).translation()});
+            }
         });
     };
 

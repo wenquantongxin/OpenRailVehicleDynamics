@@ -13,6 +13,7 @@ function directoryName(directory: string) {
 
 function quantityName(channel: ResultChannel) {
   const label = channel.title ? titleText(channel.title) : channel.quantity;
+  if (channel.joint_name) return channel.joint_name + ' · ' + label;
   return channel.patch_ordinal === null ? label : `${label} #${channel.patch_ordinal}`;
 }
 

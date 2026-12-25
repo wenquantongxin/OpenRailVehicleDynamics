@@ -18,6 +18,7 @@ namespace orvd::vehicle_simulation::internal {
 struct ResultRowKey {
     std::string object;
     std::optional<int> patch_ordinal;
+    std::string joint_name{};
     auto operator<=>(const ResultRowKey&) const = default;
 };
 
@@ -53,6 +54,7 @@ class ResultTableIndex {
     std::size_t time_column_;
     std::optional<std::size_t> object_column_;
     std::optional<std::size_t> ordinal_column_;
+    std::optional<std::size_t> joint_column_;
     std::set<ResultRowKey> row_keys_;
     std::vector<FrameAnchor> anchors_;
 };

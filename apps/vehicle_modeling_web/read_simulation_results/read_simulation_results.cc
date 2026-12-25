@@ -14,6 +14,7 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -29,6 +30,7 @@ namespace {
 
 using Json = nlohmann::json;
 using orvd::scene_record::SceneRecordReader;
+using orvd::read_simulation_results::kCouplingLoadTitles;
 using orvd::read_simulation_results::kQuantityTitles;
 using orvd::read_simulation_results::QuantityTitle;
 using orvd::vehicle_simulation::ResultCurveChannel;
@@ -53,8 +55,13 @@ Json DescribeChannel(const ResultCurveChannel& channel) {
     Json description{{"object", channel.object}, {"quantity", channel.quantity},
                      {"unit", channel.unit}, {"reference_frame", channel.reference_frame},
                      {"column_name", channel.column_name}, {"patch_ordinal", channel.patch_ordinal}};
-    const auto* title = std::ranges::find(kQuantityTitles, channel.quantity, &QuantityTitle::quantity);
-    if (title != std::end(kQuantityTitles)) {
+    std::span<const QuantityTitle> titles = kQuantityTitles;
+    if (!channel.joint_name.empty()) {
+        description["joint_name"] = channel.joint_name;
+        titles = kCouplingLoadTitles;
+    }
+    const auto title = std::ranges::find(titles, channel.quantity, &QuantityTitle::quantity);
+    if (title != titles.end()) {
         description["title"] = {{"en", title->english}, {"zh", title->chinese}};
     }
     return description;

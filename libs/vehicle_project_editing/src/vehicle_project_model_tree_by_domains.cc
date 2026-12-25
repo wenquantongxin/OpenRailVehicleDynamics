@@ -354,7 +354,7 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
         constraints.children.push_back(
             ElementRow(keys, {vehicle_project::ConstraintKind(record), record.name}));
     });
-    for (const auto kind : internal::kConstraintKinds)
+    for (const auto kind : internal::kCreatableConstraintKinds)
         constraints.creates.push_back({.kind = kind});
     rows.push_back(std::move(constraints));
 }
@@ -583,6 +583,8 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-to-point hysteretic spring", .zh = "点对点迟滞弹簧"};
         case ElementKind::kFramePairConstraint:
             return {.en = "Frame pair constraint", .zh = "坐标系对约束"};
+        case ElementKind::kCoordinateCouplingConstraint:
+            return {.en = "Coordinate coupling", .zh = "坐标耦合"};
         case ElementKind::kDistanceConstraint:
             return {.en = "Distance constraint", .zh = "定距约束"};
         case ElementKind::kVisualBox:

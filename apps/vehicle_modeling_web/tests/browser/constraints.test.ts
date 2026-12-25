@@ -142,3 +142,44 @@ test('a longer coupler opens the four bars; closing them again is previewed, app
   await page.getByRole('button', { name: /Undo 撤销/ }).click();
   await failed.waitFor();
 });
+
+test('read the two terms and plot each joint torque of the same coupling', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin + '/?starting_point=geared_pendulum');
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+  await page.locator('[data-row="constraints"] .row-label').first().click();
+  await page.locator('[data-element="coordinate_coupling_constraint:gears"] .row-label').click();
+  const rows = page.locator('[data-property="terms"]');
+  await rows.locator('tbody').waitFor();
+  assert.deepEqual(await rows.locator('tbody td').allTextContents(), ['pivot', '3', 'axle', '1']);
+  assert.equal(await rows.locator('input, select').count(), 0);
+
+  // Changing the wheel's joint changes units and leaves the coefficients alone.
+  await page.getByRole('searchbox').fill('wheel');
+  await page.locator('[data-element="rigid_body:wheel"] .row-label').click();
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('button', { name: /Change…/ }).click();
+  const change = page.locator('form.attachment-change');
+  await change.getByRole('radio', { name: /Prismatic joint/ }).click();
+  await change.getByRole('button', { name: 'Apply 应用' }).click();
+  const note = page.locator('.properties-panel .form-note').filter({ hasText: /坐标的单位/ });
+  await note.waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await note.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+
+  const job = page.getByRole('region', { name: 'Job 任务' });
+  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByText('Completed', { exact: true }).waitFor();
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+  const table = page.getByRole('combobox', { name: 'Table 数据表' });
+  await table.selectOption('coupling_torques.tsv');
+  await page.getByRole('combobox', { name: 'Object 对象' }).selectOption('gears');
+  for (const name of ['pivot', 'axle']) {
+    const title = name + ' · Coupling torque 耦合力矩';
+    await page.getByRole('checkbox', { name: title }).check();
+    await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
+    const curve = page.getByRole('img', { name: title }).locator('polyline');
+    await curve.waitFor({ state: 'attached' });
+  }
+});

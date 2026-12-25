@@ -149,6 +149,16 @@ inline auto Members(const configuration::VehicleDistanceConstraintDefinition& co
     return std::tie(name, first_frame_name, second_frame_name, distance_meters, constraint_order);
 }
 
+inline auto Members(const configuration::VehicleCoordinateCouplingTermDefinition& term) {
+    const auto& [joint_name, coefficient] = term;
+    return std::tie(joint_name, coefficient);
+}
+
+inline auto Members(const configuration::VehicleCoordinateCouplingDefinition& coupling) {
+    const auto& [name, terms, constant, constraint_order] = coupling;
+    return std::tie(name, terms, constant, constraint_order);
+}
+
 inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefinition& layout) {
     const auto& [wheel_pair_station_reference_body_names] = layout;
     return std::tie(wheel_pair_station_reference_body_names);
@@ -163,7 +173,7 @@ inline auto Members(const configuration::VehicleDefinition& vehicle) {
                  saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
                  point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
                  active_torque_couples, tyre_road_contacts, frame_pair_constraints,
-                 distance_constraints] = vehicle;
+                 distance_constraints, coordinate_couplings] = vehicle;
     return std::tie(vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
                     rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
                     prismatic_joints, weld_joints,
@@ -172,7 +182,7 @@ inline auto Members(const configuration::VehicleDefinition& vehicle) {
                     saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
                     point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
                     active_torque_couples, tyre_road_contacts, frame_pair_constraints,
-                    distance_constraints);
+                    distance_constraints, coordinate_couplings);
 }
 
 inline auto Members(const configuration::VehicleContactCarrierDeclaration& carrier) {

@@ -3,6 +3,7 @@
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -144,6 +145,37 @@ void RequireTyreBodyReference(const VehicleDefinition& vehicle,
                  path + ".tyre_road_contacts['" + tyre.name + "']", "wheel_body_name");
 }
 
+bool HasSingleCoordinateJoint(const VehicleDefinition& vehicle, const std::string& name) {
+    return std::ranges::contains(vehicle.revolute_joints, name,
+                                 &VehicleRevoluteJointDefinition::name) ||
+           std::ranges::contains(vehicle.prismatic_joints, name,
+                                 &VehiclePrismaticJointDefinition::name);
+}
+
+void RequireCoordinateCoupling(
+    const VehicleCoordinateCouplingDefinition& coupling, const std::string& path,
+    const std::function<bool(const std::string&)>& names_single_coordinate_joint) {
+    const auto refuse = [&](const std::string& reason, const char* field = "terms") {
+        throw RecordValidationError(typeid(coupling), coupling.name,
+                                    path + "." + field + reason, field);
+    };
+    if (!std::isfinite(coupling.constant)) refuse(" must be finite", "constant");
+    std::unordered_set<std::string> joints;
+    bool nonzero = false;
+    for (std::size_t i = 0; i < coupling.terms.size(); ++i) {
+        const auto& term = coupling.terms[i];
+        const auto row = "[" + std::to_string(i) + "]";
+        if (!names_single_coordinate_joint(term.joint_name))
+            refuse(row + ".joint_name '" + term.joint_name +
+                   "' must name a revolute or prismatic joint");
+        if (!joints.insert(term.joint_name).second)
+            refuse(row + ".joint_name repeats joint '" + term.joint_name + "'");
+        if (!std::isfinite(term.coefficient)) refuse(row + ".coefficient must be finite");
+        if (term.coefficient != 0.0) nonzero = true;
+    }
+    if (!nonzero) refuse(" must include at least one nonzero coefficient");
+}
+
 void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehicle,
                                                    const std::string& path) {
     if (vehicle.vehicle_name.empty()) {
@@ -236,7 +268,7 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
     take_joint_names(vehicle.weld_joints);
     take_joint_names(vehicle.prismatic_joints);
     std::size_t index = 0;
-    VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
+    VisitConstraintsInOrder(vehicle, [&]<class Record>(const Record& constraint) {
         const std::string constraint_path = ElementPath(path + ".constraints", index++);
         const auto refuse = [&](const std::string& reason, const char* field) {
             throw RecordValidationError(typeid(constraint), constraint.name,
@@ -246,19 +278,26 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
         if (!joint_and_constraint_names.insert(constraint.name).second)
             refuse("repeats '" + constraint.name + "', the name of a joint or another constraint",
                    "name");
-        RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.first_frame_name, constraint,
-                     constraint_path, "first_frame_name");
-        RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.second_frame_name, constraint,
-                     constraint_path, "second_frame_name");
-        if (constraint.first_frame_name == constraint.second_frame_name)
-            refuse("names the first frame again", "second_frame_name");
-        if constexpr (requires { constraint.distance_meters; }) {
-            if (!(std::isfinite(constraint.distance_meters) && constraint.distance_meters > 0.0))
-                refuse("must be a finite positive distance", "distance_meters");
-        } else if (constraint.origins_held_along == std::array<bool, 3>{} &&
-                   constraint.held_rotation == multibody_constraints::HeldRotation::kNothing) {
-            refuse("leaves the origins free while no rotation is held: the constraint holds "
-                   "nothing", "origins_held_along");
+        if constexpr (std::same_as<Record, VehicleCoordinateCouplingDefinition>) {
+            RequireCoordinateCoupling(constraint, constraint_path, [&](const std::string& name) {
+                return HasSingleCoordinateJoint(vehicle, name);
+            });
+        } else {
+            RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.first_frame_name, constraint,
+                         constraint_path, "first_frame_name");
+            RequireFrame(vehicle, FrameUse::kConstraintEnd, constraint.second_frame_name,
+                         constraint, constraint_path, "second_frame_name");
+            if (constraint.first_frame_name == constraint.second_frame_name)
+                refuse("names the first frame again", "second_frame_name");
+            if constexpr (std::same_as<Record, VehicleDistanceConstraintDefinition>) {
+                const double length = constraint.distance_meters;
+                if (!(std::isfinite(length) && length > 0.0))
+                    refuse("must be a finite positive distance", "distance_meters");
+            } else if (constraint.origins_held_along == std::array<bool, 3>{} &&
+                       constraint.held_rotation == multibody_constraints::HeldRotation::kNothing) {
+                refuse("leaves the origins free while no rotation is held: the constraint holds "
+                       "nothing", "origins_held_along");
+            }
         }
     });
 }

@@ -153,12 +153,15 @@ class IndexedCurveTable {
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
             if (table == kTyreObservationsFile) quantities = kTyreColumns;
             if (table == kJointReactionsFile) quantities = kJointReactionColumns;
+            if (table == kCouplingTorquesFile) quantities = kCouplingTorqueColumns;
+            if (table == kCouplingForcesFile) quantities = kCouplingForceColumns;
             for (const auto& row : index.row_keys()) {
                 for (std::size_t column = 0; column < columns.size(); ++column) {
                     const auto found = std::ranges::find(quantities, columns[column], &ResultColumn::name);
                     if (found != quantities.end()) {
                         channels.push_back(PhysicalQuantity(row.object, *found, metadata.at("physical_observation_contract"),
                                                             columns[column], row.patch_ordinal));
+                        channels.back().joint_name = row.joint_name;
                         selections.push_back({column, row});
                     }
                 }
@@ -186,7 +189,8 @@ class SimulationResultCurves::Catalogue {
         if (!input) throw std::runtime_error("could not open result metadata in '" + directory.string() + "'");
         input >> metadata;
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
-                                 kLinearDampersFile, kHystereticSpringsFile, kTyreObservationsFile, kJointReactionsFile}) {
+                                 kLinearDampersFile, kHystereticSpringsFile, kTyreObservationsFile,
+                                 kJointReactionsFile, kCouplingTorquesFile, kCouplingForcesFile}) {
             if (std::filesystem::exists(directory / file)) {
                 tables.emplace_back(file);
                 indexed.try_emplace(file);

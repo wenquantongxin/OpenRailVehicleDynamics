@@ -1,6 +1,7 @@
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 
 #include <algorithm>
+#include <concepts>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -112,6 +113,16 @@ struct AssemblyNames {
         return intrinsic ? local : SubsystemObjectAddress(scope, relative);
     }
 
+    bool SingleCoordinateJoint(const std::string& scope, const std::string& relative) const {
+        const auto slash = relative.rfind('/');
+        const auto owner = slash == relative.npos
+                               ? scope : SubsystemObjectAddress(scope, relative.substr(0, slash));
+        const auto found = models.find(owner);
+        const auto local = slash == relative.npos ? relative : relative.substr(slash + 1);
+        return found != models.end() &&
+               cfg::internal::HasSingleCoordinateJoint(*found->second, local);
+    }
+
     void Declare(const SubsystemDefinition& definition, const std::string& scope) {
         const auto declare = [&](const auto& records, ObjectNames& names, auto member) {
             for (const auto& record : records)
@@ -141,9 +152,10 @@ struct AssemblyNames {
             declare(records, names, &Record::name);
         };
         VisitMechanicalJointFamilies([&](auto member) { declare_family(member, joints); });
-        // Their forces are listed with those of the joints.
+        // Constraints share the joint name space.
         declare_family(&cfg::VehicleDefinition::frame_pair_constraints, joints);
         declare_family(&cfg::VehicleDefinition::distance_constraints, joints);
+        declare_family(&cfg::VehicleDefinition::coordinate_couplings, joints);
         VisitMechanicalForceFamilies([&](auto member) { declare_family(member, forces); });
         declare_family(&cfg::VehicleDefinition::tyre_road_contacts, tyres);
         if (const auto& contact = definition.wheel_rail_contact_declaration) {
@@ -238,30 +250,50 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
     // Source orders are local to an instance. Append its connections in that order, with
     // consecutive numbers in the shared list so they cannot interleave with earlier instances.
     cfg::VehicleDefinition local;
-    std::size_t next_connection =
-        connections.frame_pair_constraints.size() + connections.distance_constraints.size();
-    cfg::VisitConstraintsInOrder(mechanics, [&](auto constraint) {
-        const bool connects_descendants = constraint.first_frame_name.contains('/') ||
-                                          constraint.second_frame_name.contains('/');
+    std::size_t next_connection = connections.frame_pair_constraints.size() +
+                                  connections.distance_constraints.size() +
+                                  connections.coordinate_couplings.size();
+    cfg::VisitConstraintsInOrder(mechanics, [&]<class Record>(Record constraint) {
         constraint.name = SubsystemObjectAddress(path, constraint.name);
-        const auto end = [&](const std::string& frame, const char* field) {
-            return names.Frame(path, frame, {typeid(constraint), constraint.name, field},
-                               cfg::FrameUse::kConstraintEnd);
-        };
-        constraint.first_frame_name = end(constraint.first_frame_name, "first_frame_name");
-        constraint.second_frame_name = end(constraint.second_frame_name, "second_frame_name");
+        bool connects_descendants = false;
+        if constexpr (std::same_as<Record, cfg::VehicleCoordinateCouplingDefinition>) {
+            // Connections leave this block before its declaration is checked. Resolve each
+            // joint against the original definition, including any terms local to this block.
+            connects_descendants = std::ranges::any_of(constraint.terms, [](const auto& term) {
+                return term.joint_name.contains('/');
+            });
+            if (connects_descendants) {
+                cfg::internal::RequireCoordinateCoupling(
+                    constraint, "'" + constraint.name + "'", [&](const auto& relative) {
+                        return names.SingleCoordinateJoint(path, relative);
+                    });
+            }
+            for (auto& term : constraint.terms)
+                term.joint_name = SubsystemObjectAddress(path, term.joint_name);
+        } else {
+            const auto end = [&](const std::string& frame, const char* field) {
+                connects_descendants |= frame.contains('/');
+                return names.Frame(path, frame, {typeid(constraint), constraint.name, field},
+                                   cfg::FrameUse::kConstraintEnd);
+            };
+            constraint.first_frame_name = end(constraint.first_frame_name, "first_frame_name");
+            constraint.second_frame_name = end(constraint.second_frame_name, "second_frame_name");
+        }
         auto& destination = connects_descendants ? connections : local;
         if (connects_descendants)
             constraint.constraint_order = next_connection++;
         else
             has_records = true;
-        if constexpr (requires { constraint.distance_meters; })
+        if constexpr (std::same_as<Record, cfg::VehicleCoordinateCouplingDefinition>)
+            destination.coordinate_couplings.push_back(std::move(constraint));
+        else if constexpr (std::same_as<Record, cfg::VehicleDistanceConstraintDefinition>)
             destination.distance_constraints.push_back(std::move(constraint));
         else
             destination.frame_pair_constraints.push_back(std::move(constraint));
     });
     mechanics.frame_pair_constraints = std::move(local.frame_pair_constraints);
     mechanics.distance_constraints = std::move(local.distance_constraints);
+    mechanics.coordinate_couplings = std::move(local.coordinate_couplings);
     return has_records;
 }
 

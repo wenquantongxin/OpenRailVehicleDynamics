@@ -322,6 +322,10 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
 std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession::AddElement(
     vehicle_project::ElementKind kind, const std::string& name,
     const PropertyValuesByName& properties, const std::string& owner) {
+    if (kind == vehicle_project::ElementKind::kCoordinateCouplingConstraint)
+        return std::unexpected(SubjectEditRefusal{
+            ElementReference{kind, vehicle_project::SubsystemObjectAddress(owner, name)},
+            std::nullopt, "coordinate couplings can only be created in project files"});
     if (auto reason = internal::RefuseCreationWithoutAttachment(kind)) {
         return std::unexpected(SubjectEditRefusal{
             ElementReference{kind, vehicle_project::SubsystemObjectAddress(owner, name)},
@@ -344,17 +348,30 @@ std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession
 }
 
 std::expected<std::optional<ElementReference>, SubjectEditRefusal>
-VehicleProjectEditingSession::SetRigidBodyAttachment(const std::string& body_name,
-                                                     const RigidBodyAttachmentChoice& attachment) {
+VehicleProjectEditingSession::SetRigidBodyAttachment(
+    const std::string& body_name, const RigidBodyAttachmentChoice& attachment,
+    std::optional<Title>* note) {
+    if (note)
+        note->reset();
     const auto [owner, name] = OwnerAndName(body_name);
     return EditModel(owner, false, [&](auto& model, auto& change) {
         std::optional<ElementReference> previous;
         auto changed = internal::ChangeRigidBodyAttachment(model, name, attachment, &previous);
-        if (changed && previous && *changed) {
+        if (changed && previous) {
             Qualify(previous, owner);
             auto next = *changed;
             Qualify(next, owner);
-            change = SelectionChange{*previous, next};
+            auto checked = internal::CheckJointReplacement(project_, body_name, *previous, next);
+            if (!checked)
+                changed = std::unexpected(SubjectEditRefusal{
+                    ElementReference{vehicle_project::ElementKind::kRigidBody, name},
+                    std::nullopt, std::move(checked.error())});
+            else {
+                if (note)
+                    *note = std::move(*checked);
+                if (next)
+                    change = SelectionChange{*previous, next};
+            }
         }
         return changed;
     });

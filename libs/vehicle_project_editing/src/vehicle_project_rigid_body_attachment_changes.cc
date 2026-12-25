@@ -86,16 +86,6 @@ AttachmentChange BecomeFree(VehicleProject& project, const ElementReference& bod
         return refuse(RefuseConflictingAttachment(body, attachment));
     }
     if (attachment.joint.has_value()) {
-        // Nothing is removed behind the user's back: what names the joint
-        // goes with it only through an ordinary removal.
-        const std::vector<ElementReference> naming =
-            CollectReferringElements(project, *attachment.joint);
-        if (!naming.empty()) {
-            return refuse(DescribeElements(naming) + (naming.size() == 1 ? " names " : " name ") +
-                          vehicle_project::DescribeElement(*attachment.joint) + ", which " +
-                          vehicle_project::DescribeElement(body) +
-                          " hangs on; removing that joint removes what names it as well");
-        }
         RemoveElements(project, std::span(&*attachment.joint, 1));
     }
     StateMovesFreely(project, body.name, true);
@@ -121,16 +111,7 @@ AttachmentChange TakeJoint(VehicleProject& project, const ElementReference& body
                       std::string(vehicle_project::DescribeElementKind(joint.kind)));
     }
     if (attachment.joint.has_value()) {
-        // The joint it hangs on goes first, so that the new one may take its
-        // name; what names it must be able to name the new one.
-        const std::vector<ElementReference> unable =
-            CollectReferringElementsUnableToName(project, *attachment.joint, joint.kind);
-        if (!unable.empty()) {
-            return refuse(DescribeElements(unable) + (unable.size() == 1 ? " names " : " name ") +
-                          vehicle_project::DescribeElement(*attachment.joint) +
-                          ", which the new joint replaces, and cannot name a " +
-                          std::string(vehicle_project::DescribeElementKind(joint.kind)));
-        }
+        // The replacement may take the old name.
         RemoveElements(project, std::span(&*attachment.joint, 1));
     }
     const std::expected<ElementReference, SubjectEditRefusal> created =
@@ -159,6 +140,34 @@ AttachmentChange TakeJoint(VehicleProject& project, const ElementReference& body
 }
 
 }  // namespace
+
+std::expected<std::optional<Title>, std::string> CheckJointReplacement(
+    const vehicle_project::VehicleProject& project, const std::string& body_name,
+    const vehicle_project::ElementReference& previous,
+    const std::optional<vehicle_project::ElementReference>& next) {
+    const auto blocked = next ? CollectReferringElementsUnableToName(project, previous, next->kind)
+                              : CollectReferringElements(project, previous);
+    if (!blocked.empty()) {
+        auto reason = DescribeElements(blocked) + (blocked.size() == 1 ? " names " : " name ") +
+                      vehicle_project::DescribeElement(previous);
+        if (next)
+            return std::unexpected(reason + ", which the new joint replaces, and cannot name a " +
+                                   std::string(vehicle_project::DescribeElementKind(next->kind)));
+        return std::unexpected(
+            reason + ", which " +
+            vehicle_project::DescribeElement({ElementKind::kRigidBody, body_name}) +
+            " hangs on; removing that joint removes what names it as well");
+    }
+    if (next && next->kind != previous.kind &&
+        std::ranges::any_of(CollectReferringElements(project, previous), [](const auto& holder) {
+            return holder.kind == ElementKind::kCoordinateCouplingConstraint;
+        })) {
+        return Title{.en = "The joint coordinate changed units (rad or m). Coupling coefficients "
+                           "and constants were kept. Check their values.",
+                     .zh = "铰坐标的单位已改变（弧度或米）。请核对沿用原值的耦合系数和常数。"};
+    }
+    return std::nullopt;
+}
 
 AttachmentChange ChangeRigidBodyAttachment(VehicleProject& project, const std::string& body_name,
                                            const RigidBodyAttachmentChoice& choice,

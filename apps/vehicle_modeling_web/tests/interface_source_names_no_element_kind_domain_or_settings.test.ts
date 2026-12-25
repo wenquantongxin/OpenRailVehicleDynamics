@@ -34,6 +34,7 @@ const elementKinds = [
   'point_to_point_hysteretic_spring',
   'frame_pair_constraint',
   'distance_constraint',
+  'coordinate_coupling_constraint',
   'contact_carrier',
   'contact_interface',
   'visual_box',

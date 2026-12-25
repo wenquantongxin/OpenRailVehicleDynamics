@@ -33,6 +33,10 @@ constexpr PropertyValueKind ValueKindOf(std::type_identity<SaturatedPiecewiseLin
     return PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve;
 }
 
+constexpr PropertyValueKind ValueKindOf(std::type_identity<ReferenceNumberRows>) {
+    return PropertyValueKind::kReferenceNumberRows;
+}
+
 PropertyValueKind ValueKindOf(const PropertyValue& value) {
     return std::visit(
         []<typename Held>(const Held&) { return ValueKindOf(std::type_identity<Held>{}); }, value);
@@ -55,6 +59,8 @@ std::string DescribeValueKind(PropertyValueKind kind) {
             return "a reference to an element";
         case PropertyValueKind::kToken:
             return "a token";
+        case PropertyValueKind::kReferenceNumberRows:
+            return "rows of a reference and a number";
         case PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve:
             return "a saturated piecewise-linear damper curve";
     }

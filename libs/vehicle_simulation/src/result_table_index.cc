@@ -7,6 +7,7 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "simulation_result_columns.h"
@@ -45,12 +46,14 @@ Number ReadNumber(std::string_view text) {
     return value;
 }
 
-using RowIdentity = std::pair<std::string_view, std::optional<int>>;
+using RowIdentity = std::tuple<std::string_view, std::optional<int>, std::string_view>;
 
 RowIdentity IdentifyRow(const std::vector<std::string_view>& fields,
-                        std::optional<std::size_t> object, std::optional<std::size_t> ordinal) {
+                        std::optional<std::size_t> object, std::optional<std::size_t> ordinal,
+                        std::optional<std::size_t> joint) {
     return {object ? fields.at(*object) : std::string_view{},
-            ordinal ? std::optional(ReadNumber<int>(fields.at(*ordinal))) : std::nullopt};
+            ordinal ? std::optional(ReadNumber<int>(fields.at(*ordinal))) : std::nullopt,
+            joint ? fields.at(*joint) : std::string_view{}};
 }
 
 struct PixelExtrema {
@@ -147,9 +150,10 @@ ResultTableIndex::ResultTableIndex(std::filesystem::path path) : path_(std::move
     if (!object_column_)
         object_column_ = column(kInterfaceNameColumn);
     ordinal_column_ = column(kPatchOrdinalColumn);
+    joint_column_ = column(kJointNameColumn);
 
     const auto prefix = 1 + std::max({sample_column_, time_column_, object_column_.value_or(0),
-                                       ordinal_column_.value_or(0)});
+                                       ordinal_column_.value_or(0), joint_column_.value_or(0)});
     std::size_t frame_count = 0;
     std::optional<std::uint64_t> previous;
     constexpr std::size_t frames_per_anchor = 256;
@@ -164,8 +168,9 @@ ResultTableIndex::ResultTableIndex(std::filesystem::path path) : path_(std::move
             previous = sample;
         }
         if (object_column_) {
-            const auto [object, ordinal] = IdentifyRow(fields, object_column_, ordinal_column_);
-            row_keys_.insert({std::string(object), ordinal});
+            const auto [object, ordinal, joint] =
+                IdentifyRow(fields, object_column_, ordinal_column_, joint_column_);
+            row_keys_.insert({std::string(object), ordinal, std::string(joint)});
         }
     }
 }
@@ -179,10 +184,11 @@ void ResultTableIndex::VisitValues(
 
     std::multimap<RowIdentity, std::size_t> by_object;
     auto last_column = std::max({sample_column_, time_column_, object_column_.value_or(0),
-                                 ordinal_column_.value_or(0)});
+                                 ordinal_column_.value_or(0), joint_column_.value_or(0)});
     for (std::size_t index = 0; index < selections.size(); ++index) {
         const auto& selection = selections[index];
-        by_object.emplace(RowIdentity{selection.row.object, selection.row.patch_ordinal}, index);
+        const auto& row = selection.row;
+        by_object.emplace(RowIdentity{row.object, row.patch_ordinal, row.joint_name}, index);
         last_column = std::max(last_column, selection.column);
     }
     const auto after = std::ranges::upper_bound(anchors_, start_nanoseconds, {}, &FrameAnchor::time_nanoseconds);
@@ -199,7 +205,8 @@ void ResultTableIndex::VisitValues(
             break;
         SplitColumns(line, last_column + 1, fields);
         const auto sample = ReadNumber<std::uint64_t>(fields.at(sample_column_));
-        const auto [begin, end] = by_object.equal_range(IdentifyRow(fields, object_column_, ordinal_column_));
+        const auto [begin, end] = by_object.equal_range(
+            IdentifyRow(fields, object_column_, ordinal_column_, joint_column_));
         for (auto match = begin; match != end; ++match) {
             const auto index = match->second;
             visit(index, sample, ResultCurvePoint{time, ReadNumber<double>(fields.at(selections[index].column))});

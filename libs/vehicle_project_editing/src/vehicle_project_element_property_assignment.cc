@@ -119,6 +119,13 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     return {};
 }
 
+template <typename Record>
+std::expected<void, std::string> AssignMember(
+    const MemberEdit<Record>&, const ReferenceMember<Record, ReferenceNumberRows>&,
+    const PropertyValue&) {
+    return std::unexpected("reference-number rows are read-only");
+}
+
 // A reference must name an element of a kind it may name, or name none where
 // it may.
 template <typename Record, typename Name>

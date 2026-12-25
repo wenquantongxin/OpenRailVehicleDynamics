@@ -57,6 +57,8 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
 /** A value read, as the field of its value kind would hold it; null for a value no field holds. */
 function entryOfReading(reading: PropertyReading): FormEntry | null {
   switch (reading.valueKind) {
+    case 'reference_number_rows':
+      return null;
     case 'number':
       return reading.value === null ? null : { valueKind: 'number', texts: [String(reading.value)] };
     case 'vector3':

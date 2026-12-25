@@ -68,7 +68,7 @@
 //                  reference_frame_linear_bushing,
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, frame_pair_constraint,
-//                  distance_constraint,
+//                  distance_constraint, coordinate_coupling_constraint,
 //                  contact_carrier, contact_interface, tyre_road_contact,
 //                  active_torque_couple, visual_box, visual_cylinder,
 //                  visual_sphere, visual_axes
@@ -128,9 +128,9 @@
 //      "choices": ["<token>", ...], "choice_titles": {"<token>": <title>, ...},
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
 //   where referenced_kinds, optional and candidates are given only for an
-//   element_reference, choices only for a token (color_swatches: true for a palette) and row_fields only for a
-//   saturated_piecewise_linear_damper_curve, and holds a value of its value
-//   kind:
+//   element_reference, choices only for a token (color_swatches: true for a palette)
+//   and row_fields only for a curve or reference_number_rows. Each property's value
+//   follows its value kind:
 //     number             a JSON number; a count held as an integer is one
 //     vector3            a vector
 //     rotation           an orientation:
@@ -148,6 +148,8 @@
 //                        null where optional is true and it names none
 //     token              a string, one of choices: a force element's axis, a
 //                        wheel's side, a value of an enumeration
+//     reference_number_rows
+//                        read-only rows with a reference and a number, in row_fields order
 //     saturated_piecewise_linear_damper_curve
 //                        [{"<row field>": <number>, ...}, ...], each row
 //                        giving every one of row_fields; possibly empty
@@ -485,7 +487,8 @@
 //
 //   set_attachment  {"body": <element>, "attachment": <attachment choice>}
 //     result: {"joint": <element> or null}, the joint the body hangs on
-//     afterwards, null when it moves freely.
+//     afterwards, null when it moves freely. An optional note gives a <title>
+//     when a change of units affects a coordinate coupling.
 //     attachment choice: {"free": true}
 //                        or {"joint": {"kind": <joint kind>, "name": "<name>",
 //                                      "properties": {"<property name>":
@@ -723,6 +726,7 @@ using orvd::vehicle_project_editing::ReferencedElementName;
 using orvd::vehicle_project_editing::RigidBodyAttachment;
 using orvd::vehicle_project_editing::RigidBodyAttachmentChoice;
 using orvd::vehicle_project_editing::RigidBodyAttachmentDescription;
+using orvd::vehicle_project_editing::ReferenceNumberRows;
 using orvd::vehicle_project_editing::SaturatedPiecewiseLinearDamperCurve;
 using orvd::vehicle_project_editing::SequenceSubject;
 using orvd::vehicle_project_editing::SubjectEditRefusal;
@@ -760,6 +764,8 @@ std::string NameOfValueKind(PropertyValueKind kind) {
             return "element_reference";
         case PropertyValueKind::kToken:
             return "token";
+        case PropertyValueKind::kReferenceNumberRows:
+            return "reference_number_rows";
         case PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve:
             return "saturated_piecewise_linear_damper_curve";
     }
@@ -871,6 +877,13 @@ Json EncodeCurve(const SaturatedPiecewiseLinearDamperCurve& curve,
     return rows;
 }
 
+Json EncodeValue(const ReferenceNumberRows& terms) {
+    Json rows = Json::array();
+    for (const auto& term : terms)
+        rows.push_back({{"joint_name", term.joint_name}, {"coefficient", term.coefficient}});
+    return rows;
+}
+
 Json EncodePropertyValue(const std::optional<PropertyValue>& value,
                          const PropertyDescription& description) {
     if (!value.has_value()) {
@@ -945,6 +958,8 @@ std::expected<PropertyValue, std::string> DecodePropertyValue(
                 return PropertyToken{value.get<std::string>()};
             }
             return std::unexpected(property + " takes a string");
+        case PropertyValueKind::kReferenceNumberRows:
+            return std::unexpected(property + " is read-only");
         case PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve: {
             const auto is_row = [&description](const Json& row) {
                 return row.is_object() &&
@@ -1046,6 +1061,12 @@ Json EncodeDescription(const PropertyDescription& description) {
         encoded["choice_titles"] = std::move(titles);
         if (description.color_swatches)
             encoded["color_swatches"] = true;
+    }
+    if (description.value_kind == PropertyValueKind::kReferenceNumberRows) {
+        encoded["row_fields"] = {"joint_name", "coefficient"};
+        encoded["row_field_titles"] = {
+            {"joint_name", EncodeTitle(Title{"Joint", "铰"})},
+            {"coefficient", EncodeTitle(Title{"Coefficient", "系数"})}};
     }
     if (description.value_kind == PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve) {
         Json row_fields = Json::array();
@@ -1840,13 +1861,15 @@ Json SetAttachment(const Json& id, const Json& request, VehicleProjectEditingSes
     if (!attachment.has_value()) {
         return RefusedEdit(id, attachment.error());
     }
-    const auto changed = session.SetRigidBodyAttachment(body.name, *attachment);
+    std::optional<Title> note;
+    const auto changed = session.SetRigidBodyAttachment(body.name, *attachment, &note);
     if (!changed.has_value()) {
         return RefusedEdit(id, changed.error());
     }
-    return Accepted(
-        id, session,
-        Json{{"joint", changed->has_value() ? EncodeElement(**changed) : Json(nullptr)}});
+    Json result{{"joint", changed->has_value() ? EncodeElement(**changed) : Json(nullptr)}};
+    if (note)
+        result["note"] = EncodeTitle(*note);
+    return Accepted(id, session, std::move(result));
 }
 
 Json RemoveElement(const Json& id, const Json& request, VehicleProjectEditingSession& session) {

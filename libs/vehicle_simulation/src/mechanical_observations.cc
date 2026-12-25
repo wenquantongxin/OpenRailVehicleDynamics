@@ -1,8 +1,10 @@
 #include "passive_simulation_metadata.h"
 
+#include <concepts>
 #include <iomanip>
 #include <limits>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -89,7 +91,7 @@ MechanicalObservations WriteMechanicalObservations(
         tyres.emplace(directory, *tyre_plan);
 
     const auto& model = system.multibody_model();
-    // A constraint holds bodies together as a joint does, and its force is listed with theirs:
+    // Spatial constraints transmit a wrench just as joints do:
     // what the body of its first frame does to that of the second, about the origin of the second.
     const auto* constraints = system.constraints();
     std::ofstream reactions;
@@ -99,6 +101,8 @@ MechanicalObservations WriteMechanicalObservations(
         WriteQuantityColumns(reactions, kJointReactionColumns);
         reactions << '\n';
     }
+    std::ofstream torques;
+    std::ofstream forces;
     const auto sample_loads = [&](std::size_t index, std::uint64_t ns, double seconds,
                                   system_assembly::SystemRuntimeContext& context) {
         if (tyres) {
@@ -120,10 +124,38 @@ MechanicalObservations WriteMechanicalObservations(
                 // The reactions of the joints have left the multipliers of this state behind.
                 const auto component =
                     system.GetMultibodyComponentView(context, system.multibody_component());
-                for (const auto& reaction : constraints->CalcReactions(
-                         component.context(), component.constraint_workspace()->multipliers()))
+                const auto& multipliers = component.constraint_workspace()->multipliers();
+                for (const auto& reaction :
+                     constraints->CalcReactions(component.context(), multipliers))
                     write(reaction.constraint_name, reaction.force_in_world_newtons,
                           reaction.torque_in_world_newton_metres);
+
+                // Open only tables with terms of the matching kind. Independent
+                // equations determine every term's contribution uniquely.
+                using Torque = multibody_model::AppliedRevoluteJointTorque;
+                for (const auto& term : constraints->CalcCouplingLoads(multipliers)) {
+                    const auto append = [&](std::ofstream& table, const char* file,
+                                            std::span<const ResultColumn> columns,
+                                            std::string_view joint, double value) {
+                        if (!table.is_open()) {
+                            table = OpenSampleTable(directory / file);
+                            table << '\t' << kElementNameColumn << '\t' << kJointNameColumn;
+                            WriteQuantityColumns(table, columns);
+                            table << '\n';
+                        }
+                        table << index << '\t' << ns << '\t' << seconds << '\t'
+                              << term.constraint_name << '\t' << joint << '\t' << value << "\t1\n";
+                    };
+                    std::visit([&]<typename Load>(const Load& load) {
+                        const auto joint = model.GetJointName(load.joint);
+                        if constexpr (std::same_as<Load, Torque>)
+                            append(torques, kCouplingTorquesFile, kCouplingTorqueColumns,
+                                   joint, load.torque_newton_metres);
+                        else
+                            append(forces, kCouplingForcesFile, kCouplingForceColumns,
+                                   joint, load.force_newtons);
+                    }, term.load);
+                }
             }
         }
     };
@@ -161,6 +193,8 @@ MechanicalObservations WriteMechanicalObservations(
     }
     if (tyres) tyres->Close();
     if (reactions.is_open()) reactions.close();
+    if (torques.is_open()) torques.close();
+    if (forces.is_open()) forces.close();
     return result;
 }
 

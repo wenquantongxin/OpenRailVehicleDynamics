@@ -60,7 +60,7 @@ def motion(sample, body):
             [sample[f"{body}.angular_velocity_{axis}_radians_per_second"] for axis in "xyz"])
 
 
-def check_double_pendulum(project, samples, _reactions):
+def check_double_pendulum(project, samples, _reactions, _output):
     """Two rods in a vertical plane, angles from the downward vertical. And: a small difference grows large."""
     mechanics = project["model"]["vehicle_definition"]
     bodies, markers = named(mechanics["rigid_bodies"]), named(mechanics["fixed_frames"])
@@ -124,7 +124,7 @@ def check_double_pendulum(project, samples, _reactions):
     assert apart[0] < 0.01 and max(apart) > 1, "the two pendulums do not part"
 
 
-def check_thrown_wing_nut(project, samples, _reactions):
+def check_thrown_wing_nut(project, samples, _reactions, _output):
     """Euler's equations about the centre of mass, which moves on a parabola. And: the stem turns over and back."""
     nut, = project["model"]["vehicle_definition"]["rigid_bodies"]
     start, = project["model"]["initial_state"]["free_bodies"]
@@ -222,7 +222,7 @@ def rod_bodies(mechanics, names):
             [bodies[name]["center_of_mass_in_body_frame_meters"]["x"] for name in names])
 
 
-def check_spring_four_bar(project, samples, reactions):
+def check_spring_four_bar(project, samples, reactions, _output):
     """A crank, a coupler and a rocker on the ground, closed by a pin, with a spring from the crank's bearing
     to the pin. And: the swing dies away, and the pin carries what the balance of coupler and rocker asks for."""
     mechanics = project["model"]["vehicle_definition"]
@@ -308,7 +308,7 @@ def stiffness_and_weight(place, masses, gravity, spring, length, angle):
             - gravity * weights)
 
 
-def check_pantograph(project, samples, reactions):
+def check_pantograph(project, samples, reactions, _output):
     """Lower arm, upper arm and thrust rod form one loop; the balance rod holds the head level in a second.
     A spring behind the lower arm's bearing raises them. And: the head rises far, almost straight and level."""
     mechanics = project["model"]["vehicle_definition"]
@@ -401,7 +401,7 @@ def check_pantograph(project, samples, reactions):
     assert max(last_half_second) - min(last_half_second) < 0.02, "the pantograph does not settle"
 
 
-def check_orthogonal_sliders(project, samples, reactions):
+def check_orthogonal_sliders(project, samples, reactions, _output):
     """The angle on the circle (x, z) = L (cos, sin) stays regular past either guide."""
     model = project["model"]
     mechanics = model["vehicle_definition"]
@@ -457,9 +457,76 @@ def check_orthogonal_sliders(project, samples, reactions):
         assert min(values) < 0 < max(values), "pass both guides and both pull and push"
 
 
+def check_geared_pendulum(project, samples, reactions, output):
+    """Eliminate the wheel angle. The wheel adds inertia but no weight moment about its axle."""
+    mechanics = project["model"]["vehicle_definition"]
+    bodies = named(mechanics["rigid_bodies"])
+    pendulum, wheel = bodies["pendulum"], bodies["wheel"]
+    coupling, = mechanics["constraints"]
+    terms = named(coupling["terms"], "joint_name")
+    ratio = -terms["pivot"]["coefficient"] / terms["axle"]["coefficient"]
+    offset = coupling["constant"] / terms["axle"]["coefficient"]
+    moment = "inertia_moments_about_center_of_mass_kilogram_square_meters"
+    length = pendulum["center_of_mass_in_body_frame_meters"]["z"]
+    mass = pendulum["mass_kilograms"]
+    gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
+    restoring = mass * gravity * length
+    inertia = pendulum[moment]["y"] + mass * length**2 + ratio**2 * wheel[moment]["y"]
+
+    def acceleration(angle):
+        return -restoring * math.sin(angle) / inertia
+
+    start = named(project["model"]["initial_state"]["revolute_joints"], "joint_name")["pivot"]
+    initial = [start["position_radians"], start["angular_rate_radians_per_second"]]
+    states = integrate(lambda s: [s[1], acceleration(s[0])], initial,
+                       [sample["time_seconds"] for sample in samples])
+    # Read the continuous coordinates too: an orientation alone cannot tell whole turns apart.
+    contract = read_json(output / "metadata.json")["numerical_execution_contract"]
+    layout = contract["coordinate_layout"]
+    angles = {b["owner"]: "q." + str(b["coordinate_start"]) for b in layout["coordinate_blocks"]}
+    with (output / "continuous_states.tsv").open() as table:
+        records = csv.DictReader(table, delimiter="\t")
+        combined = zip(states, samples, records, strict=True)
+        for i, ((theta, omega), sample, row) in enumerate(combined):
+            torque = wheel[moment]["y"] * ratio * acceleration(theta)
+            for joint, body, angle, rate, load in (
+                    ("pivot", "pendulum", theta, omega, -ratio * torque),
+                    ("axle", "wheel", ratio * theta + offset, ratio * omega, torque)):
+                assert abs(float(row[angles[joint]]) - angle) < 1e-8
+                _, orientation, _, velocity = motion(sample, body)
+                assert math.dist(rotate(orientation, [0, 0, 1]),
+                                 [math.sin(angle), 0, math.cos(angle)]) < 1e-8
+                assert math.dist(velocity, [0, rate, 0]) < 1e-8
+                actual = reactions[coupling["name"], joint][i]["torque_newton_metres"]
+                assert abs(actual - load) < 1e-8
+                assert abs(reactions[joint][i]["torque_y_newton_metres"] - actual) < 1e-12
+
+
+def read_coupling_loads(output, mechanics):
+    """Only the terms applying each kind of load have rows in the corresponding table."""
+    loads = {}
+    for file, family in (("coupling_torques", "revolute_joints"),
+                         ("coupling_forces", "prismatic_joints")):
+        joints = named(mechanics[family])
+        keys = [(c["name"], term["joint_name"]) for c in mechanics["constraints"]
+                if c["kind"] == "coordinate_coupling" for term in c["terms"]
+                if term["joint_name"] in joints]
+        table = output / (file + ".tsv")
+        assert table.exists() == bool(keys)
+        if not keys:
+            continue
+        with table.open() as stream:
+            for i, row in enumerate(csv.DictReader(stream, delimiter="\t")):
+                key = row.pop("element_name"), row.pop("joint_name")
+                assert key == keys[i % len(keys)] and row["is_unique"] == "1"
+                loads.setdefault(key, []).append({k: float(v) for k, v in row.items()})
+        assert all(key in loads for key in keys)
+    return loads
+
+
 CHECKS = {"double_pendulum": check_double_pendulum, "thrown_wing_nut": check_thrown_wing_nut,
           "spring_four_bar": check_spring_four_bar, "pantograph": check_pantograph,
-          "orthogonal_sliders": check_orthogonal_sliders}
+          "orthogonal_sliders": check_orthogonal_sliders, "geared_pendulum": check_geared_pendulum}
 
 
 def main():
@@ -501,12 +568,15 @@ def main():
                         reactions.setdefault(row.pop("element_name"), []).append(
                             {key: float(value) for key, value in row.items()})
             held = [record["name"] for family in ("revolute_joints", "ball_rpy_joints", "prismatic_joints",
-                                                 "weld_joints", "constraints") for record in mechanics[family]]
-            assert sorted(reactions) == sorted(held), "every joint and every constraint has its force listed"
+                                                 "weld_joints") for record in mechanics[family]]
+            held.extend(c["name"] for c in mechanics["constraints"]
+                        if c["kind"] != "coordinate_coupling")
+            assert sorted(reactions) == sorted(held), "every joint and spatial constraint"
+            reactions.update(read_coupling_loads(output, mechanics))
             for rows in reactions.values():
                 assert [(row["sample_index"], row["time_nanoseconds"]) for row in rows] == [
                     (sample["sample_index"], sample["time_nanoseconds"]) for sample in samples]
-            check(project, samples, reactions)
+            check(project, samples, reactions, output)
 
 
 if __name__ == "__main__":

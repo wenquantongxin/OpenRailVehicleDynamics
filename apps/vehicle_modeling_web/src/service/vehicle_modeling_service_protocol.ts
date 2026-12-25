@@ -169,6 +169,7 @@ export interface TokenChoices {
 }
 
 export type CurvePoint = Readonly<Record<string, number>>;
+export type ReferenceNumberRow = Readonly<Record<string, string | number>>;
 
 /** The value kind of a curve, a list of rows of numbers. */
 export const curveValueKind = 'saturated_piecewise_linear_damper_curve';
@@ -187,6 +188,8 @@ export type PropertyValue =
   | { valueKind: 'element_name'; value: string | null }
   | { valueKind: 'element_reference'; referencedKinds: string[]; candidates: ElementReference[]; optional: boolean; value: string | null }
   | ({ valueKind: 'token'; value: string | null } & TokenChoices)
+  | { valueKind: 'reference_number_rows'; editable: false;
+      rowFields: string[]; rowFieldTitles: ItemTitles; value: ReferenceNumberRow[] | null }
   | { valueKind: typeof curveValueKind; rowFields: string[]; rowFieldTitles: ItemTitles; value: CurvePoint[] | null }
   /** A text shown as it is: never an element's own name and never a reference. */
   | { valueKind: 'text'; value: string | null };
@@ -591,6 +594,13 @@ function propertyDescription(property: unknown): PropertyDescription {
       return { ...described, valueKind, choices, choiceTitles: readItemTitles(property, 'choice_titles', choices, name),
         ...(hint === undefined ? {} : { colorSwatches: truth(hint, `${name}.color_swatches`) }) };
     }
+    case 'reference_number_rows': {
+      const rowFields = texts(field(property, 'row_fields', name), name);
+      if (rowFields.length !== 2 || described.editable)
+        throw new Error('Expected two read-only columns for ' + name);
+      return { ...described, valueKind, editable: false, rowFields,
+        rowFieldTitles: readItemTitles(property, 'row_field_titles', rowFields, name) };
+    }
     case curveValueKind: {
       const rowFields = texts(field(property, 'row_fields', name), `${name}.row_fields`);
       return { ...described, valueKind, rowFields, rowFieldTitles: readItemTitles(property, 'row_field_titles', rowFields, name) };
@@ -616,6 +626,14 @@ function propertyReading(property: unknown): PropertyReading {
     case 'token':
     case 'text':
       return { ...description, value: nullable(value, (present) => text(present, what)) };
+    case 'reference_number_rows': {
+      const [reference, amount] = description.rowFields as [string, string];
+      return { ...description, value: nullable(value, (present) =>
+        list(present, what).map((row) => ({
+          [reference]: text(field(row, reference, what), what),
+          [amount]: number(field(row, amount, what), what),
+        }))) };
+    }
     case curveValueKind:
       return { ...description, value: nullable(value, (present) => curve(present, description.rowFields, what)) };
   }

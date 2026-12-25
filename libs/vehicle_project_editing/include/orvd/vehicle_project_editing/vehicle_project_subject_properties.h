@@ -74,6 +74,8 @@ enum class PropertyValueKind {
     kToken,
     // SaturatedPiecewiseLinearDamperCurve
     kSaturatedPiecewiseLinearDamperCurve,
+    // ReferenceNumberRows
+    kReferenceNumberRows,
 };
 
 // The value of a text property, shown as it is.
@@ -126,10 +128,15 @@ struct PropertyOrientation {
 using SaturatedPiecewiseLinearDamperCurve =
     std::vector<configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition>;
 
+// Ordered pairs of a joint reference and a coefficient.
+using ReferenceNumberRows =
+    std::vector<configuration::VehicleCoordinateCouplingTermDefinition>;
+
 // One property's value, held as the type its value kind names.
 using PropertyValue =
     std::variant<double, Eigen::Vector3d, PropertyOrientation, PropertyText, ElementOwnName,
-                 ReferencedElementName, PropertyToken, SaturatedPiecewiseLinearDamperCurve>;
+                 ReferencedElementName, PropertyToken, SaturatedPiecewiseLinearDamperCurve,
+                 ReferenceNumberRows>;
 
 // Property values by property name, as a new element is given them.
 using PropertyValuesByName = std::map<std::string, PropertyValue, std::less<>>;

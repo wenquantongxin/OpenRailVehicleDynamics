@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -440,28 +441,61 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     tie.second_frame_name = "right/nobody";
     RequireRefusal(parent, {"tie", "second_frame_name", "right/nobody"});
 
-    // Each parent numbers its own connections from zero. The two pairs must stay together
-    // when they go into the same list, with the local order and the full names of both ends.
+    // Each parent numbers its own connections from zero, including couplings.
+    auto rotor = cube.vehicle_definition.rigid_bodies.front();
+    rotor.name = "rotor";
+    rotor.moves_freely_in_world = false;
+    cube.vehicle_definition.rigid_bodies.push_back(rotor);
+    cube.vehicle_definition.revolute_joints.push_back({"hinge", "body", "rotor"});
+    cube.initial_state->revolute_joints.push_back({"hinge"});
+    model.subsystems = {Instance("left", cube), Instance("right", cube)};
+    model.vehicle_definition.coordinate_couplings.push_back(
+        {"gears", {{"left/hinge", 3.0}, {"right/hinge", 1.0}}, 0.0, 1});
     tie.second_frame_name = "right/body";
-    tie.constraint_order = 1;
+    tie.constraint_order = 2;
     model.vehicle_definition.distance_constraints.push_back(
         {"link", "left/body", "right/body", 0.5, 0});
     auto pair = model;
     model.vehicle_definition.frame_pair_constraints.clear();
     model.vehicle_definition.distance_constraints.clear();
+    model.vehicle_definition.coordinate_couplings.clear();
     model.subsystems = {Instance("a", pair), Instance("b", pair)};
     const auto input = ResolveProjectAssemblyInput(parent, nullptr);
     std::size_t index = 0;
-    configuration::VisitConstraintsInOrder(input.connections, [&](const auto& row) {
-        const std::string prefix = index < 2 ? "a/" : "b/";
-        const auto expected = prefix + (index % 2 ? "tie" : "link");
-        Require(row.constraint_order == index && row.name == expected &&
-                    row.first_frame_name == prefix + "left/body" &&
-                    row.second_frame_name == prefix + "right/body",
-                "parent constraints were interleaved or resolved in the wrong instance");
+    configuration::VisitConstraintsInOrder(input.connections, [&]<class Record>(const Record& row) {
+        const std::string prefix = index < 3 ? "a/" : "b/";
+        const std::array expected{"link", "gears", "tie"};
+        Require(row.constraint_order == index && row.name == prefix + expected[index % 3],
+                "parent constraints were interleaved");
+        if constexpr (std::same_as<Record, configuration::VehicleCoordinateCouplingDefinition>) {
+            Require(row.terms.size() == 2 && row.terms[0].joint_name == prefix + "left/hinge" &&
+                        row.terms[1].joint_name == prefix + "right/hinge",
+                    "coupling terms resolved in the wrong instance");
+        } else {
+            Require(row.first_frame_name == prefix + "left/body" &&
+                        row.second_frame_name == prefix + "right/body",
+                    "parent endpoints resolved in the wrong instance");
+        }
         ++index;
     });
-    Require(index == 4, "missing parent constraints");
+    Require(index == 6, "missing parent constraints");
+
+    // Two levels down. A constraint in the joint name space is not a joint.
+    auto& drive = model.vehicle_definition.coordinate_couplings.emplace_back();
+    drive.name = "drive";
+    drive.terms = {{"a/left/hinge", 1.0}, {"b/right/hinge", -1.0}};
+    for (auto& group : model.subsystems) {
+        group.model.vehicle_definition.frame_pair_constraints.clear();
+        group.model.vehicle_definition.distance_constraints.clear();
+    }
+    const auto system = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
+    Require(system.vehicle_system->constraints() &&
+                system.vehicle_system->constraints()->equation_count() == 3,
+            "cross-instance couplings were not assembled");
+    drive.terms.front().joint_name = "a/gears";
+    RequireRefusal(parent, {"drive", "a/gears", "revolute or prismatic"});
+    drive.terms.front().joint_name = "missing/left/hinge";
+    RequireRefusal(parent, {"drive", "missing/left/hinge"});
 
     auto& coupling = train.model.vehicle_definition.frame_pair_constraints.emplace_back();
     coupling.name = "coupling";

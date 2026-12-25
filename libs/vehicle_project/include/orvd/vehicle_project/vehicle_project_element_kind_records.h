@@ -53,6 +53,7 @@ inline constexpr std::array kElementKinds{
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kFramePairConstraint,
     ElementKind::kDistanceConstraint,
+    ElementKind::kCoordinateCouplingConstraint,
     ElementKind::kContactCarrier,
     ElementKind::kContactInterface,
     ElementKind::kTyreRoadContact,
@@ -321,6 +322,17 @@ struct ElementKindRecords<ElementKind::kDistanceConstraint> {
 };
 
 template <>
+struct ElementKindRecords<ElementKind::kCoordinateCouplingConstraint> {
+    using Record = configuration::VehicleCoordinateCouplingDefinition;
+    static constexpr std::string_view kKindDescription = "coordinate coupling";
+    static constexpr std::string_view kKindWord = "coordinate_coupling_constraint";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.coordinate_couplings;
+    }
+};
+
+template <>
 struct ElementKindRecords<ElementKind::kContactCarrier>
     : NamedInitialRecords<&ProjectInitialState::contact_carriers,
                           &CarrierTargetSupportForces::carrier_name> {
@@ -467,6 +479,8 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kFramePairConstraint>{});
         case ElementKind::kDistanceConstraint:
             return visitor(ElementKindRecords<ElementKind::kDistanceConstraint>{});
+        case ElementKind::kCoordinateCouplingConstraint:
+            return visitor(ElementKindRecords<ElementKind::kCoordinateCouplingConstraint>{});
         case ElementKind::kContactCarrier:
             return visitor(ElementKindRecords<ElementKind::kContactCarrier>{});
         case ElementKind::kContactInterface:

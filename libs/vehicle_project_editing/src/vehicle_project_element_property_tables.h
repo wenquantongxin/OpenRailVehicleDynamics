@@ -52,6 +52,8 @@ inline constexpr std::array kReferencedFrame{ElementKind::kRigidBody, ElementKin
                                               ElementKind::kAngleDrivenFrame};
 inline constexpr std::array kReferencedContactCarrier{ElementKind::kContactCarrier};
 inline constexpr std::array kReferencedRevoluteJoint{ElementKind::kRevoluteJoint};
+inline constexpr std::array kSingleCoordinateJoints{ElementKind::kRevoluteJoint,
+                                                     ElementKind::kPrismaticJoint};
 
 struct TitledChoice {
     std::string_view token;
@@ -167,7 +169,7 @@ inline constexpr std::array kSaturatedPiecewiseLinearDamperCurveRowFields{
 
 // A member naming another element of `referenced_kinds`: required as a
 // std::string, or as a std::optional<std::string> a reference that may name
-// none.
+// none. In reference-number rows each row names one required element.
 template <typename Record, typename Name>
 struct ReferenceMember {
     Name Record::* member;
@@ -176,7 +178,8 @@ struct ReferenceMember {
     std::optional<configuration::FrameUse> frame_use{};
 
     constexpr bool ReferencesSubsystems() const {
-        return frame_use && configuration::AllowsDescendantFrames(*frame_use);
+        return std::is_same_v<Name, ReferenceNumberRows> ||
+               (frame_use && configuration::AllowsDescendantFrames(*frame_use));
     }
 };
 
@@ -209,7 +212,8 @@ using RecordMember =
     std::variant<double Record::*, std::optional<double> Record::*, Eigen::Vector3d Record::*,
                  Eigen::Matrix3d Record::*, Eigen::Quaterniond Record::*, std::string Record::*,
                  TextMember<Record>, ReferenceMember<Record, std::string>,
-                 ReferenceMember<Record, std::optional<std::string>>, TextTokenMember<Record>,
+                 ReferenceMember<Record, std::optional<std::string>>,
+                 ReferenceMember<Record, ReferenceNumberRows>, TextTokenMember<Record>,
                  TextTokenMember<Record, std::optional<std::string>>,
                  ValueTokenMember<Record, wheel_rail_contact::WheelSide>,
                  ValueTokenMember<Record, multibody_constraints::HeldRotation>,
@@ -407,6 +411,16 @@ constexpr auto PropertiesOfRecord(
         {"damping_newton_seconds_per_meter",
          {"Damping", "阻尼"},
          &Record::damping_newton_seconds_per_meter},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::VehicleCoordinateCouplingDefinition>) {
+    using Record = configuration::VehicleCoordinateCouplingDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"terms", {"Terms", "各项"}, Reference(&Record::terms, kSingleCoordinateJoints)},
+        {"constant", {"Constant", "常数"}, &Record::constant},
     });
 }
 

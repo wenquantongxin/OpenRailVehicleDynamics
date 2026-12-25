@@ -18,6 +18,13 @@
 
 namespace orvd::vehicle_project_editing::internal {
 
+// Check references in the original project by full address, including those
+// declared above the body. A successful replacement may have a note for the user.
+[[nodiscard]] std::expected<std::optional<Title>, std::string> CheckJointReplacement(
+    const vehicle_project::VehicleProject& project, const std::string& body_name,
+    const vehicle_project::ElementReference& previous,
+    const std::optional<vehicle_project::ElementReference>& next);
+
 // Changes how the rigid body named `body_name` is attached, checked as
 // VehicleProjectEditingSession::SetRigidBodyAttachment states, and returns the
 // joint it hangs on afterwards: none when it moves freely.

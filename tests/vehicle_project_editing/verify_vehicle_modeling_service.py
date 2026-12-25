@@ -41,7 +41,8 @@ CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
     "rigid_body", "fixed_frame", "angle_driven_frame",
     "revolute_joint", "ball_rpy_joint", "prismatic_joint", "weld_joint",
-    *FORCE_ELEMENT_KINDS, "frame_pair_constraint", "distance_constraint", *CONTACT_ELEMENT_KINDS,
+    *FORCE_ELEMENT_KINDS, "frame_pair_constraint", "distance_constraint",
+    "coordinate_coupling_constraint", *CONTACT_ELEMENT_KINDS,
     "tyre_road_contact", "active_torque_couple",
     "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
@@ -67,6 +68,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
     "number": set(), "vector3": {"component_titles"}, "rotation": set(), "text": set(),
     "element_name": set(), "element_reference": {"referenced_kinds", "optional", "candidates"},
     "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
+    "reference_number_rows": {"row_fields", "row_field_titles"},
 }
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
@@ -178,7 +180,7 @@ def require_description(description, kind=None):
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
     assert isinstance(description["editable"], bool), description
-    if kind == "visual_axes":
+    if kind == "visual_axes" or value_kind == "reference_number_rows":
         assert not description["editable"], description
     elif kind is not None and not kind.startswith("visual_"):
         assert description["editable"], description
@@ -192,7 +194,7 @@ def require_description(description, kind=None):
             isinstance(choice, str) for choice in description["choices"]), description
         assert description["choice_titles"].keys() == set(description["choices"]), description
         assert all(map(is_property_title, description["choice_titles"].values())), description
-    if value_kind == CURVE:
+    if value_kind in (CURVE, "reference_number_rows"):
         assert description["row_field_titles"].keys() == set(description["row_fields"]), description
         assert all(map(is_property_title, description["row_field_titles"].values())), description
         assert description["row_fields"] and all(
@@ -1180,6 +1182,118 @@ def verify_new_project_from_template(service_command, templates, work_directory)
     assert service.accepted("check")["result"]["passed"]
     service.finish()
     assert template_path.read_bytes() == template_bytes, "the template was written"
+
+
+def verify_couplings(service_command, mechanisms, directory):
+    """Coupling terms follow the joint or its instance and constrain attachment changes."""
+    service = Service(service_command)
+    source = mechanisms / "geared_pendulum"
+    service.accepted("new_project_from_template", directory=str(source), name=source.name)
+    kind = "coordinate_coupling_constraint"
+    gears = dict(kind=kind, name="gears")
+    pivot = dict(kind="revolute_joint", name="pivot")
+
+    def properties(element):
+        result = service.accepted("get_properties", subject={"element": element})["result"]
+        return {prop["name"]: prop for prop in result["properties"]}
+
+    def edit(element, name, value):
+        service.accepted("set_property", subject={"element": element}, property=name, value=value)
+
+    terms = properties(gears)["terms"]
+    assert terms["value_kind"] == "reference_number_rows" and not terms["editable"]
+    assert terms["row_fields"] == ["joint_name", "coefficient"]
+    assert terms["value"] == [dict(joint_name="pivot", coefficient=3),
+                              dict(joint_name="axle", coefficient=1)]
+    row = next(node for node in service.accepted("get_model_tree")["result"]["nodes"]
+               if node["key"] == "constraints")
+    assert [element_of(child) for child in row["children"]] == [gears]
+    assert all(offer["kind"] != kind for offer in row["creates"])
+    service.refused("add_element", kind=kind, name="extra", properties={})
+    service.refused("set_property", subject={"element": gears}, property="terms", value=[])
+    service.refused("set_property", subject={"element": gears}, property="name", value="pivot")
+    assert service.accepted("check")["result"]["passed"]
+    assert not service.accepted("get_preview")["result"]["preview"]["force_elements"]
+    edit(gears, "constant", .25)
+    service.accepted("close_start_on_constraints", held_joints=["pivot"], held_free_bodies=[],
+                     preview=False)
+    assert properties(pivot)["initial_state.position_radians"]["value"] == 1.25
+    axle = dict(kind="revolute_joint", name="axle")
+    assert math.isclose(properties(axle)["initial_state.position_radians"]["value"], -3.5)
+    edit(gears, "name", "drive")
+    edit(axle, "name", "shaft")
+    saved = dict(directory=str(directory), name="driven")
+    service.accepted("save_vehicle_project_as", **saved)
+    service.accepted("open_vehicle_project", **saved)
+    drive = properties(dict(kind=kind, name="drive"))
+    assert drive["constant"]["value"] == .25
+    assert drive["terms"]["value"][1] == dict(joint_name="shaft", coefficient=1)
+    assert service.accepted("check")["result"]["passed"]
+
+    # Only the root names this joint, two levels down. Each level also has a local axle.
+    project = json.loads((source / "geared_pendulum.vehicle_project.json").read_text())
+    part = deepcopy(project)
+    part["run"] = None
+    part["model"]["vehicle_definition"]["constraints"] = []
+    (directory / "inner.json").write_text(json.dumps(part))
+    part["model"]["subsystems"] = [
+        dict(name="input", definition={"file": "inner.json"}, initial_values={})]
+    (directory / "outer.json").write_text(json.dumps(part))
+    project["model"]["subsystems"] = [
+        dict(name="pack", definition={"file": "outer.json"}, initial_values={})]
+    link, = project["model"]["vehicle_definition"]["constraints"]
+    link["terms"][1]["joint_name"] = "pack/input/axle"
+    (directory / "nested.vehicle_project.json").write_text(json.dumps(project))
+    service.accepted("open_vehicle_project", directory=str(directory), name="nested")
+    assert service.accepted("check")["result"]["passed"]
+
+    def expect_reference(name):
+        assert properties(gears)["terms"]["value"] == [
+            dict(joint_name="pivot", coefficient=3), dict(joint_name=name, coefficient=1)]
+
+    edit(axle, "name", "unrelated")
+    expect_reference("pack/input/axle")
+    service.accepted("set_property", subject={"instance": "pack/input"},
+                     property="name", value="output")
+    edit(dict(kind="revolute_joint", name="pack/output/axle"), "name", "shaft")
+    shaft = dict(kind="revolute_joint", name="pack/output/shaft")
+    expect_reference(shaft["name"])
+    assert service.accepted("check")["result"]["passed"]
+    wheel = dict(kind="rigid_body", name="pack/output/wheel")
+
+    def hang(kind):
+        return {"joint": dict(kind=kind, name="slide",
+                              properties=dict(parent_frame_name="wheel_center",
+                                              child_frame_name="wheel"))}
+
+    for attachment in ({"free": True}, hang("ball_rpy_joint"), hang("weld_joint")):
+        error = service.refused("set_attachment", body=wheel, attachment=attachment)
+        assert error["subject"] == {"element": wheel}
+        assert "gears" in error["message"] and shaft["name"] in error["message"], error
+    edit(gears, "constant", 2.5)
+    result = service.accepted("set_attachment", body=wheel,
+                              attachment=hang("prismatic_joint"))["result"]
+    assert is_title(result["note"]) and "units" in result["note"]["en"]
+    expect_reference("pack/output/slide")
+    assert properties(gears)["constant"]["value"] == 2.5
+    service.accepted("undo")
+    expect_reference(shaft["name"])
+    service.accepted("redo")
+    expect_reference("pack/output/slide")
+    restored = hang("revolute_joint")
+    restored["joint"]["name"] = "shaft"
+    result = service.accepted("set_attachment", body=wheel, attachment=restored)["result"]
+    assert "units" in result["note"]["en"]
+    expect_reference(shaft["name"])
+    assert properties(gears)["constant"]["value"] == 2.5
+
+    removal = service.accepted("get_removal_consequences", element=shaft)["result"]
+    assert gears in removal["removed_elements"]
+    assert service.accepted("remove_element", element=shaft)["result"] == removal
+    service.refused("get_properties", subject={"element": gears})
+    service.accepted("undo")
+    expect_reference(shaft["name"])
+    service.finish()
 
 
 def verify_constraints(service_command, mechanisms, work_directory):
@@ -2531,6 +2645,7 @@ def main():
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)
     verify_constraints(service_command, vehicle_library.parent / "mechanism_library", work_directory)
+    verify_couplings(service_command, vehicle_library.parent / "mechanism_library", work_directory)
     assert {path: path.read_bytes() for path in reference_files} == reference_files, (
         "a reference vehicle's file changed")
     print("vehicle modelling service protocol passed")

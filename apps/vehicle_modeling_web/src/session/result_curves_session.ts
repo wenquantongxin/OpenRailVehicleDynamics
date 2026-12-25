@@ -10,6 +10,7 @@ export interface ResultChannel {
   reference_frame: string;
   column_name: string;
   patch_ordinal: number | null;
+  joint_name?: string;
 }
 
 interface CursorSample {

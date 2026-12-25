@@ -1,6 +1,6 @@
 import { curveValueKind, type PropertyReading } from '../service/vehicle_modeling_service_protocol.ts';
 import { BilingualTitleText } from './BilingualTitleText.tsx';
-import { ReadOnlyCurveTable } from './ReadOnlyCurveTable.tsx';
+import { ReadOnlyPropertyTable } from './ReadOnlyPropertyTable.tsx';
 import { rollPitchYawCaptions } from './roll_pitch_yaw_angle_captions.ts';
 import { RollPitchYawAngleCaption } from './RollPitchYawAngleCaption.tsx';
 import { RotationRecordAsHeld } from './RotationRecordAsHeld.tsx';
@@ -58,8 +58,10 @@ export function ReadOnlyPropertyValue({ property }: { property: PropertyReading 
         </>
       );
     }
+    case 'reference_number_rows':
     case curveValueKind:
-      return <ReadOnlyCurveTable rowFields={property.rowFields} titles={property.rowFieldTitles} rows={property.value} />;
+      return <ReadOnlyPropertyTable rowFields={property.rowFields}
+        titles={property.rowFieldTitles} rows={property.value} />;
     case 'text':
       return <span className="value text">{property.value}</span>;
   }
