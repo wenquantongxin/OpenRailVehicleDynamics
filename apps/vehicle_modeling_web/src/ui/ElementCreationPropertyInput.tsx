@@ -1,5 +1,6 @@
 import { curveValueKind, type ElementKindDescription, type ElementReference, type PropertyDescription } from '../service/vehicle_modeling_service_protocol.ts';
 import { withCellText, withRowAdded, withRowRemoved } from './editable_curve_table_rules.ts';
+import { ReferenceNumberTable } from './ReferenceNumberTable.tsx';
 import { EditableCurveTable } from './EditableCurveTable.tsx';
 import type { FormEntry } from './element_creation_form_rules.ts';
 import { ElementReferencePicker } from './ElementReferencePicker.tsx';
@@ -88,6 +89,18 @@ export function ElementCreationPropertyInput(props: {
           disabled={disabled}
           refused={refused}
           onChoose={(token) => onEntry({ ...entry, chosen: token })}
+        />
+      );
+    case 'reference_number_rows':
+      return (
+        <ReferenceNumberTable
+          description={entry.description}
+          entry={entry.rows}
+          kinds={props.kinds}
+          disabled={disabled}
+          unreadableAt={props.unreadableAt}
+          refused={refused}
+          onChange={(rows) => onEntry({ ...entry, rows })}
         />
       );
     case curveValueKind:

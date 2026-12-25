@@ -68,7 +68,7 @@ DESCRIPTION_FIELDS_OF_VALUE_KIND = {
     "number": set(), "vector3": {"component_titles"}, "rotation": set(), "text": set(),
     "element_name": set(), "element_reference": {"referenced_kinds", "optional", "candidates"},
     "token": {"choices", "choice_titles"}, CURVE: {"row_fields", "row_field_titles"},
-    "reference_number_rows": {"row_fields", "row_field_titles"},
+    "reference_number_rows": {"row_fields", "row_field_titles", "referenced_kinds", "candidates"},
 }
 # The model tree's domains, in the contract's order, and whether each is
 # provided.
@@ -180,14 +180,15 @@ def require_description(description, kind=None):
     assert is_property_title(description["title"]), description
     assert description["section"] is None or is_title(description["section"]), description
     assert isinstance(description["editable"], bool), description
-    if kind == "visual_axes" or value_kind == "reference_number_rows":
+    if kind == "visual_axes":
         assert not description["editable"], description
     elif kind is not None and not kind.startswith("visual_"):
         assert description["editable"], description
-    if value_kind == "element_reference":
+    if value_kind in ("element_reference", "reference_number_rows"):
         assert isinstance(description["candidates"], list), description
         assert description["referenced_kinds"], description
         assert all(kind in ELEMENT_KINDS for kind in description["referenced_kinds"]), description
+    if value_kind == "element_reference":
         assert isinstance(description["optional"], bool), description
     if value_kind == "token":
         assert description["choices"] and all(
@@ -1201,16 +1202,54 @@ def verify_couplings(service_command, mechanisms, directory):
         service.accepted("set_property", subject={"element": element}, property=name, value=value)
 
     terms = properties(gears)["terms"]
-    assert terms["value_kind"] == "reference_number_rows" and not terms["editable"]
+    require_description(terms, kind)
+    assert terms["value_kind"] == "reference_number_rows" and terms["editable"]
+    assert terms["referenced_kinds"] == ["revolute_joint", "prismatic_joint"]
+    assert terms["candidates"] == [pivot, dict(kind="revolute_joint", name="axle")]
     assert terms["row_fields"] == ["joint_name", "coefficient"]
     assert terms["value"] == [dict(joint_name="pivot", coefficient=3),
                               dict(joint_name="axle", coefficient=1)]
     row = next(node for node in service.accepted("get_model_tree")["result"]["nodes"]
                if node["key"] == "constraints")
     assert [element_of(child) for child in row["children"]] == [gears]
-    assert all(offer["kind"] != kind for offer in row["creates"])
-    service.refused("add_element", kind=kind, name="extra", properties={})
-    service.refused("set_property", subject={"element": gears}, property="terms", value=[])
+    assert dict(kind=kind, fixed_properties={}) in row["creates"]
+    extra = dict(kind=kind, name="extra")
+    refusal = service.refused("add_element", **extra, properties={})
+    assert refusal["property"] == "terms" and "must be given" in refusal["message"]
+    first, second = terms["value"]
+    swapped = [dict(first, joint_name="axle"), dict(second, joint_name="pivot")]
+    service.accepted("add_element", **extra, properties=dict(terms=[first], constant=1.25))
+    assert properties(extra)["terms"]["value"] == [first]
+    assert properties(extra)["constant"]["value"] == 1.25
+    service.accepted("undo")
+    service.refused("get_properties", subject={"element": extra})
+    service.accepted("redo")
+    assert properties(extra)["terms"]["value"] == [first]
+    service.accepted("undo")
+
+    # Neither cell of this exchange can be accepted separately.
+    edit(gears, "terms", swapped)
+    before = session_of(service.accepted("get_model_tree"))
+    for bad, location, reason in (
+            ([], "no rows", "nonzero"),
+            ([first, first], "row 2", "repeats"),
+            ([dict(first, joint_name="wheel"), second], "row 1", "prismatic"),
+            ([first, dict(second, coefficient=None)], "row 2", "numeric"),
+            ([dict(first, coefficient=0), dict(second, coefficient=0)], "rows 1 to 2", "nonzero")):
+        for error, element in (
+                (service.refused("set_property", subject=dict(element=gears),
+                                 property="terms", value=bad), gears),
+                (service.refused("add_element", **extra, properties=dict(terms=bad)), extra)):
+            assert error["subject"] == dict(element=element) and error["property"] == "terms"
+            assert location in error["message"] and reason in error["message"], error
+        assert properties(gears)["terms"]["value"] == swapped
+        assert session_of(service.accepted("get_model_tree")) == before
+    service.accepted("undo")
+    assert properties(gears)["terms"]["value"] == terms["value"]
+    service.accepted("redo")
+    assert properties(gears)["terms"]["value"] == swapped
+    # Restore the ratio, reversing declaration order for the file round trip.
+    edit(gears, "terms", [second, first])
     service.refused("set_property", subject={"element": gears}, property="name", value="pivot")
     assert service.accepted("check")["result"]["passed"]
     assert not service.accepted("get_preview")["result"]["preview"]["force_elements"]
@@ -1227,7 +1266,7 @@ def verify_couplings(service_command, mechanisms, directory):
     service.accepted("open_vehicle_project", **saved)
     drive = properties(dict(kind=kind, name="drive"))
     assert drive["constant"]["value"] == .25
-    assert drive["terms"]["value"][1] == dict(joint_name="shaft", coefficient=1)
+    assert drive["terms"]["value"] == [dict(second, joint_name="shaft"), first]
     assert service.accepted("check")["result"]["passed"]
 
     # Only the root names this joint, two levels down. Each level also has a local axle.
@@ -1246,6 +1285,34 @@ def verify_couplings(service_command, mechanisms, directory):
     (directory / "nested.vehicle_project.json").write_text(json.dumps(project))
     service.accepted("open_vehicle_project", directory=str(directory), name="nested")
     assert service.accepted("check")["result"]["passed"]
+
+    def choices(owner):
+        result = service.accepted("describe_element_kinds", owner=owner)["result"]
+        fields = next(k["properties"] for k in result["element_kinds"] if k["kind"] == kind)
+        return next(field["candidates"] for field in fields if field["name"] == "terms")
+
+    local = [pivot, axle]
+    root = [dict(joint, name=prefix + joint["name"])
+            for prefix in ("", "pack/", "pack/input/") for joint in local]
+    below = local + [dict(joint, name="input/" + joint["name"]) for joint in local]
+    assert choices("") == properties(gears)["terms"]["candidates"] == root
+    cylinder = properties(dict(kind="visual_cylinder", name="pendulum_axle"))
+    bodies = cylinder["body_name"]["candidates"]
+    assert bodies and all("/" not in body["name"] for body in bodies), bodies
+    assert choices("pack") == below and choices("pack/input") == local
+    relative = [first, dict(second, joint_name="input/axle")]
+    service.accepted("add_element", owner="pack", **extra, properties=dict(terms=relative))
+    nested = dict(extra, name="pack/extra")
+    assert properties(nested)["terms"]["candidates"] == below
+    assert properties(nested)["terms"]["value"] == relative
+    error = service.refused("set_property", subject=dict(element=nested), property="terms",
+                            value=link["terms"])
+    assert error["subject"] == dict(element=nested) and error["property"] == "terms"
+    assert "row 2" in error["message"]
+    edit(nested, "terms", relative[::-1])
+    assert properties(nested)["terms"]["value"] == relative[::-1]
+    service.accepted("undo")
+    service.accepted("undo")
 
     def expect_reference(name):
         assert properties(gears)["terms"]["value"] == [
@@ -1266,6 +1333,17 @@ def verify_couplings(service_command, mechanisms, directory):
                               properties=dict(parent_frame_name="wheel_center",
                                               child_frame_name="wheel"))}
 
+    # The middle wheel is independent of this coupling. A named joint there
+    # still cannot be chosen unless it has exactly one coordinate.
+    for replacement in ("ball_rpy_joint", "weld_joint"):
+        service.accepted("set_attachment", body=dict(wheel, name="pack/wheel"),
+                         attachment=hang(replacement))
+        assert "pack/slide" not in {item["name"] for item in choices("")}
+        error = service.refused("set_property", subject=dict(element=gears), property="terms",
+                                value=[first, dict(second, joint_name="pack/slide")])
+        assert error["property"] == "terms" and "row 2" in error["message"]
+        service.accepted("undo")
+
     for attachment in ({"free": True}, hang("ball_rpy_joint"), hang("weld_joint")):
         error = service.refused("set_attachment", body=wheel, attachment=attachment)
         assert error["subject"] == {"element": wheel}
@@ -1275,7 +1353,14 @@ def verify_couplings(service_command, mechanisms, directory):
                               attachment=hang("prismatic_joint"))["result"]
     assert is_title(result["note"]) and "units" in result["note"]["en"]
     expect_reference("pack/output/slide")
+    assert dict(kind="prismatic_joint", name="output/slide") in choices("pack")
     assert properties(gears)["constant"]["value"] == 2.5
+    mixed = [first, dict(second, joint_name="pack/output/slide"),
+             dict(joint_name="pack/pivot", coefficient=-.25)]
+    edit(gears, "terms", mixed)
+    assert properties(gears)["terms"]["value"] == mixed
+    service.accepted("undo")
+    expect_reference("pack/output/slide")
     service.accepted("undo")
     expect_reference(shaft["name"])
     service.accepted("redo")
@@ -1321,7 +1406,8 @@ def verify_constraints(service_command, mechanisms, work_directory):
     row = constraints_row()
     link = {"kind": "distance_constraint", "name": "link"}
     assert row["provided"] and row["creates"] == [
-        {"kind": kind, "fixed_properties": {}} for kind in (pin["kind"], link["kind"])]
+        {"kind": kind, "fixed_properties": {}}
+        for kind in (pin["kind"], link["kind"], "coordinate_coupling_constraint")]
     assert [element_of(child) for child in row["children"]] == [pin]
     assert properties_of(pin) == {"name": "coupler_pin", "first_frame_name": "coupler_end",
                                   "second_frame_name": "rocker_end", "origins_held_along": "xz",

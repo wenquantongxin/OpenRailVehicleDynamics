@@ -232,7 +232,7 @@ struct SubjectLink {
 // The choices of one reference field, relative to the model that declares it.
 [[nodiscard]] std::vector<vehicle_project::ElementReference> ReferenceCandidates(
     const vehicle_project::VehicleProject& project, const std::string& owner,
-    std::span<const vehicle_project::ElementKind> kinds, std::optional<configuration::FrameUse> frame_use);
+    const PropertyDescription& property);
 
 // Every property of one subject with its current value and whether it can be
 // edited now, in the order described above.

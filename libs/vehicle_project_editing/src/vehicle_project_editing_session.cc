@@ -322,10 +322,6 @@ std::expected<PropertySubject, SubjectEditRefusal> VehicleProjectEditingSession:
 std::expected<ElementReference, SubjectEditRefusal> VehicleProjectEditingSession::AddElement(
     vehicle_project::ElementKind kind, const std::string& name,
     const PropertyValuesByName& properties, const std::string& owner) {
-    if (kind == vehicle_project::ElementKind::kCoordinateCouplingConstraint)
-        return std::unexpected(SubjectEditRefusal{
-            ElementReference{kind, vehicle_project::SubsystemObjectAddress(owner, name)},
-            std::nullopt, "coordinate couplings can only be created in project files"});
     if (auto reason = internal::RefuseCreationWithoutAttachment(kind)) {
         return std::unexpected(SubjectEditRefusal{
             ElementReference{kind, vehicle_project::SubsystemObjectAddress(owner, name)},

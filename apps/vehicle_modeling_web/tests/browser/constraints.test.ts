@@ -143,16 +143,96 @@ test('a longer coupler opens the four bars; closing them again is previewed, app
   await failed.waitFor();
 });
 
-test('read the two terms and plot each joint torque of the same coupling', async t => {
+test('create a coupling, correct a refused row and reorder both rows together', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin + '/?starting_point=geared_pendulum');
+  const passed = page.getByRole('button', { name: /Check passed 检查通过/ });
+  await passed.waitFor();
+  const group = page.locator('[data-row="constraints"]');
+  await group.locator('.row-label').first().click();
+  const gears = page.locator('[data-element="coordinate_coupling_constraint:gears"]');
+  await gears.locator('.row-label').click();
+  await page.getByRole('button', { name: 'Remove 删除' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove 删除' }).click();
+  await gears.waitFor({ state: 'detached' });
+  await group.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Coordinate coupling/ }).click();
+  const form = page.locator('form.creation-form');
+  await form.locator('[data-property="name"] input').fill('drive');
+  const field = page.locator('[data-property="terms"]');
+  const picks = field.getByRole('combobox');
+  const numbers = field.locator('input[inputmode="decimal"]');
+  const choose = async (row: number, name: string) => {
+    await picks.nth(row).fill(name);
+    await field.getByRole('option').filter({ hasText: name }).click();
+  };
+  await choose(0, 'pivot');
+  await numbers.first().fill('3');
+  await field.getByRole('button', { name: /Add row/ }).click();
+  await choose(1, 'pivot');
+  await numbers.nth(1).fill('1');
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await field.getByRole('alert').filter({ hasText: /row 2/ }).waitFor();
+  assert.equal(await numbers.first().inputValue(), '3');
+  await choose(1, 'axle');
+  await field.getByRole('button', { name: 'Move up row 2' }).click();
+  await field.getByRole('button', { name: /Add row/ }).click();
+  await field.getByRole('button', { name: 'Remove row 3' }).click();
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await page.locator('.selection-name').getByText('drive', { exact: true }).waitFor();
+  await passed.waitFor();
+  assert.equal(await picks.first().inputValue(), 'axle');
+  assert.equal(await numbers.first().inputValue(), '1');
+  assert.equal(await picks.nth(1).inputValue(), 'pivot');
+  assert.equal(await numbers.nth(1).inputValue(), '3');
+});
+
+test('change the gear ratio, close the start and plot both joint torques', async t => {
   const { page, origin } = await modelingBrowser(t);
   await page.goto(origin + '/?starting_point=geared_pendulum');
   await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
   await page.locator('[data-row="constraints"] .row-label').first().click();
   await page.locator('[data-element="coordinate_coupling_constraint:gears"] .row-label').click();
   const rows = page.locator('[data-property="terms"]');
-  await rows.locator('tbody').waitFor();
-  assert.deepEqual(await rows.locator('tbody td').allTextContents(), ['pivot', '3', 'axle', '1']);
-  assert.equal(await rows.locator('input, select').count(), 0);
+  const numbers = rows.locator('input[inputmode="decimal"]');
+  assert.equal(await numbers.first().inputValue(), '3');
+  assert.equal(await numbers.nth(1).inputValue(), '1');
+  await numbers.first().fill('2');
+  const second = rows.getByRole('combobox').nth(1);
+  await second.fill('pivot');
+  await rows.getByRole('option').filter({ hasText: 'pivot' }).click();
+  const apply = rows.getByRole('button', { name: /Apply rows/ });
+  await apply.click();
+  await rows.getByRole('alert').filter({ hasText: /row 2/ }).waitFor();
+  assert.equal(await numbers.first().inputValue(), '2');
+  assert.equal(await second.inputValue(), 'pivot');
+  await second.fill('axle');
+  await rows.getByRole('option').filter({ hasText: 'axle' }).click();
+  await apply.click();
+  const failed = page.getByRole('banner').getByRole('button', { name: /Check failed/ });
+  await failed.waitFor();
+
+  // Undo restores the accepted table even if the next draft was refused.
+  await numbers.first().fill('0');
+  await numbers.nth(1).fill('0');
+  await apply.click();
+  await rows.getByRole('alert').filter({ hasText: /nonzero/ }).waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+  assert.equal(await rows.getByRole('alert').count(), 0);
+  assert.equal(await numbers.first().inputValue(), '3');
+  assert.equal(await numbers.nth(1).inputValue(), '1');
+  await page.getByRole('button', { name: /Redo 重做/ }).click();
+  await failed.waitFor();
+  assert.equal(await numbers.first().inputValue(), '2');
+
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/initial_conditions"] .row-label').click();
+  const close = page.locator('form[data-command="close_start_on_constraints"]');
+  await close.getByRole('checkbox', { name: 'pivot' }).check();
+  await close.getByRole('button', { name: 'Apply 应用' }).click();
+  await close.getByRole('status').getByText(/axle.*Δq \+1\.25 rad/).waitFor();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
 
   // Changing the wheel's joint changes units and leaves the coefficients alone.
   await page.getByRole('searchbox').fill('wheel');

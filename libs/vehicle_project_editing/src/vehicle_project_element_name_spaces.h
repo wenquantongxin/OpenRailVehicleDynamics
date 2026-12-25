@@ -24,9 +24,10 @@ inline constexpr std::array kJointKinds{vehicle_project::ElementKind::kRevoluteJ
                                         vehicle_project::ElementKind::kBallRpyJoint,
                                         vehicle_project::ElementKind::kPrismaticJoint,
                                         vehicle_project::ElementKind::kWeldJoint};
-inline constexpr std::array kCreatableConstraintKinds{
+inline constexpr std::array kConstraintKinds{
     vehicle_project::ElementKind::kFramePairConstraint,
-    vehicle_project::ElementKind::kDistanceConstraint};
+    vehicle_project::ElementKind::kDistanceConstraint,
+    vehicle_project::ElementKind::kCoordinateCouplingConstraint};
 inline constexpr std::array kForceElementKinds{
     vehicle_project::ElementKind::kTranslationalSpringDamper,
     vehicle_project::ElementKind::kRollSpringDamperCouple,

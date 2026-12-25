@@ -2,6 +2,9 @@ import { curveValueKind, rotationByAngles, type ItemTitles, type ElementKindDesc
 import type { EditValue } from '../session/vehicle_editing_session.ts';
 import { numberFromText } from './decimal_number_text_reading.ts';
 import { readCurveEntry, type CurveEntry } from './editable_curve_table_rules.ts';
+import {
+  readReferenceNumberRows, type ReferenceNumberDescription, type ReferenceNumberEntry,
+} from './reference_number_row_entries.ts';
 import type { ReferenceDescription } from './element_reference_picker_rules.ts';
 
 // The creation form's rules, apart from its component so that they can be
@@ -22,6 +25,8 @@ export type FormEntry =
   | { valueKind: 'element_name' | 'text'; text: string }
   | { valueKind: 'element_reference'; description: ReferenceDescription; chosen: string | null | undefined }
   | { valueKind: 'token'; description: TokenChoices; chosen: string | undefined }
+  | { valueKind: 'reference_number_rows'; description: ReferenceNumberDescription;
+      rows: ReferenceNumberEntry }
   | { valueKind: typeof curveValueKind; rowFields: readonly string[]; rowFieldTitles: ItemTitles; rows: CurveEntry };
 
 /** The form's fields by property name. */
@@ -43,7 +48,8 @@ export function fixedPropertyReading(property: PropertyDescription, fixed: Fixed
 function blankEntry(property: PropertyDescription): FormEntry {
   switch (property.valueKind) {
     case 'reference_number_rows':
-      throw new Error('Read-only rows cannot be entered at creation');
+      return { valueKind: property.valueKind, description: property,
+        rows: [{ reference: undefined, text: '' }] };
     case 'number':
       return { valueKind: 'number', texts: [''] };
     case 'vector3':
@@ -100,6 +106,13 @@ export function readCreationForm(kind: ElementKindDescription, fixed: FixedPrope
       case 'token':
         if (entry.chosen !== undefined) properties[property.name] = entry.chosen;
         break;
+      case 'reference_number_rows': {
+        const reading = readReferenceNumberRows(entry.rows, entry.description.rowFields);
+        if (reading.outcome === 'unreadable')
+          return { outcome: 'unreadable', property: property.name, at: reading.at };
+        if (reading.outcome === 'changed') properties[property.name] = reading.value;
+        break;
+      }
       case curveValueKind: {
         if (entry.rows.length === 0) break;
         const reading = readCurveEntry(entry.rows, entry.rowFields, []);

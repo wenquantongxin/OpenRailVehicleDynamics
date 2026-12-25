@@ -140,7 +140,11 @@ export function ElementCreationForm(props: {
                       onEntry={(entry) => setEntries((previous) => ({ ...previous, [property.name]: entry }))}
                     />
                   )}
-                  {unreadable?.ofJoint === false && unreadable.property === property.name && <UnreadableNumberMessage />}
+                  {unreadable?.ofJoint === false && unreadable.property === property.name && (
+                    <UnreadableNumberMessage
+                      row={property.valueKind === 'reference_number_rows'
+                        ? unreadable.at + 1 : undefined} />
+                  )}
                   {refusal !== null && refusedAt === property.name && <FieldRefusalMessage message={refusal.message} />}
                 </div>
                 {property.valueKind === 'element_name' && attachmentFields}

@@ -1372,6 +1372,24 @@ table.value.curve {
   padding-right: 0;
 }
 
+.reference-number-table { table-layout: fixed; }
+.reference-number-table th .zh { display: block; }
+.reference-number-table th:nth-child(2) { width: 30%; overflow-wrap: anywhere; }
+.reference-number-table th:last-child { width: 72px; }
+.reference-number-table td { vertical-align: top; }
+.reference-number-table td:last-child { padding-right: 0; white-space: nowrap; }
+.reference-number-table .reference-input.with-kind input { padding-right: 26px; }
+.reference-number-table .reference-kind { display: none; }
+.reference-number-table .reference-choices li { flex-direction: column; gap: 1px; }
+.reference-number-table .choice-name { max-width: 100%; }
+
+.row-edit-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.row-move,
 .row-remove {
   width: 24px;
   height: 25px;
@@ -1382,6 +1400,12 @@ table.value.curve {
   color: var(--ink2);
   font: 400 15px/1 var(--sans);
   cursor: pointer;
+}
+
+.row-move:disabled { opacity: 0.35; cursor: default; }
+.row-move:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-deep);
 }
 
 .row-remove:hover:not(:disabled) {

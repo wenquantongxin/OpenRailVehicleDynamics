@@ -12,6 +12,7 @@
 
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
+#include "vehicle_definition_validation.h"
 #include "vehicle_project_element_name_spaces.h"
 #include "vehicle_project_element_property_tables.h"
 #include "vehicle_project_orientation_property_values.h"
@@ -48,7 +49,7 @@ struct MemberEdit {
     VehicleProject& project;
     const ElementReference& element;
     Record& record;
-    std::string_view property_name;
+    const PropertyDescription& property;
     std::string quoted_property_name;
 };
 
@@ -83,7 +84,7 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                               Eigen::Matrix3d Record::* member,
                                               const PropertyValue& value) {
     const std::expected<Eigen::Matrix3d, std::string> rotation =
-        RotationGivenByEdit(edit.property_name, std::get<PropertyOrientation>(value));
+        RotationGivenByEdit(edit.property.name, std::get<PropertyOrientation>(value));
     if (!rotation.has_value()) {
         return std::unexpected(rotation.error());
     }
@@ -119,11 +120,37 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     return {};
 }
 
+// Validate all references together. Two rows may exchange the elements they name.
+std::expected<void, std::string> AssignRows(const VehicleProject& project,
+                                            const PropertyDescription& property,
+                                            const ReferenceNumberRows& rows,
+                                            ReferenceNumberRows& destination) {
+    const auto candidates = ReferenceCandidates(project, {}, property);
+    auto error = configuration::internal::CheckCouplingTerms(rows, [&](const std::string& name) {
+        return std::ranges::contains(candidates, name, &ElementReference::name);
+    });
+    if (error) {
+        auto location = QuotePropertyName(property.name);
+        if (error->index)
+            location += " row " + std::to_string(*error->index + 1);
+        else if (rows.empty())
+            location += " (no rows given)";
+        else if (rows.size() == 1)
+            location += " row 1";
+        else
+            location += " rows 1 to " + std::to_string(rows.size());
+        return std::unexpected(location + " " + error->reason);
+    }
+    destination = rows;
+    return {};
+}
+
 template <typename Record>
 std::expected<void, std::string> AssignMember(
-    const MemberEdit<Record>&, const ReferenceMember<Record, ReferenceNumberRows>&,
-    const PropertyValue&) {
-    return std::unexpected("reference-number rows are read-only");
+    const MemberEdit<Record>& edit, const ReferenceMember<Record, ReferenceNumberRows>& reference,
+    const PropertyValue& value) {
+    return AssignRows(edit.project, edit.property, std::get<ReferenceNumberRows>(value),
+                      edit.record.*reference.member);
 }
 
 // A reference must name an element of a kind it may name, or name none where
@@ -143,7 +170,7 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                    "; it cannot name none");
         }
     }
-    const auto candidates = ReferenceCandidates(edit.project, {}, reference.referenced_kinds, reference.frame_use);
+    const auto candidates = ReferenceCandidates(edit.project, {}, edit.property);
     if (!std::ranges::contains(candidates, *named, &ElementReference::name)) {
         if (reference.frame_use)
             return std::unexpected(edit.quoted_property_name + " " +
@@ -163,7 +190,7 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                               const PropertyValue& value) {
     const std::string& given = std::get<PropertyToken>(value).token;
     if (std::ranges::find(token.tokens, given) == token.tokens.end()) {
-        return std::unexpected(RefuseTokenOutsideChoices(edit.property_name, token.tokens, given));
+        return std::unexpected(RefuseTokenOutsideChoices(edit.property.name, token.tokens, given));
     }
     if constexpr (std::is_same_v<Text, std::optional<std::string>>) {
         if (given == token.empty_token) {
@@ -182,7 +209,7 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
     const std::string& given = std::get<PropertyToken>(value).token;
     const auto chosen = std::ranges::find(token.tokens, given);
     if (chosen == token.tokens.end()) {
-        return std::unexpected(RefuseTokenOutsideChoices(edit.property_name, token.tokens, given));
+        return std::unexpected(RefuseTokenOutsideChoices(edit.property.name, token.tokens, given));
     }
     edit.record.*token.member =
         token.values[static_cast<std::size_t>(chosen - token.tokens.begin())];
@@ -194,7 +221,7 @@ std::expected<void, std::string> AssignMember(const MemberEdit<Record>& edit,
                                               Eigen::Quaterniond Record::* member,
                                               const PropertyValue& value) {
     const auto rotation =
-        RotationGivenByEdit(edit.property_name, std::get<PropertyOrientation>(value));
+        RotationGivenByEdit(edit.property.name, std::get<PropertyOrientation>(value));
     if (!rotation)
         return std::unexpected(rotation.error());
     edit.record.*member = Eigen::Quaterniond(*rotation);
@@ -236,7 +263,7 @@ std::expected<ElementReference, SubjectEditRefusal> Assign(VehicleProject& proje
         const auto property = std::ranges::find_if(
             table, [&](const auto& entry) { return entry.name == property_name; });
         if (property != table.end()) {
-            const MemberEdit<Owner> edit{project, element, owner, property_name,
+            const MemberEdit<Owner> edit{project, element, owner, description,
                                          QuotePropertyName(property_name)};
             assigned =
                 std::visit([&](const auto& member) { return AssignMember(edit, member, value); },

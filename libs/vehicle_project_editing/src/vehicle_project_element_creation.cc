@@ -64,8 +64,8 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
         }
     }
     for (const PropertyDescription& description : descriptions) {
-        if (description.value_kind == PropertyValueKind::kElementReference &&
-            !description.may_name_none && !properties.contains(description.name)) {
+        if (!description.referenced_kinds.empty() && !description.may_name_none &&
+            !properties.contains(description.name)) {
             return refuse(std::string(description.name),
                           "'" + std::string(description.name) + "' must be given: a " +
                               kind_description + " names a " +

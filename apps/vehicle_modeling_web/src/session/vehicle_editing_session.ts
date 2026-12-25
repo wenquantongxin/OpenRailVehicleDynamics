@@ -39,6 +39,7 @@ import {
   type CheckReport,
   type CreationOffer,
   type CurvePoint,
+  type ReferenceNumberRow,
   type ElementKindDescription,
   type ElementReference,
   type ModelTreeNode,
@@ -129,7 +130,8 @@ export interface CheckOutcome {
 }
 
 /** A value as set_property and add_element take it, of the property's value kind; null names none where a reference is optional. */
-export type EditValue = number | Vector3 | string | null | readonly CurvePoint[] | RotationByAngles;
+export type EditValue = number | Vector3 | string | null | RotationByAngles
+  | readonly CurvePoint[] | readonly ReferenceNumberRow[];
 
 export interface EditRefusal {
   subject: PropertySubject;
@@ -821,7 +823,8 @@ export class VehicleEditingSession {
       }
       const result = answer.result as { subject?: PropertySubject | null };
       const selection = history && result.subject !== undefined ? result.subject : selected;
-      this.publish({ ...clearedFeedback, ...(await this.readProject(selection)) });
+      this.publish({ ...clearedFeedback, ...(await this.readProject(selection)),
+        ...(history && { editRefusal: null }) });
       applied = { revision: openSession(answer).revision, report: readCommandReport(answer.result) };
     }).then(() => applied);
   }

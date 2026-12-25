@@ -188,8 +188,8 @@ export type PropertyValue =
   | { valueKind: 'element_name'; value: string | null }
   | { valueKind: 'element_reference'; referencedKinds: string[]; candidates: ElementReference[]; optional: boolean; value: string | null }
   | ({ valueKind: 'token'; value: string | null } & TokenChoices)
-  | { valueKind: 'reference_number_rows'; editable: false;
-      rowFields: string[]; rowFieldTitles: ItemTitles; value: ReferenceNumberRow[] | null }
+  | { valueKind: 'reference_number_rows'; referencedKinds: string[]; candidates: ElementReference[];
+      rowFields: [string, string]; rowFieldTitles: ItemTitles; value: ReferenceNumberRow[] | null }
   | { valueKind: typeof curveValueKind; rowFields: string[]; rowFieldTitles: ItemTitles; value: CurvePoint[] | null }
   /** A text shown as it is: never an element's own name and never a reference. */
   | { valueKind: 'text'; value: string | null };
@@ -596,9 +596,10 @@ function propertyDescription(property: unknown): PropertyDescription {
     }
     case 'reference_number_rows': {
       const rowFields = texts(field(property, 'row_fields', name), name);
-      if (rowFields.length !== 2 || described.editable)
-        throw new Error('Expected two read-only columns for ' + name);
-      return { ...described, valueKind, editable: false, rowFields,
+      if (rowFields.length !== 2) throw new Error('Expected two columns for ' + name);
+      return { ...described, valueKind, rowFields: [rowFields[0]!, rowFields[1]!],
+        referencedKinds: texts(field(property, 'referenced_kinds', name), name),
+        candidates: elementList(field(property, 'candidates', name), name),
         rowFieldTitles: readItemTitles(property, 'row_field_titles', rowFields, name) };
     }
     case curveValueKind: {
@@ -627,7 +628,7 @@ function propertyReading(property: unknown): PropertyReading {
     case 'text':
       return { ...description, value: nullable(value, (present) => text(present, what)) };
     case 'reference_number_rows': {
-      const [reference, amount] = description.rowFields as [string, string];
+      const [reference, amount] = description.rowFields;
       return { ...description, value: nullable(value, (present) =>
         list(present, what).map((row) => ({
           [reference]: text(field(row, reference, what), what),

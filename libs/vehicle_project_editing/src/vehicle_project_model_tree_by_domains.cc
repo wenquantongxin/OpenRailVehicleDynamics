@@ -354,7 +354,7 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
         constraints.children.push_back(
             ElementRow(keys, {vehicle_project::ConstraintKind(record), record.name}));
     });
-    for (const auto kind : internal::kCreatableConstraintKinds)
+    for (const auto kind : internal::kConstraintKinds)
         constraints.creates.push_back({.kind = kind});
     rows.push_back(std::move(constraints));
 }

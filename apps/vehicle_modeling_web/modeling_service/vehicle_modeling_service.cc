@@ -127,9 +127,10 @@
 //      "referenced_kinds": [<element kind>, ...], "optional": <bool>, "candidates": [<element>, ...],
 //      "choices": ["<token>", ...], "choice_titles": {"<token>": <title>, ...},
 //      "row_fields": ["<field name>", ...], "row_field_titles": {"<field name>": <title>, ...}}
-//   where referenced_kinds, optional and candidates are given only for an
-//   element_reference, choices only for a token (color_swatches: true for a palette)
-//   and row_fields only for a curve or reference_number_rows. Each property's value
+//   References and reference_number_rows supply referenced_kinds and candidates
+//   relative to the declaring model. Only element_reference supplies optional.
+//   Tokens supply choices (color_swatches: true for a palette). Curves and
+//   reference_number_rows supply row_fields and row_field_titles. Each property's value
 //   follows its value kind:
 //     number             a JSON number; a count held as an integer is one
 //     vector3            a vector
@@ -149,7 +150,8 @@
 //     token              a string, one of choices: a force element's axis, a
 //                        wheel's side, a value of an enumeration
 //     reference_number_rows
-//                        read-only rows with a reference and a number, in row_fields order
+//                        array of rows, each with a required reference and a number
+//                        in row_fields order. One edit replaces all rows together.
 //     saturated_piecewise_linear_damper_curve
 //                        [{"<row field>": <number>, ...}, ...], each row
 //                        giving every one of row_fields; possibly empty
@@ -457,7 +459,10 @@
 //     with a track, and wheel and contact_computation only with a contact record.
 //     The property must be editable. Numbers must be finite, including a rotation's three
 //     angles. A reference names an element of one of its referenced_kinds or, where optional,
-//     none. A token is one of its choices, and a new name is not empty and taken by no other
+//     none. Coupling terms name distinct revolute or prismatic joints in this model or
+//     descendants. At least one coefficient must be nonzero. A refusal identifies the
+//     property and counts rows from one. A token is one of its choices.
+//     A new name is not empty and taken by no other
 //     element of the element's name space. Renaming changes every reference to the element and its
 //     group memberships, its initial state and, for a body, its wheel-pair reference and visual
 //     parts. References the project already holds and physical plausibility are judged by check.
@@ -472,8 +477,8 @@
 //     Appends a new element to its kind's records: the record's default value
 //     with this name and the given properties, each read and checked as
 //     set_property reads and checks it. properties is required and may be
-//     empty: it may leave any property out, except a reference that cannot
-//     name none, and cannot hold the element's own name or a property that is
+//     empty. Required references and coupling terms must be supplied.
+//     It cannot hold the element's own name or a property that is
 //     not editable. The name is refused as a rename's would be. contact_carrier
 //     and contact_interface need the project to have a contact record. A joint
 //     kind is refused: a joint is created only as a rigid body's attachment.
@@ -958,8 +963,22 @@ std::expected<PropertyValue, std::string> DecodePropertyValue(
                 return PropertyToken{value.get<std::string>()};
             }
             return std::unexpected(property + " takes a string");
-        case PropertyValueKind::kReferenceNumberRows:
-            return std::unexpected(property + " is read-only");
+        case PropertyValueKind::kReferenceNumberRows: {
+            if (!value.is_array())
+                return std::unexpected(property + " takes an array of rows");
+            ReferenceNumberRows terms;
+            for (const auto& row : value) {
+                const auto joint = row.find("joint_name");
+                const auto coefficient = row.find("coefficient");
+                if (joint == row.end() || !joint->is_string() || coefficient == row.end() ||
+                    !coefficient->is_number()) {
+                    return std::unexpected(property + " row " + std::to_string(terms.size() + 1) +
+                                           " takes a joint name and a numeric coefficient");
+                }
+                terms.push_back({joint->get<std::string>(), coefficient->get<double>()});
+            }
+            return terms;
+        }
         case PropertyValueKind::kSaturatedPiecewiseLinearDamperCurve: {
             const auto is_row = [&description](const Json& row) {
                 return row.is_object() &&
@@ -1041,13 +1060,14 @@ Json EncodeDescription(const PropertyDescription& description) {
             titles.push_back(EncodeTitle(title));
         }
     }
-    if (description.value_kind == PropertyValueKind::kElementReference) {
+    if (!description.referenced_kinds.empty()) {
         Json referenced_kinds = Json::array();
         for (const ElementKind kind : description.referenced_kinds) {
             referenced_kinds.push_back(NameOfElementKind(kind));
         }
         encoded["referenced_kinds"] = std::move(referenced_kinds);
-        encoded["optional"] = description.may_name_none;
+        if (description.value_kind == PropertyValueKind::kElementReference)
+            encoded["optional"] = description.may_name_none;
     }
     if (description.value_kind == PropertyValueKind::kToken) {
         Json choices = Json::array();
@@ -1113,9 +1133,9 @@ Json EncodeAttachmentDescription(const RigidBodyAttachmentDescription& descripti
 Json DescribeModelProperty(const PropertyDescription& property, const VehicleProject& project,
                            const std::string& owner) {
     auto encoded = EncodeDescription(property);
-    if (property.value_kind == PropertyValueKind::kElementReference)
-        encoded["candidates"] = EncodeElements(orvd::vehicle_project_editing::ReferenceCandidates(
-            project, owner, property.referenced_kinds, property.frame_use));
+    if (!property.referenced_kinds.empty())
+        encoded["candidates"] = EncodeElements(
+            orvd::vehicle_project_editing::ReferenceCandidates(project, owner, property));
     return encoded;
 }
 

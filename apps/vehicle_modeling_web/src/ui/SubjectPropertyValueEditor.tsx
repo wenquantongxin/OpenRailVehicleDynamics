@@ -1,6 +1,7 @@
 import { curveValueKind, type ElementKindDescription, type PropertyReading, type PropertySubject } from '../service/vehicle_modeling_service_protocol.ts';
 import type { EditRefusal, SetProperty } from '../session/vehicle_editing_session.ts';
 import { titleText } from './BilingualTitleText.tsx';
+import { ReferenceNumberPropertyEditor } from './ReferenceNumberPropertyEditor.tsx';
 import { CurvePropertyEditor } from './CurvePropertyEditor.tsx';
 import { ElementReferencePropertyEditor } from './ElementReferencePropertyEditor.tsx';
 import { NumberAndVectorPropertyEditor } from './NumberAndVectorPropertyEditor.tsx';
@@ -47,6 +48,11 @@ export function SubjectPropertyValueEditor(props: SubjectPropertyRowProps) {
       return <ElementReferencePropertyEditor {...committing} frozen={frozen} description={property} value={property.value} elements={property.candidates} kinds={props.kinds} />;
     case 'token':
       return <TokenPropertyEditor {...committing} frozen={frozen} propertyName={property.name} label={titleText(property.title)} description={property} value={property.value} />;
+    case 'reference_number_rows':
+      // Undo or redo can replace this table while a refused draft is still on screen.
+      return <ReferenceNumberPropertyEditor key={JSON.stringify(property.value)}
+        {...committing} frozen={frozen} property={property} kinds={props.kinds}
+        onDismissRefusal={props.onDismissRefusal} />;
     case curveValueKind:
       return <CurvePropertyEditor {...typing} frozen={frozen} rowFields={property.rowFields} titles={property.rowFieldTitles} current={property.value ?? []} />;
     case 'rotation':

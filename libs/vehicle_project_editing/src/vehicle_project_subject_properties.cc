@@ -78,16 +78,13 @@ PropertyDescription DescribeMember(std::string_view name, internal::TextMember<R
     return Described(name, PropertyValueKind::kText);
 }
 
-template <typename Record>
-PropertyDescription DescribeMember(std::string_view name,
-                                   const ReferenceMember<Record, ReferenceNumberRows>&) {
-    return {.name = name, .value_kind = PropertyValueKind::kReferenceNumberRows};
-}
-
 template <typename Record, typename Name>
 PropertyDescription DescribeMember(std::string_view name,
                                    const ReferenceMember<Record, Name>& reference) {
-    PropertyDescription description = Described(name, PropertyValueKind::kElementReference);
+    constexpr auto kind = std::is_same_v<Name, ReferenceNumberRows>
+                              ? PropertyValueKind::kReferenceNumberRows
+                              : PropertyValueKind::kElementReference;
+    PropertyDescription description = Described(name, kind);
     description.referenced_kinds = reference.referenced_kinds;
     description.frame_use = reference.frame_use;
     description.may_name_none = std::is_same_v<Name, std::optional<std::string>>;
@@ -542,18 +539,27 @@ std::vector<std::string> CollectElementNames(const VehicleProject& project, Elem
     });
 }
 
-std::vector<ElementReference> ReferenceCandidates(const VehicleProject& project, const std::string& owner,
-                                                 std::span<const ElementKind> kinds,
-                                                 std::optional<configuration::FrameUse> frame_use) {
-    if (frame_use)
-        return FrameCandidates(project, owner, *frame_use);
+std::vector<ElementReference> ReferenceCandidates(const VehicleProject& project,
+                                                 const std::string& owner,
+                                                 const PropertyDescription& property) {
+    if (property.frame_use)
+        return FrameCandidates(project, owner, *property.frame_use);
     const auto collect = [&](const auto& model) {
         std::vector<ElementReference> candidates;
-        for (const auto kind : kinds)
-            VisitElementKind(kind, [&]<typename Kind>(Kind) {
-                if (const auto* records = Kind::Records(model))
-                    for (const auto& record : *records)
-                        candidates.push_back({kind, record.*Kind::kElementName});
+        const auto append = [&](const auto& level, const std::string& path) {
+            for (const auto kind : property.referenced_kinds)
+                VisitElementKind(kind, [&]<typename Kind>(Kind) {
+                    if (const auto* records = Kind::Records(level))
+                        for (const auto& record : *records)
+                            candidates.push_back({kind, vehicle_project::SubsystemObjectAddress(
+                                                           path, record.*Kind::kElementName)});
+                });
+        };
+        append(model, {});
+        if (property.value_kind == PropertyValueKind::kReferenceNumberRows)
+            vehicle_project::VisitSubsystemInstances(model, [&](const auto& instance,
+                                                                const auto& path) {
+                append(instance.model, path);
             });
         return candidates;
     };

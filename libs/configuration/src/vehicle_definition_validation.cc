@@ -152,28 +152,40 @@ bool HasSingleCoordinateJoint(const VehicleDefinition& vehicle, const std::strin
                                  &VehiclePrismaticJointDefinition::name);
 }
 
+std::optional<CouplingTermsError> CheckCouplingTerms(
+    std::span<const VehicleCoordinateCouplingTermDefinition> terms,
+    const std::function<bool(const std::string&)>& names_single_coordinate_joint) {
+    std::unordered_set<std::string> joints;
+    bool nonzero = false;
+    for (std::size_t i = 0; i < terms.size(); ++i) {
+        const auto& term = terms[i];
+        if (!names_single_coordinate_joint(term.joint_name))
+            return CouplingTermsError{i, "joint_name", "'" + term.joint_name +
+                                          "' must name a revolute or prismatic joint"};
+        if (!joints.insert(term.joint_name).second)
+            return CouplingTermsError{i, "joint_name", "repeats joint '" + term.joint_name + "'"};
+        if (!std::isfinite(term.coefficient))
+            return CouplingTermsError{i, "coefficient", "must be finite"};
+        if (term.coefficient != 0.0) nonzero = true;
+    }
+    if (!nonzero)
+        return CouplingTermsError{{}, {}, "must include at least one nonzero coefficient"};
+    return {};
+}
+
 void RequireCoordinateCoupling(
     const VehicleCoordinateCouplingDefinition& coupling, const std::string& path,
     const std::function<bool(const std::string&)>& names_single_coordinate_joint) {
-    const auto refuse = [&](const std::string& reason, const char* field = "terms") {
+    if (!std::isfinite(coupling.constant))
         throw RecordValidationError(typeid(coupling), coupling.name,
-                                    path + "." + field + reason, field);
-    };
-    if (!std::isfinite(coupling.constant)) refuse(" must be finite", "constant");
-    std::unordered_set<std::string> joints;
-    bool nonzero = false;
-    for (std::size_t i = 0; i < coupling.terms.size(); ++i) {
-        const auto& term = coupling.terms[i];
-        const auto row = "[" + std::to_string(i) + "]";
-        if (!names_single_coordinate_joint(term.joint_name))
-            refuse(row + ".joint_name '" + term.joint_name +
-                   "' must name a revolute or prismatic joint");
-        if (!joints.insert(term.joint_name).second)
-            refuse(row + ".joint_name repeats joint '" + term.joint_name + "'");
-        if (!std::isfinite(term.coefficient)) refuse(row + ".coefficient must be finite");
-        if (term.coefficient != 0.0) nonzero = true;
+                                    path + ".constant must be finite", "constant");
+    if (auto error = CheckCouplingTerms(coupling.terms, names_single_coordinate_joint)) {
+        auto location = path + ".terms";
+        if (error->index)
+            location += "[" + std::to_string(*error->index) + "]." + std::string(error->member);
+        throw RecordValidationError(typeid(coupling), coupling.name,
+                                    location + " " + error->reason, "terms");
     }
-    if (!nonzero) refuse(" must include at least one nonzero coefficient");
 }
 
 void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehicle,

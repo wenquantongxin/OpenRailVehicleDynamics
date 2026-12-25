@@ -1,4 +1,5 @@
 import { curveValueKind, subjectElement, type AttachmentDescription, type ElementKindDescription, type PropertyReading, type Refusal } from '../service/vehicle_modeling_service_protocol.ts';
+import { rowEntriesOf } from './reference_number_row_entries.ts';
 import { curveEntryOf } from './editable_curve_table_rules.ts';
 import { blankEntries, type FormEntries, type FormEntry } from './element_creation_form_rules.ts';
 
@@ -49,6 +50,8 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
       return kept.valueKind === 'element_reference' ? { ...blank, chosen: kept.chosen } : blank;
     case 'token':
       return kept.valueKind === 'token' && kept.chosen !== undefined && blank.description.choices.includes(kept.chosen) ? { ...blank, chosen: kept.chosen } : blank;
+    case 'reference_number_rows':
+      return kept.valueKind === blank.valueKind ? { ...blank, rows: kept.rows } : blank;
     case curveValueKind:
       return kept.valueKind === curveValueKind && kept.rowFields.join() === blank.rowFields.join() ? { ...blank, rows: kept.rows } : blank;
   }
@@ -58,7 +61,8 @@ function carriedEntry(blank: FormEntry, kept: FormEntry): FormEntry {
 function entryOfReading(reading: PropertyReading): FormEntry | null {
   switch (reading.valueKind) {
     case 'reference_number_rows':
-      return null;
+      return reading.value === null ? null : { valueKind: reading.valueKind,
+        description: reading, rows: rowEntriesOf(reading.value, reading.rowFields) };
     case 'number':
       return reading.value === null ? null : { valueKind: 'number', texts: [String(reading.value)] };
     case 'vector3':

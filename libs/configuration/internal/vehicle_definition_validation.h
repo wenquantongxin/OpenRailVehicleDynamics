@@ -1,7 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "orvd/configuration/vehicle_definition.h"
 
@@ -17,6 +21,18 @@ void RequireTyreBodyReference(const VehicleDefinition& vehicle,
                               const std::string& path);
 
 bool HasSingleCoordinateJoint(const VehicleDefinition& vehicle, const std::string& name);
+
+// File diagnostics use the zero-based index and member name. An editor
+// numbers rows from one. No index means the whole list is at fault.
+struct CouplingTermsError {
+    std::optional<std::size_t> index;
+    std::string_view member;
+    std::string reason;
+};
+
+std::optional<CouplingTermsError> CheckCouplingTerms(
+    std::span<const VehicleCoordinateCouplingTermDefinition> terms,
+    const std::function<bool(const std::string&)>& names_single_coordinate_joint);
 
 // The declaring instance supplies the scope in which a term names a joint.
 void RequireCoordinateCoupling(
