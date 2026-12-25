@@ -106,7 +106,8 @@ void CheckWhatIsHeld() {
     auto context = model.CreateDefaultContext();
     const auto calc_errors = [&](HeldRotation held, const Matrix3d& turn) -> VectorXd {
         const MultibodyConstraints constraints(
-            model, {{"held", model.world_frame(), model.body_frame(body), {}, held}});
+            model, {FramePairConstraint{"held", model.world_frame(), model.body_frame(body), {},
+                                        held}});
         ConstraintWorkspace workspace(constraints);
         VectorXd positions = context->generalized_positions();
         const Eigen::Quaterniond quaternion(turn);
@@ -137,7 +138,8 @@ void CheckWhatIsHeld() {
     // Held altogether, a body that follows is turned back from any angle, though the sines that
     // hold it also vanish half a turn off. There it does not pass for closed.
     const MultibodyConstraints constraints(
-        model, {{"held", model.world_frame(), model.body_frame(body), {}, kEverything}});
+        model, {FramePairConstraint{"held", model.world_frame(), model.body_frame(body), {},
+                                    kEverything}});
     ConstraintWorkspace workspace(constraints);
     const auto assemble = [&](const Matrix3d& turn, std::span<const CoordinateOwner> followers) {
         VectorXd positions = context->generalized_positions();
@@ -162,7 +164,8 @@ void CheckWhatIsHeld() {
     // A spin is stated about the axes of its body. Whether fitting it is rounding goes by how
     // long the change is, not by its parts along the axes of the world.
     const MultibodyConstraints upright(
-        model, {{"held", model.world_frame(), model.body_frame(body), {}, kZAxesParallel}});
+        model, {FramePairConstraint{"held", model.world_frame(), model.body_frame(body), {},
+                                    kZAxesParallel}});
     ConstraintWorkspace upright_workspace(upright);
     VectorXd positions = context->generalized_positions();
     positions.head<4>() = Eigen::Vector4d::UnitX();
@@ -231,7 +234,7 @@ void CheckJointsRestatedAsConstraints(unsigned seed) {
     constexpr int kBodyCount = 7;
     MultibodyModel tree, loose;
     std::vector<RigidBodyHandle> tree_bodies, loose_bodies;
-    std::vector<FramePairConstraint> restated;
+    std::vector<Constraint> restated;
     for (int i = 0; i < kBodyCount; ++i) {
         const std::string name = std::to_string(i);
         const auto inertia = random.Inertia();
@@ -360,9 +363,11 @@ void CheckLightRodBetweenHeavyBodies() {
         return model.AddFixedFrame(name, bodies[1], {Matrix3d::Identity(), {x, 0.0, 0.0}});
     };
     const std::array<bool, 3> all{true, true, true};
-    const std::vector<FramePairConstraint> balls{
-        {"left", model.body_frame(bodies[0]), end_of_rod("left_end", -0.5), all},
-        {"right", end_of_rod("right_end", 0.5), model.body_frame(bodies[2]), all}};
+    const std::vector<Constraint> balls{
+        FramePairConstraint{
+            "left", model.body_frame(bodies[0]), end_of_rod("left_end", -0.5), all},
+        FramePairConstraint{
+            "right", end_of_rod("right_end", 0.5), model.body_frame(bodies[2]), all}};
     model.Finalize();
     auto context = model.CreateDefaultContext();
     VectorXd positions = context->generalized_positions();
@@ -425,7 +430,7 @@ struct Linkage {
         model.SetGravityVector({0.0, -9.81, 0.0});
         model.Finalize();
         constraints = std::make_unique<MultibodyConstraints>(
-            model, std::vector{FramePairConstraint{
+            model, std::vector<Constraint>{FramePairConstraint{
                        "pin", pin, end, {true, true, holds_all},
                        holds_all ? HeldRotation::kZAxesParallel : HeldRotation::kNothing}});
         workspace = std::make_unique<ConstraintWorkspace>(*constraints);
@@ -544,7 +549,8 @@ void CheckStarts() {
             {Matrix3d::Identity(), {length * std::cos(held_angle), 0.0, 0.0}});
         model.Finalize();
         const MultibodyConstraints constraints(
-            model, {{"abscissa", held_at, end, {true, false, false}, HeldRotation::kNothing}});
+            model, {FramePairConstraint{"abscissa", held_at, end, {true, false, false},
+                                        HeldRotation::kNothing}});
         ConstraintWorkspace workspace(constraints);
         const auto context = model.CreateDefaultContext();
         model.SetGeneralizedState(context.get(), VectorXd::Constant(1, stated_angle),
@@ -655,14 +661,14 @@ struct Sliders {
                                                      model.body_frame(bodies.back()), directions[i],
                                                      0.0));
         }
-        std::vector<FramePairConstraint> pairs;
+        std::vector<Constraint> pairs;
         for (const auto& [first, second, angle] : held) {
             const std::string name = "pair" + std::to_string(pairs.size());
             const Eigen::AngleAxisd turn(angle, Vector3d::UnitZ());
             const auto frame = model.AddFixedFrame(name, bodies[first],
                                                    {turn.toRotationMatrix(), Vector3d::Zero()});
-            pairs.push_back(
-                {name, frame, model.body_frame(bodies[second]), {true, false, false}});
+            pairs.push_back(FramePairConstraint{
+                name, frame, model.body_frame(bodies[second]), {true, false, false}});
         }
         model.Finalize();
         constraints = std::make_unique<MultibodyConstraints>(model, pairs);
@@ -711,7 +717,8 @@ void CheckStatedAnglesOfBallJoint() {
     auto context = model.CreateDefaultContext();
     model.SetGeneralizedPositions(context.get(), Vector3d(7e-4, 1.5, 7e-4));
     const MultibodyConstraints constraints(
-        model, {{"held", place, model.body_frame(body), {}, HeldRotation::kEverything}});
+        model, {FramePairConstraint{"held", place, model.body_frame(body), {},
+                                    HeldRotation::kEverything}});
     ConstraintWorkspace workspace(constraints);
     ExpectThrows<std::invalid_argument>(
         [&] { constraints.AssemblePositions({}, *context, workspace); },
@@ -776,7 +783,8 @@ void CheckSingularPositions() {
     const auto on_slider = model.AddFixedFrame("on_slider", slider, {Matrix3d::Identity(), -along});
     model.Finalize();
     const MultibodyConstraints constraints(
-        model, {{"held", on_table, on_slider, {true, false, false}, HeldRotation::kNothing}});
+        model, {FramePairConstraint{"held", on_table, on_slider, {true, false, false},
+                                    HeldRotation::kNothing}});
     ConstraintWorkspace workspace(constraints);
     const auto context = model.CreateDefaultContext();
     const auto table_at = [&](double angle) {

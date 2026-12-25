@@ -7,8 +7,8 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/multibody_constraints/constraint.h"
 #include "orvd/multibody_constraints/constraint_failure.h"
-#include "orvd/multibody_constraints/frame_pair_constraint.h"
 #include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::multibody_constraints {
@@ -40,7 +40,7 @@ class ConstraintWorkspace final {
     // What later positions are compared with to tell how close they are to a singular one, where
     // equations stop being independent. Geometry alone decides, whatever the masses are.
     struct IndependenceAtStart {
-        // One over the fastest motion between the two frames an equation holds.
+        // One over the fastest motion an equation can hold.
         Eigen::VectorXd equation_scales;
         // Of S, where v^T S v adds up the squared speeds of all bodies, one radian counted as a
         // metre.
@@ -52,7 +52,7 @@ class ConstraintWorkspace final {
     Eigen::VectorXd position_errors_, acceleration_biases_, multipliers_;
     Eigen::MatrixXd velocity_jacobian_;
     Eigen::VectorXd rounding_errors_;   // Of the position errors, larger far from the world origin.
-    Eigen::VectorXd largest_row_sizes_;  // Of the Jacobian, in the direction its frames move most.
+    Eigen::VectorXd largest_row_sizes_;  // Jacobian row sizes in the most responsive direction.
 
     Eigen::VectorXd zero_velocity_derivatives_, equation_rates_, velocity_change_, positions_;
     Eigen::MatrixXd body_angular_accelerations_, body_origin_accelerations_;  // 3 x bodies
@@ -99,7 +99,7 @@ class MultibodyConstraints final {
     // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
     // or, naming the constraint, when its frames belong to one body or it holds nothing.
     MultibodyConstraints(const multibody_model::MultibodyModel& model,
-                         std::vector<FramePairConstraint> constraints);
+                         std::vector<Constraint> constraints);
 
     [[nodiscard]] const multibody_model::MultibodyModel& model() const { return *model_; }
     [[nodiscard]] int equation_count() const { return static_cast<int>(equation_names_.size()); }
@@ -202,17 +202,57 @@ class MultibodyConstraints final {
   private:
     struct ConstraintEnd {
         std::optional<multibody_model::RigidBodyHandle> body;  // None in the world.
-        int body_index{-1};
+        int body_index;
     };
-    struct ResolvedConstraint {
+    struct ResolvedFramePair {
         FramePairConstraint stated;
         ConstraintEnd first, second;
-        int first_row{}, translation_count{}, row_count{};
+        int translation_count;
+    };
+    using ResolvedEquations = std::variant<ResolvedFramePair>;
+    struct EquationRows {
+        int first, count;
+    };
+    struct ResolvedConstraint {
+        ResolvedEquations equations;
+        EquationRows rows;
     };
 
-    // How the second body moves against the first at a point, the origin of the second frame.
+    // One visit per declaration, with all its rows together in declaration order.
+    template <typename Action>
+    void ForEachConstraint(Action action) const {
+        for (const auto& constraint : constraints_)
+            std::visit([&](const auto& equations) { action(equations, constraint.rows); },
+                       constraint.equations);
+    }
+
+    // Resolve appends the equation names in the order in which CalcRows fills their rows.
+    ResolvedFramePair Resolve(FramePairConstraint stated,
+                              const multibody_model::MultibodyEvaluationContext& context);
+    void CalcRows(const ResolvedFramePair& pair, EquationRows rows,
+                  const multibody_model::MultibodyEvaluationContext& context,
+                  ConstraintWorkspace& workspace, bool assembling) const;
+    void AppendHeldPoints(const ResolvedFramePair& pair, int body_index,
+                          const multibody_model::MultibodyEvaluationContext& context,
+                          std::vector<Eigen::Vector3d>& points) const;
+    void SetEquationScales(const ResolvedFramePair& pair, EquationRows rows,
+                           const multibody_model::MultibodyEvaluationContext& context,
+                           ConstraintWorkspace& workspace) const;
+    [[nodiscard]] ConstraintReaction CalcReaction(
+        const ResolvedFramePair& pair, const multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::Ref<const Eigen::VectorXd>& multipliers) const;
+    void AppendBodyWrenches(const ResolvedFramePair& pair,
+                            const multibody_model::MultibodyEvaluationContext& context,
+                            const ConstraintReaction& reaction,
+                            std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
+    // Estimated departure of the measured Jacobian from quadratic interpolation over this step.
+    [[nodiscard]] double EstimateJacobianRemainder(
+        multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::Ref<const Eigen::VectorXd>& from) const;
+
+    // How the second body moves against the first at the same point in space.
     void CalcRelativeJacobians(const multibody_model::MultibodyEvaluationContext& context,
-                               const ResolvedConstraint& constraint,
+                               const ConstraintEnd& first, const ConstraintEnd& second,
                                const Eigen::Vector3d& point_in_world,
                                ConstraintWorkspace& workspace) const;
     void FactorResponse(const multibody_model::MultibodyEvaluationContext& context,
@@ -223,26 +263,19 @@ class MultibodyConstraints final {
     // quaternion keeps its length.
     void MovePositions(multibody_model::MultibodyEvaluationContext& context,
                        ConstraintWorkspace& workspace) const;
-    // As CalcEquations, with rotations that are held altogether measured by their angle or not.
+    // During assembly the stated position can be far from a closed one.
     void CalcEquations(const multibody_model::MultibodyEvaluationContext& context,
-                       ConstraintWorkspace& workspace, bool by_angle) const;
+                       ConstraintWorkspace& workspace, bool assembling) const;
     // As ClosePositions, but returns false where that throws for positions that do not close.
-    // A start is closed with whole rotations measured by their angle: by their sines, half a turn
-    // off passes for closed, and a quarter turn off for an equation that says nothing.
     bool TryClosePositions(multibody_model::MultibodyEvaluationContext& context,
-                           ConstraintWorkspace& workspace, bool by_angle) const;
+                           ConstraintWorkspace& workspace, bool assembling) const;
     // Moves these velocities' positions alone until the equations are closed, every step leaving
     // them less open than the one before. Returns false when they do not close, at the positions
-    // it found least open, whose errors by angle are then in the workspace.
+    // it found least open, whose assembly errors are then in the workspace.
     bool CloseByFollowers(const std::vector<int>& following,
                           multibody_model::MultibodyEvaluationContext& context,
                           ConstraintWorkspace& workspace) const;
-    // By how much the body that turned most has turned since these positions, in radians. For
-    // short ways: joints are taken to point as they do at the end.
-    [[nodiscard]] double CalcLargestTurn(multibody_model::MultibodyEvaluationContext& context,
-                                         const Eigen::Ref<const Eigen::VectorXd>& from) const;
-    // The Jacobian with every row measured by the motion its frames could have against one another
-    // at the start.
+    // The Jacobian with every row measured by the motion it could hold at the start.
     [[nodiscard]] static Eigen::MatrixXd MeasureJacobian(const ConstraintWorkspace& workspace);
     // Those with a large part in a combination of equations.
     [[nodiscard]] std::string NameEquations(const Eigen::VectorXd& combination) const;

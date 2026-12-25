@@ -1,12 +1,10 @@
 #include "orvd/multibody_constraints/multibody_constraints.h"
 
-#include <algorithm>
 #include <format>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 
-#include "frame_pair_equations.h"
 #include "orvd/multibody_constraints/constraint_failure.h"
 
 namespace orvd::multibody_constraints {
@@ -14,7 +12,6 @@ namespace orvd::multibody_constraints {
 using Eigen::MatrixXd;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
-using multibody_model::FrameHandle;
 using multibody_model::MultibodyEvaluationContext;
 using multibody_model::MultibodyModel;
 
@@ -44,37 +41,19 @@ ConstraintWorkspace::ConstraintWorkspace(const MultibodyConstraints& constraints
 }
 
 MultibodyConstraints::MultibodyConstraints(const MultibodyModel& model,
-                                           std::vector<FramePairConstraint> constraints)
+                                           std::vector<Constraint> constraints)
     : model_(&model) {
     if (model.num_generalized_velocities() == 0)
         throw std::invalid_argument(
             "multibody constraints: the joints leave no motion for constraints to hold");
     const auto context = model.CreateDefaultContext();
-    const auto resolve = [&](FrameHandle frame) {
-        ConstraintEnd end;
-        if (const auto origin = model.CalcFrameOriginAsBodyFixedPoint(*context, frame)) {
-            end.body = origin->body;
-            for (int body_index = 0; body_index < model.num_rigid_bodies(); ++body_index)
-                if (model.GetRigidBody(body_index) == origin->body) end.body_index = body_index;
-        }
-        return end;
-    };
-    for (const FramePairConstraint& constraint : constraints) {
-        const ConstraintEnd first = resolve(constraint.first_frame);
-        const ConstraintEnd second = resolve(constraint.second_frame);
-        if (first.body_index == second.body_index)
-            throw std::invalid_argument(std::format(
-                "multibody constraints: both frames of '{}' belong to one body", constraint.name));
-        const auto held = NameHeldDirections(constraint);
-        if (held.empty())
-            throw std::invalid_argument(
-                std::format("multibody constraints: '{}' holds nothing", constraint.name));
-        constraints_.push_back(
-            {constraint, first, second, equation_count(),
-             static_cast<int>(std::ranges::count(constraint.origins_held_along, true)),
-             static_cast<int>(held.size())});
-        for (const std::string& direction : held)
-            equation_names_.push_back(constraint.name + " " + direction);
+    constraints_.reserve(constraints.size());
+    for (Constraint& declaration : constraints) {
+        const int first = equation_count();
+        auto equations = std::visit(
+            [&](auto& stated) -> ResolvedEquations { return Resolve(std::move(stated), *context); },
+            declaration);
+        constraints_.push_back({std::move(equations), {first, equation_count() - first}});
     }
 }
 
@@ -84,56 +63,22 @@ void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& conte
 }
 
 void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
-                                         ConstraintWorkspace& workspace, bool by_angle) const {
+                                         ConstraintWorkspace& workspace, bool assembling) const {
     model_->CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
         context, workspace.zero_velocity_derivatives_, &workspace.body_angular_accelerations_,
         &workspace.body_origin_accelerations_);
-    const auto calc_motion = [&](const ConstraintEnd& end) -> BodyMotion {
-        if (!end.body) return {};
-        const auto velocity =
-            model_->CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(context, *end.body);
-        return {model_->CalcPoseInWorld(context, *end.body).translation(),
-                velocity.angular_velocity_radians_per_second(),
-                velocity.translational_velocity_at_frame_origin_meters_per_second(),
-                workspace.body_angular_accelerations_.col(end.body_index),
-                workspace.body_origin_accelerations_.col(end.body_index)};
-    };
-    for (const ResolvedConstraint& constraint : constraints_) {
-        const auto first = model_->CalcPoseInWorld(context, constraint.stated.first_frame);
-        const auto second = model_->CalcPoseInWorld(context, constraint.stated.second_frame);
-        CalcRelativeJacobians(context, constraint, second.translation(), workspace);
-        const double translation_rounding =
-            1e-13 + 8.0 * std::numeric_limits<double>::epsilon() *
-                        second.translation().lpNorm<Eigen::Infinity>();
-        const double point_motion = workspace.relative_point_jacobian_.norm();
-        const double angular_motion = workspace.relative_angular_jacobian_.norm();
-        const FramePairEquations described =
-            DescribeFramePair(constraint.stated, first, second, calc_motion(constraint.first),
-                              calc_motion(constraint.second), by_angle);
-        for (int i = 0; i < described.count; ++i) {
-            const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
-            const int row = constraint.first_row + i;
-            workspace.position_errors_[row] = equation.position_error;
-            workspace.acceleration_biases_[row] = equation.acceleration_bias;
-            workspace.velocity_jacobian_.row(row).noalias() =
-                equation.force_direction.transpose() * workspace.relative_point_jacobian_;
-            workspace.velocity_jacobian_.row(row).noalias() +=
-                equation.torque_direction.transpose() * workspace.relative_angular_jacobian_;
-            const bool holds_translation = i < constraint.translation_count;
-            workspace.rounding_errors_[row] = holds_translation ? translation_rounding : 1e-13;
-            workspace.largest_row_sizes_[row] = holds_translation ? point_motion : angular_motion;
-        }
-    }
+    ForEachConstraint([&](const auto& equations, EquationRows rows) {
+        CalcRows(equations, rows, context, workspace, assembling);
+    });
 }
 
-void MultibodyConstraints::CalcRelativeJacobians(const MultibodyEvaluationContext& context,
-                                                 const ResolvedConstraint& constraint,
-                                                 const Vector3d& point_in_world,
-                                                 ConstraintWorkspace& workspace) const {
+void MultibodyConstraints::CalcRelativeJacobians(
+    const MultibodyEvaluationContext& context, const ConstraintEnd& first,
+    const ConstraintEnd& second, const Vector3d& point_in_world,
+    ConstraintWorkspace& workspace) const {
     workspace.relative_angular_jacobian_.setZero();
     workspace.relative_point_jacobian_.setZero();
-    for (const auto& [end, sign] :
-         {std::pair{&constraint.first, -1.0}, std::pair{&constraint.second, 1.0}}) {
+    for (const auto& [end, sign] : {std::pair{&first, -1.0}, std::pair{&second, 1.0}}) {
         if (!end->body) continue;
         const auto body = model_->CalcPoseInWorld(context, *end->body);
         model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
@@ -162,8 +107,7 @@ void MultibodyConstraints::FactorResponse(const MultibodyEvaluationContext& cont
     workspace.mass_factor_.matrixL().solveInPlace(workspace.weighted_jacobian_);
     workspace.weighted_sizes_ = workspace.weighted_jacobian_.colwise().norm();
     workspace.orthogonal_.compute(workspace.weighted_jacobian_);
-    // An equation says nothing where its frames only move across the direction it holds, or where
-    // it adds nothing to those before it.
+    // Reject an equation that can hardly change or adds nothing to the rows before it.
     constexpr double kNegligible = 1e-12;
     for (Eigen::Index row = 0; row < equation_count(); ++row)
         if (row >= workspace.weighted_jacobian_.rows() ||
@@ -213,12 +157,13 @@ void MultibodyConstraints::ClosePositions(MultibodyEvaluationContext& context,
 }
 
 bool MultibodyConstraints::TryClosePositions(MultibodyEvaluationContext& context,
-                                             ConstraintWorkspace& workspace, bool by_angle) const {
+                                             ConstraintWorkspace& workspace,
+                                             bool assembling) const {
     constexpr int kMostSteps = 20;
     constexpr double kLongestStep = 0.5;
     double largest_before = std::numeric_limits<double>::infinity();
     for (int step = 0;; ++step) {
-        CalcEquations(context, workspace, by_angle);
+        CalcEquations(context, workspace, assembling);
         // As far as rounding lets them close. What is left open differently from one step of an
         // integrator to the next makes its solution jitter, the more the closer to a dead point.
         const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
@@ -271,40 +216,22 @@ void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
 std::vector<ConstraintReaction> MultibodyConstraints::CalcReactions(
     const MultibodyEvaluationContext& context, const VectorXd& multipliers) const {
     std::vector<ConstraintReaction> reactions;
-    for (const ResolvedConstraint& constraint : constraints_) {
-        ConstraintReaction& reaction = reactions.emplace_back(constraint.stated.name,
-                                                              Vector3d::Zero(), Vector3d::Zero());
-        const FramePairEquations described = DescribeFramePair(
-            constraint.stated, model_->CalcPoseInWorld(context, constraint.stated.first_frame),
-            model_->CalcPoseInWorld(context, constraint.stated.second_frame), {}, {});
-        for (int i = 0; i < described.count; ++i) {
-            const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
-            const double multiplier = multipliers[constraint.first_row + i];
-            reaction.force_in_world_newtons += multiplier * equation.force_direction;
-            reaction.torque_in_world_newton_metres += multiplier * equation.torque_direction;
-        }
-    }
+    reactions.reserve(constraints_.size());
+    ForEachConstraint([&](const auto& equations, EquationRows rows) {
+        reactions.push_back(
+            CalcReaction(equations, context, multipliers.segment(rows.first, rows.count)));
+    });
     return reactions;
 }
 
 void MultibodyConstraints::AppendBodyWrenches(
     const MultibodyEvaluationContext& context, const VectorXd& multipliers,
     std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const {
-    const auto reactions = CalcReactions(context, multipliers);
-    for (std::size_t i = 0; i < constraints_.size(); ++i) {
-        const Vector3d point =
-            model_->CalcPoseInWorld(context, constraints_[i].stated.second_frame).translation();
-        for (const auto& [end, sign] :
-             {std::pair{&constraints_[i].first, -1.0}, std::pair{&constraints_[i].second, 1.0}}) {
-            if (!end->body) continue;
-            const auto body = model_->CalcPoseInWorld(context, *end->body);
-            body_wrenches.push_back({*end->body,
-                                     body.rotation().transpose() * (point - body.translation()),
-                                     model_->world_frame(),
-                                     sign * reactions[i].torque_in_world_newton_metres,
-                                     sign * reactions[i].force_in_world_newtons});
-        }
-    }
+    ForEachConstraint([&](const auto& equations, EquationRows rows) {
+        const auto reaction =
+            CalcReaction(equations, context, multipliers.segment(rows.first, rows.count));
+        AppendBodyWrenches(equations, context, reaction, body_wrenches);
+    });
 }
 
 }  // namespace orvd::multibody_constraints

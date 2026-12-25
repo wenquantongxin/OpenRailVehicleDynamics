@@ -89,7 +89,7 @@ struct DeclaredMechanics {
 // are not yet combined with is refused at the first of them.
 std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
     const MechanicalAssemblyInput& input, const multibody_model::MultibodyModel& model) {
-    std::vector<multibody_constraints::FramePairConstraint> constraints;
+    std::vector<multibody_constraints::Constraint> constraints;
     const VehicleFramePairConstraintDefinition* first = nullptr;
     const auto append = [&](const VehicleDefinition& mechanics) {
         for (const auto& constraint : mechanics.frame_pair_constraints) {
@@ -97,10 +97,10 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
             const auto frame = [&](const std::string& name) {
                 return model.GetFrameByName(SolverObjectName(name));
             };
-            constraints.push_back({SolverObjectName(constraint.name),
-                                   frame(constraint.first_frame_name),
-                                   frame(constraint.second_frame_name),
-                                   constraint.origins_held_along, constraint.held_rotation});
+            constraints.push_back(multibody_constraints::FramePairConstraint{
+                SolverObjectName(constraint.name), frame(constraint.first_frame_name),
+                frame(constraint.second_frame_name), constraint.origins_held_along,
+                constraint.held_rotation});
         }
     };
     for (const auto& block : input.blocks) append(block.mechanics);

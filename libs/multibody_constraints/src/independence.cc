@@ -41,11 +41,9 @@ void MultibodyConstraints::RequireIndependentEquations(const MultibodyEvaluation
         const RigidBodyHandle body = model_->GetRigidBody(body_index);
         const auto pose = model_->CalcPoseInWorld(context, body);
         std::vector<Vector3d> points;
-        for (const ResolvedConstraint& constraint : constraints_)
-            if (constraint.first.body_index == body_index ||
-                constraint.second.body_index == body_index)
-                points.push_back(
-                    model_->CalcPoseInWorld(context, constraint.stated.second_frame).translation());
+        ForEachConstraint([&](const auto& equations, EquationRows) {
+            AppendHeldPoints(equations, body_index, context, points);
+        });
         if (points.empty()) points.push_back(pose.translation());
         for (const Vector3d& point : points) {
             model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
@@ -60,23 +58,10 @@ void MultibodyConstraints::RequireIndependentEquations(const MultibodyEvaluation
     auto& start = workspace.start_;
     start.squared_speeds.compute(squared_speeds);
 
-    const auto calc_scale = [&](MatrixXd motion) {
-        start.squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(motion);
-        const double fastest = motion.jacobiSvd().singularValues()[0];
-        return fastest > 1e-8 ? 1.0 / fastest : 1.0;  // The joints keep the frames together.
-    };
     start.equation_scales.resize(equation_count());
-    for (const ResolvedConstraint& constraint : constraints_) {
-        CalcRelativeJacobians(
-            context, constraint,
-            model_->CalcPoseInWorld(context, constraint.stated.second_frame).translation(),
-            workspace);
-        auto scales = start.equation_scales.segment(constraint.first_row, constraint.row_count);
-        scales.head(constraint.translation_count)
-            .setConstant(calc_scale(workspace.relative_point_jacobian_));
-        scales.tail(constraint.row_count - constraint.translation_count)
-            .setConstant(calc_scale(workspace.relative_angular_jacobian_));
-    }
+    ForEachConstraint([&](const auto& equations, EquationRows rows) {
+        SetEquationScales(equations, rows, context, workspace);
+    });
 
     // Equations that repeat others leave singular values of zero, or of the gap over the length of
     // the parts. Long chains have small ones too, but no sudden drop.
@@ -106,19 +91,14 @@ void MultibodyConstraints::CloseStateReachedFrom(
     if (!(CalcWeakest(end) > kClosestStepEnd * workspace.start_.weakest))
         throw ConstraintFailure("multibody constraints: a step ends next to a singular position");
 
-    // Equations of size one consist of products of up to three directions that turn with bodies.
-    // By (3/2 turn)^3 / (9 sqrt(3)) at most they are not what a polynomial of the second degree
-    // through both ends and the middle of the step gives. Beside the weakest that has to be small.
-    // An estimate: slides that move far in one step add to it, and so do equations that have grown
-    // since the start.
-    const double turn = CalcLargestTurn(context, closed_positions);
+    const double remainder = EstimateJacobianRemainder(context, closed_positions);
     const auto measure_at = [&](const VectorXd& positions) {
         model_->SetGeneralizedPositions(&context, positions);
         CalcEquations(context, workspace);
         return MeasureJacobian(workspace);
     };
     const MatrixXd middle = measure_at(0.5 * (closed_positions + closed));
-    if (!(0.22 * turn * turn * turn <= 0.4 * CalcWeakest(middle)))
+    if (!(remainder <= 0.4 * CalcWeakest(middle)))
         throw ConstraintFailure("multibody constraints: a step turns a body too far");
 
     // In terms of the equations in the middle, J J_middle^+ is I there and I + E at either end. On
@@ -141,26 +121,6 @@ void MultibodyConstraints::CloseStateReachedFrom(
 
     model_->SetGeneralizedPositions(&context, closed);
     CloseVelocities(context, workspace);
-}
-
-double MultibodyConstraints::CalcLargestTurn(MultibodyEvaluationContext& context,
-                                             const Eigen::Ref<const VectorXd>& from) const {
-    const VectorXd velocities = context.generalized_velocities();
-    VectorXd way(velocities.size());
-    model_->MapGeneralizedPositionDerivativesToVelocities(
-        context, context.generalized_positions() - from, &way);
-    // Bodies that take the way in a second turn at this rate.
-    model_->SetGeneralizedVelocities(&context, way);
-    double largest = 0.0;
-    for (int body_index = 0; body_index < model_->num_rigid_bodies(); ++body_index)
-        largest = std::max(largest,
-                           model_
-                               ->CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(
-                                   context, model_->GetRigidBody(body_index))
-                               .angular_velocity_radians_per_second()
-                               .norm());
-    model_->SetGeneralizedVelocities(&context, velocities);
-    return largest;
 }
 
 std::optional<std::string> MultibodyConstraints::DescribeSingularPosition(

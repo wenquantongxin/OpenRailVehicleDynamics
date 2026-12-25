@@ -143,8 +143,9 @@ struct FourBar {
         model.SetGravityVector({0.0, -stated.gravity, 0.0});
         model.Finalize();
         constraints = std::make_unique<MultibodyConstraints>(
-            model, std::vector{FramePairConstraint{"end_pin", coupler_end, rocker_end,
-                                                   {true, true, false}, HeldRotation::kNothing}});
+            model, std::vector<Constraint>{FramePairConstraint{
+                       "end_pin", coupler_end, rocker_end, {true, true, false},
+                       HeldRotation::kNothing}});
         const SystemAssemblyDescription description(model, {}, constraints.get());
         system = std::make_unique<SystemInstance>(description);
         plan = std::make_unique<CompiledSystemPlan>(*system);
