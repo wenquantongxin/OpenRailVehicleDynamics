@@ -396,8 +396,10 @@ class Core::Implementation final {
                    double initial_time_seconds,
                    Eigen::VectorXd initial_continuous_state,
                    double relative_tolerance,
-                   Eigen::VectorXd component_absolute_tolerances)
+                   Eigen::VectorXd component_absolute_tolerances,
+                   StepEndCorrector* corrector)
         : rhs_(&rhs),
+          corrector_(corrector),
           state_size_(RequirePositiveStateSize(rhs)),
           time_seconds_(initial_time_seconds),
           state_(std::move(initial_continuous_state)),
@@ -430,7 +432,8 @@ class Core::Implementation final {
           dense_endpoint_state_(state_size_),
           dense_coefficient_1_(state_size_),
           dense_coefficient_2_(state_size_),
-          dense_coefficient_3_(state_size_) {
+          dense_coefficient_3_(state_size_),
+          endpoint_correction_(corrector ? state_size_ : 0) {
         ValidateConstruction();
         const ToleranceTransformation tolerances(relative_tolerance);
         transformed_relative_tolerance_ = tolerances.relative();
@@ -594,6 +597,7 @@ class Core::Implementation final {
         kNone,
         kRecoverableStageRhs,
         kRecoverableErrorCorrectionRhs,
+        kRecoverableStepEndCorrection,
         kNewtonConvergence,
         kErrorRejection,
         kSingularLinearSetup,
@@ -615,7 +619,8 @@ class Core::Implementation final {
     [[nodiscard]] static bool IsRecoverableRetryCause(
         RetryCause cause) noexcept {
         return cause == RetryCause::kRecoverableStageRhs ||
-               cause == RetryCause::kRecoverableErrorCorrectionRhs;
+               cause == RetryCause::kRecoverableErrorCorrectionRhs ||
+               cause == RetryCause::kRecoverableStepEndCorrection;
     }
 
     [[noreturn]] void ThrowTerminalFailure(
@@ -624,8 +629,10 @@ class Core::Implementation final {
         if (IsRecoverableRetryCause(pending_retry_cause_)) {
             throw Failure(
                 Failure::Reason::kRecoverableRhsExhausted,
-                "Radau5 core: a recoverable RHS retry could not execute "
-                "another successful RHS evaluation");
+                pending_retry_cause_ == RetryCause::kRecoverableStepEndCorrection
+                    ? "Radau5 core: step-end correction retries were exhausted"
+                    : "Radau5 core: a recoverable RHS retry could not execute "
+                      "another successful RHS evaluation");
         }
         throw Failure(fallback_reason, fallback_message);
     }
@@ -1152,6 +1159,10 @@ class Core::Implementation final {
         dense_coefficient_2_ =
             (difference - dense_coefficient_1_) / kC1MinusOne;
         dense_coefficient_3_ = dense_coefficient_2_ - third_auxiliary;
+        // With s = (t - t_end) / h the endpoint already includes the
+        // correction. Adding it to the linear coefficient gives (1+s)
+        // times the correction, also in the next step's extrapolation.
+        if (corrector_) dense_coefficient_1_ += endpoint_correction_;
         if (!dense_start_state_.allFinite() ||
             !dense_endpoint_state_.allFinite() ||
             !dense_coefficient_1_.allFinite() ||
@@ -1168,8 +1179,8 @@ class Core::Implementation final {
         double step_end_time_seconds,
         double stop_time_seconds,
         double error,
-        const NewtonResult& newton) {
-        Eigen::VectorXd endpoint_state = state_ + stage_increment_3_;
+        const NewtonResult& newton,
+        Eigen::VectorXd endpoint_state) {
         if (!endpoint_state.allFinite() ||
             !std::isfinite(step_end_time_seconds) ||
             !(step_end_time_seconds > step_begin_time_seconds)) {
@@ -1339,13 +1350,33 @@ class Core::Implementation final {
                 step_size_seconds = suggested_step_size_seconds_;
                 continue;
             }
+            Eigen::VectorXd endpoint_state = state_ + stage_increment_3_;
+            if (corrector_) {
+                const auto status = corrector_->CalcStepEndCorrection(
+                    state_, trial_end_time_seconds, endpoint_state,
+                    endpoint_correction_);
+                if (status == RhsEvaluationStatus::kFatalFailure) {
+                    ThrowRhsFailure(
+                        status, "",
+                        "Radau5 core: step-end correction failed fatally");
+                }
+                if (status == RhsEvaluationStatus::kRecoverableFailure) {
+                    pending_retry_cause_ =
+                        RetryCause::kRecoverableStepEndCorrection;
+                    PrepareRetry(0.5 * step_size_seconds);
+                    step_size_seconds = suggested_step_size_seconds_;
+                    continue;
+                }
+                endpoint_state += endpoint_correction_;
+            }
             return AcceptTrial(step_begin_time_seconds, step_size_seconds,
                                trial_end_time_seconds, stop_time_seconds,
-                               estimate.error, newton);
+                               estimate.error, newton, std::move(endpoint_state));
         }
     }
 
     RhsEvaluator* rhs_;
+    StepEndCorrector* corrector_;
     int state_size_;
     double time_seconds_;
     Eigen::VectorXd state_;
@@ -1385,6 +1416,7 @@ class Core::Implementation final {
     Eigen::VectorXd dense_coefficient_1_;
     Eigen::VectorXd dense_coefficient_2_;
     Eigen::VectorXd dense_coefficient_3_;
+    Eigen::VectorXd endpoint_correction_;
     double dense_step_size_seconds_{};
     std::optional<DenseOutputInterval> dense_interval_;
 
@@ -1413,10 +1445,12 @@ Core::Core(RhsEvaluator& rhs,
            double initial_time_seconds,
            Eigen::VectorXd initial_continuous_state,
            double relative_tolerance,
-           Eigen::VectorXd component_absolute_tolerances)
+           Eigen::VectorXd component_absolute_tolerances,
+           StepEndCorrector* corrector)
     : implementation_(std::make_unique<Implementation>(
           rhs, initial_time_seconds, std::move(initial_continuous_state),
-          relative_tolerance, std::move(component_absolute_tolerances))) {}
+          relative_tolerance, std::move(component_absolute_tolerances),
+          corrector)) {}
 
 Core::~Core() = default;
 

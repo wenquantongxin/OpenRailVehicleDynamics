@@ -26,7 +26,7 @@ class ToleranceTransformation {
     double newton_;
 };
 
-/// Result of one RHS attempt across the core's non-throwing callback boundary.
+/// Result of one RHS evaluation or step-end correction across the callback boundary.
 enum class RhsEvaluationStatus {
     kSuccess,
     kRecoverableFailure,
@@ -44,6 +44,19 @@ class RhsEvaluator {
         double time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) noexcept = 0;
+};
+
+/// Borrowed by the core. After the error test passes, write the increment
+/// to add to the candidate. A retry starts at the same accepted state.
+class StepEndCorrector {
+   public:
+    virtual ~StepEndCorrector() = default;
+
+    [[nodiscard]] virtual RhsEvaluationStatus CalcStepEndCorrection(
+        const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+        double end_time_seconds,
+        const Eigen::Ref<const Eigen::VectorXd>& candidate,
+        Eigen::Ref<Eigen::VectorXd> correction) noexcept = 0;
 };
 
 /// A failure that occurred after a valid positive-length advance entered the
@@ -142,7 +155,7 @@ SolveShiftedLinearSystemsForQualification(
 
 /// Stateful three-stage, fifth-order Radau IIA solver for y'=f(t,y).
 ///
-/// The callback and state dimension are fixed for the lifetime of the object.
+/// The callbacks and state dimension are fixed for the lifetime of the object.
 /// Every positive-length call publishes at most one accepted internal step.
 /// All workspaces, Jacobian history and controller state are instance-owned.
 class Core final {
@@ -151,7 +164,8 @@ class Core final {
          double initial_time_seconds,
          Eigen::VectorXd initial_continuous_state,
          double relative_tolerance,
-         Eigen::VectorXd component_absolute_tolerances);
+         Eigen::VectorXd component_absolute_tolerances,
+         StepEndCorrector* corrector = nullptr);
     ~Core();
 
     Core(const Core&) = delete;
@@ -181,6 +195,7 @@ class Core final {
     [[nodiscard]] std::optional<DenseOutputInterval> dense_output_interval()
         const noexcept;
 
+    /// The correction grows linearly from zero at the start to its full value at the end.
     void CopyDenseState(double time_seconds,
                         Eigen::Ref<Eigen::VectorXd> output) const;
 

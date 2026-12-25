@@ -736,6 +736,71 @@ void VerifyConstructionAndNoOp() {
         "construction input refusal");
 }
 
+// A retry carries no correction into the next attempt. Record the start
+// and candidate separately: neither may include the increment we return.
+struct KnownCorrection final : orvd::radau5::StepEndCorrector {
+    struct Attempt {
+        double start, time, candidate;
+    };
+    std::array<Attempt, 3> attempts{};
+    int count{};
+    bool retry_first{};
+
+    RhsEvaluationStatus CalcStepEndCorrection(
+        const Eigen::Ref<const Eigen::VectorXd>& start, double time,
+        const Eigen::Ref<const Eigen::VectorXd>& candidate,
+        Eigen::Ref<Eigen::VectorXd> correction) noexcept override {
+        if (count == 3) return RhsEvaluationStatus::kFatalFailure;
+        attempts[count++] = {start[0], time, candidate[0]};
+        if (retry_first && count == 1) {
+            correction[0] = -100.0;
+            return RhsEvaluationStatus::kRecoverableFailure;
+        }
+        correction[0] = count == 2 ? 0.5 : 0.0;
+        return RhsEvaluationStatus::kSuccess;
+    }
+};
+
+void VerifyStepEndCorrection() {
+    // y = 3 + 2t. The first accepted step ends at 1/8, with an
+    // extra 1/2, so the dense polynomial and its extrapolation are 3 + 6t.
+    KnownCorrection correction;
+    correction.retry_first = true;
+    double extrapolation_error = -1.0;
+    FunctionRhs rhs(1, [&](double time, const auto& state, auto derivatives) {
+        if (correction.count == 2 && time > 0.125 && extrapolation_error < 0.0)
+            extrapolation_error = std::abs(state[0] - (3.0 + 6.0 * time));
+        derivatives[0] = 2.0;
+    });
+    Core core(rhs, 0.0, Scalar(3.0), 1e-7, Scalar(1e-9), &correction);
+    core.SetSuggestedStepSizeForTesting(0.25);
+    const auto first = core.AdvanceOneAcceptedStepToward(0.25);
+    const auto& [refused, accepted, next] = correction.attempts;
+    Expect(correction.count == 2 && !first.reached_stop &&
+               first.end_time_seconds == 0.125 && refused.time == 0.25 &&
+               accepted.time == 0.125 && refused.start == 3.0 &&
+               accepted.start == 3.0,
+           "a recoverable correction did not halve the step from its start");
+    ExpectNear(refused.candidate, 3.5, 1e-13, "rejected candidate");
+    ExpectNear(accepted.candidate, 3.25, 1e-13, "retried candidate");
+    Expect(core.statistics().successful_internal_step_count == 1 &&
+               core.statistics().error_test_failure_count == 0 &&
+               core.statistics().nonlinear_solver_convergence_failure_count == 0,
+           "retry counted as an accepted step or a numerical failure");
+    Eigen::VectorXd state(1);
+    for (double time : {0.0, 0.03125, 0.0625, 0.09375, 0.125}) {
+        core.CopyDenseState(time, state);
+        ExpectNear(state[0], 3.0 + 6.0 * time, 1e-13, "linear correction");
+    }
+    const auto second = core.AdvanceOneAcceptedStepToward(0.25);
+    Expect(second.reached_stop && correction.count == 3 && extrapolation_error >= 0.0,
+           "expected a second step starting from the corrected endpoint");
+    ExpectNear(extrapolation_error, 0.0, 1e-13, "next stage prediction");
+    ExpectNear(next.start, 3.75, 1e-13, "second step start");
+    core.CopyCurrentState(state);
+    ExpectNear(state[0], 4.0, 1e-13, "correction carried over twice");
+}
+
 void VerifyElementaryProblemsAndDenseOutput() {
     FunctionRhs constant_rhs(
         1, [](double, const Eigen::Ref<const Eigen::VectorXd>&,
@@ -941,12 +1006,16 @@ void VerifyStiffProblemsAndAdaptiveRejection() {
               Eigen::Ref<Eigen::VectorXd> derivatives) {
             derivatives[0] = -input[0];
         });
+    KnownCorrection correction;
     Core error_rejection(error_rejection_rhs, 0.0, Scalar(1.0), 1.0e-7,
-                         Scalar(1.0e-9));
+                         Scalar(1.0e-9), &correction);
     error_rejection.SetSuggestedStepSizeForTesting(0.2);
     const auto error_recovered =
         error_rejection.AdvanceOneAcceptedStepToward(0.2);
     const auto error_rejection_work = error_rejection.statistics();
+    Expect(correction.count == 1 &&
+               correction.attempts[0].time == error_recovered.end_time_seconds,
+           "correction must follow the error test");
     Expect(error_recovered.end_time_seconds > 0.0 &&
                error_recovered.end_time_seconds < 0.2 &&
                error_rejection_work.error_test_failure_count == 1 &&
@@ -2306,6 +2375,7 @@ int main() {
         };
         run("construction/no-op", VerifyConstructionAndNoOp);
         run("elementary/dense", VerifyElementaryProblemsAndDenseOutput);
+        run("step-end correction", VerifyStepEndCorrection);
         run("fifth-order trend", VerifyFifthOrderTrend);
         run("adaptive tolerance/dense refinement",
             VerifyAdaptiveToleranceAndDenseOutputRefinement);

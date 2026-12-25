@@ -54,7 +54,8 @@ ClassifyRadau5AdvanceFailure(radau5::Failure::Reason reason) noexcept {
 
 class Radau5ContinuousStateAdvancer::Implementation final {
    public:
-    class Callback final : public radau5::RhsEvaluator {
+    class Callback final : public radau5::RhsEvaluator,
+                           public radau5::StepEndCorrector {
        public:
         Callback(ContinuousStateRhs& rhs, int state_size)
             : rhs_(&rhs), state_size_(state_size) {}
@@ -67,8 +68,32 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             double time_seconds,
             const Eigen::Ref<const Eigen::VectorXd>& state,
             Eigen::Ref<Eigen::VectorXd> derivatives) noexcept override {
-            try {
+            return EvaluateTrial([&] {
                 rhs_->CalcTimeDerivatives(time_seconds, state, derivatives);
+            });
+        }
+
+        [[nodiscard]] radau5::RhsEvaluationStatus CalcStepEndCorrection(
+            const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+            double end_time_seconds,
+            const Eigen::Ref<const Eigen::VectorXd>& candidate,
+            Eigen::Ref<Eigen::VectorXd> correction) noexcept override {
+            return EvaluateTrial([&] {
+                rhs_->CalcStepEndCorrection(step_start_state, end_time_seconds,
+                                            candidate, correction);
+            });
+        }
+
+        [[nodiscard]] const std::exception_ptr& exception() const noexcept {
+            return exception_;
+        }
+
+        void ClearException() noexcept { exception_ = nullptr; }
+
+       private:
+        radau5::RhsEvaluationStatus EvaluateTrial(auto evaluate) noexcept {
+            try {
+                evaluate();
                 exception_ = nullptr;
                 return radau5::RhsEvaluationStatus::kSuccess;
             } catch (...) {
@@ -79,13 +104,6 @@ class Radau5ContinuousStateAdvancer::Implementation final {
             }
         }
 
-        [[nodiscard]] const std::exception_ptr& exception() const noexcept {
-            return exception_;
-        }
-
-        void ClearException() noexcept { exception_ = nullptr; }
-
-       private:
         ContinuousStateRhs* rhs_;
         int state_size_;
         std::exception_ptr exception_;
@@ -99,7 +117,8 @@ class Radau5ContinuousStateAdvancer::Implementation final {
           core_(callback_, initial_time_seconds,
                 std::move(initial_continuous_state),
                 tolerances.relative_tolerance(),
-                tolerances.component_absolute_tolerances()) {}
+                tolerances.component_absolute_tolerances(),
+                rhs.corrects_step_ends() ? &callback_ : nullptr) {}
 
     [[nodiscard]] int state_size() const noexcept {
         return core_.continuous_state_size();

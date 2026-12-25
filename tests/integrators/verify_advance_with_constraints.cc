@@ -14,6 +14,7 @@
 
 #include "../multibody_constraints/rectangular_bricard.h"
 #include "cvode_continuous_state_advancer.h"
+#include "radau5_continuous_state_advancer.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -202,6 +203,48 @@ ContinuousStateErrorTolerances Tolerances(double relative) {
 
 constexpr Dimensions kCrankAndRocker{0.3, 0.9, 0.7, 0.8, 9.81};
 
+// Inspect the numerical endpoints before any closing of interpolated samples.
+void CheckClosedSteps(const SystemInstance& system, SystemRuntimeContext& context,
+                      ContinuousStateAdvancer& steps, double stop, const std::string& name) {
+    const auto component = system.GetMultibodyComponentView(context, system.multibody_component());
+    auto& workspace = *component.constraint_workspace();
+    VectorXd state(system.continuous_state_size()), dense(state.size());
+    steps.CopyCurrentState(state);
+    double largest_gap = 0.0, largest_rate = 0.0;
+    while (true) {
+        const VectorXd start = state;
+        const auto step = steps.AdvanceOneInternalStepToward(stop, state);
+        steps.CopyDenseState(step.start_time_seconds, dense);
+        Expect((dense - start).isZero(1e-13), name + ": dense start");
+        steps.CopyDenseState(step.end_time_seconds, dense);
+        Expect((dense - state).isZero(1e-13), name + ": dense end");
+        system.SetTimeAndContinuousState(context, step.end_time_seconds, state);
+        system.constraints()->CalcEquations(component.context(), workspace);
+        const VectorXd rates = workspace.velocity_jacobian() * context.generalized_velocities();
+        if (!workspace.position_errors().allFinite() || !rates.allFinite()) {
+            Expect(false, name + ": non-finite endpoint");
+            return;
+        }
+        largest_gap = std::max(largest_gap, workspace.position_errors().norm());
+        largest_rate = std::max(largest_rate, rates.norm());
+        if (step.reached_stop) break;
+    }
+    ExpectNear(largest_gap, 0.0, 3e-13, name + ": closed positions at every step");
+    ExpectNear(largest_rate, 0.0, 1e-12, name + ": admissible velocities at every step");
+}
+
+void CheckRadauSteps(const SystemInstance& system, const CompiledSystemPlan& plan,
+                     const SystemRuntimeContext& start, double stop, const std::string& name) {
+    auto trial = system.CreateDefaultRuntimeContext(start.time_seconds());
+    SystemRhsBridge rhs(system, plan, *trial, NoCallTimeAppliedForces{});
+    rhs.SynchronizeContextLocalDataFrom(start);
+    VectorXd state(system.continuous_state_size());
+    system.CopyContinuousState(start, state);
+    const ContinuousStateErrorTolerances tolerances(1e-8, VectorXd::Constant(state.size(), 1e-10));
+    Radau5ContinuousStateAdvancer steps(rhs, start.time_seconds(), state, tolerances);
+    CheckClosedSteps(system, *trial, steps, stop, name);
+}
+
 // The time it takes the crank to go round once is an integral over a smooth period, which equal
 // weights find to rounding.
 void CheckOneTurn() {
@@ -223,6 +266,10 @@ void CheckOneTurn() {
     };
     run(CvodeBdf2Configuration{Tolerances(1e-7)}, 2e-4, "BDF2");
     run(CvodeBdf5Configuration{Tolerances(1e-9)}, 1e-6, "BDF5");
+    run(Radau5Configuration{Tolerances(1e-9)}, 1e-6, "Radau5");
+    FourBar linkage(kCrankAndRocker);
+    linkage.Start(angle, rate);
+    CheckRadauSteps(*linkage.system, *linkage.plan, *linkage.context, turn, "Radau5 four-bar");
 }
 
 // A pendulum drives a wheel at n times its angular speed. A separate vertical slide held
@@ -301,6 +348,7 @@ void CheckGearedPendulum() {
         const double sine = k * std::sin((i + 0.5) * width);
         quarter += width * std::sqrt(inertia / (restoring * (1.0 - sine * sine)));
     }
+    CheckRadauSteps(system, plan, *context, 4 * quarter, "Radau5 geared pendulum");
     const SystemIntegrationConfiguration integration{CvodeBdf5Configuration{Tolerances(1e-11)}};
     SystemContinuousStateAdvancer advancer(system, plan, *context, integration,
                                            NoCallTimeAppliedForces{});
@@ -375,10 +423,13 @@ void CheckDeadPoint() {
 
     // The advance ends next to the dead point, for loose tolerances and after a restart as for
     // others, and hands over what it reached.
-    for (const double tolerance : {1e-3, 1e-7}) {
+    const std::array<SystemIntegrationMethodConfiguration, 3> methods{
+        CvodeBdf5Configuration{Tolerances(1e-3)}, CvodeBdf5Configuration{Tolerances(1e-7)},
+        Radau5Configuration{Tolerances(1e-7)}};
+    for (const auto& method : methods) {
         FourBar linkage(parallelogram);
         linkage.Start(start_angle, rate);
-        auto advancer = linkage.MakeAdvancer(CvodeBdf5Configuration{Tolerances(tolerance)});
+        auto advancer = linkage.MakeAdvancer(method);
         advancer.AdvanceTo(0.95);
         advancer.SynchronizeAfterAcceptedContextChange();
         const std::array times{0.95, 0.96, 0.98, 2.0};
@@ -458,34 +509,20 @@ void CheckRectangularBricard() {
     ExpectNear((workspace.multipliers() - other.constraint_workspace()->multipliers()).norm(),
                0.0, 1e-12, "Bricard: the same load distribution on replay");
 
-    // Advance one accepted step at a time to inspect the actual endpoints, not interpolated ones.
+    CheckRadauSteps(system, plan, *accepted, 2.0, "Radau5 Bricard");
     SystemRhsBridge rhs(system, plan, *replay, NoCallTimeAppliedForces{});
     CvodeContinuousStateAdvancer steps(rhs, accepted->time_seconds(), state, tolerances,
                                       orvd::integrators::internal::MaximumBdfOrder::kFifth);
-    double largest_gap = 0.0, largest_rate = 0.0;
-    while (true) {
-        const auto step = steps.AdvanceOneInternalStepToward(2.0, state);
-        system.SetTimeAndContinuousState(*accepted, step.end_time_seconds, state);
-        constraints.CalcEquations(component.context(), *component.constraint_workspace());
-        const VectorXd rates = workspace.velocity_jacobian() * accepted->generalized_velocities();
-        if (!workspace.position_errors().allFinite() || !rates.allFinite()) {
-            Expect(false, "Bricard: non-finite endpoint");
-            return;
-        }
-        largest_gap = std::max(largest_gap, workspace.position_errors().norm());
-        largest_rate = std::max(largest_rate, rates.norm());
-        if (step.reached_stop) break;
-    }
-    Expect(largest_gap < 3e-13 && largest_rate < 1e-12,
-           "Bricard: all five equations hold at every accepted step");
-    Expect(state.head(5).norm() > 0.1, "Bricard moves despite its fifth equation");
+    CheckClosedSteps(system, *accepted, steps, 2.0, "BDF5 Bricard");
+    Expect(accepted->generalized_positions().norm() > 0.1,
+           "Bricard moves despite its fifth equation");
 }
 
 void CheckRefusals() {
     FourBar linkage(kCrankAndRocker);
     linkage.Start(0.4, 1.0);
     ExpectThrows<std::invalid_argument>(
-        [&] { (void)linkage.MakeAdvancer(Radau5Configuration{Tolerances(1e-7)}); }, "cvode_bdf5",
+        [&] { (void)linkage.MakeAdvancer(ZhaiConfiguration{0.001}); }, "radau5",
         "a method that does not close constraints");
     FourBar flat({0.3, 0.8, 0.3, 0.8, 9.81});
     ExpectThrows<std::invalid_argument>(
