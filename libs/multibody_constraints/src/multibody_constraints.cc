@@ -3,6 +3,7 @@
 #include <format>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "body_motion.h"
@@ -65,9 +66,10 @@ void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& conte
 
 void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
                                          ConstraintWorkspace& workspace, bool assembling) const {
-    model_->CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
-        context, workspace.zero_velocity_derivatives_, &workspace.body_angular_accelerations_,
-        &workspace.body_origin_accelerations_);
+    if (coupling_count_ != constraints_.size())
+        model_->CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
+            context, workspace.zero_velocity_derivatives_, &workspace.body_angular_accelerations_,
+            &workspace.body_origin_accelerations_);
     ForEachConstraint([&](const auto& equations, EquationRows rows) {
         CalcRows(equations, rows, context, workspace, assembling);
     });
@@ -254,21 +256,46 @@ void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
 std::vector<ConstraintReaction> MultibodyConstraints::CalcReactions(
     const MultibodyEvaluationContext& context, const VectorXd& multipliers) const {
     std::vector<ConstraintReaction> reactions;
-    reactions.reserve(constraints_.size());
-    ForEachConstraint([&](const auto& equations, EquationRows rows) {
-        reactions.push_back(
-            CalcReaction(equations, context, multipliers.segment(rows.first, rows.count)));
+    reactions.reserve(constraints_.size() - coupling_count_);
+    ForEachConstraint([&]<class T>(const T& equations, EquationRows rows) {
+        if constexpr (!std::is_same_v<T, ResolvedCoupling>)
+            reactions.push_back(
+                CalcReaction(equations, context, multipliers.segment(rows.first, rows.count)));
     });
     return reactions;
 }
 
-void MultibodyConstraints::AppendBodyWrenches(
+std::vector<CouplingLoad> MultibodyConstraints::CalcCouplingLoads(
+    const VectorXd& multipliers) const {
+    std::vector<CouplingLoad> loads;
+    ForEachConstraint([&]<class T>(const T& equations, EquationRows rows) {
+        if constexpr (std::is_same_v<T, ResolvedCoupling>) {
+            const auto& name = equation_names_[static_cast<std::size_t>(rows.first)];
+            equations.ForEachLoad(multipliers[rows.first],
+                                  [&](auto load) { loads.push_back({name, load}); });
+        }
+    });
+    return loads;
+}
+
+void MultibodyConstraints::AppendAppliedLoads(
     const MultibodyEvaluationContext& context, const VectorXd& multipliers,
-    std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const {
-    ForEachConstraint([&](const auto& equations, EquationRows rows) {
-        const auto reaction =
-            CalcReaction(equations, context, multipliers.segment(rows.first, rows.count));
-        AppendBodyWrenches(equations, context, reaction, body_wrenches);
+    std::vector<multibody_model::AppliedBodyWrench>& body_wrenches,
+    std::vector<multibody_model::AppliedRevoluteJointTorque>& torques,
+    std::vector<multibody_model::AppliedPrismaticJointForce>& forces) const {
+    ForEachConstraint([&]<class T>(const T& equations, EquationRows rows) {
+        if constexpr (std::is_same_v<T, ResolvedCoupling>) {
+            equations.ForEachLoad(multipliers[rows.first], [&]<class Load>(Load load) {
+                if constexpr (std::is_same_v<Load, multibody_model::AppliedRevoluteJointTorque>)
+                    torques.push_back(load);
+                else
+                    forces.push_back(load);
+            });
+        } else {
+            const auto reaction =
+                CalcReaction(equations, context, multipliers.segment(rows.first, rows.count));
+            AppendBodyWrenches(equations, context, reaction, body_wrenches);
+        }
     });
 }
 

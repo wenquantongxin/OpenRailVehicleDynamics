@@ -4,6 +4,7 @@
 
 add_library(orvd_multibody_constraints STATIC
     src/assemble_start.cc
+    src/coordinate_coupling_equation.cc
     src/distance_equations.cc
     src/frame_pair_equations.cc
     src/independence.cc

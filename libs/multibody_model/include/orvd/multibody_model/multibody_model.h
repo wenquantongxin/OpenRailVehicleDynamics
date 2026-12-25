@@ -687,12 +687,15 @@ class MultibodyModel {
     [[nodiscard]] std::unique_ptr<ForwardDynamicsWorkspace>
     CreateForwardDynamicsWorkspace() const;
 
-    /// Computes the actual acceleration under the applied body wrenches,
-    /// gravity and joint damping, then the reaction of every declared joint
-    /// under those same loads. Includes welds, in joint registration order.
+    /// Computes the acceleration under the body wrenches, joint loads, gravity
+    /// and damping, then the total wrench transmitted by each joint under those
+    /// loads. This includes the effort along its own axis. Includes welds, in
+    /// joint registration order.
     [[nodiscard]] std::vector<JointReaction> CalcJointReactions(
         const MultibodyEvaluationContext& context,
         std::span<const AppliedBodyWrench> body_wrenches,
+        std::span<const AppliedRevoluteJointTorque> revolute_joint_torques,
+        std::span<const AppliedPrismaticJointForce> prismatic_joint_forces,
         ForwardDynamicsWorkspace& workspace) const;
 
     /// Computes vdot with model gravity and damping plus the stated forces.

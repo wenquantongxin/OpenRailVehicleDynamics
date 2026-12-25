@@ -1,5 +1,5 @@
-// Systems with constraints, from their loads to the end of an advance: a four-bar linkage against
-// the equation of its one degree of freedom, and a parallelogram at its dead point.
+// Systems with constraints, from their loads to the end of an advance: a geared pendulum,
+// a four-bar linkage and a parallelogram at its dead point.
 
 #include <algorithm>
 #include <array>
@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "orvd/integrators/system_continuous_state_advancer.h"
@@ -223,6 +224,91 @@ void CheckOneTurn() {
     run(CvodeBdf5Configuration{Tolerances(1e-9)}, 1e-6, "BDF5");
 }
 
+// A pendulum drives a wheel at n times its angular speed. A separate vertical slide held
+// against gravity checks that reactions include coupling forces as well as torques.
+void CheckGearedPendulum() {
+    constexpr double n = -3.0, amplitude = 1.25, gravity = 9.81;
+    constexpr double wheel_inertia = 0.05, inertia = 2.0 * 0.25 + n * n * wheel_inertia;
+    constexpr double restoring = 2.0 * gravity * 0.4;
+    MultibodyModel model;
+    const auto pendulum = model.AddRigidBody(
+        "pendulum", {2.0, {0.0, 0.0, 0.4}, {0.25, 0.25, 0.09}, Vector3d::Zero()});
+    const auto wheel = model.AddRigidBody(
+        "wheel", {1.0, Vector3d::Zero(), Vector3d::Constant(wheel_inertia), Vector3d::Zero()});
+    const auto slider = model.AddRigidBody(
+        "slider", {1.0, Vector3d::Zero(), Vector3d::Ones(), Vector3d::Zero()});
+    const auto pivot = model.AddRevoluteJoint(
+        "pivot", model.world_frame(), model.body_frame(pendulum), Vector3d::UnitY(), 0.0);
+    const auto axle = model.AddRevoluteJoint(
+        "axle", model.world_frame(), model.body_frame(wheel), Vector3d::UnitY(), 0.0);
+    const auto slide = model.AddPrismaticJoint(
+        "slide", model.world_frame(), model.body_frame(slider), Vector3d::UnitZ(), 0.0);
+    model.SetGravityVector({0.0, 0.0, gravity});
+    model.Finalize();
+    const MultibodyConstraints constraints(
+        model, {CoordinateCouplingConstraint{"gears", {{pivot, -n}, {axle, 1.0}}, 0.0},
+                CoordinateCouplingConstraint{"support", {{slide, 1.0}}, 0.0}});
+    const SystemAssemblyDescription description(model, {}, &constraints);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto context = system.CreateDefaultRuntimeContext(0.0);
+    const auto component = system.GetMultibodyComponentView(*context, system.multibody_component());
+    auto& workspace = *component.constraint_workspace();
+    const int angle = model.GetJointPositionRange(pivot).start();
+    const int spin = model.GetJointVelocityRange(pivot).start();
+    const int rotation = model.GetJointPositionRange(axle).start();
+    const int speed = model.GetJointVelocityRange(axle).start();
+    VectorXd q = VectorXd::Zero(3), v = VectorXd::Zero(3);
+    q[angle] = amplitude;
+    v[speed] = 1.0;
+    model.SetGeneralizedState(&component.context(), q, v);
+    const std::array<CoordinateOwner, 1> follows{axle};
+    constraints.AssemblePositions(follows, component.context(), workspace);
+    constraints.AssembleVelocities(follows, component.context(), workspace);
+
+    VectorXd derivatives(6);
+    plan.CalcStateTimeDerivatives(*context, derivatives);
+    const double acceleration = -restoring * std::sin(amplitude) / inertia;
+    const double torque = wheel_inertia * n * acceleration;
+    ExpectNear(derivatives.tail(3)[spin], acceleration, 1e-13, "reflected wheel inertia");
+    ExpectNear(derivatives.tail(3)[speed], n * acceleration, 1e-13, "wheel acceleration");
+    const auto balance = plan.CalcGeneralizedForceBalance(*context, derivatives.tail(3));
+    ExpectNear(balance.Residual().norm(), 0.0, 1e-13, "coupling loads in the force balance");
+    const auto reactions = plan.CalcJointReactions(*context);
+    ExpectNear(reactions.at(0).torque_in_world_newton_metres.y(), -n * torque, 1e-13,
+               "pivot torque");
+    ExpectNear(reactions.at(1).torque_in_world_newton_metres.y(), torque, 1e-13, "axle torque");
+    ExpectNear(reactions.at(2).force_in_world_newtons.z(), -gravity, 1e-13, "slide support");
+    const auto loads = constraints.CalcCouplingLoads(workspace.multipliers());
+    using orvd::multibody_model::AppliedRevoluteJointTorque;
+    ExpectNear(std::get<AppliedRevoluteJointTorque>(loads.at(1).load).torque_newton_metres,
+               torque, 1e-13, "gear torque from the wheel's own inertia");
+
+    // Integrate dt from the energy equation with sin(theta/2) = sin(amplitude/2) sin(phi).
+    const double k = std::sin(0.5 * amplitude);
+    const double bottom_speed = 2.0 * k * std::sqrt(restoring / inertia);
+    double quarter = 0.0;
+    constexpr double width = 0.5 * pi / 128;
+    for (int i = 0; i < 128; ++i) {
+        const double sine = k * std::sin((i + 0.5) * width);
+        quarter += width * std::sqrt(inertia / (restoring * (1.0 - sine * sine)));
+    }
+    const SystemIntegrationConfiguration integration{CvodeBdf5Configuration{Tolerances(1e-11)}};
+    SystemContinuousStateAdvancer advancer(system, plan, *context, integration,
+                                           NoCallTimeAppliedForces{});
+    for (int step = 1; step <= 4; ++step) {
+        advancer.AdvanceTo(step * quarter);
+        const double expected_angle = amplitude * std::cos(step * 0.5 * pi);
+        const double expected_rate = -bottom_speed * std::sin(step * 0.5 * pi);
+        ExpectNear(context->generalized_positions()[angle], expected_angle, 1e-8, "swing angle");
+        ExpectNear(context->generalized_velocities()[spin], expected_rate, 1e-8, "swing speed");
+        ExpectNear(context->generalized_positions()[rotation], n * expected_angle, 1e-8,
+                   "unwrapped wheel angle");
+        ExpectNear(context->generalized_velocities()[speed], n * expected_rate, 1e-8,
+                   "wheel speed");
+    }
+}
+
 // What the pins in the world carry together moves the centre of mass. The accelerations that the
 // constraint allows need no other generalized force.
 void CheckLoads() {
@@ -347,6 +433,7 @@ void CheckRefusals() {
 }  // namespace
 
 int main() {
+    CheckGearedPendulum();
     CheckOneTurn();
     CheckLoads();
     CheckDeadPoint();

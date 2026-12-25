@@ -89,14 +89,19 @@ std::vector<multibody_model::JointReaction> CompiledSystemPlan::CalcJointReactio
     const auto* constraints = system_->constraints();
     if (constraints == nullptr) {
         return component.model().CalcJointReactions(
-            component.context(), context.body_wrenches_, component.forward_dynamics_workspace());
+            component.context(), context.body_wrenches_, {}, {},
+            component.forward_dynamics_workspace());
     }
     CalcMultibodyStateTimeDerivatives(context, component);
     std::vector<multibody_model::AppliedBodyWrench> body_wrenches = context.body_wrenches_;
-    constraints->AppendBodyWrenches(
-        component.context(), component.constraint_workspace()->multipliers(), body_wrenches);
+    std::vector<multibody_model::AppliedRevoluteJointTorque> torques;
+    std::vector<multibody_model::AppliedPrismaticJointForce> forces;
+    constraints->AppendAppliedLoads(component.context(),
+                                    component.constraint_workspace()->multipliers(),
+                                    body_wrenches, torques, forces);
     return component.model().CalcJointReactions(
-        component.context(), body_wrenches, component.forward_dynamics_workspace());
+        component.context(), body_wrenches, torques, forces,
+        component.forward_dynamics_workspace());
 }
 
 GeneralizedForceBalance CompiledSystemPlan::CalcGeneralizedForceBalance(

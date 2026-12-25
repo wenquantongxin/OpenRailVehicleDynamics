@@ -1721,8 +1721,11 @@ const Eigen::VectorXd& MultibodyModel::EvaluateForwardDynamics(
 std::vector<JointReaction> MultibodyModel::CalcJointReactions(
     const MultibodyEvaluationContext& context,
     std::span<const AppliedBodyWrench> body_wrenches,
+    std::span<const AppliedRevoluteJointTorque> revolute_joint_torques,
+    std::span<const AppliedPrismaticJointForce> prismatic_joint_forces,
     ForwardDynamicsWorkspace& workspace) const {
-    const auto& vdot = EvaluateForwardDynamics(context, body_wrenches, {}, {}, workspace);
+    const auto& vdot = EvaluateForwardDynamics(
+        context, body_wrenches, revolute_joint_torques, prismatic_joint_forces, workspace);
     const auto& forces = workspace.implementation_->forces_;
     auto& scratch = *context.implementation_;
     const auto& tree_context = scratch.tree_context();

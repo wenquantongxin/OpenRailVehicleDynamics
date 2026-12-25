@@ -4,12 +4,14 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "orvd/multibody_constraints/constraint_failure.h"
@@ -22,6 +24,8 @@ using Eigen::MatrixXd;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
 using orvd::multibody_model::AppliedBodyWrench;
+using orvd::multibody_model::AppliedPrismaticJointForce;
+using orvd::multibody_model::AppliedRevoluteJointTorque;
 using orvd::multibody_model::FrameHandle;
 using orvd::multibody_model::JointHandle;
 using orvd::multibody_model::MultibodyEvaluationContext;
@@ -247,7 +251,10 @@ void CheckRatesOfEveryHeldDirection() {
                "positive means compression");
     ExpectNear(forces[1].torque_in_world_newton_metres, Vector3d::Zero(), 0.0, "no couple");
     std::vector<AppliedBodyWrench> loads;
-    both.AppendBodyWrenches(*context, multipliers, loads);
+    std::vector<AppliedRevoluteJointTorque> torques;
+    std::vector<AppliedPrismaticJointForce> forces_at_joints;
+    both.AppendAppliedLoads(*context, multipliers, loads, torques, forces_at_joints);
+    Expect(torques.empty() && forces_at_joints.empty(), "spatial reactions load only the bodies");
     VectorXd generalized(model.num_generalized_velocities());
     model.CalcBodyWrenchAppliedGeneralizedForces(*context, loads, generalized);
     ExpectNear(generalized, workspace.velocity_jacobian().transpose() * multipliers, 1e-13,
@@ -374,7 +381,8 @@ void CheckJointsRestatedAsConstraints(unsigned seed) {
     ExpectNear(spatial[2], spatial[0], 1e-9 * spatial[0].norm(), "angular accelerations" + which);
     ExpectNear(spatial[3], spatial[1], 1e-9 * spatial[1].norm(), "accelerations" + which);
 
-    const auto of_joints = tree.CalcJointReactions(*tree_context, tree_loads, *tree_storage);
+    const auto of_joints =
+        tree.CalcJointReactions(*tree_context, tree_loads, {}, {}, *tree_storage);
     const auto reactions = constraints.CalcReactions(*loose_context, workspace.multipliers());
     for (std::size_t i = 0; i < reactions.size(); ++i) {
         ExpectNear(reactions[i].force_in_world_newtons, of_joints[i].force_in_world_newtons, 1e-8,
@@ -385,10 +393,13 @@ void CheckJointsRestatedAsConstraints(unsigned seed) {
     }
 
     // As loads on the free bodies they give the same motion.
-    constraints.AppendBodyWrenches(*loose_context, workspace.multipliers(), loose_loads);
+    std::vector<AppliedRevoluteJointTorque> torques;
+    std::vector<AppliedPrismaticJointForce> forces;
+    constraints.AppendAppliedLoads(*loose_context, workspace.multipliers(), loose_loads,
+                                   torques, forces);
     VectorXd replayed(velocities.size());
-    loose.CalcGeneralizedVelocityDerivatives(*loose_context, loose_loads, {}, {}, *loose_storage,
-                                             replayed);
+    loose.CalcGeneralizedVelocityDerivatives(*loose_context, loose_loads, torques, forces,
+                                             *loose_storage, replayed);
     ExpectNear(replayed, of_loose, 1e-9 * of_loose.norm(), "reactions as loads" + which);
 }
 
@@ -749,6 +760,244 @@ void CheckFollowers() {
     Expect(std::abs(fitted.y() - std::tan(1e-6) * fitted.x()) < 1e-15, "every equation is met");
 }
 
+// x = 0.5 + 0.25 theta. A torque of 8 N m accelerates the pinion and the rack together.
+// Referring both inertias to the pinion gives I = 0.75 + 4 * 0.25^2 = 1 kg m^2.
+void CheckRackAndPinion() {
+    MultibodyModel model;
+    const auto pinion = model.AddRigidBody(
+        "pinion", {1.0, Vector3d::Zero(), {0.5, 0.5, 0.75}, Vector3d::Zero()});
+    const auto rack = model.AddRigidBody(
+        "rack", {4.0, Vector3d::Zero(), {0.1, 0.1, 0.1}, Vector3d::Zero()});
+    const auto shaft = model.AddRevoluteJoint(
+        "shaft", model.world_frame(), model.body_frame(pinion), Vector3d::UnitZ(), 0.0);
+    const auto slide = model.AddPrismaticJoint(
+        "slide", model.world_frame(), model.body_frame(rack), Vector3d::UnitX(), 0.0);
+    model.Finalize();
+    const int angle = model.GetJointPositionRange(shaft).start();
+    const int x = model.GetJointPositionRange(slide).start();
+    const int spin = model.GetJointVelocityRange(shaft).start();
+    const int speed = model.GetJointVelocityRange(slide).start();
+    auto context = model.CreateDefaultContext();
+    for (const double scale : {1.0, -1e-140, 1e160}) {
+        const MultibodyConstraints mesh(model, {CoordinateCouplingConstraint{
+            "mesh", {{shaft, -0.25 * scale}, {slide, scale}}, 0.5 * scale}});
+        ConstraintWorkspace workspace(mesh);
+        VectorXd q(2), v(2);
+        q[angle] = 10.0;
+        q[x] = 3.00012;
+        v[spin] = 4.0;
+        v[speed] = 0.0;
+        model.SetGeneralizedState(context.get(), q, v);
+        ExpectThrows<StartOffConstraints>(
+            [&] { mesh.AssemblePositions({}, *context, workspace); },
+            std::array{"mesh", "1.20e-04"}, "start gap in metres whatever the scale");
+        q[x] = 3.00008;
+        model.SetGeneralizedPositions(context.get(), q);
+        mesh.AssemblePositions({}, *context, workspace);
+        q[x] = 0.5;
+        model.SetGeneralizedPositions(context.get(), q);
+        const std::array<CoordinateOwner, 1> follows{slide};
+        mesh.AssemblePositions(follows, *context, workspace);
+        mesh.AssembleVelocities(follows, *context, workspace);
+        q[x] = 3.0;
+        v[speed] = 1.0;
+        ExpectNear(context->generalized_positions(), q, 1e-13, "the angle counts full turns");
+        ExpectNear(context->generalized_velocities(), v, 1e-14, "rack follows pinion speed");
+        VectorXd acceleration = VectorXd::Zero(2);
+        acceleration[spin] = 8.0 / 0.75;
+        mesh.ApplyConstraintForces(*context, workspace, acceleration);
+        Expect(std::abs(acceleration[spin] - 8.0) < 1e-13 &&
+                   std::abs(acceleration[speed] - 2.0) < 1e-13,
+               "rack and pinion share the inertia");
+        const auto loads = mesh.CalcCouplingLoads(workspace.multipliers());
+        const auto torque = std::get<AppliedRevoluteJointTorque>(loads.at(0).load);
+        const auto force = std::get<AppliedPrismaticJointForce>(loads.at(1).load);
+        Expect(loads.size() == 2 && torque.joint == shaft && force.joint == slide &&
+                   std::abs(torque.torque_newton_metres + 2.0) < 1e-13 &&
+                   std::abs(force.force_newtons - 8.0) < 1e-13 &&
+                   std::abs(workspace.multipliers()[0] - 8.0) < 1e-13,
+               "normalized multiplier, torque and force in term order");
+        Expect(mesh.CalcReactions(*context, workspace.multipliers()).empty(),
+               "a coupling has no spatial reaction");
+        // A step of ten radians is harmless for constant rows. Its end still needs closing.
+        VectorXd start = VectorXd::Zero(2);
+        start[x] = 0.5;
+        q[x] += 0.001;
+        v[speed] += 0.01;
+        model.SetGeneralizedState(context.get(), q, v);
+        mesh.CloseStateReachedFrom(start, *context, workspace);
+        const auto& end = context->generalized_positions();
+        const auto& rates = context->generalized_velocities();
+        Expect(std::abs(end[x] - 0.25 * end[angle] - 0.5) < 1e-14 &&
+                   std::abs(rates[speed] - 0.25 * rates[spin]) < 1e-14,
+               "close both position and speed after a long turn");
+        Expect(!mesh.DescribeSingularPosition(*context, workspace), "constant rank");
+    }
+}
+
+// Two spatial constraints hold the free body's origin at (1,0,0). Between and after them
+// come two couplings, both of which load the same slide.
+void CheckMixedLoads() {
+    MultibodyModel model;
+    const RigidBodyInertiaParameters inertia{1.0, Vector3d::Zero(), Vector3d::Ones(),
+                                            Vector3d::Zero()};
+    const auto body = model.AddRigidBody("float", inertia);
+    model.DeclareFreeBody(body);
+    const auto wheel = model.AddRigidBody("wheel", inertia);
+    const auto slider = model.AddRigidBody("slider", inertia);
+    const auto carriage = model.AddRigidBody("carriage", inertia);
+    const auto world = model.world_frame();
+    // With a free parent, the shaft has different position and velocity indices.
+    const auto shaft = model.AddRevoluteJoint(
+        "shaft", model.body_frame(body), model.body_frame(wheel), Vector3d::UnitZ(), 0.0);
+    const auto slide = model.AddPrismaticJoint(
+        "slide", world, model.body_frame(slider), Vector3d::UnitX(), 0.0);
+    const auto travel = model.AddPrismaticJoint(
+        "travel", world, model.body_frame(carriage), Vector3d::UnitX(), 0.0);
+    model.Finalize();
+    ExpectThrows<std::invalid_argument>(
+        [&] { MultibodyConstraints(model, {CoordinateCouplingConstraint{
+                  "range", {{slide, 1e200}, {travel, 1e-200}}, 0.0}}); },
+        std::array{"range", "travel"}, "normalization must not erase a term");
+    auto context = model.CreateDefaultContext();
+    VectorXd q = context->generalized_positions();
+    const int x = model.GetFreeBodyPositionRange(body).start() + 4;
+    q[x] = 1.0;
+    q[model.GetJointPositionRange(shaft).start()] = 3.0;
+    q[model.GetJointPositionRange(slide).start()] = 2.0;
+    q[model.GetJointPositionRange(travel).start()] = 1.0;
+    const auto frame = model.body_frame(body);
+    const MultibodyConstraints mixed(
+        model, {FramePairConstraint{"guide", world, frame, {false, true, true}},
+                CoordinateCouplingConstraint{
+                    "mesh", {{shaft, -2.0}, {slide, 1.0}, {travel, -0.5}}, -4.5},
+                DistanceConstraint{"rod", world, frame, 1.0},
+                CoordinateCouplingConstraint{"stop", {{slide, 0.5}}, 1.0}});
+    ConstraintWorkspace workspace(mixed);
+    model.SetGeneralizedPositions(context.get(), q);
+    mixed.RequireIndependentEquations(*context, workspace);
+    ExpectNear(workspace.position_errors(), VectorXd::Zero(5), 0.0, "mixed equations");
+    const VectorXd multipliers = (VectorXd(5) << 2.0, 3.0, 4.0, 5.0, 7.0).finished();
+    const auto spatial = mixed.CalcReactions(*context, multipliers);
+    Expect(spatial.size() == 2 && spatial[0].constraint_name == "guide" &&
+               spatial[1].constraint_name == "rod" &&
+               spatial[0].force_in_world_newtons == Vector3d(0.0, 2.0, 3.0) &&
+               spatial[1].force_in_world_newtons == Vector3d(5.0, 0.0, 0.0),
+           "spatial reactions skip coupling rows");
+    const auto loads = mixed.CalcCouplingLoads(multipliers);
+    Expect(loads.size() == 4 && loads[0].constraint_name == "mesh" &&
+               loads[1].constraint_name == "mesh" && loads[2].constraint_name == "mesh" &&
+               loads[3].constraint_name == "stop" &&
+               std::get<AppliedRevoluteJointTorque>(loads[0].load).torque_newton_metres == 4.0 &&
+               std::get<AppliedPrismaticJointForce>(loads[1].load).force_newtons == -2.0 &&
+               std::get<AppliedPrismaticJointForce>(loads[2].load).force_newtons == 1.0 &&
+               std::get<AppliedPrismaticJointForce>(loads[3].load).force_newtons == 7.0,
+           "individual contributions to the same joint");
+    std::vector<AppliedBodyWrench> wrenches;
+    std::vector<AppliedRevoluteJointTorque> torques;
+    std::vector<AppliedPrismaticJointForce> forces;
+    mixed.AppendAppliedLoads(*context, multipliers, wrenches, torques, forces);
+    VectorXd applied(model.num_generalized_velocities());
+    model.CalcBodyWrenchAppliedGeneralizedForces(*context, wrenches, applied);
+    for (const auto& torque : torques)
+        applied[model.GetJointVelocityRange(torque.joint).start()] += torque.torque_newton_metres;
+    for (const auto& force : forces)
+        applied[model.GetJointVelocityRange(force.joint).start()] += force.force_newtons;
+    ExpectNear(applied, workspace.velocity_jacobian().transpose() * multipliers, 0.0,
+               "mixed virtual work");
+
+    // The other closed position is across the point where the rod loses its direction.
+    VectorXd across = q;
+    across[x] = -1.0;
+    model.SetGeneralizedPositions(context.get(), across);
+    ExpectThrows<ConstraintFailure>(
+        [&] { mixed.CloseStateReachedFrom(q, *context, workspace); },
+        std::array{"rod", "coincide"}, "mixed rows still check the path");
+}
+
+// Coaxial rotors have absolute angles a and a + b. Their mean angle is held at zero.
+// In the speed metric a'^2 + (a' + b')^2 + x'^2 the row a + b/2 has norm 1/sqrt(2).
+// After scaling it has norm one. At x = 0 the other row, x cos(a), is orthogonal
+// to it, so the weakest direction relative to the start measures exactly |cos(a)|.
+void CheckCouplingScale() {
+    MultibodyModel model;
+    const auto first = model.AddRigidBody("first", RandomNumbers(1).Inertia());
+    const auto second = model.AddRigidBody("second", RandomNumbers(2).Inertia());
+    const auto slider = model.AddRigidBody("slider", RandomNumbers(3).Inertia());
+    const auto axis = Vector3d::UnitZ();
+    const auto a = model.AddRevoluteJoint(
+        "a", model.world_frame(), model.body_frame(first), axis, 0.0);
+    const auto b = model.AddRevoluteJoint(
+        "b", model.body_frame(first), model.body_frame(second), axis, 0.0);
+    model.AddPrismaticJoint("slide", model.world_frame(), model.body_frame(slider),
+                            Vector3d::UnitX(), 0.0);
+    model.Finalize();
+    const auto at = [&](double cosine) {
+        VectorXd q = VectorXd::Zero(3);
+        q[model.GetJointPositionRange(a).start()] = std::acos(cosine);
+        q[model.GetJointPositionRange(b).start()] = -2.0 * std::acos(cosine);
+        return q;
+    };
+    for (const double scale : {1.0, -1e-100, 1e100}) {
+        const MultibodyConstraints constraints(
+            model, {CoordinateCouplingConstraint{"rotors", {{a, scale}, {b, scale / 2}}, 0.0},
+                    FramePairConstraint{"guide", model.body_frame(first), model.body_frame(slider),
+                                        {true, false, false}}});
+        auto context = model.CreateDefaultContext();
+        ConstraintWorkspace workspace(constraints);
+        constraints.RequireIndependentEquations(*context, workspace);
+        for (const double cosine : {0.012, 0.008}) {
+            model.SetGeneralizedPositions(context.get(), at(cosine));
+            const auto reason = constraints.DescribeSingularPosition(*context, workspace);
+            Expect(cosine < 0.01 ? reason && reason->contains("guide") : !reason,
+                   "a coupling's scale preserves the singularity threshold");
+        }
+        model.SetGeneralizedPositions(context.get(), at(0.0008));
+        ExpectThrows<ConstraintFailure>(
+            [&] { constraints.CloseStateReachedFrom(at(0.0015), *context, workspace); },
+            std::array{"step ends next to"}, "the same threshold at a step end");
+    }
+}
+
+void CheckCouplingDeclarations() {
+    MultibodyModel model;
+    const auto a = model.AddRigidBody("a", RandomNumbers(1).Inertia());
+    const auto b = model.AddRigidBody("b", RandomNumbers(2).Inertia());
+    const auto x = model.AddPrismaticJoint(
+        "slide", model.world_frame(), model.body_frame(a), Vector3d::UnitX(), 0.0);
+    const auto ball = model.AddBallRpyJoint(
+        "ball", model.world_frame(), model.body_frame(b), Vector3d::Zero());
+    model.Finalize();
+    const auto reject = [&](std::vector<CoordinateCouplingTerm> terms, double constant,
+                            const char* reason) {
+        ExpectThrows<std::invalid_argument>(
+            [&] { MultibodyConstraints(model, {CoordinateCouplingConstraint{
+                      "invalid", terms, constant}}); },
+            std::array{"invalid", reason}, reason);
+    };
+    reject({}, 0.0, "nonzero");
+    reject({{x, 0.0}}, 0.0, "nonzero");
+    reject({{x, 1.0}, {x, 0.0}}, 0.0, "'slide' more than once");
+    reject({{ball, 1.0}}, 0.0, "'ball'");
+    reject({{x, std::numeric_limits<double>::infinity()}}, 0.0, "finite coefficient");
+    reject({{x, 1e-200}}, 1e200, "constant");
+    reject({{x, 1e200}}, 1e-200, "constant");
+    reject({{{}, 1.0}}, 0.0, "term 1");
+
+    const CoordinateCouplingConstraint lock{"stop", {{x, -4.0}}, -1.0};
+    const MultibodyConstraints fixed(model, {lock});
+    ConstraintWorkspace workspace(fixed);
+    auto context = model.CreateDefaultContext();
+    fixed.AssemblePositions(std::array<CoordinateOwner, 1>{x}, *context, workspace);
+    Expect(context->generalized_positions()[model.GetJointPositionRange(x).start()] == 0.25,
+           "one term holds a joint fixed");
+    const MultibodyConstraints twice(model, {lock, lock});
+    ConstraintWorkspace repeated(twice);
+    ExpectThrows<std::invalid_argument>(
+        [&] { twice.RequireIndependentEquations(*context, repeated); },
+        std::array{"stop", "say no more"}, "constant rows still have to be independent");
+}
+
 // The angles of a ball joint are what was stated, not the turn that they make together: pitched by
 // 1.5 rad, roll and yaw all but cancel each other.
 void CheckStatedAnglesOfBallJoint() {
@@ -1027,6 +1276,10 @@ int main() {
     CheckClosingAgain();
     CheckStarts();
     CheckFollowers();
+    CheckRackAndPinion();
+    CheckMixedLoads();
+    CheckCouplingScale();
+    CheckCouplingDeclarations();
     CheckStatedAnglesOfBallJoint();
     CheckDistance();
     CheckDistanceHeldPoints();

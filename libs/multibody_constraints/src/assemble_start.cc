@@ -188,8 +188,8 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
     VectorXd velocities = stated;
     const auto [following, others, all] = SplitVelocities(*model_, followers);
 
-    // Every equation is measured by how its frames can move against one another. Some of the
-    // velocities are changed until combinations of the equations hold.
+    // Measure each row by its largest response. Change selected velocities until combinations
+    // of the equations hold.
     const MatrixXd jacobian =
         workspace.largest_row_sizes_.cwiseInverse().asDiagonal() * workspace.velocity_jacobian_;
     const auto change = [&](const std::vector<int>& chosen, const MatrixXd& combinations) {

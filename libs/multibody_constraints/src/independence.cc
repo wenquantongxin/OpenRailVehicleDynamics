@@ -92,6 +92,11 @@ void MultibodyConstraints::CloseStateReachedFrom(
     const Eigen::Ref<const VectorXd>& closed_positions, MultibodyEvaluationContext& context,
     ConstraintWorkspace& workspace) const {
     ClosePositions(context, workspace);
+    // A set of constant rows stays independent along every path once checked at the start.
+    if (coupling_count_ == constraints_.size()) {
+        CloseVelocities(context, workspace);
+        return;
+    }
     const VectorXd closed = context.generalized_positions();
     const MatrixXd end = MeasureJacobian(workspace);
     if (!(CalcWeakest(end) > kClosestStepEnd * workspace.start_.weakest))
@@ -133,6 +138,7 @@ void MultibodyConstraints::CloseStateReachedFrom(
 
 std::optional<std::string> MultibodyConstraints::DescribeSingularPosition(
     const MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const {
+    if (coupling_count_ == constraints_.size()) return std::nullopt;
     CalcEquations(context, workspace);
     const MatrixXd rows = MeasureJacobian(workspace);
     const Eigen::SelfAdjointEigenSolver<MatrixXd> squares(rows * rows.transpose());

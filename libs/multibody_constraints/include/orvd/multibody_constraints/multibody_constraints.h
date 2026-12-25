@@ -35,8 +35,9 @@ class ConstraintWorkspace final {
     [[nodiscard]] const Eigen::VectorXd& acceleration_biases() const {
         return acceleration_biases_;
     }
-    // What upholds each equation: a force in newtons, or a torque in newton metres. They belong to
-    // the last state that constraint forces were applied at; closing a state overwrites them.
+    // Force in newtons or torque in newton metres. Couplings use their normalized equation.
+    // Multipliers belong to the last state at which constraint forces were applied. Closing
+    // a state overwrites them.
     [[nodiscard]] const Eigen::VectorXd& multipliers() const { return multipliers_; }
 
   private:
@@ -80,6 +81,13 @@ struct ConstraintReaction {
     Eigen::Vector3d torque_in_world_newton_metres;
 };
 
+// One term's contribution along its joint axis. A joint may appear in several couplings.
+struct CouplingLoad {
+    std::string constraint_name;
+    std::variant<multibody_model::AppliedRevoluteJointTorque,
+                 multibody_model::AppliedPrismaticJointForce> load;
+};
+
 // How a stated start missed the constraints and what was changed: the equation furthest from being
 // met and the coordinate changed most, in metres or radians, or in these per second.
 struct StartCorrection {
@@ -105,7 +113,7 @@ class MultibodyConstraints final {
   public:
     // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
     // or, naming the constraint, when its frames belong to one body, it holds nothing or its
-    // distance is not finite and positive.
+    // distance is not finite and positive, or a coupling has invalid terms or constant.
     MultibodyConstraints(const multibody_model::MultibodyModel& model,
                          std::vector<Constraint> constraints);
 
@@ -199,15 +207,22 @@ class MultibodyConstraints final {
 
     // --- Forces ---
 
-    // In the order the constraints were stated, from multipliers for the state in `context`.
+    // Spatial reactions only, in declaration order, at the state of these multipliers.
     [[nodiscard]] std::vector<ConstraintReaction> CalcReactions(
         const multibody_model::MultibodyEvaluationContext& context,
         const Eigen::VectorXd& multipliers) const;
 
-    // The same, as loads on the bodies.
-    void AppendBodyWrenches(const multibody_model::MultibodyEvaluationContext& context,
-                            const Eigen::VectorXd& multipliers,
-                            std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
+    // Coordinate couplings only, in declaration order and then term order.
+    [[nodiscard]] std::vector<CouplingLoad> CalcCouplingLoads(
+        const Eigen::VectorXd& multipliers) const;
+
+    // Append both kinds of reaction as loads for forward dynamics.
+    void AppendAppliedLoads(
+        const multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::VectorXd& multipliers,
+        std::vector<multibody_model::AppliedBodyWrench>& body_wrenches,
+        std::vector<multibody_model::AppliedRevoluteJointTorque>& torques,
+        std::vector<multibody_model::AppliedPrismaticJointForce>& forces) const;
 
   private:
     struct ConstraintEnd {
@@ -223,7 +238,28 @@ class MultibodyConstraints final {
         DistanceConstraint stated;
         ConstraintEnd first, second;
     };
-    using ResolvedEquations = std::variant<ResolvedFramePair, ResolvedDistance>;
+    struct ResolvedCoupling {
+        struct Term {
+            multibody_model::JointHandle joint;
+            multibody_model::JointType type;
+            int position, velocity;
+            double coefficient;
+        };
+        std::vector<Term> terms;
+        double constant, rounding_factor, row_norm;
+
+        template <typename Action>
+        void ForEachLoad(double multiplier, Action action) const {
+            for (const auto& term : terms) {
+                const double load = term.coefficient * multiplier;
+                if (term.type == multibody_model::JointType::kRevolute)
+                    action(multibody_model::AppliedRevoluteJointTorque{term.joint, load});
+                else
+                    action(multibody_model::AppliedPrismaticJointForce{term.joint, load});
+            }
+        }
+    };
+    using ResolvedEquations = std::variant<ResolvedFramePair, ResolvedDistance, ResolvedCoupling>;
     struct EquationRows {
         int first, count;
     };
@@ -278,6 +314,18 @@ class MultibodyConstraints final {
                             const multibody_model::MultibodyEvaluationContext& context,
                             const ConstraintReaction& reaction,
                             std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
+
+    ResolvedCoupling Resolve(CoordinateCouplingConstraint stated,
+                             const multibody_model::MultibodyEvaluationContext& context);
+    void CalcRows(const ResolvedCoupling& coupling, EquationRows rows,
+                  const multibody_model::MultibodyEvaluationContext& context,
+                  ConstraintWorkspace& workspace, bool assembling) const;
+    void AppendHeldPoints(const ResolvedCoupling&, int,
+                          const multibody_model::MultibodyEvaluationContext&,
+                          std::vector<Eigen::Vector3d>&) const {}
+    void SetEquationScales(const ResolvedCoupling& coupling, EquationRows rows,
+                           const multibody_model::MultibodyEvaluationContext& context,
+                           ConstraintWorkspace& workspace) const;
 
     // Departures of the measured Jacobian from quadratic interpolation over a step.
     [[nodiscard]] double EstimateTurnRemainder(
@@ -337,6 +385,7 @@ class MultibodyConstraints final {
     const multibody_model::MultibodyModel* model_;
     std::vector<ResolvedConstraint> constraints_;
     std::vector<std::size_t> distance_indices_;
+    std::size_t coupling_count_{};
     std::vector<std::string> equation_names_;  // "coupler_pin along x"
 };
 
