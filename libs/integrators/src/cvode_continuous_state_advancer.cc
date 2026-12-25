@@ -11,6 +11,7 @@
 
 #include <cvode/cvode.h>
 #include <cvode/cvode_ls.h>
+#include <cvode/cvode_proj.h>
 #include <nvector/nvector_serial.h>
 #include <sundials/sundials_context.h>
 #include <sundials/sundials_types.h>
@@ -439,6 +440,27 @@ class CvodeContinuousStateAdvancer::Implementation final {
         }
     }
 
+    static int CorrectStepEnd(sunrealtype time_seconds, N_Vector state,
+                              N_Vector correction, sunrealtype, N_Vector,
+                              void* user_data) noexcept {
+        auto& self = *static_cast<Implementation*>(user_data);
+        try {
+            const Eigen::Map<const Eigen::VectorXd> input(
+                N_VGetArrayPointer(state), self.state_size_);
+            Eigen::Map<Eigen::VectorXd> output(
+                N_VGetArrayPointer(correction), self.state_size_);
+            // Every try of one step starts at the end that was returned last.
+            self.rhs_->CalcStepEndCorrection(self.public_state_, time_seconds, input, output);
+            self.backend_exception_ = nullptr;
+            return 0;
+        } catch (...) {
+            self.backend_exception_ = std::current_exception();
+            return self.rhs_->IsRecoverableFailure(self.backend_exception_)
+                       ? 1
+                       : -1;
+        }
+    }
+
     static int EvaluateDenseJacobian(
         sunrealtype time_seconds, N_Vector state, N_Vector state_derivatives,
         SUNMatrix jacobian, void* user_data, N_Vector error_weights,
@@ -682,6 +704,23 @@ class CvodeContinuousStateAdvancer::Implementation final {
         RequireCvodeSuccess(
             CVodeSetStabLimDet(resources_.memory, SUNFALSE),
             "CVodeSetStabLimDet");
+        if (rhs_->corrects_step_ends()) {
+            // Every step is corrected: a correction now and then would leave
+            // jumps in the history. The error estimate is left as it is. CVODE
+            // could correct it too, but would then compare it with estimates
+            // for other orders that are not, and stay at low orders.
+            RequireCvodeSuccess(
+                CVodeSetProjFn(resources_.memory, &Implementation::CorrectStepEnd),
+                "CVodeSetProjFn");
+            RequireCvodeSuccess(CVodeSetProjErrEst(resources_.memory, SUNFALSE),
+                                "CVodeSetProjErrEst");
+            // Where the end of no step can be corrected, steps would shrink to
+            // the rounding of the time and go on one by one.
+            constexpr double kShortestStepSeconds = 1e-12;
+            RequireCvodeSuccess(
+                CVodeSetMinStep(resources_.memory, kShortestStepSeconds),
+                "CVodeSetMinStep");
+        }
     }
 
     void MarkBackendFailure() {

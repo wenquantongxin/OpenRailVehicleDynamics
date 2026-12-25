@@ -11,6 +11,7 @@
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::system_assembly {
@@ -59,8 +60,14 @@ void CompiledSystemPlan::CalcStateTimeDerivatives(
             " entries, but this system has " + std::to_string(state_size) +
             "; nothing was written");
     }
-    const MultibodyComponentView component = EvaluateForceSources(context);
+    CalcMultibodyStateTimeDerivatives(context, EvaluateForceSources(context));
+    const auto z = system_->internal_state_range();
+    state_time_derivatives.head(z.start()) = context.multibody_state_time_derivatives_;
+    state_time_derivatives.tail(z.size()) = context.internal_state_derivatives_;
+}
 
+void CompiledSystemPlan::CalcMultibodyStateTimeDerivatives(
+    SystemRuntimeContext& context, const MultibodyComponentView& component) const {
     // The facade writes [qdot; vdot], which is shorter than this system's
     // state. The scratch it writes into belongs to the context, so evaluating
     // two contexts of one system never shares a buffer.
@@ -68,16 +75,28 @@ void CompiledSystemPlan::CalcStateTimeDerivatives(
         component.context(), context.body_wrenches_, {}, {},
         component.forward_dynamics_workspace(),
         context.multibody_state_time_derivatives_);
-    const auto z = system_->internal_state_range();
-    state_time_derivatives.head(z.start()) = context.multibody_state_time_derivatives_;
-    state_time_derivatives.tail(z.size()) = context.internal_state_derivatives_;
+    if (const auto* constraints = system_->constraints()) {
+        constraints->ApplyConstraintForces(
+            component.context(), *component.constraint_workspace(),
+            context.multibody_state_time_derivatives_.tail(
+                component.model().num_generalized_velocities()));
+    }
 }
 
 std::vector<multibody_model::JointReaction> CompiledSystemPlan::CalcJointReactions(
     SystemRuntimeContext& context) const {
     const MultibodyComponentView component = EvaluateForceSources(context);
+    const auto* constraints = system_->constraints();
+    if (constraints == nullptr) {
+        return component.model().CalcJointReactions(
+            component.context(), context.body_wrenches_, component.forward_dynamics_workspace());
+    }
+    CalcMultibodyStateTimeDerivatives(context, component);
+    std::vector<multibody_model::AppliedBodyWrench> body_wrenches = context.body_wrenches_;
+    constraints->AppendBodyWrenches(
+        component.context(), component.constraint_workspace()->multipliers(), body_wrenches);
     return component.model().CalcJointReactions(
-        component.context(), context.body_wrenches_, component.forward_dynamics_workspace());
+        component.context(), body_wrenches, component.forward_dynamics_workspace());
 }
 
 GeneralizedForceBalance CompiledSystemPlan::CalcGeneralizedForceBalance(
@@ -97,11 +116,18 @@ GeneralizedForceBalance CompiledSystemPlan::CalcGeneralizedForceBalance(
             component.context(), WrenchesIn(slice, context.body_wrenches_), generalized_forces);
         return generalized_forces;
     };
+    Eigen::VectorXd of_constraints = Eigen::VectorXd::Zero(nv);
+    if (system_->constraints()) {
+        CalcMultibodyStateTimeDerivatives(context, component);
+        const auto& workspace = *component.constraint_workspace();
+        of_constraints = workspace.velocity_jacobian().transpose() * workspace.multipliers();
+    }
     return {.required = std::move(required),
             .vehicle = applied(layout.vehicle),
             .wheel_rail = applied(layout.wheel_rail),
             .active_torque = applied(layout.active_torque),
-            .tyre_road = applied(layout.tyre_road)};
+            .tyre_road = applied(layout.tyre_road),
+            .constraints = std::move(of_constraints)};
 }
 
 Eigen::VectorXd CompiledSystemPlan::CalcSteadyInternalStates(SystemRuntimeContext& context) const {
@@ -116,6 +142,31 @@ Eigen::VectorXd CompiledSystemPlan::CalcSteadyInternalStates(SystemRuntimeContex
         steady.segment(layout.tyre_lateral_force.start, layout.tyre_lateral_force.size) =
             tyres->CalcSteadyLateralForces(component.context());
     return steady;
+}
+
+void CompiledSystemPlan::RequireIndependentConstraints(SystemRuntimeContext& context) const {
+    const MultibodyComponentView component =
+        system_->GetMultibodyComponentView(context, derivative_component_);
+    system_->constraints()->RequireIndependentEquations(component.context(),
+                                                        *component.constraint_workspace());
+}
+
+void CompiledSystemPlan::CorrectStepEnd(const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+                                        SystemRuntimeContext& context) const {
+    const MultibodyComponentView component =
+        system_->GetMultibodyComponentView(context, derivative_component_);
+    const auto positions = system_->generalized_positions_state_range();
+    system_->constraints()->CloseStateReachedFrom(
+        step_start_state.segment(positions.start(), positions.size()), component.context(),
+        *component.constraint_workspace());
+}
+
+std::optional<std::string> CompiledSystemPlan::DescribeSingularPosition(
+    SystemRuntimeContext& context) const {
+    const MultibodyComponentView component =
+        system_->GetMultibodyComponentView(context, derivative_component_);
+    return system_->constraints()->DescribeSingularPosition(component.context(),
+                                                            *component.constraint_workspace());
 }
 
 MultibodyComponentView CompiledSystemPlan::EvaluateForceSources(

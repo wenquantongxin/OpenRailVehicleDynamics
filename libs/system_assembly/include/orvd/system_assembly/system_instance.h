@@ -15,6 +15,11 @@
 #include "orvd/multibody_model/multibody_applied_forces.h"
 #include "orvd/system_assembly/system_assembly_description.h"
 
+namespace orvd::multibody_constraints {
+class ConstraintWorkspace;
+class MultibodyConstraints;
+}
+
 namespace orvd::multibody_model {
 class ForwardDynamicsWorkspace;
 class MultibodyEvaluationContext;
@@ -249,7 +254,8 @@ class SystemRuntimeContext {
                          const forces::WheelRailContactForcePlan*
                              contact_force_plan,
                          std::unique_ptr<forces::WheelRailContactForceWorkspace>
-                             contact_force_workspace);
+                             contact_force_workspace,
+                         const multibody_constraints::MultibodyConstraints* constraints);
 
     internal::SystemIdentity issuer_;
     double time_seconds_;
@@ -257,6 +263,7 @@ class SystemRuntimeContext {
         multibody_context_;
     std::unique_ptr<multibody_model::ForwardDynamicsWorkspace>
         forward_dynamics_workspace_;
+    std::unique_ptr<multibody_constraints::ConstraintWorkspace> constraint_workspace_;
     SystemInternalStateLayout internal_state_layout_;
     Eigen::VectorXd internal_state_;
     /// Context-local, written by start-up assembly and read thereafter.  It is
@@ -285,28 +292,35 @@ class SystemRuntimeContext {
 /// A short-lived, non-owning view of the executable multibody component.
 ///
 /// The view intentionally does not forward the model's calculation API.  Its
-/// three references are the existing model, its one authoritative runtime
-/// state, and the preallocated call workspace.
+/// references are the existing model, its one authoritative runtime state, and
+/// the preallocated call workspaces.
 class MultibodyComponentView {
    public:
     [[nodiscard]] const multibody_model::MultibodyModel& model() const;
     [[nodiscard]] multibody_model::MultibodyEvaluationContext& context() const;
     [[nodiscard]] multibody_model::ForwardDynamicsWorkspace&
     forward_dynamics_workspace() const;
+    /// For the calls of SystemInstance::constraints(), and null where that is.
+    [[nodiscard]] multibody_constraints::ConstraintWorkspace* constraint_workspace() const {
+        return constraint_workspace_;
+    }
 
    private:
     friend class SystemInstance;
     MultibodyComponentView(
         const multibody_model::MultibodyModel& model,
         multibody_model::MultibodyEvaluationContext& context,
-        multibody_model::ForwardDynamicsWorkspace& forward_dynamics_workspace)
+        multibody_model::ForwardDynamicsWorkspace& forward_dynamics_workspace,
+        multibody_constraints::ConstraintWorkspace* constraint_workspace)
         : model_(&model),
           context_(&context),
-          forward_dynamics_workspace_(&forward_dynamics_workspace) {}
+          forward_dynamics_workspace_(&forward_dynamics_workspace),
+          constraint_workspace_(constraint_workspace) {}
 
     const multibody_model::MultibodyModel* model_;
     multibody_model::MultibodyEvaluationContext* context_;
     multibody_model::ForwardDynamicsWorkspace* forward_dynamics_workspace_;
+    multibody_constraints::ConstraintWorkspace* constraint_workspace_;
 };
 
 /// The frozen executable form of a `SystemAssemblyDescription`.
@@ -339,6 +353,11 @@ class SystemInstance {
 
     [[nodiscard]] const forces::TyreRoadContactForcePlan* tyre_road_contact_force_plan() const {
         return force_plans_.tyre_road;
+    }
+
+    /// What holds bodies together besides the joints, or null.
+    [[nodiscard]] const multibody_constraints::MultibodyConstraints* constraints() const {
+        return constraints_;
     }
 
     [[nodiscard]] const SystemBodyWrenchLayout& body_wrench_layout() const {
@@ -545,6 +564,7 @@ class SystemInstance {
     SystemInternalStateLayout internal_state_layout_;
     int nominal_force_component_count_{};
     SystemForcePlans force_plans_;
+    const multibody_constraints::MultibodyConstraints* constraints_;
     SystemBodyWrenchLayout body_wrench_layout_;
     int held_active_torque_count_{};
 };

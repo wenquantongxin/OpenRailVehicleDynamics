@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 
 #include "coordinate_numerical_failure.h"
 #include "newmark_coordinate_layout.h"
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include <type_traits>
 #include "system_continuous_state_backend.h"
@@ -50,6 +52,13 @@ void ValidateConfiguration(
     const system_assembly::SystemInstance& system,
     const system_assembly::CompiledSystemPlan& plan,
     system_assembly::SystemRuntimeContext& accepted) {
+    if (system.constraints() != nullptr &&
+        !std::holds_alternative<CvodeBdf2Configuration>(configuration.method) &&
+        !std::holds_alternative<CvodeBdf5Configuration>(configuration.method)) {
+        throw std::invalid_argument(std::format(
+            "system integration: only {} and {} keep constraints closed",
+            method_words::kCvodeBdf2, method_words::kCvodeBdf5));
+    }
     // Check method parameters before model binding and backend allocation.
     const auto z = system.internal_state_range();
     std::visit([&](const auto& method) {
@@ -150,6 +159,7 @@ class SystemContinuousStateAdvancer::Implementation final {
               configuration.maximum_internal_steps_per_advance)),
           times_wheel_rail_contact_(configuration.times_wheel_rail_contact),
           system_(&system),
+          plan_(&plan),
           accepted_context_(&accepted_context),
           candidate_state_(system.continuous_state_size()) {
         ValidateConfiguration(configuration, system, plan, accepted_context);
@@ -164,6 +174,10 @@ class SystemContinuousStateAdvancer::Implementation final {
                 std::move(configuration.method), system, plan, *candidate_context_,
                 *accepted_context_, candidate_state_,
                 no_call_time_applied_forces);
+        if (system.constraints() != nullptr) {
+            // With the inputs that the backend has copied: frames may depend on them.
+            plan.RequireIndependentConstraints(*candidate_context_);
+        }
     }
 
     void AdvanceTo(double target_time_seconds) {
@@ -230,11 +244,17 @@ class SystemContinuousStateAdvancer::Implementation final {
         // Only what an advance evaluates is timed: construction and
         // synchronization evaluate on the same context.
         system_->TimeWheelRailContact(*candidate_context_, times_wheel_rail_contact_);
+        double expected_step_begin_time_seconds =
+            accepted_context_->time_seconds();
+        const auto accept_end_of_last_step = [&] {
+            system_->SetTimeContinuousStateAndWheelRailProjectionHints(
+                *accepted_context_, expected_step_begin_time_seconds, candidate_state_,
+                candidate_context_
+                    ->wheel_rail_projection_station_hints_meters());
+        };
         try {
             bool reached_target = false;
             std::size_t successful_internal_step_count = 0;
-            double expected_step_begin_time_seconds =
-                accepted_context_->time_seconds();
             while (!reached_target) {
                 if (successful_internal_step_count ==
                     maximum_internal_steps_) {
@@ -246,9 +266,26 @@ class SystemContinuousStateAdvancer::Implementation final {
                         std::to_string(maximum_internal_steps_) +
                         " successful internal steps");
                 }
-                const ContinuousStateInternalStep step =
-                    Backend().AdvanceOneInternalStepToward(
+                ContinuousStateInternalStep step;
+                try {
+                    step = Backend().AdvanceOneInternalStepToward(
                         target_time_seconds, candidate_state_);
+                } catch (const multibody_constraints::ConstraintFailure& failure) {
+                    // The trials have left the candidate context at a state of their own.
+                    system_->SetTimeAndContinuousState(
+                        *candidate_context_, expected_step_begin_time_seconds, candidate_state_);
+                    const auto singular = plan_->DescribeSingularPosition(*candidate_context_);
+                    if (!singular) throw;
+                    accept_end_of_last_step();
+                    if (samples != nullptr) {
+                        samples->conservativeResize(Eigen::NoChange,
+                                                    static_cast<Eigen::Index>(next_sample));
+                    }
+                    throw AdvanceStoppedByConstraints(
+                        std::format("no motion past t = {} s: {} ({})",
+                                    expected_step_begin_time_seconds, *singular, failure.what()),
+                        samples != nullptr ? std::move(*samples) : Eigen::MatrixXd{});
+                }
                 ++successful_internal_step_count;
                 // The last RHS trial need not be at the accepted backend
                 // endpoint. Continuity is checked against the preceding
@@ -325,10 +362,7 @@ class SystemContinuousStateAdvancer::Implementation final {
             if (samples != nullptr) {
                 samples->col(samples->cols() - 1) = candidate_state_;
             }
-            system_->SetTimeContinuousStateAndWheelRailProjectionHints(
-                *accepted_context_, target_time_seconds, candidate_state_,
-                candidate_context_
-                    ->wheel_rail_projection_station_hints_meters());
+            accept_end_of_last_step();
         } catch (...) {
             system_->TimeWheelRailContact(*candidate_context_, false);
             requires_synchronization_ = true;
@@ -339,6 +373,13 @@ class SystemContinuousStateAdvancer::Implementation final {
 
     void SynchronizeAfterAcceptedContextChange() {
         requires_synchronization_ = true;
+        if (system_->constraints() != nullptr &&
+            accepted_context_->held_inputs().angles_radians !=
+                candidate_context_->held_inputs().angles_radians) {
+            throw std::invalid_argument(
+                "system continuous-state advancer: input angles cannot change on the way of a "
+                "system with constraints, which they might open");
+        }
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
         system_->SetTimeContinuousStateAndWheelRailProjectionHints(
             *candidate_context_, accepted_context_->time_seconds(),
@@ -381,6 +422,7 @@ class SystemContinuousStateAdvancer::Implementation final {
     const std::size_t maximum_internal_steps_;
     const bool times_wheel_rail_contact_;
     const system_assembly::SystemInstance* system_;
+    const system_assembly::CompiledSystemPlan* plan_;
     system_assembly::SystemRuntimeContext* accepted_context_;
     // Declared before backend_ because its RHS borrows this context.
     std::unique_ptr<system_assembly::SystemRuntimeContext> candidate_context_;

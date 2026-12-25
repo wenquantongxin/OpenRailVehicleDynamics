@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
@@ -57,6 +58,19 @@ void SystemRhsBridge::CalcTimeDerivatives(
     state_time_derivatives = derivative_buffer_;
 }
 
+bool SystemRhsBridge::corrects_step_ends() const { return system_->constraints() != nullptr; }
+
+void SystemRhsBridge::CalcStepEndCorrection(
+    const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+    double time_seconds,
+    const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
+    Eigen::Ref<Eigen::VectorXd> correction) {
+    system_->SetTimeAndContinuousState(*trial_context_, time_seconds, continuous_state);
+    plan_->CorrectStepEnd(step_start_state, *trial_context_);
+    system_->CopyContinuousState(*trial_context_, correction);
+    correction -= continuous_state;
+}
+
 bool SystemRhsBridge::IsRecoverableFailure(
     const std::exception_ptr& failure) const noexcept {
     if (!failure) {
@@ -65,6 +79,8 @@ bool SystemRhsBridge::IsRecoverableFailure(
     try {
         std::rethrow_exception(failure);
     } catch (const track_geometry::TrackStationProjectionIterationLimit&) {
+        return true;
+    } catch (const multibody_constraints::ConstraintFailure&) {
         return true;
     } catch (...) {
         return false;

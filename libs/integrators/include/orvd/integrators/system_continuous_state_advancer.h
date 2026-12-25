@@ -7,7 +7,10 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include <Eigen/Dense>
 
@@ -27,8 +30,26 @@ namespace orvd::integrators {
 void RequireValidStateSampleTimes(double accepted_time_seconds, double target_time_seconds,
                                   std::span<const double> sample_times_seconds);
 
+/// The advance ended next to a singular position of the constraints, such as the
+/// dead point of a linkage, where the system could go on in more than one way.
+/// Unlike after other failures, what was reached is kept: the accepted context
+/// holds the end of the last step.
+class AdvanceStoppedByConstraints final : public std::runtime_error {
+   public:
+    AdvanceStoppedByConstraints(const std::string& reason, Eigen::MatrixXd samples)
+        : std::runtime_error(reason), state_samples(std::move(samples)) {}
+    /// Where samples were asked for, one column for each time up to the
+    /// accepted one.
+    Eigen::MatrixXd state_samples;
+};
+
 /// Advances one compiled system while keeping trial state out of its accepted
 /// runtime context.
+///
+/// A system with constraints has to start where they are met and independent,
+/// and to keep its input angles. CVODE brings the end of every step back to
+/// where the constraints are met; the other methods do not yet, and are
+/// refused.
 ///
 /// `system`, `plan` and `accepted_context` are borrowed and must outlive this
 /// object. The dedicated RHS context and numerical backend are private. The
@@ -78,8 +99,9 @@ class SystemContinuousStateAdvancer final {
     /// Advances to a finite time no earlier than the accepted time.
     ///
     /// A same-time request is a no-op.  Any failure after entering the backend
-    /// leaves the accepted context unchanged and blocks another advance until
-    /// `SynchronizeAfterAcceptedContextChange()` succeeds. The configured
+    /// blocks another advance until `SynchronizeAfterAcceptedContextChange()`
+    /// succeeds, and all but AdvanceStoppedByConstraints leave the accepted
+    /// context unchanged. The configured
     /// maximum_internal_steps_per_advance bounds successful internal steps;
     /// exhaustion is reported as kAdvanceWorkBudgetExhausted.
     void AdvanceTo(double target_time_seconds);
@@ -96,8 +118,9 @@ class SystemContinuousStateAdvancer final {
     /// The public context is committed only after the whole advance succeeds.
     ///
     /// The returned matrix and the accepted endpoint are one transaction. Any
-    /// failure after entering the backend returns no matrix, leaves the
-    /// accepted context unchanged, and requires explicit synchronization. A
+    /// failure after entering the backend returns no matrix and requires
+    /// explicit synchronization, and all but AdvanceStoppedByConstraints leave
+    /// the accepted context unchanged. A
     /// same-time request is admitted only as one sample and does not enter the
     /// backend.
     [[nodiscard]] Eigen::MatrixXd AdvanceToWithDenseStateSamples(

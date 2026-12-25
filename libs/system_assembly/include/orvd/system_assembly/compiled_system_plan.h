@@ -6,10 +6,11 @@
 /// The graph contains one multibody component and its optional force plans.
 /// The order established by SystemAssemblyDescription
 /// evaluates each present plan once, assembles the resulting body wrenches,
-/// and evaluates [qdot; vdot; zdot] once. The
-/// component's existing versioned caches and its preallocated forward-dynamics
-/// workspace remain the only cache/workspace mechanisms; this plan does not
-/// build a second dependency graph.
+/// and evaluates [qdot; vdot; zdot] once. What constraints change of vdot comes
+/// last, since their forces follow from all others. The component's existing
+/// versioned caches and the preallocated workspaces beside it remain the only
+/// cache/workspace mechanisms; this plan does not build a second dependency
+/// graph.
 ///
 /// Initialization updates, periodic updates and periodic publishes are empty by
 /// construction in this first graph.  No generic event, witness, per-step,
@@ -17,6 +18,8 @@
 /// semantics for the first real event-producing consumer are fixed in
 /// ADR-0003; an API appears only when that consumer does.
 
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -38,10 +41,12 @@ struct GeneralizedForceBalance {
     Eigen::VectorXd wheel_rail;
     Eigen::VectorXd active_torque;
     Eigen::VectorXd tyre_road;
+    /// With what the constraints respond to all these, whatever accelerations are stated.
+    Eigen::VectorXd constraints;
 
     /// The generalized force still missing to produce those accelerations.
     [[nodiscard]] Eigen::VectorXd Residual() const {
-        return required - vehicle - wheel_rail - active_torque - tyre_road;
+        return required - vehicle - wheel_rail - active_torque - tyre_road - constraints;
     }
 };
 
@@ -100,8 +105,34 @@ class CompiledSystemPlan {
     /// Each force source gives its own. Those of `context` are not read.
     [[nodiscard]] Eigen::VectorXd CalcSteadyInternalStates(SystemRuntimeContext& context) const;
 
+    /// The three that follow are all that an integrator needs of the constraints of a system, and
+    /// are for a system that has some.
+    ///
+    /// Throws std::invalid_argument naming the constraints that are not independent at the state in
+    /// `context`, where a motion starts. Later states are measured by this one, which stays with
+    /// `context`: the two operations below are for the context that this one was called with.
+    /// Contexts that only take derivatives need none of the three.
+    void RequireIndependentConstraints(SystemRuntimeContext& context) const;
+
+    /// Brings the state in `context`, which one step from the continuous state `step_start_state`
+    /// has reached, back to where the constraints are met.
+    ///
+    /// Throws multibody_constraints::ConstraintFailure where they cannot be met, or where the step
+    /// ends next to a singular position or may have passed one. A shorter step may then do.
+    void CorrectStepEnd(const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+                        SystemRuntimeContext& context) const;
+
+    /// Says which constraints stop being independent, where the state in `context` is next to a
+    /// singular position.
+    [[nodiscard]] std::optional<std::string> DescribeSingularPosition(
+        SystemRuntimeContext& context) const;
+
    private:
     MultibodyComponentView EvaluateForceSources(SystemRuntimeContext& context) const;
+    // [qdot; vdot] under the force sources last evaluated, into the scratch of the context, and the
+    // multipliers of the constraints into their workspace.
+    void CalcMultibodyStateTimeDerivatives(SystemRuntimeContext& context,
+                                           const MultibodyComponentView& component) const;
 
     const SystemInstance* system_;
     MultibodyComponentIndex derivative_component_;

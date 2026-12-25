@@ -1,0 +1,700 @@
+#include "orvd/multibody_constraints/multibody_constraints.h"
+
+#include <Eigen/Geometry>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <numbers>
+#include <random>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "orvd/multibody_constraints/constraint_failure.h"
+
+namespace {
+
+using namespace orvd::multibody_constraints;
+using Eigen::Matrix3d;
+using Eigen::MatrixXd;
+using Eigen::Vector3d;
+using Eigen::VectorXd;
+using orvd::multibody_model::AppliedBodyWrench;
+using orvd::multibody_model::FrameHandle;
+using orvd::multibody_model::JointHandle;
+using orvd::multibody_model::MultibodyEvaluationContext;
+using orvd::multibody_model::MultibodyModel;
+using orvd::multibody_model::RigidBodyHandle;
+using orvd::multibody_model::WorldFrameOwner;
+using orvd::multibody_runtime::FixedFramePoseParameters;
+using orvd::multibody_runtime::RigidBodyInertiaParameters;
+
+int failure_count = 0;
+
+void Expect(bool condition, const std::string& description) {
+    if (condition) return;
+    std::printf("FAIL %s\n", description.c_str());
+    ++failure_count;
+}
+
+void ExpectNear(const MatrixXd& actual, const MatrixXd& expected, double tolerance,
+                const std::string& description) {
+    const double difference = (actual - expected).lpNorm<Eigen::Infinity>();
+    const bool is_near = actual.allFinite() && difference <= tolerance;
+    if (!is_near) std::printf("  differs by %.1e\n", difference);
+    Expect(is_near, description);
+}
+
+template <typename Failure>
+void ExpectThrows(const auto& call, std::span<const char* const> parts, const char* description) {
+    std::string message = "nothing was thrown";
+    try {
+        call();
+    } catch (const Failure& failure) {
+        message = failure.what();
+        bool has_all = true;
+        for (const char* part : parts) has_all = has_all && message.find(part) != std::string::npos;
+        if (has_all) return;
+    }
+    std::printf("  %s\n", message.c_str());
+    Expect(false, description);
+}
+
+class RandomNumbers {
+  public:
+    explicit RandomNumbers(unsigned seed) : generator_(seed) {}
+    double Between(double low, double high) {
+        return std::uniform_real_distribution<double>(low, high)(generator_);
+    }
+    VectorXd Vector(int size) {
+        VectorXd values(size);
+        for (double& value : values) value = Between(-1.0, 1.0);
+        return values;
+    }
+    FixedFramePoseParameters Pose() {
+        const Eigen::AngleAxisd turn(Between(0.0, 3.0), Vector3d(Vector(3)).normalized());
+        return {turn.toRotationMatrix(), Vector(3)};
+    }
+    // A brick whose centre of mass lies away from the origin of its frame.
+    RigidBodyInertiaParameters Inertia() {
+        const double mass = std::exp(Between(-1.0, 3.0));
+        const Vector3d center = 0.3 * Vector(3);
+        const Vector3d sides(Between(0.2, 1.0), Between(0.2, 1.0), Between(0.2, 1.0));
+        const Vector3d squares = sides.cwiseAbs2() / 12.0;
+        const Matrix3d axes = Pose().R_PF;
+        const Vector3d central(squares.y() + squares.z(), squares.z() + squares.x(),
+                               squares.x() + squares.y());
+        const Matrix3d unit = axes * central.asDiagonal() * axes.transpose() +
+                              center.squaredNorm() * Matrix3d::Identity() -
+                              center * center.transpose();
+        return {mass, center, unit.diagonal(), {unit(0, 1), unit(0, 2), unit(1, 2)}};
+    }
+
+  private:
+    std::mt19937 generator_;
+};
+
+// Turns that stay free leave the equations met. A small turn that is held shows as its angle, about
+// the axis of the first frame that it goes about.
+void CheckWhatIsHeld() {
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("body", RandomNumbers(1).Inertia());
+    model.DeclareFreeBody(body);
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const auto calc_errors = [&](HeldRotation held, const Matrix3d& turn) -> VectorXd {
+        const MultibodyConstraints constraints(
+            model, {{"held", model.world_frame(), model.body_frame(body), {}, held}});
+        ConstraintWorkspace workspace(constraints);
+        VectorXd positions = context->generalized_positions();
+        const Eigen::Quaterniond quaternion(turn);
+        positions.head<4>() << quaternion.w(), quaternion.vec();
+        model.SetGeneralizedPositions(context.get(), positions);
+        constraints.CalcEquations(*context, workspace);
+        return workspace.position_errors();
+    };
+    const auto about = [](int axis, double angle) {
+        return Eigen::AngleAxisd(angle, Vector3d::Unit(axis)).toRotationMatrix();
+    };
+    constexpr double small = 1e-6;
+    using enum HeldRotation;
+    ExpectNear(calc_errors(kZAxesParallel, about(2, 0.9)), VectorXd::Zero(2), 1e-15,
+               "parallel z axes turn about z");
+    ExpectNear(calc_errors(kFirstXPerpendicularToSecondY, about(0, 0.4) * about(1, 0.7)),
+               VectorXd::Zero(1), 1e-15, "a universal joint turns about its first x and second y");
+    ExpectNear(calc_errors(kFirstXPerpendicularToSecondY, about(2, small)),
+               VectorXd::Constant(1, small), 1e-12, "a universal joint does not turn about z");
+    for (int axis = 0; axis < 3; ++axis) {
+        ExpectNear(calc_errors(kEverything, about(axis, small)), small * Vector3d::Unit(axis),
+                   1e-12, "every turn is held");
+        if (axis < 2)
+            ExpectNear(calc_errors(kZAxesParallel, about(axis, small)),
+                       small * Eigen::Vector2d::Unit(axis), 1e-12, "parallel z axes do not tilt");
+    }
+}
+
+// Along any motion the equations change at the rates that their Jacobian and biases state, closed
+// or not: by central differences between two free bodies in arbitrary places.
+void CheckRatesOfEveryHeldDirection() {
+    RandomNumbers random(1);
+    MultibodyModel model;
+    std::array<FrameHandle, 2> frames;
+    for (const std::size_t i : {0, 1}) {
+        const auto body = model.AddRigidBody("body" + std::to_string(i), random.Inertia());
+        model.DeclareFreeBody(body);
+        frames[i] = model.AddFixedFrame("frame" + std::to_string(i), body, random.Pose());
+    }
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const auto check = [&](const FramePairConstraint& constraint, const std::string& what) {
+        const MultibodyConstraints constraints(model, {constraint});
+        ConstraintWorkspace workspace(constraints);
+        VectorXd positions = random.Vector(model.num_generalized_positions());
+        const VectorXd velocities = 3.0 * random.Vector(model.num_generalized_velocities());
+        const VectorXd accelerations = 5.0 * random.Vector(model.num_generalized_velocities());
+        VectorXd rates(positions.size()), second_rates(positions.size());
+        model.SetGeneralizedState(context.get(), positions, velocities);
+        model.MapGeneralizedVelocitiesToPositionDerivatives(*context, velocities, &rates);
+        model.MapGeneralizedVelocityDerivativesToPositionSecondDerivatives(*context, accelerations,
+                                                                           &second_rates);
+        constraints.CalcEquations(*context, workspace);
+        const VectorXd here = workspace.position_errors();
+        const VectorXd first_rate = workspace.velocity_jacobian() * velocities;
+        const VectorXd second_rate =
+            workspace.velocity_jacobian() * accelerations + workspace.acceleration_biases();
+        constexpr double step = 1e-4;
+        std::array<VectorXd, 2> beside;
+        for (const int side : {0, 1}) {
+            const double time = side == 0 ? -step : step;
+            model.SetGeneralizedPositions(
+                context.get(), positions + time * rates + 0.5 * time * time * second_rates);
+            constraints.CalcEquations(*context, workspace);
+            beside[static_cast<std::size_t>(side)] = workspace.position_errors();
+        }
+        ExpectNear(first_rate, (beside[1] - beside[0]) / (2.0 * step), 1e-5, "first rate, " + what);
+        ExpectNear(second_rate, (beside[1] - 2.0 * here + beside[0]) / (step * step), 1e-4,
+                   "second rate, " + what);
+    };
+    check({"origins", frames[0], frames[1], {true, true, true}, HeldRotation::kNothing}, "origins");
+    check({"universal", frames[0], frames[1], {}, HeldRotation::kFirstXPerpendicularToSecondY},
+          "x perpendicular to y");
+    check({"revolute", frames[0], frames[1], {}, HeldRotation::kZAxesParallel}, "z axes parallel");
+    check({"weld", frames[0], frames[1], {}, HeldRotation::kEverything}, "all axes parallel");
+}
+
+// A tree of bodies, and the same bodies all free with every joint restated as a constraint. Under
+// the same loads they accelerate alike, and the constraints react like the joints.
+void CheckJointsRestatedAsConstraints(unsigned seed) {
+    RandomNumbers random(seed);
+    constexpr int kBodyCount = 7;
+    MultibodyModel tree, loose;
+    std::vector<RigidBodyHandle> tree_bodies, loose_bodies;
+    std::vector<FramePairConstraint> restated;
+    for (int i = 0; i < kBodyCount; ++i) {
+        const std::string name = std::to_string(i);
+        const auto inertia = random.Inertia();
+        tree_bodies.push_back(tree.AddRigidBody("body" + name, inertia));
+        loose_bodies.push_back(loose.AddRigidBody("body" + name, inertia));
+        loose.DeclareFreeBody(loose_bodies.back());
+        const int parent = static_cast<int>(random.Between(0.0, i + 1.0)) - 1;  // -1: the world.
+        const auto on_parent = random.Pose(), on_body = random.Pose();
+        const auto add_frames = [&](MultibodyModel& model,
+                                    const std::vector<RigidBodyHandle>& bodies) {
+            orvd::multibody_model::FixedFrameOwner owner = WorldFrameOwner{};
+            if (parent >= 0) owner = bodies[static_cast<std::size_t>(parent)];
+            return std::pair{model.AddFixedFrame("first" + name, owner, on_parent),
+                             model.AddFixedFrame("second" + name, bodies.back(), on_body)};
+        };
+        const auto [first, second] = add_frames(tree, tree_bodies);
+        const auto [loose_first, loose_second] = add_frames(loose, loose_bodies);
+        FramePairConstraint constraint{"joint" + name, loose_first, loose_second};
+        const Vector3d z = Vector3d::UnitZ();
+        switch (i % 4) {
+            case 0:
+                tree.AddRevoluteJoint(constraint.name, first, second, z, 0.0);
+                constraint.origins_held_along = {true, true, true};
+                constraint.held_rotation = HeldRotation::kZAxesParallel;
+                break;
+            case 1:
+                tree.AddPrismaticJoint(constraint.name, first, second, z, 0.0);
+                constraint.origins_held_along = {true, true, false};
+                constraint.held_rotation = HeldRotation::kEverything;
+                break;
+            case 2:
+                tree.AddBallRpyJoint(constraint.name, first, second, Vector3d::Zero());
+                constraint.origins_held_along = {true, true, true};
+                break;
+            case 3:
+                tree.AddWeldJoint(constraint.name, first, second);
+                constraint.origins_held_along = {true, true, true};
+                constraint.held_rotation = HeldRotation::kEverything;
+                break;
+        }
+        restated.push_back(constraint);
+    }
+    for (MultibodyModel* model : {&tree, &loose}) {
+        model->SetGravityVector({0.0, 0.0, 9.81});
+        model->Finalize();
+    }
+
+    auto tree_context = tree.CreateDefaultContext(), loose_context = loose.CreateDefaultContext();
+    tree.SetGeneralizedState(tree_context.get(), random.Vector(tree.num_generalized_positions()),
+                             2.0 * random.Vector(tree.num_generalized_velocities()));
+    VectorXd positions(loose.num_generalized_positions());
+    VectorXd velocities(loose.num_generalized_velocities());
+    std::vector<AppliedBodyWrench> tree_loads, loose_loads;
+    for (std::size_t i = 0; i < tree_bodies.size(); ++i) {
+        const auto pose = tree.CalcPoseInWorld(*tree_context, tree_bodies[i]);
+        const auto velocity = tree.CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(
+            *tree_context, tree_bodies[i]);
+        const Eigen::Quaterniond turn(pose.rotation());
+        positions.segment<7>(loose.GetFreeBodyPositionRange(loose_bodies[i]).start())
+            << turn.w(), turn.vec(), pose.translation();
+        velocities.segment<6>(loose.GetFreeBodyVelocityRange(loose_bodies[i]).start())
+            << velocity.angular_velocity_radians_per_second(),
+            velocity.translational_velocity_at_frame_origin_meters_per_second();
+        const Vector3d point = random.Vector(3), torque = 5.0 * random.Vector(3),
+                       force = 50.0 * random.Vector(3);
+        tree_loads.push_back({tree_bodies[i], point, tree.world_frame(), torque, force});
+        loose_loads.push_back({loose_bodies[i], point, loose.world_frame(), torque, force});
+    }
+    loose.SetGeneralizedState(loose_context.get(), positions, velocities);
+
+    const MultibodyConstraints constraints(loose, restated);
+    ConstraintWorkspace workspace(constraints);
+    constraints.RequireIndependentEquations(*loose_context, workspace);
+    ExpectNear(workspace.position_errors(), VectorXd::Zero(constraints.equation_count()), 1e-13,
+               "where the joints hold, the constraints are met");
+
+    auto tree_storage = tree.CreateForwardDynamicsWorkspace();
+    auto loose_storage = loose.CreateForwardDynamicsWorkspace();
+    VectorXd of_tree(tree.num_generalized_velocities()), of_loose(velocities.size());
+    tree.CalcGeneralizedVelocityDerivatives(*tree_context, tree_loads, {}, {}, *tree_storage,
+                                            of_tree);
+    loose.CalcGeneralizedVelocityDerivatives(*loose_context, loose_loads, {}, {}, *loose_storage,
+                                             of_loose);
+    constraints.ApplyConstraintForces(*loose_context, workspace, of_loose);
+    std::array<MatrixXd, 4> spatial;
+    spatial.fill(MatrixXd::Zero(3, kBodyCount));
+    tree.CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
+        *tree_context, of_tree, &spatial[0], &spatial[1]);
+    loose.CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
+        *loose_context, of_loose, &spatial[2], &spatial[3]);
+    const std::string which = ", tree " + std::to_string(seed);
+    ExpectNear(spatial[2], spatial[0], 1e-9 * spatial[0].norm(), "angular accelerations" + which);
+    ExpectNear(spatial[3], spatial[1], 1e-9 * spatial[1].norm(), "accelerations" + which);
+
+    const auto of_joints = tree.CalcJointReactions(*tree_context, tree_loads, *tree_storage);
+    const auto reactions = constraints.CalcReactions(*loose_context, workspace.multipliers());
+    for (std::size_t i = 0; i < reactions.size(); ++i) {
+        ExpectNear(reactions[i].force_in_world_newtons, of_joints[i].force_in_world_newtons, 1e-8,
+                   "force of " + reactions[i].constraint_name + which);
+        ExpectNear(reactions[i].torque_in_world_newton_metres,
+                   of_joints[i].torque_in_world_newton_metres, 1e-8,
+                   "torque of " + reactions[i].constraint_name + which);
+    }
+
+    // As loads on the free bodies they give the same motion.
+    constraints.AppendBodyWrenches(*loose_context, workspace.multipliers(), loose_loads);
+    VectorXd replayed(velocities.size());
+    loose.CalcGeneralizedVelocityDerivatives(*loose_context, loose_loads, {}, {}, *loose_storage,
+                                             replayed);
+    ExpectNear(replayed, of_loose, 1e-9 * of_loose.norm(), "reactions as loads" + which);
+}
+
+// Two bodies of 10 t and 20 t joined by a rod that weighs next to nothing, pushed towards each
+// other along it. They move as one, and the rod carries what that takes.
+void CheckLightRodBetweenHeavyBodies() {
+    MultibodyModel model;
+    const std::array masses{1e4, 1e-9, 2e4};
+    std::array<RigidBodyHandle, 3> bodies;
+    for (std::size_t i = 0; i < 3; ++i) {
+        bodies[i] = model.AddRigidBody(
+            "body" + std::to_string(i),
+            {masses[i], Vector3d::Zero(), {0.3, 0.4, 0.5}, Vector3d::Zero()});
+        model.DeclareFreeBody(bodies[i]);
+    }
+    const auto end_of_rod = [&](const char* name, double x) {
+        return model.AddFixedFrame(name, bodies[1], {Matrix3d::Identity(), {x, 0.0, 0.0}});
+    };
+    const std::array<bool, 3> all{true, true, true};
+    const std::vector<FramePairConstraint> balls{
+        {"left", model.body_frame(bodies[0]), end_of_rod("left_end", -0.5), all},
+        {"right", end_of_rod("right_end", 0.5), model.body_frame(bodies[2]), all}};
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    VectorXd positions = context->generalized_positions();
+    for (std::size_t i = 0; i < 3; ++i)
+        positions[model.GetFreeBodyPositionRange(bodies[i]).start() + 4] =
+            0.5 * static_cast<double>(i);
+    model.SetGeneralizedPositions(context.get(), positions);
+
+    const auto push = [&](std::size_t body, double newtons) {
+        return AppliedBodyWrench{bodies[body], Vector3d::Zero(), model.world_frame(),
+                                 Vector3d::Zero(), {newtons, 0.0, 0.0}};
+    };
+    VectorXd accelerations(model.num_generalized_velocities());
+    auto storage = model.CreateForwardDynamicsWorkspace();
+    model.CalcGeneralizedVelocityDerivatives(*context, std::array{push(0, 300.0), push(2, -100.0)},
+                                                {}, {}, *storage, accelerations);
+    const MultibodyConstraints constraints(model, balls);
+    ConstraintWorkspace workspace(constraints);
+    constraints.ApplyConstraintForces(*context, workspace, accelerations);
+    const double together = 200.0 / 3e4;
+    for (const std::size_t i : {0, 2})
+        Expect(std::abs(accelerations[model.GetFreeBodyVelocityRange(bodies[i]).start() + 3] -
+                        together) < 1e-15,
+               "heavy bodies on a light rod move as one");
+    const auto reactions = constraints.CalcReactions(*context, workspace.multipliers());
+    ExpectNear(reactions.back().force_in_world_newtons,
+               Vector3d(2e4 * together + 100.0, 0.0, 0.0), 1e-9, "force in a light rod");
+}
+
+// Uniform rods of 1 kg in the plane of x and y, gravity along -y. The crank A-C and the last rod
+// B-D turn in the world, the coupler C-D on the crank; a pin closes the loop at D.
+struct Linkage {
+    MultibodyModel model;
+    std::array<JointHandle, 3> joints;  // At A, C and B.
+    std::unique_ptr<MultibodyConstraints> constraints;
+    std::unique_ptr<ConstraintWorkspace> workspace;
+    std::unique_ptr<MultibodyEvaluationContext> context;
+
+    explicit Linkage(double coupler_error = 0.0, double size = 1.0, bool holds_all = false) {
+        std::array<RigidBodyHandle, 3> rods;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double length = size + (i == 1 ? coupler_error : 0.0);
+            const double moment = length * length / 3.0;
+            rods[i] = model.AddRigidBody(
+                std::array{"crank_rod", "coupler", "last_rod"}[i],
+                {1.0, {0.5 * length, 0.0, 0.0}, {1e-3 * moment, moment, moment}, Vector3d::Zero()});
+        }
+        const auto at = [&](double x) {
+            return FixedFramePoseParameters{Matrix3d::Identity(), {x, 0.0, 0.0}};
+        };
+        const auto b = model.AddFixedFrame("B", WorldFrameOwner{}, at(size));
+        const auto c = model.AddFixedFrame("C", rods[0], at(size));
+        const Vector3d z = Vector3d::UnitZ();
+        joints = {model.AddRevoluteJoint("crank", model.world_frame(), model.body_frame(rods[0]), z,
+                                         0.0),
+                  model.AddRevoluteJoint("elbow", c, model.body_frame(rods[1]), z, 0.0),
+                  model.AddRevoluteJoint("last", b, model.body_frame(rods[2]), z, 0.0)};
+        const auto pin = model.AddFixedFrame("pin", rods[1], at(size + coupler_error));
+        const auto end = model.AddFixedFrame("end", rods[2], at(size));
+        model.SetGravityVector({0.0, -9.81, 0.0});
+        model.Finalize();
+        constraints = std::make_unique<MultibodyConstraints>(
+            model, std::vector{FramePairConstraint{
+                       "pin", pin, end, {true, true, holds_all},
+                       holds_all ? HeldRotation::kZAxesParallel : HeldRotation::kNothing}});
+        workspace = std::make_unique<ConstraintWorkspace>(*constraints);
+        context = model.CreateDefaultContext();
+    }
+    // Of the joints at A, C and B, as the model orders them.
+    [[nodiscard]] VectorXd Arrange(double crank, double elbow, double last) const {
+        VectorXd values(3);
+        const std::array stated{crank, elbow, last};
+        for (std::size_t i = 0; i < 3; ++i)
+            values[model.GetJointVelocityRange(joints[i]).start()] = stated[i];
+        return values;
+    }
+    void Set(double angle, double rate) {
+        model.SetGeneralizedState(context.get(), Arrange(angle, -angle, angle),
+                                  Arrange(rate, -rate, rate));
+    }
+};
+
+// A parallelogram: the coupler does not turn, and one equation governs the angle of the others.
+void CheckParallelogramAgainstItsEquation() {
+    Linkage linkage;
+    constexpr double angle = 0.7, rate = 1.9, gravity = 9.81;
+    linkage.Set(angle, rate);
+    VectorXd accelerations(3);
+    auto storage = linkage.model.CreateForwardDynamicsWorkspace();
+    linkage.model.CalcGeneralizedVelocityDerivatives(*linkage.context, {}, {}, {}, *storage,
+                                                     accelerations);
+    linkage.constraints->ApplyConstraintForces(*linkage.context, *linkage.workspace, accelerations);
+    const double expected = -2.0 * gravity * std::cos(angle) / (5.0 / 3.0);
+    ExpectNear(accelerations, linkage.Arrange(expected, -expected, expected), 1e-12,
+               "acceleration of the parallelogram");
+
+    // Of the coupler on the last rod: half of what the coupler takes to rise, and along x what the
+    // moments about B leave.
+    const double rise = expected * std::cos(angle) - rate * rate * std::sin(angle);
+    const double force_y = -0.5 * (rise + gravity);
+    const double force_x =
+        (std::cos(angle) * (force_y - 0.5 * gravity) - expected / 3.0) / std::sin(angle);
+    const auto reactions =
+        linkage.constraints->CalcReactions(*linkage.context, linkage.workspace->multipliers());
+    ExpectNear(reactions.front().force_in_world_newtons, Vector3d(force_x, force_y, 0.0), 1e-12,
+               "force in the pin of the parallelogram");
+}
+
+void CheckClosingAgain() {
+    Linkage linkage;
+    linkage.Set(0.7, 1.9);
+    const VectorXd positions = linkage.context->generalized_positions();
+    linkage.model.SetGeneralizedPositions(linkage.context.get(),
+                                          positions + linkage.Arrange(2e-3, 1e-3, -3e-3));
+    linkage.constraints->ClosePositions(*linkage.context, *linkage.workspace);
+    ExpectNear(linkage.workspace->position_errors(), VectorXd::Zero(2), 1e-13, "closed again");
+
+    // What is taken out of the velocities has no kinetic energy in common with what may stay.
+    const VectorXd stated = linkage.Arrange(1.0, 2.0, -0.5);
+    linkage.model.SetGeneralizedVelocities(linkage.context.get(), stated);
+    linkage.constraints->CloseVelocities(*linkage.context, *linkage.workspace);
+    const VectorXd allowed = linkage.context->generalized_velocities();
+    ExpectNear(linkage.workspace->velocity_jacobian() * allowed, VectorXd::Zero(2), 1e-15,
+               "velocities allowed again");
+    MatrixXd mass(3, 3);
+    linkage.model.CalcGeneralizedMassMatrix(*linkage.context, mass);
+    ExpectNear((stated - allowed).transpose() * mass * allowed, MatrixXd::Zero(1, 1), 1e-14,
+               "the smallest change");
+}
+
+void CheckStarts() {
+    const auto assemble = [](Linkage& linkage, double angle) {
+        linkage.Set(angle, 0.0);
+        return linkage.constraints->AssemblePositions(*linkage.context, *linkage.workspace);
+    };
+    Linkage rounded(5e-5);
+    const StartCorrection correction = assemble(rounded, 1.0);
+    Expect(std::abs(correction.error_before - 5e-5) < 1e-15 &&
+               correction.equation_name == "pin along x",
+           "what was open is told");
+    Expect(std::abs(correction.change) > 1e-6 && std::abs(correction.change) < 1e-4,
+           "what was changed is told");
+    ExpectNear(rounded.workspace->position_errors(), VectorXd::Zero(2), 1e-13,
+               "rounding is closed");
+
+    using Parts = std::array<const char*, 2>;
+    const auto expect_refused = [&](Linkage&& linkage, double angle, const Parts& parts,
+                                    const char* description) {
+        ExpectThrows<std::invalid_argument>([&] { assemble(linkage, angle); }, parts, description);
+    };
+    expect_refused(Linkage(1e-3), 1.0, {"'pin along x' by 1.00e-03", "Closing would change joint"},
+                   "a millimetre is not rounding");
+    expect_refused(Linkage(5e-5, 0.01), 1.0,
+                   {"'pin along x' by 5.00e-05", "Closing would change joint"},
+                   "a small gap that turns a small linkage far is not rounding");
+    expect_refused(Linkage(1e-3, 50.0), 1.0,
+                   {"'pin along x' by 1.00e-03", "Closing would change joint"},
+                   "a millimetre between long rods is not rounding, though it hardly turns them");
+    expect_refused(Linkage(2.5), 1.0, {"by 2.50e+00", "no closed position was found"},
+                   "a coupler that does not reach is told");
+    expect_refused(Linkage(0.0, 1.0, true), 1.0, {"'pin along z', 'pin about x', 'pin about y'",
+                                                  "say no more"},
+                   "a pin holds what the joints ensure already");
+    expect_refused(Linkage(), 0.0, {"'pin along", "dead point"}, "a dead point is no start");
+
+    // The crank is stated, the others follow.
+    Linkage moving;
+    moving.Set(1.0, 0.0);
+    moving.model.SetGeneralizedVelocities(moving.context.get(), moving.Arrange(2.0, 0.0, 0.0));
+    const std::array<CoordinateOwner, 2> followers{moving.joints[1], moving.joints[2]};
+    moving.constraints->AssembleVelocities(followers, *moving.context, *moving.workspace);
+    ExpectNear(moving.context->generalized_velocities(), moving.Arrange(2.0, -2.0, 2.0), 1e-14,
+               "the others follow the crank");
+    // Where all may follow, the change that takes the least kinetic energy is made.
+    const VectorXd stated = moving.Arrange(2.0, 0.5, -0.3);
+    moving.model.SetGeneralizedVelocities(moving.context.get(), stated);
+    moving.constraints->CloseVelocities(*moving.context, *moving.workspace);
+    const VectorXd closest = moving.context->generalized_velocities();
+    moving.model.SetGeneralizedVelocities(moving.context.get(), stated);
+    const std::vector<CoordinateOwner> everyone(moving.joints.begin(), moving.joints.end());
+    moving.constraints->AssembleVelocities(everyone, *moving.context, *moving.workspace);
+    ExpectNear(moving.context->generalized_velocities(), closest, 1e-14, "all follow");
+    moving.model.SetGeneralizedVelocities(moving.context.get(), moving.Arrange(2.0, 0.0, 0.0));
+    ExpectThrows<std::invalid_argument>(
+        [&] {
+            moving.constraints->AssembleVelocities({}, *moving.context, *moving.workspace);
+        },
+        Parts{"contradict 'pin along", "joint 'crank'"}, "a crank cannot turn alone");
+}
+
+// Bodies that slide in the world, each along its own direction, with the origins of some pairs held
+// together along an axis in the plane of x and y. They weigh 1 kg, but the third one 9 kg.
+struct Sliders {
+    struct Held {
+        std::size_t first, second;
+        double angle_from_x;
+    };
+    MultibodyModel model;
+    std::vector<JointHandle> joints;
+    std::unique_ptr<MultibodyConstraints> constraints;
+    std::unique_ptr<MultibodyEvaluationContext> context;
+
+    Sliders(const std::vector<Vector3d>& directions, const std::vector<Held>& held) {
+        std::vector<RigidBodyHandle> bodies;
+        for (std::size_t i = 0; i < directions.size(); ++i) {
+            const std::string name = "slider" + std::to_string(i);
+            bodies.push_back(model.AddRigidBody(
+                name,
+                {i == 2 ? 9.0 : 1.0, Vector3d::Zero(), {0.1, 0.1, 0.1}, Vector3d::Zero()}));
+            joints.push_back(model.AddPrismaticJoint(name, model.world_frame(),
+                                                     model.body_frame(bodies.back()), directions[i],
+                                                     0.0));
+        }
+        std::vector<FramePairConstraint> pairs;
+        for (const auto& [first, second, angle] : held) {
+            const std::string name = "pair" + std::to_string(pairs.size());
+            const Eigen::AngleAxisd turn(angle, Vector3d::UnitZ());
+            const auto frame = model.AddFixedFrame(name, bodies[first],
+                                                   {turn.toRotationMatrix(), Vector3d::Zero()});
+            pairs.push_back(
+                {name, frame, model.body_frame(bodies[second]), {true, false, false}});
+        }
+        model.Finalize();
+        constraints = std::make_unique<MultibodyConstraints>(model, pairs);
+        context = model.CreateDefaultContext();
+    }
+    VectorXd Assemble(const VectorXd& velocities, const std::vector<std::size_t>& followers) {
+        model.SetGeneralizedVelocities(context.get(), velocities);
+        ConstraintWorkspace workspace(*constraints);
+        std::vector<CoordinateOwner> owners;
+        for (const std::size_t follower : followers) owners.emplace_back(joints[follower]);
+        constraints->AssembleVelocities(owners, *context, workspace);
+        return context->generalized_velocities();
+    }
+};
+
+void CheckFollowers() {
+    // Three that move as one, the last of which follows. Which pairs say so makes no difference:
+    // the others meet halfway.
+    const Vector3d x = Vector3d::UnitX(), y = Vector3d::UnitY();
+    for (const std::size_t beside : {0, 2}) {
+        Sliders three({x, x, x}, {{0, 2, 0.0}, {1, beside, 0.0}});
+        ExpectNear(three.Assemble(Vector3d(0.0018, 0.0, 0.0), {2}), Vector3d::Constant(0.0009),
+                   1e-15, "others give way before a follower does");
+    }
+    // Only at a hundred million metres per second could the follower make up for the other one.
+    ExpectThrows<std::invalid_argument>(
+        [&] { Sliders({x, y}, {{0, 1, 1e-8}}).Assemble(Eigen::Vector2d(1.0, 0.0), {1}); },
+        std::array{"contradict 'pair0 along x'", "joint 'slider0'"}, "a follower does not run off");
+    // The first and the third move as one, and with them the second, a million times slower.
+    Sliders geared({x, y, x}, {{0, 2, 0.0}, {0, 1, 0.5 * std::numbers::pi - 1e-6}});
+    const VectorXd fitted = geared.Assemble(Vector3d(1.0, 0.0, 0.0), {0, 2});
+    ExpectNear(fitted, Vector3d(0.1, 1e-7, 0.1), 1e-9, "followers share by their masses");
+    Expect(std::abs(fitted.y() - std::tan(1e-6) * fitted.x()) < 1e-15, "every equation is met");
+}
+
+// The angles of a ball joint are what was stated, not the turn that they make together: pitched by
+// 1.5 rad, roll and yaw all but cancel each other.
+void CheckStatedAnglesOfBallJoint() {
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("body", RandomNumbers(1).Inertia());
+    model.AddBallRpyJoint("ball", model.world_frame(), model.body_frame(body), Vector3d::Zero());
+    const auto place = model.AddFixedFrame(
+        "place", WorldFrameOwner{},
+        {Eigen::AngleAxisd(1.5, Vector3d::UnitY()).toRotationMatrix(), Vector3d::Zero()});
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    model.SetGeneralizedPositions(context.get(), Vector3d(7e-4, 1.5, 7e-4));
+    const MultibodyConstraints constraints(
+        model, {{"held", place, model.body_frame(body), {}, HeldRotation::kEverything}});
+    ConstraintWorkspace workspace(constraints);
+    ExpectThrows<std::invalid_argument>(
+        [&] { constraints.AssemblePositions(*context, workspace); },
+        std::array{"Closing would change joint 'ball' about", "by -7.00e-04"},
+        "stated angles are not changed without asking");
+}
+
+void CheckSingularPositions() {
+    Linkage linkage;
+    linkage.Set(1.0, 0.0);
+    linkage.constraints->RequireIndependentEquations(*linkage.context, *linkage.workspace);
+    const auto describe_at = [&](double angle) {
+        linkage.Set(angle, 1.0);
+        return linkage.constraints->DescribeSingularPosition(*linkage.context, *linkage.workspace);
+    };
+    const auto step = [&](double from, double to) {
+        linkage.Set(from, 1.0);
+        const Eigen::VectorXd start = linkage.context->generalized_positions();
+        linkage.Set(to, 1.0);
+        linkage.constraints->CloseStateReachedFrom(start, *linkage.context, *linkage.workspace);
+    };
+    Expect(!describe_at(0.05), "well clear of the dead point");
+    Expect(describe_at(1e-3).value_or("").contains("'pin along"),
+           "a rod's breadth from the dead point");
+    step(0.04, 0.02);
+    ExpectThrows<ConstraintFailure>([&] { step(0.04, 1e-4); }, std::array{"next to a singular"},
+                                    "no step ends at the dead point");
+    ExpectThrows<ConstraintFailure>([&] { step(0.02, -0.03); },
+                                    std::array{"may pass a singular position"},
+                                    "no step passes the dead point");
+    ExpectThrows<ConstraintFailure>([&] { step(0.3, 0.3 + 2.0 * std::numbers::pi); },
+                                    std::array{"turns a body too far"},
+                                    "no step goes all the way round");
+    linkage.Set(std::numbers::pi, 1.0);  // Whose sine is not quite zero.
+    VectorXd accelerations = VectorXd::Zero(3);
+    ExpectThrows<ConstraintFailure>(
+        [&] {
+            linkage.constraints->ApplyConstraintForces(*linkage.context, *linkage.workspace,
+                                                       accelerations);
+        },
+        std::array{"says no more"}, "no forces are found at the dead point");
+
+    // A table turns under a slider that it holds in one of its planes. With the slider at rest the
+    // equation changes with the slide alone, as 0.975 - cos(angle): this is zero at 0.224 rad.
+    // Between -0.24 rad and zero that lies in the half next to -0.24 rad, and the equation at zero
+    // differs from the one in the middle by 0.4 of it only.
+    MultibodyModel model;
+    const RigidBodyInertiaParameters inertia{1.0, Vector3d::Zero(), {1.0, 1.0, 1.0},
+                                             Vector3d::Zero()};
+    const auto table = model.AddRigidBody("table", inertia);
+    const auto slider = model.AddRigidBody("slider", inertia);
+    const Vector3d along = Vector3d(-1.0, 0.0, 0.975).normalized();
+    const auto turn = model.AddRevoluteJoint("turn", model.world_frame(), model.body_frame(table),
+                                             Vector3d::UnitZ(), 0.0);
+    const auto slide = model.AddPrismaticJoint("slide", model.world_frame(),
+                                               model.body_frame(slider), along, 0.0);
+    Matrix3d plane;
+    plane.col(0) = Vector3d(1.0, 0.0, 1.0).normalized();
+    plane.col(1) = Vector3d::UnitY();
+    plane.col(2) = plane.col(0).cross(plane.col(1));
+    const auto on_table = model.AddFixedFrame("on_table", table, {plane, Vector3d::Zero()});
+    const auto on_slider = model.AddFixedFrame("on_slider", slider, {Matrix3d::Identity(), -along});
+    model.Finalize();
+    const MultibodyConstraints constraints(
+        model, {{"held", on_table, on_slider, {true, false, false}, HeldRotation::kNothing}});
+    ConstraintWorkspace workspace(constraints);
+    const auto context = model.CreateDefaultContext();
+    const auto table_at = [&](double angle) {
+        VectorXd positions(2);
+        positions[model.GetJointPositionRange(turn).start()] = angle;
+        positions[model.GetJointPositionRange(slide).start()] = 1.0;
+        return positions;
+    };
+    const auto turn_table = [&](double from, double to) {
+        model.SetGeneralizedState(context.get(), table_at(to), VectorXd::Zero(2));
+        constraints.CloseStateReachedFrom(table_at(from), *context, workspace);
+    };
+    model.SetGeneralizedState(context.get(), table_at(0.0), VectorXd::Zero(2));
+    constraints.RequireIndependentEquations(*context, workspace);
+    turn_table(-0.1, 0.0);
+    ExpectThrows<ConstraintFailure>([&] { turn_table(-0.24, 0.0); },
+                                    std::array{"may pass a singular position"},
+                                    "no step passes a singular position in its first half");
+    ExpectThrows<ConstraintFailure>([&] { turn_table(0.0, -0.24); },
+                                    std::array{"may pass a singular position"},
+                                    "nor in its second half");
+}
+
+}  // namespace
+
+int main() {
+    CheckWhatIsHeld();
+    CheckRatesOfEveryHeldDirection();
+    for (const unsigned seed : {1, 2, 3, 4, 5}) CheckJointsRestatedAsConstraints(seed);
+    CheckLightRodBetweenHeavyBodies();
+    CheckParallelogramAgainstItsEquation();
+    CheckClosingAgain();
+    CheckStarts();
+    CheckFollowers();
+    CheckStatedAnglesOfBallJoint();
+    CheckSingularPositions();
+    if (failure_count != 0) return 1;
+    std::printf("PASS multibody constraints\n");
+    return 0;
+}

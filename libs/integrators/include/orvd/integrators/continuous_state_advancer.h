@@ -92,7 +92,22 @@ class ContinuousStateRhs {
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) = 0;
 
-    /// Classifies an exception from the preceding trial evaluation.
+    /// Whether the exact solution stays where a numerical step leaves it by a little: in the states
+    /// that constraints allow. The ends of steps then need a correction.
+    [[nodiscard]] virtual bool corrects_step_ends() const { return false; }
+
+    /// Writes what has to be added to the end of a step, zeros included. The step started at
+    /// `step_start_state`, the end of the one accepted before it. It may still be rejected, so
+    /// nothing is committed.
+    virtual void CalcStepEndCorrection(
+        const Eigen::Ref<const Eigen::VectorXd>& /*step_start_state*/,
+        double /*time_seconds*/,
+        const Eigen::Ref<const Eigen::VectorXd>& /*continuous_state*/,
+        Eigen::Ref<Eigen::VectorXd> correction) {
+        correction.setZero();
+    }
+
+    /// Classifies an exception from the preceding trial evaluation or correction.
     ///
     /// Returning true permits a numerical backend to retry that trial, for
     /// example with a smaller step. The default is fatal. Implementations must

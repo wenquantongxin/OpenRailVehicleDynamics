@@ -531,6 +531,16 @@ target_link_libraries(verify_multibody_model_forward_dynamics
 add_test(NAME verify_multibody_model_forward_dynamics
          COMMAND verify_multibody_model_forward_dynamics)
 
+# Constraints that close chains of bodies: the rates of their equations against
+# differences, joints restated as constraints against the joints themselves, a
+# parallelogram against its equation of motion, stated starts that are closed or
+# refused, and singular positions.
+add_executable(verify_multibody_constraints
+    multibody_constraints/verify_multibody_constraints.cc)
+orvd_configure_first_party_target(verify_multibody_constraints)
+target_link_libraries(verify_multibody_constraints PRIVATE orvd_multibody_constraints)
+add_test(NAME verify_multibody_constraints COMMAND verify_multibody_constraints)
+
 # G40's immutable assembly description.  It links only the first-party
 # modelling facade and proves that description construction observes finalized
 # topology without creating a runtime context or workspace.
@@ -689,6 +699,15 @@ target_link_libraries(verify_system_continuous_state_advancer
     PRIVATE orvd_integrators)
 add_test(NAME verify_system_continuous_state_advancer
          COMMAND verify_system_continuous_state_advancer)
+
+# Systems with constraints: a four-bar linkage against the equation of its one
+# degree of freedom, the loads in its joints, and a dead point, where an advance
+# ends with what was reached.
+add_executable(verify_advance_with_constraints
+    integrators/verify_advance_with_constraints.cc)
+orvd_configure_first_party_target(verify_advance_with_constraints)
+target_link_libraries(verify_advance_with_constraints PRIVATE orvd_integrators)
+add_test(NAME verify_advance_with_constraints COMMAND verify_advance_with_constraints)
 
 add_executable(verify_basic_system_continuous_state_advancer
     integrators/verify_basic_system_continuous_state_advancer.cc

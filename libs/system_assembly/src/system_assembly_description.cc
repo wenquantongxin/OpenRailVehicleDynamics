@@ -6,14 +6,15 @@
 #include "orvd/forces/tyre_road_contact_force_plan.h"
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
 
 namespace orvd::system_assembly {
 
 SystemAssemblyDescription::SystemAssemblyDescription(
     std::reference_wrapper<const multibody_model::MultibodyModel> model,
-    SystemForcePlans plans)
-    : model_(model.get()), force_plans_(plans) {
+    SystemForcePlans plans, const multibody_constraints::MultibodyConstraints* constraints)
+    : model_(model.get()), force_plans_(plans), constraints_(constraints) {
     if (!model_.is_finalized()) {
         throw std::logic_error(
             "SystemAssemblyDescription requires a finalized multibody model");
@@ -33,6 +34,11 @@ SystemAssemblyDescription::SystemAssemblyDescription(
     };
     body_wrench_layout_ = {slice(plans.vehicle), slice(plans.wheel_rail),
                            slice(plans.active_torque), slice(plans.tyre_road)};
+    if (constraints_ != nullptr && &constraints_->model() != &model_) {
+        throw std::invalid_argument(
+            "SystemAssemblyDescription: the constraints were stated for a different "
+            "multibody model");
+    }
     internal_state_layout_.series_force = {
         0, plans.vehicle ? plans.vehicle->series_spring_damper_force_state_count() : 0};
     internal_state_layout_.tyre_lateral_force = {

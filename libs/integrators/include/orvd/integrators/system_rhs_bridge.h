@@ -76,6 +76,15 @@ class SystemRhsBridge final : public ContinuousStateRhs {
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) override;
 
+    /// Whether the system has constraints. Before the first correction the owner of the trial
+    /// context has to call CompiledSystemPlan::RequireIndependentConstraints with it.
+    [[nodiscard]] bool corrects_step_ends() const override;
+    void CalcStepEndCorrection(
+        const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
+        double time_seconds,
+        const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
+        Eigen::Ref<Eigen::VectorXd> correction) override;
+
     [[nodiscard]] bool IsRecoverableFailure(
         const std::exception_ptr& failure) const noexcept override;
 

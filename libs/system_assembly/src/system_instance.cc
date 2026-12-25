@@ -8,6 +8,7 @@
 
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/forward_dynamics_workspace.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -34,11 +35,16 @@ SystemRuntimeContext::SystemRuntimeContext(
     int body_wrench_count,
     const forces::WheelRailContactForcePlan* contact_force_plan,
     std::unique_ptr<forces::WheelRailContactForceWorkspace>
-        contact_force_workspace)
+        contact_force_workspace,
+    const multibody_constraints::MultibodyConstraints* constraints)
     : issuer_(issuer),
       time_seconds_(initial_time_seconds),
       multibody_context_(model.CreateDefaultContext()),
       forward_dynamics_workspace_(model.CreateForwardDynamicsWorkspace()),
+      constraint_workspace_(
+          constraints != nullptr
+              ? std::make_unique<multibody_constraints::ConstraintWorkspace>(*constraints)
+              : nullptr),
       internal_state_layout_(internal_state_layout),
       internal_state_(Eigen::VectorXd::Zero(internal_state_layout.size())),
       nominal_forces_(Eigen::VectorXd::Zero(nominal_force_component_count)),
@@ -121,6 +127,7 @@ SystemInstance::SystemInstance(const SystemAssemblyDescription& description)
       nominal_force_component_count_(
           description.nominal_force_component_count()),
       force_plans_(description.force_plans()),
+      constraints_(description.constraints()),
       body_wrench_layout_(description.body_wrench_layout()),
       held_active_torque_count_(description.held_active_torque_count()) {}
 
@@ -268,7 +275,7 @@ std::unique_ptr<SystemRuntimeContext> SystemInstance::CreateRuntimeContext(
         identity_, *multibody_model_, initial_time_seconds,
         internal_state_layout_, nominal_force_component_count_,
         held_active_torque_count_, body_wrench_layout_.size(), force_plans_.wheel_rail,
-        std::move(contact_force_workspace)));
+        std::move(contact_force_workspace), constraints_));
 }
 
 void SystemInstance::CopyContinuousState(
@@ -531,7 +538,8 @@ MultibodyComponentView SystemInstance::GetMultibodyComponentView(
     }
     return MultibodyComponentView(*multibody_model_,
                                   *context.multibody_context_,
-                                  *context.forward_dynamics_workspace_);
+                                  *context.forward_dynamics_workspace_,
+                                  context.constraint_workspace_.get());
 }
 
 }  // namespace orvd::system_assembly

@@ -10,7 +10,9 @@
 ///
 /// Force plans bind to this component. Stateful plans contribute named blocks
 /// to z in the order series force, tyre lateral force. Applied body wrenches
-/// use the independent force-source order below.
+/// use the independent force-source order below. Constraints bind to it too.
+/// They are no force source: they say what motions the bodies are left with,
+/// and their forces follow from all others.
 
 #include <functional>
 
@@ -19,6 +21,10 @@ class ActiveTorqueCouplePlan;
 class TyreRoadContactForcePlan;
 class VehicleForcePlan;
 class WheelRailContactForcePlan;
+}
+
+namespace orvd::multibody_constraints {
+class MultibodyConstraints;
 }
 
 namespace orvd::multibody_model {
@@ -67,11 +73,13 @@ struct SystemInternalStateLayout {
 
 class SystemAssemblyDescription {
    public:
-    /// The finalized model and each present plan must outlive every system
-    /// compiled from this description. All plans must belong to that model.
+    /// The finalized model, each present plan and the constraints, where there
+    /// are some, must outlive every system compiled from this description. All
+    /// of them must belong to that model.
     explicit SystemAssemblyDescription(
         std::reference_wrapper<const multibody_model::MultibodyModel> model,
-        SystemForcePlans plans = {});
+        SystemForcePlans plans = {},
+        const multibody_constraints::MultibodyConstraints* constraints = nullptr);
 
     SystemAssemblyDescription(const SystemAssemblyDescription&) = delete;
     SystemAssemblyDescription& operator=(const SystemAssemblyDescription&) =
@@ -83,6 +91,10 @@ class SystemAssemblyDescription {
     [[nodiscard]] const multibody_model::MultibodyModel& multibody_model() const;
 
     [[nodiscard]] const SystemForcePlans& force_plans() const { return force_plans_; }
+    /// What holds bodies together besides the joints, or null.
+    [[nodiscard]] const multibody_constraints::MultibodyConstraints* constraints() const {
+        return constraints_;
+    }
     [[nodiscard]] const SystemBodyWrenchLayout& body_wrench_layout() const {
         return body_wrench_layout_;
     }
@@ -109,6 +121,7 @@ class SystemAssemblyDescription {
    private:
     const multibody_model::MultibodyModel& model_;
     SystemForcePlans force_plans_;
+    const multibody_constraints::MultibodyConstraints* constraints_;
     SystemBodyWrenchLayout body_wrench_layout_;
     SystemInternalStateLayout internal_state_layout_;
 };

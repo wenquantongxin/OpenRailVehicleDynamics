@@ -123,6 +123,8 @@ find_package(nlohmann_json 3.12.0 EXACT CONFIG REQUIRED
 # --- Module graph, wired in as each module is implemented ---
 # Dependency direction: multibody_runtime + internal rigid tree
 #   -> multibody_model -> forces -> system_assembly -> integrators.
+# multibody_constraints closes chains of bodies. It needs multibody_model alone,
+# and system_assembly is its first consumer.
 # scene_observation reads multibody_model, forces and track_geometry to
 # produce renderer-independent scene data; scene_record writes and reads it
 # on disk. Neither is an upstream of any dynamics module.
@@ -153,6 +155,7 @@ set(ORVD_PRODUCT_MODULE_DIRECTORIES
     libs/tyre_road_contact
     libs/multibody_runtime
     libs/multibody_model
+    libs/multibody_constraints
     libs/forces
     libs/system_assembly
     libs/integrators
@@ -286,6 +289,7 @@ set(ORVD_INSTALL_TARGETS
     orvd_vehicle_project_editing
     orvd_multibody_runtime
     orvd_multibody_model
+    orvd_multibody_constraints
     orvd_forces
     orvd_system_assembly
     orvd_integrators
@@ -305,7 +309,7 @@ foreach(orvd_public_module
         control actuation track_geometry track_irregularity wheel_rail_contact
         tyre_road_contact
         configuration vehicle_project vehicle_project_editing multibody_runtime
-        multibody_model forces system_assembly
+        multibody_model multibody_constraints forces system_assembly
         integrators scene_observation vehicle_simulation equilibrium scene_record scene_stream)
     install(DIRECTORY
             "${CMAKE_CURRENT_SOURCE_DIR}/libs/${orvd_public_module}/include/"

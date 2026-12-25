@@ -1,0 +1,228 @@
+#pragma once
+
+#include <Eigen/Dense>
+#include <optional>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "orvd/multibody_constraints/frame_pair_constraint.h"
+#include "orvd/multibody_model/multibody_model.h"
+
+namespace orvd::multibody_constraints {
+
+class MultibodyConstraints;
+
+// The constraint equations g(q) = 0 at one state, one row each, and storage for solving them that
+// is reused from one state to the next. It also keeps how the equations stood where the motion
+// started. Every thread needs its own.
+class ConstraintWorkspace final {
+  public:
+    explicit ConstraintWorkspace(const MultibodyConstraints& constraints);
+
+    // g, in metres, or in radians to first order.
+    [[nodiscard]] const Eigen::VectorXd& position_errors() const { return position_errors_; }
+    // J, with dg/dt = J v.
+    [[nodiscard]] const Eigen::MatrixXd& velocity_jacobian() const { return velocity_jacobian_; }
+    // Jdot v.
+    [[nodiscard]] const Eigen::VectorXd& acceleration_biases() const {
+        return acceleration_biases_;
+    }
+    // What upholds each equation: a force in newtons, or a torque in newton metres. They belong to
+    // the last state that constraint forces were applied at; closing a state overwrites them.
+    [[nodiscard]] const Eigen::VectorXd& multipliers() const { return multipliers_; }
+
+  private:
+    friend class MultibodyConstraints;
+
+    // What later positions are compared with to tell how close they are to a singular one, where
+    // equations stop being independent. Geometry alone decides, whatever the masses are.
+    struct IndependenceAtStart {
+        // One over the fastest motion between the two frames an equation holds.
+        Eigen::VectorXd equation_scales;
+        // Of S, where v^T S v adds up the squared speeds of all bodies, one radian counted as a
+        // metre.
+        Eigen::LLT<Eigen::MatrixXd> squared_speeds;
+        // Of the weakest combination of equations: how fast it changes for bodies of unit speed.
+        double weakest{};
+    };
+
+    Eigen::VectorXd position_errors_, acceleration_biases_, multipliers_;
+    Eigen::MatrixXd velocity_jacobian_;
+    Eigen::VectorXd rounding_errors_;   // Of the position errors, larger far from the world origin.
+    Eigen::VectorXd largest_row_sizes_;  // Of the Jacobian, in the direction its frames move most.
+
+    Eigen::VectorXd zero_velocity_derivatives_, equation_rates_, velocity_change_, positions_;
+    Eigen::MatrixXd body_angular_accelerations_, body_origin_accelerations_;  // 3 x bodies
+    Eigen::MatrixXd angular_jacobian_, point_jacobian_;                       // 3 x velocities
+    Eigen::MatrixXd relative_angular_jacobian_, relative_point_jacobian_;
+    Eigen::MatrixXd mass_matrix_, weighted_jacobian_;    // M = L L^T, and L^-1 J^T.
+    Eigen::LLT<Eigen::MatrixXd> mass_factor_;
+    Eigen::HouseholderQR<Eigen::MatrixXd> orthogonal_;   // Of the weighted Jacobian.
+    Eigen::RowVectorXd weighted_sizes_, reflection_products_;
+    IndependenceAtStart start_;
+};
+
+// What the first frame's body does to the second's, about the origin of the second frame: the
+// convention of multibody_model::JointReaction.
+struct ConstraintReaction {
+    std::string constraint_name;
+    Eigen::Vector3d force_in_world_newtons;
+    Eigen::Vector3d torque_in_world_newton_metres;
+};
+
+// How a stated start missed the constraints and what was changed: the equation furthest from being
+// met and the coordinate changed most, in metres or radians, or in these per second.
+struct StartCorrection {
+    std::string equation_name;
+    double error_before{};
+    std::string coordinate_name;
+    double change{};
+};
+
+// A body moving freely or a joint, whose velocities belong together.
+using CoordinateOwner =
+    std::variant<multibody_model::RigidBodyHandle, multibody_model::JointHandle>;
+
+// Constraints between the bodies of a finalized model, whose coordinates stay as they are. The
+// forces that uphold the constraints enter the motion as
+//
+//     vdot = vdot_free + M^-1 J^T lambda,    J vdot + Jdot v = 0,
+//
+// where vdot_free comes from all other loads. Positions and velocities are brought back to where
+// the constraints allow them by the change that takes the least kinetic energy. All equations have
+// to be independent of one another and of what the joints already ensure.
+class MultibodyConstraints final {
+  public:
+    // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
+    // or, naming the constraint, when its frames belong to one body or it holds nothing.
+    MultibodyConstraints(const multibody_model::MultibodyModel& model,
+                         std::vector<FramePairConstraint> constraints);
+
+    [[nodiscard]] const multibody_model::MultibodyModel& model() const { return *model_; }
+    [[nodiscard]] int equation_count() const { return static_cast<int>(equation_names_.size()); }
+
+    // --- Assembling a start ---
+
+    // Closes the stated positions. What rounding leaves open is closed without asking: no equation
+    // is open by more than 1e-4 and no coordinate changes by more than 1e-4, in metres or radians.
+    // Anything wider is a mistake, or a decision that is not taken here.
+    //
+    // Throws std::invalid_argument. The message names what is open, and what closing it would move
+    // or that no closed position was found; or the equations that say no more than others and the
+    // joints do. The positions in `context` are then of no use.
+    StartCorrection AssemblePositions(multibody_model::MultibodyEvaluationContext& context,
+                                      ConstraintWorkspace& workspace) const;
+
+    // Fits the stated velocities to the constraints at closed positions. The followers take up all
+    // they can, short of running a million times as fast as the others. These stay as stated, but
+    // for rounding: up to 1e-3 metres or radians per second. Each change takes the least kinetic
+    // energy.
+    //
+    // Throws std::invalid_argument, naming the equations and the velocity that would have to
+    // change, when the velocities that do not follow contradict one another.
+    StartCorrection AssembleVelocities(std::span<const CoordinateOwner> followers,
+                                       multibody_model::MultibodyEvaluationContext& context,
+                                       ConstraintWorkspace& workspace) const;
+
+    // Throws std::invalid_argument naming the equations that are not independent, or hardly so, at
+    // the closed position in `context`, where a motion starts. The workspace keeps this start as
+    // the measure for later positions.
+    void RequireIndependentEquations(const multibody_model::MultibodyEvaluationContext& context,
+                                     ConstraintWorkspace& workspace) const;
+
+    // --- Moving on ---
+
+    // Fills in the errors, the Jacobian and the biases at the state in `context`.
+    void CalcEquations(const multibody_model::MultibodyEvaluationContext& context,
+                       ConstraintWorkspace& workspace) const;
+
+    // Adds to the generalized velocity derivatives, which come from all other loads, what the
+    // constraint forces change, and leaves the multipliers in the workspace. The state may be a
+    // trial state that is not quite closed.
+    //
+    // Throws ConstraintFailure where the equations are not independent.
+    void ApplyConstraintForces(
+        const multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace,
+        Eigen::Ref<Eigen::VectorXd> generalized_velocity_derivatives) const;
+
+    // Brings a state that was reached from closed positions, as in one step of an integrator, back
+    // to one that the constraints allow: ClosePositions, then CloseVelocities.
+    //
+    // Throws ConstraintFailure also when the way from there ends next to a singular position, a
+    // thousand times closer than the motion started, or may have passed one. There the mechanism
+    // can go on in more than one way, and chance would decide which it takes. A shorter way shows
+    // whether it only came close and turned.
+    void CloseStateReachedFrom(const Eigen::Ref<const Eigen::VectorXd>& closed_positions,
+                               multibody_model::MultibodyEvaluationContext& context,
+                               ConstraintWorkspace& workspace) const;
+
+    // Says which equations stop being independent when the position in `context` is next to a
+    // singular one, a hundred times closer than the motion started.
+    [[nodiscard]] std::optional<std::string> DescribeSingularPosition(
+        const multibody_model::MultibodyEvaluationContext& context,
+        ConstraintWorkspace& workspace) const;
+
+    // Moves the positions to closed ones nearby. A quaternion keeps its length.
+    //
+    // Throws ConstraintFailure when they do not close, or a coordinate would move by more than half
+    // a radian or half a metre at once. The positions are then those of the last try.
+    void ClosePositions(multibody_model::MultibodyEvaluationContext& context,
+                        ConstraintWorkspace& workspace) const;
+
+    // Takes out of the velocities what the constraints do not allow at a closed position.
+    void CloseVelocities(multibody_model::MultibodyEvaluationContext& context,
+                         ConstraintWorkspace& workspace) const;
+
+    // --- Forces ---
+
+    // In the order the constraints were stated, from multipliers for the state in `context`.
+    [[nodiscard]] std::vector<ConstraintReaction> CalcReactions(
+        const multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::VectorXd& multipliers) const;
+
+    // The same, as loads on the bodies.
+    void AppendBodyWrenches(const multibody_model::MultibodyEvaluationContext& context,
+                            const Eigen::VectorXd& multipliers,
+                            std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
+
+  private:
+    struct ConstraintEnd {
+        std::optional<multibody_model::RigidBodyHandle> body;  // None in the world.
+        int body_index{-1};
+    };
+    struct ResolvedConstraint {
+        FramePairConstraint stated;
+        ConstraintEnd first, second;
+        int first_row{}, translation_count{}, row_count{};
+    };
+
+    // How the second body moves against the first at a point, the origin of the second frame.
+    void CalcRelativeJacobians(const multibody_model::MultibodyEvaluationContext& context,
+                               const ResolvedConstraint& constraint,
+                               const Eigen::Vector3d& point_in_world,
+                               ConstraintWorkspace& workspace) const;
+    void FactorResponse(const multibody_model::MultibodyEvaluationContext& context,
+                        ConstraintWorkspace& workspace) const;
+    // From the equation rates, the multipliers and the velocity change M^-1 J^T lambda.
+    void SolveResponse(ConstraintWorkspace& workspace) const;
+    // By how much the body that turned most has turned since these positions, in radians. For
+    // short ways: joints are taken to point as they do at the end.
+    [[nodiscard]] double CalcLargestTurn(multibody_model::MultibodyEvaluationContext& context,
+                                         const Eigen::Ref<const Eigen::VectorXd>& from) const;
+    // The Jacobian with every row measured by the motion its frames could have against one another
+    // at the start.
+    [[nodiscard]] static Eigen::MatrixXd MeasureJacobian(const ConstraintWorkspace& workspace);
+    // Those with a large part in a combination of equations.
+    [[nodiscard]] std::string NameEquations(const Eigen::VectorXd& combination) const;
+    // Those beyond the limit, with their errors.
+    [[nodiscard]] std::string ListErrors(const Eigen::VectorXd& errors, double limit) const;
+    [[nodiscard]] std::string NameVelocity(Eigen::Index velocity_index) const;
+
+    const multibody_model::MultibodyModel* model_;
+    std::vector<ResolvedConstraint> constraints_;
+    std::vector<std::string> equation_names_;  // "coupler_pin along x"
+};
+
+}  // namespace orvd::multibody_constraints
