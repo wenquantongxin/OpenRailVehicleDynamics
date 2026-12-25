@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
@@ -27,12 +29,14 @@ const fromExample = {
 
 const fromTemplate = { name: 'T', ...texts, source: { vehicle_project_template: { directory: '../templates', name: 'made_up' } } };
 
+const fromMechanism = { name: 'M', ...texts, source: { mechanism: { name: 'made_up' } } };
+
 function parse(entries: unknown): ReturnType<typeof parseProjectStartingPointCatalogue> {
-  return parseProjectStartingPointCatalogue(JSON.stringify({ starting_points: entries }), '/catalogues/apps');
+  return parseProjectStartingPointCatalogue(JSON.stringify({ starting_points: entries }), '/catalogues/apps', '/data');
 }
 
-test('entries are read in order with their texts; each opens by its kind of source’s command, its vehicle files relative to the data root and templates relative to the catalogue', () => {
-  const [a, t] = parse([fromExample, fromTemplate]);
+test('entries are read in order with their texts; each opens by its kind of source’s command, vehicle files and mechanisms under the data root and templates relative to the catalogue', () => {
+  const [a, t, m] = parse([fromExample, fromTemplate, fromMechanism]);
   assert.deepEqual(a, {
     name: 'A',
     ...texts,
@@ -47,6 +51,7 @@ test('entries are read in order with their texts; each opens by its kind of sour
     },
   });
   assert.deepEqual(t?.open, { command: 'new_project_from_template', arguments: { directory: '/catalogues/templates', name: 'made_up' } }, 'a template’s name is no path');
+  assert.deepEqual(m?.open, { command: 'new_project_from_template', arguments: { directory: '/data/mechanism_library/made_up', name: 'made_up' } });
 });
 
 test('a catalogue that cannot be read whole is refused, naming the entry and the key', () => {
@@ -66,37 +71,29 @@ test('a catalogue that cannot be read whole is refused, naming the entry and the
     [[{ ...fromExample, source: { example: { ...fromExample.source.example, file: 3 } } }], /A\.source\.example\.file/],
     [[{ ...fromTemplate, source: { vehicle_project_template: { directory: '../templates' } } }], /T\.source\.vehicle_project_template lacks 'name'/],
     [[{ ...fromTemplate, source: { vehicle_project_template: { directory: '', name: 'made_up' } } }], /T\.source\.vehicle_project_template\.directory/],
+    [[{ ...fromMechanism, source: { mechanism: { name: 'made_up', directory: '/data' } } }], /M\.source\.mechanism has the unknown key 'directory'/],
     [[fromExample, { ...fromTemplate, name: 'A' }], /'A' is listed twice/],
   ] as const) {
     assert.throws(() => parse(entries), message);
   }
-  assert.throws(() => parseProjectStartingPointCatalogue('[{"name": "A",', '/catalogues/apps'), /project starting point catalogue: the file is not JSON/);
+  assert.throws(() => parseProjectStartingPointCatalogue('[{"name": "A",', '/catalogues/apps', '/data'), /project starting point catalogue: the file is not JSON/);
 });
 
-test('the catalogue offers cube and empty rail templates, then vehicle examples with their run and simulation settings', async () => {
+test('the catalogue’s templates and mechanisms are project files at hand, its vehicle examples come with their run and simulation settings', async () => {
   const path = fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url));
-  const catalogue = await readProjectStartingPointCatalogue(path);
-  assert.deepEqual(
-    catalogue.map((entry) => [entry.name, entry.category.en, entry.open.command]),
-    [
-      ['single_body', 'General', 'new_project_from_template'],
-      ['empty_rail', 'Rail vehicle', 'new_project_from_template'],
-      ['GZ18', 'Rail vehicle', 'new_project_from_example'],
-      ['three_car', 'Rail vehicle', 'new_project_from_example'],
-      ['IRW', 'Rail vehicle', 'new_project_from_example'],
-      ['empty_road', 'Road vehicle', 'new_project_from_template'],
-      ['VTT', 'Road vehicle', 'new_project_from_example'],
-    ],
-  );
+  const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
+  const catalogue = await readProjectStartingPointCatalogue(path, rootPath(''));
   assert.deepEqual(catalogue.find(entry => entry.name === 'VTT')?.exampleResources, [
     'vehicle_definition.json', 'tyre_properties/vtt_reference_tyre.json', 'visualization/visual_definition.json',
   ]);
-  const rootPath = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
-  for (const template of catalogue.filter(entry => entry.open.command === 'new_project_from_template')) {
-    assert.equal(template.open.arguments.directory, rootPath('apps/vehicle_modeling_web/project_templates'));
-    assert.equal(template.open.arguments.name, template.name);
+  const templates = catalogue.filter(entry => entry.open.command === 'new_project_from_template');
+  const vehicles = catalogue.filter(entry => entry.open.command === 'new_project_from_example');
+  assert.ok(templates.length > 0 && vehicles.length > 0);
+  for (const { name, open } of templates) {
+    assert.equal(open.arguments.name, name);
+    await access(join(open.arguments.directory!, `${name}.vehicle_project.json`));
   }
-  for (const vehicle of catalogue.filter(entry => entry.open.command === 'new_project_from_example')) {
+  for (const vehicle of vehicles) {
     const template = vehicle.name === 'VTT' ? 'empty_road' : 'empty_rail';
     assert.equal(vehicle.open.arguments.run_template_path, rootPath(`apps/vehicle_modeling_web/project_templates/${template}.vehicle_project.json`));
     const simulation = vehicle.name === 'three_car' ? 'gz18' : vehicle.name.toLowerCase();

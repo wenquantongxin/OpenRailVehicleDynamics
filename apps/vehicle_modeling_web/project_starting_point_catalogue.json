@@ -8,6 +8,20 @@
       "source": { "vehicle_project_template": { "directory": "project_templates", "name": "single_body" } }
     },
     {
+      "name": "double_pendulum",
+      "title": { "en": "Double pendulum", "zh": "双摆" },
+      "description": { "en": "Two identical ones, started 0.001 rad apart. Together at first, they part after about 4 s.", "zh": "两台相同的双摆，起步角只差 0.001 rad。起初同步，约 4 s 后各走各的。" },
+      "category": { "en": "Mechanisms", "zh": "机构" },
+      "source": { "mechanism": { "name": "double_pendulum" } }
+    },
+    {
+      "name": "thrown_wing_nut",
+      "title": { "en": "Thrown wing nut", "zh": "抛起的蝶形螺母" },
+      "description": { "en": "Thrown up spinning about its stem, it turns over in flight by itself.", "zh": "绕杆身旋转着抛起，在空中自己翻身。" },
+      "category": { "en": "Mechanisms", "zh": "机构" },
+      "source": { "mechanism": { "name": "thrown_wing_nut" } }
+    },
+    {
       "name": "empty_rail",
       "title": { "en": "Empty rail project", "zh": "空轨道工程" },
       "description": { "en": "2,000 m of straight, level, standard-gauge track. Add subsystems to build the model.", "zh": "2000 m 平直线路，标准轨距。添加子系统组合模型。" },

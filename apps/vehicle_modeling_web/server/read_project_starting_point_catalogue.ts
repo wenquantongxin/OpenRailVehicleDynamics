@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 
 import type { BilingualTitle } from '../src/service/vehicle_modeling_service_protocol.ts';
 
-/** Template and settings paths are relative to the catalogue; example files belong to the data root. */
+/** Template and settings paths are relative to the catalogue; example files and mechanisms belong to the data root. */
 export interface ProjectStartingPointCatalogueEntry {
   name: string;
   title: BilingualTitle;
@@ -44,10 +44,10 @@ function bilingual(value: unknown, what: string): BilingualTitle {
   return { en: text(fields['en'], `${what}.en`), zh: text(fields['zh'], `${what}.zh`) };
 }
 
-function openingOf(value: unknown, what: string, catalogueDirectory: string): Pick<ProjectStartingPointCatalogueEntry, 'open' | 'exampleResources'> {
+function openingOf(value: unknown, what: string, catalogueDirectory: string, dataRoot: string): Pick<ProjectStartingPointCatalogueEntry, 'open' | 'exampleResources'> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw refused(what, 'is not an object');
   const kinds = Object.keys(value);
-  if (kinds.length !== 1) throw refused(what, "is not one of 'vehicle_project_template' and 'example'");
+  if (kinds.length !== 1) throw refused(what, "is not one of 'vehicle_project_template', 'mechanism' and 'example'");
   const kind = kinds[0]!;
   const source = (value as Record<string, unknown>)[kind];
   const path = (fields: Record<string, unknown>, key: string): string => resolve(catalogueDirectory, text(fields[key], `${what}.${kind}.${key}`));
@@ -55,6 +55,10 @@ function openingOf(value: unknown, what: string, catalogueDirectory: string): Pi
     const fields = fieldsOf(source, ['directory', 'name'], `${what}.${kind}`);
     const name = text(fields['name'], `${what}.${kind}.name`);
     return { open: { command: 'new_project_from_template', arguments: { directory: path(fields, 'directory'), name } } };
+  }
+  if (kind === 'mechanism') {
+    const name = text(fieldsOf(source, ['name'], `${what}.${kind}`)['name'], `${what}.${kind}.name`);
+    return { open: { command: 'new_project_from_template', arguments: { directory: resolve(dataRoot, 'mechanism_library', name), name } } };
   }
   if (kind === 'example') {
     const fields = fieldsOf(source, ['file', 'resources', 'run_template_path', 'simulation_settings_path'], `${what}.${kind}`);
@@ -73,7 +77,7 @@ function openingOf(value: unknown, what: string, catalogueDirectory: string): Pi
   throw refused(what, `has the unknown kind of source '${kind}'`);
 }
 
-export function parseProjectStartingPointCatalogue(catalogueText: string, catalogueDirectory: string): ProjectStartingPointCatalogueEntry[] {
+export function parseProjectStartingPointCatalogue(catalogueText: string, catalogueDirectory: string, dataRoot: string): ProjectStartingPointCatalogueEntry[] {
   let listed: unknown;
   try {
     listed = JSON.parse(catalogueText);
@@ -92,11 +96,11 @@ export function parseProjectStartingPointCatalogue(catalogueText: string, catalo
       title: bilingual(fields['title'], `${name}.title`),
       description: bilingual(fields['description'], `${name}.description`),
       category: bilingual(fields['category'], `${name}.category`),
-      ...openingOf(fields.source, `${name}.source`, catalogueDirectory),
+      ...openingOf(fields.source, `${name}.source`, catalogueDirectory, dataRoot),
     };
   });
 }
 
-export async function readProjectStartingPointCatalogue(path: string): Promise<ProjectStartingPointCatalogueEntry[]> {
-  return parseProjectStartingPointCatalogue(await readFile(path, 'utf8'), dirname(path));
+export async function readProjectStartingPointCatalogue(path: string, dataRoot: string): Promise<ProjectStartingPointCatalogueEntry[]> {
+  return parseProjectStartingPointCatalogue(await readFile(path, 'utf8'), dirname(path), dataRoot);
 }

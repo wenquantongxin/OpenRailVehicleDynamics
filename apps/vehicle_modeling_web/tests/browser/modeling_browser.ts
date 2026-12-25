@@ -47,7 +47,7 @@ export async function modelingBrowser(t: TestContext, dataRoot = bundledDataRoot
   const server = await startVehicleModelingHttpServer({
     servicePath: resolve(servicePath), jobCommand: jobCommand && resolve(jobCommand), resultCommand: resultCommand && resolve(resultCommand),
     staticDirectory, vehicleProjectsDirectory: directory,
-    startingPoints: await readProjectStartingPointCatalogue(fileURLToPath(new URL('../../project_starting_point_catalogue.json', import.meta.url))),
+    startingPoints: await readProjectStartingPointCatalogue(fileURLToPath(new URL('../../project_starting_point_catalogue.json', import.meta.url)), dataRoot),
     dataRoot, host: '127.0.0.1', port: 0, terminal: null,
   }, (reason) => assert.fail(reason));
   t.after(() => server.close());

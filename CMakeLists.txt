@@ -345,6 +345,12 @@ install(DIRECTORY
         PATTERN "reference_models" EXCLUDE)
 
 install(DIRECTORY
+        "${CMAKE_CURRENT_SOURCE_DIR}/mechanism_library/"
+        DESTINATION
+        "${CMAKE_INSTALL_DATADIR}/OpenRailVehicleDynamics/mechanism_library"
+        FILES_MATCHING PATTERN "*.json")
+
+install(DIRECTORY
         "${CMAKE_CURRENT_SOURCE_DIR}/controller_library/"
         DESTINATION
         "${CMAKE_INSTALL_DATADIR}/OpenRailVehicleDynamics/controller_library"

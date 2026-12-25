@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
@@ -43,9 +44,9 @@ test('edits to the example files are used for both new and imported trains', asy
   const railExamples = [gz18, train, 'Bogie vehicle with independently rotating wheels 独立旋转车轮转向架车辆'];
   const vtt = 'Three-module virtual track train 三模块虚拟轨道列车';
   const cards = start.locator('.open-choice .choice-title');
-  assert.deepEqual(await cards.allTextContents(), [
-    'Single rigid body 单个刚体', 'Empty rail project 空轨道工程', ...railExamples, 'Empty road project 空路面工程', vtt,
-  ]);
+  const catalogue = JSON.parse(await readFile(new URL('../../project_starting_point_catalogue.json', import.meta.url), 'utf8'));
+  const titles = catalogue.starting_points.map(({ title }: { title: { en: string; zh: string } }) => `${title.en} ${title.zh}`);
+  assert.deepEqual((await cards.allTextContents()).sort(), titles.sort());
   await start.getByLabel(/File on server/).fill(join(exampleDirectory, 'consists/three_car.json'));
   await start.getByRole('button', { name: 'Open file 打开文件' }).click();
   await selectFrontBogie(page, 'car_2/');

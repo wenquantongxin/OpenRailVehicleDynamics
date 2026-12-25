@@ -188,7 +188,7 @@ test('startup supplies the example files and a restart fills only the missing fi
   const { directory, options } = await serverFiles();
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dataRoot = fileURLToPath(new URL('../../../', import.meta.url));
-  const catalogue = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)));
+  const catalogue = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)), dataRoot);
   const examples = join(options.vehicleProjectsDirectory, 'examples');
   const start = () => startVehicleModelingHttpServer({ ...options, dataRoot, startingPoints: catalogue }, (ending) => assert.fail(ending));
   const first = await start();
@@ -202,6 +202,7 @@ test('startup supplies the example files and a restart fills only the missing fi
     }
     const origin = `http://127.0.0.1:${first.port}`;
     const choices = await (await fetch(`${origin}/api/project_starting_points`)).json();
+    assert.deepEqual(choices.map((entry: { name: string }) => entry.name), catalogue.map((entry) => entry.name));
     const paths = ['gz18/subsystem.json', 'gz18/consists/three_car.json', 'irw/subsystem.json', 'vtt/subsystem.json'].map((file) => join(examples, 'vehicle_library', file));
     const offered = choices.filter((entry: { example_file?: string }) => entry.example_file);
     assert.deepEqual(offered.map((entry: { example_file: string }) => entry.example_file), paths);

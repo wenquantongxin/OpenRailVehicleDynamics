@@ -1191,7 +1191,6 @@ async function checkBackgroundJob(origin: string, startingPoint: ProjectStarting
 
 // The starting points exactly as serve:starting-points offers them, and the vehicle that does not fit; any free
 // port; a temporary folder of projects, removed at the end.
-const startingPoints = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)));
 const workDirectory = await mkdtemp(join(tmpdir(), 'orvd-check-service-'));
 try {
   const vehicleProjectsDirectory = join(workDirectory, 'projects');
@@ -1200,7 +1199,8 @@ try {
   await cp(join(repositoryRoot, 'vehicle_library'), join(dataRoot, 'vehicle_library'), {
     recursive: true, filter: (path) => basename(path) !== 'reference_models',
   });
-  await symlink(resolve(repositoryRoot, 'track_library'), join(dataRoot, 'track_library'));
+  for (const library of ['track_library', 'mechanism_library']) await symlink(resolve(repositoryRoot, library), join(dataRoot, library));
+  const startingPoints = await readProjectStartingPointCatalogue(fileURLToPath(new URL('../project_starting_point_catalogue.json', import.meta.url)), dataRoot);
   const nonFittingVehicle = await vehicleWithMissingWheel(workDirectory, startingPoints.find((entry) => entry.name === 'IRW') ?? fail('missing IRW starting point'));
   const options = {
     servicePath: resolve(servicePath),

@@ -430,6 +430,10 @@ file(STRINGS "${project_simulation_result}/COMPLETE" project_simulation_completi
 if(NOT project_simulation_completion MATCHES "^[1-9][0-9]* samples$")
     message(FATAL_ERROR "the relocated simulation did not publish its samples")
 endif()
+run_checked("simulating an installed mechanism with the relocated command"
+    "${relocated_prefix}/${INSTALL_BINDIR}/orvd_simulate_project${EXECUTABLE_SUFFIX}"
+    "${installed_data_root}/mechanism_library/double_pendulum/double_pendulum.vehicle_project.json"
+    --data-root "${installed_data_root}" --output "${WORK_ROOT}/double-pendulum")
 run_installed_consumer(vehicle_simulation_installation_smoke
     "${WORK_ROOT}/simulation-result" "${project_simulation_result}")
 run_checked("reading a time window with the relocated result command"

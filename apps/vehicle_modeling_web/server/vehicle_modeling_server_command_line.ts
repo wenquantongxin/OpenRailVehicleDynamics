@@ -23,7 +23,7 @@
 //                                it does not exist, a server run in a terminal
 //                                asks whether to create it, and one run
 //                                without a terminal refuses to start
-//   --data-root DIRECTORY         data root for library datasets.
+//   --data-root DIRECTORY         data root for library datasets and mechanisms.
 //   --job-command PATH           project worker executable (default orvd_simulate_project on PATH)
 //   --result-command PATH        results reader (default orvd_read_simulation_results on PATH)
 //   --results-root DIRECTORY     otherwise simulation_results in the project's directory,
@@ -119,7 +119,7 @@ export function parseVehicleModelingServerArguments(args: readonly string[]): Ve
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { startingPointsPath, ...options } = parseVehicleModelingServerArguments(process.argv.slice(2));
-    const startingPoints = await readProjectStartingPointCatalogue(startingPointsPath);
+    const startingPoints = await readProjectStartingPointCatalogue(startingPointsPath, options.dataRoot);
     const staticDirectory = fileURLToPath(new URL('../dist', import.meta.url));
     const terminal = terminalConversation();
     const server = await startVehicleModelingHttpServer({ ...options, staticDirectory, startingPoints, terminal }, (ending) => {
