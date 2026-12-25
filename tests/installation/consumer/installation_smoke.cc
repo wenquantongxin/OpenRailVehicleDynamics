@@ -71,8 +71,8 @@ int RunInstalledLineSmoke() {
     level.shape = TrackScalarSegmentShape::kConstant;
     level.start_value = 0.0;
     level.end_value = 0.0;
-    const TrackGeometry line(TrackScalarProfile(0.0, {level}, {}),
-                             TrackScalarProfile(0.0, {level}, {}),
+    const TrackGeometry line(TrackScalarProfile::Curvature(0.0, {level}, {}),
+                             TrackScalarProfile::Superelevation(0.0, {level}, {}),
                              TrackVerticalProfile(
                                  0.0,
                                  {orvd::track_geometry::ConstantGradeSegment{

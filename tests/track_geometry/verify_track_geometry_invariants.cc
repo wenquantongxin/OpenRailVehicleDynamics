@@ -12,7 +12,6 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -119,17 +118,18 @@ void CheckLeftHandCurveMirrorsTheRightHandOne() {
     const double curvature = 1.0 / lines::kCanonicalRadiusMeters;
     const auto build = [](double signed_curvature, double superelevation) {
         return TrackGeometry(
-            TrackScalarProfile(
+            TrackScalarProfile::Curvature(
                 0.0,
                 {lines::Constant(50.0, 0.0),
                  lines::Blend(50.0, 0.0, signed_curvature),
                  lines::Constant(200.0, signed_curvature)},
                 {}),
-            TrackScalarProfile(0.0,
-                               {lines::Constant(50.0, 0.0),
-                                lines::Blend(50.0, 0.0, superelevation),
-                                lines::Constant(200.0, superelevation)},
-                               {}),
+            TrackScalarProfile::Superelevation(
+                0.0,
+                {lines::Constant(50.0, 0.0),
+                 lines::Blend(50.0, 0.0, superelevation),
+                 lines::Constant(200.0, superelevation)},
+                {}),
             TrackVerticalProfile(0.0,
                                  {lines::ConstantGrade(300.0, 0.02)}, {}),
             lines::kSuperelevationReferenceBaselengthMeters,
@@ -226,10 +226,10 @@ void CheckCombinedPlanVerticalAndSuperelevationGeometry() {
     constexpr double kEndGrade = 0.03;
     constexpr double kStationMeters = 47.0;
     const TrackGeometry line(
-        TrackScalarProfile(
+        TrackScalarProfile::Curvature(
             0.0,
             {lines::Constant(kLengthMeters, 1.0 / kPlanRadiusMeters)}, {}),
-        TrackScalarProfile(
+        TrackScalarProfile::Superelevation(
             0.0,
             {lines::Constant(kLengthMeters,
                              lines::kCanonicalSuperelevationMeters)},
@@ -317,38 +317,37 @@ void CheckTransitionIsHermiteCubic() {
            "share its end conditions");
 }
 
-// The seam quintic has to reach the centerline, not merely exist inside the
+// The seam cubic has to reach the centerline, not merely exist inside the
 // profile. A continuity probe across the window edges of this fixture would say
 // nothing: both sides of both edges are constant there, so every one-sided pair
 // agrees whether or not the window was ever built. What separates a working
 // seam from a missing one is the heading it integrates to, and the position and
 // pose that heading produces.
-void CheckSeamQuinticEntersTheCenterline() {
+void CheckSeamCubicEntersTheCenterline() {
     const TrackGeometry line = lines::MakeSeamLine();
     const double curvature = 1.0 / lines::kCanonicalRadiusMeters;
     const double window = lines::kSeamWindowLengthMeters;
     const double window_start = lines::kSeamBoundaryMeters - 0.5 * window;
     const double window_end = lines::kSeamBoundaryMeters + 0.5 * window;
 
-    // The quintic that matches (0, 0, 0) on the left and (curvature, 0, 0) on
+    // The cubic that matches (0, 0) on the left and (curvature, 0) on
     // the right, written out here instead of read back out of the library.
     const auto expected_curvature = [curvature, window_start, window](double s) {
         const double x = (s - window_start) / window;
-        return curvature * x * x * x * (10.0 - 15.0 * x + 6.0 * x * x);
+        return curvature * x * x * (3.0 - 2.0 * x);
     };
     const auto expected_heading = [curvature, window_start, window](double s) {
         const double x = (s - window_start) / window;
-        return curvature * window * x * x * x * x *
-               (2.5 - 3.0 * x + x * x);
+        return curvature * window * x * x * x * (1.0 - 0.5 * x);
     };
 
     const double quarter = window_start + 0.25 * window;
     Expect(NearExact(line.CurvatureRadiansPerMeter(quarter),
                      expected_curvature(quarter), 16.0),
-           "the seam curvature at a quarter of the window is the quintic value");
+           "the seam curvature at a quarter of the window is the cubic value");
     const double measured_heading = line.HeadingRadians(window_end);
     Expect(NearExact(measured_heading, expected_heading(window_end), 64.0),
-           "the heading at the window end is the exact integral of the quintic");
+           "the heading at the window end is the exact integral of the cubic");
     const double boundary_heading =
         line.HeadingRadians(lines::kSeamBoundaryMeters);
     Expect(NearExact(boundary_heading,
@@ -377,7 +376,7 @@ void CheckSeamQuinticEntersTheCenterline() {
     Expect(std::abs(measured.x() - (window_start + horizontal_x)) <= 1.0e-11 &&
                std::abs(measured.y() - horizontal_y) <= 1.0e-11,
            "the centerline through the seam window matches an independent "
-           "quadrature of the quintic heading, so the window is integrated "
+           "quadrature of the cubic heading, so the window is integrated "
            "rather than stepped over");
     const Eigen::Vector3d longitudinal =
         line.EvaluateTrackFrame(lines::kSeamBoundaryMeters)
@@ -420,7 +419,7 @@ HermiteCubicValues EvaluateIndependentHermiteCubic(
             (length_meters * length_meters)};
 }
 
-void CheckSeamMatchesSixNonzeroBoundaryData() {
+void CheckSuperelevationSeam() {
     constexpr double kFirstLength = 4.0;
     constexpr double kSecondLength = 5.0;
     constexpr double kBoundary = kFirstLength;
@@ -434,11 +433,17 @@ void CheckSeamMatchesSixNonzeroBoundaryData() {
     TrackSeamTransition seam;
     seam.preceding_segment_index = 0;
     seam.window_length_meters = kWindowLength;
-    const TrackScalarProfile profile(
+    const auto profile = TrackScalarProfile::Superelevation(
         0.0,
         {lines::Blend(kFirstLength, kFirstStart, kBoundaryValue),
          lines::Blend(kSecondLength, kBoundaryValue, kSecondEnd)},
         {seam});
+
+    // Interior values from the eight endpoint constraints, including the
+    // nonzero third derivatives of both raw cubics.
+    Expect(NearExact(profile.Value(3.5), 1725667.0 / 1280000.0, 256.0) &&
+               NearExact(profile.Value(4.5), 13727309.0 / 10240000.0, 256.0),
+           "superelevation seam must match both third derivatives");
 
     const HermiteCubicValues left = EvaluateIndependentHermiteCubic(
         kWindowStart, kFirstLength, kFirstStart, kBoundaryValue);
@@ -448,16 +453,16 @@ void CheckSeamMatchesSixNonzeroBoundaryData() {
                                     const HermiteCubicValues& expected,
                                     const char* side) {
         Expect(NearExact(profile.Value(station), expected.value, 256.0),
-               std::string("the quintic seam matches the independent value at ") +
+               std::string("the septic seam matches the independent value at ") +
                    side);
         Expect(NearExact(profile.FirstDerivativePerMeter(station),
                          expected.first_derivative, 512.0),
-               std::string("the quintic seam matches the independent first "
+               std::string("the septic seam matches the independent first "
                            "derivative at ") +
                    side);
         Expect(NearExact(profile.SecondDerivativePerMeterSquared(station),
                          expected.second_derivative, 2048.0),
-               std::string("the quintic seam matches the independent second "
+               std::string("the septic seam matches the independent second "
                            "derivative at ") +
                    side);
     };
@@ -482,13 +487,13 @@ void CheckQuadratureConvergence() {
     // improves, and only the second refinement exposes that.
     const double curvature = 1.0 / lines::kCanonicalRadiusMeters;
     const auto build = [curvature](double spacing) {
-        TrackScalarProfile curvature_profile(
+        auto curvature_profile = TrackScalarProfile::Curvature(
             0.0,
             {lines::Constant(50.0, 0.0), lines::Blend(50.0, 0.0, curvature),
              lines::Constant(200.0, curvature),
              lines::Blend(50.0, curvature, 0.0), lines::Constant(50.0, 0.0)},
             {});
-        TrackScalarProfile superelevation_profile(
+        auto superelevation_profile = TrackScalarProfile::Superelevation(
             0.0, {lines::Constant(400.0, 0.0)}, {});
         TrackVerticalProfile grade_profile(
             0.0, {lines::ConstantGrade(400.0, 0.0)}, {});
@@ -534,8 +539,8 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     // distinguishes holding the boundary pose from continuing curvature or
     // either profile rate beyond the finite asset.
     const TrackGeometry line(
-        TrackScalarProfile(0.0, {lines::Constant(100.0, 1.0 / 300.0)}, {}),
-        TrackScalarProfile(0.0, {lines::Constant(100.0, 0.06)}, {}),
+        TrackScalarProfile::Curvature(0.0, {lines::Constant(100.0, 1.0 / 300.0)}, {}),
+        TrackScalarProfile::Superelevation(0.0, {lines::Constant(100.0, 0.06)}, {}),
         TrackVerticalProfile(0.0,
                              {lines::ConstantGrade(100.0, 0.015)}, {}),
         lines::kSuperelevationReferenceBaselengthMeters, 0.5);
@@ -618,9 +623,9 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     // than a temporarily broken product source.
     bool refused_superelevation = false;
     try {
-        TrackScalarProfile curvature_profile(0.0, {lines::Constant(100.0, 0.0)},
-                                             {});
-        TrackScalarProfile superelevation_profile(
+        auto curvature_profile = TrackScalarProfile::Curvature(
+            0.0, {lines::Constant(100.0, 0.0)}, {});
+        auto superelevation_profile = TrackScalarProfile::Superelevation(
             0.0, {lines::Constant(100.0, 1.6)}, {});
         TrackVerticalProfile grade_profile(
             0.0, {lines::ConstantGrade(100.0, 0.0)}, {});
@@ -641,8 +646,8 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     const auto build_constant_superelevation = [](double superelevation,
                                                   double baselength) {
         return TrackGeometry(
-            TrackScalarProfile(0.0, {lines::Constant(10.0, 0.0)}, {}),
-            TrackScalarProfile(
+            TrackScalarProfile::Curvature(0.0, {lines::Constant(10.0, 0.0)}, {}),
+            TrackScalarProfile::Superelevation(
                 0.0, {lines::Constant(10.0, superelevation)}, {}),
             TrackVerticalProfile(0.0,
                                  {lines::ConstantGrade(10.0, 0.0)}, {}),
@@ -663,8 +668,8 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
         seam.preceding_segment_index = 0;
         seam.window_length_meters = 1.0;
         return TrackGeometry(
-            TrackScalarProfile(0.0, {lines::Constant(2.0, 0.0)}, {}),
-            TrackScalarProfile(
+            TrackScalarProfile::Curvature(0.0, {lines::Constant(2.0, 0.0)}, {}),
+            TrackScalarProfile::Superelevation(
                 0.0,
                 {lines::Blend(1.0, 0.0, 0.9),
                  lines::Blend(1.0, 0.9, 0.0)},
@@ -681,7 +686,7 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     }
     Expect(refused_internal_overshoot,
            "the superelevation bound is checked at polynomial extrema, so a "
-           "quintic seam cannot cross it between all sampled breakpoints");
+           "septic seam cannot cross it between all sampled breakpoints");
     bool accepted_bounded_seam = true;
     try {
         (void)build_seam_superelevation(0.9);
@@ -689,14 +694,14 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
         accepted_bounded_seam = false;
     }
     Expect(accepted_bounded_seam,
-           "the same quintic seam is accepted when its true interior maximum "
+           "the same septic seam is accepted when its true interior maximum "
            "lies below the reference baselength");
 
     bool refused_domain_mismatch = false;
     try {
-        TrackScalarProfile curvature_profile(0.0, {lines::Constant(100.0, 0.0)},
-                                             {});
-        TrackScalarProfile superelevation_profile(
+        auto curvature_profile = TrackScalarProfile::Curvature(
+            0.0, {lines::Constant(100.0, 0.0)}, {});
+        auto superelevation_profile = TrackScalarProfile::Superelevation(
             0.0, {lines::Constant(90.0, 0.0)}, {});
         TrackVerticalProfile grade_profile(
             0.0, {lines::ConstantGrade(100.0, 0.0)}, {});
@@ -720,13 +725,13 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     // written down.
     const std::vector<double> first_partition{299.3, 140.7, 81.7, 243.6};
     const std::vector<double> second_partition{252.1, 410.2, 103.0};
-    const auto level_profile = [](const std::vector<double>& lengths) {
+    const auto level_profile = [](auto make, const std::vector<double>& lengths) {
         std::vector<TrackScalarSegment> segments;
         segments.reserve(lengths.size());
         for (const double length : lengths) {
             segments.push_back(lines::Constant(length, 0.0));
         }
-        return TrackScalarProfile(0.0, std::move(segments), {});
+        return make(0.0, segments, {});
     };
     const auto level_vertical_profile = [](const std::vector<double>& lengths) {
         std::vector<orvd::track_geometry::TrackVerticalSegment> segments;
@@ -738,11 +743,11 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     };
     bool accepted_equivalent_partitions = true;
     try {
-        const TrackGeometry line(level_profile(first_partition),
-                                 level_profile(second_partition),
-                                 level_vertical_profile(first_partition),
-                                 lines::kSuperelevationReferenceBaselengthMeters,
-                                 lines::kNodeSpacingMeters);
+        const TrackGeometry line(
+            level_profile(TrackScalarProfile::Curvature, first_partition),
+            level_profile(TrackScalarProfile::Superelevation, second_partition),
+            level_vertical_profile(first_partition),
+            lines::kSuperelevationReferenceBaselengthMeters, lines::kNodeSpacingMeters);
         const double end = line.end_track_station_meters();
         (void)line.EvaluateTrackFrame(end);
     } catch (const std::invalid_argument&) {
@@ -756,8 +761,8 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     bool refused_excessive_total = false;
     try {
         const TrackGeometry line(
-            level_profile({6000.0, 6000.0}),
-            level_profile({6000.0, 6000.0}),
+            level_profile(TrackScalarProfile::Curvature, {6000.0, 6000.0}),
+            level_profile(TrackScalarProfile::Superelevation, {6000.0, 6000.0}),
             level_vertical_profile({6000.0, 6000.0}),
             lines::kSuperelevationReferenceBaselengthMeters, 0.01);
         (void)line;
@@ -770,7 +775,8 @@ void CheckDefinitionBoundsAndSuperelevationRefusals() {
     bool accepted_fine_spacing = true;
     try {
         const TrackGeometry line(
-            level_profile({100.0}), level_profile({100.0}),
+            level_profile(TrackScalarProfile::Curvature, {100.0}),
+            level_profile(TrackScalarProfile::Superelevation, {100.0}),
             level_vertical_profile({100.0}),
             lines::kSuperelevationReferenceBaselengthMeters,
             0.01);
@@ -804,12 +810,14 @@ void CheckProfileInputRefusals() {
     try {
         TrackScalarSegment bad = lines::Constant(1.0, 0.0);
         bad.shape = static_cast<orvd::track_geometry::TrackScalarSegmentShape>(99);
-        (void)TrackScalarProfile(0.0, {bad}, {});
+        (void)TrackScalarProfile::Curvature(0.0, {bad}, {});
     } catch (const orvd::track_geometry::TrackGeometryValidationError& error) {
         using namespace orvd::track_geometry;
         refused_unknown_shape =
-            error.location == TrackGeometryLocation{std::nullopt, TrackGeometryPart::kSegment, 0,
-                                                    TrackGeometryField::kShape} &&
+            error.location ==
+                TrackGeometryLocation{TrackProfileKind::kCurvature,
+                                      TrackGeometryPart::kSegment, 0,
+                                      TrackGeometryField::kShape} &&
             std::string_view(error.what()).contains("unsupported segment shape");
     }
     Expect(refused_unknown_shape,
@@ -874,11 +882,10 @@ void CheckSeamIdentityAndContinuityRefusals() {
     // silently answering with one side of it.
     Expect(refuses(
                [] {
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.5)},
                        {});
-                   (void)profile;
                }),
            "a boundary whose declared values disagree, with no seam window "
            "across it, is refused at construction");
@@ -889,10 +896,9 @@ void CheckSeamIdentityAndContinuityRefusals() {
         TrackSeamTransition seam;
         seam.preceding_segment_index = 0;
         seam.window_length_meters = 4.0;
-        TrackScalarProfile profile(
+        (void)TrackScalarProfile::Curvature(
             0.0, {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.5)},
             {seam});
-        (void)profile;
     } catch (const std::exception&) {
         accepted = false;
     }
@@ -906,11 +912,10 @@ void CheckSeamIdentityAndContinuityRefusals() {
                    TrackSeamTransition seam;
                    seam.preceding_segment_index = 1;
                    seam.window_length_meters = 2.0;
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.0)},
                        {seam});
-                   (void)profile;
                }),
            "a seam naming the last segment is refused, because there is no "
            "following segment to form a boundary with");
@@ -923,11 +928,10 @@ void CheckSeamIdentityAndContinuityRefusals() {
                    TrackSeamTransition second;
                    second.preceding_segment_index = 0;
                    second.window_length_meters = 4.0;
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.0)},
                        {first, second});
-                   (void)profile;
                }),
            "two seams naming the same segment are refused");
 
@@ -938,26 +942,24 @@ void CheckSeamIdentityAndContinuityRefusals() {
                    TrackSeamTransition seam;
                    seam.preceding_segment_index = 0;
                    seam.window_length_meters = 30.0;
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.0)},
                        {seam});
-                   (void)profile;
                }),
            "a half window reaching past an adjacent segment is refused");
 
-    // A non-positive window has no interior to put a quintic on, and its width
+    // A non-positive window has no interior to smooth, and its width
     // is a divisor of the local coordinate.
     Expect(refuses(
                [] {
                    TrackSeamTransition seam;
                    seam.preceding_segment_index = 0;
                    seam.window_length_meters = 0.0;
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(10.0, 0.5)},
                        {seam});
-                   (void)profile;
                }),
            "a window of zero length is refused rather than used as a divisor");
 
@@ -972,12 +974,11 @@ void CheckSeamIdentityAndContinuityRefusals() {
                    TrackSeamTransition second;
                    second.preceding_segment_index = 1;
                    second.window_length_meters = 8.0;
-                   TrackScalarProfile profile(
+                   (void)TrackScalarProfile::Curvature(
                        0.0,
                        {lines::Constant(10.0, 0.0), lines::Constant(5.0, 0.5),
                         lines::Constant(10.0, 0.9)},
                        {first, second});
-                   (void)profile;
                }),
            "two windows on different boundaries whose spans collide are "
            "refused");
@@ -995,8 +996,8 @@ int main() {
     CheckCombinedPlanVerticalAndSuperelevationGeometry();
     CheckTrackFrameLongitudinalAxis();
     CheckTransitionIsHermiteCubic();
-    CheckSeamQuinticEntersTheCenterline();
-    CheckSeamMatchesSixNonzeroBoundaryData();
+    CheckSeamCubicEntersTheCenterline();
+    CheckSuperelevationSeam();
     CheckQuadratureConvergence();
     CheckDefinitionBoundsAndSuperelevationRefusals();
     CheckSupportStarts();

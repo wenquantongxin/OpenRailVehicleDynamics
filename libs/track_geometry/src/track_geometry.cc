@@ -552,12 +552,15 @@ TrackStationProjection TrackGeometry::ProjectPointOntoSeededBranch(
             return TrackStationProjection(
                 station, CenterlinePositionUnchecked(station));
         }
-        if (!finite || !(derivatives.hessian > 0.0) ||
-            correction_count == 2) {
+        if (!finite || !(derivatives.hessian > 0.0)) {
             throw TrackStationLocalProjectionFailure(
                 "TrackGeometry::ProjectPointOntoSeededBranch: the supplied "
-                "station does not identify a regular local projection within "
-                "two Newton corrections");
+                "station does not identify a regular local minimum");
+        }
+        if (correction_count == 2) {
+            throw TrackStationProjectionIterationLimit(
+                "TrackGeometry::ProjectPointOntoSeededBranch: residual exceeds "
+                "tolerance after two Newton corrections");
         }
         const double next_station =
             station - derivatives.gradient / derivatives.hessian;

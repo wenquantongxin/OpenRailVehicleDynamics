@@ -92,8 +92,8 @@ track::TrackGeometry MakeStraightLine() {
     zero.length_meters = 100.0;
     zero.shape = track::TrackScalarSegmentShape::kConstant;
     return track::TrackGeometry(
-        track::TrackScalarProfile(0.0, {zero}, {}),
-        track::TrackScalarProfile(0.0, {zero}, {}),
+        track::TrackScalarProfile::Curvature(0.0, {zero}, {}),
+        track::TrackScalarProfile::Superelevation(0.0, {zero}, {}),
         track::TrackVerticalProfile(0.0, {track::ConstantGradeSegment{100.0, 0.0}}, {}),
         1.5, 1.0);
 }

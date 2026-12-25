@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "track_profile_quintic.h"
+#include "track_profile_seam.h"
 
 namespace orvd::track_geometry {
 namespace {
@@ -114,7 +114,7 @@ void AddUniqueRoot(double root, double lower, double upper,
     roots.push_back(clamped);
 }
 
-// Finds every real root of a degree-at-most-four polynomial on a closed
+// Finds every real root of a degree-at-most-six polynomial on a closed
 // interval. Recursively finding derivative roots splits the interval into
 // monotone stretches; a sign-changing stretch then has exactly one root. The
 // derivative-root evaluations also retain repeated roots, which do not change
@@ -134,7 +134,7 @@ void FindPolynomialRootsInClosedInterval(const double* coefficients,
         return;
     }
 
-    std::array<double, 5> derivative{};
+    std::array<double, 7> derivative{};
     for (std::size_t order = 1; order < count; ++order) {
         derivative[order - 1] =
             static_cast<double>(order) * coefficients[order];
@@ -193,7 +193,7 @@ void FindPolynomialRootsInClosedInterval(const double* coefficients,
 struct RawSegmentPiece {
     double start_track_station_meters{0.0};
     double end_track_station_meters{0.0};
-    double coefficients[6]{};
+    double coefficients[4]{};
     std::size_t coefficient_count{1};
 };
 
@@ -206,10 +206,11 @@ struct SeamWindow {
 
 }  // namespace
 
-TrackScalarProfile::TrackScalarProfile(double start_track_station_meters,
-                                       std::vector<TrackScalarSegment> segments,
-                                       std::vector<TrackSeamTransition> seam_transitions,
-                                       std::optional<TrackProfileKind> profile)
+TrackScalarProfile::TrackScalarProfile(
+    double start_track_station_meters,
+    const std::vector<TrackScalarSegment>& segments,
+    const std::vector<TrackSeamTransition>& seam_transitions,
+    TrackProfileKind profile)
     : start_track_station_meters_(start_track_station_meters) {
     RequireFinite(start_track_station_meters, "the start track station",
                   {.field = Field::kStartTrackStation});
@@ -404,20 +405,18 @@ TrackScalarProfile::TrackScalarProfile(double start_track_station_meters,
         }
     }
 
-    const auto raw_derivative = [&raw](std::size_t index, double at_station,
-                                       int order) {
-        const RawSegmentPiece& piece = raw[index];
-        const double local = at_station - piece.start_track_station_meters;
-        if (order == 0) {
-            return EvaluatePolynomial(piece.coefficients,
-                                      piece.coefficient_count, local);
+    const auto endpoint = [&raw, profile](std::size_t index, double station) {
+        const auto& piece = raw[index];
+        const double local = station - piece.start_track_station_meters;
+        const auto* c = piece.coefficients;
+        const auto n = piece.coefficient_count;
+        internal::SeamEndpoint data{EvaluatePolynomial(c, n, local),
+                                    EvaluateFirstDerivative(c, n, local)};
+        if (profile == TrackProfileKind::kSuperelevation) {
+            data[2] = EvaluateSecondDerivative(c, n, local);
+            data[3] = 6.0 * c[3];
         }
-        if (order == 1) {
-            return EvaluateFirstDerivative(piece.coefficients,
-                                           piece.coefficient_count, local);
-        }
-        return EvaluateSecondDerivative(piece.coefficients,
-                                        piece.coefficient_count, local);
+        return data;
     };
 
     const auto emit_segment_piece = [this, &raw, profile](std::size_t index, double from,
@@ -453,27 +452,22 @@ TrackScalarProfile::TrackScalarProfile(double start_track_station_meters,
                 window.end_track_station_meters;
             seam_piece.polynomial_origin_track_station_meters =
                 window.start_track_station_meters;
-            seam_piece.coefficient_count = 6;
             const double width = window.end_track_station_meters -
                                  window.start_track_station_meters;
-            const std::array<double, 6> coefficients =
-                internal::BuildQuinticHermiteCoefficients(
-                    width,
-                    {raw_derivative(index,
-                                    window.start_track_station_meters, 0),
-                     raw_derivative(index,
-                                    window.start_track_station_meters, 1),
-                     raw_derivative(index,
-                                    window.start_track_station_meters, 2)},
-                    {raw_derivative(index + 1,
-                                    window.end_track_station_meters, 0),
-                     raw_derivative(index + 1,
-                                    window.end_track_station_meters, 1),
-                     raw_derivative(index + 1,
-                                    window.end_track_station_meters, 2)});
-            for (std::size_t order = 0; order < coefficients.size(); ++order) {
-                seam_piece.coefficients[order] = coefficients[order];
-                if (!std::isfinite(seam_piece.coefficients[order])) {
+            const auto left = endpoint(index, window.start_track_station_meters);
+            const auto right = endpoint(index + 1, window.end_track_station_meters);
+            const auto assign = [&](const auto& coefficients) {
+                seam_piece.coefficient_count = coefficients.size();
+                std::copy(coefficients.begin(), coefficients.end(),
+                          seam_piece.coefficients);
+            };
+            if (profile == TrackProfileKind::kCurvature) {
+                assign(internal::BuildCurvatureSeam(width, left, right));
+            } else {
+                assign(internal::BuildSuperelevationSeam(width, left, right));
+            }
+            for (std::size_t i = 0; i < seam_piece.coefficient_count; ++i) {
+                if (!std::isfinite(seam_piece.coefficients[i])) {
                     throw TrackGeometryValidationError(
                         seam_piece.source,
                         "TrackScalarProfile: a seam polynomial coefficient is "
@@ -547,7 +541,7 @@ TrackScalarProfile::MaximumAbsoluteValue() const {
         consider(piece, lower);
         consider(piece, upper);
 
-        std::array<double, 5> derivative{};
+        std::array<double, 7> derivative{};
         for (std::size_t order = 1; order < piece.coefficient_count; ++order) {
             derivative[order - 1] =
                 static_cast<double>(order) * piece.coefficients[order];

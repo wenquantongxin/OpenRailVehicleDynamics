@@ -69,7 +69,7 @@ int main() {
 
     {
         // The grid is strictly ascending, spans exactly the documented domain,
-        // and its upper half is the reciprocal of its lower half.
+        // and the nodes from 0.1 through 10 form reciprocal pairs.
         bool ascending = true;
         for (std::size_t index = 1; index < nodes.size(); ++index) {
             ascending = ascending && nodes[index] > nodes[index - 1];
@@ -85,8 +85,7 @@ int main() {
             reciprocal = reciprocal &&
                          std::abs(nodes[9 + step] * nodes[9 - step] - 1.0) < 1.0e-15;
         }
-        Require(reciprocal, "the upper half of the grid is not the reciprocal of "
-                            "the lower half");
+        Require(reciprocal, "lost reciprocal pairs in [0.1, 10]");
     }
 
     {
@@ -188,7 +187,7 @@ int main() {
                 "from interpolation in its logarithm, so the check above proves "
                 "nothing");
 
-        // The grid is symmetric under a/b -> b/a; the interpolant over it is
+        // The grid through 10 is symmetric under a/b -> b/a; the interpolant over it is
         // not, because the values are not.
         Require(steel.At(1.25).lateral != steel.At(0.8).lateral,
                 "the lookup is symmetric under reciprocation of the semi-axis "
@@ -254,15 +253,25 @@ int main() {
                 "the lower domain edge is continuous, so the asymptotic branch "
                 "is not the one documented");
 
-        const double above = std::nextafter(
-            KalkerCoefficientTable::kLargestTabulatedRatio, 100.0);
-        const KalkerCoefficients within =
-            steel.At(KalkerCoefficientTable::kLargestTabulatedRatio);
-        const KalkerCoefficients beyond = steel.At(above);
-        Require(std::abs(beyond.longitudinal - within.longitudinal) >
-                    1.0e-3 * std::abs(within.longitudinal),
-                "the upper domain edge is continuous, so the asymptotic branch "
-                "is not the one documented");
+        // SIMPACK values within the last interval for three materials,
+        // then the inclusive endpoint and its asymptotic neighbour.
+        const auto check = [](double nu, double ratio, KalkerCoefficients expected) {
+            const auto actual = KalkerCoefficientTable::ForPoissonRatio(
+                nu, OutsideTableRule::kAsymptotic).At(ratio);
+            Require(std::abs(actual.longitudinal - expected.longitudinal) < 1.0e-12 &&
+                        std::abs(actual.lateral - expected.lateral) < 1.0e-12 &&
+                        std::abs(actual.lateral_spin - expected.lateral_spin) < 1.0e-12,
+                    "incorrect Kalker coefficients near the upper domain edge");
+        };
+        check(kSteelPoissonRatio, 0.004780093974447646 / 0.00047306140220778356,
+              {11.864704760671106, 13.189938957002063, 15.141643874148736});
+        check(0.001, 10.555557478156697,
+              {10.91460215242552, 10.91763228722249, 13.0522786564598});
+        check(0.499, 10.555620422342155,
+              {13.00621442928951, 16.484223170461583, 19.205484956564117});
+        check(kSteelPoissonRatio, 11.0, {12.132352, 13.737984, 16.737728});
+        check(kSteelPoissonRatio, std::nextafter(11.0, 100.0),
+              {12.13248201955134, 13.72525125022112, 16.72262033326911});
     }
 
     {

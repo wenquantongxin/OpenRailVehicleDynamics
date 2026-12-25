@@ -66,7 +66,7 @@ inline ParabolicVerticalCurveSegment ParabolicGrade(double length_meters,
 // curvature is positive.
 inline TrackGeometry MakeCanonicalLine() {
     const double curvature = 1.0 / kCanonicalRadiusMeters;
-    TrackScalarProfile curvature_profile(
+    auto curvature_profile = TrackScalarProfile::Curvature(
         0.0,
         {Constant(kCanonicalStraightLengthMeters, 0.0),
          Blend(kCanonicalTransitionLengthMeters, 0.0, curvature),
@@ -74,7 +74,7 @@ inline TrackGeometry MakeCanonicalLine() {
          Blend(kCanonicalTransitionLengthMeters, curvature, 0.0),
          Constant(kCanonicalStraightLengthMeters, 0.0)},
         {});
-    TrackScalarProfile superelevation_profile(
+    auto superelevation_profile = TrackScalarProfile::Superelevation(
         0.0,
         {Constant(kCanonicalStraightLengthMeters, 0.0),
          Blend(kCanonicalTransitionLengthMeters, 0.0,
@@ -105,8 +105,9 @@ inline TrackGeometry MakeCanonicalLine() {
 inline TrackGeometry MakeSteepConstantLine(double grade,
                                            double superelevation_meters) {
     const double curvature = 1.0 / kCanonicalRadiusMeters;
-    TrackScalarProfile curvature_profile(0.0, {Constant(300.0, curvature)}, {});
-    TrackScalarProfile superelevation_profile(
+    auto curvature_profile = TrackScalarProfile::Curvature(
+        0.0, {Constant(300.0, curvature)}, {});
+    auto superelevation_profile = TrackScalarProfile::Superelevation(
         0.0, {Constant(300.0, superelevation_meters)}, {});
     TrackVerticalProfile grade_profile(
         0.0, {ConstantGrade(300.0, grade)}, {});
@@ -124,8 +125,8 @@ inline TrackGeometry MakeSteepConstantLine(double grade,
 inline TrackGeometry MakeLevelStraightLine(double length_meters,
                                            double node_spacing_meters) {
     return TrackGeometry(
-        TrackScalarProfile(0.0, {Constant(length_meters, 0.0)}, {}),
-        TrackScalarProfile(0.0, {Constant(length_meters, 0.0)}, {}),
+        TrackScalarProfile::Curvature(0.0, {Constant(length_meters, 0.0)}, {}),
+        TrackScalarProfile::Superelevation(0.0, {Constant(length_meters, 0.0)}, {}),
         TrackVerticalProfile(0.0, {ConstantGrade(length_meters, 0.0)}, {}),
         kSuperelevationReferenceBaselengthMeters, node_spacing_meters);
 }
@@ -137,16 +138,15 @@ inline TrackGeometry MakeLevelCircularLine(double radius_meters,
                                            double node_spacing_meters) {
     const double curvature = 1.0 / radius_meters;
     return TrackGeometry(
-        TrackScalarProfile(0.0,
-                           {Constant(length_meters, curvature)}, {}),
-        TrackScalarProfile(0.0, {Constant(length_meters, 0.0)}, {}),
+        TrackScalarProfile::Curvature(0.0, {Constant(length_meters, curvature)}, {}),
+        TrackScalarProfile::Superelevation(0.0, {Constant(length_meters, 0.0)}, {}),
         TrackVerticalProfile(0.0, {ConstantGrade(length_meters, 0.0)}, {}),
         kSuperelevationReferenceBaselengthMeters, node_spacing_meters);
 }
 
 // A straight stretch meeting a circular one with a declared seam window across
 // the boundary. Outside the window the circular curvature is exactly the
-// reciprocal of the radius; inside it the quintic runs.
+// reciprocal of the radius; inside it the cubic runs.
 inline constexpr double kSeamBoundaryMeters = 100.0;
 inline constexpr double kSeamWindowLengthMeters = 6.0;
 
@@ -155,11 +155,11 @@ inline TrackGeometry MakeSeamLine() {
     TrackSeamTransition seam;
     seam.preceding_segment_index = 0;
     seam.window_length_meters = kSeamWindowLengthMeters;
-    TrackScalarProfile curvature_profile(
+    auto curvature_profile = TrackScalarProfile::Curvature(
         0.0,
         {Constant(kSeamBoundaryMeters, 0.0), Constant(200.0, curvature)},
         {seam});
-    TrackScalarProfile superelevation_profile(
+    auto superelevation_profile = TrackScalarProfile::Superelevation(
         0.0, {Constant(300.0, 0.0)}, {});
     TrackVerticalProfile grade_profile(
         0.0, {ConstantGrade(300.0, 0.0)}, {});
@@ -177,8 +177,8 @@ inline constexpr double kArchGrade = 1.0;
 
 inline TrackGeometry MakeSymmetricGradeArchLine(double node_spacing_meters) {
     return TrackGeometry(
-        TrackScalarProfile(0.0, {Constant(kArchLengthMeters, 0.0)}, {}),
-        TrackScalarProfile(0.0, {Constant(kArchLengthMeters, 0.0)}, {}),
+        TrackScalarProfile::Curvature(0.0, {Constant(kArchLengthMeters, 0.0)}, {}),
+        TrackScalarProfile::Superelevation(0.0, {Constant(kArchLengthMeters, 0.0)}, {}),
         TrackVerticalProfile(
             0.0,
             {ParabolicGrade(0.5 * kArchLengthMeters, kArchGrade, 0.0),

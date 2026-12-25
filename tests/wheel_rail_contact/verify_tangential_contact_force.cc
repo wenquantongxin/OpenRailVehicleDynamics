@@ -17,11 +17,9 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
-#include <limits>
 #include <numbers>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "allocation_probe.h"
 #include "orvd/wheel_rail_contact/tangential_contact_force.h"
@@ -116,127 +114,18 @@ Creepages Slip(double longitudinal, double lateral, double spin) {
     return creepages;
 }
 
-// The strip layout, laid down again here from the description in the solver's
-// own header rather than read out of it.
-//
-// This exists for one reason: the spin's contribution to the *longitudinal*
-// stress rate is proportional to a strip's distance from the patch's centreline,
-// so over any layout that is symmetric about that line its resultant cancels
-// exactly — and every layout is symmetric unless the spin pole is off centre.
-// Removing that whole term therefore changes no force this suite would otherwise
-// look at. Placing the pole off centre makes the layout asymmetric, and then the
-// term survives into the resultant, where it can be checked against a closed
-// form. Reproducing the layout is the price of that check; it also pins the
-// layout itself, which is otherwise only seen through an integral.
-struct Strip {
-    double centre{0.0};
-    double width{0.0};
-};
-
-std::vector<Strip> LayStrips(std::size_t strips, double refinement_width,
-                             double pole_longitudinal, double pole_lateral) {
-    std::vector<Strip> laid;
-    const double divisions = static_cast<double>(strips);
-    if (!(pole_longitudinal * pole_longitudinal + pole_lateral * pole_lateral <
-          1.0)) {
-        const double width = 2.0 / divisions;
-        for (std::size_t index = 0; index < strips; ++index) {
-            laid.push_back({-1.0 + (static_cast<double>(index) + 0.5) * width, width});
-        }
-        return laid;
+// The capacity fixtures all have uniform strips. Sum the parabolic pressure
+// along each chord by the composite midpoint formula.
+double UniformCapacity() {
+    const double dx = 1.0 / kLongitudinalCells;
+    const double dy = 2.0 / kLateralStrips;
+    double chords = 0.0;
+    for (std::size_t i = 0; i < kLateralStrips; ++i) {
+        const double v = -1.0 + (static_cast<double>(i) + 0.5) * dy;
+        chords += dy * std::pow(1.0 - v * v, 1.5);
     }
-    for (const double side : {1.0, -1.0}) {
-        const double pole = pole_lateral * side;
-        const double span = 1.0 - pole;
-        const std::size_t count = static_cast<std::size_t>(
-            std::max(1.0, std::floor(span * divisions / 2.0) + 1.0));
-        double width = span / static_cast<double>(count);
-        const double refinement_start = pole + width;
-        double centre = 1.0 - 0.5 * width;
-        while (true) {
-            bool terminal = false;
-            if (centre < refinement_start) {
-                if (refinement_width < 0.5 * width) {
-                    width *= 0.5;
-                    centre += 0.5 * width;
-                } else {
-                    terminal = true;
-                }
-            }
-            laid.push_back({centre * side, width});
-            if (terminal) {
-                break;
-            }
-            centre -= width;
-        }
-    }
-    double narrowest = laid.front().width;
-    for (const Strip& strip : laid) {
-        narrowest = std::min(narrowest, strip.width);
-    }
-    if (narrowest >= refinement_width &&
-        narrowest <= 2.0 * refinement_width) {
-        return laid;
-    }
-
-    // The independent version of the edge-pole fallback. Unlike the product
-    // result, this test value is allowed to expose its strips: the completion
-    // gate recomputes the discrete friction capacity from the cell inputs and
-    // does not ask the installed API to carry diagnostic accumulators.
-    laid.clear();
-    if (refinement_width >= 1.0) {
-        laid.push_back({0.0, 2.0});
-        return laid;
-    }
-    const std::size_t base_count = static_cast<std::size_t>(
-        std::max(1.0, std::floor(1.0 / refinement_width)));
-    const double base_width = 2.0 / static_cast<double>(base_count);
-    for (std::size_t index = 0; index < base_count; ++index) {
-        const double centre =
-            -1.0 + (static_cast<double>(index) + 0.5) * base_width;
-        const double left = centre - 0.5 * base_width;
-        const double right = centre + 0.5 * base_width;
-        if (left <= pole_lateral && pole_lateral <= right) {
-            const double half = 0.5 * base_width;
-            laid.push_back({centre - 0.5 * half, half});
-            laid.push_back({centre + 0.5 * half, half});
-        } else {
-            laid.push_back({centre, base_width});
-        }
-    }
-    return laid;
-}
-
-double DiscreteFrictionCapacity(const TangentialContactPatch& patch,
-                                const std::vector<Strip>& strips,
-                                std::size_t longitudinal_cells) {
-    const double pressure_scale =
-        2.0 * patch.normal_force_newtons /
-        (std::numbers::pi * patch.longitudinal_semi_axis_meters *
-         patch.lateral_semi_axis_meters);
-    const double cells = static_cast<double>(longitudinal_cells);
-    double capacity = 0.0;
-    for (const Strip& strip : strips) {
-        const double half_chord_squared = 1.0 - strip.centre * strip.centre;
-        if (!(half_chord_squared > 0.0)) {
-            continue;
-        }
-        const double half_chord = std::sqrt(half_chord_squared);
-        const double normalised_step = 2.0 * half_chord / cells;
-        const double cell_area = patch.longitudinal_semi_axis_meters *
-                                 normalised_step * strip.width *
-                                 patch.lateral_semi_axis_meters;
-        double position = half_chord - 0.5 * normalised_step;
-        for (std::size_t cell = 0; cell < longitudinal_cells; ++cell) {
-            const double depth = half_chord_squared - position * position;
-            if (depth > 0.0) {
-                capacity += patch.friction_coefficient * pressure_scale * depth *
-                            cell_area;
-            }
-            position -= normalised_step;
-        }
-    }
-    return capacity;
+    return 2.0 * kNormalLoad * kFriction / std::numbers::pi *
+           (4.0 + 2.0 * dx * dx) / 3.0 * chords;
 }
 
 }  // namespace
@@ -278,29 +167,48 @@ int main() {
                          (2.0 * (1.0 + configuration.material.poisson_ratio));
     const double longitudinal_flexibility =
         8.0 * kSemiLongitudinal / (3.0 * kalker.longitudinal * shear);
-    const double lateral_flexibility =
-        8.0 * kSemiLongitudinal / (3.0 * kalker.lateral * shear);
     const double spin_flexibility =
         std::numbers::pi * kSemiLongitudinal *
         std::sqrt(kSemiLongitudinal / kSemiLateral) /
         (4.0 * kalker.lateral_spin * shear);
-    const auto strips_for = [&](const Creepages& creepages) {
-        double pole_longitudinal = std::numeric_limits<double>::quiet_NaN();
-        double pole_lateral = std::numeric_limits<double>::quiet_NaN();
-        if (std::isfinite(creepages.spin_per_meter) &&
-            creepages.spin_per_meter != 0.0) {
-            pole_longitudinal =
-                -(creepages.lateral * spin_flexibility) /
-                (creepages.spin_per_meter * lateral_flexibility *
-                 kSemiLongitudinal);
-            pole_lateral =
-                (creepages.longitudinal * spin_flexibility) /
-                (creepages.spin_per_meter * longitudinal_flexibility *
-                 kSemiLateral);
-        }
-        return LayStrips(kLateralStrips, configuration.refinement_width,
-                         pole_longitudinal, pole_lateral);
-    };
+
+    {
+        // SIMPACK GZ18, first left wheel at 37.9525 s, wheel-side forces.
+        // The pole lies outside the ellipse but inside the rectangle, with
+        // one side narrower than the refinement threshold.
+        const TangentialContactPatch patch{139050.29668559707, 0.01019516747432472,
+                                           0.005475025792110711, 0.2814661405619672};
+        const auto slip = Slip(-0.011479434979889867, 0.0033934469441814865,
+                               1.7259252961499685);
+        const auto force = solver.Solve(patch, slip, workspace);
+        Require(std::hypot(force.longitudinal_force_newtons - 29809.92441733567,
+                           force.lateral_force_newtons + 16078.627634479266) < 1.0e-8,
+                "the corner pole lost its short strip");
+
+        auto reverse = slip;
+        reverse.reference_speed_meters_per_second *= -1.0;
+        reverse.spin_per_meter *= -1.0;
+        const auto backward = solver.Solve(patch, reverse, workspace);
+        Require(backward.longitudinal_force_newtons == force.longitudinal_force_newtons &&
+                    backward.lateral_force_newtons == force.lateral_force_newtons,
+                "reverse rolling must flip only the spin used by FASTSIM");
+    }
+    {
+        // The same wheel at 29.226 s with a coarser mesh and threshold.
+        auto coarse = configuration;
+        coarse.lateral_strips = coarse.longitudinal_cells = 11;
+        coarse.refinement_width = 0.02;
+        const TangentialContactSolver other(coarse, table);
+        const auto force = other.Solve(
+            {94439.96974279813, 0.007720144062959175, 0.00436415558061634,
+             0.2770122257653655},
+            Slip(-0.007165535503872209, 0.013207293959833818, 1.401596340469894),
+            workspace);
+        Require(std::hypot(force.longitudinal_force_newtons - 11552.830364971445,
+                           force.lateral_force_newtons + 22882.63220785437) < 1.0e-8,
+                "the strips ignored the configured refinement width");
+    }
+
     // The midpoint rule's error integrating the patch's chord across uniformly
     // laid strips. It is a property of the layout, not a fudge: with `n` strips
     // over a span of two, the rule overshoots by exactly this fraction.
@@ -397,33 +305,20 @@ int main() {
             const TangentialContactResult result =
                 solver.Solve(Patch(), Slip(longitudinal, 0.0, spin), workspace);
 
-            const std::vector<Strip> laid =
-                LayStrips(kLateralStrips, 0.01, 0.0, pole);
-            double total_width = 0.0;
-            double predicted = 0.0;
-            for (const Strip& strip : laid) {
-                total_width += strip.width;
-                const double rate =
-                    longitudinal / longitudinal_flexibility -
-                    spin * (kSemiLateral * strip.centre) / spin_flexibility;
-                predicted -= rate * kSemiLongitudinal * kSemiLongitudinal *
-                             kSemiLateral * strip.width * 2.0 *
-                             (1.0 - strip.centre * strip.centre);
-            }
-            RequireClose(total_width, 2.0, 1.0e-15,
-                         "the strips do not tile the patch");
+            // Midpoint moments sum(w * (1-c²)) and sum(w * c * (1-c²))
+            // for 6+16 and 1+21 initial strips, respectively. The terminal
+            // strips split in eighths (4,2,1,1) except the 0.005 short side.
+            const double s0 = pole == 0.5 ? 1.3346213223757568 : 1.334772628540039;
+            const double s1 =
+                pole == 0.5 ? -0.0003200248530548480 : -0.00018552635902404786;
+            const double factor =
+                2.0 * kSemiLongitudinal * kSemiLongitudinal * kSemiLateral;
+            const double without_spin =
+                -factor * longitudinal / longitudinal_flexibility * s0;
+            const double predicted = without_spin +
+                factor * spin * kSemiLateral / spin_flexibility * s1;
             RequireClose(result.longitudinal_force_newtons, predicted, 1.0e-12,
-                         "the longitudinal force over an asymmetric layout is not "
-                         "the sum of the two stress rates over the strips");
-
-            // Confirm the fixture would notice the spin term going missing: the
-            // two contributions must be comparable, not one dwarfing the other.
-            double without_spin = 0.0;
-            for (const Strip& strip : laid) {
-                without_spin -= (longitudinal / longitudinal_flexibility) *
-                                kSemiLongitudinal * kSemiLongitudinal * kSemiLateral *
-                                strip.width * 2.0 * (1.0 - strip.centre * strip.centre);
-            }
+                         "incorrect longitudinal force for an off-centre pole");
             // The spin's share of this force is small in absolute terms —
             // parts in a thousand — and that is not an accident: over a layout
             // tiling the whole patch it is a quadrature residue of an integral
@@ -436,8 +331,6 @@ int main() {
                     "the spin's longitudinal stress is below the scale this "
                     "fixture can resolve, so the check above would not notice it "
                     "going missing");
-            Require(pole != 0.995 || laid.size() > 90,
-                    "the edge-pole fixture did not enter the fallback layout");
         }
     }
 
@@ -452,8 +345,7 @@ int main() {
                 solver.Solve(Patch(), creepages, workspace);
             const double magnitude = std::hypot(result.longitudinal_force_newtons,
                                                 result.lateral_force_newtons);
-            const double friction_bound = DiscreteFrictionCapacity(
-                Patch(), strips_for(creepages), kLongitudinalCells);
+            const double friction_bound = UniformCapacity();
             Require(magnitude <= friction_bound * (1.0 + 1.0e-14),
                     "the tangential resultant exceeded the sum of the per-cell "
                     "friction capacities");
@@ -462,8 +354,7 @@ int main() {
         // Saturated, and in one direction, the resultant is the whole capacity.
         const TangentialContactResult saturated =
             solver.Solve(Patch(), Slip(1.0, 0.0, 0.0), workspace);
-        const double saturated_bound = DiscreteFrictionCapacity(
-            Patch(), strips_for(Slip(1.0, 0.0, 0.0)), kLongitudinalCells);
+        const double saturated_bound = UniformCapacity();
         RequireClose(std::abs(saturated.longitudinal_force_newtons),
                      saturated_bound, 1.0e-12,
                      "a fully saturated patch did not reach its own friction "

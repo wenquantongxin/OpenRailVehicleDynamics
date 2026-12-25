@@ -53,9 +53,9 @@ struct WheelRailContactInterfaceDefinition {
     wheel_rail_contact::WheelSide side{
         wheel_rail_contact::WheelSide::kRight};
     // Absent for a rigid wheelset, where the projection carrier is also the
-    // wheel body. Present for an independently rotating wheel: the wheel's
-    // rigid motion then comes from `wheel_body_name`, while the frozen WRL
-    // pitch-rate scalar is the carrier pitch rate minus this joint's rate.
+    // wheel body. For an independent wheel the joint axis points along
+    // negative profile y. Its negated rate sets the creep reference, while
+    // the full rigid motion of `wheel_body_name` determines slip.
     std::optional<IndependentWheelRevoluteJointDefinition>
         independent_wheel_revolute_joint;
 };
@@ -171,7 +171,6 @@ class WheelRailContactForceWorkspace {
             Eigen::Vector3d::Zero()};
         double track_station_meters{0.0};
         double station_rate_meters_per_second{0.0};
-        double path_rate_meters_per_second{0.0};
         double roll_radians{0.0};
         double yaw_radians{0.0};
         double carrier_pitch_rate_radians_per_second{0.0};
@@ -185,7 +184,7 @@ class WheelRailContactForceWorkspace {
             Eigen::Vector3d::Zero()};
         Eigen::Vector3d wheel_body_angular_velocity_in_track_radians_per_second{
             Eigen::Vector3d::Zero()};
-        double wheel_pitch_rate_radians_per_second{0.0};
+        double creep_reference_rotation_rate_radians_per_second{0.0};
     };
 
     // One interface between the completed kinematics and its contact load:

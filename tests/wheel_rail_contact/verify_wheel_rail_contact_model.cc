@@ -221,8 +221,8 @@ int main() {
             Eigen::Vector3d(kSpeed, 0.03, 0.02);
         moving.wheel.angular_velocity_track_radians_per_second =
             Eigen::Vector3d(0.01, -kSpeed / kNominalRadius, 0.02);
-        moving.wheel.arc_rate_meters_per_second = kSpeed;
-        moving.wheel.wheel_pitch_rate_radians_per_second =
+        moving.wheel.station_rate_meters_per_second = kSpeed;
+        moving.wheel.creep_reference_rotation_rate_radians_per_second =
             -kSpeed / kNominalRadius;
         const auto original = model.Evaluate(moving, workspace);
         const Eigen::Matrix3d rotation =
@@ -267,7 +267,7 @@ int main() {
     WheelRailContactInput rolling = resting;
     rolling.wheel.origin_velocity_track_meters_per_second =
         Eigen::Vector3d(kSpeed, 0.0, 0.0);
-    rolling.wheel.arc_rate_meters_per_second = kSpeed;
+    rolling.wheel.station_rate_meters_per_second = kSpeed;
     {
         const WheelRailContactResult located = model.Evaluate(resting, workspace);
         Require(located.count == 1, "the locating solve lost its patch");
@@ -279,7 +279,7 @@ int main() {
             const double rate = -kSpeed / lever;
             rolling.wheel.angular_velocity_track_radians_per_second =
                 Eigen::Vector3d(0.0, rate, 0.0);
-            rolling.wheel.wheel_pitch_rate_radians_per_second = rate;
+            rolling.wheel.creep_reference_rotation_rate_radians_per_second = rate;
         }
     }
 
@@ -313,7 +313,7 @@ int main() {
         // whole chain must respect the bound the tangential stage reports.
         WheelRailContactInput driven = rolling;
         driven.wheel.angular_velocity_track_radians_per_second *= 1.01;
-        driven.wheel.wheel_pitch_rate_radians_per_second *= 1.01;
+        driven.wheel.creep_reference_rotation_rate_radians_per_second *= 1.01;
         const WheelRailContactResult result = model.Evaluate(driven, workspace);
         Require(result.count == 1, "a driven wheel produced other than one patch");
         if (result.count == 1) {

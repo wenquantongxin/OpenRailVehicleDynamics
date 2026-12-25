@@ -922,8 +922,8 @@ int main(int argc, char** argv) {
             body_omega_in_track.cross(wheel_profile_offset);
         wheel_motion.angular_velocity_track_radians_per_second =
             body_omega_in_track;
-        wheel_motion.arc_rate_meters_per_second = path_rate;
-        wheel_motion.wheel_pitch_rate_radians_per_second =
+        wheel_motion.station_rate_meters_per_second = station_rate;
+        wheel_motion.creep_reference_rotation_rate_radians_per_second =
             rates.pitch_rate_radians_per_second;
 
         // SIMPACK RE78: the markers share a section, and the wheel

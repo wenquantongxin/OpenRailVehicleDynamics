@@ -133,10 +133,24 @@ void CheckSecondOrderConditionIsEnforced() {
     const Eigen::Vector3d point =
         PointBesideStation(line, station, kLateralOffsetMeters);
 
+    using orvd::track_geometry::TrackStationProjectionIterationLimit;
+    const auto regular = PointBesideStation(line, station, 0.5);
+    bool exhausted = false;
+    try {
+        (void)line.ProjectPointOntoSeededBranch(regular, station - 75.0);
+    } catch (const TrackStationProjectionIterationLimit&) {
+        exhausted = true;
+    }
+    const auto nearby = line.ProjectPointOntoSeededBranch(regular, station - 2.0);
+    Expect(exhausted && std::abs(nearby.track_station_meters() - station) < 1.0e-9,
+           "only the distant seed should exhaust the two corrections");
+
     bool refused = false;
     try {
         (void)line.ProjectPointOntoSeededBranch(point, station);
-    } catch (const std::runtime_error&) {
+    } catch (const TrackStationProjectionIterationLimit&) {
+        Expect(false, "a nonpositive distance Hessian cannot be retried");
+    } catch (const orvd::track_geometry::TrackStationLocalProjectionFailure&) {
         refused = true;
     }
     Expect(refused,

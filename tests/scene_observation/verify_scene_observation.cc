@@ -284,8 +284,8 @@ track_geometry::TrackGeometry MakeLine(double curvature_radians_per_meter) {
     level.start_value = 0.0;
     level.end_value = 0.0;
     return track_geometry::TrackGeometry(
-        track_geometry::TrackScalarProfile(0.0, {curvature}, {}),
-        track_geometry::TrackScalarProfile(0.0, {level}, {}),
+        track_geometry::TrackScalarProfile::Curvature(0.0, {curvature}, {}),
+        track_geometry::TrackScalarProfile::Superelevation(0.0, {level}, {}),
         track_geometry::TrackVerticalProfile(
             0.0, {track_geometry::ConstantGradeSegment{200.0, 0.0}}, {}),
         1.5, 1.0);

@@ -68,12 +68,8 @@ void RequireRefusal(const std::function<void()>& action,
     Require(false, what);
 }
 
-TrackScalarProfile ConstantProfile(double length_meters, double value) {
-    return TrackScalarProfile(
-        0.0,
-        {TrackScalarSegment{length_meters, TrackScalarSegmentShape::kConstant,
-                            value, value}},
-        {});
+TrackScalarSegment ConstantSegment(double length_meters, double value) {
+    return {length_meters, TrackScalarSegmentShape::kConstant, value, value};
 }
 
 TrackVerticalProfile ConstantVerticalProfile(double length_meters,
@@ -455,8 +451,10 @@ int main(int argc, char** argv) {
         {
             const double length = 200.0;
             const TrackGeometry research_line(
-                ConstantProfile(length, 0.002),
-                ConstantProfile(length, 0.02),
+                TrackScalarProfile::Curvature(
+                    0.0, {ConstantSegment(length, 0.002)}, {}),
+                TrackScalarProfile::Superelevation(
+                    0.0, {ConstantSegment(length, 0.02)}, {}),
                 ConstantVerticalProfile(length, 0.01), 1.5, 0.5);
             ResolvedStartupState edited = startup;
             FreeBodyStartupState& carbody = MutableBodyState(edited, "carbody");

@@ -66,15 +66,10 @@ TangentialContactSolver::TangentialContactSolver(
     longitudinal_cells_ = configuration_.longitudinal_cells;
     lateral_strips_ = configuration_.lateral_strips;
 
-    // The worst case the layout can produce. The refined march emits at most
-    // one strip per initial division plus one per halving, on each of two
-    // sides; the fallback layout emits one per refinement width plus two.
-    const std::size_t fallback_strips =
-        static_cast<std::size_t>(std::floor(2.0 / configuration_.refinement_width)) +
-        2;
-    const std::size_t march_strips =
+    // The worst case the layout can produce: one strip per initial division
+    // plus one per halving, on each of two sides.
+    strip_capacity_ =
         2 * (lateral_strips_ + 1 + static_cast<std::size_t>(kMaximumHalvings));
-    strip_capacity_ = std::max(fallback_strips, march_strips);
 }
 
 void TangentialContactSolver::PrepareWorkspace(
@@ -92,15 +87,10 @@ void TangentialContactSolver::LayStrips(
     const double tolerance = configuration_.refinement_width;
     const double divisions = static_cast<double>(lateral_strips_);
 
-    // The layout refines only when the spin pole lies inside the patch. Outside
-    // it — which includes the whole of the no-spin case, where the pole runs
-    // away to infinity — there is nothing to bunch strips around and the
-    // uniform layout is the right one.
-    const bool refine = std::isfinite(spin_pole_longitudinal) &&
-                        std::isfinite(spin_pole_lateral) &&
-                        spin_pole_longitudinal * spin_pole_longitudinal +
-                                spin_pole_lateral * spin_pole_lateral <
-                            1.0;
+    // Refine strictly inside the bounding rectangle, including its corners
+    // outside the ellipse. A non-finite pole leaves the grid uniform.
+    const bool refine = std::abs(spin_pole_longitudinal) < 1.0 &&
+                        std::abs(spin_pole_lateral) < 1.0;
     if (!refine) {
         const double width = 2.0 / divisions;
         for (std::size_t index = 0; index < lateral_strips_; ++index) {
@@ -147,39 +137,6 @@ void TangentialContactSolver::LayStrips(
             centre -= width;
         }
     }
-
-    // If the march could not reach the refinement width — which happens when
-    // the pole sits almost exactly on the patch's edge and there is no room to
-    // subdivide — fall back to a plain layout at that width, splitting whichever
-    // strip contains the pole.
-    double narrowest = strips.front().width;
-    for (const TangentialContactWorkspace::Strip& strip : strips) {
-        narrowest = std::min(narrowest, strip.width);
-    }
-    if (narrowest >= tolerance && narrowest <= 2.0 * tolerance) {
-        return;
-    }
-
-    strips.clear();
-    if (tolerance >= 1.0) {
-        strips.push_back({0.0, 2.0});
-        return;
-    }
-    const std::size_t base_count = static_cast<std::size_t>(
-        std::max(1.0, std::floor(1.0 / tolerance)));
-    const double base_width = 2.0 / static_cast<double>(base_count);
-    for (std::size_t index = 0; index < base_count; ++index) {
-        const double centre = -1.0 + (static_cast<double>(index) + 0.5) * base_width;
-        const double left = centre - 0.5 * base_width;
-        const double right = centre + 0.5 * base_width;
-        if (left <= spin_pole_lateral && spin_pole_lateral <= right) {
-            const double half = 0.5 * base_width;
-            strips.push_back({centre - 0.5 * half, half});
-            strips.push_back({centre + 0.5 * half, half});
-        } else {
-            strips.push_back({centre, base_width});
-        }
-    }
 }
 
 TangentialContactResult TangentialContactSolver::Solve(
@@ -210,17 +167,24 @@ TangentialContactResult TangentialContactSolver::Solve(
         std::numbers::pi * semi_longitudinal * std::sqrt(aspect) /
         (4.0 * kalker.lateral_spin * shear_modulus_pascals_);
 
+    // The strip march always starts at positive x. In reverse, turning
+    // both in-plane axes through half a turn reverses spin's contribution
+    // relative to translation when the forces return to the contact frame.
+    const double spin = creepages.reference_speed_meters_per_second < 0.0
+                            ? -creepages.spin_per_meter
+                            : creepages.spin_per_meter;
+
     // Where the rigid slip vanishes, in the patch's own normalised coordinates.
     // With no spin there is no such point and both come out non-finite, which
     // is what selects the uniform strip layout.
     double spin_pole_longitudinal = std::numeric_limits<double>::quiet_NaN();
     double spin_pole_lateral = std::numeric_limits<double>::quiet_NaN();
-    if (std::isfinite(creepages.spin_per_meter) && creepages.spin_per_meter != 0.0) {
+    if (std::isfinite(spin) && spin != 0.0) {
         spin_pole_longitudinal =
             -(creepages.lateral * spin_flexibility) /
-            (creepages.spin_per_meter * lateral_flexibility * semi_longitudinal);
+            (spin * lateral_flexibility * semi_longitudinal);
         spin_pole_lateral = (creepages.longitudinal * spin_flexibility) /
-                            (creepages.spin_per_meter * longitudinal_flexibility *
+                            (spin * longitudinal_flexibility *
                              semi_lateral);
     }
     LayStrips(spin_pole_longitudinal, spin_pole_lateral, workspace);
@@ -245,7 +209,7 @@ TangentialContactResult TangentialContactSolver::Solve(
         // one is not, because the spin's contribution turns with position.
         const double longitudinal_rate =
             creepages.longitudinal / longitudinal_flexibility -
-            creepages.spin_per_meter * lateral_position / spin_flexibility;
+            spin * lateral_position / spin_flexibility;
 
         const double normalised_step = 2.0 * half_chord / cells;
         const double cell_length = semi_longitudinal * normalised_step;
@@ -270,7 +234,7 @@ TangentialContactResult TangentialContactSolver::Solve(
                 0.5 * (previous_position + current_position);
             const double lateral_rate =
                 creepages.lateral / lateral_flexibility +
-                creepages.spin_per_meter * (semi_longitudinal * transport_position) /
+                spin * (semi_longitudinal * transport_position) /
                     spin_flexibility;
 
             const double trial_longitudinal =

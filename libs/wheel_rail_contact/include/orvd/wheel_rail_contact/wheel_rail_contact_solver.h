@@ -47,10 +47,10 @@ struct WheelProfileRigidMotion {
         Eigen::Vector3d::Zero()};
     Eigen::Vector3d angular_velocity_track_radians_per_second{
         Eigen::Vector3d::Zero()};
-    // How fast the contact advances along the line.
-    double arc_rate_meters_per_second{0.0};
-    // The wheel's rotation about its own axle, negative running forward.
-    double wheel_pitch_rate_radians_per_second{0.0};
+    // Carrier station rate along the horizontal projection of the line.
+    double station_rate_meters_per_second{0.0};
+    // Signed axle rotation for the creep reference, negative running forward.
+    double creep_reference_rotation_rate_radians_per_second{0.0};
 };
 
 struct WheelRailContactInput {

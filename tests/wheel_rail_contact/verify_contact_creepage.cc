@@ -54,8 +54,8 @@ ContactRelativeMotion Rolling(const Eigen::Vector3d& velocity,
     ContactRelativeMotion motion;
     motion.relative_velocity_track_meters_per_second = velocity;
     motion.relative_spin_track_radians_per_second = spin;
-    motion.arc_rate_meters_per_second = kSpeed;
-    motion.wheel_pitch_rate_radians_per_second = -kSpeed / kRollingRadius;
+    motion.station_rate_meters_per_second = kSpeed;
+    motion.creep_reference_rotation_rate_radians_per_second = -kSpeed / kRollingRadius;
     return motion;
 }
 
@@ -156,7 +156,7 @@ int main() {
         // A wheel turning faster than it travels creeps forward.
         ContactRelativeMotion motion =
             Rolling(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
-        motion.wheel_pitch_rate_radians_per_second *= 1.01;
+        motion.creep_reference_rotation_rate_radians_per_second *= 1.01;
         const Creepages creepages = ComputeCreepages(
             motion, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius, configuration);
         RequireClose(creepages.reference_speed_meters_per_second,
@@ -171,8 +171,8 @@ int main() {
         // force at every speed, not only at rest.
         ContactRelativeMotion crawling =
             Rolling(Eigen::Vector3d(0.001, 0.0, 0.0), Eigen::Vector3d::Zero());
-        crawling.arc_rate_meters_per_second = 0.001;
-        crawling.wheel_pitch_rate_radians_per_second = -0.001 / kRollingRadius;
+        crawling.station_rate_meters_per_second = 0.001;
+        crawling.creep_reference_rotation_rate_radians_per_second = -0.001 / kRollingRadius;
         const Creepages slow = ComputeCreepages(crawling, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0),
                                                 kRollingRadius, configuration);
         RequireClose(slow.reference_speed_meters_per_second,
@@ -180,8 +180,8 @@ int main() {
                      "a crawling contact was not floored");
 
         ContactRelativeMotion stopped = crawling;
-        stopped.arc_rate_meters_per_second = 0.0;
-        stopped.wheel_pitch_rate_radians_per_second = 0.0;
+        stopped.station_rate_meters_per_second = 0.0;
+        stopped.creep_reference_rotation_rate_radians_per_second = 0.0;
         const Creepages still = ComputeCreepages(stopped, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0),
                                                  kRollingRadius, configuration);
         RequireClose(still.reference_speed_meters_per_second,
@@ -189,25 +189,37 @@ int main() {
                      "a stationary contact was not given the forward floor");
 
         ContactRelativeMotion reversing = crawling;
-        reversing.arc_rate_meters_per_second = -0.001;
-        reversing.wheel_pitch_rate_radians_per_second = 0.001 / kRollingRadius;
+        reversing.station_rate_meters_per_second = -0.001;
+        reversing.creep_reference_rotation_rate_radians_per_second = 0.001 / kRollingRadius;
         const Creepages backwards = ComputeCreepages(
             reversing, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius, configuration);
         RequireClose(backwards.reference_speed_meters_per_second,
                      -configuration.minimum_reference_speed_meters_per_second, 0.0,
                      "a reversing contact was not floored the other way");
-        Require(slow.longitudinal == -backwards.longitudinal,
-                "the creepage did not reverse sign across standstill, so the "
-                "documented discontinuity is gone");
+        Require(slow.longitudinal == backwards.longitudinal && slow.longitudinal > 0.0,
+                "a signed floor changed the slip direction or suppressed creep");
 
         // Just above the floor nothing is done at all.
         ContactRelativeMotion above = crawling;
-        above.arc_rate_meters_per_second = 0.02;
-        above.wheel_pitch_rate_radians_per_second = -0.02 / kRollingRadius;
+        above.station_rate_meters_per_second = 0.02;
+        above.creep_reference_rotation_rate_radians_per_second = -0.02 / kRollingRadius;
         RequireClose(ComputeCreepages(above, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0), kRollingRadius,
                                       configuration)
                          .reference_speed_meters_per_second,
                      0.02, 0.0, "a contact above the floor was floored anyway");
+    }
+
+    {
+        auto reverse = Rolling({0.1, -0.2, 0.0}, {0.0, 0.0, 0.3});
+        reverse.station_rate_meters_per_second *= -1.0;
+        reverse.creep_reference_rotation_rate_radians_per_second *= -1.0;
+        const auto creep = ComputeCreepages(
+            reverse, MakeContactFrame(Eigen::Matrix3d::Identity(), 0.0),
+            kRollingRadius, configuration);
+        Require(creep.reference_speed_meters_per_second == -kSpeed &&
+                    creep.longitudinal == 0.1 / kSpeed && creep.lateral == -0.2 / kSpeed &&
+                    creep.spin_per_meter == 0.3 / kSpeed,
+                "reverse creepages must divide by the speed magnitude");
     }
 
     {

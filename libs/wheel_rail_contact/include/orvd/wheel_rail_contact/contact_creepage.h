@@ -19,18 +19,9 @@
 //
 // ## The reference speed, and what happens near standstill
 //
-// The creepages divide by a reference speed: the mean of how fast the contact
-// advances along the line and how fast the wheel's rim turns under it. At a
-// standstill both vanish and the ratio is meaningless, so the divisor is held
-// away from zero.
-//
-// That floor is not continuous through zero. Approaching standstill from
-// forward gives one sign; from reverse, the other; and the two differ by twice
-// the floor. So all three creepages flip sign as the reference speed crosses
-// zero even though their numerators do not. This is stated rather than smoothed
-// because smoothing it would change the forces at every speed, not just at
-// zero, and because a vehicle that reverses through standstill is outside what
-// this module is for.
+// Average the station and rim speeds, retaining the direction for the
+// tangential solver. All three creepages divide by the magnitude of that
+// speed after flooring. At zero the reference takes the forward sign.
 
 namespace orvd::wheel_rail_contact {
 
@@ -57,18 +48,15 @@ struct ContactRelativeMotion {
         Eigen::Vector3d::Zero()};
     // The angular velocity of the wheel relative to the rail.
     Eigen::Vector3d relative_spin_track_radians_per_second{Eigen::Vector3d::Zero()};
-    // How fast the contact advances along the line.
-    double arc_rate_meters_per_second{0.0};
-    // The wheel's rotation rate about its own axle. Negative running forward,
-    // by the sign convention of a right-handed axle pointing to the right of
-    // travel — so the rim speed below comes out positive.
-    double wheel_pitch_rate_radians_per_second{0.0};
+    // Carrier station rate along the horizontal projection of the line.
+    double station_rate_meters_per_second{0.0};
+    // Wheelset pitch rate or negated independent-wheel joint rate.
+    // Forward motion gives a negative rate and a positive rim speed.
+    double creep_reference_rotation_rate_radians_per_second{0.0};
 };
 
 struct CreepageConfiguration {
-    // The magnitude the reference speed is held away from zero at. See the
-    // header note: this is a floor, not a smoothing, and it is discontinuous
-    // through zero.
+    // Lower bound on the magnitude of the divisor.
     double minimum_reference_speed_meters_per_second{0.01};
 };
 
@@ -78,7 +66,7 @@ struct Creepages {
     double lateral{0.0};
     // Per metre: rotation about the contact normal per unit travel.
     double spin_per_meter{0.0};
-    // The divisor, after flooring.
+    // Signed reference speed after flooring.
     double reference_speed_meters_per_second{0.0};
 };
 

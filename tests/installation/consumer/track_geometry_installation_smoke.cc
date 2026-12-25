@@ -14,8 +14,8 @@ int main() {
     TrackScalarSegment level;
     level.length_meters = 10.0;
     level.shape = TrackScalarSegmentShape::kConstant;
-    const TrackGeometry line(TrackScalarProfile(0.0, {level}, {}),
-                             TrackScalarProfile(0.0, {level}, {}),
+    const TrackGeometry line(TrackScalarProfile::Curvature(0.0, {level}, {}),
+                             TrackScalarProfile::Superelevation(0.0, {level}, {}),
                              TrackVerticalProfile(
                                  0.0,
                                  {orvd::track_geometry::ConstantGradeSegment{

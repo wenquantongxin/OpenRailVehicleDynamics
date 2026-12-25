@@ -10,7 +10,7 @@ inline double TrackSegmentLength(const auto& segment) {
     return std::visit([](const auto& value) { return value.length_meters; }, segment);
 }
 
-// Include short segments and both boundaries of every quintic window at any drawing scale.
+// Include short segments and both boundaries of every seam window at any drawing scale.
 void VisitTrackProfileStations(const auto& profile, double start, auto include) {
     std::vector<double> ends;
     double station = start;

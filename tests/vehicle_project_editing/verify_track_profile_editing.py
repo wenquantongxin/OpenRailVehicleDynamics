@@ -60,7 +60,7 @@ def build(service, geometry):
             for field, value in fields.items():
                 assign(service, row, field, value)
         for i, seam in enumerate(definition[SEAMS]):
-            row = edit(service, profile, SEAMS, "insert", i, choice="quintic")
+            row = edit(service, profile, SEAMS, "insert", i, choice="seam_transition")
             assign(service, row, "after_segment", seam["preceding_segment_index"])
             assign(service, row, "window_length_meters", seam["window_length_meters"])
 
@@ -86,10 +86,10 @@ def verify_edits(service, directory):
     # Each window has its own length so its identity and ordering are observable on undo.
     for n in range(1, 5):
         edit(service, PLAN, SEGMENTS, "insert", n, choice="straight")
-        row = edit(service, PLAN, SEAMS, "insert", n-1, choice="quintic")
+        row = edit(service, PLAN, SEAMS, "insert", n-1, choice="seam_transition")
         assign(service, row, "window_length_meters", 0.1*n)
     filled = service.refused("edit_sequence", sequence=subject(PLAN, SEAMS)["sequence"],
-                             operation="insert", index=0, choice="quintic")
+                             operation="insert", index=0, choice="seam_transition")
     assert "no segment boundary" in filled["message"]
     original = seam_rows()
     assert [row[0] for row in original] == list(range(4)), original
@@ -115,7 +115,7 @@ def verify_edits(service, directory):
     service.accepted("undo")
     # The first vacant boundary can be a gap in an existing list.
     edit(service, PLAN, SEAMS, "remove", 1)
-    edit(service, PLAN, SEAMS, "insert", 3, choice="quintic")
+    edit(service, PLAN, SEAMS, "insert", 3, choice="seam_transition")
     assert seam_rows()[-1][:2] == [1, 2]
     service.accepted("undo")
     service.accepted("undo")
@@ -157,7 +157,7 @@ def verify_edits(service, directory):
 
 def verify_trailing_seam(service):
     edit(service, PLAN, SEGMENTS, "insert", 1, choice="straight")
-    seam = edit(service, PLAN, SEAMS, "insert", 0, choice="quintic")
+    seam = edit(service, PLAN, SEAMS, "insert", 0, choice="seam_transition")
     assign(service, seam, "after_segment", 1)
     edit(service, PLAN, SEGMENTS, "remove", 0)
     refusal(service, seam, "after_segment", "names segment 0, which has no following segment")
@@ -231,7 +231,7 @@ def verify_plots(service):
     assign(service, subject(CANT, SEGMENTS, 0), "length_meters", 1000)
     next_row = edit(service, CANT, SEGMENTS, "insert", 1, choice="constant")
     assign(service, next_row, "length_meters", 1000)
-    seam = edit(service, CANT, SEAMS, "insert", 0, choice="quintic")
+    seam = edit(service, CANT, SEAMS, "insert", 0, choice="seam_transition")
     assign(service, seam, "window_length_meters", 20)
     plot = service.accepted("get_plot", subject=subject(CANT), range=[975, 1025], samples=2)
     assert [x for x, _ in plot["result"]["plot"]["curves"][0]["points"]] == [975, 990, 1000, 1010, 1025]

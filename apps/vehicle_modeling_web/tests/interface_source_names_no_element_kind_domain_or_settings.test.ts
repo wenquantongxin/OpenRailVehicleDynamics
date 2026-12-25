@@ -42,7 +42,7 @@ const elementKinds = [
 
 const distinctiveSettingsWords = ['simulation_settings', 'gravity', 'vehicle_identity', 'contact_computation', 'track_cross_section', 'track_irregularity', 'longitudinal_level', 'gauge_narrowing', 'track_roll', 'spectrum_parameters'];
 const domainKeys = ['method', 'cvode_bdf2', 'cvode_bdf5', 'radau5', 'newmark', 'zhai', 'alignment', 'track', 'track_geometry', 'curvature_profile', 'vertical_profile', 'superelevation_profile', 'segments', 'seam_transitions', 'spectrum', 'components', 'transitions', 'transition', 'aar5', 'aar6', 'erri_b176_low', 'erri_b176_high',
-  'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'quintic',
+  'left_arc', 'right_arc', 'straight', 'constant', 'hermite_cubic_blend', 'constant_grade', 'parabolic_vertical_curve', 'circular_vertical_curve', 'seam_transition',
   'advance', 'observation', 'publication'];
 const domainCommands = ['solve_preload', 'solve_running_start', 'generate_track_irregularity', 'select_track_irregularity', 'import_irregularity_manifest', 'import_irregularity_columns', 'replace_track_geometry', 'list_track_geometries', 'replace_track_cross_section', 'list_track_cross_sections'];
 const settingsWords = [...distinctiveSettingsWords, 'wheel', 'rail'];
@@ -148,12 +148,12 @@ const titles = [
   ['Nominal gauge', '名义轨距'], ['Track gauge', '轨距'], ['Gauge measuring depth', '轨距测量深度'], ['Rail profile', '钢轨廓形'],
   ['Rail cant', '轨底坡'],
   ['Line parameters', '线形参数'], ['Horizontal alignment', '平面'], ['Longitudinal profile', '纵断面'],
-  ['Superelevation', '超高'], ['Segments', '段表'], ['Quintic seams', '五次接缝表'],
+  ['Superelevation', '超高'], ['Segments', '段表'], ['Seams', '接缝表'],
   ['Start station', '起点里程'], ['Station node spacing', '站位节点间距'], ['Superelevation reference baselength', '超高参考基长'],
   ['Straight', '直线'], ['Left circular curve', '左圆曲线'], ['Right circular curve', '右圆曲线'],
   ['Hermite cubic transition', 'Hermite 三次缓和段'], ['Hermite cubic transition', 'Hermite 三次过渡段'],
   ['Constant grade', '等坡段'], ['Parabolic vertical curve', '抛物线竖曲线'], ['Circular vertical curve', '圆弧竖曲线'],
-  ['Constant', '常值段'], ['Quintic seam', '五次接缝'], ['Seam', '接缝'],
+  ['Constant', '常值段'], ['Seam', '接缝'],
   ['Station', '里程'], ['Centerline', '中心线'], ['Elevation', '高程'], ['Level difference', '超高值'],
   ['Inertial Y', '惯性系 Y'], ['Inertial X', '惯性系 X'], ['Left', '左弯'], ['Right', '右弯'],
   ['Start side', '起点侧别'], ['Start radius', '起点半径'], ['End side', '终点侧别'], ['End radius', '终点半径'],

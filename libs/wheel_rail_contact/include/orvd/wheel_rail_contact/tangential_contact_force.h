@@ -27,10 +27,9 @@
 //
 // ## The strips are not uniform
 //
-// With spin, the stress direction rotates across the patch and there is a point
-// — the spin pole — where the rigid slip vanishes. The solution changes fastest
-// near it, so the strips are laid out to bunch up there: full width out at the
-// edges, halving repeatedly as the march approaches the pole, from both sides.
+// A spin pole strictly inside the patch's bounding rectangle attracts
+// strips from both sides. The initial strip on a short side may already
+// be narrower than the refinement threshold.
 //
 // A consequence worth stating plainly: the strip layout depends on the
 // creepages, so it changes from step to step. The tangential force is therefore
@@ -85,8 +84,7 @@ struct TangentialContactConfiguration {
     // the patch. Both are resolutions, not physical quantities.
     std::size_t longitudinal_cells{21};
     std::size_t lateral_strips{21};
-    // The width the strip refinement stops at, in units where the patch spans
-    // two. Refinement halves the strip width until it is no finer than this.
+    // Halve again only if the new width exceeds this fraction of a semi-axis.
     double refinement_width{0.01};
     ContactMaterial material;
 };
@@ -138,10 +136,7 @@ class TangentialContactSolver {
         const TangentialContactPatch& patch, const Creepages& creepages,
         TangentialContactWorkspace& workspace) const;
 
-    // Sizes a workspace for this solver without solving. The strip layout's
-    // worst case is a property of the two resolutions and the refinement width
-    // alone — never of the load, the patch's shape or the creepages — so it can
-    // be reserved once and never grown.
+    // Reserve for both sides using the lateral resolution and halving limit.
     void PrepareWorkspace(TangentialContactWorkspace& workspace) const;
 
   private:

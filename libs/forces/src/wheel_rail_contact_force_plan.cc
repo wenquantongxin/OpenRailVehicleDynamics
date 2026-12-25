@@ -121,8 +121,8 @@ std::array<std::uint64_t, 36> MakeContactInputKey(
         input.wheel.origin_velocity_track_meters_per_second.data(), 3);
     append_values(
         input.wheel.angular_velocity_track_radians_per_second.data(), 3);
-    append(input.wheel.arc_rate_meters_per_second);
-    append(input.wheel.wheel_pitch_rate_radians_per_second);
+    append(input.wheel.station_rate_meters_per_second);
+    append(input.wheel.creep_reference_rotation_rate_radians_per_second);
     return key;
 }
 
@@ -515,9 +515,6 @@ void WheelRailContactForcePlan::CompleteCarrierKinematics(
         scratch.station_rate_meters_per_second =
             scratch.body_origin_velocity_in_track_meters_per_second.x() /
             station_denominator;
-        scratch.path_rate_meters_per_second =
-            track.centerline_derivative_in_inertial_meters_per_meter().norm() *
-            scratch.station_rate_meters_per_second;
 
         const Eigen::Vector3d relative_angular_velocity_in_track =
             scratch.body_angular_velocity_in_track_radians_per_second -
@@ -536,7 +533,6 @@ void WheelRailContactForcePlan::CompleteCarrierKinematics(
         RequireFinite(scratch.body_origin_velocity_in_track_meters_per_second,
                       "carrier velocity in the track frame");
         if (!std::isfinite(scratch.station_rate_meters_per_second) ||
-            !std::isfinite(scratch.path_rate_meters_per_second) ||
             !std::isfinite(scratch.roll_radians) ||
             !std::isfinite(scratch.yaw_radians) ||
             !std::isfinite(scratch.carrier_pitch_rate_radians_per_second)) {
@@ -566,7 +562,7 @@ void WheelRailContactForcePlan::CompleteInterfaceKinematics(
                 carrier.body_origin_velocity_in_track_meters_per_second;
             scratch.wheel_body_angular_velocity_in_track_radians_per_second =
                 carrier.body_angular_velocity_in_track_radians_per_second;
-            scratch.wheel_pitch_rate_radians_per_second =
+            scratch.creep_reference_rotation_rate_radians_per_second =
                 carrier.carrier_pitch_rate_radians_per_second;
             continue;
         }
@@ -596,11 +592,9 @@ void WheelRailContactForcePlan::CompleteInterfaceKinematics(
 
         const int joint_velocity_index =
             binding.independent_wheel->velocity_range.start();
-        const double relative_joint_rate =
-            generalized_velocities[joint_velocity_index];
-        scratch.wheel_pitch_rate_radians_per_second =
-            carrier.carrier_pitch_rate_radians_per_second -
-            relative_joint_rate;
+        // Carrier pitch already contributes to slip through the full angular velocity.
+        scratch.creep_reference_rotation_rate_radians_per_second =
+            -generalized_velocities[joint_velocity_index];
 
         RequireFinite(scratch.wheel_body_origin_in_track_meters,
                       "independent-wheel body origin in the track frame");
@@ -610,11 +604,11 @@ void WheelRailContactForcePlan::CompleteInterfaceKinematics(
         RequireFinite(
             scratch.wheel_body_angular_velocity_in_track_radians_per_second,
             "independent-wheel body angular velocity in the track frame");
-        if (!std::isfinite(scratch.wheel_pitch_rate_radians_per_second)) {
+        if (!std::isfinite(scratch.creep_reference_rotation_rate_radians_per_second)) {
             throw std::runtime_error(
                 "wheel-rail contact force plan: interface '" +
                 binding.name +
-                "' produced a non-finite independent-wheel pitch rate");
+                "' produced a non-finite creep reference rotation rate");
         }
     }
 }
@@ -719,10 +713,9 @@ WheelRailContactForcePlan::PrepareInterface(
             wheel_motion.origin_track_meters - wheel_body_origin_in_track);
     wheel_motion.angular_velocity_track_radians_per_second =
         wheel_angular_velocity_in_track;
-    wheel_motion.arc_rate_meters_per_second =
-        carrier.path_rate_meters_per_second;
-    wheel_motion.wheel_pitch_rate_radians_per_second =
-        wheel.wheel_pitch_rate_radians_per_second;
+    wheel_motion.station_rate_meters_per_second = carrier.station_rate_meters_per_second;
+    wheel_motion.creep_reference_rotation_rate_radians_per_second =
+        wheel.creep_reference_rotation_rate_radians_per_second;
 
     RailProfileFrame rail_frame;
     Eigen::Vector3d center_in_rail;

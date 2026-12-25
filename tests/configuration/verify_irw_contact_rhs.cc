@@ -682,6 +682,48 @@ int main(int argc, char** argv) {
         Require(perturbed_rhs.allFinite() && perturbed_rhs != compiled_rhs,
                 "the independent-wheel rate perturbation did not reach a "
                 "finite complete RHS");
+
+        // At this aligned start bridge pitch changes longitudinal slip alone.
+        const auto bridge = assembled.model().GetFreeBodyVelocityRange(
+            assembled.model().GetRigidBodyByName(std::string(kCarrierNames[0])));
+        constexpr int kLateral = 4, kPitch = 1;
+        const auto evaluate = [&](const Eigen::VectorXd& state) {
+            assembled.system().SetContinuousState(context, state);
+            return EvaluateContactBatch(assembled, context, *contact_workspace);
+        };
+        Eigen::VectorXd state = original_state;
+        state[kPositionCount + bridge.start() + kLateral] += 0.05;
+        const auto sliding = evaluate(state);
+        state[kPositionCount + bridge.start() + kPitch] += 0.5;
+        const auto pitching = evaluate(state);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto joint =
+                assembled.model().GetJointByName(std::string(kWheelJointNames[i]));
+            const auto rate = assembled.model().GetJointVelocityRange(joint);
+            Eigen::VectorXd faster = state;
+            faster[kPositionCount + rate.start()] *= 2.0;
+            const auto spun = evaluate(faster);
+            const auto& a = sliding.observations[i];
+            const auto& b = pitching.observations[i];
+            const auto& c = spun.observations[i];
+            if (a.contact_patch_count != 1 || b.contact_patch_count != 1 ||
+                c.contact_patch_count != 1) {
+                Require(false, "expected one loaded patch per wheel");
+                continue;
+            }
+            const double lateral = b.patches[0].lateral_creepage;
+            Require(std::abs(lateral) > 1e-3 &&
+                        std::abs(lateral - a.patches[0].lateral_creepage) < 1e-14 &&
+                        std::abs(b.patches[0].longitudinal_creepage -
+                                 a.patches[0].longitudinal_creepage) > 1e-3,
+                    "bridge pitch entered the creep reference or was lost from slip");
+            // Near pure rolling, doubling the rim speed raises the mean by half.
+            Require(std::abs(c.patches[0].lateral_creepage - lateral * 2.0 / 3.0) <
+                            0.01 * std::abs(lateral) &&
+                        SameObservation(spun.observations[1 - i],
+                                        pitching.observations[1 - i]),
+                    "the reference speed did not follow the selected wheel joint");
+        }
         assembled.system().SetContinuousState(context, original_state);
 
         const int original_openmp_dynamic = omp_get_dynamic();

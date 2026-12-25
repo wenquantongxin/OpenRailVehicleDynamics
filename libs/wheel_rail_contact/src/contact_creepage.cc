@@ -29,26 +29,24 @@ Creepages ComputeCreepages(const ContactRelativeMotion& motion,
     const Eigen::Vector3d spin = frame.rotation_track_from_contact.transpose() *
                                  motion.relative_spin_track_radians_per_second;
 
-    // The mean of how fast the contact advances and how fast the rim turns
-    // under it. The two agree exactly only in pure rolling; their difference is
-    // the creep this whole module is about, and their mean is the speed that
-    // creep is measured against.
+    // The reference averages the carrier station rate and the signed rim speed.
     const double rim_speed =
-        -motion.wheel_pitch_rate_radians_per_second * rolling_radius_meters;
-    double reference_speed = 0.5 * (motion.arc_rate_meters_per_second + rim_speed);
+        -motion.creep_reference_rotation_rate_radians_per_second *
+        rolling_radius_meters;
+    double reference_speed = 0.5 * (motion.station_rate_meters_per_second + rim_speed);
     const double floor_speed = configuration.minimum_reference_speed_meters_per_second;
     if (std::abs(reference_speed) < floor_speed) {
-        // Exactly zero takes the forward sign. There is no continuous choice
-        // here — see the header note.
+        // Exactly zero takes the forward sign.
         reference_speed = reference_speed != 0.0
                               ? std::copysign(floor_speed, reference_speed)
                               : floor_speed;
     }
 
+    const double speed = std::abs(reference_speed);
     Creepages creepages;
-    creepages.longitudinal = velocity.x() / reference_speed;
-    creepages.lateral = velocity.y() / reference_speed;
-    creepages.spin_per_meter = spin.z() / reference_speed;
+    creepages.longitudinal = velocity.x() / speed;
+    creepages.lateral = velocity.y() / speed;
+    creepages.spin_per_meter = spin.z() / speed;
     creepages.reference_speed_meters_per_second = reference_speed;
     return creepages;
 }

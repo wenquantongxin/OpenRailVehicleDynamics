@@ -8,11 +8,8 @@
 // shape and the material's Poisson ratio.
 //
 // These three numbers are what turns a creepage into a tangential stress at the
-// leading edge of the contact patch. They reproduce the finite coefficient grid
-// used by the current WRL path; migration records attribute that grid to
-// Kalker's linear-elastic half-space tabulation. There is no closed form inside
-// the table's domain, so the values are read off the grid and interpolated
-// rather than recomputed.
+// leading edge of the contact patch. The table extends Kalker (1990),
+// Appendix E, Table E3 with an additional column at a/b = 11.
 //
 // ## Two axes, collapsed to one
 //
@@ -29,21 +26,8 @@
 //
 // ## The domain edge is a real discontinuity
 //
-// Outside a semi-axis ratio of [0.1, 10] the table stops and, under the WRL
-// reproduction rule, a slender-ellipse asymptotic expansion takes over. The
-// finite table is historically attributed to Kalker (1990), Appendix E, Table
-// E3. The asymptotic formula is carried from the current WRL implementation;
-// its primary-source attribution has not been independently verified in this
-// repository. The literal hard switch at these two finite bounds is the current
-// WRL execution rule, not a claim that SIMPACK exposes the same switch. The
-// finite table and the first asymptotic term differ by a few percent in places,
-// and this model does not invent an unqualified smoothing between them. A
-// caller that wants to know it has left the tabulated region can ask for a
-// refusal instead.
-//
-// The gate is on the ratio itself, at the literal bounds, not on the first and
-// last grid node. They coincide here; stating which one is authoritative
-// removes the question.
+// Outside [0.1, 11] the caller chooses between rejection and the
+// slender-ellipse expansion. The change to the expansion is abrupt.
 
 namespace orvd::wheel_rail_contact {
 
@@ -75,7 +59,7 @@ enum class OutsideTableRule {
 // reference everywhere for consistency with the rest of this layer.
 class KalkerCoefficientTable {
   public:
-    static constexpr std::size_t kNodeCount = 19;
+    static constexpr std::size_t kNodeCount = 20;
 
     // Collapses the Poisson axis at the given ratio.
     //
@@ -87,10 +71,7 @@ class KalkerCoefficientTable {
 
     // The coefficients at one semi-axis ratio a/b.
     //
-    // Piecewise linear in the ratio itself — not in its logarithm, and not in
-    // min(a/b, b/a). The grid above unity is the reciprocal of the grid below
-    // it, so interpolating in the ratio and interpolating in its reciprocal are
-    // different functions; this is the first.
+    // Interpolate linearly in a/b, including between 10 and 11.
     [[nodiscard]] KalkerCoefficients At(double semi_axis_ratio) const;
 
     [[nodiscard]] double poisson_ratio() const { return poisson_ratio_; }
@@ -103,7 +84,7 @@ class KalkerCoefficientTable {
 
     // The inclusive bounds outside which `outside_rule` applies.
     static constexpr double kSmallestTabulatedRatio = 0.1;
-    static constexpr double kLargestTabulatedRatio = 10.0;
+    static constexpr double kLargestTabulatedRatio = 11.0;
 
   private:
     KalkerCoefficientTable() = default;

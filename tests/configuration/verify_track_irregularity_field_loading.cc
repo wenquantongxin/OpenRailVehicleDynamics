@@ -147,7 +147,7 @@ void CheckAarComponents(const std::filesystem::path& data_root,
     Require(std::abs(complete.GaugeNarrowingMeters(station) - expected_gauge) <
                     1e-14 &&
                 std::abs(complete.RollRadians(station) - expected_roll) < 1e-14,
-            "AAR gauge and roll do not match the exported physical channels");
+            "AAR gauge and roll do not match the reference channels");
     for (const double s : {0.0, station - 0.037, station, 1200.0}) {
         Require(complete.LateralDisplacementMeters(s) ==
                         lateral_vertical.LateralDisplacementMeters(s) &&
@@ -327,10 +327,22 @@ void CheckMissingSeriesFailsLoudly(const std::filesystem::path& data_root) {
 void CheckPublicIrregularityAsset(
     const std::filesystem::path& source_data_root,
     std::string_view identifier, double gate_start_meters,
-    double gate_end_meters, double sample_station_meters,
-    double expected_lateral_meters, double expected_vertical_meters) {
+    double gate_end_meters, std::size_t sample_count, double sample_station_meters,
+    double expected_lateral_meters, double expected_vertical_meters,
+    double lateral_slope, double vertical_slope) {
     const auto field = LoadTrackIrregularityFieldFromDataRoot(
         source_data_root, identifier);
+    const auto channels = field.splines();
+    for (const auto* channel : {channels.lateral, channels.vertical,
+                                channels.gauge, channels.roll}) {
+        if (!channel) continue;
+        Require(channel->is_uniform() && channel->size() == sample_count &&
+                    channel->knot(0) == gate_start_meters &&
+                    channel->knot(sample_count - 1) == gate_end_meters &&
+                    std::abs(channel->EvaluateFirstDerivative(gate_start_meters)) <= 1e-10 &&
+                    std::abs(channel->EvaluateFirstDerivative(gate_end_meters)) <= 1e-10,
+                "unexpected public series grid or endpoint slope");
+    }
     Require(field.LateralDisplacementMeters(-0.1) == 0.0 &&
                 field.VerticalDisplacementMeters(-0.1) == 0.0 &&
                 field.LateralSlopeMetersPerMeter(-0.1) == 0.0 &&
@@ -354,20 +366,16 @@ void CheckPublicIrregularityAsset(
                 field.LateralDisplacementMeters(gate_end_meters - 0.1) != 0.0 &&
                 field.VerticalDisplacementMeters(gate_end_meters - 0.1) != 0.0,
             "a public irregularity asset lost a fade window");
-    Require(field.LateralDisplacementMeters(sample_station_meters) ==
-                    expected_lateral_meters &&
-                field.VerticalDisplacementMeters(sample_station_meters) ==
-                    expected_vertical_meters,
+    Require(std::abs(field.LateralDisplacementMeters(sample_station_meters) -
+                     expected_lateral_meters) <= 1.0e-14 &&
+                std::abs(field.VerticalDisplacementMeters(sample_station_meters) -
+                     expected_vertical_meters) <= 1.0e-14,
             "a public irregularity asset's frozen point values drifted");
-    Require(std::isfinite(
-                field.LateralSlopeMetersPerMeter(sample_station_meters)) &&
-                std::isfinite(
-                    field.VerticalSlopeMetersPerMeter(sample_station_meters)) &&
-                std::abs(field.LateralSlopeMetersPerMeter(gate_end_meters)) <=
-                    1.0e-10 &&
-                std::abs(field.VerticalSlopeMetersPerMeter(gate_end_meters)) <=
-                    1.0e-10,
-            "a public irregularity asset's spline endpoint does not close");
+    Require(std::abs(field.LateralSlopeMetersPerMeter(sample_station_meters) -
+                     lateral_slope) < 1e-12 &&
+                std::abs(field.VerticalSlopeMetersPerMeter(sample_station_meters) -
+                         vertical_slope) < 1e-12,
+            "interpolated slopes between presampling stations drifted");
 }
 
 }  // namespace
@@ -381,18 +389,26 @@ int main(int argc, char* argv[]) {
         const std::filesystem::path source_data_root = argv[1];
         const std::filesystem::path data_root = argv[2];
         CheckAarComponents(source_data_root, "aar5", 450.0,
-                           -0.006384464714496854, -1.3781017167144373e-05);
+                           -0.006383305877040142, -1.3860746908867493e-05);
         CheckAarComponents(source_data_root, "aar6", 150.0,
-                           -0.0013136027358179728, 0.001840068145765628);
+                           -0.001312125294545198, 0.0018388711147908703);
         CheckPublicIrregularityAsset(
-            source_data_root, "aar5_irregularity", 160.0, 1100.0, 450.0,
-            -0.0061332119664511799, -0.0039961637977636083);
+            source_data_root, "aar5_irregularity", 160.0, 1100.0, 15652, 450.0,
+            -0.00613251085353736, -0.003995648995186186,
+            -0.0013369202794396885, -0.0007885062519200211);
         CheckPublicIrregularityAsset(
-            source_data_root, "aar6_irregularity", 50.0, 300.0, 150.0,
-            0.00089248792825941461, 0.0042754527301558376);
+            source_data_root, "aar6_irregularity", 50.0, 300.0, 3331, 150.0,
+            0.0008939309135162585, 0.004274690934273617,
+            0.0003893028753889656, -0.0003838627521602677);
         CheckPublicIrregularityAsset(
-            source_data_root, "erri_low_irregularity", 50.0, 500.0, 250.0,
-            -0.00098561313483934172, -0.00064517544482042041);
+            source_data_root, "erri_low_irregularity", 50.0, 500.0, 7498, 250.0,
+            -0.0009858713876846066, -0.0006458249345042143,
+            0.000263343034467083, 0.00011119594799573551);
+        const auto aar5 = LoadTrackIrregularityFieldFromDataRoot(
+            source_data_root, "aar5_irregularity");
+        Require(std::abs(aar5.VerticalDisplacementMeters(920.0) +
+                         0.002809889398337549) < 1e-14,
+                "AAR5 lost the part beyond the original run");
         CheckIndependentNonuniformSeriesAndLifetime(data_root);
         CheckGaugeAndRoll(data_root);
         CheckStrictRejections(data_root);

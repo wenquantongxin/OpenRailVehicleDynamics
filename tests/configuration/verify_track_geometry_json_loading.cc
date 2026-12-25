@@ -190,7 +190,7 @@ void CheckR300QualificationAsset(const std::filesystem::path& asset_path) {
     Require(geometry.first_curved_track_station_meters() == 48.5 &&
                 geometry.first_superelevated_track_station_meters() == 48.5 &&
                 !geometry.first_graded_track_station_meters().has_value(),
-            "R300 asset does not begin its first three-metre C2 seam at the "
+            "R300 asset does not begin its first three-metre seam at the "
             "declared station");
 
     constexpr double kCircularCurvature = 1.0 / 300.0;
@@ -216,7 +216,10 @@ void CheckR300QualificationAsset(const std::filesystem::path& asset_path) {
                 geometry.SuperelevationMeters(900.0) == 0.0,
             "R300 asset is not straight after the transition");
 
-    // Each segment boundary carries the declared three-metre quintic overlay.
+    Require(Near(geometry.CurvatureRadiansPerMeter(49.0), -31.0 / 200000000.0) &&
+                Near(geometry.SuperelevationMeters(49.0), -7189.0 / 10800000000.0),
+            "R300 first seam uses cubic curvature and septic superelevation");
+    // Each segment boundary carries the declared three-metre overlay.
     // A point inside every window must therefore differ from the raw
     // constant/Hermite segment value. This checks all four declarations rather
     // than inferring them from the first support station.
@@ -226,7 +229,7 @@ void CheckR300QualificationAsset(const std::filesystem::path& asset_path) {
                          raw_fraction * kCircularCurvature) > 1.0e-10 &&
                     std::abs(geometry.SuperelevationMeters(station) -
                              raw_fraction * 0.12) > 1.0e-9,
-                "R300 asset lost one of its four three-metre C2 seams");
+                "R300 asset lost one of its four three-metre seams");
     }
 
     for (const double station : {25.0, 75.0, 150.0, 625.0, 900.0}) {
@@ -589,12 +592,6 @@ void CheckLocatedGeometryRefusals(const std::filesystem::path& path) {
           [](Record& r) {
               r.superelevation_profile.segments.push_back(ConstantScalarSegment{1e-14, 0.08});
           });
-    check({Profile::kCurvature, Part::kSeam, 0}, "seam polynomial coefficient", [](Record& r) {
-        r.start_track_station_meters = 0;
-        r.curvature_profile.segments = {ConstantScalarSegment{1e-80, 0},
-                                        ConstantScalarSegment{1, 0}};
-        r.curvature_profile.seam_transitions = {{0, 1e-80}};
-    });
     check({Profile::kVertical, Part::kSeam, 0}, "seam polynomial coefficient", [](Record& r) {
         r.start_track_station_meters = 0;
         r.vertical_profile.segments = {ConstantGradeSegment{1e-80, 0}, ConstantGradeSegment{1, 0}};

@@ -37,7 +37,7 @@ constexpr Profile profiles[] = {
 constexpr auto segments = "segments"sv;
 constexpr auto seams = "seam_transitions"sv;
 constexpr PropertyTitle segment_title{"Segments", "段表"},
-    seam_title{"Quintic seams", "五次接缝表"};
+    seam_title{"Seams", "接缝表"};
 std::string RowLabel(std::size_t index) {
     return std::to_string(index);
 }
@@ -87,7 +87,7 @@ constexpr Choice transition{hermite, {"Hermite cubic transition", "Hermite 三�
     grade{"constant_grade", {"Constant grade", "等坡段"}},
     parabolic{"parabolic_vertical_curve", {"Parabolic vertical curve", "抛物线竖曲线"}},
     circular{"circular_vertical_curve", {"Circular vertical curve", "圆弧竖曲线"}},
-    quintic{"quintic", {"Quintic seam", "五次接缝"}};
+    seam_transition{"seam_transition", {"Seam", "接缝"}};
 
 const Bend& BendOf(double curvature) {
     const int sign = curvature == 0 ? 0 : (std::signbit(curvature) ? -1 : 1);
@@ -411,7 +411,7 @@ SequenceSubject ChangeTable(auto& profile, Kind kind, SequenceSubject table, std
     if (seam) {
         return internal::ChangeSequenceRows(
             profile.seam_transitions, table, index, edit, [&](std::string_view choice) {
-                if (choice != quintic.word)
+                if (choice != seam_transition.word)
                     throw std::invalid_argument("unknown seam shape");
                 const auto count = profile.segments.size();
                 std::vector<bool> occupied(count ? count - 1 : 0);
@@ -596,7 +596,7 @@ SequenceTable ReadProfileTable(const vehicle_project::VehicleProject& project,
     table.title.en += " · " + std::string(table_title.en);
     table.title.zh += table_title.zh;
     if (seam) {
-        table.insert_choices.emplace_back(quintic.word, quintic.title);
+        table.insert_choices.emplace_back(seam_transition.word, seam_transition.title);
     } else {
         const auto& shapes = table.columns.front().property;
         for (std::size_t i = 0; i < shapes.choices.size(); ++i) {

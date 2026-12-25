@@ -19,9 +19,16 @@ class TrackGeometry;
 
 /// The supplied station does not identify a regular local projection within
 /// the admitted two-Newton-correction contract.
-class TrackStationLocalProjectionFailure final : public std::runtime_error {
+class TrackStationLocalProjectionFailure : public std::runtime_error {
    public:
     using std::runtime_error::runtime_error;
+};
+
+/// A regular local branch may be reachable from a shorter trial step.
+class TrackStationProjectionIterationLimit final
+    : public TrackStationLocalProjectionFailure {
+   public:
+    using TrackStationLocalProjectionFailure::TrackStationLocalProjectionFailure;
 };
 
 class TrackStationProjection {

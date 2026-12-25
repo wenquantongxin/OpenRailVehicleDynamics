@@ -7,7 +7,7 @@
 #include <string>
 #include <type_traits>
 
-#include "track_profile_quintic.h"
+#include "track_profile_seam.h"
 
 namespace orvd::track_geometry {
 namespace {
@@ -346,7 +346,7 @@ TrackVerticalProfile::TrackVerticalProfile(
             seam_piece.polynomial_origin_track_station_meters =
                 window.start_track_station_meters;
             seam_piece.polynomial_coefficients =
-                internal::BuildQuinticHermiteCoefficients(
+                internal::BuildGradeSeam(
                     window.end_track_station_meters -
                         window.start_track_station_meters,
                     {left.value, left.first_derivative_per_meter,

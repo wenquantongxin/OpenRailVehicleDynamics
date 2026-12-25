@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include "orvd/multibody_model/multibody_model.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_assembly_description.h"
+#include "orvd/track_geometry/track_station_projection.h"
 
 namespace {
 
@@ -240,6 +242,13 @@ void CheckDedicatedTrialRhs() {
     SystemRuntimeContext* const trial_observer = trial.get();
     SystemRhsBridge bridge(system, plan, *trial,
                            NoCallTimeAppliedForces{});
+    using orvd::track_geometry::TrackStationLocalProjectionFailure;
+    using orvd::track_geometry::TrackStationProjectionIterationLimit;
+    Expect(bridge.IsRecoverableFailure(std::make_exception_ptr(
+               TrackStationProjectionIterationLimit("projection"))) &&
+               !bridge.IsRecoverableFailure(std::make_exception_ptr(
+                   TrackStationLocalProjectionFailure("projection"))),
+           "only projection iteration exhaustion permits a shorter trial");
     Expect(bridge.continuous_state_size() == 2,
            "the RHS size comes from the finalized one-DOF system");
     Eigen::VectorXd actual(2);

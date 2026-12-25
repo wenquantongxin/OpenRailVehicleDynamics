@@ -74,9 +74,9 @@ std::vector<std::array<double, 2>> DrawRailSection(const wheel_rail_contact::Lai
 }
 
 // The inputs are sampled on a single smooth piece. Curvature, grade and superelevation are
-// at most quintic there, except for circular vertical grade, which is monotone.
-// At six equispaced nodes the quintic interpolation weights have an absolute
-// sum below 4. Applying this to the residual from the endpoint line bounds the
+// at most septic there, except for circular vertical grade, which is monotone.
+// At eight equispaced nodes the septic interpolation weights have an absolute
+// sum below 7. Applying this to the residual from the endpoint line bounds the
 // whole piece, including a seam whose extrema fall between the sample stations.
 struct ProfileBounds {
     Eigen::Array3d low;
@@ -90,12 +90,12 @@ ProfileBounds BoundProfiles(const track_geometry::TrackGeometry& line, double st
     };
     const auto first = values(start), last = values(end);
     Eigen::Array3d residual = Eigen::Array3d::Zero();
-    for (int i = 1; i < 5; ++i) {
-        const double t = i / 5.0;
+    for (int i = 1; i < 7; ++i) {
+        const double t = i / 7.0;
         residual =
             residual.max((values(std::lerp(start, end, t)) - first - t * (last - first)).abs());
     }
-    return {first.min(last) - 4 * residual, first.max(last) + 4 * residual};
+    return {first.min(last) - 7 * residual, first.max(last) + 7 * residual};
 }
 
 struct SweptSectionSize {

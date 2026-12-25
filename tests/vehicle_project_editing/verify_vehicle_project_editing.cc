@@ -2064,6 +2064,11 @@ int main(int argc, char** argv) {
         short_cant.superelevation_profile.segments = {Constant{100, 0}, Blend{0.25, 0, 0.12},
                                                       Blend{0.25, 0.12, 0}, Constant{1899.5, 0}};
         VerifyDrawnTrack(gz18, short_cant, {100.1, 100.25, 100.4});
+        auto seam_cant = level;
+        seam_cant.superelevation_profile.segments = {Constant{100, 0}, Blend{4, 0, 0.12},
+                                                      Blend{5, 0.12, -0.09}, Constant{1891, -0.09}};
+        seam_cant.superelevation_profile.seam_transitions = {{1, 2.0}};
+        VerifyDrawnTrack(gz18, seam_cant, {103.5, 103.99033672003176, 104.5});
         auto uphill = level;
         std::get<track_geometry::ConstantGradeSegment>(uphill.vertical_profile.segments.front())
             .centerline_upward_grade = 0.04;

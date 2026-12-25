@@ -3,6 +3,8 @@
 /// @file
 /// The contiguous ODE-state bridge for the compiled ORVD system.
 
+#include <exception>
+
 #include <Eigen/Dense>
 
 #include "orvd/integrators/continuous_state_advancer.h"
@@ -73,6 +75,9 @@ class SystemRhsBridge final : public ContinuousStateRhs {
         double time_seconds,
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) override;
+
+    [[nodiscard]] bool IsRecoverableFailure(
+        const std::exception_ptr& failure) const noexcept override;
 
    private:
     const system_assembly::SystemInstance* system_;

@@ -100,9 +100,9 @@ WheelRailContactResult WheelRailContactModel::Evaluate(
                 rail_material_point - input.wheel.origin_track_meters);
         motion.relative_spin_track_radians_per_second =
             input.wheel.angular_velocity_track_radians_per_second;
-        motion.arc_rate_meters_per_second = input.wheel.arc_rate_meters_per_second;
-        motion.wheel_pitch_rate_radians_per_second =
-            input.wheel.wheel_pitch_rate_radians_per_second;
+        motion.station_rate_meters_per_second = input.wheel.station_rate_meters_per_second;
+        motion.creep_reference_rotation_rate_radians_per_second =
+            input.wheel.creep_reference_rotation_rate_radians_per_second;
 
         const ContactFrame frame = MakeContactFrame(
             input.rail_frame.rotation_track_from_profile, patch.rail_profile_slope_angle_radians);

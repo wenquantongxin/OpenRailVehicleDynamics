@@ -20,11 +20,9 @@
 //
 // Adjacent segments may additionally declare a seam transition: a window of
 // stated length, centred on their shared boundary, inside which the profile
-// follows the quintic that matches value, first and second derivative at both
-// window ends. A seam transition is a declared interval of the geometry, not a
-// silent rewrite applied after construction, and any statement about a
-// segment's own value applies to the part of that segment outside the declared
-// windows.
+// matches the adjoining segments at both ends. Curvature uses a cubic
+// matching value and slope. Superelevation uses a septic matching value
+// and the first three derivatives.
 
 namespace orvd::track_geometry {
 
@@ -69,10 +67,16 @@ class TrackScalarProfile {
     // segment data, invalid or overlapping seams, discontinuous undeclared
     // boundaries, or a declaration that cannot be represented as a valid
     // binary64 profile.
-    TrackScalarProfile(double start_track_station_meters,
-                       std::vector<TrackScalarSegment> segments,
-                       std::vector<TrackSeamTransition> seam_transitions,
-                       std::optional<TrackProfileKind> profile = std::nullopt);
+    [[nodiscard]] static TrackScalarProfile Curvature(
+        double start, const std::vector<TrackScalarSegment>& segments,
+        const std::vector<TrackSeamTransition>& seams) {
+        return {start, segments, seams, TrackProfileKind::kCurvature};
+    }
+    [[nodiscard]] static TrackScalarProfile Superelevation(
+        double start, const std::vector<TrackScalarSegment>& segments,
+        const std::vector<TrackSeamTransition>& seams) {
+        return {start, segments, seams, TrackProfileKind::kSuperelevation};
+    }
 
     [[nodiscard]] double start_track_station_meters() const {
         return start_track_station_meters_;
@@ -106,6 +110,11 @@ class TrackScalarProfile {
    private:
     friend class TrackGeometry;
 
+    TrackScalarProfile(double start_track_station_meters,
+                       const std::vector<TrackScalarSegment>& segments,
+                       const std::vector<TrackSeamTransition>& seam_transitions,
+                       TrackProfileKind profile);
+
     struct ProfileExtremum {
         double value{0.0};
         double track_station_meters{0.0};
@@ -122,8 +131,8 @@ class TrackScalarProfile {
         // coefficients for rounding.
         double polynomial_origin_track_station_meters{0.0};
         // Ascending coefficients of the local coordinate. A constant piece uses
-        // one term, a Hermite blend four, a seam window six.
-        double coefficients[6]{};
+        // one term, a cubic four, a superelevation seam eight.
+        double coefficients[8]{};
         std::size_t coefficient_count{1};
     };
 
