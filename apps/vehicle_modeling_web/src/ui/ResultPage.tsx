@@ -182,6 +182,16 @@ export function ResultPage({ session }: { session: ResultCurvesSession }) {
                   horizontalLabel="Time 时间 (s)" verticalLabel={`(${channel.unit})`} pixelWidth={pixelWidth}
                   series={series} interaction={{ range: state.window, cursor: state.cursor,
                     onCursor: (time) => session.setCursor(time), onZoom: (range) => void session.setWindow(range) }} />}
+                {channel.non_unique_at_some_sample && (
+                  <p className="result-ambiguity" role="note">
+                    This component is not unique at one or more samples in this run.
+                    The curve shows one of several ways to share the same load.{' '}
+                    <span className="zh">
+                      本次运行中，该分量在部分或全部采样时刻不唯一。
+                      同一载荷有多种分担方式，曲线只展示其中一种。
+                    </span>
+                  </p>
+                )}
               </figure>;
             })}
           </div>

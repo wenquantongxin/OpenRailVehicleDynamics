@@ -139,6 +139,7 @@ class MultibodyConstraints final {
 
     [[nodiscard]] const multibody_model::MultibodyModel& model() const { return *model_; }
     [[nodiscard]] int equation_count() const { return static_cast<int>(equation_names_.size()); }
+    [[nodiscard]] bool allows_redundancy() const { return has_permission_; }
 
     // --- Assembling a start ---
 

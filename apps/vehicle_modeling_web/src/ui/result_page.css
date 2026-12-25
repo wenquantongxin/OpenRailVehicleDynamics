@@ -104,6 +104,7 @@
 }
 .result-plot figcaption > span { color: var(--ink2); font-family: var(--mono); }
 .result-plot svg { display: block; width: 100%; }
+.result-ambiguity { margin: 0; padding: 6px 12px 12px; color: var(--alert-deep); }
 @media (max-width: 760px) {
   .result-page { display: block; overflow: auto; }
   .result-sidebar { border: 0; }

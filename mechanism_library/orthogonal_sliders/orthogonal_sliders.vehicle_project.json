@@ -35,6 +35,7 @@
           "distance_meters": 1.0,
           "first_frame_name": "horizontal_slider",
           "kind": "distance",
+          "may_be_redundant": false,
           "name": "link",
           "second_frame_name": "vertical_slider"
         }

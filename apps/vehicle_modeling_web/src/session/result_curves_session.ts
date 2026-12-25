@@ -11,6 +11,7 @@ export interface ResultChannel {
   column_name: string;
   patch_ordinal: number | null;
   joint_name?: string;
+  non_unique_at_some_sample?: boolean;
 }
 
 interface CursorSample {

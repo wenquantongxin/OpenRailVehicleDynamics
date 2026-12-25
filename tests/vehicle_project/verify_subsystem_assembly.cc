@@ -453,6 +453,7 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
         {"gears", {{"left/hinge", 3.0}, {"right/hinge", 1.0}}, 0.0, 1});
     tie.second_frame_name = "right/body";
     tie.constraint_order = 2;
+    tie.may_be_redundant = true;
     model.vehicle_definition.distance_constraints.push_back(
         {"link", "left/body", "right/body", 0.5, 0});
     auto pair = model;
@@ -467,6 +468,8 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
         const std::array expected{"link", "gears", "tie"};
         Require(row.constraint_order == index && row.name == prefix + expected[index % 3],
                 "parent constraints were interleaved");
+        Require(row.may_be_redundant == (index % 3 == 2),
+                "a connection lost its own permission");
         if constexpr (std::same_as<Record, configuration::VehicleCoordinateCouplingDefinition>) {
             Require(row.terms.size() == 2 && row.terms[0].joint_name == prefix + "left/hinge" &&
                         row.terms[1].joint_name == prefix + "right/hinge",

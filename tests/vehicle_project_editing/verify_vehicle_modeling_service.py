@@ -1221,6 +1221,7 @@ def verify_couplings(service_command, mechanisms, directory):
     service.accepted("add_element", **extra, properties=dict(terms=[first], constant=1.25))
     assert properties(extra)["terms"]["value"] == [first]
     assert properties(extra)["constant"]["value"] == 1.25
+    assert properties(extra)["may_be_redundant"]["value"] == "no"
     service.accepted("undo")
     service.refused("get_properties", subject={"element": extra})
     service.accepted("redo")
@@ -1411,7 +1412,7 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert [element_of(child) for child in row["children"]] == [pin]
     assert properties_of(pin) == {"name": "coupler_pin", "first_frame_name": "coupler_end",
                                   "second_frame_name": "rocker_end", "origins_held_along": "xz",
-                                  "held_rotation": "nothing"}
+                                  "held_rotation": "nothing", "may_be_redundant": "no"}
     assert service.accepted("check")["result"]["passed"]
     drawing, = (drawing for drawing in service.accepted("get_preview")["result"]["preview"]["force_elements"]
                 if drawing["element"] == pin)
@@ -1423,7 +1424,8 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert refusal["property"] == "second_frame_name"
     ends = {"first_frame_name": "coupler", "second_frame_name": "rocker_end", "origins_held_along": "x"}
     assert service.accepted("add_element", **second, properties=ends)["result"] == {"element": second}
-    assert properties_of(second) == {"name": "second_pin", **ends, "held_rotation": "nothing"}
+    assert properties_of(second) == {
+        "name": "second_pin", **ends, "held_rotation": "nothing", "may_be_redundant": "no"}
     # That is told as it is, and not as a start that leaves the constraints open.
     require_check_refusal(service, None, "'second_pin along x' says no more than other equations", None)
     refusal = service.refused("set_property", subject={"element": second}, property="name",
@@ -1560,7 +1562,8 @@ def verify_constraints(service_command, mechanisms, work_directory):
     # A link followed by a pin, in that order on disk and in the tree. Each goes with its frame.
     ends = {"first_frame_name": "coupler_end", "second_frame_name": "rocker_pivot"}
     service.accepted("add_element", **link, properties={**ends, "distance_meters": 0.7})
-    assert properties_of(link) == {"name": "link", **ends, "distance_meters": 0.7}
+    assert properties_of(link) == {
+        "name": "link", **ends, "distance_meters": 0.7, "may_be_redundant": "no"}
     assert service.accepted("check")["result"]["passed"]
     refusal = service.refused("solve_preload")
     assert "not yet calculated for a model with constraints" in refusal["message"]
@@ -1579,10 +1582,16 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert service.refused("set_property", subject={"element": link}, property="name",
                            value=pin["name"])["property"] == "name"
     saved = saved_definition("mixed")["constraints"]
-    assert saved[0] == {"kind": "distance", "name": "bar", **ends, "distance_meters": 0.7}
+    assert saved[0] == {"kind": "distance", "name": "bar", **ends,
+                        "distance_meters": 0.7, "may_be_redundant": False}
     assert saved[1]["name"] == pin["name"]
     service.accepted("open_vehicle_project", directory=str(work_directory), name="mixed")
     assert [element_of(child) for child in constraints_row()["children"]] == [link, pin]
+    # The distance to the pivot is already fixed by the rocker once the pin is closed.
+    set_property(link, "may_be_redundant", "yes")
+    require_check_refusal(service, None, "already enforce 'coupler_pin")
+    set_property(pin, "may_be_redundant", "yes")
+    assert service.accepted("check")["result"]["passed"]
     tip = {"kind": "fixed_frame", "name": "coupler_end"}
     set_property(tip, "name", "tip")
     assert properties_of(link)["first_frame_name"] == "tip"
@@ -1637,6 +1646,25 @@ def verify_constraints(service_command, mechanisms, work_directory):
         set_property(nut, spin, [0.0012, 0.0, 0.0])
         require_check_refusal(service, {"settings": "initial_conditions"},
                               "the turning of body 'nut' would have to change by 1.20e-03", None)
+    # This spatial six-bar needs four independent equations from the five at P3.
+    service.accepted("new_project_from_template", directory=str(mechanisms / "rectangular_bricard"),
+                     name="rectangular_bricard")
+    pin = {"kind": "frame_pair_constraint", "name": "P3"}
+    assert service.accepted("check")["result"]["passed"]
+    set_property(pin, "may_be_redundant", "no")
+    require_check_refusal(service, None, "say no more than other equations")
+    service.accepted("undo")
+    assert properties_of(pin)["may_be_redundant"] == "yes"
+    service.accepted("redo")
+    assert properties_of(pin)["may_be_redundant"] == "no"
+    set_property(pin, "may_be_redundant", "yes")
+    set_property({"kind": "revolute_joint", "name": "P0"}, "initial_state.position_radians", 0.01)
+    assert not service.accepted("check")["result"]["passed"]
+    assert close(False) and service.accepted("check")["result"]["passed"]
+    assert saved_definition("six_bars")["constraints"][0]["may_be_redundant"] is True
+    service.accepted("open_vehicle_project", directory=str(work_directory), name="six_bars")
+    assert properties_of(pin)["may_be_redundant"] == "yes"
+    assert service.accepted("check")["result"]["passed"]
     service.finish()
 
 

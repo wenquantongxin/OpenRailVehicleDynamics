@@ -40,6 +40,7 @@
           "first_frame_name": "coupler_end",
           "held_rotation": "nothing",
           "kind": "frame_pair",
+          "may_be_redundant": false,
           "name": "coupler_pin",
           "origins_held_along": [
             "x",

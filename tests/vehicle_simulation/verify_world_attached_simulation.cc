@@ -4,6 +4,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
 #include <span>
@@ -16,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/scene_record/scene_record_reader.h"
 #include "orvd/scene_record/scene_record_writer.h"
 #include "orvd/system_assembly/system_assembly_description.h"
@@ -24,6 +26,8 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 #include "integration_statistics_json.h"
 #include "passive_simulation_metadata.h"
+#include "reaction_uniqueness.h"
+#include "../multibody_constraints/rectangular_bricard.h"
 
 namespace {
 using namespace orvd;
@@ -61,6 +65,102 @@ std::vector<double> ReadRow(std::istream& input) {
     Require(static_cast<bool>(std::getline(input, line)), "missing sample row");
     std::istringstream values(line);
     return {std::istream_iterator<double>(values), std::istream_iterator<double>()};
+}
+
+void CheckBricardReactions() {
+    using multibody_constraints::MultibodyConstraints;
+    // Alternate pin angles t and s obey (1 + sin t)(1 + sin s) = 1.
+    for (double t : {0.0, 0.35}) {
+        const double s = std::asin(-std::sin(t) / (1.0 + std::sin(t)));
+        std::array<std::array<bool, 6>, 6> reference{};
+        for (std::size_t cut = 0; cut < 6; ++cut) {
+            multibody_constraints::tests::RectangularBricard loop(cut);
+            const MultibodyConstraints constraints(loop.model, {loop.closure});
+            const system_assembly::SystemAssemblyDescription description(
+                loop.model, {}, &constraints);
+            const system_assembly::SystemInstance system(description);
+            const system_assembly::CompiledSystemPlan plan(system);
+            const auto context = system.CreateDefaultRuntimeContext(0.0);
+            const auto component =
+                system.GetMultibodyComponentView(*context, system.multibody_component());
+            Eigen::VectorXd positions(5);
+            for (std::size_t i = 0; i < loop.pins.size(); ++i)
+                if (i != cut)
+                    positions[loop.model.GetJointPositionRange(loop.pins[i]).start()] =
+                        i % 2 ? s : t;
+            loop.model.SetGeneralizedPositions(&component.context(), positions);
+            plan.RequireIndependentConstraints(*context);
+            const auto tree = plan.CalcJointReactions(*context);
+            const auto marks = vehicle_simulation::internal::JudgeReactions(system, plan, *context);
+            Require(marks.spatial.size() == 6, "all six pins have uniqueness flags");
+            decltype(reference) by_pin{};
+            for (std::size_t i = 0; i < tree.size(); ++i) {
+                const auto name = loop.model.GetJointName(tree[i].joint);
+                by_pin.at(name[1] - '0') = marks.spatial[i];
+            }
+            by_pin[cut] = marks.spatial.back();
+            // At the rectangular position only the axial torque at each pin is unique.
+            if (t == 0.0) {
+                for (std::size_t i = 0; i < by_pin.size(); ++i) {
+                    std::array<bool, 6> expected{};
+                    expected[3 + (i + 1) % 3] = true;
+                    Require(by_pin[i] == expected, "self-equilibrated loads on the six pins");
+                }
+            }
+            if (cut == 0) reference = by_pin;
+            Require(by_pin == reference, "changing the cut changed the uniqueness of a reaction");
+        }
+    }
+}
+
+void CheckIndependentGuides() {
+    // The slide already holds the point along (x+y)/sqrt(2). A unit load along
+    // that line changes the guide torque about z by offset/sqrt(2). The torque's
+    // share is about 5 * offset for a small offset (two forces, each scaled by 0.1).
+    const auto guides = [](std::initializer_list<double> offsets, double angle = std::atan(1.0)) {
+        using namespace multibody_constraints;
+        using Eigen::Vector3d;
+        multibody_model::MultibodyModel model;
+        std::vector<Constraint> holds;
+        for (double offset : offsets) {
+            const auto id = std::to_string(holds.size());
+            const auto body = model.AddRigidBody("block" + id, UnitInertia());
+            model.AddPrismaticJoint("guide" + id, model.world_frame(), model.body_frame(body),
+                                    Vector3d::UnitZ(), 0.0);
+            const multibody_runtime::FixedFramePoseParameters pose{
+                Eigen::AngleAxisd(angle, Vector3d::UnitZ()).toRotationMatrix(),
+                {0.5, 0.5 + offset, 0.0}};
+            const auto fixed = model.AddFixedFrame("fixed" + id,
+                                                   multibody_model::WorldFrameOwner{}, pose);
+            const auto on_body = model.AddFixedFrame("moving" + id, body, pose);
+            holds.emplace_back(FramePairConstraint{"hold" + id, fixed, on_body,
+                                                    {true, false, false}, HeldRotation::kNothing,
+                                                    true});
+        }
+        model.Finalize();
+        const MultibodyConstraints constraints(model, holds);
+        const system_assembly::SystemAssemblyDescription description(model, {}, &constraints);
+        const system_assembly::SystemInstance system(description);
+        const system_assembly::CompiledSystemPlan plan(system);
+        const auto context = system.CreateDefaultRuntimeContext(0.0);
+        plan.RequireIndependentConstraints(*context);
+        return vehicle_simulation::internal::JudgeReactions(system, plan, *context).spatial;
+    };
+    // With the load nearly along x, the share of y is about
+    // 2e-6 / sqrt(2 + ((0.5 + offset) / 10)^2). It passes the limit between these arms.
+    Require(!guides({10.0}, 2e-6).at(0)[1] && guides({20.0}, 2e-6).at(0)[1],
+            "the force comparison uses the torque divided by ten metres");
+    constexpr double long_arm = 1e4;
+    const auto large = guides({long_arm});
+    for (double offset : {0.0, 1e-7, 1e-6}) {
+        const auto small = guides({offset});
+        const auto both = guides({offset, long_arm});
+        Require(small.at(0) == std::array{false, false, true, true, true, offset < 1e-6},
+                "torque of the offset load and roundoff on a line through the guide");
+        Require(both.at(0) == small.at(0) && both.at(1) == large.at(0) &&
+                both.at(2) == small.at(1) && both.at(3) == large.at(1),
+                "an unrelated guide changed the uniqueness of a reaction");
+    }
 }
 
 void CheckRunWithNoContinuousState(const fs::path& directory) {
@@ -209,6 +309,8 @@ int main(int argc, char** argv) {
         const auto directory = fs::path(argv[1]) /
             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         fs::create_directories(directory);
+        CheckBricardReactions();
+        CheckIndependentGuides();
         CheckRunWithNoContinuousState(directory);
         CheckRunWithOnlyInternalForce();
         fs::remove_all(directory);

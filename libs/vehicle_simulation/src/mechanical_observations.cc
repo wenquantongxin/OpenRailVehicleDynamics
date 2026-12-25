@@ -17,6 +17,7 @@
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/vehicle_simulation/simulation_result_directory.h"
 #include "orvd/vehicle_simulation/spring_observations.h"
+#include "reaction_uniqueness.h"
 #include "simulation_result_columns.h"
 
 namespace orvd::vehicle_simulation {
@@ -101,6 +102,13 @@ MechanicalObservations WriteMechanicalObservations(
         WriteQuantityColumns(reactions, kJointReactionColumns);
         reactions << '\n';
     }
+    std::ofstream uniqueness;
+    if (constraints && constraints->allows_redundancy()) {
+        uniqueness = OpenSampleTable(directory / kJointReactionUniquenessFile);
+        uniqueness << '\t' << kElementNameColumn;
+        WriteQuantityColumns(uniqueness, kJointReactionUniquenessColumns);
+        uniqueness << '\n';
+    }
     std::ofstream torques;
     std::ofstream forces;
     const auto sample_loads = [&](std::size_t index, std::uint64_t ns, double seconds,
@@ -110,14 +118,23 @@ MechanicalObservations WriteMechanicalObservations(
             tyres->Sample(index, ns, seconds, component.context(), context.tyre_lateral_forces());
         }
         if (reactions.is_open()) {
+            const auto tree = plan.CalcJointReactions(context);
+            internal::ReactionUniqueness marks;
+            if (uniqueness.is_open()) marks = internal::JudgeReactions(system, plan, context);
+            std::size_t spatial_index = 0;
             const auto write = [&](std::string_view name, const Eigen::Vector3d& force,
                                    const Eigen::Vector3d& torque) {
                 reactions << index << '\t' << ns << '\t' << seconds << '\t' << name;
                 for (double value : force) reactions << '\t' << value;
                 for (double value : torque) reactions << '\t' << value;
                 reactions << '\n';
+                if (uniqueness.is_open()) {
+                    uniqueness << index << '\t' << ns << '\t' << seconds << '\t' << name;
+                    for (bool unique : marks.spatial[spatial_index++]) uniqueness << '\t' << unique;
+                    uniqueness << '\n';
+                }
             };
-            for (const auto& wrench : plan.CalcJointReactions(context))
+            for (const auto& wrench : tree)
                 write(model.GetJointName(wrench.joint), wrench.force_in_world_newtons,
                       wrench.torque_in_world_newton_metres);
             if (constraints != nullptr) {
@@ -130,10 +147,11 @@ MechanicalObservations WriteMechanicalObservations(
                     write(reaction.constraint_name, reaction.force_in_world_newtons,
                           reaction.torque_in_world_newton_metres);
 
-                // Open only tables with terms of the matching kind. Independent
-                // equations determine every term's contribution uniquely.
+                // Open only tables with terms of the matching kind.
+                std::size_t term_index = 0;
                 using Torque = multibody_model::AppliedRevoluteJointTorque;
                 for (const auto& term : constraints->CalcCouplingLoads(multipliers)) {
+                    const bool unique = !uniqueness.is_open() || marks.terms[term_index++];
                     const auto append = [&](std::ofstream& table, const char* file,
                                             std::span<const ResultColumn> columns,
                                             std::string_view joint, double value) {
@@ -144,7 +162,8 @@ MechanicalObservations WriteMechanicalObservations(
                             table << '\n';
                         }
                         table << index << '\t' << ns << '\t' << seconds << '\t'
-                              << term.constraint_name << '\t' << joint << '\t' << value << "\t1\n";
+                              << term.constraint_name << '\t' << joint << '\t' << value << '\t'
+                              << unique << '\n';
                     };
                     std::visit([&]<typename Load>(const Load& load) {
                         const auto joint = model.GetJointName(load.joint);
@@ -193,6 +212,7 @@ MechanicalObservations WriteMechanicalObservations(
     }
     if (tyres) tyres->Close();
     if (reactions.is_open()) reactions.close();
+    if (uniqueness.is_open()) uniqueness.close();
     if (torques.is_open()) torques.close();
     if (forces.is_open()) forces.close();
     return result;

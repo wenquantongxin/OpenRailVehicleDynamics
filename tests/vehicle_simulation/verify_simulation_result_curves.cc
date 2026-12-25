@@ -85,7 +85,7 @@ void WriteFixture(const fs::path& directory) {
         const auto keys = std::to_string(sample) + '\t' + std::to_string(sample * kPeriod) +
                           '\t' + std::to_string(sample * 0.001) + '\t';
         torques << keys << "gear\tunit.axle\t" << sample << "\t1\n"
-                << keys << "gear\thinge\t" << sample + 1 << "\t1\n"
+                << keys << "gear\thinge\t" << sample + 1 << '\t' << (sample != kLastSample) << '\n'
                 << keys << "rack\tunit.axle\t" << -sample << "\t1\n";
         forces << keys << "rack\tslide\t" << 2 * sample << "\t1\n";
         const auto value = pattern[sample % pattern.size()];
@@ -203,6 +203,11 @@ void VerifyCurves(const fs::path& directory) {
             "torques on the same joint or from the same coupling were mixed");
     const auto lines = result.ReadWindow(torque, loads, kPeriod, 2 * kPeriod, 10);
     CheckSegment(lines.at(0).segments.at(0), {{kPeriod, 1}, {2 * kPeriod, 2}});
+    // The ambiguous last sample lies outside the window. Only this pair of names
+    // carries the warning, and only for the torque, not the flag itself.
+    for (std::size_t i = 0; i < loads.size(); ++i)
+        Require(result.channels(torque)[loads[i]].non_unique_at_some_sample == (i == 2),
+                "the warning must cover the whole run and identify just one torque");
     CheckSegment(lines.at(1).segments.at(0), {{kPeriod, -1}, {2 * kPeriod, -2}});
     CheckSegment(lines.at(2).segments.at(0), {{kPeriod, 2}, {2 * kPeriod, 3}});
     const std::array rack{on(force, "rack", "slide", "force_newtons", "N"),

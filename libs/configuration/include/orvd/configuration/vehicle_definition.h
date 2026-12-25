@@ -231,6 +231,7 @@ struct VehicleFramePairConstraintDefinition {
     multibody_constraints::HeldRotation held_rotation{
         multibody_constraints::HeldRotation::kNothing};
     std::size_t constraint_order{};
+    bool may_be_redundant{};
 };
 
 struct VehicleDistanceConstraintDefinition {
@@ -239,6 +240,7 @@ struct VehicleDistanceConstraintDefinition {
     std::string second_frame_name;
     double distance_meters{1.0};
     std::size_t constraint_order{};
+    bool may_be_redundant{};
 };
 
 struct VehicleCoordinateCouplingTermDefinition {
@@ -255,6 +257,7 @@ struct VehicleCoordinateCouplingDefinition {
     std::vector<VehicleCoordinateCouplingTermDefinition> terms;
     double constant{};
     std::size_t constraint_order{};
+    bool may_be_redundant{};
 };
 
 // Free bodies providing the common station of each left/right wheel pair.

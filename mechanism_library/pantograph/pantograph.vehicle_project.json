@@ -50,6 +50,7 @@
           "first_frame_name": "thrust_rod_foot_on_base",
           "held_rotation": "nothing",
           "kind": "frame_pair",
+          "may_be_redundant": false,
           "name": "thrust_rod_foot_pin",
           "origins_held_along": [
             "x",
@@ -61,6 +62,7 @@
           "first_frame_name": "balance_rod_top",
           "held_rotation": "nothing",
           "kind": "frame_pair",
+          "may_be_redundant": false,
           "name": "balance_rod_top_pin",
           "origins_held_along": [
             "x",

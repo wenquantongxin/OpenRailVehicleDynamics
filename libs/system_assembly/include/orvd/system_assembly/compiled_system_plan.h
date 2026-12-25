@@ -93,8 +93,10 @@ class CompiledSystemPlan {
     /// Includes the effort of any coordinate coupling on the joint's own axis.
     /// Multipliers remain in the constraint workspace of `context` for querying
     /// spatial reactions and individual coupling loads.
+    /// On a constrained system, supplying multipliers replays those loads in place
+    /// of solving for them. This leaves the workspace multipliers unchanged.
     [[nodiscard]] std::vector<multibody_model::JointReaction> CalcJointReactions(
-        SystemRuntimeContext& context) const;
+        SystemRuntimeContext& context, const Eigen::VectorXd* multipliers = nullptr) const;
 
     /// The generalized forces that the stated accelerations require and those
     /// that each force source applies, at the current evaluation point. The

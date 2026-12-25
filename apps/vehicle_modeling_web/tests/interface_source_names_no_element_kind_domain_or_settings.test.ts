@@ -58,6 +58,7 @@ const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepte
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
 const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_period_seconds', 'frame_period_seconds', 'maximum_internal_steps_per_advance',
+  'may_be_redundant',
   'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
   'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons',
   'tyre_lateral_force_absolute_tolerance_newtons', 'newton.maximum_iterations',

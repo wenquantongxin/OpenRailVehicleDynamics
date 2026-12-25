@@ -396,13 +396,14 @@ void CheckRejections(const std::filesystem::path& path) {
         const std::string row = ReplaceOnce(
             R"({"kind": "frame_pair", "name": "pin", "first_frame_name": "carbody",
                 "second_frame_name": "longibar", "origins_held_along": ["x", "z"],
-                "held_rotation": "nothing"})",
+                "held_rotation": "nothing", "may_be_redundant": false})",
             word, replacement);
         return ReplaceOnce(valid, R"("constraints": [])", R"("constraints": [)" + row + "]");
     };
     const auto with_distance = [&](std::string_view field) {
         const std::string start = R"("constraints": [{"kind":"distance", "name":"link",
-            "first_frame_name":"carbody", "second_frame_name":"longibar")";
+            "first_frame_name":"carbody", "second_frame_name":"longibar",
+            "may_be_redundant":true)";
         return ReplaceOnce(valid, R"("constraints": [])", start + std::string(field) + "}]");
     };
     const std::string term =
@@ -410,7 +411,7 @@ void CheckRejections(const std::filesystem::path& path) {
     const auto with_terms = [&](const std::string& terms) {
         return ReplaceOnce(valid, R"("constraints": [])",
                            R"("constraints": [{"kind":"coordinate_coupling","name":"tie",)"
-                           R"("constant":0,"terms":[)" + terms + "]}]");
+                           R"("constant":0,"may_be_redundant":false,"terms":[)" + terms + "]}]");
     };
     const std::vector<RejectionCase> cases{
         {with_terms(""), {"$.constraints[0].terms", "nonzero"}},
@@ -427,6 +428,9 @@ void CheckRejections(const std::filesystem::path& path) {
         {ReplaceOnce(with_terms(term), R"("constant":0)", R"("constant":0,"x":0)"),
          {"constraints[0].x", "unknown key"}},
         {ReplaceOnce(valid, "  \"constraints\": [],\n", ""), {"$.constraints", "required"}},
+        {with_constraint(R"(, "may_be_redundant": false)", ""),
+         {"$.constraints[0].may_be_redundant", "required"}},
+        {with_constraint("false", "1"), {"$.constraints[0].may_be_redundant", "boolean"}},
         {with_constraint("frame_pair", "other"), {"$.constraints[0].kind", "'distance'"}},
         {with_distance(""), {"$.constraints[0].distance_meters", "required"}},
         {with_distance(R"(,"distance_meters":0)"),
@@ -682,19 +686,24 @@ void CheckMechanicalRecordRoundtrip() {
                                            {"first_frame_name", "carbody"},
                                            {"second_frame_name", "longibar"},
                                            {"origins_held_along", {"x", "z"}},
-                                           {"held_rotation", "z_axes_parallel"}}}),
+                                           {"held_rotation", "z_axes_parallel"},
+                                           {"may_be_redundant", false}}}),
             "a constraint must be written by kind, with what it holds in words");
     closed.frame_pair_constraints.front().constraint_order = 1;
-    closed.distance_constraints = {{"first", "world", "longibar", 0.25, 0},
+    closed.frame_pair_constraints.front().may_be_redundant = true;
+    closed.distance_constraints = {{"first", "world", "longibar", 0.25, 0, true},
                                    {"last", "world", "carbody", 2.0, 3}};
     closed.coordinate_couplings.push_back(
-        {"stop", {{fixture.revolute_joints.front().name, -2.0}}, 1.5, 2});
+        {"stop", {{fixture.revolute_joints.front().name, -2.0}}, 1.5, 2, true});
     require_roundtrip(closed);
     const auto rows = EncodeVehicleDefinitionToJson(closed, std::string(path)).at("constraints");
     Require(rows.at(0).at("kind") == "distance" && rows.at(0).at("distance_meters") == 0.25 &&
                 rows.at(1).at("name") == "pin" && rows.at(2).at("kind") == "coordinate_coupling" &&
                 rows.at(2).at("constant") == 1.5 && rows.at(3).at("name") == "last",
             "constraints of different kinds lost their declaration order");
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        Require(rows.at(i).at("may_be_redundant") == (i != 3),
+                "each constraint carries its own permission");
 
     const auto encoded_fixture = EncodeVehicleDefinitionToJson(fixture, std::string(path));
     auto missing_key = encoded_fixture;

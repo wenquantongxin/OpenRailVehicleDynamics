@@ -133,7 +133,8 @@ NamedChannels StateChannels(const Json& layout) {
 
 class IndexedCurveTable {
   public:
-    IndexedCurveTable(const std::filesystem::path& directory, const std::string& table, const Json& metadata)
+    IndexedCurveTable(const std::filesystem::path& directory, const std::string& table,
+                      const Json& metadata, const internal::ResultTableIndex* joint_flags)
         : index(directory / table) {
         const auto& columns = index.columns();
         if (table == kObservationsFile || table == kContinuousStatesFile) {
@@ -153,6 +154,7 @@ class IndexedCurveTable {
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
             if (table == kTyreObservationsFile) quantities = kTyreColumns;
             if (table == kJointReactionsFile) quantities = kJointReactionColumns;
+            if (table == kJointReactionUniquenessFile) quantities = kJointReactionUniquenessColumns;
             if (table == kCouplingTorquesFile) quantities = kCouplingTorqueColumns;
             if (table == kCouplingForcesFile) quantities = kCouplingForceColumns;
             for (const auto& row : index.row_keys()) {
@@ -161,7 +163,17 @@ class IndexedCurveTable {
                     if (found != quantities.end()) {
                         channels.push_back(PhysicalQuantity(row.object, *found, metadata.at("physical_observation_contract"),
                                                             columns[column], row.patch_ordinal));
-                        channels.back().joint_name = row.joint_name;
+                        auto& channel = channels.back();
+                        channel.joint_name = row.joint_name;
+                        if (joint_flags) {
+                            const auto& flag = kJointReactionUniquenessColumns[
+                                static_cast<std::size_t>(found - quantities.begin())];
+                            channel.non_unique_at_some_sample =
+                                joint_flags->EverNonUnique(row, flag.name);
+                        } else if (!row.joint_name.empty() && columns[column] != kIsUnique.name) {
+                            channel.non_unique_at_some_sample =
+                                index.EverNonUnique(row, kIsUnique.name);
+                        }
                         selections.push_back({column, row});
                     }
                 }
@@ -190,7 +202,8 @@ class SimulationResultCurves::Catalogue {
         input >> metadata;
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
                                  kLinearDampersFile, kHystereticSpringsFile, kTyreObservationsFile,
-                                 kJointReactionsFile, kCouplingTorquesFile, kCouplingForcesFile}) {
+                                 kJointReactionsFile, kJointReactionUniquenessFile,
+                                 kCouplingTorquesFile, kCouplingForcesFile}) {
             if (std::filesystem::exists(directory / file)) {
                 tables.emplace_back(file);
                 indexed.try_emplace(file);
@@ -201,7 +214,12 @@ class SimulationResultCurves::Catalogue {
     IndexedCurveTable& Open(std::string_view table) {
         const std::string name(table);
         auto& entry = indexed.at(name);
-        if (!entry) entry.emplace(directory, name, metadata);
+        if (!entry) {
+            const internal::ResultTableIndex* flags = nullptr;
+            if (name == kJointReactionsFile && indexed.contains(kJointReactionUniquenessFile))
+                flags = &Open(kJointReactionUniquenessFile).index;
+            entry.emplace(directory, name, metadata, flags);
+        }
         return *entry;
     }
 

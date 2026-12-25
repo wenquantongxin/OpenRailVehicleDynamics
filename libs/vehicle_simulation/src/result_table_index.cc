@@ -152,8 +152,15 @@ ResultTableIndex::ResultTableIndex(std::filesystem::path path) : path_(std::move
     ordinal_column_ = column(kPatchOrdinalColumn);
     joint_column_ = column(kJointNameColumn);
 
-    const auto prefix = 1 + std::max({sample_column_, time_column_, object_column_.value_or(0),
-                                       ordinal_column_.value_or(0), joint_column_.value_or(0)});
+    auto prefix = 1 + std::max({sample_column_, time_column_, object_column_.value_or(0),
+                                 ordinal_column_.value_or(0), joint_column_.value_or(0)});
+    std::vector<std::size_t> flags;
+    for (std::size_t i = 0; i < columns_.size(); ++i) {
+        if (columns_[i].ends_with("_unique")) {
+            flags.push_back(i);
+            prefix = std::max(prefix, i + 1);
+        }
+    }
     std::size_t frame_count = 0;
     std::optional<std::uint64_t> previous;
     constexpr std::size_t frames_per_anchor = 256;
@@ -170,9 +177,17 @@ ResultTableIndex::ResultTableIndex(std::filesystem::path path) : path_(std::move
         if (object_column_) {
             const auto [object, ordinal, joint] =
                 IdentifyRow(fields, object_column_, ordinal_column_, joint_column_);
-            row_keys_.insert({std::string(object), ordinal, std::string(joint)});
+            const auto& row =
+                *row_keys_.insert({std::string(object), ordinal, std::string(joint)}).first;
+            for (const auto flag : flags)
+                if (fields.at(flag) == "0") non_unique_[row].insert(columns_[flag]);
         }
     }
+}
+
+bool ResultTableIndex::EverNonUnique(const ResultRowKey& row, std::string_view flag) const {
+    const auto found = non_unique_.find(row);
+    return found != non_unique_.end() && found->second.contains(flag);
 }
 
 template <typename Visitor>

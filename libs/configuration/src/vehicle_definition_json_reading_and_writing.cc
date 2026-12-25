@@ -406,19 +406,23 @@ void ParseConstraint(const Json& value, const std::string& path, std::size_t ord
     RequireObject(value, path);
     if (!value.contains("kind")) throw std::invalid_argument(path + ".kind is required");
     const auto kind = RequireString(value.at("kind"), path + ".kind");
-    const auto read_ends = [&](auto& constraint) {
+    const auto read_declaration = [&](auto& constraint) {
         constraint.name = RequireString(value.at("name"), path + ".name");
+        constraint.constraint_order = order;
+        constraint.may_be_redundant =
+            RequireBool(value.at("may_be_redundant"), path + ".may_be_redundant");
+    };
+    const auto read_ends = [&](auto& constraint) {
+        read_declaration(constraint);
         constraint.first_frame_name =
             RequireString(value.at("first_frame_name"), path + ".first_frame_name");
         constraint.second_frame_name =
             RequireString(value.at("second_frame_name"), path + ".second_frame_name");
-        constraint.constraint_order = order;
     };
     if (kind == "coordinate_coupling") {
-        RequireExactKeys(value, path, {"kind", "name", "terms", "constant"});
+        RequireExactKeys(value, path, {"kind", "name", "terms", "constant", "may_be_redundant"});
         auto& coupling = vehicle.coordinate_couplings.emplace_back();
-        coupling.name = RequireString(value.at("name"), path + ".name");
-        coupling.constraint_order = order;
+        read_declaration(coupling);
         coupling.constant = RequireFiniteNumber(value.at("constant"), path + ".constant");
         const auto& terms = value.at("terms");
         RequireArray(terms, path + ".terms");
@@ -436,7 +440,7 @@ void ParseConstraint(const Json& value, const std::string& path, std::size_t ord
     }
     if (kind == "distance") {
         RequireExactKeys(value, path, {"kind", "name", "first_frame_name", "second_frame_name",
-                                       "distance_meters"});
+                                       "distance_meters", "may_be_redundant"});
         auto& link = vehicle.distance_constraints.emplace_back();
         read_ends(link);
         link.distance_meters =
@@ -447,7 +451,7 @@ void ParseConstraint(const Json& value, const std::string& path, std::size_t ord
         ThrowExpected(path + ".kind", "'frame_pair', 'distance' or 'coordinate_coupling'");
     RequireExactKeys(value, path,
                      {"kind", "name", "first_frame_name", "second_frame_name",
-                      "origins_held_along", "held_rotation"});
+                      "origins_held_along", "held_rotation", "may_be_redundant"});
     auto& constraint = vehicle.frame_pair_constraints.emplace_back();
     read_ends(constraint);
     const Json& axes = value.at("origins_held_along");
@@ -834,6 +838,7 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                                    {"origins_held_along", std::move(axes)},
                                    {"held_rotation", kHeldRotationWords[rotation]}});
         }
+        constraints.back()["may_be_redundant"] = constraint.may_be_redundant;
     });
     result["constraints"] = std::move(constraints);
     strict_json::RequireFiniteJsonNumbers(result, path);

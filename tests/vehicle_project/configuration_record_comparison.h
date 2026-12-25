@@ -138,15 +138,16 @@ inline auto Members(const configuration::PointToPointHystereticSpringDefinition&
 
 inline auto Members(const configuration::VehicleFramePairConstraintDefinition& constraint) {
     const auto& [name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
-                 constraint_order] = constraint;
+                 constraint_order, may_be_redundant] = constraint;
     return std::tie(name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
-                    constraint_order);
+                    constraint_order, may_be_redundant);
 }
 
 inline auto Members(const configuration::VehicleDistanceConstraintDefinition& constraint) {
-    const auto& [name, first_frame_name, second_frame_name, distance_meters, constraint_order] =
-        constraint;
-    return std::tie(name, first_frame_name, second_frame_name, distance_meters, constraint_order);
+    const auto& [name, first_frame_name, second_frame_name, distance_meters, constraint_order,
+                 may_be_redundant] = constraint;
+    return std::tie(name, first_frame_name, second_frame_name, distance_meters, constraint_order,
+                    may_be_redundant);
 }
 
 inline auto Members(const configuration::VehicleCoordinateCouplingTermDefinition& term) {
@@ -155,8 +156,8 @@ inline auto Members(const configuration::VehicleCoordinateCouplingTermDefinition
 }
 
 inline auto Members(const configuration::VehicleCoordinateCouplingDefinition& coupling) {
-    const auto& [name, terms, constant, constraint_order] = coupling;
-    return std::tie(name, terms, constant, constraint_order);
+    const auto& [name, terms, constant, constraint_order, may_be_redundant] = coupling;
+    return std::tie(name, terms, constant, constraint_order, may_be_redundant);
 }
 
 inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefinition& layout) {

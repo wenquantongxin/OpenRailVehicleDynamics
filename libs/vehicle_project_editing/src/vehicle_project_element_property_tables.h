@@ -421,6 +421,8 @@ constexpr auto PropertiesOfRecord(
         {"name", kNameTitle, &Record::name},
         {"terms", {"Terms", "各项"}, Reference(&Record::terms, kSingleCoordinateJoints)},
         {"constant", {"Constant", "常数"}, &Record::constant},
+        {"may_be_redundant", {"Allow redundancy", "允许冗余"},
+         Token(&Record::may_be_redundant, kNoYesTokens)},
     });
 }
 
@@ -436,6 +438,8 @@ constexpr auto PropertiesOfRecord(
          Reference(&Record::second_frame_name, kReferencedFrame,
                    configuration::FrameUse::kConstraintEnd)},
         {"distance_meters", {"Distance", "距离"}, &Record::distance_meters},
+        {"may_be_redundant", {"Allow redundancy", "允许冗余"},
+         Token(&Record::may_be_redundant, kNoYesTokens)},
     });
 }
 
@@ -456,6 +460,8 @@ constexpr auto PropertiesOfRecord(
          Token(&Record::origins_held_along, kAxisSetTokens)},
         {"held_rotation", {"Rotation held", "保持的相对转动"},
          Token(&Record::held_rotation, kHeldRotationTokens)},
+        {"may_be_redundant", {"Allow redundancy", "允许冗余"},
+         Token(&Record::may_be_redundant, kNoYesTokens)},
     });
 }
 

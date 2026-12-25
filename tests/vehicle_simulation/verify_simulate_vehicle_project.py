@@ -522,6 +522,32 @@ def verify_vertical_rack(command, reader, template, root, scratch):
             assert load["title"]["en"] == "Coupling " + quantity.split("_")[0]
             assert unique["quantity"] == "is_unique"
 
+    # Permission alone leaves the flags true. With two identical couplings only
+    # their sum is determined. It is this sum that each tree joint transmits.
+    mesh, = vehicle["constraints"]
+    mesh["may_be_redundant"] = True
+    for repeat in (False, True):
+        if repeat:
+            vehicle["constraints"].append(dict(mesh, name="copy"))
+        project_file = scratch / "permitted.vehicle_project.json"
+        write_json(project_file, project)
+        output = scratch / ("double-mesh" if repeat else "one-mesh")
+        simulate(command, project_file, root, output)
+        with (output / "joint_reaction_uniqueness.tsv").open() as stream:
+            flags = list(csv.DictReader(stream, delimiter="\t"))
+        assert len(flags) == 2 * len(samples)
+        assert all(row[k] == "1" for row in flags for k in row if k.endswith("_unique"))
+        for table in ("coupling_torques.tsv", "coupling_forces.tsv"):
+            with (output / table).open() as stream:
+                terms = list(csv.DictReader(stream, delimiter="\t"))
+            assert len(terms) == len(samples) * (2 if repeat else 1)
+            assert all(row["is_unique"] == ("0" if repeat else "1") for row in terms)
+            with result_reader(reader, output) as query:
+                channels = query("list_channels", table=table)["channels"]
+                for channel in channels:
+                    expected = repeat and channel["quantity"] != "is_unique"
+                    assert channel.get("non_unique_at_some_sample", False) == expected
+
 
 def verify_constraints(command, root, scratch):
     """The four bars of the mechanism library, which a pin closes. What the stated positions leave open is closed

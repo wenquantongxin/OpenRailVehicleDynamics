@@ -15,6 +15,7 @@ inline constexpr char kTyreObservationsFile[] = "tyre_observations.tsv";
 inline constexpr char kCouplingTorquesFile[] = "coupling_torques.tsv";
 inline constexpr char kCouplingForcesFile[] = "coupling_forces.tsv";
 inline constexpr char kJointReactionsFile[] = "joint_reactions.tsv";
+inline constexpr char kJointReactionUniquenessFile[] = "joint_reaction_uniqueness.tsv";
 inline constexpr char kTyreFrame[] = "tyre_forward_left_up";
 inline constexpr char kContactPatchesFile[] = "contact_patches.tsv";
 inline constexpr char kContactSolverPatchesFile[] = "contact_solver_patches.tsv";
@@ -104,6 +105,10 @@ inline constexpr ResultColumn kJointReactionColumns[]{
     {"torque_x_newton_metres", "N·m", ResultColumnFrame::kWorld},
     {"torque_y_newton_metres", "N·m", ResultColumnFrame::kWorld},
     {"torque_z_newton_metres", "N·m", ResultColumnFrame::kWorld}};
+// In the same order as kJointReactionColumns.
+inline constexpr ResultColumn kJointReactionUniquenessColumns[]{
+    {"force_x_unique", "1"}, {"force_y_unique", "1"}, {"force_z_unique", "1"},
+    {"torque_x_unique", "1"}, {"torque_y_unique", "1"}, {"torque_z_unique", "1"}};
 inline constexpr ResultColumn kTyreColumns[]{
     {"normal_force_newtons", "N", ResultColumnFrame::kTyre},
     {"longitudinal_force_newtons", "N", ResultColumnFrame::kTyre},

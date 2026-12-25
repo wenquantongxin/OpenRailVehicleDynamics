@@ -502,6 +502,37 @@ def check_geared_pendulum(project, samples, reactions, output):
                 assert abs(reactions[joint][i]["torque_y_newton_metres"] - actual) < 1e-12
 
 
+def check_rectangular_bricard(_project, samples, _reactions, output):
+    """The rectangular linkage rotated so the benchmark's -y points down (+z)."""
+    assert samples[-1]["time_nanoseconds"] == 10_000_000_000
+    second = next(s for s in samples if s["time_nanoseconds"] == 1_000_000_000)
+    # P2 from an independent integration with all six pins in Cartesian coordinates.
+    expected = [0.274481319, -0.462330003, 0.886707939]
+    assert math.dist(motion(second, "rod2")[0], expected) < 1e-8
+    for sample in samples:
+        start, orientation, *_ = motion(sample, "rod2")
+        tip = moved(start, rotate(orientation, [0, 1, 0]))
+        assert math.dist(tip, motion(sample, "rod3")[0]) < 1e-12
+        assert math.dist(rotate(orientation, [0, 0, 1]),
+                         rotate(motion(sample, "rod3")[1], [0, 0, 1])) < 1e-12
+
+    with (output / "joint_reactions.tsv").open() as loads, \
+            (output / "joint_reaction_uniqueness.tsv").open() as flags:
+        keys = ["sample_index", "time_nanoseconds", "time_seconds", "element_name"]
+        fields = [f"{q}_{axis}_unique" for q in ("force", "torque") for axis in "xyz"]
+        for load, row in zip(csv.DictReader(loads, delimiter="\t"),
+                             csv.DictReader(flags, delimiter="\t"), strict=True):
+            assert list(row) == keys + fields and all(row[k] == load[k] for k in keys)
+            assert all(row[k] in ("0", "1") for k in fields)
+            bits = "".join(row[k] for k in fields)
+            if row["element_name"] == "anchor":
+                assert bits == "111111"
+            if row["element_name"] == "P3":
+                assert bits == "000001"
+            if row["element_name"] == "P1" and row["time_nanoseconds"] in ("0", "1000000000"):
+                assert bits == ("000010" if row["sample_index"] == "0" else "000000")
+
+
 def read_coupling_loads(output, mechanics):
     """Only the terms applying each kind of load have rows in the corresponding table."""
     loads = {}
@@ -526,7 +557,8 @@ def read_coupling_loads(output, mechanics):
 
 CHECKS = {"double_pendulum": check_double_pendulum, "thrown_wing_nut": check_thrown_wing_nut,
           "spring_four_bar": check_spring_four_bar, "pantograph": check_pantograph,
-          "orthogonal_sliders": check_orthogonal_sliders, "geared_pendulum": check_geared_pendulum}
+          "orthogonal_sliders": check_orthogonal_sliders, "geared_pendulum": check_geared_pendulum,
+          "rectangular_bricard": check_rectangular_bricard}
 
 
 def main():
@@ -552,6 +584,8 @@ def main():
             assert frozen_project["model"]["vehicle_definition"]["constraints"] == mechanics["constraints"]
             output = scratch / f"{name}-result"
             simulate(command, frozen["file"], root, output)
+            permitted = any(c["may_be_redundant"] for c in mechanics["constraints"])
+            assert (output / "joint_reaction_uniqueness.tsv").exists() == permitted
             check_project_scene(output, frozen_project)
             with (output / "observations.tsv").open() as table:
                 samples = [{key: float(value) for key, value in row.items()}

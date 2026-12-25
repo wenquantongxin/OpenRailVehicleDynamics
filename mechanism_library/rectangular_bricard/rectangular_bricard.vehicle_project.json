@@ -1,0 +1,682 @@
+{
+  "model": {
+    "element_groups": [],
+    "initial_state": {
+      "ball_rpy_joints": [],
+      "contact_carriers": [],
+      "free_bodies": [],
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [],
+      "reference_frame": "world",
+      "revolute_joints": [
+        {
+          "angular_rate_radians_per_second": 0.0,
+          "joint_name": "P0",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": 0.0,
+          "joint_name": "P1",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": 0.0,
+          "joint_name": "P2",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": 0.0,
+          "joint_name": "P4",
+          "position_radians": 0.0
+        },
+        {
+          "angular_rate_radians_per_second": 0.0,
+          "joint_name": "P5",
+          "position_radians": 0.0
+        }
+      ],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_lateral_forces": []
+    },
+    "subsystems": [],
+    "vehicle_definition": {
+      "active_torque_couples": [],
+      "angle_driven_frames": [],
+      "ball_rpy_joints": [],
+      "constraints": [
+        {
+          "first_frame_name": "end2",
+          "held_rotation": "z_axes_parallel",
+          "kind": "frame_pair",
+          "may_be_redundant": true,
+          "name": "P3",
+          "origins_held_along": [
+            "x",
+            "y",
+            "z"
+          ],
+          "second_frame_name": "rod3"
+        }
+      ],
+      "fixed_frames": [
+        {
+          "body_name": "rod0",
+          "name": "end0",
+          "position_in_body_frame_meters": {
+            "x": 1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "body_name": "rod1",
+          "name": "end1",
+          "position_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 1.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "body_name": "rod2",
+          "name": "end2",
+          "position_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 1.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "body_name": "rod3",
+          "name": "end3",
+          "position_in_body_frame_meters": {
+            "x": -1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "body_name": "rod4",
+          "name": "end4",
+          "position_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": -1.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        },
+        {
+          "body_name": "base",
+          "name": "end5",
+          "position_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 1.0,
+            "z": 0.0
+          },
+          "rotation_in_body_frame": {
+            "form": "aligned_with_body"
+          }
+        }
+      ],
+      "mechanical_definition_identifier": "rectangular_bricard",
+      "mechanical_track_station_layout": {
+        "wheel_pair_station_reference_body_names": []
+      },
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_linear_spring_dampers": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [],
+      "reference_frame_linear_bushings": [],
+      "revolute_joints": [
+        {
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": -1.0
+          },
+          "child_frame_name": "rod0",
+          "damping_newton_metre_seconds_per_radian": 0.0,
+          "name": "P0",
+          "parent_frame_name": "base"
+        },
+        {
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 1.0,
+            "z": 0.0
+          },
+          "child_frame_name": "rod1",
+          "damping_newton_metre_seconds_per_radian": 0.0,
+          "name": "P1",
+          "parent_frame_name": "end0"
+        },
+        {
+          "axis_in_parent_frame": {
+            "x": 1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "child_frame_name": "rod2",
+          "damping_newton_metre_seconds_per_radian": 0.0,
+          "name": "P2",
+          "parent_frame_name": "end1"
+        },
+        {
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 1.0,
+            "z": 0.0
+          },
+          "child_frame_name": "end3",
+          "damping_newton_metre_seconds_per_radian": 0.0,
+          "name": "P4",
+          "parent_frame_name": "rod4"
+        },
+        {
+          "axis_in_parent_frame": {
+            "x": 1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "child_frame_name": "end4",
+          "damping_newton_metre_seconds_per_radian": 0.0,
+          "name": "P5",
+          "parent_frame_name": "end5"
+        }
+      ],
+      "rigid_bodies": [
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.5,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0016666666666666668,
+            "y": 0.08416666666666667,
+            "z": 0.08416666666666667
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "rod0"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.5
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.08416666666666667,
+            "y": 0.08416666666666667,
+            "z": 0.0016666666666666668
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "rod1"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.5,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.08416666666666667,
+            "y": 0.0016666666666666668,
+            "z": 0.08416666666666667
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "rod2"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": -0.5,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0016666666666666668,
+            "y": 0.08416666666666667,
+            "z": 0.08416666666666667
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "rod3"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": -0.5
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.08416666666666667,
+            "y": 0.08416666666666667,
+            "z": 0.0016666666666666668
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "rod4"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.5,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.08416666666666667,
+            "y": 0.0016666666666666668,
+            "z": 0.08416666666666667
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "base"
+        }
+      ],
+      "roll_spring_damper_couples": [],
+      "saturated_piecewise_linear_dampers": [],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_road_contacts": [],
+      "vehicle_name": "rectangular_bricard",
+      "weld_joints": [
+        {
+          "child_frame_name": "base",
+          "name": "anchor",
+          "parent_frame_name": "world"
+        }
+      ]
+    },
+    "visual_definition": {
+      "length_unit": "meter",
+      "parts": [
+        {
+          "appearance": "structure",
+          "body_name": "rod0",
+          "center_in_body_frame_meters": [
+            0.5,
+            0.0,
+            0.0
+          ],
+          "color": "#178258",
+          "name": "rod0_bar",
+          "shape": "box",
+          "size_meters": [
+            1.0,
+            0.1,
+            0.1
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod0",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -0.083
+          ],
+          "name": "pin0",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.083
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod0",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -0.091
+          ],
+          "name": "axle0",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.091
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod1",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.5
+          ],
+          "color": "#E88A32",
+          "name": "rod1_bar",
+          "shape": "box",
+          "size_meters": [
+            0.1,
+            0.1,
+            1.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod1",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.083,
+            0.0
+          ],
+          "name": "pin1",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.083,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod1",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.091,
+            0.0
+          ],
+          "name": "axle1",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.091,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod2",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "color": "#3AA790",
+          "name": "rod2_bar",
+          "shape": "box",
+          "size_meters": [
+            0.1,
+            1.0,
+            0.1
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod2",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.083,
+            0.0,
+            0.0
+          ],
+          "name": "pin2",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.083,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod2",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.091,
+            0.0,
+            0.0
+          ],
+          "name": "axle2",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.091,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod3",
+          "center_in_body_frame_meters": [
+            -0.5,
+            0.0,
+            0.0
+          ],
+          "color": "#E88A32",
+          "name": "rod3_bar",
+          "shape": "box",
+          "size_meters": [
+            1.0,
+            0.1,
+            0.1
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod3",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -0.083
+          ],
+          "name": "pin3",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.083
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod3",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -0.091
+          ],
+          "name": "axle3",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.091
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod4",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.0,
+            -0.5
+          ],
+          "color": "#178258",
+          "name": "rod4_bar",
+          "shape": "box",
+          "size_meters": [
+            0.1,
+            0.1,
+            1.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod4",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.083,
+            0.0
+          ],
+          "name": "pin4",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.083,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "rod4",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.0,
+            0.091,
+            0.0
+          ],
+          "name": "axle4",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            0.0,
+            -0.091,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "base",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "color": "#42474A",
+          "name": "base_bar",
+          "shape": "box",
+          "size_meters": [
+            0.1,
+            1.0,
+            0.1
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "base",
+          "color": "#9EA19A",
+          "end_in_body_frame_meters": [
+            0.083,
+            1.0,
+            0.0
+          ],
+          "name": "pin5",
+          "radius_meters": 0.071,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.083,
+            1.0,
+            0.0
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "base",
+          "color": "#42474A",
+          "end_in_body_frame_meters": [
+            0.091,
+            1.0,
+            0.0
+          ],
+          "name": "axle5",
+          "radius_meters": 0.042,
+          "shape": "cylinder",
+          "start_in_body_frame_meters": [
+            -0.091,
+            1.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    "wheel_rail_contact_declaration": null
+  },
+  "run": {
+    "gravitational_acceleration_meters_per_second_squared": 9.81,
+    "load_condition_identifier": "",
+    "simulation": {
+      "duration_nanoseconds": 10000000000,
+      "frame_period_nanoseconds": 20000000,
+      "integration": {
+        "generalized_position_absolute_tolerance": 1e-13,
+        "generalized_velocity_absolute_tolerance": 1e-12,
+        "maximum_internal_steps_per_advance": 1000000,
+        "method": "cvode_bdf5",
+        "relative_tolerance": 1e-12
+      },
+      "sample_period_nanoseconds": 20000000
+    },
+    "track": null,
+    "wheel_rail_contact": null
+  }
+}

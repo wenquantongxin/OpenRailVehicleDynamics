@@ -18,6 +18,12 @@ inline constexpr QuantityTitle kCouplingLoadTitles[] = {
 };
 
 inline constexpr QuantityTitle kQuantityTitles[] = {
+    {"force_x_unique", "Unique force X", "X 向力是否唯一"},
+    {"force_y_unique", "Unique force Y", "Y 向力是否唯一"},
+    {"force_z_unique", "Unique force Z", "Z 向力是否唯一"},
+    {"torque_x_unique", "Unique torque X", "X 向力矩是否唯一"},
+    {"torque_y_unique", "Unique torque Y", "Y 向力矩是否唯一"},
+    {"torque_z_unique", "Unique torque Z", "Z 向力矩是否唯一"},
     {"track_station_meters", "Track station", "线路里程"},
     {"lateral_meters", "Lateral displacement", "横移"},
     {"yaw_radians", "Yaw angle", "摇头角"},

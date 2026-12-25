@@ -263,3 +263,35 @@ test('change the gear ratio, close the start and plot both joint torques', async
     await curve.waitFor({ state: 'attached' });
   }
 });
+
+test('Bricard reaction plots warn for the affected components and show the flags', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(`${origin}/?starting_point=rectangular_bricard`);
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+  const job = page.getByRole('region', { name: 'Job 任务' });
+  await job.getByRole('button', { name: 'Run 运行' }).click();
+  await job.getByText('Completed', { exact: true }).waitFor();
+  await job.getByRole('button', { name: 'View results 查看结果' }).click();
+
+  const table = page.getByRole('combobox', { name: 'Table 数据表' });
+  const object = page.getByRole('combobox', { name: 'Object 对象' });
+  const plot = async (name: RegExp) => {
+    await page.getByRole('checkbox', { name }).check();
+    const figure = page.locator('figure').filter({ hasText: name });
+    await figure.locator('polyline').first().waitFor({ state: 'attached' });
+    return figure;
+  };
+  await table.selectOption('joint_reactions.tsv');
+  await object.selectOption('P3');
+  const force = await plot(/Joint reaction force X/);
+  const warning = await force.getByRole('note').innerText();
+  assert.match(warning, /not unique/);
+  assert.match(warning, /不唯一/);
+  const axial = await plot(/Joint reaction torque Z/);
+  assert.equal(await axial.getByRole('note').count(), 0);
+
+  await table.selectOption('joint_reaction_uniqueness.tsv');
+  await object.selectOption('P1');
+  const flag = await plot(/Unique torque Y/);
+  assert.equal(await flag.getByRole('note').count(), 0);
+});

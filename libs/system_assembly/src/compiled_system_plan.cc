@@ -84,7 +84,7 @@ void CompiledSystemPlan::CalcMultibodyStateTimeDerivatives(
 }
 
 std::vector<multibody_model::JointReaction> CompiledSystemPlan::CalcJointReactions(
-    SystemRuntimeContext& context) const {
+    SystemRuntimeContext& context, const Eigen::VectorXd* multipliers) const {
     const MultibodyComponentView component = EvaluateForceSources(context);
     const auto* constraints = system_->constraints();
     if (constraints == nullptr) {
@@ -92,13 +92,15 @@ std::vector<multibody_model::JointReaction> CompiledSystemPlan::CalcJointReactio
             component.context(), context.body_wrenches_, {}, {},
             component.forward_dynamics_workspace());
     }
-    CalcMultibodyStateTimeDerivatives(context, component);
+    if (multipliers == nullptr) {
+        CalcMultibodyStateTimeDerivatives(context, component);
+        multipliers = &component.constraint_workspace()->multipliers();
+    }
     std::vector<multibody_model::AppliedBodyWrench> body_wrenches = context.body_wrenches_;
     std::vector<multibody_model::AppliedRevoluteJointTorque> torques;
     std::vector<multibody_model::AppliedPrismaticJointForce> forces;
-    constraints->AppendAppliedLoads(component.context(),
-                                    component.constraint_workspace()->multipliers(),
-                                    body_wrenches, torques, forces);
+    constraints->AppendAppliedLoads(component.context(), *multipliers, body_wrenches, torques,
+                                    forces);
     return component.model().CalcJointReactions(
         component.context(), body_wrenches, torques, forces,
         component.forward_dynamics_workspace());

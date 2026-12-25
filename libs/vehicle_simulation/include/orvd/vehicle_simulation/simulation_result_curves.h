@@ -20,6 +20,7 @@ struct ResultCurveChannel {
     std::string column_name;      // As written in the TSV header.
     std::optional<int> patch_ordinal;  // Within the interface at each sample.
     std::string joint_name{};     // For a coupling, which joint receives this load.
+    bool non_unique_at_some_sample{};  // Over the entire result, independent of the plot window.
 };
 
 struct ResultCurvePoint {

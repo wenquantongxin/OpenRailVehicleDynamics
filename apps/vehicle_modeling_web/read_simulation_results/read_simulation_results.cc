@@ -55,6 +55,7 @@ Json DescribeChannel(const ResultCurveChannel& channel) {
     Json description{{"object", channel.object}, {"quantity", channel.quantity},
                      {"unit", channel.unit}, {"reference_frame", channel.reference_frame},
                      {"column_name", channel.column_name}, {"patch_ordinal", channel.patch_ordinal}};
+    if (channel.non_unique_at_some_sample) description["non_unique_at_some_sample"] = true;
     std::span<const QuantityTitle> titles = kQuantityTitles;
     if (!channel.joint_name.empty()) {
         description["joint_name"] = channel.joint_name;

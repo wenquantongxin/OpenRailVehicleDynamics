@@ -98,7 +98,7 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
             const auto name = SolverObjectName(constraint.name);
             if constexpr (std::same_as<Record, VehicleCoordinateCouplingDefinition>) {
                 multibody_constraints::CoordinateCouplingConstraint coupling{
-                    name, {}, constraint.constant};
+                    name, {}, constraint.constant, constraint.may_be_redundant};
                 for (const auto& term : constraint.terms) {
                     const auto joint = model.GetJointByName(SolverObjectName(term.joint_name));
                     coupling.terms.push_back({joint, term.coefficient});
@@ -112,10 +112,11 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
                 const auto to = frame(constraint.second_frame_name);
                 if constexpr (std::same_as<Record, VehicleDistanceConstraintDefinition>)
                     constraints.push_back(multibody_constraints::DistanceConstraint{
-                        name, from, to, constraint.distance_meters});
+                        name, from, to, constraint.distance_meters, constraint.may_be_redundant});
                 else
                     constraints.push_back(multibody_constraints::FramePairConstraint{
-                        name, from, to, constraint.origins_held_along, constraint.held_rotation});
+                        name, from, to, constraint.origins_held_along,
+                        constraint.held_rotation, constraint.may_be_redundant});
             }
         });
     };
