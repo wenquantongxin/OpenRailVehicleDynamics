@@ -114,6 +114,7 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
 StartCorrection MultibodyConstraints::AssemblePositions(std::span<const CoordinateOwner> followers,
                                                         MultibodyEvaluationContext& context,
                                                         ConstraintWorkspace& workspace) const {
+    workspace.start_.reset();
     CalcEquations(context, workspace, true);
     const VectorXd stated = context.generalized_positions();
     Eigen::Index widest{}, most{};
@@ -127,20 +128,43 @@ StartCorrection MultibodyConstraints::AssemblePositions(std::span<const Coordina
     const VectorXd errors = workspace.position_errors_;
     const double left_open = errors.lpNorm<Eigen::Infinity>();
     const auto open = [&] {
-        return std::format("multibody constraints: {} leave open {}",
+        return std::format("{} leave open {}",
                            velocities.following.empty() ? "the stated positions"
                                                         : "the positions that the followers reach",
                            ListErrors(errors, std::min(kLargestUnaskedChange, 0.5 * left_open)));
     };
+    std::shared_ptr<const IndependenceAtStart> measured;
     if (!followers_closed) {
+        // When open, even a loop with a free motion can appear fully constrained. Use an
+        // ordinary closure to estimate its count, then repeat from the stated position without
+        // correcting along that free motion. A full count needs no second solve or measurement.
+        const auto try_close = [&] {
+            if (!has_permission_ || left_open <= 1e-15)
+                return TryClosePositions(context, workspace, true);
+            const VectorXd before = context.generalized_positions();
+            bool closed = false;
+            try {
+                closed = TryClosePositions(context, workspace, true);
+            } catch (const ConstraintFailure&) {
+                // Exactly repeated rows can already prevent the first step.
+            }
+            if (!closed) model_->SetGeneralizedPositions(&context, before);
+            CalcEquations(context, workspace, !closed);
+            measured = MeasureStart(context, workspace);
+            if (measured->count == equation_count()) return closed;
+            model_->SetGeneralizedPositions(&context, before);
+            ConstraintWorkspace trial(*this);
+            trial.start_ = std::move(measured);
+            return TryClosePositions(context, trial, true);
+        };
         try {
-            is_closed = TryClosePositions(context, workspace, true);
+            is_closed = try_close();
         } catch (const ConstraintFailure& failure) {
-            // Equations that say no more than others do so wherever the model starts.
-            throw std::invalid_argument(open() + ". " + failure.what());
+            throw std::invalid_argument(std::format("{} ({})", failure.what(), open()));
         }
         if (!is_closed)
-            throw StartOffConstraints(open() + ", and no closed position was found nearby");
+            throw StartOffConstraints("multibody constraints: " + open() +
+                                      ", and no closed position was found nearby");
     }
     // Of the numbers that were stated, and of the rotation where they are a quaternion.
     const VectorXd position_changes = context.generalized_positions() - stated;
@@ -163,17 +187,20 @@ StartCorrection MultibodyConstraints::AssemblePositions(std::span<const Coordina
                     ? std::format("{}. Closing would change {} by {:.2e}. Without being asked "
                                   "for, gaps and changes are taken for rounding up to {:.0e} m "
                                   "or rad",
-                                  open(), NameVelocity(changed), changes[changed],
-                                  kLargestUnaskedChange)
+                                  "multibody constraints: " + open(), NameVelocity(changed),
+                                  changes[changed], kLargestUnaskedChange)
                     : std::format("{}. One way to close from there would change {} by {:.2e}; "
                                   "what does not follow gives way to rounding alone, up to "
                                   "{:.0e} m or rad",
-                                  open(), NameVelocity(changed), changes[changed],
-                                  kLargestUnaskedChange));
+                                  "multibody constraints: " + open(), NameVelocity(changed),
+                                  changes[changed], kLargestUnaskedChange));
     }
     // Where the motion starts, not where it was stated to: next to a singular position the two
     // can differ in what they allow.
-    RequireIndependentEquations(context, workspace);
+    if (measured)
+        EstablishStart(context, workspace, std::move(measured));
+    else
+        RequireIndependentEquations(context, workspace);
     return {equation_names_[static_cast<std::size_t>(widest)], widest_gap, NameVelocity(most),
             changes[most]};
 }
@@ -182,16 +209,25 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
                                                          MultibodyEvaluationContext& context,
                                                          ConstraintWorkspace& workspace) const {
     CalcEquations(context, workspace);
-    FactorResponse(context, workspace);
+    const auto* directions = FactorResponse(context, workspace, true);
     const VectorXd stated = context.generalized_velocities();
     const VectorXd errors = workspace.velocity_jacobian_ * stated;
     VectorXd velocities = stated;
     const auto [following, others, all] = SplitVelocities(*model_, followers);
 
-    // Measure each row by its largest response. Change selected velocities until combinations
-    // of the equations hold.
-    const MatrixXd jacobian =
-        workspace.largest_row_sizes_.cwiseInverse().asDiagonal() * workspace.velocity_jacobian_;
+    // With repetitions use an orthonormal basis of the row space: repeating a row must
+    // not magnify what a follower can do. Otherwise keep the scale of each equation.
+    MatrixXd jacobian;
+    if (!workspace.reduced()) {
+        jacobian =
+            workspace.largest_row_sizes_.cwiseInverse().asDiagonal() * workspace.velocity_jacobian_;
+    } else if (workspace.start_->count == 0) {
+        jacobian.resize(0, stated.size());
+    } else {
+        const MatrixXd columns = workspace.velocity_jacobian_.transpose() * workspace.combinations_;
+        jacobian = (columns.householderQr().householderQ() *
+                    MatrixXd::Identity(columns.rows(), columns.cols())).transpose();
+    }
     const auto change = [&](const std::vector<int>& chosen, const MatrixXd& combinations) {
         const MatrixXd rows = combinations * jacobian;
         for (int pass = 0; pass < 2; ++pass) {
@@ -209,15 +245,15 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
     // The others first, for what no follower reaches, then the followers. Where these were spared
     // from running off, their change leaves a little for all. How the equations are stated does not
     // matter.
-    const MatrixXd every_equation = MatrixXd::Identity(equation_count(), equation_count());
+    const MatrixXd every_equation = MatrixXd::Identity(jacobian.rows(), jacobian.rows());
     MatrixXd not_reached = every_equation;
-    if (following.empty()) {
+    if (following.empty() || jacobian.rows() == 0) {
         change(others, not_reached);
     } else {
         const Eigen::JacobiSVD<MatrixXd> reach(jacobian(Eigen::all, following),
                                                Eigen::ComputeFullU);
         const auto count = (reach.singularValues().array() > 1e-6).count();
-        not_reached = reach.matrixU().rightCols(equation_count() - count).transpose();
+        not_reached = reach.matrixU().rightCols(jacobian.rows() - count).transpose();
         if (!others.empty()) change(others, not_reached);
         change(following, reach.matrixU().leftCols(count).transpose());
         change(all, every_equation);
@@ -226,9 +262,15 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
     const VectorXd changes = WithTurningByLength(*model_, velocities - stated);
     for (const int index : others)
         if (!(std::abs(changes[index]) <= kLargestUnaskedVelocityChange)) {
-            const VectorXd& sizes = workspace.largest_row_sizes_;
-            const VectorXd left = sizes.cwiseProduct(
-                not_reached.transpose() * (not_reached * errors.cwiseQuotient(sizes)));
+            VectorXd left;
+            if (workspace.reduced()) {
+                const MatrixXd rows = not_reached * jacobian;
+                left = workspace.velocity_jacobian_ * (rows.transpose() * (rows * stated));
+            } else {
+                const VectorXd& sizes = workspace.largest_row_sizes_;
+                left = sizes.cwiseProduct(
+                    not_reached.transpose() * (not_reached * errors.cwiseQuotient(sizes)));
+            }
             throw StartOffConstraints(std::format(
                 "multibody constraints: the stated velocities contradict {}. To fit, {} would have "
                 "to change by {:.2e} m/s or rad/s; let other velocities follow, or state ones that "
@@ -237,6 +279,13 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
                 changes[index]));
         }
     model_->SetGeneralizedVelocities(&context, velocities);
+    if (directions) {
+        try {
+            RequireCompatibleMotion(context, workspace, *directions);
+        } catch (const ConstraintFailure& failure) {
+            throw StartOffConstraints(failure.what());
+        }
+    }
 
     Eigen::Index furthest{}, most{};
     const double error = errors.cwiseAbs().maxCoeff(&furthest);

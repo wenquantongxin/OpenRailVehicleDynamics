@@ -439,6 +439,9 @@ StartFoundOnConstraints FindStartOnConstraints(
         StatedVelocities(to) = StatedVelocities(from);
     });
     auto [velocities, context] = assemble([&](auto& context, auto& workspace) {
+        const auto closed = system.system().GetMultibodyComponentView(
+            *closed_positions, system.system().multibody_component());
+        workspace.ShareStartFrom(*closed.constraint_workspace());
         return constraints.AssembleVelocities(followers, context, workspace);
     });
     return {std::move(context), {positions, velocities}, std::move(input)};

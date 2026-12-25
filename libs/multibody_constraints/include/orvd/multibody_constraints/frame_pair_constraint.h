@@ -33,6 +33,7 @@ struct FramePairConstraint {
     // The axes x, y and z of the first frame along which the two origins stay together.
     std::array<bool, 3> origins_held_along{};
     HeldRotation held_rotation{HeldRotation::kNothing};
+    bool may_be_redundant{};
 };
 
 }  // namespace orvd::multibody_constraints

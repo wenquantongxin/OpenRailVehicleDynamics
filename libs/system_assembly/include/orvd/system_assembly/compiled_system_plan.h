@@ -111,10 +111,9 @@ class CompiledSystemPlan {
     /// The three that follow are all that an integrator needs of the constraints of a system, and
     /// are for a system that has some.
     ///
-    /// Throws std::invalid_argument naming the constraints that are not independent at the state in
-    /// `context`, where a motion starts. Later states are measured by this one, which stays with
-    /// `context`: the two operations below are for the context that this one was called with.
-    /// Contexts that only take derivatives need none of the three.
+    /// Establishes the start at which to measure the constraints. Throws std::invalid_argument
+    /// if the motion cannot start there. CopyContextLocalData shares this start with the other
+    /// contexts that take derivatives, correct a step or report loads along this motion.
     void RequireIndependentConstraints(SystemRuntimeContext& context) const;
 
     /// Brings the state in `context`, which one step from the continuous state `step_start_state`

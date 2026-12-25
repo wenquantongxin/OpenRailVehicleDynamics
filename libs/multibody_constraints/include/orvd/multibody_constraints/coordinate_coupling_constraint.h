@@ -24,6 +24,7 @@ struct CoordinateCouplingConstraint {
     std::string name;
     std::vector<CoordinateCouplingTerm> terms;
     double constant{};
+    bool may_be_redundant{};
 };
 
 }  // namespace orvd::multibody_constraints

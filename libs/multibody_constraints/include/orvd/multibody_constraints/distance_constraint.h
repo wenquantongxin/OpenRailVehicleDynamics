@@ -14,6 +14,7 @@ struct DistanceConstraint {
     multibody_model::FrameHandle first_frame;
     multibody_model::FrameHandle second_frame;
     double distance_meters{};
+    bool may_be_redundant{};
 };
 
 }  // namespace orvd::multibody_constraints

@@ -199,8 +199,8 @@ void MultibodyConstraints::AppendHeldPoints(const ResolvedFramePair& pair, int b
 
 void MultibodyConstraints::SetEquationScales(const ResolvedFramePair& pair, EquationRows rows,
                                              const MultibodyEvaluationContext& context,
-                                             ConstraintWorkspace& workspace) const {
-    auto& start = workspace.start_;
+                                             ConstraintWorkspace& workspace,
+                                             IndependenceAtStart& start) const {
     const auto second = model_->CalcPoseInWorld(context, pair.stated.second_frame);
     CalcRelativeJacobians(context, pair.first, pair.second, second.translation(),
                           second.translation(), workspace);

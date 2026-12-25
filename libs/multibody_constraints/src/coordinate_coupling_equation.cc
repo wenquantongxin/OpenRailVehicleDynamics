@@ -90,8 +90,8 @@ void MultibodyConstraints::CalcRows(const ResolvedCoupling& coupling, EquationRo
 
 void MultibodyConstraints::SetEquationScales(const ResolvedCoupling&, EquationRows rows,
                                              const MultibodyEvaluationContext&,
-                                             ConstraintWorkspace& workspace) const {
-    auto& start = workspace.start_;
+                                             ConstraintWorkspace& workspace,
+                                             IndependenceAtStart& start) const {
     Eigen::VectorXd row = workspace.velocity_jacobian_.row(rows.first).transpose();
     start.squared_speeds.matrixL().solveInPlace(row);
     start.equation_scales[rows.first] = 1.0 / row.stableNorm();

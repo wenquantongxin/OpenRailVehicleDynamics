@@ -163,6 +163,8 @@ class SystemContinuousStateAdvancer::Implementation final {
           accepted_context_(&accepted_context),
           candidate_state_(system.continuous_state_size()) {
         ValidateConfiguration(configuration, system, plan, accepted_context);
+        // Establish the start with the accepted inputs before the backend copies them.
+        if (system.constraints() != nullptr) plan.RequireIndependentConstraints(accepted_context);
         candidate_context_ = system.CreateDefaultRuntimeContext(accepted_context.time_seconds());
         system_->CopyContinuousState(*accepted_context_, candidate_state_);
         system_->SetTimeContinuousStateAndWheelRailProjectionHints(
@@ -174,10 +176,6 @@ class SystemContinuousStateAdvancer::Implementation final {
                 std::move(configuration.method), system, plan, *candidate_context_,
                 *accepted_context_, candidate_state_,
                 no_call_time_applied_forces);
-        if (system.constraints() != nullptr) {
-            // With the inputs that the backend has copied: frames may depend on them.
-            plan.RequireIndependentConstraints(*candidate_context_);
-        }
     }
 
     void AdvanceTo(double target_time_seconds) {

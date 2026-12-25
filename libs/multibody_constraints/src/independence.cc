@@ -35,9 +35,9 @@ double ConstraintWorkspace::IndependenceAtStart::EquationScale(MatrixXd motion) 
     return fastest > 1e-8 ? 1.0 / fastest : 1.0;
 }
 
-void MultibodyConstraints::RequireIndependentEquations(const MultibodyEvaluationContext& context,
-                                                       ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace);
+std::shared_ptr<const MultibodyConstraints::IndependenceAtStart>
+MultibodyConstraints::MeasureStart(const MultibodyEvaluationContext& context,
+                                   ConstraintWorkspace& workspace) const {
     const int velocity_count = model_->num_generalized_velocities();
 
     // Every body counts by its spin and by its velocity at the points where it is held, or at its
@@ -61,31 +61,62 @@ void MultibodyConstraints::RequireIndependentEquations(const MultibodyEvaluation
                 static_cast<double>(points.size());
         }
     }
-    auto& start = workspace.start_;
-    start.squared_speeds.compute(squared_speeds);
+    auto start = std::make_shared<IndependenceAtStart>();
+    start->squared_speeds.compute(squared_speeds);
 
-    start.equation_scales.resize(equation_count());
+    start->equation_scales.resize(equation_count());
     ForEachConstraint([&](const auto& equations, EquationRows rows) {
-        SetEquationScales(equations, rows, context, workspace);
+        SetEquationScales(equations, rows, context, workspace, *start);
     });
 
     // Equations that repeat others leave singular values of zero, or of the gap over the length of
     // the parts. Long chains have small ones too, but no sudden drop.
-    const Eigen::JacobiSVD<MatrixXd> decomposition(
-        MeasureJacobian(workspace).transpose(), Eigen::ComputeFullV);
-    const VectorXd& values = decomposition.singularValues();
+    workspace.directions_.compute(start->Measure(workspace.velocity_jacobian_).transpose(),
+                                  Eigen::ComputeFullV);
+    const VectorXd& values = workspace.directions_.singularValues();
     double before = 1.0;
-    for (Eigen::Index i = 0; i < equation_count(); ++i) {
-        const double value = i < values.size() ? values[i] : 0.0;
-        if (!(value > 1e-8) || (value < 1e-3 && value < 0.01 * before))
+    for (const double value : values) {
+        if (!(value > 1e-8) || (value < 1e-3 && value < 0.01 * before)) break;
+        ++start->count;
+        before = value;
+    }
+    start->weakest = before;
+    if (start->count < equation_count() && coupling_count_ == constraints_.size())
+        start->constant_directions = workspace.directions_.matrixV();
+    return start;
+}
+
+void MultibodyConstraints::RequireIndependentEquations(MultibodyEvaluationContext& context,
+                                                       ConstraintWorkspace& workspace) const {
+    CalcEquations(context, workspace);
+    EstablishStart(context, workspace, MeasureStart(context, workspace));
+}
+
+void MultibodyConstraints::EstablishStart(MultibodyEvaluationContext& context,
+                                          ConstraintWorkspace& workspace,
+                                          std::shared_ptr<const IndependenceAtStart> start) const {
+    if (start->count < equation_count()) {
+        const auto& directions = workspace.directions_.matrixV();
+        if (!has_permission_)
             throw std::invalid_argument(std::format(
                 "multibody constraints: {} say no more than other equations and the joints do. "
                 "Hold fewer directions, or start away from a dead point",
-                NameEquations(
-                    decomposition.matrixV().rightCols(equation_count() - i).rowwise().norm())));
-        before = value;
+                NameEquations(directions.rightCols(equation_count() - start->count)
+                                  .rowwise().norm())));
+        try {
+            RequireSeparation(workspace.directions_.singularValues(), directions, start->count,
+                              true);
+            RequirePermission(directions, start->count);
+            if (coupling_count_ != constraints_.size()) {
+                ConstraintWorkspace probe(*this);
+                probe.start_ = start;
+                CheckNearbyPositions(context, probe, directions);
+            }
+        } catch (const ConstraintFailure& error) {
+            throw std::invalid_argument(error.what());
+        }
     }
-    start.weakest = before;
+    workspace.start_ = std::move(start);
 }
 
 void MultibodyConstraints::CloseStateReachedFrom(
@@ -98,15 +129,35 @@ void MultibodyConstraints::CloseStateReachedFrom(
         return;
     }
     const VectorXd closed = context.generalized_positions();
-    const MatrixXd end = MeasureJacobian(workspace);
-    if (!(CalcWeakest(end) > kClosestStepEnd * workspace.start_.weakest))
-        throw ConstraintFailure("multibody constraints: a step ends next to a singular position");
+    const auto& measure = *workspace.start_;
+    const bool reduced = workspace.reduced();
+    const int count = measure.count;
+    const MatrixXd end = measure.Measure(workspace.velocity_jacobian_);
+    if (count > 0) {
+        const double weakest =
+            reduced ? end.jacobiSvd().singularValues()[count - 1] : CalcWeakest(end);
+        if (!(weakest > kClosestStepEnd * measure.weakest))
+            throw ConstraintFailure(
+                "multibody constraints: a step ends next to a singular position");
+    }
 
     const double turn_remainder = EstimateTurnRemainder(context, closed_positions);
     RecordStepEndLines(context, workspace);
     const MatrixXd middle =
         MeasureJacobianAt(0.5 * (closed_positions + closed), context, workspace);
-    const double limit = 0.4 * CalcWeakest(middle);
+    Eigen::JacobiSVD<MatrixXd> middle_directions;
+    if (reduced) {
+        middle_directions.compute(middle, Eigen::ComputeThinU | Eigen::ComputeThinV);
+        RequireSeparation(middle_directions.singularValues(), middle_directions.matrixU(), count,
+                          false);
+        if (count == 0) {
+            model_->SetGeneralizedPositions(&context, closed);
+            CloseVelocities(context, workspace);
+            return;
+        }
+    }
+    const double limit = 0.4 * (reduced ? middle_directions.singularValues()[count - 1]
+                                        : CalcWeakest(middle));
     if (!(turn_remainder <= limit))
         throw ConstraintFailure("multibody constraints: a step turns a body too far");
     const MatrixXd start = MeasureJacobianAt(closed_positions, context, workspace);
@@ -114,22 +165,35 @@ void MultibodyConstraints::CloseStateReachedFrom(
                                      workspace) <= limit))
         throw ConstraintFailure("multibody constraints: a step turns a line of action too far");
 
-    // In terms of the equations in the middle, J J_middle^+ is I there and I + E at either end. On
-    // the way the polynomial gives I and parts of both E that add up to no more than one. So the
-    // equations stay independent if some norm of both E is well below one. Here it is the largest
-    // sum over a row of |E_ij| w_j / w_i. Weights w > 0 that keep it below the limit exist just
-    // when this solution is positive.
     constexpr double kLargestChange = 0.5;
-    const Eigen::LLT<MatrixXd> squares(middle * middle.transpose());
-    const auto calc_change = [&](const MatrixXd& there) -> MatrixXd {
-        return squares.solve(middle * (there - middle).transpose()).cwiseAbs().transpose();
-    };
-    const MatrixXd change = calc_change(start).cwiseMax(calc_change(end));
-    const Eigen::Index count = equation_count();
-    const VectorXd weights = (kLargestChange * MatrixXd::Identity(count, count) - change)
-                                 .partialPivLu()
-                                 .solve(VectorXd::Ones(count));
-    if (squares.info() != Eigen::Success || !(weights.array() > 0.0).all())
+    bool clear;
+    if (reduced) {
+        // Fix K at the middle. For A_m = K D V^T, (K^T A_m)^+ = V D^-1. Rotating the
+        // basis within a repeated singular subspace cannot change the two-norm of E.
+        const auto kept = middle_directions.matrixU().leftCols(count);
+        const MatrixXd inverse =
+            middle_directions.matrixV().leftCols(count) *
+            middle_directions.singularValues().head(count).cwiseInverse().asDiagonal();
+        const auto change = [&](const MatrixXd& there) {
+            const MatrixXd difference = kept.transpose() * (there - middle) * inverse;
+            return difference.jacobiSvd().singularValues()[0];
+        };
+        clear = change(start) < kLargestChange && change(end) < kLargestChange;
+    } else {
+        // J J_middle^+ is I in the middle and I + E at either end. Quadratic interpolation
+        // combines the two E with absolute weights adding up to at most one. Bound both in
+        // the same weighted row norm: positive weights exist iff this solution is positive.
+        const Eigen::LLT<MatrixXd> squares(middle * middle.transpose());
+        const auto calc_change = [&](const MatrixXd& there) -> MatrixXd {
+            return squares.solve(middle * (there - middle).transpose()).cwiseAbs().transpose();
+        };
+        const MatrixXd change = calc_change(start).cwiseMax(calc_change(end));
+        const VectorXd weights = (kLargestChange * MatrixXd::Identity(count, count) - change)
+                                     .partialPivLu()
+                                     .solve(VectorXd::Ones(count));
+        clear = squares.info() == Eigen::Success && (weights.array() > 0.0).all();
+    }
+    if (!clear)
         throw ConstraintFailure("multibody constraints: a step may pass a singular position");
 
     model_->SetGeneralizedPositions(&context, closed);
@@ -140,14 +204,25 @@ std::optional<std::string> MultibodyConstraints::DescribeSingularPosition(
     const MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const {
     if (coupling_count_ == constraints_.size()) return std::nullopt;
     CalcEquations(context, workspace);
-    const MatrixXd rows = MeasureJacobian(workspace);
-    const Eigen::SelfAdjointEigenSolver<MatrixXd> squares(rows * rows.transpose());
-    if (squares.eigenvalues()[0] > std::pow(kNearSingularPosition * workspace.start_.weakest, 2))
-        return std::nullopt;
+    const auto& start = *workspace.start_;
+    if (start.count == 0) return std::nullopt;
+    const MatrixXd rows = start.Measure(workspace.velocity_jacobian_);
+    VectorXd weakest;
+    if (workspace.reduced()) {
+        const auto directions = rows.jacobiSvd(Eigen::ComputeThinU);
+        if (directions.singularValues()[start.count - 1] > kNearSingularPosition * start.weakest)
+            return std::nullopt;
+        weakest = directions.matrixU().col(start.count - 1);
+    } else {
+        const Eigen::SelfAdjointEigenSolver<MatrixXd> squares(rows * rows.transpose());
+        if (squares.eigenvalues()[0] > std::pow(kNearSingularPosition * start.weakest, 2))
+            return std::nullopt;
+        weakest = squares.eigenvectors().col(0);
+    }
     return std::format(
         "the mechanism has come next to a singular position, where {} stop being independent and "
         "it could go on in more than one way",
-        NameEquations(squares.eigenvectors().col(0)));
+        NameEquations(weakest));
 }
 
 MatrixXd MultibodyConstraints::MeasureJacobianAt(
@@ -155,13 +230,12 @@ MatrixXd MultibodyConstraints::MeasureJacobianAt(
     ConstraintWorkspace& workspace) const {
     model_->SetGeneralizedPositions(&context, positions);
     CalcEquations(context, workspace);
-    return MeasureJacobian(workspace);
+    return workspace.start_->Measure(workspace.velocity_jacobian_);
 }
 
-MatrixXd MultibodyConstraints::MeasureJacobian(const ConstraintWorkspace& workspace) {
-    const auto& start = workspace.start_;
-    MatrixXd rows = start.equation_scales.asDiagonal() * workspace.velocity_jacobian_;
-    start.squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(rows);
+MatrixXd ConstraintWorkspace::IndependenceAtStart::Measure(const MatrixXd& jacobian) const {
+    MatrixXd rows = equation_scales.asDiagonal() * jacobian;
+    squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(rows);
     return rows;
 }
 

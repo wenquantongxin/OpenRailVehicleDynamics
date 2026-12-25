@@ -533,8 +533,8 @@ class SystemInstance {
     /// Copies every currently admitted item of context-local data.
     ///
     /// These are joint damping, nominal forces, nominal rail offsets and held
-    /// inputs, including the corresponding input-frame poses. Time, q, v, z,
-    /// projection history and evaluation scratch are deliberately not copied.
+    /// inputs with their frame poses, and the start used to measure the constraints.
+    /// Time, q, v, z, projection history and evaluation scratch are not copied.
     /// Both identities are checked before any destination category is written.
     void CopyContextLocalData(const SystemRuntimeContext& source,
                               SystemRuntimeContext& destination) const;

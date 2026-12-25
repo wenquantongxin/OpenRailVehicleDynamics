@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "orvd/multibody_constraints/constraint_failure.h"
+#include "rectangular_bricard.h"
 
 namespace {
 
@@ -462,7 +463,8 @@ struct Linkage {
     std::unique_ptr<ConstraintWorkspace> workspace;
     std::unique_ptr<MultibodyEvaluationContext> context;
 
-    explicit Linkage(double coupler_error = 0.0, double size = 1.0, bool holds_all = false) {
+    explicit Linkage(double coupler_error = 0.0, double size = 1.0, bool holds_all = false,
+                     bool may_be_redundant = false) {
         std::array<RigidBodyHandle, 3> rods;
         for (std::size_t i = 0; i < 3; ++i) {
             const double length = size + (i == 1 ? coupler_error : 0.0);
@@ -488,7 +490,8 @@ struct Linkage {
         constraints = std::make_unique<MultibodyConstraints>(
             model, std::vector<Constraint>{FramePairConstraint{
                        "pin", pin, end, {true, true, holds_all},
-                       holds_all ? HeldRotation::kZAxesParallel : HeldRotation::kNothing}});
+                       holds_all ? HeldRotation::kZAxesParallel : HeldRotation::kNothing,
+                       may_be_redundant}});
         workspace = std::make_unique<ConstraintWorkspace>(*constraints);
         context = model.CreateDefaultContext();
     }
@@ -1206,6 +1209,355 @@ void CheckAngularScaleAndHeldPoint() {
     }
 }
 
+void CheckRepetitions() {
+    MultibodyModel model;
+    const auto slide = [&](const std::string& name, const Vector3d& axis) {
+        const auto body = model.AddRigidBody(
+            name, {1.0, Vector3d::Zero(), Vector3d::Ones(), Vector3d::Zero()});
+        return model.AddPrismaticJoint(name + "_joint", model.world_frame(),
+                                       model.body_frame(body), axis, 0.0);
+    };
+    const auto first = slide("first", Vector3d::UnitX());
+    const auto second = slide("second", Vector3d::UnitY());
+    const auto anchor = model.AddFixedFrame("anchor", WorldFrameOwner{},
+                                            {Matrix3d::Identity(), {-1, -1, 0}});
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const auto index = model.GetJointVelocityRange(first).start();
+    const auto frame = model.body_frame(model.GetRigidBodyByName("first"));
+    const CoordinateCouplingConstraint lock{"lock", {{first, 1}}, 0, true};
+    auto copy = lock;
+    copy.name = "copy";
+    const auto reject = [&](CoordinateCouplingConstraint other, const char* why) {
+        MultibodyConstraints constraints(model, {lock, other});
+        ConstraintWorkspace workspace(constraints);
+        ExpectThrows<std::invalid_argument>(
+            [&] { constraints.AssemblePositions({}, *context, workspace); }, std::array{why},
+            "refuse an unpermitted, inconsistent or almost dependent pair");
+    };
+    copy.may_be_redundant = false;
+    reject(copy, "copy");
+    copy.may_be_redundant = true;
+    copy.terms.push_back({second, 1e-9});
+    reject(copy, "nearly repeated");
+    copy.terms.pop_back();
+    copy.constant = 1e-5;
+    reject(copy, "leave open");
+    copy.constant = 0;
+    model.SetGeneralizedPositions(context.get(), VectorXd::Zero(2));
+
+    // More equations than velocities, no remaining motion. The third row is independent
+    // and needs no permission. Two copies share the load equally.
+    const CoordinateCouplingConstraint stop{"stop", {{second, 1}}, 0};
+    for (const int copies : {1, 2}) {
+        std::vector<Constraint> stated{lock, stop};
+        if (copies == 2) stated.push_back(copy);
+        MultibodyConstraints constraints(model, stated);
+        ConstraintWorkspace workspace(constraints);
+        constraints.AssemblePositions({}, *context, workspace);
+        const auto here = constraints.ExamineIndependence(*context, workspace);
+        Expect(here.independent_count == 2 && here.idle_multipliers.cols() == copies - 1 &&
+                   here.idle_shares[1] < 1e-13,
+               "only the repeated lock needs permission");
+        VectorXd acceleration = VectorXd::Constant(2, 4);
+        constraints.ApplyConstraintForces(*context, workspace, acceleration);
+        Expect(acceleration.norm() < 1e-13 &&
+                   std::abs(workspace.multipliers()[0] + 4.0 / copies) < 1e-13,
+               "one and two locks produce the same acceleration and total load");
+    }
+
+    // S = diag(1, 1, 1/sqrt(2)). For unit loads, minimizing ||S^-1 lambda|| gives
+    // -1/2 on all three rows, whereas minimizing ||lambda|| gives -2/3 on the sum.
+    const MultibodyConstraints sum(
+        model, {lock, CoordinateCouplingConstraint{"other", {{second, 1}}, 0, true},
+                CoordinateCouplingConstraint{"sum", {{first, 1}, {second, 1}}, 0, true}});
+    ConstraintWorkspace sharing(sum);
+    sum.AssemblePositions({}, *context, sharing);
+    VectorXd load = VectorXd::Ones(2);
+    sum.ApplyConstraintForces(*context, sharing, load);
+    ExpectNear(sharing.multipliers(), Vector3d::Constant(-0.5), 1e-13,
+               "share the load in the scaled equations");
+
+    // Numerical dependence is not exact: x = 0 and x + 1e-12 y = 0 pass the rank test.
+    // At y' = 10 the retained combination leaves rates of +/-5e-12, with zero biases.
+    const MultibodyConstraints close(
+        model, {lock, CoordinateCouplingConstraint{"almost", {{first, 1}, {second, 1e-12}},
+                                                   0, true}});
+    ConstraintWorkspace similar(close);
+    close.AssemblePositions({}, *context, similar);
+    VectorXd fast = VectorXd::Zero(2);
+    fast[model.GetJointVelocityRange(second).start()] = 10.0;
+    model.SetGeneralizedVelocities(context.get(), fast);
+    ExpectThrows<StartOffConstraints>(
+        [&] { close.AssembleVelocities({}, *context, similar); }, std::array{"velocities", "lock"},
+        "the fitted velocity must satisfy both original equations");
+    model.SetGeneralizedVelocities(context.get(), fast);
+    ExpectThrows<ConstraintFailure>(
+        [&] { close.CloseVelocities(*context, similar); }, std::array{"velocities", "lock"},
+        "the step-end velocity must satisfy both original equations");
+    model.SetGeneralizedVelocities(context.get(), VectorXd::Zero(2));
+
+    // The largest contributions alone would name only the two permitted rows.
+    const MultibodyConstraints mixed(
+        model, {stop, CoordinateCouplingConstraint{"along", {{first, 1}}, 0, true},
+                CoordinateCouplingConstraint{"across", {{first, 1}, {second, 1e-6}}, 0, true}});
+    ConstraintWorkspace mixed_start(mixed);
+    ExpectThrows<std::invalid_argument>(
+        [&] { mixed.AssemblePositions({}, *context, mixed_start); },
+        std::array{"stop", "permission"}, "a small unpermitted contribution still counts");
+
+    // The same coordinate also held by an oblique link. At x=0 the two rows always
+    // coincide up to scale, but the link's transverse speed contributes vx^2/(2 sqrt(2)).
+    const DistanceConstraint link{"link", anchor, frame, std::sqrt(2.0), true};
+    MultibodyConstraints both(model, {lock, link});
+    ConstraintWorkspace work(both);
+    both.AssemblePositions({}, *context, work);
+    VectorXd speed = VectorXd::Zero(2);
+    speed[index] = 1;
+    model.SetGeneralizedVelocities(context.get(), speed);
+    VectorXd trial = VectorXd::Zero(2);
+    both.ApplyConstraintForces(*context, work, trial);
+    Expect(std::abs(work.acceleration_biases()[1] - std::sqrt(2.0) / 4) < 1e-14,
+           "trial velocity alone can make accelerations incompatible");
+    both.CloseVelocities(*context, work);
+    Expect(context->generalized_velocities().norm() < 1e-14,
+           "the fitted velocity admits accelerations");
+
+    // Repetition must not turn a very weak follower into one that takes all the motion.
+    for (const int copies : {1, 2, 8}) {
+        const CoordinateCouplingConstraint weak{"gear", {{first, 1}, {second, 8e-7}}, 0, true};
+        MultibodyConstraints gear(model, std::vector<Constraint>(copies, weak));
+        ConstraintWorkspace workspace(gear);
+        gear.AssemblePositions({}, *context, workspace);
+        model.SetGeneralizedVelocities(context.get(), 1e-4 * speed);
+        gear.AssembleVelocities(std::array<CoordinateOwner, 1>{second}, *context, workspace);
+        Expect(context->generalized_velocities().norm() < 1e-13,
+               "weak follower stays still however often the equation is stated");
+    }
+
+    // A slide along x already holds y. Its declared reaction is wholly undetermined.
+    MultibodyConstraints guide(model, {FramePairConstraint{
+        "guide", model.world_frame(), frame, {false, true, false}, HeldRotation::kNothing, true}});
+    ConstraintWorkspace workspace(guide);
+    guide.AssemblePositions({}, *context, workspace);
+    guide.AssembleVelocities({}, *context, workspace);
+    const auto here = guide.ExamineIndependence(*context, workspace);
+    Expect(here.independent_count == 0 && here.idle_shares[0] == 1.0,
+           "the joint already guarantees every equation");
+    VectorXd acceleration = speed;
+    guide.ApplyConstraintForces(*context, workspace, acceleration);
+    ExpectNear(acceleration, speed, 1e-15, "no extra loads when nothing is left to hold");
+    model.SetGeneralizedPositions(context.get(), speed);
+    guide.CloseStateReachedFrom(VectorXd::Zero(2), *context, workspace);
+}
+
+// A rotating pair of axes holds a slide at zero. The two rows of its Jacobian vary as
+// (cos(angle), -sin(angle)), so both the free multiplier and the load sharing must turn.
+void CheckChangingRepetition() {
+    MultibodyModel model;
+    const RigidBodyInertiaParameters unit{1.0, Vector3d::Zero(), Vector3d::Ones(),
+                                         Vector3d::Zero()};
+    const auto table = model.AddRigidBody("table", unit);
+    const auto slider = model.AddRigidBody("slider", unit);
+    const auto turn = model.AddRevoluteJoint("turn", model.world_frame(), model.body_frame(table),
+                                              Vector3d::UnitZ(), 0.0);
+    const auto slide = model.AddPrismaticJoint("slide", model.world_frame(),
+                                               model.body_frame(slider), Vector3d::UnitX(), 0.0);
+    const Eigen::AngleAxisd tilt(std::acos(1e-9), Vector3d::UnitX());
+    const auto tilted =
+        model.AddFixedFrame("tilted", table, {tilt.toRotationMatrix(), Vector3d::Zero()});
+    model.Finalize();
+    const MultibodyConstraints guide(
+        model, {FramePairConstraint{"stop", model.body_frame(table), model.body_frame(slider),
+                                    {true, true, false}, HeldRotation::kNothing, true}});
+    ConstraintWorkspace workspace(guide);
+    auto context = model.CreateDefaultContext();
+    guide.AssemblePositions({}, *context, workspace);
+    const int spin = model.GetJointVelocityRange(turn).start();
+    const int speed = model.GetJointVelocityRange(slide).start();
+    VectorXd velocities = VectorXd::Zero(2);
+    velocities[spin] = 2.0;
+    // With a metre of opening the two singular values at this trial position are both one.
+    VectorXd open = VectorXd::Zero(2);
+    open[model.GetJointPositionRange(slide).start()] = 1.0;
+    model.SetGeneralizedPositions(context.get(), open);
+    VectorXd trial = VectorXd::Zero(2);
+    ExpectThrows<ConstraintFailure>(
+        [&] { guide.ApplyConstraintForces(*context, workspace, trial); },
+        std::array{"stop along", "independent directions"},
+        "the trial position gives no clear choice of directions");
+    model.SetGeneralizedPositions(context.get(), VectorXd::Zero(2));
+
+    // At zero a separate lock on x would not take part in the y projection at all.
+    // Nearby it would, so permission on the projection alone must not suffice.
+    const auto split = [&](FrameHandle axes) {
+        return MultibodyConstraints(
+            model, {CoordinateCouplingConstraint{"required", {{slide, 1}}, 0},
+                    FramePairConstraint{"across", axes, model.body_frame(slider),
+                                        {false, true, false}, HeldRotation::kNothing, true}});
+    };
+    const auto partial = split(model.body_frame(table));
+    ConstraintWorkspace probe(partial);
+    ExpectThrows<std::invalid_argument>(
+        [&] { partial.AssemblePositions({}, *context, probe); },
+        std::array{"required", "permission"}, "permission is needed at nearby positions too");
+    // The share of the lock is about 1e-9 |sin(angle)|. It stays below 1e-10 in the
+    // starting probes, then exceeds it on a step that otherwise passes the path checks.
+    const auto later = split(tilted);
+    ConstraintWorkspace permitted_start(later);
+    later.AssemblePositions({}, *context, permitted_start);
+    VectorXd turned = VectorXd::Zero(2);
+    turned[model.GetJointPositionRange(turn).start()] = 0.4;
+    model.SetGeneralizedPositions(context.get(), turned);
+    ExpectThrows<ConstraintFailure>(
+        [&] { later.CloseStateReachedFrom(VectorXd::Zero(2), *context, permitted_start); },
+        std::array{"required", "permission"}, "permission must still hold at the step end");
+    model.SetGeneralizedPositions(context.get(), VectorXd::Zero(2));
+
+    for (int i = 0; i <= 6; ++i) {
+        const double angle = i * std::numbers::pi / 12.0;
+        const VectorXd previous = context->generalized_positions();
+        VectorXd positions = previous;
+        positions[model.GetJointPositionRange(turn).start()] = angle;
+        model.SetGeneralizedState(context.get(), positions, velocities);
+        guide.CloseStateReachedFrom(previous, *context, workspace);
+        const auto here = guide.ExamineIndependence(*context, workspace);
+        ExpectNear(here.idle_shares, Eigen::Vector2d(std::sin(angle), std::cos(angle)), 1e-13,
+                   "the idle direction follows the table");
+        VectorXd acceleration = VectorXd::Zero(2);
+        acceleration[speed] = 1.0;
+        guide.ApplyConstraintForces(*context, workspace, acceleration);
+        ExpectNear(workspace.multipliers(), Eigen::Vector2d(-std::cos(angle), std::sin(angle)),
+                   1e-13, "the table always transmits the same force");
+    }
+}
+
+void CheckPermittedPin() {
+    Linkage pin(0.0, 1.0, true, true);
+    pin.Set(0.0, 0.0);
+    ExpectThrows<std::invalid_argument>(
+        [&] { pin.constraints->AssemblePositions({}, *pin.context, *pin.workspace); },
+        std::array{"multibody constraints: ", "pin along x", "Start away", "singular position"},
+        "permission cannot admit a flattened four-bar");
+    pin.Set(1.0, 1.0);
+    pin.constraints->AssemblePositions({}, *pin.context, *pin.workspace);
+    const auto step = [&](double from, double to) {
+        pin.Set(from, 1.0);
+        const VectorXd previous = pin.context->generalized_positions();
+        pin.Set(to, 1.0);
+        pin.constraints->CloseStateReachedFrom(previous, *pin.context, *pin.workspace);
+    };
+    step(0.7, 0.65);
+    Expect(!pin.constraints->DescribeSingularPosition(*pin.context, *pin.workspace),
+           "permanently idle directions do not signal a singular position");
+    ExpectThrows<ConstraintFailure>([&] { step(0.02, 1e-5); }, std::array{"next to"},
+                                    "a loss of one more direction at the step end");
+    Expect(pin.constraints->DescribeSingularPosition(*pin.context, *pin.workspace).has_value(),
+           "the weakest retained direction names the approaching singularity");
+    ExpectThrows<ConstraintFailure>([&] { step(0.02, -0.03); }, std::array{"may pass"},
+                                    "a loss of one more direction inside a step");
+
+    Linkage required, allowed(0.0, 1.0, false, true);
+    const auto loads = [](Linkage& linkage) {
+        linkage.Set(0.7, 1.0);
+        auto& work = *linkage.workspace;
+        linkage.constraints->AssemblePositions({}, *linkage.context, work);
+        VectorXd acceleration = linkage.Arrange(2.0, -1.0, 4.0);
+        linkage.constraints->ApplyConstraintForces(*linkage.context, work, acceleration);
+        return work.multipliers();
+    };
+    ExpectNear(loads(required), loads(allowed), 0.0, "permission alone changes no loads");
+}
+
+void CheckRectangularBricard() {
+    // On this branch alternate angles t and s obey (1 + sin t)(1 + sin s) = 1.
+    // Give the same motion to every cut without using a projection as the reference.
+    std::array<MatrixXd, 3> reference;
+    for (std::size_t cut = 0; cut < 6; ++cut) {
+        tests::RectangularBricard loop(cut);
+        auto& model = loop.model;
+        auto context = model.CreateDefaultContext();
+        auto unpermitted = loop.closure;
+        unpermitted.may_be_redundant = false;
+        MultibodyConstraints strict(model, {unpermitted});
+        ConstraintWorkspace rejected(strict);
+        ExpectThrows<std::invalid_argument>(
+            [&] { strict.RequireIndependentEquations(*context, rejected); },
+            std::array{"say no more"}, "Bricard needs permission");
+        MultibodyConstraints constraints(model, {loop.closure});
+        ConstraintWorkspace workspace(constraints);
+        constraints.AssemblePositions({}, *context, workspace);
+        auto storage = model.CreateForwardDynamicsWorkspace();
+        VectorXd positions(5), velocities(5);
+        const auto set = [&](double angle, double rate) {
+            const double factor = 1.0 + std::sin(angle);
+            const double other = std::asin(-std::sin(angle) / factor);
+            const double other_rate = -rate * std::cos(angle) / (factor * factor * std::cos(other));
+            for (std::size_t i = 0; i < loop.pins.size(); ++i) {
+                if (i == cut) continue;
+                const auto pin = loop.pins[i];
+                positions[model.GetJointPositionRange(pin).start()] = i % 2 ? other : angle;
+                velocities[model.GetJointVelocityRange(pin).start()] = i % 2 ? other_rate : rate;
+            }
+            model.SetGeneralizedState(context.get(), positions, velocities);
+        };
+        if (cut == 1) {
+            // From the rectangular position the turn estimate (0.318) lies between
+            // the limits from the weakest retained direction (0.204) and the strongest (0.571).
+            set(0.8, 0.0);
+            ExpectThrows<ConstraintFailure>(
+                [&] { constraints.CloseStateReachedFrom(VectorXd::Zero(5), *context, workspace); },
+                std::array{"turns a body"}, "Bricard: limit the step by the weakest direction");
+        }
+        const std::array angles{0.0, 0.6685, -0.3};
+        for (std::size_t pose = 0; pose < angles.size(); ++pose) {
+            set(angles[pose], pose == 0 ? 0.0 : 1.25);
+            const auto here = constraints.ExamineIndependence(*context, workspace);
+            Expect(here.independent_count == 4 && here.idle_multipliers.cols() == 1,
+                   "Bricard: four independent equations");
+            const auto& rows = workspace.velocity_jacobian();
+            Expect(workspace.position_errors().norm() < 1e-13 &&
+                       (rows * velocities).norm() < 1e-13,
+                   "Bricard: prescribed closed position and tangent");
+            Expect((rows.transpose() * here.idle_multipliers).norm() < 1e-13,
+                   "Bricard: changing the multiplier along the null space adds no load");
+            VectorXd acceleration(5);
+            model.CalcGeneralizedVelocityDerivatives(*context, {}, {}, {}, *storage, acceleration);
+            constraints.ApplyConstraintForces(*context, workspace, acceleration);
+            Expect((rows * acceleration + workspace.acceleration_biases()).norm() < 1e-12,
+                   "Bricard: accelerations meet all five equations");
+            MatrixXd angular(3, 5), origin(3, 5);
+            model.CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
+                *context, acceleration, &angular, &origin);
+            MatrixXd spatial(6, 5);
+            spatial << angular, origin;
+            if (cut == 0)
+                reference[pose] = spatial;
+            else
+                ExpectNear(spatial, reference[pose], 1e-11, "Bricard: all six cuts agree");
+            // Unit alternating pin rates give dP2/dt = (-1,0,-1), reflected inertia
+            // 4.50 + 0.51 kg m^2 and gravitational torque 9.81 N m at release.
+            if (pose == 0)
+                ExpectNear(origin.col(2), (327.0 / 167.0) * Vector3d(-1, 0, -1), 1e-12,
+                           "Bricard: acceleration of P2 at release");
+            // A zero bias can be a combination of large, cancelling terms at speed.
+            model.SetGeneralizedVelocities(context.get(), 400.0 * velocities);
+            constraints.CloseVelocities(*context, workspace);
+            ExpectNear(context->generalized_velocities(), 400.0 * velocities, 1e-10,
+                       "Bricard: fast tangent motion is compatible");
+
+            // Several open coordinates together give the unprojected Jacobian an apparent
+            // fifth direction. Correcting along it can exceed the 1e-4 allowance.
+            positions += 1e-5 * Eigen::Vector<double, 5>(-1.25, 1.25, 0.32, -0.21, 1.19);
+            model.SetGeneralizedPositions(context.get(), positions);
+            constraints.AssemblePositions({}, *context, workspace);
+            constraints.CalcEquations(*context, workspace);
+            Expect(workspace.position_errors().norm() < 3e-13,
+                   "Bricard: close an open loop before settling the count");
+        }
+    }
+}
+
 void CheckSingularPositions() {
     Linkage linkage;
     linkage.Set(1.0, 0.0);
@@ -1308,6 +1660,10 @@ int main() {
     CheckDistanceHeldPoints();
     CheckTurningLine();
     CheckAngularScaleAndHeldPoint();
+    CheckRepetitions();
+    CheckChangingRepetition();
+    CheckPermittedPin();
+    CheckRectangularBricard();
     CheckSingularPositions();
     if (failure_count != 0) return 1;
     std::printf("PASS multibody constraints\n");

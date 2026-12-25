@@ -706,6 +706,8 @@ add_test(NAME verify_system_continuous_state_advancer
 add_executable(verify_advance_with_constraints
     integrators/verify_advance_with_constraints.cc)
 orvd_configure_first_party_target(verify_advance_with_constraints)
+target_include_directories(verify_advance_with_constraints
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/integrators/src)
 target_link_libraries(verify_advance_with_constraints PRIVATE orvd_integrators)
 add_test(NAME verify_advance_with_constraints COMMAND verify_advance_with_constraints)
 

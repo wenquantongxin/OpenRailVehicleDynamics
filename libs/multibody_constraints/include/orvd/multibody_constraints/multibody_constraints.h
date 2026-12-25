@@ -2,6 +2,7 @@
 
 #include <Eigen/Dense>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,6 +28,9 @@ class ConstraintWorkspace final {
   public:
     explicit ConstraintWorkspace(const MultibodyConstraints& constraints);
 
+    // Same motion, separate workspaces. Shares only the geometry established at the start.
+    void ShareStartFrom(const ConstraintWorkspace& source) { start_ = source.start_; }
+
     // g, in metres, or in radians to first order.
     [[nodiscard]] const Eigen::VectorXd& position_errors() const { return position_errors_; }
     // J, with dg/dt = J v.
@@ -51,9 +55,11 @@ class ConstraintWorkspace final {
         // Of S, where v^T S v adds up the squared speeds of all bodies, one radian counted as a
         // metre.
         Eigen::LLT<Eigen::MatrixXd> squared_speeds;
-        // Of the weakest combination of equations: how fast it changes for bodies of unit speed.
-        double weakest{};
+        int count{};
+        double weakest{};  // Of the independent combinations.
+        Eigen::MatrixXd constant_directions;  // A system of coordinate couplings alone.
         [[nodiscard]] double EquationScale(Eigen::MatrixXd motion) const;
+        [[nodiscard]] Eigen::MatrixXd Measure(const Eigen::MatrixXd& jacobian) const;
     };
 
     Eigen::VectorXd position_errors_, acceleration_biases_, multipliers_;
@@ -70,7 +76,20 @@ class ConstraintWorkspace final {
     Eigen::LLT<Eigen::MatrixXd> mass_factor_;
     Eigen::HouseholderQR<Eigen::MatrixXd> orthogonal_;   // Of the weighted Jacobian.
     Eigen::RowVectorXd weighted_sizes_, reflection_products_;
-    IndependenceAtStart start_;
+    std::shared_ptr<const IndependenceAtStart> start_;
+    bool reduced() const { return start_ && start_->count < velocity_jacobian_.rows(); }
+    Eigen::JacobiSVD<Eigen::MatrixXd> directions_;
+    Eigen::MatrixXd combinations_;  // S K, from independent to stated multipliers.
+    Eigen::VectorXd independent_multipliers_;
+};
+
+// At the closed position queried. The row norms in the discarded space are independent of its
+// choice of basis. Adding any combination of the columns of idle_multipliers to the workspace
+// multipliers changes no generalized load. A coupling uses its normalized equation here too.
+struct EquationIndependence {
+    int independent_count;
+    Eigen::VectorXd idle_shares;
+    Eigen::MatrixXd idle_multipliers;
 };
 
 // What the first frame's body does to the second's, about the origin of the second frame: the
@@ -107,8 +126,9 @@ using CoordinateOwner =
 //     vdot = vdot_free + M^-1 J^T lambda,    J vdot + Jdot v = 0,
 //
 // where vdot_free comes from all other loads. Positions and velocities are brought back to where
-// the constraints allow them by the change that takes the least kinetic energy. All equations have
-// to be independent of one another and of what the joints already ensure.
+// the constraints allow them by the change that takes the least kinetic energy. An equation can
+// repeat what the joints ensure or what other equations hold only if every declaration involved
+// allows it. Establish the start before using such constraints in a motion or for its loads.
 class MultibodyConstraints final {
   public:
     // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
@@ -153,11 +173,16 @@ class MultibodyConstraints final {
                                        multibody_model::MultibodyEvaluationContext& context,
                                        ConstraintWorkspace& workspace) const;
 
-    // Throws std::invalid_argument naming the equations that are not independent, or hardly so, at
-    // the closed position in `context`, where a motion starts. The workspace keeps this start as
-    // the measure for later positions.
-    void RequireIndependentEquations(const multibody_model::MultibodyEvaluationContext& context,
+    // Establish the number of independent equations and the geometry against which to measure
+    // later positions. Probes nearby closed positions when some equations repeat others, leaving
+    // the stated position and velocity intact. Throws std::invalid_argument for repetitions without
+    // permission, ambiguous counts and singular starts. AssemblePositions does this on success.
+    void RequireIndependentEquations(multibody_model::MultibodyEvaluationContext& context,
                                      ConstraintWorkspace& workspace) const;
+
+    [[nodiscard]] EquationIndependence ExamineIndependence(
+        const multibody_model::MultibodyEvaluationContext& context,
+        ConstraintWorkspace& workspace) const;
 
     // --- Moving on ---
 
@@ -171,7 +196,10 @@ class MultibodyConstraints final {
     // constraint forces change, and leaves the multipliers in the workspace. The state may be a
     // trial state that is not quite closed.
     //
-    // Throws ConstraintFailure where the equations are not independent.
+    // With repetitions this uses the combinations strongest in the starting geometry and gives
+    // the least norm of the multipliers divided by their equation scales. At a trial state the
+    // acceleration need only meet those combinations. Throws ConstraintFailure if they cannot
+    // be distinguished from the discarded ones.
     void ApplyConstraintForces(
         const multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace,
         Eigen::Ref<Eigen::VectorXd> generalized_velocity_derivatives) const;
@@ -266,6 +294,7 @@ class MultibodyConstraints final {
     struct ResolvedConstraint {
         ResolvedEquations equations;
         EquationRows rows;
+        bool may_be_redundant;
     };
 
     // One visit per declaration, with all its rows together in declaration order.
@@ -275,6 +304,8 @@ class MultibodyConstraints final {
             std::visit([&](const auto& equations) { action(equations, constraint.rows); },
                        constraint.equations);
     }
+
+    using IndependenceAtStart = ConstraintWorkspace::IndependenceAtStart;
 
     // Resolve appends the equation names in the order in which CalcRows fills their rows.
     ResolvedFramePair Resolve(FramePairConstraint stated,
@@ -287,7 +318,7 @@ class MultibodyConstraints final {
                           std::vector<Eigen::Vector3d>& points) const;
     void SetEquationScales(const ResolvedFramePair& pair, EquationRows rows,
                            const multibody_model::MultibodyEvaluationContext& context,
-                           ConstraintWorkspace& workspace) const;
+                           ConstraintWorkspace& workspace, IndependenceAtStart& start) const;
     [[nodiscard]] ConstraintReaction CalcReaction(
         const ResolvedFramePair& pair, const multibody_model::MultibodyEvaluationContext& context,
         const Eigen::Ref<const Eigen::VectorXd>& multipliers) const;
@@ -306,7 +337,7 @@ class MultibodyConstraints final {
                           std::vector<Eigen::Vector3d>& points) const;
     void SetEquationScales(const ResolvedDistance& link, EquationRows rows,
                            const multibody_model::MultibodyEvaluationContext& context,
-                           ConstraintWorkspace& workspace) const;
+                           ConstraintWorkspace& workspace, IndependenceAtStart& start) const;
     [[nodiscard]] ConstraintReaction CalcReaction(
         const ResolvedDistance& link, const multibody_model::MultibodyEvaluationContext& context,
         const Eigen::Ref<const Eigen::VectorXd>& multipliers) const;
@@ -325,7 +356,7 @@ class MultibodyConstraints final {
                           std::vector<Eigen::Vector3d>&) const {}
     void SetEquationScales(const ResolvedCoupling& coupling, EquationRows rows,
                            const multibody_model::MultibodyEvaluationContext& context,
-                           ConstraintWorkspace& workspace) const;
+                           ConstraintWorkspace& workspace, IndependenceAtStart& start) const;
 
     // Departures of the measured Jacobian from quadratic interpolation over a step.
     [[nodiscard]] double EstimateTurnRemainder(
@@ -351,8 +382,11 @@ class MultibodyConstraints final {
         const ConstraintEnd& first, const ConstraintEnd& second,
         const Eigen::Vector3d& first_point_in_world, const Eigen::Vector3d& second_point_in_world,
         ConstraintWorkspace& workspace) const;
-    void FactorResponse(const multibody_model::MultibodyEvaluationContext& context,
-                        ConstraintWorkspace& workspace) const;
+    // Returns the equation directions used in a reduced solve, or nullptr for a full one.
+    // A change of velocities alone leaves these directions and their checks valid.
+    const Eigen::MatrixXd* FactorResponse(
+        const multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace,
+        bool closed = false) const;
     // From the equation rates, the multipliers and the velocity change M^-1 J^T lambda.
     void SolveResponse(ConstraintWorkspace& workspace) const;
     // Moves the positions by the velocity change of the workspace, taken for one unit of time. A
@@ -371,8 +405,23 @@ class MultibodyConstraints final {
     bool CloseByFollowers(const std::vector<int>& following,
                           multibody_model::MultibodyEvaluationContext& context,
                           ConstraintWorkspace& workspace) const;
-    // The Jacobian with every row measured by the motion it could hold at the start.
-    [[nodiscard]] static Eigen::MatrixXd MeasureJacobian(const ConstraintWorkspace& workspace);
+    [[nodiscard]] std::shared_ptr<const IndependenceAtStart> MeasureStart(
+        const multibody_model::MultibodyEvaluationContext& context,
+        ConstraintWorkspace& workspace) const;
+    void EstablishStart(multibody_model::MultibodyEvaluationContext& context,
+                        ConstraintWorkspace& workspace,
+                        std::shared_ptr<const IndependenceAtStart> start) const;
+    void CheckNearbyPositions(multibody_model::MultibodyEvaluationContext& context,
+                              ConstraintWorkspace& workspace,
+                              const Eigen::MatrixXd& start_directions) const;
+    void RequireSeparation(const Eigen::VectorXd& values, const Eigen::MatrixXd& directions,
+                           int count, bool closed) const;
+    void RequirePermission(const Eigen::MatrixXd& directions, int count) const;
+    [[nodiscard]] const Eigen::MatrixXd& EquationDirections(ConstraintWorkspace& workspace,
+                                                            bool closed) const;
+    void RequireCompatibleMotion(const multibody_model::MultibodyEvaluationContext& context,
+                                 ConstraintWorkspace& workspace, const Eigen::MatrixXd& directions,
+                                 bool probing = false) const;
     [[nodiscard]] Eigen::MatrixXd MeasureJacobianAt(
         const Eigen::Ref<const Eigen::VectorXd>& positions,
         multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const;
@@ -386,6 +435,7 @@ class MultibodyConstraints final {
     std::vector<ResolvedConstraint> constraints_;
     std::vector<std::size_t> distance_indices_;
     std::size_t coupling_count_{};
+    bool has_permission_{};
     std::vector<std::string> equation_names_;  // "coupler_pin along x"
 };
 

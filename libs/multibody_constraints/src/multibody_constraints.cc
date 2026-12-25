@@ -52,10 +52,15 @@ MultibodyConstraints::MultibodyConstraints(const MultibodyModel& model,
     constraints_.reserve(constraints.size());
     for (Constraint& declaration : constraints) {
         const int first = equation_count();
-        auto equations = std::visit(
-            [&](auto& stated) -> ResolvedEquations { return Resolve(std::move(stated), *context); },
+        std::visit(
+            [&](auto& stated) {
+                const bool permitted = stated.may_be_redundant;
+                auto equations = Resolve(std::move(stated), *context);
+                constraints_.push_back(
+                    {std::move(equations), {first, equation_count() - first}, permitted});
+                has_permission_ |= permitted;
+            },
             declaration);
-        constraints_.push_back({std::move(equations), {first, equation_count() - first}});
     }
 }
 
@@ -133,8 +138,9 @@ void MultibodyConstraints::CalcRelativeJacobians(
 // With M = L L^T and L^-1 J^T = Q R, the response of the equations to the multipliers is
 // J M^-1 J^T = R^T R. It is never formed: of a light part between heavy ones it would keep half the
 // digits.
-void MultibodyConstraints::FactorResponse(const MultibodyEvaluationContext& context,
-                                          ConstraintWorkspace& workspace) const {
+const MatrixXd* MultibodyConstraints::FactorResponse(const MultibodyEvaluationContext& context,
+                                                     ConstraintWorkspace& workspace,
+                                                     bool closed) const {
     // Everything here is weighed with this inertia. It has to be the one that the motion without
     // constraints is calculated with.
     model_->CalcGeneralizedMassMatrix(context, workspace.mass_matrix_);
@@ -143,12 +149,35 @@ void MultibodyConstraints::FactorResponse(const MultibodyEvaluationContext& cont
         throw std::runtime_error(
             "multibody constraints: masses differ so much that the mass matrix has lost digits it "
             "cannot do without");
-    workspace.weighted_jacobian_ = workspace.velocity_jacobian_.transpose();
+    const auto* directions = workspace.reduced() ? &EquationDirections(workspace, closed) : nullptr;
+    if (directions) {
+        // H = K^T S J. Factor L^-1 H^T exactly as for the original rows. The masses have
+        // no say in choosing K, even where a body is much lighter than its neighbours.
+        const auto& start = *workspace.start_;
+        if (start.count == 0) return directions;
+        workspace.combinations_ =
+            start.equation_scales.asDiagonal() * directions->leftCols(start.count);
+        workspace.weighted_jacobian_.noalias() =
+            workspace.velocity_jacobian_.transpose() * workspace.combinations_;
+    } else {
+        workspace.weighted_jacobian_ = workspace.velocity_jacobian_.transpose();
+    }
     workspace.mass_factor_.matrixL().solveInPlace(workspace.weighted_jacobian_);
     workspace.weighted_sizes_ = workspace.weighted_jacobian_.colwise().norm();
     workspace.orthogonal_.compute(workspace.weighted_jacobian_);
     // Reject an equation that can hardly change or adds nothing to the rows before it.
     constexpr double kNegligible = 1e-12;
+    if (directions) {
+        const auto diagonal = workspace.orthogonal_.matrixQR().diagonal().cwiseAbs();
+        for (Eigen::Index i = 0; i < diagonal.size(); ++i)
+            if (!(diagonal[i] > kNegligible * workspace.weighted_sizes_[i]))
+                throw ConstraintFailure(std::format(
+                    "multibody constraints: the loads on {} cannot be determined reliably at "
+                    "this position. Check the masses and inertias or use a starting position "
+                    "farther from a singularity",
+                    NameEquations(directions->col(i))));
+        return directions;
+    }
     for (Eigen::Index row = 0; row < equation_count(); ++row)
         if (row >= workspace.weighted_jacobian_.rows() ||
             !(workspace.velocity_jacobian_.row(row).norm() >
@@ -159,20 +188,32 @@ void MultibodyConstraints::FactorResponse(const MultibodyEvaluationContext& cont
                 std::format("multibody constraints: at this position '{}' says no more than other "
                             "equations and the joints do",
                             equation_names_[static_cast<std::size_t>(row)]));
+    return nullptr;
 }
 
 void MultibodyConstraints::SolveResponse(ConstraintWorkspace& workspace) const {
-    const Eigen::Index count = equation_count();
+    const bool reduced = workspace.reduced();
+    const Eigen::Index count = reduced ? workspace.start_->count : equation_count();
+    if (count == 0) {
+        workspace.velocity_change_.setZero();
+        workspace.multipliers_.setZero();
+        return;
+    }
     const auto upper =
         workspace.orthogonal_.matrixQR().topRows(count).triangularView<Eigen::Upper>();
-    workspace.multipliers_ = workspace.equation_rates_;
-    upper.transpose().solveInPlace(workspace.multipliers_);
+    auto& loads = reduced ? workspace.independent_multipliers_ : workspace.multipliers_;
+    if (reduced)
+        loads.noalias() = workspace.combinations_.transpose() * workspace.equation_rates_;
+    else
+        loads = workspace.equation_rates_;
+    upper.transpose().solveInPlace(loads);
     workspace.velocity_change_.setZero();
-    workspace.velocity_change_.head(count) = workspace.multipliers_;
+    workspace.velocity_change_.head(count) = loads;
     workspace.orthogonal_.householderQ().applyThisOnTheLeft(workspace.velocity_change_,
                                                             workspace.reflection_products_);
     workspace.mass_factor_.matrixU().solveInPlace(workspace.velocity_change_);
-    upper.solveInPlace(workspace.multipliers_);
+    upper.solveInPlace(loads);
+    if (reduced) workspace.multipliers_.noalias() = workspace.combinations_ * loads;
 }
 
 void MultibodyConstraints::ApplyConstraintForces(
@@ -242,7 +283,7 @@ void MultibodyConstraints::MovePositions(MultibodyEvaluationContext& context,
 void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
                                            ConstraintWorkspace& workspace) const {
     CalcEquations(context, workspace);
-    FactorResponse(context, workspace);
+    const auto* directions = FactorResponse(context, workspace, true);
     VectorXd velocities = context.generalized_velocities();
     // Of large velocities rounding leaves more than there need be, which a second pass takes out.
     for (int pass = 0; pass < 2; ++pass) {
@@ -251,6 +292,7 @@ void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
         velocities += workspace.velocity_change_;
     }
     model_->SetGeneralizedVelocities(&context, velocities);
+    if (directions) RequireCompatibleMotion(context, workspace, *directions);
 }
 
 std::vector<ConstraintReaction> MultibodyConstraints::CalcReactions(

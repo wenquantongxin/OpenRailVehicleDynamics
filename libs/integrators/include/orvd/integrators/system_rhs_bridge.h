@@ -76,8 +76,8 @@ class SystemRhsBridge final : public ContinuousStateRhs {
         const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
         Eigen::Ref<Eigen::VectorXd> state_time_derivatives) override;
 
-    /// Whether the system has constraints. Before the first correction the owner of the trial
-    /// context has to call CompiledSystemPlan::RequireIndependentConstraints with it.
+    /// Whether the system has constraints. Before the first evaluation, establish the start
+    /// with CompiledSystemPlan::RequireIndependentConstraints and synchronize from that context.
     [[nodiscard]] bool corrects_step_ends() const override;
     void CalcStepEndCorrection(
         const Eigen::Ref<const Eigen::VectorXd>& step_start_state,

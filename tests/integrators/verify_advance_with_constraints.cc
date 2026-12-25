@@ -1,5 +1,4 @@
-// Systems with constraints, from their loads to the end of an advance: a geared pendulum,
-// a four-bar linkage and a parallelogram at its dead point.
+// Constrained advances of the geared pendulum, four-bar linkages and rectangular Bricard.
 
 #include <algorithm>
 #include <array>
@@ -13,6 +12,8 @@
 #include <variant>
 #include <vector>
 
+#include "../multibody_constraints/rectangular_bricard.h"
+#include "cvode_continuous_state_advancer.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -425,6 +426,61 @@ void CheckDeadPoint() {
                "at the rate that its energy gives");
 }
 
+void CheckRectangularBricard() {
+    orvd::multibody_constraints::tests::RectangularBricard loop(2);
+    const MultibodyConstraints constraints(loop.model, {loop.closure});
+    const SystemAssemblyDescription description(loop.model, {}, &constraints);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    const auto accepted = system.CreateDefaultRuntimeContext(0.0);
+    const auto component =
+        system.GetMultibodyComponentView(*accepted, system.multibody_component());
+    constexpr double relative = 1e-8;
+    const ContinuousStateErrorTolerances tolerances(relative, VectorXd::Constant(10, 1e-10));
+    const SystemIntegrationConfiguration integration{CvodeBdf5Configuration{tolerances}};
+    SystemContinuousStateAdvancer motion(system, plan, *accepted, integration,
+                                          NoCallTimeAppliedForces{});
+    motion.AdvanceTo(0.2);
+    motion.SynchronizeAfterAcceptedContextChange();
+    motion.AdvanceTo(0.4);
+
+    // A replay context inherits the start, even when created well into the motion.
+    auto replay = system.CreateDefaultRuntimeContext(0.0);
+    system.CopyContextLocalData(*accepted, *replay);
+    VectorXd state(10), derivative(10), replayed(10);
+    system.CopyContinuousState(*accepted, state);
+    system.SetTimeAndContinuousState(*replay, accepted->time_seconds(), state);
+    plan.CalcStateTimeDerivatives(*accepted, derivative);
+    plan.CalcStateTimeDerivatives(*replay, replayed);
+    const auto other = system.GetMultibodyComponentView(*replay, system.multibody_component());
+    const auto& workspace = *component.constraint_workspace();
+    ExpectNear((derivative - replayed).norm(), 0.0, 1e-12, "Bricard: accelerations on replay");
+    ExpectNear((workspace.multipliers() - other.constraint_workspace()->multipliers()).norm(),
+               0.0, 1e-12, "Bricard: the same load distribution on replay");
+
+    // Advance one accepted step at a time to inspect the actual endpoints, not interpolated ones.
+    SystemRhsBridge rhs(system, plan, *replay, NoCallTimeAppliedForces{});
+    CvodeContinuousStateAdvancer steps(rhs, accepted->time_seconds(), state, tolerances,
+                                      orvd::integrators::internal::MaximumBdfOrder::kFifth);
+    double largest_gap = 0.0, largest_rate = 0.0;
+    while (true) {
+        const auto step = steps.AdvanceOneInternalStepToward(2.0, state);
+        system.SetTimeAndContinuousState(*accepted, step.end_time_seconds, state);
+        constraints.CalcEquations(component.context(), *component.constraint_workspace());
+        const VectorXd rates = workspace.velocity_jacobian() * accepted->generalized_velocities();
+        if (!workspace.position_errors().allFinite() || !rates.allFinite()) {
+            Expect(false, "Bricard: non-finite endpoint");
+            return;
+        }
+        largest_gap = std::max(largest_gap, workspace.position_errors().norm());
+        largest_rate = std::max(largest_rate, rates.norm());
+        if (step.reached_stop) break;
+    }
+    Expect(largest_gap < 3e-13 && largest_rate < 1e-12,
+           "Bricard: all five equations hold at every accepted step");
+    Expect(state.head(5).norm() > 0.1, "Bricard moves despite its fifth equation");
+}
+
 void CheckRefusals() {
     FourBar linkage(kCrankAndRocker);
     linkage.Start(0.4, 1.0);
@@ -444,6 +500,7 @@ int main() {
     CheckOneTurn();
     CheckLoads();
     CheckDeadPoint();
+    CheckRectangularBricard();
     CheckRefusals();
     if (failure_count == 0) std::printf("PASS advance with constraints\n");
     return failure_count == 0 ? 0 : 1;

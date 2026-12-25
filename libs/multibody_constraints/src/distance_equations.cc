@@ -109,11 +109,12 @@ void MultibodyConstraints::AppendHeldPoints(const ResolvedDistance& link, int bo
 
 void MultibodyConstraints::SetEquationScales(const ResolvedDistance& link, EquationRows rows,
                                              const MultibodyEvaluationContext& context,
-                                             ConstraintWorkspace& workspace) const {
+                                             ConstraintWorkspace& workspace,
+                                             IndependenceAtStart& start) const {
     const auto line = CalcLine(*model_, context, link.stated, false);
     CalcRelativeJacobians(context, link.first, link.second, line.first, line.second, workspace);
-    workspace.start_.equation_scales[rows.first] =
-        workspace.start_.EquationScale(workspace.relative_point_jacobian_);
+    start.equation_scales[rows.first] =
+        start.EquationScale(workspace.relative_point_jacobian_);
 }
 
 ConstraintReaction MultibodyConstraints::CalcReaction(

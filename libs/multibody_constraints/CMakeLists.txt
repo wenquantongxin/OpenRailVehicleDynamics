@@ -8,7 +8,8 @@ add_library(orvd_multibody_constraints STATIC
     src/distance_equations.cc
     src/frame_pair_equations.cc
     src/independence.cc
-    src/multibody_constraints.cc)
+    src/multibody_constraints.cc
+    src/redundancy.cc)
 orvd_configure_first_party_target(orvd_multibody_constraints)
 target_include_directories(orvd_multibody_constraints
     PUBLIC
