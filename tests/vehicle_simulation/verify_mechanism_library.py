@@ -401,8 +401,65 @@ def check_pantograph(project, samples, reactions):
     assert max(last_half_second) - min(last_half_second) < 0.02, "the pantograph does not settle"
 
 
+def check_orthogonal_sliders(project, samples, reactions):
+    """The angle on the circle (x, z) = L (cos, sin) stays regular past either guide."""
+    model = project["model"]
+    mechanics = model["vehicle_definition"]
+    bodies = named(mechanics["rigid_bodies"])
+    along_x, along_z = "horizontal_slider", "vertical_slider"
+    mx, mz = (bodies[name]["mass_kilograms"] for name in (along_x, along_z))
+    gravity = project["run"]["gravitational_acceleration_meters_per_second_squared"]
+    link, = mechanics["constraints"]
+    length = link["distance_meters"]
+    start = named(model["initial_state"]["prismatic_joints"], "joint_name")
+    horizontal, vertical = start["horizontal_guide"], start["vertical_guide"]
+    x0, z0 = (guide["displacement_meters"] for guide in (horizontal, vertical))
+    vx0, vz0 = (guide["linear_rate_meters_per_second"] for guide in (horizontal, vertical))
+    angle = math.atan2(z0, x0)
+    rate = (x0 * vz0 - z0 * vx0) / length**2
+    energy = (mx * vx0**2 + mz * vz0**2) / 2 - mz * gravity * z0
+
+    def rates(state):
+        theta, omega = state
+        c, s = math.cos(theta), math.sin(theta)
+        return omega, (mz * gravity * c / length - (mx - mz) * s * c * omega**2) / (
+            mx * s**2 + mz * c**2)
+
+    times = [sample["time_seconds"] for sample in samples]
+    states = integrate(rates, [angle, rate], times)
+    on_vertical = 1 if link["second_frame_name"] == along_z else -1
+    coordinates, axial_forces = [], []
+    for sample, (theta, omega), force in zip(samples, states, reactions[link["name"]], strict=True):
+        x, z = length * math.cos(theta), length * math.sin(theta)
+        a, _, va, _ = motion(sample, along_x)
+        b, _, vb, _ = motion(sample, along_z)
+        coordinates.append((a[0], b[2]))
+        # Over two turns phase drift affects positions, rates and forces alike. Also check the
+        # distance, its rate and the force balance at the measured state without that drift.
+        assert math.dist(a, [x, 0, 0]) < 5e-6 and math.dist(b, [0, 0, z]) < 5e-6
+        assert math.dist(va, [-z * omega, 0, 0]) < 3e-5 and math.dist(vb, [0, 0, x * omega]) < 3e-5
+        assert abs(math.dist(a, b) - length) < 1e-12 and abs(a[0] * va[0] + b[2] * vb[2]) < 1e-12
+        measured = (mx * va[0]**2 + mz * vb[2]**2) / 2 - mz * gravity * b[2]
+        assert abs(measured - energy) < 1e-5, "energy of both sliders"
+        # Differentiate x² + z² = L² twice and balance the forces along the two guides.
+        # The force on the vertical slider points along (-x, 0, z) in compression.
+        axial = -length * ((length * omega)**2 + gravity * z) / (x**2 / mx + z**2 / mz)
+        expected = [-x * axial / length, 0, z * axial / length]
+        actual = [on_vertical * force[f"force_{axis}_newtons"] for axis in "xyz"]
+        assert math.dist(actual, expected) < 5e-4
+        assert all(force[f"torque_{axis}_newton_metres"] == 0 for axis in "xyz")
+        measured_axial = (b[2] * actual[2] - a[0] * actual[0]) / length
+        axial_forces.append(measured_axial)
+        balance = (va[0]**2 + vb[2]**2 + gravity * b[2]
+                   + measured_axial * (a[0]**2 / mx + b[2]**2 / mz) / length)
+        assert abs(balance) < 1e-10, "force balance along both guides"
+    for values in (*zip(*coordinates), axial_forces):
+        assert min(values) < 0 < max(values), "pass both guides and both pull and push"
+
+
 CHECKS = {"double_pendulum": check_double_pendulum, "thrown_wing_nut": check_thrown_wing_nut,
-          "spring_four_bar": check_spring_four_bar, "pantograph": check_pantograph}
+          "spring_four_bar": check_spring_four_bar, "pantograph": check_pantograph,
+          "orthogonal_sliders": check_orthogonal_sliders}
 
 
 def main():

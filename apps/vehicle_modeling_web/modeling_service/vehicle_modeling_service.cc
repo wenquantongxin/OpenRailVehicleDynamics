@@ -68,6 +68,7 @@
 //                  reference_frame_linear_bushing,
 //                  point_to_point_linear_spring_damper,
 //                  point_to_point_hysteretic_spring, frame_pair_constraint,
+//                  distance_constraint,
 //                  contact_carrier, contact_interface, tyre_road_contact,
 //                  active_torque_couple, visual_box, visual_cylinder,
 //                  visual_sphere, visual_axes

@@ -143,6 +143,7 @@ struct AssemblyNames {
         VisitMechanicalJointFamilies([&](auto member) { declare_family(member, joints); });
         // Their forces are listed with those of the joints.
         declare_family(&cfg::VehicleDefinition::frame_pair_constraints, joints);
+        declare_family(&cfg::VehicleDefinition::distance_constraints, joints);
         VisitMechanicalForceFamilies([&](auto member) { declare_family(member, forces); });
         declare_family(&cfg::VehicleDefinition::tyre_road_contacts, tyres);
         if (const auto& contact = definition.wheel_rail_contact_declaration) {
@@ -233,7 +234,13 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
             }
         }
     });
-    for (auto& constraint : std::exchange(mechanics.frame_pair_constraints, {})) {
+    if (!mechanics.HasConstraints()) return has_records;
+    // Source orders are local to an instance. Append its connections in that order, with
+    // consecutive numbers in the shared list so they cannot interleave with earlier instances.
+    cfg::VehicleDefinition local;
+    std::size_t next_connection =
+        connections.frame_pair_constraints.size() + connections.distance_constraints.size();
+    cfg::VisitConstraintsInOrder(mechanics, [&](auto constraint) {
         const bool connects_descendants = constraint.first_frame_name.contains('/') ||
                                           constraint.second_frame_name.contains('/');
         constraint.name = SubsystemObjectAddress(path, constraint.name);
@@ -243,13 +250,18 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
         };
         constraint.first_frame_name = end(constraint.first_frame_name, "first_frame_name");
         constraint.second_frame_name = end(constraint.second_frame_name, "second_frame_name");
-        if (connects_descendants) {
-            connections.frame_pair_constraints.push_back(std::move(constraint));
-        } else {
+        auto& destination = connects_descendants ? connections : local;
+        if (connects_descendants)
+            constraint.constraint_order = next_connection++;
+        else
             has_records = true;
-            mechanics.frame_pair_constraints.push_back(std::move(constraint));
-        }
-    }
+        if constexpr (requires { constraint.distance_meters; })
+            destination.distance_constraints.push_back(std::move(constraint));
+        else
+            destination.frame_pair_constraints.push_back(std::move(constraint));
+    });
+    mechanics.frame_pair_constraints = std::move(local.frame_pair_constraints);
+    mechanics.distance_constraints = std::move(local.distance_constraints);
     return has_records;
 }
 

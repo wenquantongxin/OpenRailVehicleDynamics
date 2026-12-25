@@ -1,9 +1,11 @@
 #pragma once
 
 #include <Eigen/Dense>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -14,6 +16,9 @@
 namespace orvd::multibody_constraints {
 
 class MultibodyConstraints;
+namespace internal {
+struct BodyMotion;
+}
 
 // The constraint equations g(q) = 0 at one state, one row each, and storage for solving them that
 // is reused from one state to the next. It also keeps how the equations stood where the motion
@@ -47,6 +52,7 @@ class ConstraintWorkspace final {
         Eigen::LLT<Eigen::MatrixXd> squared_speeds;
         // Of the weakest combination of equations: how fast it changes for bodies of unit speed.
         double weakest{};
+        [[nodiscard]] double EquationScale(Eigen::MatrixXd motion) const;
     };
 
     Eigen::VectorXd position_errors_, acceleration_biases_, multipliers_;
@@ -55,6 +61,7 @@ class ConstraintWorkspace final {
     Eigen::VectorXd largest_row_sizes_;  // Jacobian row sizes in the most responsive direction.
 
     Eigen::VectorXd zero_velocity_derivatives_, equation_rates_, velocity_change_, positions_;
+    std::vector<Eigen::Vector3d> lines_at_step_end_;
     Eigen::MatrixXd body_angular_accelerations_, body_origin_accelerations_;  // 3 x bodies
     Eigen::MatrixXd angular_jacobian_, point_jacobian_;                       // 3 x velocities
     Eigen::MatrixXd relative_angular_jacobian_, relative_point_jacobian_;
@@ -97,7 +104,8 @@ using CoordinateOwner =
 class MultibodyConstraints final {
   public:
     // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
-    // or, naming the constraint, when its frames belong to one body or it holds nothing.
+    // or, naming the constraint, when its frames belong to one body, it holds nothing or its
+    // distance is not finite and positive.
     MultibodyConstraints(const multibody_model::MultibodyModel& model,
                          std::vector<Constraint> constraints);
 
@@ -145,7 +153,9 @@ class MultibodyConstraints final {
 
     // --- Moving on ---
 
-    // Fills in the errors, the Jacobian and the biases at the state in `context`.
+    // Fills in the errors, the Jacobian and the biases at the state in `context`. A distance
+    // constraint whose two origins coincide throws ConstraintFailure here and StartOffConstraints
+    // when assembling the stated positions.
     void CalcEquations(const multibody_model::MultibodyEvaluationContext& context,
                        ConstraintWorkspace& workspace) const;
 
@@ -209,7 +219,11 @@ class MultibodyConstraints final {
         ConstraintEnd first, second;
         int translation_count;
     };
-    using ResolvedEquations = std::variant<ResolvedFramePair>;
+    struct ResolvedDistance {
+        DistanceConstraint stated;
+        ConstraintEnd first, second;
+    };
+    using ResolvedEquations = std::variant<ResolvedFramePair, ResolvedDistance>;
     struct EquationRows {
         int first, count;
     };
@@ -245,16 +259,50 @@ class MultibodyConstraints final {
                             const multibody_model::MultibodyEvaluationContext& context,
                             const ConstraintReaction& reaction,
                             std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
-    // Estimated departure of the measured Jacobian from quadratic interpolation over this step.
-    [[nodiscard]] double EstimateJacobianRemainder(
+
+    ResolvedDistance Resolve(DistanceConstraint stated,
+                             const multibody_model::MultibodyEvaluationContext& context);
+    void CalcRows(const ResolvedDistance& link, EquationRows rows,
+                  const multibody_model::MultibodyEvaluationContext& context,
+                  ConstraintWorkspace& workspace, bool assembling) const;
+    void AppendHeldPoints(const ResolvedDistance& link, int body_index,
+                          const multibody_model::MultibodyEvaluationContext& context,
+                          std::vector<Eigen::Vector3d>& points) const;
+    void SetEquationScales(const ResolvedDistance& link, EquationRows rows,
+                           const multibody_model::MultibodyEvaluationContext& context,
+                           ConstraintWorkspace& workspace) const;
+    [[nodiscard]] ConstraintReaction CalcReaction(
+        const ResolvedDistance& link, const multibody_model::MultibodyEvaluationContext& context,
+        const Eigen::Ref<const Eigen::VectorXd>& multipliers) const;
+    void AppendBodyWrenches(const ResolvedDistance& link,
+                            const multibody_model::MultibodyEvaluationContext& context,
+                            const ConstraintReaction& reaction,
+                            std::vector<multibody_model::AppliedBodyWrench>& body_wrenches) const;
+
+    // Departures of the measured Jacobian from quadratic interpolation over a step.
+    [[nodiscard]] double EstimateTurnRemainder(
         multibody_model::MultibodyEvaluationContext& context,
         const Eigen::Ref<const Eigen::VectorXd>& from) const;
+    [[nodiscard]] Eigen::Vector3d LineOfActionAt(
+        const multibody_model::MultibodyEvaluationContext& context, std::size_t index) const;
+    void RecordStepEndLines(const multibody_model::MultibodyEvaluationContext& context,
+                            ConstraintWorkspace& workspace) const;
+    [[nodiscard]] double EstimateDirectionRemainder(
+        const Eigen::Ref<const Eigen::VectorXd>& from, const Eigen::VectorXd& to,
+        const Eigen::MatrixXd& start, const Eigen::MatrixXd& middle, const Eigen::MatrixXd& end,
+        multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const;
 
-    // How the second body moves against the first at the same point in space.
-    void CalcRelativeJacobians(const multibody_model::MultibodyEvaluationContext& context,
-                               const ConstraintEnd& first, const ConstraintEnd& second,
-                               const Eigen::Vector3d& point_in_world,
-                               ConstraintWorkspace& workspace) const;
+    [[nodiscard]] std::pair<ConstraintEnd, ConstraintEnd> ResolveEnds(
+        multibody_model::FrameHandle first, multibody_model::FrameHandle second,
+        const std::string& name, const multibody_model::MultibodyEvaluationContext& context) const;
+    [[nodiscard]] internal::BodyMotion CalcBodyMotion(
+        const ConstraintEnd& end, const multibody_model::MultibodyEvaluationContext& context,
+        const ConstraintWorkspace& workspace) const;
+    void CalcRelativeJacobians(
+        const multibody_model::MultibodyEvaluationContext& context,
+        const ConstraintEnd& first, const ConstraintEnd& second,
+        const Eigen::Vector3d& first_point_in_world, const Eigen::Vector3d& second_point_in_world,
+        ConstraintWorkspace& workspace) const;
     void FactorResponse(const multibody_model::MultibodyEvaluationContext& context,
                         ConstraintWorkspace& workspace) const;
     // From the equation rates, the multipliers and the velocity change M^-1 J^T lambda.
@@ -277,6 +325,9 @@ class MultibodyConstraints final {
                           ConstraintWorkspace& workspace) const;
     // The Jacobian with every row measured by the motion it could hold at the start.
     [[nodiscard]] static Eigen::MatrixXd MeasureJacobian(const ConstraintWorkspace& workspace);
+    [[nodiscard]] Eigen::MatrixXd MeasureJacobianAt(
+        const Eigen::Ref<const Eigen::VectorXd>& positions,
+        multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const;
     // Those with a large part in a combination of equations.
     [[nodiscard]] std::string NameEquations(const Eigen::VectorXd& combination) const;
     // Those beyond the limit, with their errors.
@@ -285,6 +336,7 @@ class MultibodyConstraints final {
 
     const multibody_model::MultibodyModel* model_;
     std::vector<ResolvedConstraint> constraints_;
+    std::vector<std::size_t> distance_indices_;
     std::vector<std::string> equation_names_;  // "coupler_pin along x"
 };
 

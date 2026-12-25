@@ -29,6 +29,12 @@ double CalcWeakest(const MatrixXd& rows) {
 
 }  // namespace
 
+double ConstraintWorkspace::IndependenceAtStart::EquationScale(MatrixXd motion) const {
+    squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(motion);
+    const double fastest = motion.jacobiSvd().singularValues()[0];
+    return fastest > 1e-8 ? 1.0 / fastest : 1.0;
+}
+
 void MultibodyConstraints::RequireIndependentEquations(const MultibodyEvaluationContext& context,
                                                        ConstraintWorkspace& workspace) const {
     CalcEquations(context, workspace);
@@ -91,15 +97,17 @@ void MultibodyConstraints::CloseStateReachedFrom(
     if (!(CalcWeakest(end) > kClosestStepEnd * workspace.start_.weakest))
         throw ConstraintFailure("multibody constraints: a step ends next to a singular position");
 
-    const double remainder = EstimateJacobianRemainder(context, closed_positions);
-    const auto measure_at = [&](const VectorXd& positions) {
-        model_->SetGeneralizedPositions(&context, positions);
-        CalcEquations(context, workspace);
-        return MeasureJacobian(workspace);
-    };
-    const MatrixXd middle = measure_at(0.5 * (closed_positions + closed));
-    if (!(remainder <= 0.4 * CalcWeakest(middle)))
+    const double turn_remainder = EstimateTurnRemainder(context, closed_positions);
+    RecordStepEndLines(context, workspace);
+    const MatrixXd middle =
+        MeasureJacobianAt(0.5 * (closed_positions + closed), context, workspace);
+    const double limit = 0.4 * CalcWeakest(middle);
+    if (!(turn_remainder <= limit))
         throw ConstraintFailure("multibody constraints: a step turns a body too far");
+    const MatrixXd start = MeasureJacobianAt(closed_positions, context, workspace);
+    if (!(EstimateDirectionRemainder(closed_positions, closed, start, middle, end, context,
+                                     workspace) <= limit))
+        throw ConstraintFailure("multibody constraints: a step turns a line of action too far");
 
     // In terms of the equations in the middle, J J_middle^+ is I there and I + E at either end. On
     // the way the polynomial gives I and parts of both E that add up to no more than one. So the
@@ -111,7 +119,7 @@ void MultibodyConstraints::CloseStateReachedFrom(
     const auto calc_change = [&](const MatrixXd& there) -> MatrixXd {
         return squares.solve(middle * (there - middle).transpose()).cwiseAbs().transpose();
     };
-    const MatrixXd change = calc_change(measure_at(closed_positions)).cwiseMax(calc_change(end));
+    const MatrixXd change = calc_change(start).cwiseMax(calc_change(end));
     const Eigen::Index count = equation_count();
     const VectorXd weights = (kLargestChange * MatrixXd::Identity(count, count) - change)
                                  .partialPivLu()
@@ -134,6 +142,14 @@ std::optional<std::string> MultibodyConstraints::DescribeSingularPosition(
         "the mechanism has come next to a singular position, where {} stop being independent and "
         "it could go on in more than one way",
         NameEquations(squares.eigenvectors().col(0)));
+}
+
+MatrixXd MultibodyConstraints::MeasureJacobianAt(
+    const Eigen::Ref<const VectorXd>& positions, MultibodyEvaluationContext& context,
+    ConstraintWorkspace& workspace) const {
+    model_->SetGeneralizedPositions(&context, positions);
+    CalcEquations(context, workspace);
+    return MeasureJacobian(workspace);
 }
 
 MatrixXd MultibodyConstraints::MeasureJacobian(const ConstraintWorkspace& workspace) {

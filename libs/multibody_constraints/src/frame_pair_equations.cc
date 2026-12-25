@@ -9,13 +9,14 @@
 #include <stdexcept>
 #include <utility>
 
+#include "body_motion.h"
+
 namespace orvd::multibody_constraints {
 namespace {
 
-using Eigen::MatrixXd;
+using internal::BodyMotion;
 using Eigen::Vector3d;
 using Eigen::VectorXd;
-using multibody_model::FrameHandle;
 using multibody_model::MultibodyEvaluationContext;
 
 // One equation between bodies A and B. Its rate is
@@ -33,25 +34,6 @@ struct FramePairEquations {
     std::array<BodyPairEquation, 6> equations;
     int count{};
 };
-
-// Of a body, in the world, the accelerations at zero generalized velocity derivatives.
-struct BodyMotion {
-    Eigen::Vector3d origin{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d angular_velocity{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d origin_velocity{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d angular_acceleration{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d origin_acceleration{Eigen::Vector3d::Zero()};
-};
-
-Vector3d VelocityAt(const BodyMotion& body, const Vector3d& point) {
-    return body.origin_velocity + body.angular_velocity.cross(point - body.origin);
-}
-
-Vector3d AccelerationAt(const BodyMotion& body, const Vector3d& point) {
-    const Vector3d arm = point - body.origin;
-    return body.origin_acceleration + body.angular_acceleration.cross(arm) +
-           body.angular_velocity.cross(body.angular_velocity.cross(arm));
-}
 
 // The translations first, then the rotations, in the order of NameHeldDirections.
 //
@@ -165,20 +147,8 @@ std::vector<std::string> NameHeldDirections(const FramePairConstraint& constrain
 
 MultibodyConstraints::ResolvedFramePair MultibodyConstraints::Resolve(
     FramePairConstraint stated, const MultibodyEvaluationContext& context) {
-    const auto resolve_end = [&](FrameHandle frame) {
-        ConstraintEnd end{std::nullopt, -1};
-        if (const auto origin = model_->CalcFrameOriginAsBodyFixedPoint(context, frame)) {
-            end.body = origin->body;
-            for (int body_index = 0; body_index < model_->num_rigid_bodies(); ++body_index)
-                if (model_->GetRigidBody(body_index) == origin->body) end.body_index = body_index;
-        }
-        return end;
-    };
-    const ConstraintEnd first = resolve_end(stated.first_frame);
-    const ConstraintEnd second = resolve_end(stated.second_frame);
-    if (first.body_index == second.body_index)
-        throw std::invalid_argument(std::format(
-            "multibody constraints: both frames of '{}' belong to one body", stated.name));
+    const auto [first, second] =
+        ResolveEnds(stated.first_frame, stated.second_frame, stated.name, context);
     const auto held = NameHeldDirections(stated);
     if (held.empty())
         throw std::invalid_argument(
@@ -192,28 +162,19 @@ MultibodyConstraints::ResolvedFramePair MultibodyConstraints::Resolve(
 void MultibodyConstraints::CalcRows(const ResolvedFramePair& pair, EquationRows rows,
                                     const MultibodyEvaluationContext& context,
                                     ConstraintWorkspace& workspace, bool assembling) const {
-    const auto calc_motion = [&](const ConstraintEnd& end) -> BodyMotion {
-        if (!end.body) return {};
-        const auto velocity =
-            model_->CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(context, *end.body);
-        return {model_->CalcPoseInWorld(context, *end.body).translation(),
-                velocity.angular_velocity_radians_per_second(),
-                velocity.translational_velocity_at_frame_origin_meters_per_second(),
-                workspace.body_angular_accelerations_.col(end.body_index),
-                workspace.body_origin_accelerations_.col(end.body_index)};
-    };
     const auto first = model_->CalcPoseInWorld(context, pair.stated.first_frame);
     const auto second = model_->CalcPoseInWorld(context, pair.stated.second_frame);
-    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(), workspace);
+    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(),
+                          second.translation(), workspace);
     const double translation_rounding =
         1e-13 + 8.0 * std::numeric_limits<double>::epsilon() *
                     second.translation().lpNorm<Eigen::Infinity>();
     const double point_motion = workspace.relative_point_jacobian_.norm();
     const double angular_motion = workspace.relative_angular_jacobian_.norm();
-    const FramePairEquations described =
-        DescribeFramePair(pair.stated, first, second, calc_motion(pair.first),
-                          calc_motion(pair.second), assembling);
-    for (int i = 0; i < described.count; ++i) {
+    const FramePairEquations described = DescribeFramePair(
+        pair.stated, first, second, CalcBodyMotion(pair.first, context, workspace),
+        CalcBodyMotion(pair.second, context, workspace), assembling);
+    for (int i = 0; i < rows.count; ++i) {
         const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
         const int row = rows.first + i;
         workspace.position_errors_[row] = equation.position_error;
@@ -240,17 +201,14 @@ void MultibodyConstraints::SetEquationScales(const ResolvedFramePair& pair, Equa
                                              const MultibodyEvaluationContext& context,
                                              ConstraintWorkspace& workspace) const {
     auto& start = workspace.start_;
-    const auto calc_scale = [&](MatrixXd motion) {
-        start.squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(motion);
-        const double fastest = motion.jacobiSvd().singularValues()[0];
-        return fastest > 1e-8 ? 1.0 / fastest : 1.0;  // The joints keep the frames together.
-    };
     const auto second = model_->CalcPoseInWorld(context, pair.stated.second_frame);
-    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(), workspace);
+    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(),
+                          second.translation(), workspace);
     auto scales = start.equation_scales.segment(rows.first, rows.count);
-    scales.head(pair.translation_count).setConstant(calc_scale(workspace.relative_point_jacobian_));
+    scales.head(pair.translation_count)
+        .setConstant(start.EquationScale(workspace.relative_point_jacobian_));
     scales.tail(rows.count - pair.translation_count)
-        .setConstant(calc_scale(workspace.relative_angular_jacobian_));
+        .setConstant(start.EquationScale(workspace.relative_angular_jacobian_));
 }
 
 ConstraintReaction MultibodyConstraints::CalcReaction(
@@ -260,7 +218,7 @@ ConstraintReaction MultibodyConstraints::CalcReaction(
     const FramePairEquations described = DescribeFramePair(
         pair.stated, model_->CalcPoseInWorld(context, pair.stated.first_frame),
         model_->CalcPoseInWorld(context, pair.stated.second_frame), {}, {});
-    for (int i = 0; i < described.count; ++i) {
+    for (int i = 0; i < multipliers.size(); ++i) {
         const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
         const double multiplier = multipliers[i];
         reaction.force_in_world_newtons += multiplier * equation.force_direction;
@@ -286,7 +244,7 @@ void MultibodyConstraints::AppendBodyWrenches(
     }
 }
 
-double MultibodyConstraints::EstimateJacobianRemainder(
+double MultibodyConstraints::EstimateTurnRemainder(
     MultibodyEvaluationContext& context, const Eigen::Ref<const VectorXd>& from) const {
     // One estimate covers all frame pairs. For short steps the joint axes are taken as they
     // stand at the end of the step.

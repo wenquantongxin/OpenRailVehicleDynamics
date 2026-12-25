@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include <Eigen/Core>
@@ -227,6 +230,15 @@ struct VehicleFramePairConstraintDefinition {
     std::array<bool, 3> origins_held_along{true, true, true};
     multibody_constraints::HeldRotation held_rotation{
         multibody_constraints::HeldRotation::kNothing};
+    std::size_t constraint_order{};
+};
+
+struct VehicleDistanceConstraintDefinition {
+    std::string name;
+    std::string first_frame_name;
+    std::string second_frame_name;
+    double distance_meters{1.0};
+    std::size_t constraint_order{};
 };
 
 // Free bodies providing the common station of each left/right wheel pair.
@@ -272,9 +284,40 @@ struct VehicleDefinition {
     std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
     std::vector<forces::ActiveTorqueCoupleDefinition> active_torque_couples{};
     std::vector<forces::TyreRoadContactDefinition> tyre_road_contacts{};
-    // In a file these are the rows of `constraints` whose kind is frame_pair.
+    // The two families share the order of the constraints array in the file.
     std::vector<VehicleFramePairConstraintDefinition> frame_pair_constraints{};
+    std::vector<VehicleDistanceConstraintDefinition> distance_constraints{};
+
+    [[nodiscard]] bool HasConstraints() const {
+        return !frame_pair_constraints.empty() || !distance_constraints.empty();
+    }
 };
+
+// Keep the file order across kinds, including after an edit leaves gaps in the numbering.
+template <typename Visitor>
+void VisitConstraintsInOrder(const VehicleDefinition& vehicle, Visitor&& visit) {
+    using Record = std::variant<const VehicleFramePairConstraintDefinition*,
+                                const VehicleDistanceConstraintDefinition*>;
+    std::vector<Record> records;
+    records.reserve(vehicle.frame_pair_constraints.size() + vehicle.distance_constraints.size());
+    for (const auto& pair : vehicle.frame_pair_constraints) records.emplace_back(&pair);
+    for (const auto& link : vehicle.distance_constraints) records.emplace_back(&link);
+    std::stable_sort(records.begin(), records.end(), [](const Record& left, const Record& right) {
+        const auto order = [](const auto* record) { return record->constraint_order; };
+        return std::visit(order, left) < std::visit(order, right);
+    });
+    for (const auto& record : records)
+        std::visit([&](const auto* entry) { visit(*entry); }, record);
+}
+
+[[nodiscard]] inline std::size_t NextConstraintOrder(const VehicleDefinition& vehicle) {
+    std::size_t next{};
+    for (const auto& pair : vehicle.frame_pair_constraints)
+        next = std::max(next, pair.constraint_order + 1);
+    for (const auto& link : vehicle.distance_constraints)
+        next = std::max(next, link.constraint_order + 1);
+    return next;
+}
 
 enum class FrameUse {
     kMarkerOwner,

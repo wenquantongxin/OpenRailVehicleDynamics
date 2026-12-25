@@ -107,14 +107,13 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
                             vehicle.point_to_point_linear_spring_dampers);
         draw_force_elements(ElementKind::kPointToPointHystereticSpring,
                             vehicle.point_to_point_hysteretic_springs);
-        // A constraint is drawn as a force element is: one mark where its frames meet, or a bar
-        // across what the stated positions leave open between them.
-        for (const auto& constraint : vehicle.frame_pair_constraints) {
+        // Mark coincident origins or draw the link between separated origins.
+        VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
             preview.force_elements.push_back(
-                {{ElementKind::kFramePairConstraint, constraint.name},
+                {{vehicle_project::ConstraintKind(constraint), constraint.name},
                  pose_of_frame(constraint.first_frame_name).translation(),
                  pose_of_frame(constraint.second_frame_name).translation()});
-        }
+        });
     };
 
     // One wheel per contact interface, in the declaration's interface order,

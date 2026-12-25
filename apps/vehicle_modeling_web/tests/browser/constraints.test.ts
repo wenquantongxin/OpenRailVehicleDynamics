@@ -26,6 +26,7 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
 
   // A second pin between the same two rods says nothing new: the check names it until it is undone.
   await row.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Frame pair constraint/ }).click();
   const form = page.locator('form.creation-form');
   await form.locator('[data-property="name"] input').fill('second_pin');
   for (const [field, name] of [['first_frame_name', 'coupler_end'], ['second_frame_name', 'rocker_end']] as const) {
@@ -52,6 +53,49 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
   await page.getByRole('checkbox', { name: title }).check();
   await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
   await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
+});
+
+test('a distance between two sliders can be edited, removed, restored and made anew', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(`${origin}/?starting_point=orthogonal_sliders`);
+  const passed = page.getByRole('button', { name: /Check passed 检查通过/ });
+  await passed.waitFor();
+  const row = page.locator('[data-row="constraints"]');
+  await row.locator('.row-label').first().click();
+  const link = page.locator('[data-element="distance_constraint:link"]');
+  await link.locator('.row-label').click();
+  const length = page.locator('[data-property="distance_meters"] input');
+  assert.equal(Number(await length.inputValue()), 1);
+  await length.fill('1.2');
+  await length.press('Enter');
+  await page.getByRole('banner').getByRole('button', { name: /Check failed/ }).waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await passed.waitFor();
+  const name = page.locator('[data-property="name"] input');
+  await name.fill('bar');
+  await name.press('Enter');
+  const bar = page.locator('[data-element="distance_constraint:bar"]');
+  await bar.waitFor();
+  await page.getByRole('button', { name: 'Remove 删除' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove 删除' }).click();
+  await bar.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await bar.waitFor();
+  await page.getByRole('button', { name: /Redo 重做/ }).click();
+  await bar.waitFor({ state: 'detached' });
+  await row.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('button', { name: /^Distance constraint/ }).click();
+  const form = page.locator('form.creation-form');
+  await form.locator('[data-property="name"] input').fill('link');
+  for (const [field, slider] of [['first', 'horizontal'], ['second', 'vertical']] as const) {
+    const picker = form.locator(`[data-property="${field}_frame_name"]`);
+    await picker.getByRole('combobox').fill(slider);
+    await picker.getByRole('option').filter({ hasText: slider + '_slider' }).click();
+  }
+  await form.locator('[data-property="distance_meters"] input').fill('1');
+  await form.getByRole('button', { name: 'Create 创建' }).click();
+  await link.waitFor();
+  await passed.waitFor();
 });
 
 test('a longer coupler opens the four bars; closing them again is previewed, applied with the crank held, and undone', async t => {

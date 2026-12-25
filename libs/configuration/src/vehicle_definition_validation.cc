@@ -225,7 +225,7 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
     require_force_declarations("point_to_point_hysteretic_springs",
                                vehicle.point_to_point_hysteretic_springs);
 
-    if (vehicle.frame_pair_constraints.empty()) return;
+    if (!vehicle.HasConstraints()) return;
     // A constraint is told from the joints by name wherever their forces are listed together.
     std::unordered_set<std::string> joint_and_constraint_names;
     const auto take_joint_names = [&](const auto& joints) {
@@ -235,9 +235,9 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
     take_joint_names(vehicle.ball_rpy_joints);
     take_joint_names(vehicle.weld_joints);
     take_joint_names(vehicle.prismatic_joints);
-    for (std::size_t index = 0; index < vehicle.frame_pair_constraints.size(); ++index) {
-        const auto& constraint = vehicle.frame_pair_constraints[index];
-        const std::string constraint_path = ElementPath(path + ".constraints", index);
+    std::size_t index = 0;
+    VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
+        const std::string constraint_path = ElementPath(path + ".constraints", index++);
         const auto refuse = [&](const std::string& reason, const char* field) {
             throw RecordValidationError(typeid(constraint), constraint.name,
                                         constraint_path + "." + field + " " + reason, field);
@@ -252,11 +252,15 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                      constraint_path, "second_frame_name");
         if (constraint.first_frame_name == constraint.second_frame_name)
             refuse("names the first frame again", "second_frame_name");
-        if (constraint.origins_held_along == std::array<bool, 3>{} &&
-            constraint.held_rotation == multibody_constraints::HeldRotation::kNothing)
+        if constexpr (requires { constraint.distance_meters; }) {
+            if (!(std::isfinite(constraint.distance_meters) && constraint.distance_meters > 0.0))
+                refuse("must be a finite positive distance", "distance_meters");
+        } else if (constraint.origins_held_along == std::array<bool, 3>{} &&
+                   constraint.held_rotation == multibody_constraints::HeldRotation::kNothing) {
             refuse("leaves the origins free while no rotation is held: the constraint holds "
                    "nothing", "origins_held_along");
-    }
+        }
+    });
 }
 
 void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const std::string& path) {

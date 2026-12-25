@@ -52,6 +52,7 @@ inline constexpr std::array kElementKinds{
     ElementKind::kPointToPointLinearSpringDamper,
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kFramePairConstraint,
+    ElementKind::kDistanceConstraint,
     ElementKind::kContactCarrier,
     ElementKind::kContactInterface,
     ElementKind::kTyreRoadContact,
@@ -309,6 +310,17 @@ struct ElementKindRecords<ElementKind::kFramePairConstraint> {
 };
 
 template <>
+struct ElementKindRecords<ElementKind::kDistanceConstraint> {
+    using Record = configuration::VehicleDistanceConstraintDefinition;
+    static constexpr std::string_view kKindDescription = "distance constraint";
+    static constexpr std::string_view kKindWord = "distance_constraint";
+    static constexpr std::string Record::* kElementName = &Record::name;
+    static auto* Records(ProjectOrSubsystem auto& project) {
+        return &project.vehicle_definition.distance_constraints;
+    }
+};
+
+template <>
 struct ElementKindRecords<ElementKind::kContactCarrier>
     : NamedInitialRecords<&ProjectInitialState::contact_carriers,
                           &CarrierTargetSupportForces::carrier_name> {
@@ -453,6 +465,8 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
             return visitor(ElementKindRecords<ElementKind::kPointToPointHystereticSpring>{});
         case ElementKind::kFramePairConstraint:
             return visitor(ElementKindRecords<ElementKind::kFramePairConstraint>{});
+        case ElementKind::kDistanceConstraint:
+            return visitor(ElementKindRecords<ElementKind::kDistanceConstraint>{});
         case ElementKind::kContactCarrier:
             return visitor(ElementKindRecords<ElementKind::kContactCarrier>{});
         case ElementKind::kContactInterface:

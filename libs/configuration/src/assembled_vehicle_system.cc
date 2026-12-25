@@ -90,18 +90,21 @@ struct DeclaredMechanics {
 std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
     const MechanicalAssemblyInput& input, const multibody_model::MultibodyModel& model) {
     std::vector<multibody_constraints::Constraint> constraints;
-    const VehicleFramePairConstraintDefinition* first = nullptr;
+    std::optional<internal::RecordLocation> first;
     const auto append = [&](const VehicleDefinition& mechanics) {
-        for (const auto& constraint : mechanics.frame_pair_constraints) {
-            if (first == nullptr) first = &constraint;
-            const auto frame = [&](const std::string& name) {
-                return model.GetFrameByName(SolverObjectName(name));
-            };
-            constraints.push_back(multibody_constraints::FramePairConstraint{
-                SolverObjectName(constraint.name), frame(constraint.first_frame_name),
-                frame(constraint.second_frame_name), constraint.origins_held_along,
-                constraint.held_rotation});
-        }
+        VisitConstraintsInOrder(mechanics, [&](const auto& constraint) {
+            if (!first) first.emplace(typeid(constraint), constraint.name, "name");
+            const auto name = SolverObjectName(constraint.name);
+            const auto from = model.GetFrameByName(SolverObjectName(constraint.first_frame_name));
+            const auto to = model.GetFrameByName(SolverObjectName(constraint.second_frame_name));
+            if constexpr (requires { constraint.distance_meters; }) {
+                constraints.push_back(multibody_constraints::DistanceConstraint{
+                    name, from, to, constraint.distance_meters});
+            } else {
+                constraints.push_back(multibody_constraints::FramePairConstraint{
+                    name, from, to, constraint.origins_held_along, constraint.held_rotation});
+            }
+        });
     };
     for (const auto& block : input.blocks) append(block.mechanics);
     append(input.connections);
@@ -109,8 +112,9 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
     const auto refuse_with = [&](bool present, const char* what) {
         if (present)
             throw internal::RecordValidationError(
-                typeid(*first), first->name,
-                std::string("constraints are not yet calculated together with ") + what, "name");
+                first->record_type, first->record_name,
+                std::string("constraints are not yet calculated together with ") + what,
+                first->field_name);
     };
     for (const auto& block : input.blocks) {
         refuse_with(block.contact.has_value(), "wheel-rail contact");

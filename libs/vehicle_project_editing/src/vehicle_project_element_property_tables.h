@@ -411,6 +411,21 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::VehicleDistanceConstraintDefinition>) {
+    using Record = configuration::VehicleDistanceConstraintDefinition;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"first_frame_name", {"First frame", "第一坐标系"},
+         Reference(&Record::first_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kConstraintEnd)},
+        {"second_frame_name", {"Second frame", "第二坐标系"},
+         Reference(&Record::second_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kConstraintEnd)},
+        {"distance_meters", {"Distance", "距离"}, &Record::distance_meters},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
     std::type_identity<configuration::VehicleFramePairConstraintDefinition>) {
     using Record = configuration::VehicleFramePairConstraintDefinition;
     return std::to_array<RecordProperty<Record>>({

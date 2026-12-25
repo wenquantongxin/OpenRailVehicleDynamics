@@ -117,9 +117,9 @@ std::vector<std::string> KeptPreloads(const VehicleProject& project) {
 }
 
 bool DeclaresConstraints(const VehicleProject& project) {
-    bool declared = !project.vehicle_definition.frame_pair_constraints.empty();
+    bool declared = project.vehicle_definition.HasConstraints();
     VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
-        declared = declared || !instance.model.vehicle_definition.frame_pair_constraints.empty();
+        declared = declared || instance.model.vehicle_definition.HasConstraints();
     });
     return declared;
 }
@@ -348,9 +348,14 @@ void AppendMechanicalRows(std::vector<ModelTreeNode>& rows, const VehicleProject
     for (const auto& couple : model.vehicle_definition.active_torque_couples)
         forces.children.push_back(ElementRow(keys, {ElementKind::kActiveTorqueCouple, couple.channel_name}));
     rows.push_back(std::move(forces));
-    auto constraints = DescribeElementList(model, keys, "constraints", {"Constraints", "约束"},
-                                           internal::kConstraintKinds);
-    constraints.creates.push_back({.kind = ElementKind::kFramePairConstraint});
+    ModelTreeNode constraints{.key = keys.DomainKey("constraints"),
+                              .title = Title{"Constraints", "约束"}};
+    VisitConstraintsInOrder(model.vehicle_definition, [&](const auto& record) {
+        constraints.children.push_back(
+            ElementRow(keys, {vehicle_project::ConstraintKind(record), record.name}));
+    });
+    for (const auto kind : internal::kConstraintKinds)
+        constraints.creates.push_back({.kind = kind});
     rows.push_back(std::move(constraints));
 }
 
@@ -578,6 +583,8 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-to-point hysteretic spring", .zh = "点对点迟滞弹簧"};
         case ElementKind::kFramePairConstraint:
             return {.en = "Frame pair constraint", .zh = "坐标系对约束"};
+        case ElementKind::kDistanceConstraint:
+            return {.en = "Distance constraint", .zh = "定距约束"};
         case ElementKind::kVisualBox:
             return {.en = "Box", .zh = "长方体"};
         case ElementKind::kVisualCylinder:

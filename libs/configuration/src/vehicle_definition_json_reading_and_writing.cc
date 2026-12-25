@@ -400,20 +400,34 @@ constexpr std::array<std::string_view, 4> kHeldRotationWords{
 constexpr std::array<std::string_view, 3> kAxisWords{"x", "y", "z"};
 
 // Rows of `constraints` state their kind first; the other keys follow from it.
-VehicleFramePairConstraintDefinition ParseConstraint(const Json& value, const std::string& path) {
+void ParseConstraint(const Json& value, const std::string& path, std::size_t order,
+                     VehicleDefinition& vehicle) {
     RequireObject(value, path);
     if (!value.contains("kind")) throw std::invalid_argument(path + ".kind is required");
-    if (RequireString(value.at("kind"), path + ".kind") != "frame_pair")
-        ThrowExpected(path + ".kind", "'frame_pair'");
+    const auto kind = RequireString(value.at("kind"), path + ".kind");
+    const auto read_ends = [&](auto& constraint) {
+        constraint.name = RequireString(value.at("name"), path + ".name");
+        constraint.first_frame_name =
+            RequireString(value.at("first_frame_name"), path + ".first_frame_name");
+        constraint.second_frame_name =
+            RequireString(value.at("second_frame_name"), path + ".second_frame_name");
+        constraint.constraint_order = order;
+    };
+    if (kind == "distance") {
+        RequireExactKeys(value, path, {"kind", "name", "first_frame_name", "second_frame_name",
+                                       "distance_meters"});
+        auto& link = vehicle.distance_constraints.emplace_back();
+        read_ends(link);
+        link.distance_meters =
+            RequireFiniteNumber(value.at("distance_meters"), path + ".distance_meters");
+        return;
+    }
+    if (kind != "frame_pair") ThrowExpected(path + ".kind", "'frame_pair' or 'distance'");
     RequireExactKeys(value, path,
                      {"kind", "name", "first_frame_name", "second_frame_name",
                       "origins_held_along", "held_rotation"});
-    VehicleFramePairConstraintDefinition constraint;
-    constraint.name = RequireString(value.at("name"), path + ".name");
-    constraint.first_frame_name =
-        RequireString(value.at("first_frame_name"), path + ".first_frame_name");
-    constraint.second_frame_name =
-        RequireString(value.at("second_frame_name"), path + ".second_frame_name");
+    auto& constraint = vehicle.frame_pair_constraints.emplace_back();
+    read_ends(constraint);
     const Json& axes = value.at("origins_held_along");
     const std::string axes_path = path + ".origins_held_along";
     RequireArray(axes, axes_path);
@@ -434,7 +448,6 @@ VehicleFramePairConstraintDefinition ParseConstraint(const Json& value, const st
                       "'nothing', 'first_x_perpendicular_to_second_y', 'z_axes_parallel' or "
                       "'everything'");
     constraint.held_rotation = static_cast<multibody_constraints::HeldRotation>(rotation);
-    return constraint;
 }
 
 template <typename Element, typename Parse>
@@ -608,8 +621,11 @@ VehicleDefinition DecodeVehicleDefinitionFromJson(const Json& root, const std::s
         root, path, "tyre_road_contacts", [&](const Json& value, const std::string& at) {
             return ParseTyreRoadContact(value, at, declaring_file);
         });
-    vehicle.frame_pair_constraints = ParseArray<VehicleFramePairConstraintDefinition>(
-        root, path, "constraints", ParseConstraint);
+    const auto& constraints = root.at("constraints");
+    RequireArray(constraints, path + ".constraints");
+    for (std::size_t index = 0; index < constraints.size(); ++index)
+        ParseConstraint(constraints[index], ElementPath(path + ".constraints", index), index,
+                        vehicle);
     return vehicle;
 }
 
@@ -767,19 +783,28 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
                 {"longitudinal_friction", tyre.longitudinal_friction},
                 {"lateral_friction", tyre.lateral_friction}};
     });
-    result["constraints"] =
-        EncodeArray(vehicle.frame_pair_constraints, [](const auto& constraint) -> Json {
+    Json constraints = Json::array();
+    VisitConstraintsInOrder(vehicle, [&](const auto& constraint) {
+        if constexpr (requires { constraint.distance_meters; }) {
+            constraints.push_back({{"kind", "distance"},
+                                   {"name", constraint.name},
+                                   {"first_frame_name", constraint.first_frame_name},
+                                   {"second_frame_name", constraint.second_frame_name},
+                                   {"distance_meters", constraint.distance_meters}});
+        } else {
             Json axes = Json::array();
             for (std::size_t axis = 0; axis < kAxisWords.size(); ++axis)
                 if (constraint.origins_held_along[axis]) axes.push_back(kAxisWords[axis]);
-            return {{"kind", "frame_pair"},
-                    {"name", constraint.name},
-                    {"first_frame_name", constraint.first_frame_name},
-                    {"second_frame_name", constraint.second_frame_name},
-                    {"origins_held_along", std::move(axes)},
-                    {"held_rotation",
-                     kHeldRotationWords[static_cast<std::size_t>(constraint.held_rotation)]}};
-        });
+            const auto rotation = static_cast<std::size_t>(constraint.held_rotation);
+            constraints.push_back({{"kind", "frame_pair"},
+                                   {"name", constraint.name},
+                                   {"first_frame_name", constraint.first_frame_name},
+                                   {"second_frame_name", constraint.second_frame_name},
+                                   {"origins_held_along", std::move(axes)},
+                                   {"held_rotation", kHeldRotationWords[rotation]}});
+        }
+    });
+    result["constraints"] = std::move(constraints);
     strict_json::RequireFiniteJsonNumbers(result, path);
     return result;
 }

@@ -41,7 +41,7 @@ CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
     "rigid_body", "fixed_frame", "angle_driven_frame",
     "revolute_joint", "ball_rpy_joint", "prismatic_joint", "weld_joint",
-    *FORCE_ELEMENT_KINDS, "frame_pair_constraint", *CONTACT_ELEMENT_KINDS,
+    *FORCE_ELEMENT_KINDS, "frame_pair_constraint", "distance_constraint", *CONTACT_ELEMENT_KINDS,
     "tyre_road_contact", "active_torque_couple",
     "visual_box", "visual_cylinder", "visual_sphere", "visual_axes",
 ]
@@ -51,7 +51,8 @@ WORLD_ORIGIN = {"kind": "fixed_frame", "name": "world", "builtin": True,
 DRAWING_LIST_KINDS = {
     "rigid_bodies": {"rigid_body"}, "fixed_frames": {"fixed_frame"},
     "revolute_joints": {"revolute_joint"}, "ball_rpy_joints": {"ball_rpy_joint"},
-    "weld_joints": {"weld_joint"}, "force_elements": {*FORCE_ELEMENT_KINDS, "frame_pair_constraint"},
+    "weld_joints": {"weld_joint"},
+    "force_elements": {*FORCE_ELEMENT_KINDS, "frame_pair_constraint", "distance_constraint"},
     "wheels": {"contact_interface"},
 }
 DRAWN_ELEMENT_KINDS = set().union(*DRAWING_LIST_KINDS.values())
@@ -1204,7 +1205,9 @@ def verify_constraints(service_command, mechanisms, work_directory):
                     if node["key"] == "constraints")
 
     row = constraints_row()
-    assert (row["provided"], row["creates"]) == (True, [{"kind": pin["kind"], "fixed_properties": {}}])
+    link = {"kind": "distance_constraint", "name": "link"}
+    assert row["provided"] and row["creates"] == [
+        {"kind": kind, "fixed_properties": {}} for kind in (pin["kind"], link["kind"])]
     assert [element_of(child) for child in row["children"]] == [pin]
     assert properties_of(pin) == {"name": "coupler_pin", "first_frame_name": "coupler_end",
                                   "second_frame_name": "rocker_end", "origins_held_along": "xz",
@@ -1353,6 +1356,40 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert saved_definition("open_bars")["constraints"] == []
     service.accepted("open_vehicle_project", directory=str(work_directory), name="open_bars")
     assert constraints_row()["children"] == [] and service.accepted("check")["result"]["passed"]
+
+    # A link followed by a pin, in that order on disk and in the tree. Each goes with its frame.
+    ends = {"first_frame_name": "coupler_end", "second_frame_name": "rocker_pivot"}
+    service.accepted("add_element", **link, properties={**ends, "distance_meters": 0.7})
+    assert properties_of(link) == {"name": "link", **ends, "distance_meters": 0.7}
+    assert service.accepted("check")["result"]["passed"]
+    refusal = service.refused("solve_preload")
+    assert "not yet calculated for a model with constraints" in refusal["message"]
+    drawings = service.accepted("get_preview")["result"]["preview"]["force_elements"]
+    drawing, = (item for item in drawings if item["element"] == link)
+    assert near(math.dist(drawing["reference_end_in_drawing_frame_meters"],
+                          drawing["opposite_end_in_drawing_frame_meters"]), 0.7)
+    set_property(link, "distance_meters", -1.0)
+    require_check_refusal(service, {"element": link}, "positive", "distance_meters")
+    service.accepted("undo")
+    set_property(link, "name", "bar")
+    link["name"] = "bar"
+    service.accepted("add_element", **pin, properties={
+        "first_frame_name": "coupler_end", "second_frame_name": "rocker_end",
+        "origins_held_along": "xz"})
+    assert service.refused("set_property", subject={"element": link}, property="name",
+                           value=pin["name"])["property"] == "name"
+    saved = saved_definition("mixed")["constraints"]
+    assert saved[0] == {"kind": "distance", "name": "bar", **ends, "distance_meters": 0.7}
+    assert saved[1]["name"] == pin["name"]
+    service.accepted("open_vehicle_project", directory=str(work_directory), name="mixed")
+    assert [element_of(child) for child in constraints_row()["children"]] == [link, pin]
+    tip = {"kind": "fixed_frame", "name": "coupler_end"}
+    set_property(tip, "name", "tip")
+    assert properties_of(link)["first_frame_name"] == "tip"
+    service.accepted("remove_element", element={**tip, "name": "tip"})
+    assert constraints_row()["children"] == []
+    service.accepted("undo")
+    assert [element_of(child) for child in constraints_row()["children"]] == [link, pin]
 
     # A body that moves freely. Its spin stays as it is stated, about its own axes, however far the body is
     # turned to close; and held altogether it is turned back from beyond a quarter turn, where the equations

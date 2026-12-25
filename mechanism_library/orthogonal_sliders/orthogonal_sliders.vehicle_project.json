@@ -1,0 +1,185 @@
+{
+  "model": {
+    "element_groups": [],
+    "initial_state": {
+      "ball_rpy_joints": [],
+      "contact_carriers": [],
+      "free_bodies": [],
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [
+        {
+          "displacement_meters": 0.8,
+          "joint_name": "horizontal_guide",
+          "linear_rate_meters_per_second": 1.8
+        },
+        {
+          "displacement_meters": -0.6,
+          "joint_name": "vertical_guide",
+          "linear_rate_meters_per_second": 2.4
+        }
+      ],
+      "reference_frame": "world",
+      "revolute_joints": [],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_lateral_forces": []
+    },
+    "subsystems": [],
+    "vehicle_definition": {
+      "active_torque_couples": [],
+      "angle_driven_frames": [],
+      "ball_rpy_joints": [],
+      "constraints": [
+        {
+          "distance_meters": 1.0,
+          "first_frame_name": "horizontal_slider",
+          "kind": "distance",
+          "name": "link",
+          "second_frame_name": "vertical_slider"
+        }
+      ],
+      "fixed_frames": [],
+      "mechanical_definition_identifier": "orthogonal_sliders",
+      "mechanical_track_station_layout": {
+        "wheel_pair_station_reference_body_names": []
+      },
+      "point_to_point_hysteretic_springs": [],
+      "point_to_point_linear_spring_dampers": [],
+      "point_to_point_series_spring_bilinear_dampers": [],
+      "prismatic_joints": [
+        {
+          "axis_in_parent_frame": {
+            "x": 1.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "child_frame_name": "horizontal_slider",
+          "damping_newton_seconds_per_meter": 0.0,
+          "name": "horizontal_guide",
+          "parent_frame_name": "world"
+        },
+        {
+          "axis_in_parent_frame": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 1.0
+          },
+          "child_frame_name": "vertical_slider",
+          "damping_newton_seconds_per_meter": 0.0,
+          "name": "vertical_guide",
+          "parent_frame_name": "world"
+        }
+      ],
+      "reference_frame_linear_bushings": [],
+      "revolute_joints": [],
+      "rigid_bodies": [
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.00226666666667,
+            "y": 0.00706666666667,
+            "z": 0.006
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 2.0,
+          "moves_freely_in_world": false,
+          "name": "horizontal_slider"
+        },
+        {
+          "center_of_mass_in_body_frame_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "inertia_moments_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.003,
+            "y": 0.00353333333333,
+            "z": 0.00113333333333
+          },
+          "inertia_products_about_center_of_mass_kilogram_square_meters": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "mass_kilograms": 1.0,
+          "moves_freely_in_world": false,
+          "name": "vertical_slider"
+        }
+      ],
+      "roll_spring_damper_couples": [],
+      "saturated_piecewise_linear_dampers": [],
+      "series_spring_viscous_dampers": [],
+      "translational_spring_dampers": [],
+      "tyre_road_contacts": [],
+      "vehicle_name": "orthogonal_sliders",
+      "weld_joints": []
+    },
+    "visual_definition": {
+      "length_unit": "meter",
+      "parts": [
+        {
+          "appearance": "structure",
+          "body_name": "horizontal_slider",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "color": "#E88A32",
+          "name": "horizontal_block",
+          "shape": "box",
+          "size_meters": [
+            0.18,
+            0.06,
+            0.1
+          ]
+        },
+        {
+          "appearance": "structure",
+          "body_name": "vertical_slider",
+          "center_in_body_frame_meters": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "color": "#178258",
+          "name": "vertical_block",
+          "shape": "box",
+          "size_meters": [
+            0.1,
+            0.06,
+            0.18
+          ]
+        }
+      ]
+    },
+    "wheel_rail_contact_declaration": null
+  },
+  "run": {
+    "gravitational_acceleration_meters_per_second_squared": 9.81,
+    "load_condition_identifier": "",
+    "simulation": {
+      "duration_nanoseconds": 4000000000,
+      "frame_period_nanoseconds": 10000000,
+      "integration": {
+        "generalized_position_absolute_tolerance": 1e-11,
+        "generalized_velocity_absolute_tolerance": 1e-10,
+        "maximum_internal_steps_per_advance": 1000000,
+        "method": "cvode_bdf5",
+        "relative_tolerance": 1e-10
+      },
+      "sample_period_nanoseconds": 10000000
+    },
+    "track": null,
+    "wheel_rail_contact": null
+  }
+}

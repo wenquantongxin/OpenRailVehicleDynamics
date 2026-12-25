@@ -130,9 +130,9 @@ std::vector<RemainingAcceleration> CalcBodyAccelerations(
 PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
     if (internal::HasTyres(input))
         throw std::invalid_argument("the preload is not calculated for a vehicle on tyres");
-    if (!input.connections.frame_pair_constraints.empty() ||
+    if (input.connections.HasConstraints() ||
         std::ranges::any_of(input.blocks, [](const auto& block) {
-            return !block.mechanics.frame_pair_constraints.empty();
+            return block.mechanics.HasConstraints();
         }))
         throw std::invalid_argument(
             "the preload is not yet calculated for a model with constraints");

@@ -440,6 +440,29 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     tie.second_frame_name = "right/nobody";
     RequireRefusal(parent, {"tie", "second_frame_name", "right/nobody"});
 
+    // Each parent numbers its own connections from zero. The two pairs must stay together
+    // when they go into the same list, with the local order and the full names of both ends.
+    tie.second_frame_name = "right/body";
+    tie.constraint_order = 1;
+    model.vehicle_definition.distance_constraints.push_back(
+        {"link", "left/body", "right/body", 0.5, 0});
+    auto pair = model;
+    model.vehicle_definition.frame_pair_constraints.clear();
+    model.vehicle_definition.distance_constraints.clear();
+    model.subsystems = {Instance("a", pair), Instance("b", pair)};
+    const auto input = ResolveProjectAssemblyInput(parent, nullptr);
+    std::size_t index = 0;
+    configuration::VisitConstraintsInOrder(input.connections, [&](const auto& row) {
+        const std::string prefix = index < 2 ? "a/" : "b/";
+        const auto expected = prefix + (index % 2 ? "tie" : "link");
+        Require(row.constraint_order == index && row.name == expected &&
+                    row.first_frame_name == prefix + "left/body" &&
+                    row.second_frame_name == prefix + "right/body",
+                "parent constraints were interleaved or resolved in the wrong instance");
+        ++index;
+    });
+    Require(index == 4, "missing parent constraints");
+
     auto& coupling = train.model.vehicle_definition.frame_pair_constraints.emplace_back();
     coupling.name = "coupling";
     coupling.first_frame_name = "car_1/rear_coupler_mount";

@@ -137,9 +137,16 @@ inline auto Members(const configuration::PointToPointHystereticSpringDefinition&
 }
 
 inline auto Members(const configuration::VehicleFramePairConstraintDefinition& constraint) {
-    const auto& [name, first_frame_name, second_frame_name, origins_held_along, held_rotation] =
+    const auto& [name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
+                 constraint_order] = constraint;
+    return std::tie(name, first_frame_name, second_frame_name, origins_held_along, held_rotation,
+                    constraint_order);
+}
+
+inline auto Members(const configuration::VehicleDistanceConstraintDefinition& constraint) {
+    const auto& [name, first_frame_name, second_frame_name, distance_meters, constraint_order] =
         constraint;
-    return std::tie(name, first_frame_name, second_frame_name, origins_held_along, held_rotation);
+    return std::tie(name, first_frame_name, second_frame_name, distance_meters, constraint_order);
 }
 
 inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefinition& layout) {
@@ -155,7 +162,8 @@ inline auto Members(const configuration::VehicleDefinition& vehicle) {
                  series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                  saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
                  point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
-                 active_torque_couples, tyre_road_contacts, frame_pair_constraints] = vehicle;
+                 active_torque_couples, tyre_road_contacts, frame_pair_constraints,
+                 distance_constraints] = vehicle;
     return std::tie(vehicle_name, mechanical_definition_identifier, mechanical_track_station_layout,
                     rigid_bodies, fixed_frames, angle_driven_frames, revolute_joints, ball_rpy_joints,
                     prismatic_joints, weld_joints,
@@ -163,7 +171,8 @@ inline auto Members(const configuration::VehicleDefinition& vehicle) {
                     series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
                     saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
                     point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
-                    active_torque_couples, tyre_road_contacts, frame_pair_constraints);
+                    active_torque_couples, tyre_road_contacts, frame_pair_constraints,
+                    distance_constraints);
 }
 
 inline auto Members(const configuration::VehicleContactCarrierDeclaration& carrier) {

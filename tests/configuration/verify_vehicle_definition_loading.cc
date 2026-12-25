@@ -400,9 +400,19 @@ void CheckRejections(const std::filesystem::path& path) {
             word, replacement);
         return ReplaceOnce(valid, R"("constraints": [])", R"("constraints": [)" + row + "]");
     };
+    const auto with_distance = [&](std::string_view field) {
+        const std::string start = R"("constraints": [{"kind":"distance", "name":"link",
+            "first_frame_name":"carbody", "second_frame_name":"longibar")";
+        return ReplaceOnce(valid, R"("constraints": [])", start + std::string(field) + "}]");
+    };
     const std::vector<RejectionCase> cases{
         {ReplaceOnce(valid, "  \"constraints\": [],\n", ""), {"$.constraints", "required"}},
-        {with_constraint("frame_pair", "distance"), {"$.constraints[0].kind", "'frame_pair'"}},
+        {with_constraint("frame_pair", "other"), {"$.constraints[0].kind", "'distance'"}},
+        {with_distance(""), {"$.constraints[0].distance_meters", "required"}},
+        {with_distance(R"(,"distance_meters":0)"),
+         {"$.constraints[0].distance_meters", "positive"}},
+        {with_distance(R"(,"distance_meters":1,"held_rotation":"nothing")"),
+         {"$.constraints[0].held_rotation", "unknown key"}},
         {with_constraint(R"(["x", "z"])", R"(["x", "x"])"),
          {"$.constraints[0].origins_held_along[1]", "each at most once"}},
         {with_constraint("\"nothing\"", "\"all\""),
@@ -654,6 +664,14 @@ void CheckMechanicalRecordRoundtrip() {
                                            {"origins_held_along", {"x", "z"}},
                                            {"held_rotation", "z_axes_parallel"}}}),
             "a constraint must be written by kind, with what it holds in words");
+    closed.frame_pair_constraints.front().constraint_order = 1;
+    closed.distance_constraints = {{"first", "world", "longibar", 0.25, 0},
+                                   {"last", "world", "carbody", 2.0, 2}};
+    require_roundtrip(closed);
+    const auto rows = EncodeVehicleDefinitionToJson(closed, std::string(path)).at("constraints");
+    Require(rows.at(0).at("kind") == "distance" && rows.at(0).at("distance_meters") == 0.25 &&
+                rows.at(1).at("name") == "pin" && rows.at(2).at("name") == "last",
+            "constraints of different kinds lost their declaration order");
 
     const auto encoded_fixture = EncodeVehicleDefinitionToJson(fixture, std::string(path));
     auto missing_key = encoded_fixture;

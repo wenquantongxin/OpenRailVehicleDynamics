@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "body_motion.h"
 #include "orvd/multibody_constraints/constraint_failure.h"
 
 namespace orvd::multibody_constraints {
@@ -72,22 +73,59 @@ void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& conte
     });
 }
 
+std::pair<MultibodyConstraints::ConstraintEnd, MultibodyConstraints::ConstraintEnd>
+MultibodyConstraints::ResolveEnds(multibody_model::FrameHandle first_frame,
+                                 multibody_model::FrameHandle second_frame,
+                                 const std::string& name,
+                                 const MultibodyEvaluationContext& context) const {
+    const auto resolve_end = [&](multibody_model::FrameHandle frame) {
+        ConstraintEnd end{std::nullopt, -1};
+        if (const auto origin = model_->CalcFrameOriginAsBodyFixedPoint(context, frame)) {
+            end.body = origin->body;
+            for (int body_index = 0; body_index < model_->num_rigid_bodies(); ++body_index)
+                if (model_->GetRigidBody(body_index) == origin->body) end.body_index = body_index;
+        }
+        return end;
+    };
+    const ConstraintEnd first = resolve_end(first_frame);
+    const ConstraintEnd second = resolve_end(second_frame);
+    if (first.body_index == second.body_index)
+        throw std::invalid_argument(std::format(
+            "multibody constraints: both frames of '{}' belong to one body", name));
+    return {first, second};
+}
+
+internal::BodyMotion MultibodyConstraints::CalcBodyMotion(
+    const ConstraintEnd& end, const MultibodyEvaluationContext& context,
+    const ConstraintWorkspace& workspace) const {
+    if (!end.body) return {};
+    const auto velocity =
+        model_->CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld(context, *end.body);
+    return {model_->CalcPoseInWorld(context, *end.body).translation(),
+            velocity.angular_velocity_radians_per_second(),
+            velocity.translational_velocity_at_frame_origin_meters_per_second(),
+            workspace.body_angular_accelerations_.col(end.body_index),
+            workspace.body_origin_accelerations_.col(end.body_index)};
+}
+
 void MultibodyConstraints::CalcRelativeJacobians(
     const MultibodyEvaluationContext& context, const ConstraintEnd& first,
-    const ConstraintEnd& second, const Vector3d& point_in_world,
-    ConstraintWorkspace& workspace) const {
+    const ConstraintEnd& second, const Vector3d& first_point_in_world,
+    const Vector3d& second_point_in_world, ConstraintWorkspace& workspace) const {
     workspace.relative_angular_jacobian_.setZero();
     workspace.relative_point_jacobian_.setZero();
-    for (const auto& [end, sign] : {std::pair{&first, -1.0}, std::pair{&second, 1.0}}) {
-        if (!end->body) continue;
-        const auto body = model_->CalcPoseInWorld(context, *end->body);
+    const auto add = [&](const ConstraintEnd& end, const Vector3d& point_in_world, double sign) {
+        if (!end.body) return;
+        const auto body = model_->CalcPoseInWorld(context, *end.body);
         model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
-            context, *end->body,
+            context, *end.body,
             body.rotation().transpose() * (point_in_world - body.translation()),
             &workspace.angular_jacobian_, &workspace.point_jacobian_);
         workspace.relative_angular_jacobian_ += sign * workspace.angular_jacobian_;
         workspace.relative_point_jacobian_ += sign * workspace.point_jacobian_;
-    }
+    };
+    add(first, first_point_in_world, -1.0);
+    add(second, second_point_in_world, 1.0);
 }
 
 // With M = L L^T and L^-1 J^T = Q R, the response of the equations to the multipliers is

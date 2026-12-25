@@ -94,9 +94,14 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
             workspace.velocity_change_.setZero();
             workspace.velocity_change_(following) = change;
             MovePositions(context, workspace);
-            CalcEquations(context, workspace, true);
-            is_less_open = workspace.position_errors_.norm() < open;
             change *= 0.5;
+            try {
+                CalcEquations(context, workspace, true);
+            } catch (const StartOffConstraints&) {
+                // The trial alone can put two ends on top of one another.
+                continue;
+            }
+            is_less_open = workspace.position_errors_.norm() < open;
         }
         if (!is_less_open) {
             model_->SetGeneralizedPositions(&context, before);

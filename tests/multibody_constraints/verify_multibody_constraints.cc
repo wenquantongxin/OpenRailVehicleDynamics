@@ -191,7 +191,7 @@ void CheckRatesOfEveryHeldDirection() {
     }
     model.Finalize();
     auto context = model.CreateDefaultContext();
-    const auto check = [&](const FramePairConstraint& constraint, const std::string& what) {
+    const auto check = [&](const Constraint& constraint, const std::string& what) {
         const MultibodyConstraints constraints(model, {constraint});
         ConstraintWorkspace workspace(constraints);
         VectorXd positions = random.Vector(model.num_generalized_positions());
@@ -220,11 +220,56 @@ void CheckRatesOfEveryHeldDirection() {
         ExpectNear(second_rate, (beside[1] - 2.0 * here + beside[0]) / (step * step), 1e-4,
                    "second rate, " + what);
     };
-    check({"origins", frames[0], frames[1], {true, true, true}, HeldRotation::kNothing}, "origins");
-    check({"universal", frames[0], frames[1], {}, HeldRotation::kFirstXPerpendicularToSecondY},
+    check(FramePairConstraint{"origins", frames[0], frames[1], {true, true, true}}, "origins");
+    check(FramePairConstraint{"universal", frames[0], frames[1], {},
+                              HeldRotation::kFirstXPerpendicularToSecondY},
           "x perpendicular to y");
-    check({"revolute", frames[0], frames[1], {}, HeldRotation::kZAxesParallel}, "z axes parallel");
-    check({"weld", frames[0], frames[1], {}, HeldRotation::kEverything}, "all axes parallel");
+    const FramePairConstraint parallel{"revolute", frames[0], frames[1], {},
+                                       HeldRotation::kZAxesParallel};
+    check(parallel, "z axes parallel");
+    check(FramePairConstraint{"weld", frames[0], frames[1], {}, HeldRotation::kEverything},
+          "all axes parallel");
+    const DistanceConstraint link{"link", frames[0], frames[1], 1.3};
+    check(link, "distance");
+
+    // The same pair of off-centre points, in either order. A positive multiplier pushes them
+    // apart. With a two-row constraint before the distance, also check the load of every row.
+    const Vector3d offset = model.CalcPoseInWorld(*context, frames[1]).translation() -
+                            model.CalcPoseInWorld(*context, frames[0]).translation();
+    const MultibodyConstraints both(model, {parallel, link});
+    ConstraintWorkspace workspace(both);
+    both.CalcEquations(*context, workspace);
+    Expect(std::abs(workspace.position_errors()[2] - (offset.norm() - 1.3)) < 1e-14,
+           "distance error in metres");
+    const Vector3d multipliers(2.0, -1.0, 3.0);
+    const auto forces = both.CalcReactions(*context, multipliers);
+    ExpectNear(forces[1].force_in_world_newtons, 3.0 * offset.normalized(), 1e-14,
+               "positive means compression");
+    ExpectNear(forces[1].torque_in_world_newton_metres, Vector3d::Zero(), 0.0, "no couple");
+    std::vector<AppliedBodyWrench> loads;
+    both.AppendBodyWrenches(*context, multipliers, loads);
+    VectorXd generalized(model.num_generalized_velocities());
+    model.CalcBodyWrenchAppliedGeneralizedForces(*context, loads, generalized);
+    ExpectNear(generalized, workspace.velocity_jacobian().transpose() * multipliers, 1e-13,
+               "virtual work of both constraints");
+    for (std::size_t i : {0, 1}) {
+        const auto point = model.CalcFrameOriginAsBodyFixedPoint(*context, frames[i]);
+        ExpectNear(loads[loads.size() - 2 + i].point_position_in_body_frame_meters,
+                   point->position_in_body_frame_meters, 0.0, "each force at its own end");
+    }
+    const MultibodyConstraints forward(model, {link});
+    const MultibodyConstraints reverse(
+        model, {DistanceConstraint{"reverse", frames[1], frames[0], link.distance_meters}});
+    ConstraintWorkspace original(forward), exchanged(reverse);
+    VectorXd a = random.Vector(model.num_generalized_velocities());
+    VectorXd b = a;
+    forward.ApplyConstraintForces(*context, original, a);
+    reverse.ApplyConstraintForces(*context, exchanged, b);
+    ExpectNear(a, b, 1e-12, "exchanging ends preserves acceleration");
+    const auto first = forward.CalcReactions(*context, original.multipliers());
+    const auto second = reverse.CalcReactions(*context, exchanged.multipliers());
+    ExpectNear(first[0].force_in_world_newtons, -second[0].force_in_world_newtons, 1e-12,
+               "exchanging ends reverses the force");
 }
 
 // A tree of bodies, and the same bodies all free with every joint restated as a constraint. Under
@@ -726,6 +771,169 @@ void CheckStatedAnglesOfBallJoint() {
         "stated angles are not changed without asking");
 }
 
+void CheckDistance() {
+    MultibodyModel model;
+    const auto first = model.AddRigidBody("horizontal", RandomNumbers(1).Inertia());
+    const auto second = model.AddRigidBody("vertical", RandomNumbers(2).Inertia());
+    const auto a = model.body_frame(first);
+    const auto b = model.body_frame(second);
+    const auto x = model.AddPrismaticJoint("x", model.world_frame(), a, Vector3d::UnitX(), 0.0);
+    const auto z = model.AddPrismaticJoint("z", model.world_frame(), b, Vector3d::UnitZ(), 0.0);
+    model.Finalize();
+    const auto at = [&](double horizontal, double vertical) {
+        VectorXd position(2);
+        position[model.GetJointPositionRange(x).start()] = horizontal;
+        position[model.GetJointPositionRange(z).start()] = vertical;
+        return position;
+    };
+    ExpectThrows<std::invalid_argument>(
+        [&] { MultibodyConstraints(model, {DistanceConstraint{"same", a, a, 1.0}}); },
+        std::array{"same", "one body"}, "a distance needs two bodies");
+    ExpectThrows<std::invalid_argument>(
+        [&] { MultibodyConstraints(model, {DistanceConstraint{"short", a, b, 0.0}}); },
+        std::array{"short", "positive"}, "a distance must be positive");
+    const MultibodyConstraints link(model, {DistanceConstraint{"link", a, b, 1.0}});
+    auto context = model.CreateDefaultContext();
+    ConstraintWorkspace workspace(link);
+    const std::array<CoordinateOwner, 1> follows{z};
+    ExpectThrows<StartOffConstraints>(
+        [&] { link.AssemblePositions(follows, *context, workspace); },
+        std::array{"link", "coincide"}, "no initial direction");
+    ExpectThrows<ConstraintFailure>([&] { link.CalcEquations(*context, workspace); },
+                                    std::array{"link", "coincide"}, "no trial direction");
+    model.SetGeneralizedPositions(context.get(), at(0.8, 0.4));
+    link.AssemblePositions(follows, *context, workspace);
+    ExpectNear(context->generalized_positions(), at(0.8, 0.6), 1e-13, "one end follows");
+
+    // Neither body turns. The longer chord turns the line through more than a right angle.
+    const auto step = [&](double horizontal, double vertical) {
+        model.SetGeneralizedPositions(context.get(), at(horizontal, vertical));
+        link.CloseStateReachedFrom(at(1.0, 0.0), *context, workspace);
+    };
+    step(0.8, 0.6);
+    ExpectThrows<ConstraintFailure>([&] { step(-0.28, 0.96); }, std::array{"line of action"},
+                                    "a long step with no body turning");
+
+    // A follower goes from 0.1 to -0.05 m to meet two other sliders and stay 0.05 m from
+    // the origin. Its first step, limited to 0.1 m, lands on that origin. Half the step works.
+    const auto along = Vector3d::UnitX();
+    Sliders three({along, along, along}, {});
+    const auto moving = three.model.GetFrameByName("slider0");
+    const MultibodyConstraints together(
+        three.model, {DistanceConstraint{"short", three.model.world_frame(), moving, 0.05},
+                      FramePairConstraint{"left", moving, three.model.GetFrameByName("slider1"),
+                                          {true, false, false}},
+                      FramePairConstraint{"right", moving, three.model.GetFrameByName("slider2"),
+                                          {true, false, false}}});
+    ConstraintWorkspace fitting(together);
+    const std::array<CoordinateOwner, 1> follower{three.joints.front()};
+    three.model.SetGeneralizedPositions(three.context.get(), Vector3d(0.1, -0.05, -0.05));
+    try {
+        together.AssemblePositions(follower, *three.context, fitting);
+    } catch (const StartOffConstraints& failure) {
+        Expect(false, std::string("a trial coincidence should lead to a shorter step: ") +
+                          failure.what());
+        return;
+    }
+    ExpectNear(three.context->generalized_positions(), Vector3d::Constant(-0.05), 1e-13,
+               "coincidence at a trial position only");
+}
+
+void CheckDistanceHeldPoints() {
+    // The arm turns about z. The slider moves along z, setting the scale of relative speed
+    // to one. Only the arm changes the distance along x. Its speed is measured at its own tip,
+    // giving 0.002 / sqrt(2.000004) > 1e-3. Measuring it at the slider would instead give
+    // 0.002 / sqrt(10.000004) < 1e-3 and make the answer depend on which end was named first.
+    MultibodyModel model;
+    const auto arm = model.AddRigidBody("arm", RandomNumbers(1).Inertia());
+    const auto slider = model.AddRigidBody("slider", RandomNumbers(2).Inertia());
+    const auto tip = model.AddFixedFrame("tip", arm, {Matrix3d::Identity(), {1.0, 0.002, 0.0}});
+    const auto guide = model.AddFixedFrame("guide", WorldFrameOwner{},
+                                           {Matrix3d::Identity(), {3.0, 0.002, 0.0}});
+    const auto carriage = model.body_frame(slider);
+    model.AddRevoluteJoint("turn", model.world_frame(), model.body_frame(arm),
+                           Vector3d::UnitZ(), 0.0);
+    model.AddPrismaticJoint("slide", guide, carriage, Vector3d::UnitZ(), 0.0);
+    model.Finalize();
+    const auto context = model.CreateDefaultContext();
+    for (const auto& link : {DistanceConstraint{"tip first", tip, carriage, 2.0},
+                             DistanceConstraint{"slider first", carriage, tip, 2.0}}) {
+        const MultibodyConstraints constraints(model, {link});
+        ConstraintWorkspace workspace(constraints);
+        try {
+            constraints.RequireIndependentEquations(*context, workspace);
+        } catch (const std::invalid_argument& failure) {
+            Expect(false, link.name + ": measure each end at its own origin. " + failure.what());
+        }
+    }
+}
+
+void CheckTurningLine() {
+    // A short link holds the tip of a metre arm near the world origin. With the turn and
+    // translation interpolated separately the tip travels well outside the chord. Its directions
+    // at the two interior samples change more abruptly than the chord estimate allows for.
+    MultibodyModel model;
+    const auto body = model.AddRigidBody("arm", RandomNumbers(1).Inertia());
+    model.DeclareFreeBody(body);
+    const auto tip = model.AddFixedFrame("tip", body, {Matrix3d::Identity(), Vector3d::UnitX()});
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    constexpr double length = 1e-4;
+    const MultibodyConstraints link(
+        model, {DistanceConstraint{"short", model.world_frame(), tip, length}});
+    ConstraintWorkspace workspace(link);
+    const auto at = [&](double side) {
+        const Eigen::Quaterniond turn(Eigen::AngleAxisd(side * 0.1, Vector3d::UnitZ()));
+        const Vector3d direction(std::cos(0.88), side * std::sin(0.88), 0.0);
+        VectorXd positions(7);
+        positions << turn.w(), turn.vec(), length * direction - turn * Vector3d::UnitX();
+        return positions;
+    };
+    const auto start = at(-1.0);
+    model.SetGeneralizedPositions(context.get(), start);
+    link.RequireIndependentEquations(*context, workspace);
+    model.SetGeneralizedPositions(context.get(), at(1.0));
+    ExpectThrows<ConstraintFailure>(
+        [&] { link.CloseStateReachedFrom(start, *context, workspace); },
+        std::array{"line of action"}, "a curved path that the chord alone would admit");
+}
+
+void CheckAngularScaleAndHeldPoint() {
+    // Only the small z component of the second axis changes the angle at this universal joint.
+    // With the first end fixed, scaling by the point speed would halve its measured effect.
+    // With both ends turning, the first has a 2 m arm and the second none, giving squared speeds
+    // (5, 1). Measuring at the first origin would instead give (1, 5) and reject this joint too.
+    for (bool fixed : {true, false}) {
+        MultibodyModel model;
+        const auto second = model.AddRigidBody("second", RandomNumbers(2).Inertia());
+        const auto at = FixedFramePoseParameters{Matrix3d::Identity(), {0.0, 2.0, 0.0}};
+        const auto origin = model.body_frame(second);
+        auto first = model.world_frame();
+        if (!fixed) {
+            first = model.body_frame(model.AddRigidBody("first", RandomNumbers(1).Inertia()));
+            model.AddRevoluteJoint("first_turn", model.world_frame(), first,
+                                   Vector3d::UnitX(), 0.0);
+        }
+        const auto pivot = fixed ? model.world_frame()
+                                 : model.AddFixedFrame("pivot", WorldFrameOwner{}, at);
+        model.AddRevoluteJoint("second_turn", pivot, origin,
+                               Vector3d(1.0, 0.0, 0.0015).normalized(), 0.0);
+        const auto end = fixed ? model.AddFixedFrame("end", second, at) : origin;
+        model.Finalize();
+        const MultibodyConstraints joint(
+            model, {FramePairConstraint{"held", first, end, {},
+                                        HeldRotation::kFirstXPerpendicularToSecondY}});
+        ConstraintWorkspace workspace(joint);
+        try {
+            joint.RequireIndependentEquations(*model.CreateDefaultContext(), workspace);
+        } catch (const std::invalid_argument& failure) {
+            const std::string what =
+                fixed ? "scale by angular motion" : "hold at the second origin";
+            Expect(false, what + ": " + failure.what());
+        }
+    }
+}
+
 void CheckSingularPositions() {
     Linkage linkage;
     linkage.Set(1.0, 0.0);
@@ -820,6 +1028,10 @@ int main() {
     CheckStarts();
     CheckFollowers();
     CheckStatedAnglesOfBallJoint();
+    CheckDistance();
+    CheckDistanceHeldPoints();
+    CheckTurningLine();
+    CheckAngularScaleAndHeldPoint();
     CheckSingularPositions();
     if (failure_count != 0) return 1;
     std::printf("PASS multibody constraints\n");
