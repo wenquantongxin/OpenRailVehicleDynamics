@@ -23,7 +23,8 @@ Vector3d AccelerationAt(const BodyMotion& body, const Vector3d& point) {
 FramePairEquations DescribeFramePair(const FramePairConstraint& constraint,
                                      const multibody_model::RigidPose& first_pose,
                                      const multibody_model::RigidPose& second_pose,
-                                     const BodyMotion& first_body, const BodyMotion& second_body) {
+                                     const BodyMotion& first_body, const BodyMotion& second_body,
+                                     bool by_angle) {
     FramePairEquations result;
     const auto append = [&result](const BodyPairEquation& equation) {
         result.equations[static_cast<std::size_t>(result.count++)] = equation;
@@ -84,6 +85,16 @@ FramePairEquations DescribeFramePair(const FramePairConstraint& constraint,
             hold({{0.5, z, y}, {-0.5, y, z}});
             hold({{0.5, x, z}, {-0.5, z, x}});
             hold({{0.5, y, x}, {-0.5, x, y}});
+            if (by_angle) {
+                const Eigen::AngleAxisd turn(
+                    Eigen::Matrix3d(first_pose.rotation().transpose() * second_pose.rotation()));
+                for (int axis = 0; axis < 3; ++axis) {
+                    auto& equation =
+                        result.equations[static_cast<std::size_t>(result.count - 3 + axis)];
+                    equation.position_error = turn.angle() * turn.axis()[axis];
+                    equation.torque_direction = first_pose.rotation().col(axis);
+                }
+            }
             break;
     }
     return result;

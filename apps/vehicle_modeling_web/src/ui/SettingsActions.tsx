@@ -15,6 +15,8 @@ async function readFields(fields: readonly CommandFormField[], values: FormData)
     if (field.kind === 'text' || field.kind === 'number') {
       const text = values.get(field.name);
       if (text !== '') args[field.name] = field.kind === 'number' ? Number(text) : text;
+    } else if (field.kind === 'choices') {
+      args[field.name] = values.getAll(field.name);
     } else {
       const files = values.getAll(field.name).filter((file): file is File => file instanceof File && file.name !== '');
       if (files.length) {
@@ -32,7 +34,7 @@ interface ActionContext {
   onApply: ApplySettingsAction;
 }
 
-/** Applies one action and keeps its inputs until the service accepts it. */
+/** Applies one action and keeps its inputs until the service accepts it. A preview keeps them too. */
 function SettingsActionForm(props: ActionContext & {
   action: CommandAction;
   /** Whether the list of actions above names it. */
@@ -41,22 +43,25 @@ function SettingsActionForm(props: ActionContext & {
 }) {
   const { action, listed } = props;
   const [choice, setChoice] = useState<string>();
-  const [receipt, setReceipt] = useState<AppliedCommand & { detail: string | undefined } | null>(null);
+  const [receipt, setReceipt] = useState<AppliedCommand & { detail: string | undefined; previewed: boolean } | null>(null);
+  const previews = 'fields' in action && action.previews;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
+    const previewed = previews && (event.nativeEvent as SubmitEvent).submitter?.dataset.preview !== undefined;
     props.onBusy(true);
     setReceipt(null);
     try {
       const args = 'fields' in action ? await readFields(action.fields, values) : { [action.parameter]: choice };
-      const applied = await props.onApply(action.command, args);
+      const applied = await props.onApply(action.command, previews ? { ...args, preview: previewed } : args);
       if (applied === null) return;
       const first = values.values().next().value;
-      const detail = 'fields' in action ? (first instanceof File ? first.name : first)
-        : action.options.find((option) => option.value === choice)?.label;
-      setReceipt({ ...applied, detail });
+      const detail = !('fields' in action) ? action.options.find((option) => option.value === choice)?.label
+        : action.fields[0]?.kind === 'choices' ? undefined : first instanceof File ? first.name : first;
+      setReceipt({ ...applied, detail, previewed });
+      if (previewed) return;
       form.reset();
       setChoice(undefined);
     } finally {
@@ -64,8 +69,16 @@ function SettingsActionForm(props: ActionContext & {
     }
   }
 
-  return <form data-command={action.command} onSubmit={submit}>
-    {'fields' in action ? action.fields.map((field) => (
+  return <form data-command={action.command} onSubmit={submit} onChange={() => receipt?.previewed && setReceipt(null)}>
+    {previews && !listed && <span><BilingualTitleText title={action.title} /></span>}
+    {'fields' in action ? action.fields.map((field) => field.kind === 'choices' ? field.options.length > 0 && (
+      <fieldset key={field.name} className="choices-field">
+        <legend><BilingualTitleText title={field.title} /></legend>
+        {field.options.map((option) => (
+          <label key={option.value}><input type="checkbox" name={field.name} value={option.value} /><span>{option.label}</span></label>
+        ))}
+      </fieldset>
+    ) : (
       <label key={field.name} className="text-field">
         <span><BilingualTitleText title={field.title} />{!field.required && <small> · Optional 选填</small>}</span>
         <input name={field.name} required={field.required} type={field.kind === 'files' ? 'file' : field.kind}
@@ -76,14 +89,15 @@ function SettingsActionForm(props: ActionContext & {
       <ChoiceSelect label={titleText(action.title)} options={action.options} value={choice} onChoose={setChoice} />
     </label>}
     <div className="action-apply">
+      {previews && <button type="submit" className="chip" data-preview>Preview 预览</button>}
       <button type="submit" className="chip" disabled={!('fields' in action) && choice === undefined}>
-        {'fields' in action && !listed ? <BilingualTitleText title={action.title} /> : 'Apply 应用'}
+        {'fields' in action && !listed && !previews ? <BilingualTitleText title={action.title} /> : 'Apply 应用'}
       </button>
       {'fields' in action && action.note && <NoteMark note={action.note} />}
     </div>
     <ActionRefusal refusal={props.refusal} source={action.command} />
     {receipt?.revision === props.revision && <div className="action-receipt" role="status">
-      <p>Applied 已应用{receipt.detail && ` · ${receipt.detail}`}</p>
+      <p>{receipt.previewed ? 'Preview, nothing changed yet 预览，尚未改动' : 'Applied 已应用'}{receipt.detail && ` · ${receipt.detail}`}</p>
       {receipt.report.map((line) => <p key={line.title.en}><BilingualTitleText title={line.title} /> {line.text}</p>)}
     </div>}
     {'fields' in action && action.keeps.length > 0 && <div className="action-keeps">

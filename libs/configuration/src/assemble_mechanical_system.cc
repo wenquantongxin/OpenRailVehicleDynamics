@@ -1,7 +1,11 @@
 #include "orvd/configuration/assemble_mechanical_system.h"
 
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <stdexcept>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -298,6 +302,199 @@ void CalibrateNominalRailOffsets(const AssembledVehicleSystem& assembled,
     assembled.system().CalibrateNominalRailOffsets(context, targets);
 }
 
+namespace {
+
+// The velocities that an initial record states: of a body those of its origin and its spin.
+auto StatedVelocities(WorldBodyInitialState& body) {
+    return std::tie(body.origin_velocity_in_world_meters_per_second,
+                    body.angular_velocity_in_body_radians_per_second);
+}
+auto StatedVelocities(FreeBodyStartupState& body) {
+    return std::tie(
+        body.body_origin_velocity_in_inertial_expressed_in_local_track_frame_meters_per_second,
+        body.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second);
+}
+auto StatedVelocities(RevoluteJointStartupState& joint) {
+    return std::tie(joint.angular_rate_radians_per_second);
+}
+auto StatedVelocities(BallRpyJointStartupState& joint) {
+    return std::tie(
+        joint.angular_velocity_of_child_in_parent_expressed_in_parent_frame_radians_per_second);
+}
+auto StatedVelocities(PrismaticJointInitialState& joint) {
+    return std::tie(joint.linear_rate_meters_per_second);
+}
+
+// By how much a stated number changed: with its sign, or the length of the change of a vector, or
+// the angle from one rotation to the other.
+double ChangeOf(double from, double to) { return to - from; }
+double ChangeOf(const Eigen::Vector3d& from, const Eigen::Vector3d& to) {
+    return (to - from).norm();
+}
+double ChangeOf(const Eigen::Quaterniond& from, const Eigen::Quaterniond& to) {
+    const Eigen::Quaterniond turn = from.conjugate() * to;
+    return 2.0 * std::atan2(turn.vec().norm(), std::abs(turn.w()));
+}
+
+// Every initial record of a body or joint in `first` with the one in `second`, which states the
+// same bodies and joints in the same order.
+template <typename Visit>
+void VisitInitialRecordPairs(MechanicalAssemblyInput& first, MechanicalAssemblyInput& second,
+                             const Visit& visit) {
+    for (std::size_t block = 0; block < first.blocks.size(); ++block) {
+        auto& from = first.blocks[block];
+        auto& to = second.blocks[block];
+        for (std::size_t i = 0; i < from.free_bodies.size(); ++i)
+            std::visit(
+                [&]<typename Body>(Body& body) { visit(body, std::get<Body>(to.free_bodies[i])); },
+                from.free_bodies[i]);
+        for (std::size_t i = 0; i < from.revolute_joints.size(); ++i)
+            visit(from.revolute_joints[i], to.revolute_joints[i]);
+        for (std::size_t i = 0; i < from.ball_rpy_joints.size(); ++i)
+            visit(from.ball_rpy_joints[i], to.ball_rpy_joints[i]);
+        for (std::size_t i = 0; i < from.prismatic_joints.size(); ++i)
+            visit(from.prismatic_joints[i], to.prismatic_joints[i]);
+    }
+}
+
+std::vector<StartChange> ListStartChanges(MechanicalAssemblyInput& stated,
+                                          MechanicalAssemblyInput& closed) {
+    using enum multibody_model::MechanicalCoordinateKind;
+    std::vector<StartChange> changes;
+    // A body has its place with the velocity of its origin, and its orientation with its spin.
+    const auto add_body = [&](const std::string& name, auto& from, auto& to, double moved,
+                              double turned) {
+        const auto [origin_from, spin_from] = StatedVelocities(from);
+        const auto [origin_to, spin_to] = StatedVelocities(to);
+        changes.push_back({name, kFreeTranslation, moved, ChangeOf(origin_from, origin_to)});
+        changes.push_back({name, kFreeQuaternion, turned, ChangeOf(spin_from, spin_to)});
+    };
+    const auto add_joint = [&](auto kind, auto& from, auto& to, double moved) {
+        changes.push_back({to.joint_name, kind, moved,
+                           ChangeOf(std::get<0>(StatedVelocities(from)),
+                                    std::get<0>(StatedVelocities(to)))});
+    };
+    const auto place_on_track = [](const FreeBodyStartupState& body) {
+        return Eigen::Vector3d(body.track_station_meters,
+                               body.lateral_offset_in_local_track_frame_meters,
+                               body.vertical_offset_in_local_track_frame_meters);
+    };
+    VisitInitialRecordPairs(stated, closed, [&]<typename Record>(Record& from, Record& to) {
+        if constexpr (std::is_same_v<Record, WorldBodyInitialState>) {
+            const auto& was = from.world_pose;
+            const auto& is = to.world_pose;
+            add_body(is.body_name, from, to, ChangeOf(was.position_meters, is.position_meters),
+                     ChangeOf(was.rotation_reference_from_body, is.rotation_reference_from_body));
+        } else if constexpr (std::is_same_v<Record, FreeBodyStartupState>) {
+            add_body(to.body_name, from, to, ChangeOf(place_on_track(from), place_on_track(to)),
+                     ChangeOf(from.rotation_local_track_from_body,
+                              to.rotation_local_track_from_body));
+        } else if constexpr (std::is_same_v<Record, RevoluteJointStartupState>) {
+            add_joint(kRevolute, from, to, ChangeOf(from.position_radians, to.position_radians));
+        } else if constexpr (std::is_same_v<Record, BallRpyJointStartupState>) {
+            add_joint(kBallRpy, from, to,
+                      ChangeOf(from.roll_pitch_yaw_angles_radians,
+                               to.roll_pitch_yaw_angles_radians));
+        } else {
+            add_joint(kPrismatic, from, to,
+                      ChangeOf(from.displacement_meters, to.displacement_meters));
+        }
+    });
+    return changes;
+}
+
+// A start on the constraints of a system: its context, how far the stated start was from it, and
+// the input with the positions found in its initial records and the velocities as it states them.
+struct StartFoundOnConstraints {
+    std::unique_ptr<system_assembly::SystemRuntimeContext> context;
+    StartOnConstraints stated;
+    MechanicalAssemblyInput at_closed_positions;
+};
+
+// Closes the positions that the input states and then fits the velocities that it states, at the
+// closed positions: a velocity is the numbers of its record, in the frame the record states them
+// in, whichever way its body has come to point. The followers give way as far as it takes, all
+// others to rounding alone.
+StartFoundOnConstraints FindStartOnConstraints(
+    const AssembledVehicleSystem& system, const track_geometry::TrackGeometry* track,
+    MechanicalAssemblyInput input,
+    std::span<const multibody_constraints::CoordinateOwner> followers) {
+    const auto& constraints = *system.constraints();
+    // One context for the positions and one for the velocities, each made from the records.
+    const auto assemble = [&](const auto& close) {
+        std::vector<ResolvedBodyPlacement> placements;
+        auto context = PlaceMechanicalInitialState(input, track, placements)
+                           .MakeInitialRuntimeContext(system);
+        const auto component = system.system().GetMultibodyComponentView(
+            *context, system.system().multibody_component());
+        auto correction = close(component.context(), *component.constraint_workspace());
+        return std::pair{std::move(correction), std::move(context)};
+    };
+    MechanicalAssemblyInput stated = input;
+    const auto [positions, closed_positions] = assemble([&](auto& context, auto& workspace) {
+        return constraints.AssemblePositions(followers, context, workspace);
+    });
+    RecordInitialState(system, *closed_positions, track, input);
+    VisitInitialRecordPairs(stated, input, [](auto& from, auto& to) {
+        StatedVelocities(to) = StatedVelocities(from);
+    });
+    auto [velocities, context] = assemble([&](auto& context, auto& workspace) {
+        return constraints.AssembleVelocities(followers, context, workspace);
+    });
+    return {std::move(context), {positions, velocities}, std::move(input)};
+}
+
+}  // namespace
+
+ClosedStart CloseStartOnConstraints(MechanicalAssemblyInput input, const HeldAtStart& held) {
+    using enum multibody_model::MechanicalCoordinateKind;
+    const auto line = BuildLine(input);
+    const auto* track = line ? &*line : nullptr;
+    const auto system = AssembleMechanicalModel(input);
+    const auto* constraints = system->constraints();
+    if (!constraints) throw std::invalid_argument("the model has no constraints to close");
+    RequireNominalForces(input);
+
+    const auto& model = system->model();
+    std::vector<multibody_constraints::CoordinateOwner> followers;
+    std::vector<const std::string*> found;
+    for (const auto& block : model.coordinate_blocks()) {
+        const bool is_body = block.kind == kFreeQuaternion || block.kind == kFreeTranslation;
+        const auto& names = is_body ? held.free_bodies : held.joints;
+        const auto name = std::ranges::find(names, CoordinateOwnerAddress(input, model, block));
+        if (name != names.end())
+            found.push_back(&*name);
+        else if (!std::ranges::contains(followers, block.owner))
+            followers.push_back(block.owner);
+    }
+    for (const auto* names : {&held.free_bodies, &held.joints})
+        for (const auto& name : *names)
+            if (!std::ranges::contains(found, &name))
+                throw std::invalid_argument(std::format(
+                    "'{}' is no {} of this model", name,
+                    names == &held.joints ? "joint that moves" : "body that moves freely"));
+
+    MechanicalAssemblyInput stated = input;
+    auto [context, start, closed] =
+        FindStartOnConstraints(*system, track, std::move(input), followers);
+    RecordInitialMotion(*system, *context, track, closed);
+    // A velocity that fits as it is stated comes back from the model with its last digits
+    // rounded, where its frame is not the model's. It stays as it is stated.
+    VisitInitialRecordPairs(stated, closed, [](auto& from, auto& to) {
+        constexpr double kRounding = 1e-12;
+        const auto keep = [](const auto& was, auto& is) {
+            if (std::abs(ChangeOf(was, is)) <= kRounding) is = was;
+        };
+        std::apply(
+            [&](const auto&... was) {
+                std::apply([&](auto&... is) { (keep(was, is), ...); }, StatedVelocities(to));
+            },
+            StatedVelocities(from));
+    });
+    auto changes = ListStartChanges(stated, closed);
+    return {std::move(closed), start, std::move(changes)};
+}
+
 AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput& input) {
     auto line = BuildLine(input);
     std::vector<ResolvedBodyPlacement> body_placements;
@@ -313,15 +510,16 @@ AssembledMechanicalSystem AssembleMechanicalSystem(const MechanicalAssemblyInput
             for (const auto& carrier : block.contact->carriers)
                 internal::RequireForwardContactCarrier(*track_bodies.at(carrier.body_name));
     auto wheel_pairs = ResolveWheelPairPlacements(input);
-    auto context = initial.MakeInitialRuntimeContext(*system);
+    std::unique_ptr<system_assembly::SystemRuntimeContext> context;
     std::optional<StartOnConstraints> start;
-    if (const auto* constraints = system->constraints()) {
-        const auto component = system->system().GetMultibodyComponentView(
-            *context, system->system().multibody_component());
-        auto& workspace = *component.constraint_workspace();
-        const auto positions = constraints->AssemblePositions(component.context(), workspace);
-        // No velocity gives way to the others: those stated have to agree.
-        start = {positions, constraints->AssembleVelocities({}, component.context(), workspace)};
+    if (system->constraints()) {
+        // Nothing gives way to the others by more than rounding: what is stated has to agree.
+        const auto track = BuildLine(input);
+        auto found = FindStartOnConstraints(*system, track ? &*track : nullptr, input, {});
+        context = std::move(found.context);
+        start = found.stated;
+    } else {
+        context = initial.MakeInitialRuntimeContext(*system);
     }
     CalibrateNominalRailOffsets(*system, *context, wheel_pairs);
     return {std::move(system), std::move(context), std::move(body_placements),

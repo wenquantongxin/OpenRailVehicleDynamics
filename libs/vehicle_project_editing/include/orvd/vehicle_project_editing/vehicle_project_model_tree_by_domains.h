@@ -86,9 +86,11 @@ struct ModelTreeChoiceAction {
 struct CommandFormField {
     std::string name;
     Title title;
-    std::string kind;  // text, number, file, or files
+    std::string kind;  // text, number, file, files, or choices
     bool required;
     std::string accept{};
+    // Of a choices field, which takes any number of them.
+    std::vector<ModelTreeChoiceOption> options{};
 };
 struct ModelTreeFormAction {
     std::string command;
@@ -98,6 +100,8 @@ struct ModelTreeFormAction {
     std::optional<Title> note{};
     // What it leaves unchanged. The list can be long.
     std::vector<std::string> keeps{};
+    // Whether the command can be asked what applying it would change.
+    bool previews{false};
 };
 
 struct ModelTreeNode {

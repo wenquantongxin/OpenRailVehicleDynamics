@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -21,23 +22,120 @@ constexpr double kLargestUnaskedChange = 1e-4;
 // In metres or radians per second.
 constexpr double kLargestUnaskedVelocityChange = 1e-3;
 
+// Changes of the velocities, or of the positions as velocities count them, with the three of a
+// body that turns freely replaced by their length. Its turning and its spin are stated about its
+// own axes, the model's are the world's: what is rounding must not depend on the axes.
+VectorXd WithTurningByLength(const multibody_model::MultibodyModel& model, VectorXd changes) {
+    for (const auto& block : model.coordinate_blocks())
+        if (block.kind == multibody_model::MechanicalCoordinateKind::kFreeQuaternion) {
+            auto turning = changes.segment<3>(block.velocities.start());
+            turning.setConstant(turning.norm());
+        }
+    return changes;
+}
+
+// The velocities of those that follow, of the others and of all, each in the order of the model.
+struct VelocitiesByFollowing {
+    std::vector<int> following, others, all;
+};
+
+VelocitiesByFollowing SplitVelocities(const multibody_model::MultibodyModel& model,
+                                      std::span<const CoordinateOwner> followers) {
+    VelocitiesByFollowing velocities;
+    for (const auto& block : model.coordinate_blocks()) {
+        auto& group = std::ranges::contains(followers, block.owner) ? velocities.following
+                                                                    : velocities.others;
+        for (int i = 0; i < block.velocities.size(); ++i) {
+            group.push_back(block.velocities.start() + i);
+            velocities.all.push_back(block.velocities.start() + i);
+        }
+    }
+    return velocities;
+}
+
 }  // namespace
 
-StartCorrection MultibodyConstraints::AssemblePositions(MultibodyEvaluationContext& context,
-                                                        ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace);
-    const VectorXd stated = context.generalized_positions();
-    const VectorXd errors = workspace.position_errors_;
-    Eigen::Index widest{}, most{};
-    const double widest_gap = errors.cwiseAbs().maxCoeff(&widest);
-    const bool is_nearly_closed = widest_gap <= kLargestUnaskedChange;
+bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
+                                            MultibodyEvaluationContext& context,
+                                            ConstraintWorkspace& workspace) const {
+    // In metres or radians.
+    constexpr double kLongestStep = 0.1;
+    constexpr int kMostSteps = 400;
+    constexpr int kMostHalvings = 30;
+    const auto is_closed = [&workspace] {
+        return (workspace.position_errors_.array().abs() <= workspace.rounding_errors_.array())
+            .all();
+    };
+    double largest_before = std::numeric_limits<double>::infinity();
+    CalcEquations(context, workspace, true);
+    for (int step = 0;; ++step) {
+        const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
+        if (is_closed() && (largest <= 1e-15 || largest > 0.1 * largest_before)) return true;
+        if (step == kMostSteps) return false;
+        largest_before = largest;
+        const double open = workspace.position_errors_.norm();
 
-    const std::string open = "multibody constraints: the stated positions leave open " +
-                             ListErrors(errors, std::min(kLargestUnaskedChange, 0.5 * widest_gap));
-    try {
-        ClosePositions(context, workspace);
-    } catch (const ConstraintFailure& failure) {
-        throw std::invalid_argument(open + ". " + failure.what());
+        model_->CalcGeneralizedMassMatrix(context, workspace.mass_matrix_);
+        const Eigen::LLT<MatrixXd> mass(workspace.mass_matrix_(following, following));
+        MatrixXd weighted = workspace.velocity_jacobian_(Eigen::all, following);
+        mass.matrixU().solveInPlace<Eigen::OnTheRight>(weighted);
+        VectorXd change =
+            weighted.completeOrthogonalDecomposition().solve(-workspace.position_errors_);
+        mass.matrixU().solveInPlace(change);
+        const double longest = change.lpNorm<Eigen::Infinity>();
+        if (longest > kLongestStep) change *= kLongestStep / longest;
+
+        // Next to where the followers turn back, a whole step overshoots. It is halved until the
+        // equations are less open than before.
+        const VectorXd before = context.generalized_positions();
+        bool is_less_open = false;
+        for (int halving = 0; halving < kMostHalvings && !is_less_open; ++halving) {
+            model_->SetGeneralizedPositions(&context, before);
+            workspace.velocity_change_.setZero();
+            workspace.velocity_change_(following) = change;
+            MovePositions(context, workspace);
+            CalcEquations(context, workspace, true);
+            is_less_open = workspace.position_errors_.norm() < open;
+            change *= 0.5;
+        }
+        if (!is_less_open) {
+            model_->SetGeneralizedPositions(&context, before);
+            CalcEquations(context, workspace, true);
+            return is_closed();
+        }
+    }
+}
+
+StartCorrection MultibodyConstraints::AssemblePositions(std::span<const CoordinateOwner> followers,
+                                                        MultibodyEvaluationContext& context,
+                                                        ConstraintWorkspace& workspace) const {
+    CalcEquations(context, workspace, true);
+    const VectorXd stated = context.generalized_positions();
+    Eigen::Index widest{}, most{};
+    const double widest_gap = workspace.position_errors_.cwiseAbs().maxCoeff(&widest);
+    const VelocitiesByFollowing velocities = SplitVelocities(*model_, followers);
+
+    // What the followers leave open is for all to close, and has to be rounding.
+    bool is_closed = !velocities.following.empty() &&
+                     CloseByFollowers(velocities.following, context, workspace);
+    const bool followers_closed = is_closed;
+    const VectorXd errors = workspace.position_errors_;
+    const double left_open = errors.lpNorm<Eigen::Infinity>();
+    const auto open = [&] {
+        return std::format("multibody constraints: {} leave open {}",
+                           velocities.following.empty() ? "the stated positions"
+                                                        : "the positions that the followers reach",
+                           ListErrors(errors, std::min(kLargestUnaskedChange, 0.5 * left_open)));
+    };
+    if (!followers_closed) {
+        try {
+            is_closed = TryClosePositions(context, workspace, true);
+        } catch (const ConstraintFailure& failure) {
+            // Equations that say no more than others do so wherever the model starts.
+            throw std::invalid_argument(open() + ". " + failure.what());
+        }
+        if (!is_closed)
+            throw StartOffConstraints(open() + ", and no closed position was found nearby");
     }
     // Of the numbers that were stated, and of the rotation where they are a quaternion.
     const VectorXd position_changes = context.generalized_positions() - stated;
@@ -47,12 +145,27 @@ StartCorrection MultibodyConstraints::AssemblePositions(MultibodyEvaluationConte
         if (block.kind == multibody_model::MechanicalCoordinateKind::kBallRpy)
             changes.segment<3>(block.velocities.start()) =
                 position_changes.segment<3>(block.positions.start());
-    const double largest_change = changes.cwiseAbs().maxCoeff(&most);
-    if (!is_nearly_closed || !(largest_change <= kLargestUnaskedChange))
-        throw std::invalid_argument(
-            std::format("{}. Closing would change {} by {:.2e}. Without being asked for, gaps and "
-                        "changes are taken for rounding up to {:.0e} m or rad",
-                        open, NameVelocity(most), changes[most], kLargestUnaskedChange));
+    changes = WithTurningByLength(*model_, std::move(changes));
+    changes.cwiseAbs().maxCoeff(&most);
+    if (!followers_closed && !velocities.others.empty()) {
+        Eigen::Index most_of_others{};
+        const double largest_change =
+            changes(velocities.others).cwiseAbs().maxCoeff(&most_of_others);
+        const int changed = velocities.others[static_cast<std::size_t>(most_of_others)];
+        if (!(left_open <= kLargestUnaskedChange) || !(largest_change <= kLargestUnaskedChange))
+            throw StartOffConstraints(
+                velocities.following.empty()
+                    ? std::format("{}. Closing would change {} by {:.2e}. Without being asked "
+                                  "for, gaps and changes are taken for rounding up to {:.0e} m "
+                                  "or rad",
+                                  open(), NameVelocity(changed), changes[changed],
+                                  kLargestUnaskedChange)
+                    : std::format("{}. One way to close from there would change {} by {:.2e}; "
+                                  "what does not follow gives way to rounding alone, up to "
+                                  "{:.0e} m or rad",
+                                  open(), NameVelocity(changed), changes[changed],
+                                  kLargestUnaskedChange));
+    }
     // Where the motion starts, not where it was stated to: next to a singular position the two
     // can differ in what they allow.
     RequireIndependentEquations(context, workspace);
@@ -68,15 +181,7 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
     const VectorXd stated = context.generalized_velocities();
     const VectorXd errors = workspace.velocity_jacobian_ * stated;
     VectorXd velocities = stated;
-
-    std::vector<int> following, others, all;
-    for (const auto& block : model_->coordinate_blocks()) {
-        auto& group = std::ranges::contains(followers, block.owner) ? following : others;
-        for (int i = 0; i < block.velocities.size(); ++i) {
-            group.push_back(block.velocities.start() + i);
-            all.push_back(block.velocities.start() + i);
-        }
-    }
+    const auto [following, others, all] = SplitVelocities(*model_, followers);
 
     // Every equation is measured by how its frames can move against one another. Some of the
     // velocities are changed until combinations of the equations hold.
@@ -113,13 +218,13 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
         change(all, every_equation);
     }
 
-    const VectorXd changes = velocities - stated;
+    const VectorXd changes = WithTurningByLength(*model_, velocities - stated);
     for (const int index : others)
         if (!(std::abs(changes[index]) <= kLargestUnaskedVelocityChange)) {
             const VectorXd& sizes = workspace.largest_row_sizes_;
             const VectorXd left = sizes.cwiseProduct(
                 not_reached.transpose() * (not_reached * errors.cwiseQuotient(sizes)));
-            throw std::invalid_argument(std::format(
+            throw StartOffConstraints(std::format(
                 "multibody constraints: the stated velocities contradict {}. To fit, {} would have "
                 "to change by {:.2e} m/s or rad/s; let other velocities follow, or state ones that "
                 "fit",
@@ -172,10 +277,12 @@ std::string MultibodyConstraints::NameVelocity(Eigen::Index velocity_index) cons
                                        block.owner)),
                                    axis);
             case kFreeQuaternion:
-            case kFreeTranslation:
-                return std::format("body '{}' {} {}",
-                                   model_->GetRigidBodyName(std::get<RigidBodyHandle>(block.owner)),
-                                   block.kind == kFreeQuaternion ? "about" : "along", axis);
+            case kFreeTranslation: {
+                const auto& body = model_->GetRigidBodyName(std::get<RigidBodyHandle>(block.owner));
+                return block.kind == kFreeQuaternion
+                           ? std::format("the turning of body '{}'", body)
+                           : std::format("body '{}' along {}", body, axis);
+            }
         }
     }
     std::unreachable();

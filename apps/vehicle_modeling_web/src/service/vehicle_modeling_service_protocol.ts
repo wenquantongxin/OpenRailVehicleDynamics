@@ -104,9 +104,11 @@ export interface CreationOffer {
 export interface CommandFormField {
   name: string;
   title: BilingualTitle;
-  kind: 'text' | 'number' | 'file' | 'files';
+  kind: 'text' | 'number' | 'file' | 'files' | 'choices';
   required: boolean;
   accept: string;
+  /** Of a choices field, which takes any number of them. */
+  options: { label: string; value: string }[];
 }
 
 export interface CommandReportLine {
@@ -114,9 +116,14 @@ export interface CommandReportLine {
   text: string;
 }
 
-/** A choice, or a form whose note says what applying it changes, with a list of any length of what it keeps. */
+/**
+ * A choice, or a form whose note says what applying it changes, with a list of any length of what it keeps.
+ * A form that previews can be sent with preview true, to report what applying it would change, and is sent
+ * with preview false to apply it.
+ */
 export type CommandAction = { command: string; title: BilingualTitle } & (
-  { parameter: string; options: { label: string; value: string }[] } | { fields: CommandFormField[]; note: BilingualTitle | null; keeps: string[] }
+  { parameter: string; options: { label: string; value: string }[] }
+  | { fields: CommandFormField[]; note: BilingualTitle | null; keeps: string[]; previews: boolean }
 );
 
 /**
@@ -691,12 +698,20 @@ function choiceText(value: unknown, what: string): string {
   return result;
 }
 
+function readChoiceOptions(options: unknown, what: string) {
+  return list(options, `${what}.options`).map((option) => ({
+    label: choiceText(field(option, 'label', what), `${what}.option.label`),
+    value: choiceText(field(option, 'value', what), `${what}.option.value`),
+  }));
+}
+
 function readCommandField(item: unknown): CommandFormField {
   const name = text(field(item, 'name', 'command field'), 'command field.name');
   const kind = field(item, 'kind', name);
-  if (kind !== 'text' && kind !== 'number' && kind !== 'file' && kind !== 'files') throw new Error(`unknown form field kind for '${name}'`);
+  if (kind !== 'text' && kind !== 'number' && kind !== 'file' && kind !== 'files' && kind !== 'choices') throw new Error(`unknown form field kind for '${name}'`);
   const title = readTitle(field(item, 'title', name), name);
-  return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name) };
+  return { name, kind, title, required: truth(field(item, 'required', name), name), accept: text(field(item, 'accept', name), name),
+    options: readChoiceOptions(field(item, 'options', name), name) };
 }
 
 /** What a command says of its result, which most leave out. */
@@ -712,14 +727,10 @@ function readCommandAction(action: unknown, key: string): CommandAction {
   if ('fields' in (action as object)) {
     const fields = list(field(action, 'fields', command), `${command}.fields`).map(readCommandField);
     return { command, title, fields, note: nullable(field(action, 'note', command), (note) => readTitle(note, `${command}.note`)),
-      keeps: texts(field(action, 'keeps', command), `${command}.keeps`) };
+      keeps: texts(field(action, 'keeps', command), `${command}.keeps`), previews: truth(field(action, 'previews', command), `${command}.previews`) };
   }
   const parameter = choiceText(field(action, 'parameter', command), `${command}.parameter`);
-  const options = list(field(action, 'options', command), `${command}.options`).map((option) => ({
-    label: choiceText(field(option, 'label', command), `${command}.option.label`),
-    value: choiceText(field(option, 'value', command), `${command}.option.value`),
-  }));
-  return { command, title, parameter, options };
+  return { command, title, parameter, options: readChoiceOptions(field(action, 'options', command), command) };
 }
 
 function modelTreeNode(node: unknown): ModelTreeNode {

@@ -14,6 +14,7 @@
 
 #include "orvd/configuration/assembled_vehicle_system.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/vehicle_project/assemble_vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
@@ -108,6 +109,9 @@ MechanicalCheckMessage LocateRefusal(const vehicle_project::VehicleProject& proj
             dynamic_cast<const track_geometry::TrackGeometryValidationError*>(&error)) {
         return internal::LocateTrackGeometryRefusal(project.track->geometry, *geometry);
     }
+    // The initial conditions offer to close such a start.
+    if (dynamic_cast<const multibody_constraints::StartOffConstraints*>(&error))
+        return {ProjectSettings::kInitialConditions, std::nullopt, error.what()};
     if (const auto* record = dynamic_cast<const configuration::internal::RecordLocation*>(&error)) {
         return LocateRecord(
             vehicle_project::internal::ProjectSourceOfStartupField(project, *record),
@@ -662,15 +666,12 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanicalModel() {
         try {
             checked_assembly_ = std::make_shared<vehicle_project::AssembledVehicleProject>(
                 declaration->AssembleInitialState(line, irregularity));
-            // Numbers stated to nine decimals pass for exact ones: metres, radians, or these per
-            // second.
-            constexpr double kWorthTelling = 1e-9;
             const auto tell = [&](const multibody_constraints::StartCorrection& correction,
                                   std::string_view missed) {
-                if (correction.error_before > kWorthTelling ||
-                    std::abs(correction.change) > kWorthTelling)
+                if (correction.error_before > kStartCorrectionWorthTelling ||
+                    std::abs(correction.change) > kStartCorrectionWorthTelling)
                     report.warnings.push_back(
-                        {std::nullopt, std::nullopt,
+                        {ProjectSettings::kInitialConditions, std::nullopt,
                          std::format("The stated {} '{}' by {:.2e}. The model starts where its "
                                      "constraints are met, with {} changed by {:.2e}.",
                                      missed, correction.equation_name, correction.error_before,

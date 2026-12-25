@@ -36,11 +36,18 @@ struct BodyMotion {
 };
 
 // The translations first, then the rotations, in the order of NameHeldDirections.
+//
+// A rotation that is held altogether is measured by the sines of its angle, which also vanish at
+// half a turn. Where positions are closed from afar it is measured `by_angle` instead: the error
+// is the angle itself about each axis of the first frame, and its rate the relative spin about
+// that axis, which is right for small angles and leads to the same way round from any other.
+// The biases are then of no use.
 [[nodiscard]] FramePairEquations DescribeFramePair(const FramePairConstraint& constraint,
                                                    const multibody_model::RigidPose& first_pose,
                                                    const multibody_model::RigidPose& second_pose,
                                                    const BodyMotion& first_body,
-                                                   const BodyMotion& second_body);
+                                                   const BodyMotion& second_body,
+                                                   bool by_angle = false);
 
 [[nodiscard]] std::vector<std::string> NameHeldDirections(const FramePairConstraint& constraint);
 

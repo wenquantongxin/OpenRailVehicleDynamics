@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/configuration/assemble_mechanical_system.h"
 #include "orvd/configuration/load_track_irregularity_field.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project/vehicle_project_files_in_directory.h"
@@ -196,6 +197,20 @@ class VehicleProjectEditingSession {
     // carried, and what assembling the project throws. Nothing has changed then.
     void SolveRunningStart(double speed_meters_per_second);
 
+    // Moves the stated initial positions and velocities onto the constraints, however far that
+    // is, and overwrites them in one edit. What is held stays as stated, but for rounding, and
+    // all others follow (configuration::CloseStartOnConstraints). Returns the records that
+    // change. A start that a check has nothing to tell of is left as it is, and nothing is
+    // returned.
+    //
+    // Throws std::invalid_argument when no such start is found, and what assembling the project
+    // throws. Nothing has changed then.
+    std::vector<configuration::StartChange> CloseStartOnConstraints(
+        const configuration::HeldAtStart& held);
+    // What CloseStartOnConstraints would change. The project stays as it is.
+    [[nodiscard]] std::vector<configuration::StartChange> PreviewClosingStartOnConstraints(
+        const configuration::HeldAtStart& held) const;
+
     // Replaces one part of the track in one edit.
     void ReplaceTrackGeometry(configuration::TrackGeometryRecord geometry);
     void ReplaceTrackCrossSection(configuration::TrackCrossSection section);
@@ -334,6 +349,15 @@ class VehicleProjectEditingSession {
     [[nodiscard]] const std::optional<VehicleProjectPreview>& preview() const { return preview_; }
 
   private:
+    // Numbers stated to nine decimals pass for exact ones: metres, radians, or these per second.
+    // A check tells of a start that misses its constraints by more, or is changed by more to
+    // meet them, and CloseStartOnConstraints closes such a start.
+    static constexpr double kStartCorrectionWorthTelling = 1e-9;
+    struct ClosedStart {
+        vehicle_project::VehicleProject project;
+        std::vector<configuration::StartChange> changes;
+    };
+    [[nodiscard]] ClosedStart CloseStart(const configuration::HeldAtStart& held) const;
     struct PreparedRemoval {
         PropertySubject subject;
         vehicle_project::VehicleProject project;

@@ -419,6 +419,24 @@
 //     forces stay.
 //     Refused, changing nothing, when there is no such start or the project cannot be
 //     assembled for it. A project that check refuses can still be solved by either command.
+//   close_start_on_constraints  {"held_joints": ["<joint address>", ...],
+//                                "held_free_bodies": ["<body address>", ...],
+//                                "preview": <bool>}
+//     result: {"report": [{"title": <title>, "text": "<changes and units>"}, ...]}
+//     Moves the stated initial positions and velocities to where the constraints are met,
+//     however far that is, and overwrites them as one edit. What is held stays as stated, but
+//     for rounding, and all others follow, each change taking the least kinetic energy; where a
+//     mechanism closes in more than one way, the one found may not be the one meant. A velocity
+//     is fitted as its record states it, at the closed positions. The report has a line for
+//     every initial record that changes, a free body having one for its position and one for its
+//     orientation: by how much the stated position changes and by how much the stated velocity,
+//     with its sign for one number, as a length for several, and as the angle turned for an
+//     orientation. A start that check has nothing to tell of is left as it is, and the report
+//     says so. With preview true the report is the same and the project stays as it is.
+//     Refused, changing nothing, when the model has no constraints, something held is no free
+//     body or moving joint of it, or no such start is found; the refusal says what stays open
+//     or which held values would have to change.
+//     A project that check refuses for its start can be closed this way.
 //
 //   replace_track_geometry  {"track_geometry_path": "<path>"}
 //   replace_track_cross_section  {"track_cross_section_path": "<path>"}
@@ -1196,10 +1214,12 @@ Json EncodePanelAction(const orvd::vehicle_project_editing::ModelTreeFormAction&
     Json fields = Json::array();
     for (const auto& field : action.fields)
         fields.push_back({{"name", field.name}, {"title", EncodeTitle(field.title)},
-                          {"kind", field.kind}, {"required", field.required}, {"accept", field.accept}});
+                          {"kind", field.kind}, {"required", field.required},
+                          {"accept", field.accept},
+                          {"options", EncodeChoiceOptions(field.options)}});
     return {{"command", action.command}, {"title", EncodeTitle(action.title)},
             {"note", EncodeOptionalTitle(action.note)}, {"fields", std::move(fields)},
-            {"keeps", action.keeps}};
+            {"keeps", action.keeps}, {"previews", action.previews}};
 }
 
 Json EncodeModelTreeNode(const ModelTreeNode& node, const std::string& owner = {}) {
@@ -1392,6 +1412,37 @@ Json PreloadReport(const orvd::vehicle_project_editing::LargestRemainingAccelera
           {"text", std::format("{:.3g} m/s², {}", linear.magnitude, linear.body_name)}},
          {{"title", {{"en", "Largest remaining angular acceleration"}, {"zh", "最大剩余转动加速度"}}},
           {"text", std::format("{:.3g} rad/s², {}", angular.magnitude, angular.body_name)}}});
+}
+
+Json StartChangeReport(const std::vector<orvd::configuration::StartChange>& changes) {
+    using enum orvd::multibody_model::MechanicalCoordinateKind;
+    const auto line = [](std::string en, std::string zh, std::string text) {
+        return Json{{"title", {{"en", std::move(en)}, {"zh", std::move(zh)}}},
+                    {"text", std::move(text)}};
+    };
+    if (changes.empty())
+        return Json::array({line("Initial positions and velocities", "初始位置和速度",
+                                 "already meet the constraints 已满足约束")});
+    Json report = Json::array();
+    for (const auto& change : changes) {
+        const auto kind = change.coordinates;
+        const bool of_body = kind == kFreeQuaternion || kind == kFreeTranslation;
+        const std::string_view unit = kind == kPrismatic || kind == kFreeTranslation ? "m" : "rad";
+        // The address is shown once, with the English.
+        const auto [part_en, part_zh] =
+            !of_body ? std::pair{"", "铰"}
+                     : kind == kFreeQuaternion ? std::pair{", orientation", "刚体姿态"}
+                                               : std::pair{", position", "刚体位置"};
+        // One coordinate has a sign; of several, the length of the change is stated.
+        const std::string_view pattern = kind == kRevolute || kind == kPrismatic
+                                             ? "Δq {:+.6g} {}, Δv {:+.6g} {}/s"
+                                             : "|Δq| {:.6g} {}, |Δv| {:.6g} {}/s";
+        report.push_back(line(
+            (of_body ? "Body " : "Joint ") + change.address + part_en, part_zh,
+            std::vformat(pattern, std::make_format_args(change.position_change, unit,
+                                                        change.velocity_change, unit))));
+    }
+    return report;
 }
 
 // The answer of a command accepted while nothing is open, which has no
@@ -1938,6 +1989,15 @@ Json Respond(const std::string& line, std::optional<VehicleProjectEditingSession
         if (command == "solve_running_start") {
             open_session.SolveRunningStart(request.at("speed_meters_per_second").get<double>());
             return Accepted(id, open_session, Json::object());
+        }
+        if (command == "close_start_on_constraints") {
+            const orvd::configuration::HeldAtStart held{
+                request.at("held_free_bodies").get<std::vector<std::string>>(),
+                request.at("held_joints").get<std::vector<std::string>>()};
+            const auto changes = request.at("preview").get<bool>()
+                                     ? open_session.PreviewClosingStartOnConstraints(held)
+                                     : open_session.CloseStartOnConstraints(held);
+            return Accepted(id, open_session, {{"report", StartChangeReport(changes)}});
         }
         if (command == "replace_track_geometry") {
             open_session.ReplaceTrackGeometry(

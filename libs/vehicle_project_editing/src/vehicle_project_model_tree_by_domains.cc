@@ -116,11 +116,65 @@ std::vector<std::string> KeptPreloads(const VehicleProject& project) {
     return kept;
 }
 
+bool DeclaresConstraints(const VehicleProject& project) {
+    bool declared = !project.vehicle_definition.frame_pair_constraints.empty();
+    VisitSubsystemInstances(project, [&](const auto& instance, const std::string&) {
+        declared = declared || !instance.model.vehicle_definition.frame_pair_constraints.empty();
+    });
+    return declared;
+}
+
+// Closing the start on the constraints, with the free bodies and joints that a start is stated
+// for to choose from.
+ModelTreeFormAction CloseStartAction(const VehicleProject& project) {
+    std::vector<ModelTreeChoiceOption> bodies, joints;
+    const auto list = [&](const auto& state, const std::string& path) {
+        const auto add = [&](auto& options, const std::string& name) {
+            const auto address = SubsystemObjectAddress(path, name);
+            options.push_back({address, address});
+        };
+        for (const auto& body : state.free_bodies) add(bodies, body.body_name);
+        for (const auto& joint : state.revolute_joints) add(joints, joint.joint_name);
+        for (const auto& joint : state.ball_rpy_joints) add(joints, joint.joint_name);
+        for (const auto& joint : state.prismatic_joints) add(joints, joint.joint_name);
+    };
+    list(project.initial_state, {});
+    VisitSubsystemInstances(project, [&](const auto& instance, const std::string& path) {
+        if (instance.model.initial_state) list(*instance.model.initial_state, path);
+    });
+    return {.command = "close_start_on_constraints",
+            .title = {"Re-close on the constraints", "重新闭合"},
+            .fields = {{"held_joints",
+                        {"Joints kept as stated", "保持不动的铰"},
+                        "choices",
+                        false,
+                        {},
+                        std::move(joints)},
+                       {"held_free_bodies",
+                        {"Free bodies kept as stated", "保持不动的自由体"},
+                        "choices",
+                        false,
+                        {},
+                        std::move(bodies)}},
+            .note = Title{"Moves the stated initial positions and velocities to where the "
+                          "constraints are met. What is ticked stays as stated, but for rounding, "
+                          "and all others follow, each change taking the least kinetic energy. "
+                          "Dimensions, masses and force elements stay. Where a mechanism closes in "
+                          "more than one way, the one found may not be the one meant: the preview "
+                          "lists how far every stated position (Δq) and velocity (Δv) changes.",
+                          "从所填的初始位置和速度出发，移到满足约束处。勾选的保持所填（舍入量级的"
+                          "修正除外），其余跟随，改动按动能最小分配。尺寸、质量和力元不变。机构有"
+                          "多种合法时，求得的未必是想要的那一种：预览列出各项所填位置 (Δq) 和"
+                          "速度 (Δv) 的改动量。"},
+            .previews = true};
+}
+
 ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
     auto row = SettingsRow(ProjectSettings::kInitialConditions,
                            {.en = "Initial conditions", .zh = "初始条件"});
     const bool has_tyres = internal::ProjectIntegrationStates(project).tyre_lateral_force;
-    if (!has_tyres)
+    const bool has_constraints = DeclaresConstraints(project);
+    if (!has_tyres && !has_constraints)
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_preload",
             .title = {"Calculate preloads (pose unchanged)", "计算预载荷（位姿不变）"},
@@ -148,6 +202,7 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
                             "at the specified speed. The pose and target wheel loads remain "
                             "unchanged.",
                             "按所填车速求各部件的初始速度、车轮转速和力元内力。位姿和目标轮载不变。"}});
+    if (has_constraints) row.actions.emplace_back(CloseStartAction(project));
     return row;
 }
 

@@ -1,3 +1,4 @@
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -31,6 +32,40 @@ configuration::MechanicalAssemblyInput AssemblyInputOf(
 }
 
 }  // namespace
+
+VehicleProjectEditingSession::ClosedStart VehicleProjectEditingSession::CloseStart(
+    const configuration::HeldAtStart& held) const {
+    auto [input, stated, changes] =
+        configuration::CloseStartOnConstraints(AssemblyInputOf(project_, nullptr), held);
+    const auto is_worth_telling = [](const multibody_constraints::StartCorrection& correction) {
+        return correction.error_before > kStartCorrectionWorthTelling ||
+               std::abs(correction.change) > kStartCorrectionWorthTelling;
+    };
+    if (!is_worth_telling(stated.positions) && !is_worth_telling(stated.velocities))
+        return {project_, {}};
+    // What the records round to on their way through the model is no change.
+    constexpr double kRounding = 1e-12;
+    std::erase_if(changes, [](const configuration::StartChange& change) {
+        return !(std::abs(change.position_change) > kRounding) &&
+               !(std::abs(change.velocity_change) > kRounding);
+    });
+    auto edited = project_;
+    vehicle_project::RecordInitialValues(edited, input);
+    return {std::move(edited), std::move(changes)};
+}
+
+std::vector<configuration::StartChange> VehicleProjectEditingSession::CloseStartOnConstraints(
+    const configuration::HeldAtStart& held) {
+    auto [edited, changes] = CloseStart(held);
+    if (!changes.empty()) AdoptEdit(std::move(edited));
+    return changes;
+}
+
+std::vector<configuration::StartChange>
+VehicleProjectEditingSession::PreviewClosingStartOnConstraints(
+    const configuration::HeldAtStart& held) const {
+    return CloseStart(held).changes;
+}
 
 LargestRemainingAccelerations VehicleProjectEditingSession::SolvePreload() {
     auto edited = project_;

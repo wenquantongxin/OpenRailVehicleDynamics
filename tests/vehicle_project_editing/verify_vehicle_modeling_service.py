@@ -21,6 +21,7 @@ changes throughout, the names Save As gives surviving undo and redo; and finds
 the reference vehicles' files unchanged.
 """
 from copy import deepcopy
+import cmath
 import json
 import math
 import os
@@ -281,8 +282,8 @@ def require_model_tree(service, vehicle_name):
     for row, _ in rows:
         for action in row["actions"]:
             assert is_title(action["title"])
-            assert set(action) == ({"command", "title", "note", "fields", "keeps"} if "fields" in action else
-                                   {"command", "title", "parameter", "options"}), action
+            assert set(action) == ({"command", "title", "note", "fields", "keeps", "previews"}
+                                   if "fields" in action else {"command", "title", "parameter", "options"}), action
             assert action.get("note") is None or is_title(action["note"]), action
             assert action.get("keeps", []) == [], action
     assert len({row["key"] for row, _ in rows}) == len(rows), vehicle_name + ": a key repeats"
@@ -1185,7 +1186,7 @@ def verify_constraints(service_command, mechanisms, work_directory):
     properties and its drawing; a second one created, renamed and removed, undone and redone; its name kept
     apart from those of the joints; a frame taking the constraint with it, by name and by removal; and what
     the check refuses: a constraint that holds nothing, one that repeats the first, and a method that does
-    not keep constraints closed."""
+    not keep constraints closed; and a start that a longer coupler opens, closed again with the crank held."""
     service = Service(service_command)
     service.accepted("new_project_from_template", directory=str(mechanisms / "spring_four_bar"),
                      name="spring_four_bar")
@@ -1220,8 +1221,8 @@ def verify_constraints(service_command, mechanisms, work_directory):
     ends = {"first_frame_name": "coupler", "second_frame_name": "rocker_end", "origins_held_along": "x"}
     assert service.accepted("add_element", **second, properties=ends)["result"] == {"element": second}
     assert properties_of(second) == {"name": "second_pin", **ends, "held_rotation": "nothing"}
-    report = service.accepted("check")["result"]
-    assert not report["passed"] and "second_pin along x" in report["refusals"][0]["message"], report
+    # That is told as it is, and not as a start that leaves the constraints open.
+    require_check_refusal(service, None, "'second_pin along x' says no more than other equations", None)
     refusal = service.refused("set_property", subject={"element": second}, property="name",
                               value="crank_bearing")
     assert refusal["property"] == "name" and "revolute joint 'crank_bearing'" in refusal["message"]
@@ -1260,6 +1261,86 @@ def verify_constraints(service_command, mechanisms, work_directory):
     service.accepted("undo")
     assert service.accepted("check")["result"]["passed"]
 
+    # A coupler made longer opens the loop. Closing it again is offered with the initial conditions: what is
+    # held stays as stated and the others follow, in a preview first. The rods are 0.3 m, the coupler and
+    # 0.7 m long, their pivots 0.8 m apart; the ends of the coupler and of the rocker are told apart from the
+    # stated angles alone.
+    crank, elbow, rocker = ({"kind": "revolute_joint", "name": name}
+                            for name in ("crank_bearing", "coupler_bearing", "rocker_bearing"))
+
+    def stated(joint, quantity="position_radians"):
+        return properties_of(joint)[f"initial_state.{quantity}"]
+
+    def gap(coupler, rate=False):
+        distance = 0
+        for length, joints in ((0.3, (crank,)), (coupler, (crank, elbow)), (-0.7, (rocker,))):
+            rod = length * cmath.exp(1j * sum(map(stated, joints)))
+            turning = sum(stated(joint, "angular_rate_radians_per_second") for joint in joints)
+            distance += 1j * turning * rod if rate else rod
+        return abs(distance if rate else distance - 0.8)
+
+    def close(preview, *held):
+        return service.accepted("close_start_on_constraints", held_joints=list(held), held_free_bodies=[],
+                                preview=preview)["result"]["report"]
+
+    assert gap(0.9) < 1e-11
+    set_property({"kind": "fixed_frame", "name": "coupler_end"}, "position_in_body_frame_meters", [1.1, 0.0, 0.0])
+    # The check points to the initial conditions, where closing is offered.
+    require_check_refusal(service, {"settings": "initial_conditions"},
+                          "Closing would change joint 'rocker_bearing'", None)
+    # The preload is not calculated with constraints, and not offered.
+    action, = (action for node in service.accepted("get_model_tree")["result"]["nodes"] if node["key"] == "globals"
+               for row in node["children"] for action in row["actions"])
+    assert action["command"] == "close_start_on_constraints" and action["previews"]
+    assert [[option["value"] for option in field["options"]] for field in action["fields"]] == [
+        ["crank_bearing", "coupler_bearing", "rocker_bearing"], []]
+
+    angle = stated(crank)
+    previewed = close(True, "crank_bearing")
+    assert [line["title"]["en"] for line in previewed] == ["Joint coupler_bearing", "Joint rocker_bearing"]
+    assert gap(1.1) > 0.1 and not service.accepted("check")["result"]["passed"]
+    assert close(False, "crank_bearing") == previewed
+    assert stated(crank) == angle and gap(1.1) < 1e-12
+    report = service.accepted("check")["result"]
+    assert report["passed"] and not report["warnings"], report
+    # Closed, there is nothing to change and nothing more to undo.
+    assert close(False)[0]["text"].startswith("already meet the constraints")
+    # What a check tells of is closed, though it takes less of a change than the gap is wide.
+    set_property(elbow, "initial_state.position_radians", stated(elbow) + 9.5e-10)
+    assert len(service.accepted("check")["result"]["warnings"]) == 1
+    assert not close(False)[0]["text"].startswith("already meet") and gap(1.1) < 1e-12
+    assert not service.accepted("check")["result"]["warnings"]
+    service.accepted("undo")
+    service.accepted("undo")
+    service.accepted("undo")
+    assert gap(1.1) > 0.1
+    service.accepted("redo")
+    assert gap(1.1) < 1e-12
+
+    # Velocities follow as well. What is held has to fit together.
+    rate = "initial_state.angular_rate_radians_per_second"
+    set_property(crank, rate, 1.0)
+    require_check_refusal(service, {"settings": "initial_conditions"}, "velocities contradict", None)
+    assert [line["title"]["en"] for line in close(False, "crank_bearing")] == [
+        "Joint coupler_bearing", "Joint rocker_bearing"]
+    assert stated(crank, rate.split(".")[1]) == 1.0 and stated(rocker, rate.split(".")[1]) != 0.0
+    assert gap(1.1, rate=True) < 1e-12 and service.accepted("check")["result"]["passed"]
+    set_property(rocker, rate, 0.0)
+    held = {"held_joints": ["crank_bearing", "rocker_bearing"], "held_free_bodies": [], "preview": False}
+    assert "let other velocities follow" in service.refused("close_start_on_constraints", **held)["message"]
+    assert "'coupler' is no joint that moves" in service.refused(
+        "close_start_on_constraints", **{**held, "held_joints": ["coupler"]})["message"]
+    assert "'crank' is no body that moves freely" in service.refused(
+        "close_start_on_constraints", **{**held, "held_free_bodies": ["crank"]})["message"]
+    service.accepted("undo")
+    assert service.accepted("check")["result"]["passed"]
+    # The followers go in short steps, which keeps a joint from being wound a turn further on the way.
+    set_property({"kind": "fixed_frame", "name": "coupler_end"}, "position_in_body_frame_meters", [1.2, 0.0, 0.0])
+    set_property(crank, "initial_state.position_radians", 0.5)
+    before = stated(elbow)
+    close(False, "crank_bearing")
+    assert gap(1.2) < 1e-12 and abs(stated(elbow) - before) < math.pi, stated(elbow)
+
     # A definition is written with its constraints, and with their empty list once the last one is gone.
     def saved_definition(name):
         service.accepted("save_vehicle_project_as", name=name, directory=str(work_directory))
@@ -1272,6 +1353,53 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert saved_definition("open_bars")["constraints"] == []
     service.accepted("open_vehicle_project", directory=str(work_directory), name="open_bars")
     assert constraints_row()["children"] == [] and service.accepted("check")["result"]["passed"]
+
+    # A body that moves freely. Its spin stays as it is stated, about its own axes, however far the body is
+    # turned to close; and held altogether it is turned back from beyond a quarter turn, where the equations
+    # are met the wrong way round half a turn further on.
+    service.accepted("new_project_from_template", directory=str(mechanisms / "thrown_wing_nut"),
+                     name="thrown_wing_nut")
+    nut, hold = {"kind": "rigid_body", "name": "nut"}, {"kind": pin["kind"], "name": "hold"}
+    turn = "initial_state.rotation_reference_from_body"
+    spin = "initial_state.body_angular_velocity_in_inertial_expressed_in_body_frame_radians_per_second"
+
+    def yaw():
+        return properties_of(nut)[turn]["roll_pitch_yaw_radians"][2]
+
+    set_property(nut, turn, {"roll_pitch_yaw_radians": [0.0, 0.0, 1.0]})
+    set_property(nut, spin, [0.0, 20.0, 0.0])
+    service.accepted("add_element", **hold, properties={
+        "first_frame_name": "world", "second_frame_name": "nut", "origins_held_along": "none",
+        "held_rotation": "first_x_perpendicular_to_second_y"})
+    assert close(False) == [{"title": {"en": "Body nut, orientation", "zh": "刚体姿态"},
+                             "text": "|Δq| 1 rad, |Δv| 0 rad/s"}]
+    assert abs(yaw()) < 1e-12 and properties_of(nut)[spin] == [0.0, 20.0, 0.0]
+    set_property(hold, "held_rotation", "everything")
+    set_property(nut, spin, [0.0, 0.0, 0.0])
+    set_property(nut, turn, {"roll_pitch_yaw_radians": [0.0, 0.0, 2.0]})
+    require_check_refusal(service, {"settings": "initial_conditions"}, "leave open 'hold about z' by 2.00e+00", None)
+    refusal = service.refused("close_start_on_constraints", held_joints=[], held_free_bodies=["nut"], preview=False)
+    assert "leave open 'hold about z' by 2.00e+00" in refusal["message"] and "say no more" not in refusal["message"]
+    close(False)
+    assert abs(yaw()) < 1e-12 and service.accepted("check")["result"]["passed"]
+    # A quarter turn off, or nearly half a turn, it is left open and no equation that says nothing.
+    for angle, open_by in ((math.pi / 2, "1.57e+00"), (math.radians(176.0), "3.07e+00")):
+        set_property(nut, turn, {"roll_pitch_yaw_radians": [0.0, 0.0, angle]})
+        require_check_refusal(service, {"settings": "initial_conditions"},
+                              f"leave open 'hold about z' by {open_by}", None)
+    # A check takes a spin as closing does: as it is stated, where the body points once it is closed. And
+    # what is rounding goes by the length of a change, whichever way the body's axes point.
+    set_property(hold, "held_rotation", "z_axes_parallel")
+    set_property(nut, turn, {"roll_pitch_yaw_radians": [9e-5, 0.0, 0.0]})
+    set_property(nut, spin, [0.0, 0.0, 20.0])
+    report = service.accepted("check")["result"]
+    assert report["passed"] and ["positions leave open" in warning["message"]
+                                 for warning in report["warnings"]] == [True], report
+    for angle in (0.0, math.pi / 4):
+        set_property(nut, turn, {"roll_pitch_yaw_radians": [0.0, 0.0, angle]})
+        set_property(nut, spin, [0.0012, 0.0, 0.0])
+        require_check_refusal(service, {"settings": "initial_conditions"},
+                              "the turning of body 'nut' would have to change by 1.20e-03", None)
     service.finish()
 
 

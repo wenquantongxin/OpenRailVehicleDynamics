@@ -53,3 +53,48 @@ test('the four bars show their pin under Constraints, refuse a second pin until 
   await page.locator('figcaption').getByText(title, { exact: true }).waitFor();
   await page.getByRole('img', { name: title }).locator('polyline').waitFor({ state: 'attached' });
 });
+
+test('a longer coupler opens the four bars; closing them again is previewed, applied with the crank held, and undone', async t => {
+  const { page, origin } = await modelingBrowser(t);
+  await page.goto(origin);
+  const mechanisms = page.locator('.open-category').filter({ has: page.getByRole('heading', { name: /机构/ }) });
+  await mechanisms.getByRole('button', { name: /弹簧四连杆/ }).click();
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+
+  await page.getByRole('searchbox').fill('coupler_end');
+  await page.locator('[data-element="fixed_frame:coupler_end"] .row-label').click();
+  const length = page.locator('[data-property="position_in_body_frame_meters"] input').first();
+  await length.fill('1.1');
+  await length.press('Enter');
+  await page.getByRole('searchbox').fill('');
+  const failed = page.getByRole('banner').getByRole('button', { name: /Check failed/ });
+  await failed.waitFor();
+
+  await page.locator('[data-row="globals"] .row-label').click();
+  await page.locator('[data-subject="settings/initial_conditions"] .row-label').click();
+  const close = page.locator('form[data-command="close_start_on_constraints"]');
+  await close.getByText('重新闭合', { exact: true }).waitFor();
+  assert.deepEqual(await close.getByRole('group', { name: /保持不动的铰/ }).getByRole('checkbox').evaluateAll(
+    (boxes) => boxes.map((box) => (box as HTMLInputElement).value)), ['crank_bearing', 'coupler_bearing', 'rocker_bearing']);
+  assert.equal(await close.getByRole('group', { name: /保持不动的自由体/ }).count(), 0);
+  await close.getByRole('checkbox', { name: 'crank_bearing' }).check();
+
+  // A preview lists what would move and leaves the project as it is.
+  await close.getByRole('button', { name: 'Preview 预览' }).click();
+  const status = close.getByRole('status');
+  const lines = () => status.locator('p').allInnerTexts();
+  await status.getByText(/尚未改动/).waitFor();
+  const previewed = await lines();
+  assert.equal(previewed.length, 3);
+  assert.match(previewed[1]!, /^Joint coupler_bearing 铰 Δq -\S+ rad, Δv \+0 rad\/s$/);
+  assert.match(previewed[2]!, /^Joint rocker_bearing 铰 Δq -\S+ rad, Δv \+0 rad\/s$/);
+  assert.equal(await failed.count(), 1);
+  assert.ok(await close.getByRole('checkbox', { name: 'crank_bearing' }).isChecked(), 'a preview keeps what was ticked');
+
+  await close.getByRole('button', { name: 'Apply 应用' }).click();
+  await status.getByText(/已应用/).waitFor();
+  assert.deepEqual((await lines()).slice(1), previewed.slice(1));
+  await page.getByRole('button', { name: /Check passed 检查通过/ }).waitFor();
+  await page.getByRole('button', { name: /Undo 撤销/ }).click();
+  await failed.waitFor();
+});

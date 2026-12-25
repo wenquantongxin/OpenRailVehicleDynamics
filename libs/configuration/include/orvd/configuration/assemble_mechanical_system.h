@@ -90,6 +90,45 @@ void CalibrateNominalRailOffsets(const AssembledVehicleSystem& assembled,
                                  system_assembly::SystemRuntimeContext& context,
                                  std::span<const ResolvedWheelPairPlacement> wheel_pairs);
 
+// The bodies that move freely and the joints, by address, that stay as stated while a start is
+// closed on the constraints.
+struct HeldAtStart {
+    std::vector<std::string> free_bodies;
+    std::vector<std::string> joints;
+};
+
+// What closing a start changes in the initial record of a joint, or in that of a body that moves
+// freely for its place and for its orientation: by how much it moves, in metres or radians, and by
+// how much its velocity changes, in these per second. Both are of the numbers the record states,
+// in the frames it states them in. With its sign for one number, a length for several; of an
+// orientation, the angle it turns by.
+struct StartChange {
+    std::string address;
+    multibody_model::MechanicalCoordinateKind coordinates;
+    double position_change{};
+    double velocity_change{};
+};
+
+struct ClosedStart {
+    // The input with the start that was found in its initial records.
+    MechanicalAssemblyInput input;
+    // How far the stated start was from the constraints.
+    StartOnConstraints stated;
+    // For every initial record of a free body or a joint, in the order of the input.
+    std::vector<StartChange> changes;
+};
+
+// Moves the start that the input states onto its constraints, however far that is. What is held
+// stays as stated, but for rounding, and all others follow: in their positions first, then in
+// their velocities, which are fitted from the numbers that are stated, at the closed positions
+// (multibody_constraints::MultibodyConstraints::AssemblePositions and AssembleVelocities).
+//
+// Throws std::invalid_argument when the input has no constraints, when something held is no body
+// that moves freely or no joint that moves, and, saying what is in the way, when no such start
+// was found.
+[[nodiscard]] ClosedStart CloseStartOnConstraints(MechanicalAssemblyInput input,
+                                                  const HeldAtStart& held);
+
 // The complete model in its initial state, ready to run. Contact carriers have
 // to move forward, and every nominal force and wheel load has to be stated. The
 // rail of every wheel-rail interface is shifted so that its wheel carries its

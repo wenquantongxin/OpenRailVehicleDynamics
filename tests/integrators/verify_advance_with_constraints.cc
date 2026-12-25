@@ -164,7 +164,7 @@ struct FourBar {
         velocities[model.GetJointVelocityRange(joints[0]).start()] = rate;
         const auto mechanism = Mechanism();
         model.SetGeneralizedState(&mechanism.context(), positions, velocities);
-        constraints->AssemblePositions(mechanism.context(), *mechanism.constraint_workspace());
+        constraints->AssemblePositions({}, mechanism.context(), *mechanism.constraint_workspace());
         const std::array<CoordinateOwner, 2> followers{joints[1], joints[2]};
         constraints->AssembleVelocities(followers, mechanism.context(),
                                         *mechanism.constraint_workspace());

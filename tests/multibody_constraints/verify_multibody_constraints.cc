@@ -133,6 +133,46 @@ void CheckWhatIsHeld() {
             ExpectNear(calc_errors(kZAxesParallel, about(axis, small)),
                        small * Eigen::Vector2d::Unit(axis), 1e-12, "parallel z axes do not tilt");
     }
+
+    // Held altogether, a body that follows is turned back from any angle, though the sines that
+    // hold it also vanish half a turn off. There it does not pass for closed.
+    const MultibodyConstraints constraints(
+        model, {{"held", model.world_frame(), model.body_frame(body), {}, kEverything}});
+    ConstraintWorkspace workspace(constraints);
+    const auto assemble = [&](const Matrix3d& turn, std::span<const CoordinateOwner> followers) {
+        VectorXd positions = context->generalized_positions();
+        const Eigen::Quaterniond quaternion(turn);
+        positions.head<4>() << quaternion.w(), quaternion.vec();
+        model.SetGeneralizedPositions(context.get(), positions);
+        constraints.AssemblePositions(followers, *context, workspace);
+    };
+    const std::array<CoordinateOwner, 1> follows{body};
+    assemble(about(2, 2.5) * about(0, 0.4), follows);
+    ExpectNear(context->generalized_positions().head<4>().cwiseAbs(), Eigen::Vector4d::UnitX(),
+               1e-13, "a body held altogether is turned back from beyond a quarter turn");
+    ExpectThrows<StartOffConstraints>(
+        [&] { assemble(about(2, std::numbers::pi), {}); },
+        std::array{"leave open 'held about z' by 3.14e+00", "no closed position was found"},
+        "half a turn off is not closed");
+    ExpectThrows<StartOffConstraints>(
+        [&] { assemble(about(2, 0.5 * std::numbers::pi), {}); },
+        std::array{"leave open 'held about z' by 1.57e+00", "no closed position was found"},
+        "a quarter turn off is open, and no equation that says nothing");
+
+    // A spin is stated about the axes of its body. Whether fitting it is rounding goes by how
+    // long the change is, not by its parts along the axes of the world.
+    const MultibodyConstraints upright(
+        model, {{"held", model.world_frame(), model.body_frame(body), {}, kZAxesParallel}});
+    ConstraintWorkspace upright_workspace(upright);
+    VectorXd positions = context->generalized_positions();
+    positions.head<4>() = Eigen::Vector4d::UnitX();
+    VectorXd velocities = VectorXd::Zero(6);
+    velocities.head<2>().setConstant(0.00085);
+    model.SetGeneralizedState(context.get(), positions, velocities);
+    ExpectThrows<StartOffConstraints>(
+        [&] { upright.AssembleVelocities({}, *context, upright_workspace); },
+        std::array{"the turning of body 'body' would have to change", "by 1.2"},
+        "two parts of a spin that are rounding each are not rounding together");
 }
 
 // Along any motion the equations change at the rates that their Jacobian and biases state, closed
@@ -456,7 +496,7 @@ void CheckClosingAgain() {
 void CheckStarts() {
     const auto assemble = [](Linkage& linkage, double angle) {
         linkage.Set(angle, 0.0);
-        return linkage.constraints->AssemblePositions(*linkage.context, *linkage.workspace);
+        return linkage.constraints->AssemblePositions({}, *linkage.context, *linkage.workspace);
     };
     Linkage rounded(5e-5);
     const StartCorrection correction = assemble(rounded, 1.0);
@@ -490,14 +530,14 @@ void CheckStarts() {
 
     // One rod, and the abscissa of its end held: this says the less, the nearer the rod lies to the
     // x axis. What decides is where the rod is once its end is held, not where it was stated to be.
-    const auto assemble_rod = [](double stated_angle, double held_angle) {
+    const auto assemble_rod = [](double stated_angle, double held_angle, bool follows = false) {
         MultibodyModel model;
         const double length = 0.7, moment = length * length / 3.0;
         const Vector3d along(length, 0.0, 0.0);
         const auto rod = model.AddRigidBody(
             "rod", {1.0, 0.5 * along, {1e-3 * moment, moment, moment}, Vector3d::Zero()});
-        model.AddRevoluteJoint("turn", model.world_frame(), model.body_frame(rod),
-                               Vector3d::UnitZ(), 0.0);
+        const std::array<CoordinateOwner, 1> joint{model.AddRevoluteJoint(
+            "turn", model.world_frame(), model.body_frame(rod), Vector3d::UnitZ(), 0.0)};
         const auto end = model.AddFixedFrame("end", rod, {Matrix3d::Identity(), along});
         const auto held_at = model.AddFixedFrame(
             "held_at", WorldFrameOwner{},
@@ -509,7 +549,9 @@ void CheckStarts() {
         const auto context = model.CreateDefaultContext();
         model.SetGeneralizedState(context.get(), VectorXd::Constant(1, stated_angle),
                                   VectorXd::Zero(1));
-        constraints.AssemblePositions(*context, workspace);
+        constraints.AssemblePositions(follows ? joint : std::span<const CoordinateOwner>{},
+                                      *context, workspace);
+        return context->generalized_positions()[0];
     };
     assemble_rod(0.00096, 0.00104);
     ExpectThrows<std::invalid_argument>([&] { assemble_rod(0.00104, 0.00096); },
@@ -539,6 +581,55 @@ void CheckStarts() {
             moving.constraints->AssembleVelocities({}, *moving.context, *moving.workspace);
         },
         Parts{"contradict 'pin along", "joint 'crank'"}, "a crank cannot turn alone");
+
+    // Positions likewise. The crank stays as stated and the others go as far as a coupler takes
+    // them that is longer by a fifth: D is where the circles about B and C meet, on the side it
+    // was stated on.
+    const auto follow = [](Linkage& linkage, std::initializer_list<std::size_t> following) {
+        linkage.Set(1.0, 0.0);
+        std::vector<CoordinateOwner> owners;
+        for (const std::size_t joint : following) owners.emplace_back(linkage.joints[joint]);
+        return linkage.constraints->AssemblePositions(owners, *linkage.context, *linkage.workspace);
+    };
+    Linkage longer(0.2);
+    follow(longer, {1, 2});
+    const Eigen::Vector2d c(std::cos(1.0), std::sin(1.0)), b(1.0, 0.0);
+    const double between = (b - c).norm();
+    const double last = std::atan2(b.y() - c.y(), b.x() - c.x()) +
+                        std::acos((1.2 * 1.2 - 1.0 - between * between) / (2.0 * between));
+    const Eigen::Vector2d d = b + Eigen::Vector2d(std::cos(last), std::sin(last));
+    ExpectNear(longer.context->generalized_positions(),
+               longer.Arrange(1.0, std::atan2(d.y() - c.y(), d.x() - c.x()) - 1.0, last), 1e-13,
+               "the others follow to where the longer coupler closes");
+    Expect(longer.context->generalized_positions()[longer.model.GetJointPositionRange(
+               longer.joints[0]).start()] == 1.0,
+           "what does not follow stays as stated to the last digit");
+    // Next to where its end turns back, the rod is sent far past where it closes, and is more open
+    // than it was stated for five steps on the way back.
+    Expect(std::abs(assemble_rod(1e-4, 0.005, true) - 0.005) < 1e-12,
+           "a follower that overshoots comes back to where it closes");
+    // What the followers leave open is for all to close, and has to be rounding.
+    Linkage rounded_alone(5e-5);
+    follow(rounded_alone, {1});
+    ExpectNear(rounded_alone.workspace->position_errors(), VectorXd::Zero(2), 1e-13,
+               "rounding that a follower cannot close is closed by all");
+    Linkage alone(1e-3), too_long(1.0), far_too_long(2.5);
+    ExpectThrows<std::invalid_argument>(
+        [&] { follow(alone, {1}); },
+        Parts{"the followers reach leave open 'pin along", "One way to close from there would"},
+        "one follower does not close two equations");
+    // With the last rod stretched out from C the coupler passes its end by 2 - (|BC| + 1), which is
+    // 0.041. The crank would have to give way.
+    ExpectThrows<std::invalid_argument>(
+        [&] { follow(too_long, {1, 2}); },
+        Parts{"the followers reach leave open 'pin along x' by 4.11e-02",
+              "would change joint 'crank'"},
+        "a coupler that the followers cannot bring to the last rod is told");
+    ExpectThrows<std::invalid_argument>(
+        [&] { follow(far_too_long, {0, 1, 2}); },
+        Parts{"the followers reach leave open 'pin along x' by 5.0",
+              "no closed position was found"},
+        "a coupler that reaches past everything is told");
 }
 
 // Bodies that slide in the world, each along its own direction, with the origins of some pairs held
@@ -623,7 +714,7 @@ void CheckStatedAnglesOfBallJoint() {
         model, {{"held", place, model.body_frame(body), {}, HeldRotation::kEverything}});
     ConstraintWorkspace workspace(constraints);
     ExpectThrows<std::invalid_argument>(
-        [&] { constraints.AssemblePositions(*context, workspace); },
+        [&] { constraints.AssemblePositions({}, *context, workspace); },
         std::array{"Closing would change joint 'ball' about", "by -7.00e-04"},
         "stated angles are not changed without asking");
 }

@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/multibody_constraints/frame_pair_constraint.h"
 #include "orvd/multibody_model/multibody_model.h"
 
@@ -105,15 +106,24 @@ class MultibodyConstraints final {
 
     // --- Assembling a start ---
 
-    // Closes the stated positions. What rounding leaves open is closed without asking: no equation
-    // is open by more than 1e-4 and no coordinate changes by more than 1e-4, in metres or radians.
-    // Anything wider is a mistake, or a decision that is not taken here.
+    // Closes the stated positions. The followers go as far as it takes, in steps of a tenth of a
+    // metre or radian at most and four hundred of them. Where a mechanism closes in more than one
+    // way they mostly reach the one nearest to the stated positions, but that is not ensured: what
+    // they changed has to be looked at. The others stay as stated, but for what rounding leaves
+    // open, which is closed without asking: no equation is then open by more than 1e-4 and none
+    // of the others changes by more than 1e-4, in metres or radians. Anything wider is a mistake,
+    // or a decision that is not taken here. Each change takes the least kinetic energy. The turning
+    // of a body that moves freely counts by its angle whatever its axis, as its spin does in
+    // AssembleVelocities: both are stated about other axes than the model's, and what is rounding
+    // must not depend on them.
     //
-    // Throws std::invalid_argument. The message names what is open, and what closing it would move
-    // or that no closed position was found; or the equations that say no more than others and the
-    // joints do at the closed position, as RequireIndependentEquations finds them. The positions
-    // in `context` are then of no use.
-    StartCorrection AssemblePositions(multibody_model::MultibodyEvaluationContext& context,
+    // Throws StartOffConstraints, whose message names what is open, and a change of the others
+    // that would close it or that no closed position was found; and std::invalid_argument naming
+    // the equations that say no more than others and the joints do, at the stated position or at
+    // the closed one as RequireIndependentEquations finds them. The positions in `context` are
+    // then of no use.
+    StartCorrection AssemblePositions(std::span<const CoordinateOwner> followers,
+                                      multibody_model::MultibodyEvaluationContext& context,
                                       ConstraintWorkspace& workspace) const;
 
     // Fits the stated velocities to the constraints at closed positions. The followers take up all
@@ -121,8 +131,8 @@ class MultibodyConstraints final {
     // for rounding: up to 1e-3 metres or radians per second. Each change takes the least kinetic
     // energy.
     //
-    // Throws std::invalid_argument, naming the equations and the velocity that would have to
-    // change, when the velocities that do not follow contradict one another.
+    // Throws StartOffConstraints, naming the equations and the velocity that would have to change,
+    // when the velocities that do not follow contradict one another.
     StartCorrection AssembleVelocities(std::span<const CoordinateOwner> followers,
                                        multibody_model::MultibodyEvaluationContext& context,
                                        ConstraintWorkspace& workspace) const;
@@ -168,7 +178,8 @@ class MultibodyConstraints final {
     // Moves the positions to closed ones nearby. A quaternion keeps its length.
     //
     // Throws ConstraintFailure when they do not close, or a coordinate would move by more than half
-    // a radian or half a metre at once. The positions are then those of the last try.
+    // a radian or half a metre at once, or the equations are not independent on the way. The
+    // positions are then those of the last try.
     void ClosePositions(multibody_model::MultibodyEvaluationContext& context,
                         ConstraintWorkspace& workspace) const;
 
@@ -208,6 +219,24 @@ class MultibodyConstraints final {
                         ConstraintWorkspace& workspace) const;
     // From the equation rates, the multipliers and the velocity change M^-1 J^T lambda.
     void SolveResponse(ConstraintWorkspace& workspace) const;
+    // Moves the positions by the velocity change of the workspace, taken for one unit of time. A
+    // quaternion keeps its length.
+    void MovePositions(multibody_model::MultibodyEvaluationContext& context,
+                       ConstraintWorkspace& workspace) const;
+    // As CalcEquations, with rotations that are held altogether measured by their angle or not.
+    void CalcEquations(const multibody_model::MultibodyEvaluationContext& context,
+                       ConstraintWorkspace& workspace, bool by_angle) const;
+    // As ClosePositions, but returns false where that throws for positions that do not close.
+    // A start is closed with whole rotations measured by their angle: by their sines, half a turn
+    // off passes for closed, and a quarter turn off for an equation that says nothing.
+    bool TryClosePositions(multibody_model::MultibodyEvaluationContext& context,
+                           ConstraintWorkspace& workspace, bool by_angle) const;
+    // Moves these velocities' positions alone until the equations are closed, every step leaving
+    // them less open than the one before. Returns false when they do not close, at the positions
+    // it found least open, whose errors by angle are then in the workspace.
+    bool CloseByFollowers(const std::vector<int>& following,
+                          multibody_model::MultibodyEvaluationContext& context,
+                          ConstraintWorkspace& workspace) const;
     // By how much the body that turned most has turned since these positions, in radians. For
     // short ways: joints are taken to point as they do at the end.
     [[nodiscard]] double CalcLargestTurn(multibody_model::MultibodyEvaluationContext& context,

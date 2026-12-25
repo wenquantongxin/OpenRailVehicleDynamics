@@ -80,6 +80,11 @@ MultibodyConstraints::MultibodyConstraints(const MultibodyModel& model,
 
 void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
                                          ConstraintWorkspace& workspace) const {
+    CalcEquations(context, workspace, false);
+}
+
+void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
+                                         ConstraintWorkspace& workspace, bool by_angle) const {
     model_->CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
         context, workspace.zero_velocity_derivatives_, &workspace.body_angular_accelerations_,
         &workspace.body_origin_accelerations_);
@@ -104,7 +109,7 @@ void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& conte
         const double angular_motion = workspace.relative_angular_jacobian_.norm();
         const FramePairEquations described =
             DescribeFramePair(constraint.stated, first, second, calc_motion(constraint.first),
-                              calc_motion(constraint.second));
+                              calc_motion(constraint.second), by_angle);
         for (int i = 0; i < described.count; ++i) {
             const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
             const int row = constraint.first_row + i;
@@ -200,43 +205,53 @@ void MultibodyConstraints::ApplyConstraintForces(
 
 void MultibodyConstraints::ClosePositions(MultibodyEvaluationContext& context,
                                           ConstraintWorkspace& workspace) const {
+    if (!TryClosePositions(context, workspace, false))
+        throw ConstraintFailure(
+            "multibody constraints: no closed position was found nearby; still open are " +
+            ListErrors(workspace.position_errors_,
+                       0.5 * workspace.position_errors_.lpNorm<Eigen::Infinity>()));
+}
+
+bool MultibodyConstraints::TryClosePositions(MultibodyEvaluationContext& context,
+                                             ConstraintWorkspace& workspace, bool by_angle) const {
     constexpr int kMostSteps = 20;
     constexpr double kLongestStep = 0.5;
     double largest_before = std::numeric_limits<double>::infinity();
     for (int step = 0;; ++step) {
-        CalcEquations(context, workspace);
+        CalcEquations(context, workspace, by_angle);
         // As far as rounding lets them close. What is left open differently from one step of an
         // integrator to the next makes its solution jitter, the more the closer to a dead point.
         const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
         const bool is_closed =
             (workspace.position_errors_.array().abs() <= workspace.rounding_errors_.array()).all();
-        if (is_closed && (largest <= 1e-15 || largest > 0.1 * largest_before)) return;
+        if (is_closed && (largest <= 1e-15 || largest > 0.1 * largest_before)) return true;
         largest_before = largest;
         FactorResponse(context, workspace);
         workspace.equation_rates_ = -workspace.position_errors_;
         SolveResponse(workspace);
         if (step == kMostSteps ||
             !(workspace.velocity_change_.lpNorm<Eigen::Infinity>() <= kLongestStep))
-            throw ConstraintFailure(
-                "multibody constraints: no closed position was found nearby; still open are " +
-                ListErrors(workspace.position_errors_,
-                           0.5 * workspace.position_errors_.lpNorm<Eigen::Infinity>()));
+            return false;
 
-        VectorXd& positions = workspace.positions_;
-        model_->MapGeneralizedVelocitiesToPositionDerivatives(context, workspace.velocity_change_,
-                                                              &positions);
-        positions += context.generalized_positions();
-        // An integrator lets the length of a quaternion drift, which means nothing here. Brought
-        // back to one now and then it would leave a jump in the history of a multistep method.
-        for (const auto& block : model_->coordinate_blocks()) {
-            if (block.kind != multibody_model::MechanicalCoordinateKind::kFreeQuaternion) continue;
-            const int start = block.positions.start();
-            positions.segment<4>(start) *=
-                context.generalized_positions().segment<4>(start).norm() /
-                positions.segment<4>(start).norm();
-        }
-        model_->SetGeneralizedPositions(&context, positions);
+        MovePositions(context, workspace);
     }
+}
+
+void MultibodyConstraints::MovePositions(MultibodyEvaluationContext& context,
+                                         ConstraintWorkspace& workspace) const {
+    VectorXd& positions = workspace.positions_;
+    model_->MapGeneralizedVelocitiesToPositionDerivatives(context, workspace.velocity_change_,
+                                                          &positions);
+    positions += context.generalized_positions();
+    // An integrator lets the length of a quaternion drift, which means nothing here. Brought back
+    // to one now and then it would leave a jump in the history of a multistep method.
+    for (const auto& block : model_->coordinate_blocks()) {
+        if (block.kind != multibody_model::MechanicalCoordinateKind::kFreeQuaternion) continue;
+        const int start = block.positions.start();
+        positions.segment<4>(start) *= context.generalized_positions().segment<4>(start).norm() /
+                                       positions.segment<4>(start).norm();
+    }
+    model_->SetGeneralizedPositions(&context, positions);
 }
 
 void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
