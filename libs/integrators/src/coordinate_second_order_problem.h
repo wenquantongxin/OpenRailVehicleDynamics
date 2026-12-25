@@ -70,13 +70,11 @@ class CoordinateSecondOrderProblem {
         const Eigen::Ref<const Eigen::VectorXd>& z,
         Eigen::Ref<Eigen::VectorXd> b, Eigen::Ref<Eigen::VectorXd> g) = 0;
 
-    // Called on the completed candidate, never inside the Newton residual or
-    // finite differences. q_reference is the last successful initialization's
-    // q, owned by the core. Return whether q or s actually changed. The default
-    // is suitable for unconstrained coordinates. z is deliberately absent.
-    virtual bool ProjectEndpoint(
-        const Eigen::Ref<const Eigen::VectorXd>&,
-        Eigen::Ref<Eigen::VectorXd>, Eigen::Ref<Eigen::VectorXd>) {
+    // Called after prediction or convergence, outside the residual and finite differences.
+    // The reference positions are from initialization. The step starts at the last accepted
+    // state and ends at candidate.time_seconds. Only q and s may change. Report any change.
+    virtual bool ProjectEndpoint(const Eigen::Ref<const Eigen::VectorXd>&,
+                                 const CoordinateState&, CoordinateState&) {
         return false;
     }
 };

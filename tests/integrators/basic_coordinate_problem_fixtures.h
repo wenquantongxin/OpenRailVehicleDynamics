@@ -285,8 +285,12 @@ class QuaternionRotationProblem final : public CoordinateSecondOrderProblem {
     }
 
     bool ProjectEndpoint(const Eigen::Ref<const Eigen::VectorXd>& q_reference,
-                         Eigen::Ref<Eigen::VectorXd> q,
-                         Eigen::Ref<Eigen::VectorXd> s) override {
+                         const CoordinateState&, CoordinateState& candidate) override {
+        return ProjectQuaternion(q_reference, candidate.q, candidate.s);
+    }
+
+    bool ProjectQuaternion(const Eigen::Ref<const Eigen::VectorXd>& q_reference,
+                           Eigen::Ref<Eigen::VectorXd> q, Eigen::Ref<Eigen::VectorXd> s) const {
         const Eigen::Vector3d omega = fixture_detail::QuaternionPhysicalVelocity(q, s);
         const Eigen::Vector4d projected_q = q_reference.norm() * q / q.norm();
         const Eigen::Vector4d projected_s = fixture_detail::QuaternionRate(projected_q, omega);

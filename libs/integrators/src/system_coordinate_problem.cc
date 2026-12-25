@@ -82,6 +82,10 @@ class SystemCoordinateProblem::Implementation final {
         mapped_s_.resize(nq_);
         physical_work_.resize(system_.continuous_state_size());
         derivatives_.resize(system_.continuous_state_size());
+        if (rhs_.corrects_step_ends()) {
+            step_start_physical_.resize(system_.continuous_state_size());
+            step_end_correction_.resize(system_.continuous_state_size());
+        }
         a_work_.resize(nv_);
         b_work_.resize(nq_);
     }
@@ -134,7 +138,7 @@ class SystemCoordinateProblem::Implementation final {
         ValidateCoordinates(coordinate.time_seconds, coordinate.q, coordinate.s, coordinate.z);
         RecoverVelocity(coordinate.q, coordinate.s);
         MapVelocity();
-        PackPhysicalState(coordinate.z);
+        PackPhysicalState(coordinate.z, physical_work_);
         physical = physical_work_;
     }
 
@@ -188,10 +192,11 @@ class SystemCoordinateProblem::Implementation final {
         physical = physical_work_;
     }
 
-    void PackPhysicalState(const Eigen::Ref<const Eigen::VectorXd>& z) const {
-        physical_work_.segment(q_range_.start(), nq_) = q_work_;
-        physical_work_.segment(v_range_.start(), nv_) = v_work_;
-        physical_work_.segment(z_range_.start(), nz_) = z;
+    void PackPhysicalState(const Eigen::Ref<const Eigen::VectorXd>& z,
+                           Eigen::VectorXd& physical) const {
+        physical.segment(q_range_.start(), nq_) = q_work_;
+        physical.segment(v_range_.start(), nv_) = v_work_;
+        physical.segment(z_range_.start(), nz_) = z;
     }
 
     void ValidateInitial(double time, const Eigen::Ref<const Eigen::VectorXd>& q,
@@ -221,7 +226,7 @@ class SystemCoordinateProblem::Implementation final {
         }
         ValidateCoordinates(time, q, s, z);
         RecoverVelocity(q, s);
-        PackPhysicalState(z);
+        PackPhysicalState(z, physical_work_);
         rhs_.CalcTimeDerivatives(time, physical_work_, derivatives_);
         RequireFiniteMapping(derivatives_);
         a_work_ = derivatives_.segment(v_range_.start(), nv_);
@@ -234,10 +239,17 @@ class SystemCoordinateProblem::Implementation final {
     }
 
     bool Project(const Eigen::Ref<const Eigen::VectorXd>& reference,
-                 Eigen::Ref<Eigen::VectorXd> q, Eigen::Ref<Eigen::VectorXd> s) {
+                 const CoordinateState& step_start, CoordinateState& candidate) {
+        auto& q = candidate.q;
+        auto& s = candidate.s;
         if (reference.size() != nq_ || q.size() != nq_ || s.size() != nq_ ||
-            !reference.allFinite() || !q.allFinite() || !s.allFinite() || Overlap(q, s)) {
-            Reject("projection inputs have invalid size, values or overlap");
+            !reference.allFinite() || !q.allFinite() || !s.allFinite()) {
+            Reject("projection inputs have invalid size or values");
+        }
+        const bool correct_step_end = rhs_.corrects_step_ends();
+        if (correct_step_end) {
+            RecoverVelocity(step_start.q, step_start.s);
+            PackPhysicalState(step_start.z, step_start_physical_);
         }
         // Validate the supplied reference with the model's existing quaternion
         // domain gate. It is scratch, never an initialization history update.
@@ -250,8 +262,23 @@ class SystemCoordinateProblem::Implementation final {
             const Eigen::Vector4d unit_q = q_work_.segment<4>(start) / norm;
             q_work_.segment<4>(start) = unit_q * reference_norm;
         }
+        if (correct_step_end) {
+            // Use the physical velocity recovered before normalization. Map it back to
+            // coordinate rates only after the positions and velocities have been corrected.
+            PackPhysicalState(candidate.z, physical_work_);
+            rhs_.CalcStepEndCorrection(step_start_physical_, candidate.time_seconds,
+                                       physical_work_, step_end_correction_);
+            q_work_ += step_end_correction_.segment(q_range_.start(), nq_);
+            v_work_ += step_end_correction_.segment(v_range_.start(), nv_);
+        }
         model_.SetGeneralizedPositions(geometry_context_.get(), q_work_);
         MapVelocity();
+        if (correct_step_end) {
+            const bool changed = q != q_work_ || s != mapped_s_;
+            q = q_work_;
+            s = mapped_s_;
+            return changed;
+        }
         bool changed = false;
         for (const int start : quaternion_starts_) {
             const bool block_changed =
@@ -287,6 +314,8 @@ class SystemCoordinateProblem::Implementation final {
     mutable Eigen::VectorXd mapped_s_;
     mutable Eigen::VectorXd physical_work_;
     Eigen::VectorXd derivatives_;
+    Eigen::VectorXd step_start_physical_;
+    Eigen::VectorXd step_end_correction_;
     Eigen::VectorXd a_work_;
     Eigen::VectorXd b_work_;
 };
@@ -349,9 +378,9 @@ void SystemCoordinateProblem::Evaluate(
 }
 
 bool SystemCoordinateProblem::ProjectEndpoint(
-    const Eigen::Ref<const Eigen::VectorXd>& reference, Eigen::Ref<Eigen::VectorXd> q,
-    Eigen::Ref<Eigen::VectorXd> s) {
-    return implementation_->Project(reference, q, s);
+    const Eigen::Ref<const Eigen::VectorXd>& reference_positions,
+    const CoordinateState& step_start, CoordinateState& candidate) {
+    return implementation_->Project(reference_positions, step_start, candidate);
 }
 
 }  // namespace orvd::integrators::internal

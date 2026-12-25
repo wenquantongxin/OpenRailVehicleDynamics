@@ -149,8 +149,7 @@ class CoordinateCoreState final {
     [[nodiscard]] bool ProjectCandidate() {
         ValidateCandidate();
         ++diagnostics_.endpoint_projection_evaluation_count;
-        const bool changed = problem_.ProjectEndpoint(
-            reference_q_, candidate_.q, candidate_.s);
+        const bool changed = problem_.ProjectEndpoint(reference_q_, accepted_, candidate_);
         if (changed) {
             ++diagnostics_.endpoint_projection_change_count;
         }

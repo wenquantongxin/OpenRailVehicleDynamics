@@ -46,10 +46,9 @@ class AdvanceStoppedByConstraints final : public std::runtime_error {
 /// Advances one compiled system while keeping trial state out of its accepted
 /// runtime context.
 ///
-/// A system with constraints has to start where they are met and independent,
-/// and to keep its input angles. CVODE brings the end of every step back to
-/// where the constraints are met; the other methods do not yet, and are
-/// refused.
+/// Start on the constraints and keep the input angles fixed. CVODE, Radau5
+/// and Zhai close the positions and velocities at each step end. Zhai uses
+/// its prescribed step and propagates a failed correction without retrying.
 ///
 /// `system`, `plan` and `accepted_context` are borrowed and must outlive this
 /// object. The dedicated RHS context and numerical backend are private. The

@@ -15,6 +15,10 @@
 #include "../multibody_constraints/rectangular_bricard.h"
 #include "cvode_continuous_state_advancer.h"
 #include "radau5_continuous_state_advancer.h"
+#include "system_coordinate_problem.h"
+#include "system_integration_test_configuration.h"
+#include "zhai_continuous_state_advancer.h"
+#include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
 #include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/multibody_model.h"
@@ -115,12 +119,13 @@ struct FourBar {
     Dimensions dimensions;
     MultibodyModel model;
     std::array<JointHandle, 3> joints;  // Of the crank, the coupler and the rocker.
+    std::unique_ptr<orvd::forces::VehicleForcePlan> spring;
     std::unique_ptr<MultibodyConstraints> constraints;
     std::unique_ptr<SystemInstance> system;
     std::unique_ptr<CompiledSystemPlan> plan;
     std::unique_ptr<SystemRuntimeContext> context;
 
-    explicit FourBar(const Dimensions& stated) : dimensions(stated) {
+    explicit FourBar(const Dimensions& stated, bool diagonal_spring = false) : dimensions(stated) {
         const std::array lengths{stated.crank, stated.coupler, stated.rocker};
         std::array<RigidBodyHandle, 3> rods;
         for (std::size_t i = 0; i < 3; ++i) {
@@ -149,7 +154,14 @@ struct FourBar {
             model, std::vector<Constraint>{FramePairConstraint{
                        "end_pin", coupler_end, rocker_end, {true, true, false},
                        HeldRotation::kNothing}});
-        const SystemAssemblyDescription description(model, {}, constraints.get());
+        if (diagonal_spring) {
+            orvd::forces::VehicleForceElementCollection elements;
+            elements.point_to_point_linear_spring_dampers.push_back(
+                {"spring", {model.world_frame()}, {rocker_end}, 1.0, 300.0, 12.0});
+            spring = std::make_unique<orvd::forces::VehicleForcePlan>(model, std::move(elements));
+        }
+        const SystemAssemblyDescription description(model, {.vehicle = spring.get()},
+                                                     constraints.get());
         system = std::make_unique<SystemInstance>(description);
         plan = std::make_unique<CompiledSystemPlan>(*system);
         context = system->CreateDefaultRuntimeContext(0.0);
@@ -423,9 +435,9 @@ void CheckDeadPoint() {
 
     // The advance ends next to the dead point, for loose tolerances and after a restart as for
     // others, and hands over what it reached.
-    const std::array<SystemIntegrationMethodConfiguration, 3> methods{
+    const std::array<SystemIntegrationMethodConfiguration, 4> methods{
         CvodeBdf5Configuration{Tolerances(1e-3)}, CvodeBdf5Configuration{Tolerances(1e-7)},
-        Radau5Configuration{Tolerances(1e-7)}};
+        Radau5Configuration{Tolerances(1e-7)}, ZhaiConfiguration{0.001}};
     for (const auto& method : methods) {
         FourBar linkage(parallelogram);
         linkage.Start(start_angle, rate);
@@ -453,6 +465,24 @@ void CheckDeadPoint() {
         ExpectNear(linkage.AngleNow(), pi - left, 1e-6, "the end of the last step is kept");
     }
 
+    // A step from far away cannot cross the singular position. Zhai will not subdivide it.
+    FourBar crossing(parallelogram);
+    crossing.Start(start_angle, rate);
+    auto coarse = crossing.MakeAdvancer(ZhaiConfiguration{0.25});
+    coarse.AdvanceTo(0.75);
+    VectorXd last(6), after(6);
+    crossing.system->CopyContinuousState(*crossing.context, last);
+    ExpectThrows<ConstraintFailure>([&] { coarse.AdvanceTo(1.0); }, "singular position",
+                                    "a large step fails with its own cause");
+    crossing.system->CopyContinuousState(*crossing.context, after);
+    Expect(last == after && crossing.context->time_seconds() == 0.75,
+           "a failed Zhai step keeps the accepted endpoint");
+    ExpectThrows<std::logic_error>([&] { coarse.AdvanceTo(0.8); }, "synchronize",
+                                   "a failed Zhai step requires synchronization");
+    coarse.SynchronizeAfterAcceptedContextChange();
+    coarse.AdvanceTo(0.8);
+    ExpectNear(crossing.AngleNow(), start_angle + 0.8, 1e-12, "restart with a shorter step");
+
     // Other reasons to stop near it are reported as they are.
     FourBar busy(parallelogram);
     busy.Start(start_angle, rate);
@@ -477,6 +507,114 @@ void CheckDeadPoint() {
                "at the rate that its energy gives");
 }
 
+void CheckSpringFourBar() {
+    constexpr double initial_angle = 5.0 * pi / 6.0, stop = 0.05;
+    const auto state = [](const FourBar& linkage) {
+        VectorXd result(6);
+        linkage.system->CopyContinuousState(*linkage.context, result);
+        return result;
+    };
+    const auto pin_force = [](const FourBar& linkage) {
+        (void)linkage.plan->CalcJointReactions(*linkage.context);
+        const auto mechanism = linkage.Mechanism();
+        const auto forces = linkage.constraints->CalcReactions(
+            mechanism.context(), mechanism.constraint_workspace()->multipliers());
+        return forces.at(0).force_in_world_newtons;
+    };
+    FourBar reference(kCrankAndRocker, true);
+    reference.Start(initial_angle, 0.0);
+    reference.MakeAdvancer(CvodeBdf5Configuration{Tolerances(1e-12)}).AdvanceTo(stop);
+    const auto expected = state(reference);
+    const auto expected_force = pin_force(reference);
+    // Bound the coarsest run, then require at least a factor of three per halving.
+    double position_limit = 1e-4, velocity_limit = 1e-2, force_limit = 0.02;
+    double restart_position_limit = 2e-4, restart_velocity_limit = 1e-2;
+    for (const int count : {25, 50, 100}) {
+        const double step = stop / count;
+        FourBar linkage(kCrankAndRocker, true);
+        linkage.Start(initial_angle, 0.0);
+        auto motion = linkage.MakeAdvancer(ZhaiConfiguration{step});
+        const int split = count * 2 / 5;
+        VectorXd checkpoint;
+        for (int i = 1; i <= count; ++i) {
+            motion.AdvanceTo(i * step);
+            ExpectNear(linkage.CalcLargestError(), 0.0, 1e-12, "Zhai spring linkage endpoint");
+            if (i == split) checkpoint = state(linkage);
+        }
+        const auto continuous = state(linkage);
+        const double position = (continuous - expected).head(3).norm();
+        const double velocity = (continuous - expected).tail(3).norm();
+        const double force = (pin_force(linkage) - expected_force).norm();
+        ExpectNear(position, 0.0, position_limit, "Zhai spring linkage angles against BDF5");
+        ExpectNear(velocity, 0.0, velocity_limit, "Zhai spring linkage rates against BDF5");
+        ExpectNear(force, 0.0, force_limit, "Zhai spring linkage pin force against BDF5");
+
+        // Stopping on the grid preserves the history. Explicit synchronization clears it
+        // and must give the same result as starting a fresh integration at the checkpoint.
+        const auto restore = [&] {
+            linkage.system->SetTimeAndContinuousState(*linkage.context, split * step, checkpoint);
+        };
+        restore();
+        motion.SynchronizeAfterAcceptedContextChange();
+        motion.AdvanceTo(stop);
+        const auto restarted = state(linkage);
+        restore();
+        linkage.MakeAdvancer(ZhaiConfiguration{step}).AdvanceTo(stop);
+        Expect(state(linkage) == restarted, "Zhai restarts with a fresh history");
+        const double turn = (restarted - continuous).head(3).norm();
+        const double rate = (restarted - continuous).tail(3).norm();
+        ExpectNear(turn, 0.0, restart_position_limit, "Zhai restart changes angles by O(h²)");
+        ExpectNear(rate, 0.0, restart_velocity_limit, "Zhai restart changes rates by O(h²)");
+        restart_position_limit = turn / 3.0;
+        restart_velocity_limit = rate / 3.0;
+        position_limit = position / 3.0;
+        velocity_limit = velocity / 3.0;
+        force_limit = force / 3.0;
+    }
+}
+
+VectorXd CheckZhaiSteps(const SystemInstance& system, const CompiledSystemPlan& plan,
+                        const SystemRuntimeContext& start, double stop, const std::string& name) {
+    auto trial = system.CreateDefaultRuntimeContext(start.time_seconds());
+    using orvd::integrators::internal::SystemCoordinateProblem;
+    using orvd::integrators::internal::ZhaiContinuousStateAdvancer;
+    SystemCoordinateProblem problem(system, plan, *trial, NoCallTimeAppliedForces{});
+    problem.SynchronizeContextLocalDataFrom(start);
+    VectorXd state(system.continuous_state_size());
+    system.CopyContinuousState(start, state);
+    ZhaiContinuousStateAdvancer steps(problem, start.time_seconds(), state,
+                                      ZhaiConfiguration{0.001});
+    CheckClosedSteps(system, *trial, steps, stop, name);
+    steps.CopyCurrentState(state);
+    return state;
+}
+
+void CheckTurningBody() {
+    // The point one metre behind the centre is pinned to the world. In the absence of
+    // gravity the whole motion is a uniform rotation, with seven coordinates and six speeds.
+    MultibodyModel model;
+    const auto body = model.AddRigidBody(
+        "rod", {1.0, Vector3d::Zero(), Vector3d::Constant(0.5), Vector3d::Zero()});
+    model.DeclareFreeBody(body);
+    const auto end = model.AddFixedFrame("end", body, {Eigen::Matrix3d::Identity(), {-1, 0, 0}});
+    model.SetGravityVector(Vector3d::Zero());
+    model.Finalize();
+    const MultibodyConstraints constraints(
+        model, {FramePairConstraint{"pin", model.world_frame(), end, {true, true, true}}});
+    const SystemAssemblyDescription description(model, {}, &constraints);
+    const SystemInstance system(description);
+    const CompiledSystemPlan plan(system);
+    auto start = system.CreateDefaultRuntimeContext(0.0);
+    VectorXd state(13);
+    state << -2, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 3, 0;
+    system.SetTimeAndContinuousState(*start, 0.0, state);
+    plan.RequireIndependentConstraints(*start);
+    const auto final_state = CheckZhaiSteps(system, plan, *start, 0.05, "Zhai pinned body");
+    ExpectNear(final_state.head(4).norm(), 2.0, 1e-14, "Zhai keeps the quaternion length");
+    ExpectNear(final_state[3], -2.0 * std::sin(0.075), 1e-6, "Zhai retains the rotation");
+    ExpectNear(final_state[9], 3.0, 1e-4, "Zhai angular velocity in physical coordinates");
+}
+
 void CheckRectangularBricard() {
     orvd::multibody_constraints::tests::RectangularBricard loop(2);
     const MultibodyConstraints constraints(loop.model, {loop.closure});
@@ -491,7 +629,11 @@ void CheckRectangularBricard() {
     const SystemIntegrationConfiguration integration{CvodeBdf5Configuration{tolerances}};
     SystemContinuousStateAdvancer motion(system, plan, *accepted, integration,
                                           NoCallTimeAppliedForces{});
-    motion.AdvanceTo(0.2);
+    const auto zhai = CheckZhaiSteps(system, plan, *accepted, 0.05, "Zhai Bricard");
+    const std::array times{0.0, 0.05, 0.2};
+    const auto samples = motion.AdvanceToWithDenseStateSamples(times.back(), times);
+    ExpectNear((zhai - samples.col(1)).head(5).norm(), 0.0, 1e-5, "Zhai Bricard angles");
+    ExpectNear((zhai - samples.col(1)).tail(5).norm(), 0.0, 1e-5, "Zhai Bricard rates");
     motion.SynchronizeAfterAcceptedContextChange();
     motion.AdvanceTo(0.4);
 
@@ -522,7 +664,7 @@ void CheckRefusals() {
     FourBar linkage(kCrankAndRocker);
     linkage.Start(0.4, 1.0);
     ExpectThrows<std::invalid_argument>(
-        [&] { (void)linkage.MakeAdvancer(ZhaiConfiguration{0.001}); }, "radau5",
+        [&] { (void)linkage.MakeAdvancer(test::NewmarkSettings(0.001, 0)); }, "zhai",
         "a method that does not close constraints");
     FourBar flat({0.3, 0.8, 0.3, 0.8, 9.81});
     ExpectThrows<std::invalid_argument>(
@@ -536,6 +678,8 @@ int main() {
     CheckGearedPendulum();
     CheckOneTurn();
     CheckLoads();
+    CheckSpringFourBar();
+    CheckTurningBody();
     CheckDeadPoint();
     CheckRectangularBricard();
     CheckRefusals();

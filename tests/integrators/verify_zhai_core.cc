@@ -75,18 +75,21 @@ class ProbeProblem final : public CoordinateSecondOrderProblem {
     }
 
     bool ProjectEndpoint(const Eigen::Ref<const Eigen::VectorXd>&,
-                         Eigen::Ref<Eigen::VectorXd> q,
-                         Eigen::Ref<Eigen::VectorXd> s) override {
+                         const CoordinateState& start, CoordinateState& candidate) override {
         if (throw_projection) {
-            q[0] += 100.0;
+            candidate.q[0] += 100.0;
             throw TrialFailure();
         }
         if (!project) return false;
-        q[0] += 0.25;
-        s[0] -= 0.5;
+        projection_start = start;
+        projection_end = candidate.time_seconds;
+        candidate.q[0] += 0.25;
+        candidate.s[0] -= 0.5;
         return true;
     }
 
+    CoordinateState projection_start;
+    double projection_end{};
     int evaluation_count{};
     bool state_dependent{};
     bool throw_evaluation{};
@@ -150,7 +153,10 @@ void VerifyProjectionAndFreshEndpoint() {
     auto actual = CopyState(core, 1, 1);
     ExpectNear(actual.q[0], 2.56, 2e-15, "first projected position");
     ExpectNear(actual.s[0], 2.7, 2e-15, "first projected velocity");
-    core.AdvanceOneStep();
+    const double end = std::nextafter(0.2, 1.0);
+    core.AdvanceOneStep(0.1, end);
+    ExpectSameState(problem.projection_start, actual, "projection starts at the accepted endpoint");
+    Expect(problem.projection_end == end, "projection receives the requested endpoint clock");
     actual = CopyState(core, 1, 1);
     ExpectNear(actual.q[0], 3.0956, 3e-15,
                "history acceleration belongs to the projected endpoint");
@@ -163,6 +169,15 @@ void VerifyProjectionAndFreshEndpoint() {
            "projection attempts and changes are counted");
     Expect(problem.evaluation_count == 3,
            "Zhai needs no discarded evaluation before endpoint projection");
+
+    const auto restart = ScalarState(2, 3, 4, 5);
+    core.Reinitialize(restart);
+    core.AdvanceOneStep();
+    ExpectSameState(problem.projection_start, restart, "projection after a restart");
+    actual = CopyState(core, 1, 1);
+    ExpectNear(actual.q[0], 3.665, 2e-15, "projection follows a fresh startup step");
+    ExpectNear(actual.s[0], 3.8, 2e-15, "startup velocity after projection");
+    ExpectNear(actual.z[0], 5.4, 2e-15, "startup internal state after projection");
 }
 
 void VerifyFailureTransactionAndReinitialization() {

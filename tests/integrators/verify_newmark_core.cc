@@ -118,10 +118,10 @@ class CallbackProblem final : public CoordinateSecondOrderProblem {
         last_evaluated_z = z;
         evaluate_(time, q, s, z, b, g);
     }
-    bool ProjectEndpoint(ConstVector reference, MutableVector q,
-                         MutableVector s) override {
+    bool ProjectEndpoint(ConstVector reference, const CoordinateState&,
+                         CoordinateState& candidate) override {
         ++projection_count;
-        return project ? project(reference, q, s) : false;
+        return project ? project(reference, candidate.q, candidate.s) : false;
     }
     CoordinateState InitialState(double q = 0.0, double s = 0.0,
                                  double z = 0.0) const {
@@ -437,7 +437,7 @@ void VerifyFullQuaternionResidualBeforeProjection() {
         Expect(q.dot(physical_b) < -1e-3,
                "the raw quaternion test must exercise nonzero radial acceleration");
         ++checked_residuals;
-        return quaternion.ProjectEndpoint(reference, q, s);
+        return quaternion.ProjectQuaternion(reference, q, s);
     };
     NewmarkCore core(observed, Configuration(observed, h), previous);
     for (int step = 0; step < 6; ++step) {
@@ -465,7 +465,7 @@ void VerifyFailedReinitializationTransaction() {
     double observed_reference_norm = 0.0;
     observed.project = [&](ConstVector reference, MutableVector q, MutableVector s) {
         observed_reference_norm = reference.norm();
-        return quaternion.ProjectEndpoint(reference, q, s);
+        return quaternion.ProjectQuaternion(reference, q, s);
     };
     NewmarkCore core(observed, Configuration(observed, 0.01), quaternion.InitialState());
     Expect(core.AdvanceOneStep() == NewmarkCore::StepResult::kAccepted, "Newmark step must converge");
@@ -581,7 +581,7 @@ void VerifyDirectRetry() {
     observed.project = [&](ConstVector reference, MutableVector q, MutableVector v) {
         Expect((reference.array() == rotation_initial.q.array()).all(),
                "all rejected attempts preserve the exact nonunit reference");
-        return quaternion.ProjectEndpoint(reference, q, v);
+        return quaternion.ProjectQuaternion(reference, q, v);
     };
     auto rotation_config = Configuration(observed, 0.1, 1e-6);
     rotation_config.nonlinear_solver.maximum_iterations = 1;
@@ -758,7 +758,7 @@ void VerifyValidationAndQuaternionRestart() {
     Eigen::VectorXd trial_q = 1.1 * initial.q;
     Eigen::VectorXd trial_s = initial.s + 0.02 * initial.q;
     const Eigen::Vector3d omega = quaternion.PhysicalAngularVelocity(trial_q, trial_s);
-    Expect(quaternion.ProjectEndpoint(initial.q, trial_q, trial_s),
+    Expect(quaternion.ProjectQuaternion(initial.q, trial_q, trial_s),
            "non-tangent trial must report a projection change");
     ExpectNear((quaternion.PhysicalAngularVelocity(trial_q, trial_s) - omega).norm(),
                0.0, 1e-14, "paired quaternion projection preserves physical velocity");

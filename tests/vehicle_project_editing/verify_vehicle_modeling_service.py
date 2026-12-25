@@ -1459,14 +1459,13 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert service.accepted("get_removal_consequences", element=end)["result"] == {
         "removed_elements": [end, spring, pin]}
 
-    # Radau5 closes each step. The fixed-step methods do not yet do so.
     settings = {"settings": "simulation_settings"}
-    service.accepted("set_property", subject=settings, property="method", value="radau5")
-    assert service.accepted("check")["result"]["passed"]
-    for method in ("newmark", "zhai"):
+    for method in ("radau5", "zhai"):
         service.accepted("set_property", subject=settings, property="method", value=method)
-        require_check_refusal(service, settings, "keep the constraints", "method")
+        assert service.accepted("check")["result"]["passed"]
         service.accepted("undo")
+    service.accepted("set_property", subject=settings, property="method", value="newmark")
+    require_check_refusal(service, settings, "keep the constraints", "method")
     service.accepted("undo")
 
     # A coupler made longer opens the loop. Closing it again is offered with the initial conditions: what is

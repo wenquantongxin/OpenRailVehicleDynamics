@@ -14,8 +14,8 @@ namespace orvd::integrators::internal {
 
 // Source-private coordinate view of the same compiled physics as SystemRhsBridge.
 // The caller owns system, plan and a dedicated physics trial context; all must
-// outlive this object. No accepted context is retained. A separate geometry
-// context isolates validation, conversion and projection from physical trials.
+// outlive this object. No accepted context is retained. A separate geometry context
+// isolates validation, conversion and quaternion normalization from physical trials.
 // Like a runtime context, one instance is for sequential use, not concurrent calls.
 class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
    public:
@@ -94,12 +94,10 @@ class SystemCoordinateProblem final : public CoordinateSecondOrderProblem {
                   Eigen::Ref<Eigen::VectorXd> b,
                   Eigen::Ref<Eigen::VectorXd> g) override;
 
-    // Restore each free quaternion's reference norm and reconstruct its tangent
-    // rate while preserving physical velocity. All other entries remain exact.
-    // Reference data are supplied by the core, never stored as bridge history.
-    bool ProjectEndpoint(const Eigen::Ref<const Eigen::VectorXd>& q_reference,
-                         Eigen::Ref<Eigen::VectorXd> q,
-                         Eigen::Ref<Eigen::VectorXd> s) override;
+    // Restore free quaternion lengths at fixed physical velocity. Apply any system
+    // correction in physical coordinates before mapping velocities back to rates.
+    bool ProjectEndpoint(const Eigen::Ref<const Eigen::VectorXd>& reference_positions,
+                         const CoordinateState& step_start, CoordinateState& candidate) override;
 
    private:
     class Implementation;

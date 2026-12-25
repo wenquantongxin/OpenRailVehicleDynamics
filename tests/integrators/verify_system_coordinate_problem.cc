@@ -333,7 +333,7 @@ void VerifyMixedGeometryAndRawTrials() {
     bridge.CopyPhysicalState(candidate, physical_before);
     fixture.system->CopyContinuousState(*trial, trial_before);
     const double trial_time = trial->time_seconds();
-    Expect(bridge.ProjectEndpoint(tangent.q, candidate.q, candidate.s),
+    Expect(bridge.ProjectEndpoint(tangent.q, tangent, candidate),
            "two changed quaternion blocks report projection work");
     bridge.CopyPhysicalState(candidate, physical_after);
     Near((physical_after.segment(vr.start(), vr.size()) -
@@ -367,7 +367,7 @@ void VerifyMixedGeometryAndRawTrials() {
     auto bad_reference = tangent.q;
     bad_reference.segment<4>(fixture.model.GetFreeBodyPositionRange(fixture.free_bodies[1]).start()).setZero();
     const auto before_bad_projection = candidate;
-    Throws([&] { bridge.ProjectEndpoint(bad_reference, candidate.q, candidate.s); },
+    Throws([&] { bridge.ProjectEndpoint(bad_reference, tangent, candidate); },
            "one invalid reference quaternion rejects the complete paired projection");
     Expect((candidate.q.array() == before_bad_projection.q.array()).all() &&
                (candidate.s.array() == before_bad_projection.s.array()).all(),

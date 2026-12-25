@@ -203,7 +203,7 @@ void CheckContactIsolation(bool singular_inertia) {
     projected.s.segment<4>(q_range.start()) *= 1.25;
     projected.s.segment<4>(q_range.start()) +=
         0.17 * projected.q.segment<4>(q_range.start());
-    Require(bridge.ProjectEndpoint(coordinates.q, projected.q, projected.s),
+    Require(bridge.ProjectEndpoint(coordinates.q, coordinates, projected),
             "contact geometry fixture did not exercise paired projection");
     bridge.CopyPhysicalState(projected, round_trip);
     Require((round_trip - physical).norm() < 1e-13,

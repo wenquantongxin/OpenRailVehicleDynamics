@@ -591,22 +591,31 @@ def verify_constraints(command, root, scratch):
     def use_radau5(project):
         project["run"]["simulation"]["integration"]["method"] = "radau5"
 
-    _, project = run(use_radau5)
-    metadata = read_json(output / "metadata.json")
-    assert metadata["numerical_execution_contract"]["integrator_recipe_identifier"] == "radau5"
-    duration = project["run"]["simulation"]["duration_nanoseconds"]
-    assert metadata["terminal_time_nanoseconds"] == duration
-    check_project_scene(output, project)
-
     def use_zhai(project):
-        project["run"]["simulation"]["integration"] = coordinate_parameters(root, "zhai")
+        settings = project["run"]["simulation"]
+        settings["duration_nanoseconds"] = 50_000_000
+        settings["integration"] = coordinate_parameters(root, "zhai")
+        settings["integration"]["step_size_nanoseconds"] = 1_000_000
+
+    for edit in (use_radau5, use_zhai):
+        _, project = run(edit)
+        metadata = read_json(output / "metadata.json")
+        settings = project["run"]["simulation"]
+        method = metadata["numerical_execution_contract"]["integrator_recipe_identifier"]
+        assert method == settings["integration"]["method"]
+        assert metadata["terminal_time_nanoseconds"] == settings["duration_nanoseconds"]
+        check_project_scene(output, project)
+
+    def use_newmark(project):
+        project["run"]["simulation"]["integration"] = coordinate_parameters(root, "newmark")
 
     for edit, reason in (
             (turn_rocker(5e-3), "Closing would change joint 'rocker_bearing' by"),
             (lambda project: marker(project, "rocker_end").update(x=5.0), "no closed position was found nearby"),
             (lambda project: joint(project, "crank_bearing").update(angular_rate_radians_per_second=1.0),
              "the stated velocities contradict 'coupler_pin"),
-            (use_zhai, "simulation_settings.method: only cvode_bdf2, cvode_bdf5 and radau5")):
+            (use_newmark,
+             "simulation_settings.method: only cvode_bdf2, cvode_bdf5, radau5 and zhai")):
         failure, _ = run(edit, success=False)
         assert reason in failure.stderr, failure.stderr
         assert progress(failure)[-1] == {"phase": "failed", "failure_record": None, "reason": failure.stderr.strip()}

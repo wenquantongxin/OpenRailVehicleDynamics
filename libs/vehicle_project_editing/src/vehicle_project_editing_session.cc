@@ -576,13 +576,15 @@ MechanicalCheckReport VehicleProjectEditingSession::CheckMechanics() {
     if (checked_assembly_ && checked_assembly_->vehicle_system().constraints() &&
         method != integrators::method_words::kCvodeBdf2 &&
         method != integrators::method_words::kCvodeBdf5 &&
-        method != integrators::method_words::kRadau5) {
+        method != integrators::method_words::kRadau5 &&
+        method != integrators::method_words::kZhai) {
         report.refusals.push_back(
             {ProjectSettings::kSimulationSettings, "method",
-             std::format("only {}, {} and {} keep the constraints of this model closed",
+             std::format("only {}, {}, {} and {} keep the constraints of this model closed",
                          integrators::method_words::kCvodeBdf2,
                          integrators::method_words::kCvodeBdf5,
-                         integrators::method_words::kRadau5)});
+                         integrators::method_words::kRadau5,
+                         integrators::method_words::kZhai)});
     }
     return report;
 }
