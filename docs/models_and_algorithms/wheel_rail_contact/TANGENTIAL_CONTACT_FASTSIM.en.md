@@ -26,12 +26,22 @@ L_y=\frac{8a}{3C_{22}G},\qquad
 L_{sp}=\frac{\pi a\sqrt{\kappa}}{4C_{23}G}.
 $$
 
-These quantities convert creepages into shear-stress build-up rates along material travel. On a strip at lateral coordinate $y$,
+The strip march takes the positive $x$ end as the leading edge. Let $V$ be the [creepage reference speed](CREEPAGE_AND_CONTACT_FRAME.en.md). In reverse travel, rotating both in-plane axes through half a turn about the normal preserves this marching convention. Both translational creepage components change sign under this rotation, while spin about the normal retains its sign. Transforming the shear stress back to the contact frame reverses both components again. Thus, when stresses are expressed directly in the contact frame, the translational terms keep their signs and the spin terms use
 
 $$
-r_x(y)=\frac{\xi_x}{L_x}-\frac{\xi_{sp} y}{L_{sp}},
+\widetilde{\xi}_{sp}=
+\begin{cases}
+ \xi_{sp},& V\ge 0,\\
+-\xi_{sp},& V<0.
+\end{cases}
+$$
+
+This sign convention applies only within the strip solution. The three flexibilities convert creepages into shear-stress build-up rates along material travel. On a strip at lateral coordinate $y$,
+
+$$
+r_x(y)=\frac{\xi_x}{L_x}-\frac{\widetilde{\xi}_{sp} y}{L_{sp}},
 \qquad
-r_y(x)=\frac{\xi_y}{L_y}+\frac{\xi_{sp} x}{L_{sp}}.
+r_y(x)=\frac{\xi_y}{L_y}+\frac{\widetilde{\xi}_{sp} x}{L_{sp}}.
 $$
 
 $r_x$ is constant along one strip; with spin, $r_y$ varies linearly with longitudinal position. The statement that stress grows linearly along travel therefore applies only to $\tau_x$, or to $\tau_y$ when $\xi_{sp}=0$; it cannot be applied unconditionally to both components.
@@ -54,7 +64,7 @@ $$
 \tau_y(x,y)
 &=-\int_x^{x_\ell}r_y(x')\,dx'\\
 &=-\frac{\xi_y}{L_y}(x_\ell-x)
--\frac{\xi_{sp}}{2L_{sp}}(x_\ell^2-x^2).
+-\frac{\widetilde{\xi}_{sp}}{2L_{sp}}(x_\ell^2-x^2).
 \end{aligned}
 $$
 
@@ -64,20 +74,20 @@ The minus sign follows from the relation between the marching and coordinate dir
 
 ### 2.3 Zero of the stress build-up rates
 
-For $\xi_{sp}\ne0$, solving $r_x=0$ and $r_y=0$ simultaneously gives
+For $\widetilde{\xi}_{sp}\ne0$, solving $r_x=0$ and $r_y=0$ simultaneously gives
 
 $$
-x_p=-\frac{\xi_yL_{sp}}{\xi_{sp}L_y},
+x_p=-\frac{\xi_yL_{sp}}{\widetilde{\xi}_{sp}L_y},
 \qquad
-y_p=\frac{\xi_xL_{sp}}{\xi_{sp}L_x},
+y_p=\frac{\xi_xL_{sp}}{\widetilde{\xi}_{sp}L_x},
 $$
 
 or, in normalized coordinates,
 
 $$
-u_p=-\frac{\xi_yL_{sp}}{\xi_{sp}L_y\,a},
+u_p=-\frac{\xi_yL_{sp}}{\widetilde{\xi}_{sp}L_y\,a},
 \qquad
-v_p=\frac{\xi_xL_{sp}}{\xi_{sp}L_x\,b}.
+v_p=\frac{\xi_xL_{sp}}{\widetilde{\xi}_{sp}L_x\,b}.
 $$
 
 The source names these quantities `spin_pole_longitudinal` and `spin_pole_lateral`. Their implemented formulas identify the common zero of the two stress build-up rates, not unconditionally the zero of rigid slip: the rigid-slip field contains none of $L_x$, $L_y$ or $L_{sp}$. The two points coincide only under additional relations among the flexibilities.
@@ -148,14 +158,14 @@ v_s=\max(|v_{\mathrm{ref}}|,v_{\min})
 \sqrt{\xi_x^2+\xi_y^2},
 $$
 
-where $v_{\mathrm{ref}}$ is the already floored reference speed $V$ of [Creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md), that is, the divisor in the definition of the creepages, and $v_{\min}$ is a second reference-speed floor carried by the friction law itself, independent of the creepage-side floor $V_{\min}$. Which reading the expression takes depends on how the two floors compare. Whenever $v_{\min}\le V_{\min}$, the bound $|v_{\mathrm{ref}}|\ge V_{\min}$ makes the outer maximum return $|v_{\mathrm{ref}}|$, which cancels against the divisor inside the creepages:
+where $v_{\mathrm{ref}}=V$ is the signed reference speed after flooring. The creepage divisor is $|V|$. The friction-law speed floor $v_{\min}$ is independent of the creepage reference-speed floor $V_{\min}$. If $v_{\min}\le V_{\min}$, then $|V|\ge V_{\min}\ge v_{\min}$, so the maximum returns $|V|$ and cancels the creepage divisor, giving
 
 $$
-v_s=|V|\sqrt{\left(\frac{v_{C,x}}{V}\right)^2+\left(\frac{v_{C,y}}{V}\right)^2}
+v_s=|V|\sqrt{\left(\frac{v_{C,x}}{|V|}\right)^2+\left(\frac{v_{C,y}}{|V|}\right)^2}
 =\sqrt{v_{C,x}^2+v_{C,y}^2},
 $$
 
-so $v_s$ is the magnitude of the in-plane translational relative velocity at the patch reference point, and the creepage-side floor cancels exactly. If instead $v_{\min}>V_{\min}$, the outer maximum becomes active over the range $|v_{\mathrm{ref}}|<v_{\min}$, where $v_s=v_{\min}\sqrt{\xi_x^2+\xi_y^2}$ no longer equals that translational relative-speed magnitude. The maximum factor has a derivative corner at $|v_{\mathrm{ref}}|=v_{\min}$ and generally passes it into $v_s$.
+so $v_s$ is the magnitude of the in-plane translational relative velocity at the patch reference point, and the creepage-side floor cancels exactly. If instead $v_{\min}>V_{\min}$, the outer maximum becomes active over the range $|v_{\mathrm{ref}}|<v_{\min}$, where $v_s=v_{\min}\sqrt{\xi_x^2+\xi_y^2}$ exceeds the in-plane relative speed whenever that speed is nonzero. The maximum factor has a derivative corner at $|v_{\mathrm{ref}}|=v_{\min}$ and generally passes it into $v_s$.
 
 Given $v_s$, the coefficient is
 
@@ -169,15 +179,25 @@ $\mu(0)=\mu_0$. When $B>0$, $\mu\to A\mu_0$ as $v_s\to\infty$; if in addition $\
 
 ### 4.1 Strip layout
 
-`LayStrips` lays strips over $v\in[-1,1]$. Three discrete quantities appear in this section: the number of longitudinal cells per strip $n_x$, the number of lateral strips $n_y$ and the refinement target width $w_\ast$, measured in units where the patch spans two. All three are quadrature resolutions rather than physical quantities: they fix the grid and do not enter the continuous model. Equal-width strips, $n_y$ of them, are used when the stress-build-up-rate zero does not exist or does not lie inside the unit disk. If
+`LayStrips` places lateral strips on $v\in[-1,1]$. Let $n_x$ be the number of longitudinal cells per strip, $n_y$ the strip count for a uniform grid and $w_\ast$ the width threshold for bisection. Widths are measured in units of the lateral semi-axis $b$, so the patch spans $2$. These three quantities determine only the quadrature grid.
+
+Call the common zero of the stress build-up rates in Section 2.3 the pole. The grid is refined from both sides toward $v_p$ only when both normalized pole coordinates satisfy
 
 $$
-u_p^2+v_p^2<1,
+|u_p|<1,\qquad |v_p|<1.
 $$
 
-the algorithm marches inward from both lateral edges and repeatedly halves strip width near $v_p$ until the width falls in $[w_\ast,2w_\ast]$. If the geometric-progression march cannot bring the narrowest strip into that interval, it switches to a fallback layout over the whole patch: one full-width strip is used when $w_\ast$ is at least the patch half-width; otherwise it uses nearly uniform strips and bisects the one containing $v_p$. Refinement changes only the lateral quadrature grid; it does not alter the continuous $r_x$, $r_y$ or the friction law.
+This region is the interior of the bounding rectangle of the ellipse, including the four corner regions outside the ellipse. A pole on or outside the rectangle boundary gives $n_y$ strips of equal width $2/n_y$. Zero spin or a non-finite pole coordinate also gives a uniform grid.
 
-Because $(u_p,v_p)$ depends on creepages, the lateral quadrature nodes also depend on state. The strict inside/outside branch at the unit circle and wholesale replacement by the fallback grid have no interpolation between layouts. A change in the strip set can therefore introduce either a derivative corner or a finite jump into the discrete resultant, with no uniform smallness bound on its magnitude.
+For refinement, march from each edge $v=\epsilon$ toward $v_p$, with $\epsilon\in\{-1,1\}$. The span $d_\epsilon$, initial number of strips $m_\epsilon$ and initial width $w_0$ on each side are
+
+$$
+d_\epsilon=1-\epsilon v_p,\qquad
+m_\epsilon=\left\lfloor\frac{n_y d_\epsilon}{2}\right\rfloor+1,\qquad
+w_0=\frac{d_\epsilon}{m_\epsilon}.
+$$
+
+Keep the outer $m_\epsilon-1$ strips at equal width and subdivide the last strip next to $v_p$. Let $w$ be the remaining width, initially $w_0$. If $w/2>w_\ast$, take the outer half as one strip and repeat on the inner half. The solver limits the depth of subdivision to 64 halvings per side. When subdivision stops, the remainder forms the final strip. On the short side, $w_0$ can already be less than $w_\ast$, in which case the initial division stands. The threshold $w_\ast$ governs further bisection and sets no minimum for the initial width.
 
 ### 4.2 Longitudinal march
 
@@ -193,6 +213,7 @@ Material starts at $u=h_j$. The first transport step reaches the first cell cent
 
 
 ```text
+spin = -xi_sp if V < 0 else xi_sp
 p0_F = 2 * N / (pi * a * b)
 tau_x = 0; tau_y = 0
 u_previous = h
@@ -200,8 +221,8 @@ u = h - 0.5 * delta_u
 for each longitudinal cell:
     step = a * (u_previous - u)
     u_mid = 0.5 * (u_previous + u)
-    r_x = xi_x / L_x - xi_sp * (b * v) / L_sp
-    r_y = xi_y / L_y + xi_sp * (a * u_mid) / L_sp
+    r_x = xi_x / L_x - spin * (b * v) / L_sp
+    r_y = xi_y / L_y + spin * (a * u_mid) / L_sp
     trial_x = tau_x - r_x * step
     trial_y = tau_y - r_y * step
     p = p0_F * max(0, 1 - v*v - u*u)
@@ -230,7 +251,11 @@ As $n_y\to\infty$, the factor approaches $1$, recovering the continuous linear l
 
 The principal approximations are: three local flexibilities replace full elastic coupling; paraboloid pressure supplies the local friction bound; one $\mu$ is evaluated from patch-level translational sliding speed and shared across the patch; midpoint strip-and-cell quadrature discretizes the patch; and the lateral strips adapt near the stress-build-up-rate zero.
 
-The corresponding sources of non-smoothness include: the derivative change when a cell switches between adhesion and slip; the stress-build-up-rate zero crossing the unit disk or changing strip layout; the corner of the friction law's reference-speed floor when $v_{\min}>V_{\min}$, that maximum being an identity when $v_{\min}\le V_{\min}$ as shown in section 3.3; and the piecewise-linear Kalker nodes and table-asymptotic junctions. The non-smoothness of the creepages themselves at $V_0=0$ and $|V_0|=V_{\min}$ belongs to [Creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md) and reaches this chapter through $\xi_x$, $\xi_y$ and $\xi_{sp}$. Force is continuous across an individual adhesion-slip projection, but its derivative with respect to state is generally not.
+At the transition of one cell from adhesion to slip, the radial projection is continuous but its derivative generally changes. When the pole crosses the bounding rectangle or the initial strip count or number of halvings on either side changes, the lateral quadrature nodes and weights can change abruptly. The discrete resultant may then have a kink or a finite jump.
+
+Let $V_0$ denote the [creepage reference speed](CREEPAGE_AND_CONTACT_FRAME.en.md) before flooring. As $V_0$ crosses zero, a nonzero spin term reverses sign with the travel direction even if all three creepages are continuous. For fixed creepages this takes the pole from $(u_p,v_p)$ to $(-u_p,-v_p)$. In pure spin the pole stays at the origin. The kink in the divisor at $|V_0|=V_{\min}$ can reach the tangential force through the creepages. If $v_{\min}>V_{\min}$, the friction law can introduce another kink at $|V|=v_{\min}$, as shown in Section 3.3.
+
+The [Kalker coefficients](KALKER_COEFFICIENTS.en.md) are piecewise linear within the finite table $0.1\le\kappa\le11$. Their slopes generally change at the nodes. With asymptotic continuation, the coefficients can also jump at either endpoint.
 
 The model outputs $F_x$ and $F_y$. It does not output a direct spin moment about the patch normal and does not solve nonlocal elastic coupling between strips. These are limits of the model, not omitted quantities that can be recovered from the discrete result.
 

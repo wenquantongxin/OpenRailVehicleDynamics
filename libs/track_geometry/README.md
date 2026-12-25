@@ -38,9 +38,15 @@
 
 ## 接缝过渡是声明的几何区间
 
-相邻段可声明一段以公共边界为中心的五次过渡，在窗口两端匹配值、一阶导与二阶导。接缝由
-前一段序号指认；窗口重叠、越过相邻段或参数非法时构造失败。没有接缝的相邻段必须端值连续，
-否则该边界的一阶运动学不存在。
+曲率与超高剖面分别由 `TrackScalarProfile::Curvature` 与 `TrackScalarProfile::Superelevation`
+构造，必须指定通道。纵坡由 `TrackVerticalProfile` 描述。
+
+相邻段可声明以公共边界为中心的接缝窗口。窗口内用 Hermite 多项式替代原段公式，两端分别
+匹配所在原段的值与站位导数。曲率用三次，匹配到一阶导数，二阶导数可以跳变。纵坡用五次，
+匹配到二阶导数。超高用七次，匹配到三阶导数。
+
+接缝由前一段序号指认。窗口内部重叠、越过相邻段或参数非法时构造失败。没有接缝的相邻段
+必须端值连续，否则该边界的一阶运动学不存在。
 
 ## 求积与容差
 
@@ -74,6 +80,9 @@ objective'  = −(point − centerline) · centerline'
 objective'' = |centerline'|² − (point − centerline) · centerline''
 ```
 
-合格根须满足一阶导残差门和 `objective'' > 0`。种子或两次校正不能到达合格根时，局部分支投影
-失败；本层不会扩大搜索范围、扫描节点或改选远处根。预测种子由上层维护，本层不接收站位变化率
-或步长。
+合格根须满足一阶导残差门和 `objective'' > 0`。两次校正后，若两阶导数和残差门均有限，
+`objective'' > 0` 且一阶导残差仍超限，抛出 `TrackStationProjectionIterationLimit`。
+它派生自 `TrackStationLocalProjectionFailure`。导数或残差门非有限、二阶导不为正、
+校正后的站位非有限或没有变化时，直接抛出 `TrackStationLocalProjectionFailure`。
+
+本层不会扩大搜索范围、扫描节点或改选远处根。预测种子由上层维护，本层不接收站位变化率或步长。

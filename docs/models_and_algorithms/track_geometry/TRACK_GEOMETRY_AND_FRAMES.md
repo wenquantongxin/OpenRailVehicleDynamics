@@ -27,7 +27,7 @@
 | $c_k$ | 片在局部坐标上的升幂多项式系数 | `coefficients` |
 | $F(\ell)$、$I_i$ | 片多项式在局部坐标零点取零值的原函数；剖面从 $s_{\min}$ 到第 $i$ 片起点的积分 | `integral_at_piece_start_` |
 | $s_b$、$w$ | 接缝边界站位与接缝窗口全宽 | `TrackSeamTransition::window_length_meters` |
-| $\xi$、$d_r$、$H_r(\xi)$ | 窗口归一化坐标、六个边界数据、五次 Hermite 基函数 | `kQuinticBasis` |
+| $\xi$、$r$、$d_{e,j}$、$H_{e,j}$ | 窗口归一化坐标、匹配的最高导数阶数、归一化端点数据与对应的 Hermite 基函数 | `kCubicBasis`、`kQuinticBasis`、`kSepticBasis` |
 | $\Delta s$ | 声明的站位节点间距 | `station_node_spacing_meters` |
 | $B_j$、$n_j$ | 曲率断点与竖向断点有序并集中的第 $j$ 个断点；断点区间被分成的面板数 | `nodes_` |
 | $\xi_q$、$w_q$ | 八点 Gauss–Legendre 求积的横坐标与权 | `kQuadratureAbscissae`、`kQuadratureWeights` |
@@ -67,37 +67,35 @@ $$
 
 没有接缝窗口的相邻段界采用连续剖面假设：前一段的声明终值等于后一段的声明起值。实现比较声明值而不是重新求值多项式，因为 Hermite 混合在浮点算术中到达终值时未必逐位复现。若允许值跳变，由剖面积分得到的航向虽仍连续，但轨型系及其站位导数会在跳变处失去通常的微分意义，因此这种情形不属于本模型。
 
-### 3.2 五次接缝过渡
+### 3.2 各通道的 Hermite 接缝
 
-相邻两段可以另行声明一个 `TrackSeamTransition`：由前一段的序号 `preceding_segment_index` 指认边界 $s_b$（该段的终点站位），窗口全宽为 `window_length_meters`，记作 $w$，窗口 $[s_b-w/2,\ s_b+w/2]$ 以边界为中心。接缝按拓扑而不是按写出的站位指认，因此不存在必须与段长累加和在浮点上精确相等的问题。窗口内剖面改走一条五次多项式，它在窗口两端匹配两侧原段自身多项式的值、一阶导与二阶导。两端数据由原段多项式在窗口端点处求得：左端取前一段在 $s_b-w/2$ 处的 $(f_0,f_0',f_0'')$，右端取后一段在 $s_b+w/2$ 处的 $(f_1,f_1',f_1'')$。以窗口归一化坐标 $\xi=(s-s_b+w/2)/w\in[0,1]$ 表示，五次多项式是
+相邻两段可以声明一个 `TrackSeamTransition`。前一段的序号 `preceding_segment_index` 指认公共边界 $s_b$，`window_length_meters` 给出窗口全宽 $w$。这样由拓扑确定边界，避免要求另行给定的站位与段长累加和在浮点上精确相等。窗口左端 $s_L=s_b-w/2$ 的数据取自前一段，右端 $s_R=s_b+w/2$ 的数据取自后一段。窗口内用一条多项式替代两段原有的公式。
 
-$$
-p(\xi)=\sum_{r=0}^{5} d_r\,H_r(\xi),\qquad
-\mathbf d=\begin{bmatrix} f_0 & w f_0' & w^{2} f_0'' & f_1 & w f_1' & w^{2} f_1''\end{bmatrix}
-$$
+匹配到哪一阶站位导数是各通道的建模约定。记这一阶数为 $r$，把函数值计作零阶导数。两端合计有 $2(r+1)$ 个条件，恰好确定一条次数不超过 $2r+1$ 的多项式。若有两解，其差在两端各有至少 $r+1$ 重的零点，因而只能恒为零。
 
-其中六个基函数 $H_r$ 的升幂系数就是 [`track_profile_quintic.cc`](../../../libs/track_geometry/src/track_profile_quintic.cc) 中的常量表 `kQuinticBasis`，行依次对应起点的值、一阶导、二阶导，再对应终点的值、一阶导、二阶导：
+| 通道 | 每端匹配的量 | $r$ | 最高次数 | 归一化 Hermite 基表 |
+|---|---|---:|---:|---|
+| 平面曲率 | $\kappa,\kappa'$ | 1 | 3 | `kCubicBasis`，$4\times4$ |
+| 纵坡 | $g,g',g''$ | 2 | 5 | `kQuinticBasis`，$6\times6$ |
+| 超高 | $u,u',u'',u'''$ | 3 | 7 | `kSepticBasis`，$8\times8$ |
 
-```text
-kQuinticBasis[6][6] = {
-    {1.0, 0.0, 0.0, -10.0, 15.0, -6.0},
-    {0.0, 1.0, 0.0, -6.0, 8.0, -3.0},
-    {0.0, 0.0, 0.5, -1.5, 1.5, -0.5},
-    {0.0, 0.0, 0.0, 10.0, -15.0, 6.0},
-    {0.0, 0.0, 0.0, -4.0, 7.0, -3.0},
-    {0.0, 0.0, 0.0, 0.5, -1.0, 0.5},
-};
-```
-
-归一化系数 $a_k=\sum_r d_r\,K_{rk}$（$K$ 即上表）再按幂次换回以窗口起点为原点的物理局部坐标：
+令 $\xi=(s-s_L)/w$，两端对应 $\xi_L=0$、$\xi_R=1$。对 $e\in\{L,R\}$，记 $q_e^{(j)}$ 为相应原段在 $s_e$ 处的 $j$ 阶站位导数，$0\le j\le r$。因 $d/d\xi=w\,d/ds$，归一化的端点数据为 $d_{e,j}=w^j q_e^{(j)}$。基函数 $H_{e,j}$ 对 $\xi$ 的 $j$ 阶导数在 $\xi_e$ 处为一，其余端点条件均为零。接缝多项式为
 
 $$
-c_k=\frac{a_k}{w^{k}},\qquad k=0,\dots,5,\qquad p(s)=\sum_{k=0}^{5}c_k\,\left(s-s_b+\tfrac{w}{2}\right)^{k}
+p(s)=\sum_{e\in\{L,R\}}\sum_{j=0}^{r}d_{e,j}H_{e,j}(\xi),\qquad
+H_{e,j}(\xi)=\sum_{k=0}^{2r+1}K_{(e,j),k}\,\xi^k .
 $$
 
-这一换算就是 `internal::BuildQuinticHermiteCoefficients` 的全部内容。它是标量剖面与竖向剖面共用的唯一五次边界内核：`TrackScalarProfile` 在 [`track_geometry_segments.cc`](../../../libs/track_geometry/src/track_geometry_segments.cc) 中用它，`TrackVerticalProfile` 在 [`track_vertical_profile.cc`](../../../libs/track_geometry/src/track_vertical_profile.cc) 中以原段的解析 $(g,g',g'')$ 调用同一函数。接缝是声明的几何区间，不是构造后静默施加的平滑；关于某段"自身值"的任何陈述都只对该段落在窗口之外的部分成立。
+基表 $K$ 先列左端、再列右端，各端按导数阶数排列，每行是一个基函数的升幂系数。三个通道共用 [`track_profile_seam.cc`](../../../libs/track_geometry/src/track_profile_seam.cc) 中的 `BuildSeam`，用 $\xi^k=(s-s_L)^k/w^k$ 将多项式写成物理距离 $s-s_L$ 的升幂形式
 
-五次桥的定义要求窗口宽度 $w$ 有限且严格为正，窗口中心对应一个确有左右相邻段的内部边界，一个边界至多配置一个窗口，且半窗 $w/2$ 不超过任一相邻段的长度。各窗口必须互不重叠，端点相接允许。这些条件保证每个窗口的六项边界数据有唯一来源，也保证最终片划分在整个站位域上单值。
+$$
+p(s)=\sum_{k=0}^{2r+1}c_k(s-s_L)^k,\qquad
+c_k=w^{-k}\sum_{e\in\{L,R\}}\sum_{j=0}^r d_{e,j}K_{(e,j),k}.
+$$
+
+窗口全宽 $w$ 必须有限且严格为正。每个内部边界至多声明一个窗口，半窗不得超过任一相邻段的长度。各窗口的内部不得重叠，端点可以相接。两窗在同一原段内部相接时，均从该段取数。在未声明接缝的原段边界相接时，两窗分别从各自一侧的原段取数。
+
+接缝是声明的几何区间，不是构造后静默施加的平滑；关于某段"自身值"的任何陈述都只对该段落在窗口之外的部分成立。
 
 ### 3.3 三维中心线
 
@@ -148,7 +146,7 @@ $$
 
 第一式由 $\mathbf y_T=\cos\phi\,\mathbf y_0+\sin\phi\,\mathbf z_0$ 直接得到，第二式（$\mathbf e_z$ 是惯性系竖向单位向量）说明只有纵坡为零时 $u$ 才等于惯性系竖向高差。正超高表示右侧参考点更低，对应绕 $\mathbf x_0$ 的正滚转：它把 `+y` 转向 `+z`，而 `+z` 向下。这两个参考点不声明实际钢轨或轨型参考点恰好位于其处；$b$ 不是名义轨距，也不是轮轨型面定位所用的参考点间距。ORVD 只实现中心线基准：中心线位置不随超高改变，内轨、外轨基准下的中心线位移不属于当前模型。
 
-滚转定义的适用域是剖面上每一点满足 $\lvert u\rvert<b$，且不采用裁剪：达到四分之一圈不再符合线路几何的含义，$\phi'$ 也在该处奇异，因此可容许区间是开的而不是闭的。实现由 `TrackScalarProfile::MaximumAbsoluteValue` 在每个片的两端与其导数多项式的实根处求极值（第 4.1 节），不是以离散抽样近似这一条件，因而五次接缝的内部极值也计入。
+滚转定义的适用域是剖面上每一点满足 $\lvert u\rvert<b$，且不采用裁剪：达到四分之一圈不再符合线路几何的含义，$\phi'$ 也在该处奇异，因此可容许区间是开的而不是闭的。实现由 `TrackScalarProfile::MaximumAbsoluteValue` 在每个片的两端与其导数多项式的实根处求极值（第 4.1 节），不是以离散抽样近似这一条件，因而七次超高接缝的内部极值也计入。
 
 `TrackFrameKinematics` 把位姿与它的一阶站位导数放在一次求值中返回：位姿 `TrackFramePose` 携带 $R_{IT}$ 与中心线位置；`centerline_derivative_in_inertial_meters_per_meter()` 返回 $\mathbf t=\mathbf C'(s)$，模长 $\sqrt{1+g^2}$ 而不是一；`track_frame_rotation_rate_in_inertial_radians_per_meter()` 返回以惯性系表达的 $\boldsymbol\omega_{IT}$，满足
 
@@ -242,18 +240,20 @@ $$
 
 ### 4.1 标量剖面的构造与求值
 
-构造时先逐段累加站位，按第 3.1 节形成各原始段的局部多项式，并由内部段界与窗口宽度形成接缝区间。在切出片序列之前，第 3.2 节的几何前提与所有未被窗口覆盖段界的声明值连续性均须成立。随后把窗口按起点排序，沿站位游标切出窗口之前的原段部分、窗口本身与窗口之后的原段部分。原段被窗口切开后仍保留原段起点作为多项式原点，避免把原系数围绕切点重新展开而引入额外舍入；接缝片的原点是窗口起点。最后计算每个片起点的累计积分 $I_i$，记录断点表（各片起点加整条剖面终点），并求支持起点。
+标量剖面由 [`track_geometry_segments.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_geometry_segments.h) 中的 `TrackScalarProfile::Curvature` 或 `TrackScalarProfile::Superelevation` 构造。通道决定接缝匹配到哪一阶导数，因而构造时必须指定。
 
-每个片保存至多六个升幂系数与系数个数（常值一项、Hermite 混合四项、接缝六项），求值用 Horner 格式在局部坐标 $\hat s=s-o$ 上进行，`Value`、`FirstDerivativePerMeter`、`SecondDerivativePerMeterSquared` 分别对应 `EvaluatePolynomial`、`EvaluateFirstDerivative`、`EvaluateSecondDerivative`。积分是解析的：每个片的原函数取局部坐标零点处为零，
+构造时先逐段累加站位，按第 3.1 节形成各原始段的局部多项式，并由内部段界与窗口宽度形成接缝区间。在切出片序列之前，第 3.2 节的几何前提与所有未声明接缝的段界处的声明值连续性均须成立。随后把窗口按起点排序，沿站位游标切出窗口之前的原段部分、窗口本身与窗口之后的原段部分。原段被窗口切开后仍保留原段起点作为多项式原点，避免把原系数围绕切点重新展开而引入额外舍入；接缝片的原点是窗口起点。最后计算每个片起点的累计积分 $I_i$，记录断点表（各片起点加整条剖面终点），并求支持起点。
+
+每个标量片保存升幂系数及其个数。常值片一项，Hermite 混合片与曲率接缝各四项，超高接缝八项。求值用 Horner 格式在局部坐标 $\hat s=s-o$ 上进行，`Value`、`FirstDerivativePerMeter`、`SecondDerivativePerMeterSquared` 分别对应 `EvaluatePolynomial`、`EvaluateFirstDerivative`、`EvaluateSecondDerivative`。积分是解析的：每个片的原函数取局部坐标零点处为零，
 
 $$
 F(\ell)=\sum_{k}\frac{c_k}{k+1}\,\ell^{\,k+1},\qquad
 \int_{s_{\min}}^{s}v(\sigma)\,d\sigma=I_i+F(s-o_i)-F\!\left(s_{i,\text{start}}-o_i\right)
 $$
 
-其中 $i$ 是 $s$ 所在的片。`IntegralFromStart` 实现该式；片查找 `PieceIndexAt` 对片起点二分，取起点不晚于 $s$ 的最后一个片，因此内部片界取右侧片、剖面终点取最后一片。由此得到的导数在无接缝段界上是右侧单侧值：例如常值段与混合段交界处，`SecondDerivativePerMeterSquared` 返回右片的二阶导。底层剖面的数学域严格限于 $[s_{\min},s_{\max}]$，裁剪与切线延长只发生在更高层的 `TrackGeometry` 中。
+其中 $i$ 是 $s$ 所在的片。`IntegralFromStart` 实现该式；片查找 `PieceIndexAt` 对片起点二分，取起点不晚于 $s$ 的最后一个片，因此内部片界取右侧片、剖面终点取最后一片。在无接缝的常值段与混合段交界处，以及定义区间内的曲率接缝端点处，二阶导数的左右极限可以不同。`SecondDerivativePerMeterSquared` 返回右片的值。底层剖面的数学域严格限于 $[s_{\min},s_{\max}]$，裁剪与切线延长只发生在更高层的 `TrackGeometry` 中。
 
-`LocalPolynomialDegree` 去掉尾部为零的系数后报告局部多项式次数，次数为零时 `TrackGeometry` 走闭式常曲率路径；起终值相等的 Hermite 混合与两侧相同常值之间的接缝因此都被识别为常值。`MaximumAbsoluteValue` 对每个片在区间两端以及导数多项式的全部实根处求值，从而得到解析片上的绝对值极值。导数多项式次数至多四；`FindPolynomialRootsInClosedInterval` 递归求低一阶导数的根，把区间切成单调段，并以二分收口变号根。端点与分割点的尺度化判零保留偶重根，邻近根再按尺度化距离合并。这一步把 $|u|<b$ 等全区间条件化成有限个候选点上的判定。
+`LocalPolynomialDegree` 去掉尾部为零的系数后报告局部多项式次数，次数为零时 `TrackGeometry` 走闭式常曲率路径；起终值相等的 Hermite 混合与两侧相同常值之间的接缝因此都被识别为常值。`MaximumAbsoluteValue` 对每个片在区间两端以及导数多项式的全部实根处求值，从而得到解析片上的绝对值极值。曲率片的导数至多二次，超高片的导数在七次接缝上可达六次。`FindPolynomialRootsInClosedInterval` 对待求根的多项式递归求其导数的根，以这些根把区间分成单调段，再在变号段上二分求根。端点与分割点的尺度化判零保留偶重根，邻近根再按尺度化距离合并。这一步把 $|u|<b$ 等全区间条件化成有限个候选点上的判定。
 
 三条剖面的终点只有末位舍入差时，`ShortenDomainEndTo` 把较长剖面的末片和断点表规范到共同的最短终点；它不改变任何更早的片。
 
@@ -331,6 +331,8 @@ $$
 
 并在 $s_0,s_1,s_2$ 每一点先检查第 3.6 节的尺度化驻点条件。$f''>0$ 既是局部极小值的二阶条件，也是执行下一次 Newton 校正的前提；在非凸点用同一公式会朝距离极大值推进，因而不属于本算法。投影只使用 $\mathbf C$、$\mathbf C'$、$\mathbf C''$，三者在定义区间外按切线延长求值，所以种子与根可以位于区间外，也可以跨越定义边界。
 
+两次校正后，若 $f'(s_2)$、$f''(s_2)$ 和 $\beta(s_2)$ 均有限，$f''(s_2)>0$ 而 $\lvert f'(s_2)\rvert>\beta(s_2)$，则迭代次数已用尽，投影残差仍超限。此时抛出 [`track_station_projection.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_station_projection.h) 中的 `TrackStationProjectionIterationLimit`，它派生自 `TrackStationLocalProjectionFailure`。在任一步中，若导数或残差门非有限，或 $f''\le 0$，则直接抛出 `TrackStationLocalProjectionFailure`。校正所得站位非有限或与原站位相同时也抛出这一基类异常。
+
 不做全线搜索的原因是分支身份而不只是代价：同一空间点在一条线路上可以有多个距离驻点，例如圆曲线附近或先升后降的竖曲线下方。全局最近点会在不同根之间改选，而局部分支投影把 $s_{\text{seed}}$ 视为当前几何分支的组成部分。线路几何本身不保存时间历史；种子由更高层随动力学状态推进。
 
 该算法不设围绕种子的有限搜索窗，也不依赖节点网格括住根；否则根是否落在窗壁或是否被节点栅格跨过会人为改变分支连续性。其代价是局部性前提更强：调用方必须让当前状态处于某个满足 $f''>0$ 的正则根附近，并使种子落在至多两次校正可达的 Newton 吸引域内。该吸引域的大小依赖曲率、纵坡及点到中心线的距离，代码没有给出统一半径。
@@ -339,7 +341,11 @@ $$
 
 实现混合了解析计算与受控数值近似。标量剖面的值、导数、积分与航向为片内解析计算；常曲率水平位移采用半角弦形式以避免相消；变曲率面板使用固定八点 Gauss–Legendre 求积；节点位置采用 Neumaier 补偿求和。三剖面的共同终点只吸收可由浮点累加解释的末位差，$\lvert u\rvert<b$ 则通过解析片极值判定。局部投影用带绝对地板的尺度化残差和严格的 $f''>0$ 条件，并把迭代次数固定为至多两次。因而中心线水平位置与投影根是数值近似，剖面多项式及其解析积分不是。
 
-非光滑点如下。Hermite 混合段两端：值与一阶导连续，二阶导通常跳变；退化的 $\Delta v=0$ 段或端部二阶导恰好匹配的相邻段是例外。曲率与超高剖面无接缝的段界：值连续，一阶导连续且为零，二阶导可跳变；两常值段等值交界处完全光滑。接缝窗口端点位于其边界数据所取原段的内部时，值、一阶导、二阶导连续，三阶导可跳变；端点与完整剖面的定义端点重合时，同一结论按域内单侧意义成立。若半窗恰好覆盖该原段，使窗口端点同时落在另一处无接缝原始段界，则装配后的剖面在那里一般只到 $C^1$，二阶导可以跳变。定义边界：$\mathbf C$ 与 $\mathbf C'$ 连续、$R_{IT}$ 连续，但 $\kappa$、$g'$、$u'$ 在边界外侧取零，因此 $\mathbf C''$ 与 $\boldsymbol\omega_{IT}$ 在边界处可跳变。片查找在片界处取右侧片、在终点取最后一片，所以导数查询在这些站位返回单侧值。$\phi=\arcsin(u/b)$ 的导数在 $\lvert u\rvert\to b$ 时无界，因而模型限定在 $\lvert u\rvert<b$。
+非光滑点如下。Hermite 混合段两端：值与一阶导连续，二阶导通常跳变；退化的 $\Delta v=0$ 段或端部二阶导恰好匹配的相邻段是例外。曲率与超高剖面无接缝的段界：值连续，一阶导连续且为零，二阶导可跳变；两常值段等值交界处完全光滑。
+
+当窗口端点位于提供端点数据的原段内部时，曲率、纵坡与超高分别达到 $C^1$、$C^2$ 与 $C^3$，$\kappa''$、$g'''$ 与 $u^{(4)}$ 均可跳变。两窗在同一原段内相接时也有相同的连续阶数。若半窗恰好覆盖整个原段，使窗口端点落在另一处无接缝的段界，接缝只匹配被覆盖的原段。此处曲率与超高只保证 $C^1$。纵坡只保证 $C^0$，见[竖向剖面第 5.3 节](TRACK_VERTICAL_PROFILE_MODELLING.md)。
+
+窗口端点与定义端点重合时，匹配条件按域内单侧导数理解。在定义边界，$\mathbf C$ 与 $\mathbf C'$ 连续、$R_{IT}$ 连续，但 $\kappa$、$g'$、$u'$ 在边界外侧取零，因此 $\mathbf C''$ 与 $\boldsymbol\omega_{IT}$ 在边界处可跳变。片查找在片界处取右侧片、在终点取最后一片，所以导数查询在这些站位返回单侧值。$\phi=\arcsin(u/b)$ 的导数在 $\lvert u\rvert\to b$ 时无界，因而模型限定在 $\lvert u\rvert<b$。
 
 复杂度：剖面的一次求值或积分是对片起点的二分加 Horner，即 $O(\log P)$，$P$ 为片数；一次中心线位置是对节点的二分 $O(\log N)$ 加一次闭式或八次航向求值；一次 `EvaluateTrackFrame` 是常数个剖面查询加一次位置；一次投影至多三次目标导数求值。构造期为 $O(N)$ 个面板位移加 $O(P)$ 次极值搜索。
 
@@ -350,7 +356,7 @@ $$
 | 理论对象或算法 | 主要实现 | 源文件 |
 |---|---|---|
 | 常值与 Hermite 三次标量剖面、解析导数与积分 | `TrackScalarProfile` | [`track_geometry_segments.cc`](../../../libs/track_geometry/src/track_geometry_segments.cc) |
-| 五次 $(v,v',v'')$ 接缝 | `internal::BuildQuinticHermiteCoefficients` | [`track_profile_quintic.cc`](../../../libs/track_geometry/src/track_profile_quintic.cc) |
+| 曲率、纵坡与超高的 Hermite 接缝 | `internal::BuildCurvatureSeam`、`internal::BuildGradeSeam`、`internal::BuildSuperelevationSeam` | [`track_profile_seam.h`](../../../libs/track_geometry/src/track_profile_seam.h)、[`track_profile_seam.cc`](../../../libs/track_geometry/src/track_profile_seam.cc) |
 | 片内极值与导数多项式根 | `MaximumAbsoluteValue`、`FindPolynomialRootsInClosedInterval` | [`track_geometry_segments.cc`](../../../libs/track_geometry/src/track_geometry_segments.cc) |
 | 航向、中心线节点与水平求积 | `TrackGeometry`、`HorizontalDisplacementFromNode` | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | 轨型系姿态与站位旋转率 | `EvaluateTrackFrame` | [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
@@ -363,11 +369,11 @@ $$
 ## 6. 理论假设与适用范围
 
 - 站位 $s$ 是中心线在水平面的投影里程，不是三维弧长。因此 $\|\mathbf C'(s)\|=\sqrt{1+g^2}$；只有 $g=0$ 时其值为一。
-- 平面曲率和超高只由常值片、Hermite 三次混合片与可选的五次接缝组成。接缝在窗口端点匹配所取原段的 $(v,v',v'')$；若半窗恰好覆盖该原段并在更外侧原始段界结束，装配后该端点一般只到 $C^1$。对曲率从 $\kappa_0$ 过渡到 $\kappa_1$，Hermite 律 $\kappa(s)=\kappa_0+(\kappa_1-\kappa_0)(3x^2-2x^3)$ 正是 Bloss 缓和曲线的曲率律，而不是回旋线。当前模型不包含线性曲率的回旋线、正弦型缓和曲线或由采样点定义的任意线形；这些线形不能由现有段类型无损表达。
+- 平面曲率和超高的原段只有常值段和 Hermite 三次混合段。声明接缝时，窗口内分别采用三次和七次 Hermite 多项式。对曲率从 $\kappa_0$ 过渡到 $\kappa_1$，Hermite 律 $\kappa(s)=\kappa_0+(\kappa_1-\kappa_0)(3x^2-2x^3)$ 正是 Bloss 缓和曲线的曲率律，而不是回旋线。当前模型不包含线性曲率的回旋线、正弦型缓和曲线或由采样点定义的任意线形；这些线形不能由现有段类型无损表达。
 - 超高采用中心线滚转模型，$u=b\sin\phi$ 是沿无侧滚系竖轴的有符号分离量。模型不定义以内轨或外轨为固定基准时中心线应如何平移，也不把 $b$ 等同于名义轨距。
 - 水平中心线对常曲率面板解析积分，对变曲率面板作固定八点 Gauss–Legendre 求积。$\Delta s$ 决定面板尺度；当前推导没有给出适用于任意曲率片和任意 $\Delta s$ 的统一绝对误差界。
 - 有限定义区间之外采用端点三维切线延长。这是人为选定的几何延拓，并非由区间内曲率、纵坡或超高的解析式唯一推出。
 - 空间点投影是由种子标识的局部分支问题，不是全线最近点问题。至多两次 Newton 校正假设种子已处于一个满足 $f''>0$ 的正则极小根的局部吸引域；该吸引域尚无统一解析半径。
-- 光滑阶由片型及窗口端点所处的原始拓扑共同决定：Hermite 混合端点通常为 $C^1$；五次接缝与其取数原段在普通窗口端点达到 $C^2$，但半窗铺满原段时可能在更外侧原始段界仅为 $C^1$。定义边界的切线延长保持 $\mathbf C$ 与 $\mathbf C'$ 连续，但 $\mathbf C''$ 和轨型系旋转率可以跳变。
+- 光滑阶由片型及窗口端点所处的原始拓扑共同决定：Hermite 混合端点通常为 $C^1$；曲率、纵坡和超高接缝与各自原段分别匹配到一阶、二阶和三阶导数。若半窗铺满原段，外侧段界的光滑阶受原段之间的连续性限制。定义边界的切线延长保持 $\mathbf C$ 与 $\mathbf C'$ 连续，但 $\mathbf C''$ 和轨型系旋转率可以跳变。
 - 线路坐标只给出刚体在指定时刻的位姿和惯性速度，不构成运动约束。站位须为有限值，也可落在切线延长段上。
 - 保持各刚体相对各自轨型系的位姿不变，给所有站位加上同一增量，体间相对位姿一般会改变。若各处的轨型系经历同一个刚体变换，体间相对位姿就保持不变。例如，移动前后的站位都在纵坡和超高均恒定的同一直线段或圆曲线段内，就满足这一条件。

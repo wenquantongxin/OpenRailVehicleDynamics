@@ -177,7 +177,7 @@ $$
 \dot\ell=\sqrt{1+g^2}\,\dot s
 $$
 
-Planar station rate $\dot s$ and three-dimensional path speed $\dot\ell$ therefore cannot be exchanged on a non-zero grade. The angular velocity of the carrier relative to the track frame is formed with $\dot s$; the creepage reference speed uses the three-dimensional path speed. The mappings are in [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) and [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc).
+Station rate $\dot s$ and three-dimensional path rate $\dot\ell$ are distinct on a nonzero grade. Both the angular velocity of the carrier relative to the track frame and the translational term of the creepage reference speed use the carrier station rate $\dot s_c$. The creepage reference rotation rate $\Omega$ is the pitch rate relative to the track frame for a rigid wheelset and the rotation rate about the axle relative to the carrier for an independently rotating wheel. The mappings are in [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) and [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc).
 
 Let $\boldsymbol\omega_{IT}$ be the station derivative of track-frame orientation, expressed in I. It satisfies
 
@@ -300,8 +300,9 @@ The letter $N$ has two established uses: in the multibody and numerical chain it
 | 中文 | English | Principal code name |
 |---|---|---|
 | 站位 | track station | `track_station_meters` |
-| 三维弧长 | three-dimensional arc length | — (present in the code only as its rate) |
-| 三维路径速率 | three-dimensional path rate | `path_rate_meters_per_second` (named `arc_rate_meters_per_second` at the contact-model entry) |
+| 站位速率 | station rate | `station_rate_meters_per_second` |
+| 三维弧长 | three-dimensional arc length | — |
+| 三维路径速率 | three-dimensional path rate | — |
 | 航向 | heading | `heading_radians` |
 | 平面曲率 | planar curvature | `curvature_radians_per_meter` |
 | 纵坡 | grade | `centerline_upward_grade` |
@@ -324,6 +325,7 @@ The letter $N$ has two established uses: in the multibody and numerical chain it
 | 轨面自身坡角 | rail profile slope angle | `rail_profile_slope_angle_radians` |
 | 接触坐标系角 | contact-frame angle | `contact_frame_angle_radians` |
 | 接触坐标系 | contact frame | `ContactFrame` |
+| 蠕滑参考转速 | creepage reference rotation rate | `creep_reference_rotation_rate_radians_per_second` |
 | 纵向蠕滑率 | longitudinal creepage | `longitudinal` |
 | 横向蠕滑率 | lateral creepage | `lateral` |
 | 自旋蠕滑率 | spin creepage | `spin_per_meter` |

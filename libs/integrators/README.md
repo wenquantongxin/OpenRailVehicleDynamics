@@ -113,5 +113,6 @@ Newmark 与 Zhai 都按网格起点和整数步号确定时刻。目标落在两
 ## 失败行为
 
 - 构造时检查方法参数、状态维数及计划和上下文的归属。缺少方法所需的机械坐标、容差或尺度向量长度不符等配置错误抛 `std::invalid_argument`。若传入的 Newton 迭代上限或尺度不合法，则抛出其派生类 `NewtonParameterError`，指明出错字段。
-- 后端的数值失败以 `ContinuousStateNumericalFailure` 报告，包括耗尽内步预算和缩步后仍无法收敛。物理求值抛出的异常保留原类型和原因。
+- 后端的数值失败以 `ContinuousStateNumericalFailure` 报告，包括耗尽内步预算和缩步后仍无法收敛。
+- 试探步的系统右端抛出 [`TrackStationProjectionIterationLimit`](../track_geometry/README.md#投影) 时，CVODE 与 Radau5 按可恢复失败处理，可缩步重试。CVODE 的差分雅可比列提供者也按此规则处理。Newmark 与 Zhai 不因投影失败缩步。其余物理求值异常保留原类型和原因，直接上报。
 - 进入后端后若推进失败，外部接受态保持不变，不返回部分样本。已做的工作仍计入统计。再次推进前须从接受态成功同步，否则推进器抛 `std::logic_error`。

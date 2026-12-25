@@ -10,15 +10,15 @@ Contact between one wheel and one rail consists of five theoretical stages:
 
 1. **Contact geometry**: wheel and rail profiles plus relative pose produce zero or more patches, together with each patch's rail material reference point, width along the rail surface, overlap area, longitudinal chord length, local radius and rail profile slope angle.
 2. **Normal contact**: the patch's area, width, longitudinal chord length and normal approach speed produce normal force $N$, equivalent penetration $\delta_{\mathrm{eq}}$ and contact-ellipse semi-axes $a$ and $b$.
-3. **Creepages**: relative translation, relative rotation and rolling reference speed in the contact frame produce $\xi_x$, $\xi_y$ and $\xi_{sp}$.
+3. **Creepages**: relative translation and rotation in the contact frame, normalized by the magnitude of the creepage reference speed $V$, give $\xi_x$, $\xi_y$ and $\xi_{sp}$. The signed value of $V$ accompanies the three creepages to the tangential solver.
 4. **Kalker coefficients**: semi-axis ratio $a/b$ and material Poisson's ratio produce $C_{11}$, $C_{22}$ and $C_{23}$, from which the tangential local flexibilities follow.
-5. **Tangential contact**: $N$, $a$, $b$, friction coefficient, creepages and local flexibilities produce $F_x$ and $F_y$ in the contact frame.
+5. **Tangential contact**: the sign of $V$ gives the direction of travel. The normal load $N$, $a$, $b$, the friction coefficient, the creepages and the local flexibilities determine $F_x$ and $F_y$ in the contact frame.
 
 The assembly layer then transforms $(F_x,F_y,N)$ into a force in the track frame, places it at rail material reference point `R`, and forms a paired wrench. The internal theory of each stage is described in [contact geometry](CONTACT_GEOMETRY.en.md), [normal contact force](NORMAL_CONTACT_FORCE.en.md), [creepages and the contact frame](CREEPAGE_AND_CONTACT_FRAME.en.md), [Kalker linear creepage coefficients](KALKER_COEFFICIENTS.en.md) and [FASTSIM tangential contact](TANGENTIAL_CONTACT_FASTSIM.en.md).
 
 ## 2. Input kinematics and the stationary-rail assumption
 
-Contact geometry consumes only the relative-pose scalars of the wheel and rail profiles. Mechanical assembly additionally needs the rigid placement of the rail profile in track frame `T` and the position, velocity and wheel-body angular velocity of the wheel-profile datum. Path rate and wheel rotation rate separately enter the creepage reference speed. The spin-free wheel-profile orientation is also part of the contact input (Section 7.1); the default model takes only its axle direction, for the effective rolling radius of Section 7.3.
+Contact geometry consumes only the relative-pose scalars of the wheel and rail profiles. Mechanical assembly additionally needs the rigid placement of the rail profile in track frame `T` and the position, velocity and wheel-body angular velocity of the wheel-profile datum. All patches on one wheel share the carrier station rate and the creepage reference rotation rate. Each patch uses its own local rolling radius to form the reference speed. The spin-free wheel-profile orientation is also part of the contact input (Section 7.1); the default model takes only its axle direction, for the effective rolling radius of Section 7.3.
 
 In this model, the rail is a geometric constraint carried by the line, not a state- and inertia-bearing rigid body in the vehicle multibody tree. Rail material velocity is therefore zero. Relative velocity at contact is supplied entirely by wheel rigid-body motion evaluated at the designated rail material point. This assumption does not state that rail dynamics are absent in general; it states that they are not degrees of freedom of the current contact element.
 
@@ -139,7 +139,7 @@ For one wheel and its rail, a contact theory receives the side of the wheel and 
 - The four pose scalars: pose roll $\varphi$, pose yaw $\beta$, lateral offset $d_y$ and vertical raise $d_z^{\uparrow}$, positive upward, measured between the wheel-profile datum and the rail profile frame; see Section 3.5 of [wheel-rail pose reduction and irregularity inputs](WHEEL_RAIL_POSE_REDUCTION.en.md).
 - The origin $\mathbf o_c$ and attitude $R_{TT_\ell}$ of the rail profile frame in track frame `T`.
 - The rigid motion of the wheel-profile datum, every quantity expressed in `T`. The datum is the centre of that side's nominal rolling circle on the axle, with position $\mathbf o_W$ and velocity $\mathbf v_o$; the wheel-profile orientation excludes spin, and its three columns point along the circumferential direction, the axle direction and radially downward; the wheel-body angular velocity $\boldsymbol\omega$ includes spin.
-- Path rate $\dot\ell$ and the rotation rate $\Omega$ of the wheel about its axle. $\dot\ell$ is positive when advancing in the direction of increasing station, and $\Omega$ is negative in forward rolling.
+- The signed carrier station rate $\dot s_c$ (`station_rate_meters_per_second`) and the creepage reference rotation rate $\Omega$ (`creep_reference_rotation_rate_radians_per_second`). $\dot s_c$ is positive in the direction of increasing station. For a rigid wheelset $\Omega$ is the wheelset pitch rate relative to the track frame. For an independently rotating wheel it is the rotation rate of the wheel about the axle relative to the carrier. In both cases $\Omega<0$ in forward rolling.
 
 `T` is taken at the carrier station. The input contains no rail velocity: rail material is stationary (Section 2), so $\mathbf v_o$ and $\boldsymbol\omega$ are the velocity and angular velocity relative to the rail.
 
@@ -181,7 +181,7 @@ The default model also makes four explicit choices: rail material is stationary 
 |---|---|
 | Five-stage assembly and construction of `R` | `WheelRailContactModel::Evaluate`; see [`wheel_rail_contact_model.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc) |
 | Per-patch result | `WheelRailContactPatchResult`; see [`wheel_rail_contact_model.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_model.h) |
-| Quantities a contact theory receives and returns | `WheelRailContactInput`, `ContactPatchLoad`; see [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
+| Quantities a contact theory receives and returns | `WheelRailContactInput`, `WheelProfileRigidMotion`, `ContactPatchLoad`; see [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
 | Quantities returned by the default model and its effective rolling radius | `EecFastsimSolver::Evaluate`, `EecFastsimSolver::CalcEffectiveRollingRadius`; see [`eec_fastsim_solver.cc`](../../../libs/wheel_rail_contact/src/eec_fastsim_solver.cc) |
 | Contact frame and relative motion | `ContactFrame`, `ContactRelativeMotion`; see [`contact_creepage.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h) |
 | Wrench point transport and basis rotation | `TransportWrench`, `RotateWrench`; see [`contact_wrench.cc`](../../../libs/wheel_rail_contact/src/contact_wrench.cc) |

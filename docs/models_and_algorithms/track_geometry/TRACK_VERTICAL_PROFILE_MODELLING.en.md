@@ -62,7 +62,7 @@ A vertical profile is a finite end-to-end sequence of segments. Each raw segment
 | Parabolic vertical curve (PL2) | $L>0$, $g_1\ne g_2$ | $g$ is linear in $\hat s$ |
 | Circular vertical curve (CIR) | $L>0$, $g_1\ne g_2$ | $\sin\theta$ is linear in $\hat s$ and vertical-profile curvature is constant |
 
-A PL2 or CIR with equal endpoint grades describes the same degenerate limit as a constant-grade segment, so the model uses the constant-grade segment as the unique representation. Adjacent boundaries not covered by a seam window have continuous grade values; continuity of higher derivatives depends on the two segment types.
+A PL2 or CIR with equal endpoint grades describes the same degenerate limit as a constant-grade segment, so the model uses the constant-grade segment as the unique representation. Adjacent segments must agree in grade at every boundary with no declared seam. Continuity of higher derivatives depends on the two segment types.
 
 The profile itself is defined only on $[s_{\min},s_{\max}]$. Behaviour outside the interval, described in Section 8, belongs to the assembled line geometry and is not an extrapolation of the final analytic vertical segment.
 
@@ -225,10 +225,10 @@ g_L & w g'_L & w^2 g''_L & g_R & w g'_R & w^2 g''_R
 \xi=\frac{s-s_L}{w}\in[0,1].
 $$
 
-Grade inside the window is the unique quintic Hermite polynomial
+For grade, the Hermite construction in [Section 3.2 of Line geometry and track frames](TRACK_GEOMETRY_AND_FRAMES.en.md) matches station derivatives through order $r=2$ at each end. The six conditions, indexed by $i=0,\ldots,5$ in the order of $\mathbf d$, uniquely determine a polynomial of degree at most five
 
 $$
-g_{\mathrm{seam}}(s)=\sum_{r=0}^{5}d_r H_r(\xi),
+g_{\mathrm{seam}}(s)=\sum_{i=0}^{5}d_i H_i(\xi),
 $$
 
 $$
@@ -250,10 +250,10 @@ The seam contribution to accumulated grade is analytic as well:
 
 $$
 \int_{s_L}^{s}g_{\mathrm{seam}}(\sigma)\,d\sigma
-=w\sum_{r=0}^{5}d_r\int_0^{\xi}H_r(\eta)\,d\eta.
+=w\sum_{i=0}^{5}d_i\int_0^{\xi}H_i(\eta)\,d\eta.
 $$
 
-Elevation therefore uses the area of the replacement seam rather than continuing to accumulate the covered raw segments. At each window endpoint the seam matches $(g,g',g'')$ of the raw segment it is built from. When that endpoint lies inside that raw segment, the seam is $C^2$ there; the same conclusion holds in the one-sided sense within the profile when it coincides with a definition endpoint of the complete profile. Since $z'=-g$, the corresponding elevation has continuous derivatives through third order at that endpoint, while its fourth derivative can generally jump. When a half-width exactly fills the whole length of the adjacent raw segment, that segment is entirely covered by the seam and no longer forms a piece of its own, and the window endpoint coincides with a further raw-segment boundary that carries no seam; the two sides of that endpoint are then the seam formula and the next raw segment outward, so only the grade value is guaranteed continuous, $g'$ may jump and elevation is guaranteed only $C^1$. The same situation can arise at either window endpoint.
+Elevation therefore uses the area of the replacement seam rather than continuing to accumulate the covered raw segments. At each window endpoint the seam matches $(g,g',g'')$ of the raw segment it is built from. When that endpoint lies inside that raw segment, the seam is $C^2$ there; the same conclusion holds in the one-sided sense within the profile when it coincides with a definition endpoint of the complete profile. Since $z'=-g$, the corresponding elevation has continuous derivatives through third order at that endpoint, while its fourth derivative can generally jump. If a half-window spans a whole segment and ends at an internal boundary with no declared seam, the piece on the far side can be a raw segment or another seam. The pieces take their endpoint data from different raw segments. Only the grade value is guaranteed continuous, so $g'$ may jump and elevation is guaranteed only $C^1$. This can occur at either end of the window.
 
 A seam window lies at an internal boundary with raw segments on both sides, its half-width does not pass beyond either adjacent raw segment and the interiors of distinct seam windows do not overlap. These geometric conditions ensure that each station is defined by exactly one raw formula or one seam formula.
 
@@ -455,6 +455,6 @@ The following table only locates the core implementations that carry the mathema
 | Theoretical object | Primary implementation | Source file |
 |---|---|---|
 | Grade, derivatives and analytic integrals of constant-grade, PL2 and CIR segments | `TrackVerticalProfile` and the three named vertical segment types | [`track_vertical_profile.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_vertical_profile.h), [`track_vertical_profile.cc`](../../../libs/track_geometry/src/track_vertical_profile.cc) |
-| Quintic $(g,g',g'')$ seam | `internal::BuildQuinticHermiteCoefficients` | [`track_profile_quintic.cc`](../../../libs/track_geometry/src/track_profile_quintic.cc) |
+| Quintic $(g,g',g'')$ seam | `internal::BuildGradeSeam` | [`track_profile_seam.h`](../../../libs/track_geometry/src/track_profile_seam.h), [`track_profile_seam.cc`](../../../libs/track_geometry/src/track_profile_seam.cc) |
 | Three-dimensional centerline, tangent extension and track-frame kinematics | `TrackGeometry`, `EvaluateTrackFrame` | [`track_geometry.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_geometry.h), [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | Value types for pose, centerline derivative and station rotation rate | `TrackFramePose`, `TrackFrameKinematics` | [`track_frame_pose.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_frame_pose.h) |

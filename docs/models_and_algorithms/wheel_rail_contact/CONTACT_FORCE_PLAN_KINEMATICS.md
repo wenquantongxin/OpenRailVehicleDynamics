@@ -30,13 +30,13 @@
 | $\phi_w$、$\psi_w$、$\chi$ | $R_{TW}$ 的 X-Z-Y 滚转、摇头与俯仰 | 位姿归约篇 §2、§3.8 |
 | $\bar R_{TW}$ | 去自转的几何姿态 $R_x(\phi_w)R_z(\psi_w)$ | 本篇新增 |
 | $\mathbf a$ | 车轴方向 $\bar R_{TW}\mathbf e_2$，在 $T$ 中表达 | 位姿归约篇 §3.4 |
-| $\dot s_c$、$\dot\ell$ | 载体的带符号站位速率与路径速率 | 基座 §3 |
+| $\dot s_c$ | 载体的带符号站位速率 | 基座 §3 |
 | $\boldsymbol\omega_{TB\_T}$ | 载体相对轨型系的角速度，在 $T$ 中表达 | 基座 §4.1 |
 | $\dot\chi$ | 载体的 X-Z-Y 俯仰率 | 本篇新增 |
 | $\kappa$ | 站位 $s_c$ 处的平面曲率 | 基座 §2.2 |
 | $\mathbf o_{\mathrm{wheel}}$、$\mathbf v_{\mathrm{wheel}}$、$\boldsymbol\omega_{\mathrm{wheel}}$ | 车轮刚体原点在 $T$ 中的位置、惯性速度与惯性角速度 | 本篇新增 |
 | $\dot q_j$、$\mathbf u$ | 独立车轮回转副的广义速度与其单位正轴 | 本篇新增 |
-| $\Omega$ | 交给接触模型的车轮俯仰率标量 | 蠕滑篇 §1 |
+| $\Omega$ | 交给接触模型的蠕滑参考转速 | 蠕滑篇 §1 |
 | $\sigma$ | 沿车轴带符号的轮型面横向基准 | 位姿归约篇 §2 |
 | $\mathbf o_W$、$\mathbf v_o$ | 轮型面基准点的位置与速度 | 位姿归约篇 §3.4；单轮篇 §3 |
 | $Y_\epsilon'$ | 该侧钢轨的方向斜率 | 位姿归约篇 §3.2 |
@@ -53,7 +53,7 @@
 
 ### 1.3 与既有各篇记号的关系
 
-坐标系、正号与旋转记号沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)。$T$ 指 $s_c$ 处的轨型系，与位姿归约篇相同；同一载体的两侧接口共用这一个 $T$。$\phi_w$、$\psi_w$ 的下标 $w$ 沿用位姿归约篇，指不自转轮型面的载体，即本篇的载体；车轮刚体的量一律用下标 $\mathrm{wheel}$。俯仰角记 $\chi$，即位姿归约篇第 3.8 节中一般记为 $\theta$ 的第三个 X-Z-Y 角，改用 $\chi$ 是为了不与高低不平顺的斜率角 $\widehat\theta_\epsilon$ 混淆。$R_{TW}$ 与 $\bar R_{TW}$ 有意区分：前者由多体状态直接算出，刚性轮对时含自转；后者只保留滚转与摇头，就是位姿归约篇第 3.4 节与单轮篇第 3 节所用不含轮自转的轮型面姿态。源码把不自转的轮型面系称作 profile 系，本篇记 $W$。$\Omega$ 是蠕滑篇的车轮自转率，前进滚动时为负。本篇的 $\boldsymbol\omega_T$ 是轨型系每米转动率在 $T$ 中的表达，单位是弧度每米；蠕滑篇用同一字母表示接触处的相对角速度，二者不在同一篇出现。$\dot q_j$ 是一个回转副的广义速度，属于基座第 5.1 节连续状态的 $v$ 块。[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 2.1 节把回转副的轴记作 $\mathbf a$，本篇把 $\mathbf a$ 留给位姿归约篇第 3.4 节的车轴方向，回转副的正轴改记 $\mathbf u$。
+坐标系、正号与旋转记号沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)。$T$ 指 $s_c$ 处的轨型系，与位姿归约篇相同；同一载体的两侧接口共用这一个 $T$。$\phi_w$、$\psi_w$ 的下标 $w$ 沿用位姿归约篇，指不自转轮型面的载体，即本篇的载体；车轮刚体的量一律用下标 $\mathrm{wheel}$。俯仰角记 $\chi$，即位姿归约篇第 3.8 节中一般记为 $\theta$ 的第三个 X-Z-Y 角，改用 $\chi$ 是为了不与高低不平顺的斜率角 $\widehat\theta_\epsilon$ 混淆。$R_{TW}$ 与 $\bar R_{TW}$ 有意区分：前者由多体状态直接算出，刚性轮对时含自转；后者只保留滚转与摇头，就是位姿归约篇第 3.4 节与单轮篇第 3 节所用不含轮自转的轮型面姿态。源码把不自转的轮型面系称作 profile 系，本篇记 $W$。$\Omega$ 沿用蠕滑篇的记号，表示蠕滑参考转速，前进滚动时为负。本篇的 $\boldsymbol\omega_T$ 是轨型系每米转动率在 $T$ 中的表达，单位是弧度每米；蠕滑篇用同一字母表示接触处的相对角速度，二者不在同一篇出现。$\dot q_j$ 是一个回转副的广义速度，属于基座第 5.1 节连续状态的 $v$ 块。[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 2.1 节把回转副的轴记作 $\mathbf a$，本篇把 $\mathbf a$ 留给位姿归约篇第 3.4 节的车轴方向，回转副的正轴改记 $\mathbf u$。
 
 ## 2. 载体与车轮
 
@@ -71,7 +71,7 @@ $$
 
 ### 2.2 接口
 
-接口由四项组成：一个载体、一个车轮刚体、左右侧之一、一个可选的回转副。刚性轮对的接口不带回转副，其车轮刚体就是载体刚体；带独立旋转车轮的接口必须命名把车轮连到载体的回转副，该回转副恰有一个广义位置与一个广义速度，见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 2.1 节。一个载体的左右两侧各可带一个接口，两侧共用第 3 节与第 4 节的全部载体量。
+接口由四项组成：一个载体、一个车轮刚体、左右侧之一、一个可选的回转副。刚性轮对的接口不带回转副，其车轮刚体就是载体刚体；带独立旋转车轮的接口必须命名从载体的体系直接连到车轮体系的回转副，该回转副恰有一个广义位置与一个广义速度，见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 2.1 节。一个载体的左右两侧各可带一个接口，两侧共用第 3 节与第 4 节的全部载体量。
 
 每一侧各有一组名义几何量：钢轨型面原点的横向基准 $y_r$，带符号轨底坡 $\phi_r$，轮型面横向基准 $\sigma$ 与标称滚动半径 $r_0$；接触求解器与钢轨型面纵向原点约定对两侧共用。这些量随计划构造一次确定。每个接口另有一个名义钢轨竖向偏移 $z_{r,i}$：它不属于计划，而由每次求值随投影种子一并给入，见第 8 节。这些几何量均不是积分状态。每个接口在每次求值中恰写出一条体扳手，因此计划写出的体扳手条数等于接口数。
 
@@ -143,7 +143,7 @@ $$
 
 与 $\chi$ 无关，正是位姿归约篇第 3.4 节的 $\mathbf a$。在 $\cos\psi_w>0$ 时，$\bar R_{TW}$ 是形如 $R_x(\cdot)R_z(\cdot)$、摇头限于闭四分之一圈、把 $\mathbf e_2$ 转到 $\mathbf a$ 的唯一旋转：去自转的几何姿态由车轴方向唯一决定，与体系绕车轴转到了哪个相位无关。
 
-### 4.3 站位速率与路径速率
+### 4.3 载体站位速率
 
 体原点位置可分解为 $\mathbf p_{Bo}=\mathbf C(s_c)+R_{IT}(s_c)\,\mathbf r_B$，投影使 $\mathbf e_1^{\mathsf T}\mathbf r_B$ 恒为零。按线路几何篇第 3.7 节，体原点惯性速度的纵向分量等于该节的 $D$ 乘以站位速率，于是
 
@@ -153,13 +153,7 @@ $$
 
 分子是体原点惯性速度沿轨型系纵轴的分量；分母就是 $\boldsymbol\rho=\mathbf r_B$ 处的 $D$，在超高为零的平面曲线上退化为熟悉的 $1-\kappa y_B$，并等于 $f''(s_c)/\lVert\mathbf C'(s_c)\rVert$，在精确投影处与投影的正则性条件 $f''>0$ 同号。$\dot s_c$ 带符号，符号即行进方向。
 
-路径速率按基座第 3 节由站位速率换算：
-
-$$
-\dot\ell=\left\lVert\mathbf C'(s_c)\right\rVert\,\dot s_c=\sqrt{1+g^2}\,\dot s_c,
-$$
-
-同样带符号。它是蠕滑篇第 3.1 节参考速度中的 $\dot\ell$。站位速率与路径速率在非零纵坡上不相等，不可互换。
+纵坡通过上式分母中的 $\mathbf c'$ 影响站位速率。$\dot s_c$ 既用于计算轨型系的角速度，也直接作为蠕滑篇第 3.1 节参考速度的平动项。
 
 ### 4.4 相对角速度与俯仰率
 
@@ -175,7 +169,7 @@ $$
 \dot\chi=\frac{\omega_y\cos\phi_w+\omega_z\sin\phi_w}{\cos\psi_w},
 $$
 
-其中 $\omega_y$、$\omega_z$ 是 $\boldsymbol\omega_{TB\_T}$ 的分量。滚转率与摇头率不进入下游。$\chi$ 在几何上被舍去，它的变化率却被保留：刚性轮对时 $\dot\chi$ 是车轮自转角（第三个 X-Z-Y 角）相对轨型系的变化率，车轴体时是该体相对轨型系的俯仰率。最后取该站位的平面曲率 $\kappa=\kappa(s_c)$，供第 6.2 节使用。
+其中 $\omega_y$、$\omega_z$ 是 $\boldsymbol\omega_{TB\_T}$ 的分量。滚转率与摇头率不进入下游。$\chi$ 在几何上被舍去，它的变化率却被保留：刚性轮对时 $\dot\chi$ 是车轮自转角（第三个 X-Z-Y 角）相对轨型系的变化率，车轴体时是该体相对轨型系的俯仰率。只有刚性轮对直接以它作为蠕滑参考转速。最后取该站位的平面曲率 $\kappa=\kappa(s_c)$，供第 6.2 节使用。
 
 ## 5. 接口运动学
 
@@ -194,29 +188,33 @@ $$
 
 ### 5.2 带独立旋转车轮的车轴体
 
-车轮刚体不是载体。对车轮刚体重复第 4.1 节的三个换基，用的是载体的同一个 $R_{IT}$ 与同一个 $\mathbf C(s_c)$，得到车轮原点在 $T$ 中的位置 $\mathbf o_{\mathrm{wheel}}$、惯性速度 $\mathbf v_{\mathrm{wheel}}$ 与惯性角速度 $\boldsymbol\omega_{\mathrm{wheel}}$。车轮刚体自身的姿态不被读取：它的型面姿态是载体的 $\bar R_{TW}$，它的站位是载体的 $s_c$，它不单独投影。俯仰率标量取
+车轮刚体不是载体。对车轮刚体重复第 4.1 节的三个换基，用的是载体的同一个 $R_{IT}$ 与同一个 $\mathbf C(s_c)$，得到车轮原点在 $T$ 中的位置 $\mathbf o_{\mathrm{wheel}}$、惯性速度 $\mathbf v_{\mathrm{wheel}}$ 与惯性角速度 $\boldsymbol\omega_{\mathrm{wheel}}$。车轮刚体自身的姿态不被读取：它的型面姿态是载体的 $\bar R_{TW}$，它的站位是载体的 $s_c$，它不单独投影。蠕滑参考转速取
 
 $$
-\Omega=\dot\chi-\dot q_j,
+\Omega=-\dot q_j,
 $$
 
 其中 $\dot q_j$ 是接口所命名回转副的广义速度，即 $v$ 中属于该回转副的那一个分量。
 
-### 5.3 俯仰率减号的来源
+### 5.3 独立车轮参考转速的符号
 
-上式的减号来自连接约定，不来自“独立车轮”这一名称，推导如下。令 $\mathbf u$ 为回转副的单位正轴，其正向按“车轮相对载体的角速度等于 $\dot q_j\mathbf u$”约定，这样父子次序的影响都吸收在 $\mathbf u$ 的符号里；$\mathbf u_W=R_{WB}\mathbf u_B$ 是它在轮型面系中的表达。车轮相对轨型系的角速度比载体多出关节项：
-
-$$
-\boldsymbol\omega_{T\,\mathrm{wheel}\_T}=\boldsymbol\omega_{TB\_T}+\dot q_j\,R_{TW}\mathbf u_W.
-$$
-
-实现采用的公式以轴向条件 $\mathbf u_W=-\mathbf e_2$ 为前提：回转副的正轴在轮型面系中沿车轴的反向。于是 $R_{TW}\mathbf u_W=-R_{TW}\mathbf e_2=-\bar R_{TW}\mathbf e_2=-\mathbf a$，恰是 X-Z-Y 第三转轴 $R_x(\phi_w)R_z(\psi_w)\mathbf e_y$ 的反向。位姿归约篇第 3.8 节的正向关系 $\boldsymbol\omega=\dot\phi\,\mathbf e_x+\dot\psi\,R_x(\phi)\mathbf e_z+\dot\theta\,R_x(\phi)R_z(\psi)\mathbf e_y$ 说明，一个恰沿第三转轴、大小为 $\lambda$ 的角速度解析为 $(\dot\phi,\dot\psi,\dot\theta)=(0,0,\lambda)$，且在 $\cos\psi_w\ne0$ 时这一解析唯一。关节项因此只改变俯仰率，滚转率与摇头率与载体相同：
+第 2.2 节的回转副以载体为父体、车轮为子体。记其单位正轴在载体系中的分量为 $\mathbf u_B$。连接约定要求它在轮型面系中沿负 $y$ 轴，即 $\mathbf u_W=R_{BW}^{\mathsf T}\mathbf u_B=-\mathbf e_2$。由第 4.2 节的车轴方向 $\mathbf a=R_{TW}\mathbf e_2$ 得
 
 $$
-\Omega=\dot\chi-\dot q_j.
+\boldsymbol\omega_{\mathrm{wheel}}-\boldsymbol\omega_B
+=\dot q_j\,R_{TW}\mathbf u_W=-\dot q_j\,\mathbf a.
 $$
 
-这与车轮和载体共用同一个 $\bar R_{TW}$ 相容：关节只在车轴周围加一个转角，不改变车轴方向。一般地，若回转副正轴平行于车轴，$\mathbf u_W=\varepsilon\,\mathbf e_2$，$\varepsilon=\pm1$，则 $\Omega=\dot\chi+\varepsilon\,\dot q_j$，$\varepsilon=\mathbf u^{\mathsf T}R_x(\phi_w)R_z(\psi_w)\mathbf e_2$ 在 $T$ 中计算；实现对应 $\varepsilon=-1$。正轴沿 $+\mathbf e_2$ 的连接会给出加号。正轴不平行于车轴的连接一般会让 $\dot q_j$ 影响滚转率或摇头率，不再只改变俯仰率，车轮也不再与载体共用型面姿态，不在本模型之内。由此得到的 $\Omega$ 是车轮刚体相对轨型系的角速度按载体的 $(\phi_w,\psi_w)$ 解析所得的俯仰率，就是蠕滑篇的 $\Omega$：以 $y_T$ 向右、$z_T$ 向下的右手系计，前进滚动时为负。
+关节转动不改变车轴方向，车轮与载体可以共用 $\bar R_{TW}$。$\mathbf a$ 是 X-Z-Y 解析的第三转轴，在 $\cos\psi_w\ne0$ 时，上式唯一对应于滚转率、摇头率之差均为零，俯仰率之差为 $-\dot q_j$。
+
+蠕滑参考转速取车轮相对载体绕车轴的转速，故
+
+$$
+\Omega=\mathbf a^{\mathsf T}
+\left(\boldsymbol\omega_{\mathrm{wheel}}-\boldsymbol\omega_B\right)=-\dot q_j.
+$$
+
+载体俯仰率不计入这个相对转速。计算接触处的材料速度和自旋时用完整的 $\boldsymbol\omega_{\mathrm{wheel}}$，其中保留了载体的角运动。
 
 ## 6. 接触输入
 
@@ -231,9 +229,9 @@ $$
 \mathbf v_o=\mathbf v_{\mathrm{wheel}}+\boldsymbol\omega_{\mathrm{wheel}}\times\left(\mathbf o_W-\mathbf o_{\mathrm{wheel}}\right).
 $$
 
-基准的位置以载体原点为起点：车轴与型面姿态都属于载体，基准因此落在载体的车轴上；刚性轮对时 $\mathbf r_B=\mathbf o_{\mathrm{wheel}}$。姿态取 $\bar R_{TW}$，角速度取 $\boldsymbol\omega_{\mathrm{wheel}}$，弧速率取路径速率 $\dot\ell$，俯仰率标量取第 5 节的 $\Omega$。第二式是刚体上两点速度的搬移，与[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.2 节同一公式，取的是车轮刚体上与基准重合的材料点。
+基准的位置以载体原点为起点：车轴与型面姿态都属于载体，基准因此落在载体的车轴上；刚性轮对时 $\mathbf r_B=\mathbf o_{\mathrm{wheel}}$。姿态取 $\bar R_{TW}$，角速度取 $\boldsymbol\omega_{\mathrm{wheel}}$。随刚体运动传入的两个标量为第 4.3 节的站位速率 $\dot s_c$ 与第 5 节的蠕滑参考转速 $\Omega$。第二式是刚体上两点速度的搬移，与[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.2 节同一公式，取的是车轮刚体上与基准重合的材料点。
 
-这里要分清几何去自转与材料去自转。姿态 $\bar R_{TW}$ 不含自转，因为轴对称型面的放置不需要它；角速度 $\boldsymbol\omega_{\mathrm{wheel}}$ 含自转，因为单轮篇第 3 节在钢轨材料参考点处的材料速度 $\mathbf v_o+\boldsymbol\omega_{\mathrm{wheel}}\times(\mathbf x_R-\mathbf o_W)$ 需要它，力臂 $\mathbf x_R-\mathbf o_W$ 有径向分量，自转由此进入蠕滑。刚性轮对的基准点速度中的搬移项 $\boldsymbol\omega_{\mathrm{wheel}}\times\sigma\mathbf a$ 却不含自转率：把 $\boldsymbol\omega_{\mathrm{wheel}}$ 分解为沿车轴的分量与垂直于车轴的分量，$\sigma\mathbf a$ 与前者平行，叉积只剩后者的贡献；自转沿 $\mathbf a$，搬移项因此只由摇头、滚转与随线路转动的角速度分量决定。第 5.3 节轴向条件下独立车轮的关节转动同样沿 $\mathbf a$；车轮原点位于载体车轴上时结论相同。自转率以 $\Omega$ 单独进入蠕滑篇第 3.1 节的轮周速度。
+这里要分清几何去自转与材料去自转。姿态 $\bar R_{TW}$ 不含自转，因为轴对称型面的放置不需要它；角速度 $\boldsymbol\omega_{\mathrm{wheel}}$ 含自转，因为单轮篇第 3 节在钢轨材料参考点处的材料速度 $\mathbf v_o+\boldsymbol\omega_{\mathrm{wheel}}\times(\mathbf x_R-\mathbf o_W)$ 需要它，力臂 $\mathbf x_R-\mathbf o_W$ 有径向分量，自转由此进入蠕滑。刚性轮对的基准点速度中的搬移项 $\boldsymbol\omega_{\mathrm{wheel}}\times\sigma\mathbf a$ 却不含自转率：把 $\boldsymbol\omega_{\mathrm{wheel}}$ 分解为沿车轴的分量与垂直于车轴的分量，$\sigma\mathbf a$ 与前者平行，叉积只剩后者的贡献；自转沿 $\mathbf a$，搬移项因此只由摇头、滚转与随线路转动的角速度分量决定。第 5.3 节轴向条件下独立车轮的关节转动同样沿 $\mathbf a$；车轮原点位于载体车轴上时结论相同。蠕滑篇第 3.1 节另用 $\Omega$ 与各斑的局部滚动半径形成轮周速度。
 
 ### 6.2 钢轨截面站位与放置
 
@@ -354,7 +352,7 @@ $$
 一次求值分两段。第一段由多体状态形成各载体与各接口的运动学量，全部多体查询都在这一段：
 
 1. 对每个载体：读体原点位姿，以种子作局部分支投影得到 $s_c$（第 3 节）。
-2. 对每个载体：读体系空间速度，在 $s_c$ 处求轨型系位姿及其站位导数，形成 $\mathbf r_B$、$\mathbf v_B$、$\boldsymbol\omega_B$、$(\phi_w,\psi_w)$、$\dot s_c$、$\dot\ell$、$\dot\chi$ 与 $\kappa$（第 4 节）。
+2. 对每个载体：读体系空间速度，在 $s_c$ 处求轨型系位姿及其站位导数，形成 $\mathbf r_B$、$\mathbf v_B$、$\boldsymbol\omega_B$、$(\phi_w,\psi_w)$、$\dot s_c$、$\dot\chi$ 与 $\kappa$（第 4 节）。
 3. 对每个接口：刚性轮对直接复用载体量；独立车轮读车轮刚体的位姿与空间速度并换到载体的 $T$，读回转副速度，形成 $\Omega$（第 5 节）。
 
 第二段只读第一段准备好的量，对每个接口依次做三件事：
@@ -376,12 +374,12 @@ $$
 - **两个分母。** 站位速率的分母 $\mathbf e_1^{\mathsf T}(\mathbf c'+\boldsymbol\omega_T\times\mathbf r_B)$ 在精确投影处等于 $f''(s_c)/\lVert\mathbf C'(s_c)\rVert$，投影正则时为正；截面站位初值的分母 $1-\kappa(y_B+\sigma\cos\psi_e)$ 须非零，它趋近零时横向偏置到中心线站位的局部映射发生几何奇异，位姿归约篇第 5 节已列出。两者在无纵坡、无超高的平面曲线上同为 $1-\kappa y$ 形，分别采用体原点横坐标 $y_B$ 与站位映射中的横向坐标 $y_B+\sigma\cos\psi_e$；后者按 $\psi_e$ 而非 $\psi_w$ 形成，不是第 6.1 节真实型面基准的横坐标。
 - **X-Z-Y 的奇点。** 姿态解析在 $\cos\psi_w=0$ 处奇异，俯仰率的分母同为 $\cos\psi_w$；解析把 $\psi_w$ 限制在闭的四分之一圈内。$\lvert\psi_w\rvert=\pi/2$ 意味着车轴沿线路纵向，是公式的边界而不是轨道车辆的运行姿态。第 5.3 节的唯一性论证同样要求 $\cos\psi_w\ne0$。
 - **场的定义区。** 不平顺在各通道定义域之外与线路定义区间之外取零，$s_c$ 与各截面站位的区间判定彼此独立；边界处若位移非零，场在那里不连续，见位姿归约篇第 5 节。线路自身在定义区间外按切线延长，投影与轨型系在区间外仍有定义，只是不平顺为零。
-- **几何去自转与材料去自转的区别。** 型面姿态 $\bar R_{TW}$ 不含自转，依据是型面轴对称；角速度 $\boldsymbol\omega_{\mathrm{wheel}}$ 含自转，依据是材料速度需要它。刚性轮对，以及车轮原点位于载体车轴上的独立车轮，基准点速度 $\mathbf v_o$ 中的搬移项不含自转率，自转以标量 $\Omega$ 进入蠕滑参考速度。对不轴对称的型面，舍去 $\chi$ 不再成立，本模型不覆盖。
+- **几何去自转与材料去自转的区别。** 型面姿态 $\bar R_{TW}$ 不含自转，依据是型面轴对称；角速度 $\boldsymbol\omega_{\mathrm{wheel}}$ 含自转，依据是材料速度需要它。刚性轮对，以及车轮原点位于载体车轴上的独立车轮，基准点速度 $\mathbf v_o$ 中的搬移项不含自转率。蠕滑参考速度所用的转速 $\Omega$ 按第 5 节分别确定。对不轴对称的型面，舍去 $\chi$ 不再成立，本模型不覆盖。
 - **速度的性质。** 送入接触模型的 $\mathbf v_o$ 与 $\boldsymbol\omega_{\mathrm{wheel}}$ 是惯性量在 $T$ 中的表达，不减运输项；唯一相对轨型系的量是形成俯仰率所用的 $\boldsymbol\omega_{TB\_T}$。这与钢轨固定在 $I$ 中相符：钢轨材料的惯性速度为零，轮材料的惯性速度就是相对速度。
 - **单一轨型系。** 一个载体及其两侧接口的全部量都在 $T(s_c)$ 中表达，截面站位 $s_e$ 处的轨型系只进入钢轨截面的放置，经 $\mathbf C(s_e)$ 与 $R_{IT}(s_e)$ 换到 $T$；等效扳手也以 $R_{IT}(s_c)$ 旋回惯性系。$s_e$ 处的轨型系不用于表达任何速度。
 - **截面站位的迭代。** 型面坐标约定下的割线迭代至多修正 8 次，达不到 $10^{-10}\ \mathrm m$ 的容差时求值以错误终止并指出接口名称，见位姿归约篇第 3.7 节。
 - **标定的前提。** 名义钢轨偏移的标定要求目标轮载落在偏移 $\pm2\ \mathrm{mm}$ 两端的支承力之间。支承力对偏移可以有跳变，标定因此以残差最小的试探点为结果并检验其残差；给定状态的位姿与目标轮载相差过大时标定失败，偏移不会越出这一区间。
-- **轴向条件。** 独立车轮的俯仰率公式 $\Omega=\dot\chi-\dot q_j$ 以回转副正轴在轮型面系中沿 $-\mathbf e_2$ 为前提；正轴沿 $+\mathbf e_2$ 时符号相反，正轴不平行于车轴的连接不在本模型之内。这是连接约定的后果，不是独立车轮的一般规律。
+- **轴向条件。** 独立车轮取 $\Omega=-\dot q_j$ 的前提是回转副从载体体系直接连到车轮体系，且正轴沿轮型面系的 $-\mathbf e_2$。反向取轴会改变关节速率的符号。若轴线不平行于车轴，关节转动一般还会改变车轴方向，第 5.3 节共用型面姿态的条件便不成立。
 - **常旋转的作用域。** $R_{BW}$ 只重新对准坐标轴，它不去自转、不含时间，也不改变体原点；型面基准的偏置 $\sigma$ 不是 $R_{BW}$ 的一部分，它在第 6.1 节沿去自转后的车轴方向 $\mathbf a$ 施加。
 
 ## 11. 源码映射
@@ -389,14 +387,15 @@ $$
 | 理论对象 | 主要实现 |
 |---|---|
 | 载体定义、回转副定义与接口定义 | `WheelRailContactCarrierDefinition`、`IndependentWheelRevoluteJointDefinition`、`WheelRailContactInterfaceDefinition`，见 [`wheel_rail_contact_force_plan.h`](../../../libs/forces/include/orvd/forces/wheel_rail_contact_force_plan.h) |
+| 独立车轮的父子连接与轴向条件 | `RequireIndependentWheelJoint`，见 [`vehicle_contact_topology.cc`](../../../libs/configuration/src/vehicle_contact_topology.cc) |
 | 初始投影站位取 $s_B$ 与正向起动 | 赋值见 [`assembled_vehicle_system.cc`](../../../libs/configuration/src/assembled_vehicle_system.cc)；`RequireForwardContactCarrier`，见 [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
 | 接触求解器、每侧固定几何量与钢轨纵向原点约定 | `WheelRailContactRuntimePersonality`，见 [`wheel_rail_contact_runtime_personality.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_runtime_personality.h)；`WheelRailPoseConstants`、`RailProfileOriginMode`，见 [`wheel_rail_pose.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_pose.h) |
 | 载体与车轮刚体在世界系中的位姿与空间速度 | `MultibodyModel::CalcPoseInWorld`、`MultibodyModel::CalcBodyFrameSpatialVelocityRelativeToWorldExpressedInWorld`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | 载体站位 $s_c$ 的局部分支投影 | `WheelRailContactForcePlan::EvaluateCarrierProjections`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；`TrackGeometry::ProjectPointOntoSeededBranch`，见 [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | 种子的初值、右端只读与被接受端点的更新 | `SystemRuntimeContext` 的构造、`SystemInstance::UpdateWheelRailProjectionStationHints`，见 [`system_instance.cc`](../../../libs/system_assembly/src/system_instance.cc)；`CompiledSystemPlan::CalcStateTimeDerivatives`，见 [`compiled_system_plan.cc`](../../../libs/system_assembly/src/compiled_system_plan.cc)；`WheelRailContactForcePlan::CalcProjectionStationHints`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；`AdvanceToImpl`，见 [`system_continuous_state_advancer.cc`](../../../libs/integrators/src/system_continuous_state_advancer.cc) |
 | 轨型系位姿及其站位导数 | `TrackGeometry::EvaluateTrackFrame`、`TrackFrameKinematics`，见 [`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) 与 [`track_frame_pose.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_frame_pose.h) |
-| 换到轨型系、X-Z-Y 解析、站位速率、路径速率与俯仰率 | `WheelRailContactForcePlan::CompleteCarrierKinematics`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；`ResolveRollYawPitch`、`ResolveRollYawPitchRates`，见 [`roll_yaw_pitch.cc`](../../../libs/wheel_rail_contact/src/roll_yaw_pitch.cc) |
-| 接口运动学与俯仰率标量 $\Omega$ | `WheelRailContactForcePlan::CompleteInterfaceKinematics`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
+| 换到轨型系、X-Z-Y 解析、站位速率与载体俯仰率 | `WheelRailContactForcePlan::CompleteCarrierKinematics`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；`ResolveRollYawPitch`、`ResolveRollYawPitchRates`，见 [`roll_yaw_pitch.cc`](../../../libs/wheel_rail_contact/src/roll_yaw_pitch.cc) |
+| 接口运动学与蠕滑参考转速 $\Omega$ | `WheelRailContactForcePlan::CompleteInterfaceKinematics`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |
 | $\bar R_{TW}$ 的重建、轮型面刚体运动、截面站位的确定、钢轨截面放置与位姿标量 | `WheelRailContactForcePlan::PrepareInterface`，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc)；`PlaceRailSectionAtStation`、`RailAlignmentSlope`、`BuildContactPoseScalars`，见 [`wheel_rail_pose.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_pose.cc)；`TrackIrregularityField`，见 [`track_irregularity_field.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/track_irregularity_field.h)；`IrregularityOnLineAt`，见 [`track_irregularity_on_line.h`](../../../libs/forces/include/orvd/forces/track_irregularity_on_line.h) |
 | 接触输入的三部分与逐斑载荷 | `WheelRailContactInput`、`RailProfileFrame`、`WheelProfileRigidMotion`、`ContactPatchLoad`，见 [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
 | 接触求解器的求值 | `WheelRailContactSolver::Evaluate`，见 [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h)；由 `WheelRailContactForcePlan::SolvePrepared` 调用，见 [`wheel_rail_contact_force_plan.cc`](../../../libs/forces/src/wheel_rail_contact_force_plan.cc) |

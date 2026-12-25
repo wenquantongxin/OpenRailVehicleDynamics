@@ -18,10 +18,10 @@ Unless stated otherwise, vectors are expressed in the track frame `T`. The notat
 | $\phi_r$ | Side-signed rail-cant roll of that side's rail |
 | $\mathbf n_T$ | Contact normal expressed in `T` |
 | $\mathbf v_T$, $\boldsymbol\omega_T$ | Translational and angular velocity of the wheel relative to the rail at contact |
-| $\dot\ell$ | Path rate at which the contact advances along the line |
-| $\Omega$ | Wheel rotation rate about the axle; negative in forward rolling under the repository convention |
+| $s_c$, $\dot s_c$ | Station of the carrier origin projected onto the centerline and its rate of change, with station measured along the horizontal projection of the centerline |
+| $\Omega$ | Creepage reference rotation rate, negative in forward rolling |
 | $r$ | Local rolling radius at the patch centroid |
-| $v_{\mathrm{rim}}$ | Rim speed at the contact |
+| $v_{\mathrm{rim}}$ | Signed rim speed formed from $\Omega$ and the local rolling radius |
 | $V_0$, $V$ | Creepage reference speed before and after flooring |
 | $\xi_x$, $\xi_y$, $\xi_{sp}$ | Longitudinal, lateral and spin creepage |
 | $v_n$ | Normal approach speed; positive in approach |
@@ -95,17 +95,19 @@ The rail is stationary geometry carried by the line rather than a state-bearing 
 
 ### 3.1 Reference speed
 
-The rim speed and the unfloored reference speed are
+For a rigid wheelset, the creepage reference rotation rate $\Omega$ is the X-Z-Y pitch rate of the wheelset relative to the track frame. For an independently rotating wheel, it is the rotation rate of the wheel relative to its carrier. The positive revolute-joint axis points along negative $y$ of the wheel-profile frame, so a joint rate $\dot q_j$ gives $\Omega=-\dot q_j$, as derived in Section 5 of [Contact force plan kinematics](CONTACT_FORCE_PLAN_KINEMATICS.en.md). Carrier pitch is excluded from $\Omega$ for this wheel. Its contributions to slip and spin enter the creepage numerators through the full wheel-body angular velocity of Section 2.2.
+
+The model takes the arithmetic mean of the carrier station rate and the rim speed as the unfloored reference speed,
 
 $$
 v_{\mathrm{rim}}=-\Omega r,
 \qquad
-V_0=\frac{1}{2}\left(\dot\ell+v_{\mathrm{rim}}\right).
+V_0=\frac{1}{2}\left(\dot s_c+v_{\mathrm{rim}}\right).
 $$
 
-Their mean is the reference speed this model adopts to normalize relative slip into creepage. It corresponds to the rolling velocity of rolling-contact theory, the mean of the speeds at which the material particles of the two bodies pass through the contact patch; a creepage is the rigid slip velocity of the wheel relative to the rail divided by the rolling velocity; see Kalker, [Rolling Contact Phenomena: Linear Elasticity](https://doi.org/10.1007/978-3-7091-2782-7_1).
+Rolling-contact theory defines rolling velocity as the mean of the speeds at which material from the two bodies passes through the patch. See Kalker, [Rolling Contact Phenomena: Linear Elasticity](https://doi.org/10.1007/978-3-7091-2782-7_1). For longitudinal rolling on straight, level track, $V_0$ equals this rolling velocity when the axle stays transverse to the track and the radius difference due to penetration is neglected. An independently rotating wheel also requires zero carrier pitch rate for this equality. In forward travel, rail and wheel material then flow backward relative to the patch at $\dot s_c$ and $v_{\mathrm{rim}}$, respectively. Pure rolling gives $\dot s_c=v_{\mathrm{rim}}$.
 
-The correspondence is exact in the ideal case: rolling on straight track without angle of attack, with the difference in radius caused by penetration neglected, rail material flows backward relative to the patch at $\dot\ell$ and wheel material at $v_{\mathrm{rim}}$, and pure rolling is $\dot\ell=v_{\mathrm{rim}}$. In general spatial motion the three quantities have different origins and no such identity holds between them: $\dot\ell$ is the path rate at the projection station of the carrier, $r$ is taken from the geometric envelope, and the material velocity is formed at the rail reference point `R`. On a planar curve, for example, the velocity scale along the line of a point at lateral offset $y$ carries the factor $1-\kappa y$; see section 4.3 of [Contact force plan kinematics](CONTACT_FORCE_PLAN_KINEMATICS.en.md). In these cases $V_0$ is still taken as defined above.
+In general spatial motion, $V_0$ is a normalization convention. On a straight line of grade $g$, the three-dimensional centerline path rate is $\sqrt{1+g^2}\,\dot s_c$, while the translational term in the reference speed remains $\dot s_c$. On a planar curve with zero superelevation, the longitudinal velocity scale at lateral offset $y$ also carries the factor $1-\kappa y$, where $\kappa$ is the planar curvature. See Section 4.3 of [Contact force plan kinematics](CONTACT_FORCE_PLAN_KINEMATICS.en.md). Relative motion at `R` determines the actual slip.
 
 To define the division near standstill, the implementation applies a signed floor $V_{\min}>0$:
 
@@ -118,20 +120,24 @@ V_0,&|V_0|\ge V_{\min},\\
 \end{cases}
 $$
 
-This is an explicit low-speed modelling convention, not a smooth regularization. $V$ changes sign at $V_0=0$ and is continuous but not differentiable at $|V_0|=V_{\min}$.
+Flooring preserves the direction of travel and assigns the forward direction at exactly zero. The tangential solver uses the sign of $V$ to distinguish forward and reverse travel. All three creepages share the divisor
 
-Any claim about a sign reversal must state its conditions. If a numerator retains the same nonzero value on both sides of $V_0=0$, its quotient reverses sign when $V$ does. If the numerator also passes through zero, changes sign, or changes magnitude, the reference speed alone does not determine the sign of the corresponding creepage. The three creepages therefore do not possess an unconditional simultaneous-sign-reversal invariant during an actual vehicle reversal.
+$$
+|V|=\max(|V_0|,V_{\min}).
+$$
+
+Each creepage therefore takes its sign from its own numerator. For a fixed numerator the corresponding creepage stays constant as $V_0$ crosses zero.
 
 ### 3.2 Definitions of the three creepages
 
 The implementation uses
 
 $$
-\xi_x=\frac{v_{C,x}}{V},
+\xi_x=\frac{v_{C,x}}{|V|},
 \qquad
-\xi_y=\frac{v_{C,y}}{V},
+\xi_y=\frac{v_{C,y}}{|V|},
 \qquad
-\xi_{sp}=\frac{\omega_{C,z}}{V}.
+\xi_{sp}=\frac{\omega_{C,z}}{|V|}.
 $$
 
 $\xi_x$ and $\xi_y$ are dimensionless; $\xi_{sp}$ has dimension $\mathrm{m}^{-1}$. The numerator of longitudinal creepage is the component of relative velocity along the longitudinal direction of the rail and is independent of $\alpha_r$. Spin is the projection of wheel angular velocity onto the contact normal:
@@ -164,7 +170,7 @@ The radius $r$ in the reference speed is the local rolling radius `rolling_radiu
 
 The calculation order is: construct $R_{TC}$ and $\mathbf n_T$, rotate relative motion into the contact frame, form $V$, and then calculate the three creepages. Normal approach speed is projected with the same contact frame. The normal approach speed, the creepages and the final force vector therefore use one and the same contact frame.
 
-For bounded numerators, the reference-speed floor keeps the ratios bounded near exact standstill but retains two non-smooth features: the sign jump at $V_0=0$ and the derivative corner at $|V_0|=V_{\min}$. The model is intended for rolling regimes with a well-defined travel direction. Under sustained low-speed reversal, this floor remains part of the contact model and passes its piecewise structure into the downstream tangential force.
+The floor keeps all three creepages bounded for bounded numerators. At $V_0=0$ the signed speed $V$ jumps from its left limit $-V_{\min}$ to $+V_{\min}$, while $|V|$ stays equal to $V_{\min}$ throughout a neighbourhood of zero. With continuous numerators the creepages are continuous there. The change of travel direction can still affect the tangential force through the [spin term in FASTSIM](TANGENTIAL_CONTACT_FASTSIM.en.md). At $|V_0|=V_{\min}$ the divisor is continuous but has a kink, which may carry over to the creepages.
 
 ## 5. Source mapping
 

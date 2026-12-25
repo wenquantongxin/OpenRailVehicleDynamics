@@ -177,7 +177,7 @@ $$
 \dot\ell=\sqrt{1+g^2}\,\dot s
 $$
 
-因此非零纵坡上，平面站位速率 $\dot s$ 与三维路径速率 $\dot\ell$ 不可互换。载体相对轨型系的角速度以 $\dot s$ 形成；蠕滑的参考速度使用三维路径速率。具体映射分别见 [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) 与 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc)。
+非零纵坡上，站位速率 $\dot s$ 与三维路径速率 $\dot\ell$ 不可互换。载体相对轨型系的角速度与蠕滑参考速度的平动项都用载体站位速率 $\dot s_c$。蠕滑参考转速记为 $\Omega$，刚性轮对取相对轨型系的俯仰率，独立旋转车轮取相对载体绕车轴的转速。具体映射见 [`wheel_rail_contact_force_plan.cc`](../../libs/forces/src/wheel_rail_contact_force_plan.cc) 与 [`contact_creepage.cc`](../../libs/wheel_rail_contact/src/contact_creepage.cc)。
 
 轨型系随站位的角变化率记为 $\boldsymbol\omega_{IT}$，即在 I 中表达，并满足
 
@@ -300,8 +300,9 @@ $\tau_{\mathrm{gravity}}$ 和 $\tau_{\mathrm{damping}}$ 表示施加在系统上
 | 中文 | English | 代码中的主要名称 |
 |---|---|---|
 | 站位 | track station | `track_station_meters` |
-| 三维弧长 | three-dimensional arc length | —（源码中只以其速率形式出现） |
-| 三维路径速率 | three-dimensional path rate | `path_rate_meters_per_second`（接触模型入口字段名为 `arc_rate_meters_per_second`） |
+| 站位速率 | station rate | `station_rate_meters_per_second` |
+| 三维弧长 | three-dimensional arc length | — |
+| 三维路径速率 | three-dimensional path rate | — |
 | 航向 | heading | `heading_radians` |
 | 平面曲率 | planar curvature | `curvature_radians_per_meter` |
 | 纵坡 | grade | `centerline_upward_grade` |
@@ -324,6 +325,7 @@ $\tau_{\mathrm{gravity}}$ 和 $\tau_{\mathrm{damping}}$ 表示施加在系统上
 | 轨面自身坡角 | rail profile slope angle | `rail_profile_slope_angle_radians` |
 | 接触坐标系角 | contact-frame angle | `contact_frame_angle_radians` |
 | 接触坐标系 | contact frame | `ContactFrame` |
+| 蠕滑参考转速 | creepage reference rotation rate | `creep_reference_rotation_rate_radians_per_second` |
 | 纵向蠕滑率 | longitudinal creepage | `longitudinal` |
 | 横向蠕滑率 | lateral creepage | `lateral` |
 | 自旋蠕滑率 | spin creepage | `spin_per_meter` |

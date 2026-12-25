@@ -10,15 +10,15 @@
 
 1. **接触几何**：由轮轨型面和相对位姿得到零个或多个接触斑，以及每个斑的钢轨材料参考点、沿轨面的宽度、重叠面积、纵向弦长、局部半径和轨面自身坡角。
 2. **法向接触**：由斑的面积、宽度、纵向弦长和法向接近速度得到法向力 $N$、等效穿透 $\delta_{\mathrm{eq}}$ 与接触椭圆半轴 $a$、$b$。
-3. **蠕滑率**：由接触坐标系中的相对平动、相对转动和滚动参考速度得到 $\xi_x$、$\xi_y$ 与 $\xi_{sp}$。
+3. **蠕滑率**：由接触坐标系中的相对平动、相对转动及蠕滑参考速度 $V$ 的绝对值得到 $\xi_x$、$\xi_y$ 与 $\xi_{sp}$。带符号的 $V$ 随三者一同传给切向求解器。
 4. **Kalker 系数**：由半轴比 $a/b$ 与材料泊松比得到 $C_{11}$、$C_{22}$、$C_{23}$，并由此形成切向局部柔度。
-5. **切向接触**：由 $N$、$a$、$b$、摩擦系数、蠕滑率与局部柔度求得接触坐标系中的 $F_x$、$F_y$。
+5. **切向接触**：按 $V$ 的符号确定行进方向，由 $N$、$a$、$b$、摩擦系数、蠕滑率与局部柔度求得接触坐标系中的 $F_x$、$F_y$。
 
 随后，组装层把 $(F_x,F_y,N)$ 转为轨型系中的力，放置到钢轨材料参考点 `R`，并形成成对扳手。各阶段的内部理论分别见[接触几何](CONTACT_GEOMETRY.md)、[法向接触力](NORMAL_CONTACT_FORCE.md)、[蠕滑率与接触坐标系](CREEPAGE_AND_CONTACT_FRAME.md)、[Kalker 线性蠕滑系数](KALKER_COEFFICIENTS.md)和 [FASTSIM 切向接触](TANGENTIAL_CONTACT_FASTSIM.md)。
 
 ## 2. 输入运动学与静止钢轨假设
 
-接触几何只消费轮轨型面的相对位姿标量；力学组装还需要钢轨型面在轨型系 `T` 中的刚体放置，以及轮型面基准点的位置、速度和轮体角速度。路径速率与车轮自转率另行进入蠕滑参考速度。不含自旋的轮型面姿态也属于接触输入（第 7.1 节）；默认模型只取它的车轴方向，用于第 7.3 节的有效滚动半径。
+接触几何只消费轮轨型面的相对位姿标量；力学组装还需要钢轨型面在轨型系 `T` 中的刚体放置，以及轮型面基准点的位置、速度和轮体角速度。载体站位速率与蠕滑参考转速由同一车轮的各斑共用，各斑再按自身的局部滚动半径形成参考速度。不含自旋的轮型面姿态也属于接触输入（第 7.1 节）；默认模型只取它的车轴方向，用于第 7.3 节的有效滚动半径。
 
 在本模型中，钢轨是线路携带的几何约束，不是车辆多体树中具有状态与惯量的刚体。钢轨材料速度因而取零。接触处的相对速度完全由轮刚体运动在指定钢轨材料点处的速度给出。这一假设不表示钢轨动力学效应一般不存在，而是说明它们不属于当前接触元的自由度。
 
@@ -139,7 +139,7 @@ for each geometric patch:
 - 四个位姿标量：位姿滚转 $\varphi$、位姿摇头 $\beta$、横向偏移 $d_y$ 与向上为正的竖向抬升 $d_z^{\uparrow}$，在轮型面基准与钢轨型面系之间度量，见[轮轨位姿归约与不平顺输入](WHEEL_RAIL_POSE_REDUCTION.md)第 3.5 节。
 - 钢轨型面系在轨型系 `T` 中的原点 $\mathbf o_c$ 与姿态 $R_{TT_\ell}$。
 - 轮型面基准的刚体运动，各量在 `T` 中表达。基准是车轴上该侧标称滚动圆的圆心，位置为 $\mathbf o_W$，速度为 $\mathbf v_o$；轮型面姿态不含自旋，其三列依次沿周向、车轴方向与径向向下；轮体角速度 $\boldsymbol\omega$ 含自旋。
-- 路径速率 $\dot\ell$ 与车轮绕车轴的自转率 $\Omega$。$\dot\ell$ 沿站位增加方向前进时为正，$\Omega$ 在前进滚动时为负。
+- 载体的带符号站位速率 $\dot s_c$（`station_rate_meters_per_second`）与蠕滑参考转速 $\Omega$（`creep_reference_rotation_rate_radians_per_second`）。$\dot s_c$ 沿站位增加方向为正。刚性轮对的 $\Omega$ 取轮对相对轨型系的俯仰率，独立旋转车轮取车轮相对载体绕车轴的转速。两种车轮在前进滚动时均有 $\Omega<0$。
 
 `T` 取在载体站位上。输入不含钢轨的速度：钢轨材料静止（第 2 节），$\mathbf v_o$ 与 $\boldsymbol\omega$ 就是相对钢轨的速度与角速度。
 
@@ -181,7 +181,7 @@ $$
 |---|---|
 | 五阶段组装与 `R` 的形成 | `WheelRailContactModel::Evaluate`，见 [`wheel_rail_contact_model.cc`](../../../libs/wheel_rail_contact/src/wheel_rail_contact_model.cc) |
 | 逐斑结果 | `WheelRailContactPatchResult`，见 [`wheel_rail_contact_model.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_model.h) |
-| 接触理论接收与交回的量 | `WheelRailContactInput`、`ContactPatchLoad`，见 [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
+| 接触理论接收与交回的量 | `WheelRailContactInput`、`WheelProfileRigidMotion`、`ContactPatchLoad`，见 [`wheel_rail_contact_solver.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/wheel_rail_contact_solver.h) |
 | 默认模型交回的量与有效滚动半径 | `EecFastsimSolver::Evaluate`、`EecFastsimSolver::CalcEffectiveRollingRadius`，见 [`eec_fastsim_solver.cc`](../../../libs/wheel_rail_contact/src/eec_fastsim_solver.cc) |
 | 接触坐标系与相对运动 | `ContactFrame`、`ContactRelativeMotion`，见 [`contact_creepage.h`](../../../libs/wheel_rail_contact/include/orvd/wheel_rail_contact/contact_creepage.h) |
 | 空间扳手换点与换基 | `TransportWrench`、`RotateWrench`，见 [`contact_wrench.cc`](../../../libs/wheel_rail_contact/src/contact_wrench.cc) |

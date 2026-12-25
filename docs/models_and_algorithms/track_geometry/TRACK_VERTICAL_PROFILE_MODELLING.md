@@ -62,7 +62,7 @@ $$
 | 抛物线竖曲线（PL2） | $L>0$、$g_1\ne g_2$ | $g$ 对 $\hat s$ 线性 |
 | 圆弧竖曲线（CIR） | $L>0$、$g_1\ne g_2$ | $\sin\theta$ 对 $\hat s$ 线性，竖剖面曲率恒定 |
 
-端点坡度相等的 PL2 或 CIR 与恒坡段描述同一退化极限，因此模型以恒坡段作为唯一表达。没有接缝窗口覆盖的相邻段界要求坡度值连续；高阶导数是否连续由两侧段型决定。
+端点坡度相等的 PL2 或 CIR 与恒坡段描述同一退化极限，因此模型以恒坡段作为唯一表达。未声明接缝的段界要求两侧原始段的坡度值相等。高阶导数是否连续由两侧段型决定。
 
 剖面本身只定义在 $[s_{\min},s_{\max}]$ 内。第 8 节所述域外行为属于组合后的线路几何，而不是把最后一个竖向解析段继续外推。
 
@@ -225,10 +225,10 @@ g_L & w g'_L & w^2 g''_L & g_R & w g'_R & w^2 g''_R
 \xi=\frac{s-s_L}{w}\in[0,1].
 $$
 
-窗口内的坡度由唯一的五次 Hermite 多项式给出：
+[线路几何第 3.2 节](TRACK_GEOMETRY_AND_FRAMES.md)的 Hermite 构造用于纵坡时，两端均匹配到二阶站位导数（$r=2$）。按 $\mathbf d$ 的顺序将六个条件编号为 $i=0,\ldots,5$，它们唯一确定一条至多五次的多项式
 
 $$
-g_{\mathrm{seam}}(s)=\sum_{r=0}^{5}d_r H_r(\xi),
+g_{\mathrm{seam}}(s)=\sum_{i=0}^{5}d_i H_i(\xi),
 $$
 
 $$
@@ -250,10 +250,10 @@ $$
 
 $$
 \int_{s_L}^{s}g_{\mathrm{seam}}(\sigma)\,d\sigma
-=w\sum_{r=0}^{5}d_r\int_0^{\xi}H_r(\eta)\,d\eta.
+=w\sum_{i=0}^{5}d_i\int_0^{\xi}H_i(\eta)\,d\eta.
 $$
 
-因此高程使用接缝替换后的面积，而不是继续累计被覆盖的原始段。接缝坡度在每个窗口端点匹配所取用原始段的 $(g,g',g'')$。若该端点位于所取用原始段的内部，则接缝在该端点达到 $C^2$；与完整剖面的定义端点重合时，同一结论按剖面域内的单侧意义成立。相应的高程由 $z'=-g$ 得到，在该端点具有连续到三阶的导数，四阶导数通常可以跳变。若半窗恰好铺满相邻原始段的全长，该段被接缝完全覆盖而不再单独成片，窗口端点便与另一处未设接缝的原始段界重合；此时端点两侧分属接缝公式与再外一个原始段，只保证坡度值连续，$g'$ 可以跳变，高程只保证达到 $C^1$。左右两端对称存在这一情形。
+因此高程使用接缝替换后的面积，而不是继续累计被覆盖的原始段。接缝坡度在每个窗口端点匹配所取用原始段的 $(g,g',g'')$。若该端点位于所取用原始段的内部，则接缝在该端点达到 $C^2$；与完整剖面的定义端点重合时，同一结论按剖面域内的单侧意义成立。相应的高程由 $z'=-g$ 得到，在该端点具有连续到三阶的导数，四阶导数通常可以跳变。若半窗铺满整个原始段且止于另一处未声明接缝的内部段界，外侧的片可以是原始段，也可以是另一个接缝。两片的端点数据来自不同的原始段，只保证坡度值连续，$g'$ 可以跳变，高程只保证达到 $C^1$。窗口左右两端都可能出现这种情形。
 
 一个接缝窗口位于确有左右相邻段的内部边界，半窗不越过任一相邻原始段，且不同接缝窗口的内部互不重叠。这些几何条件保证每个站位只由一个原始公式或一个接缝公式定义。
 
@@ -455,6 +455,6 @@ $$
 | 理论对象 | 主要实现 | 源文件 |
 |---|---|---|
 | 恒坡段、PL2、CIR 的坡度、导数与解析积分 | `TrackVerticalProfile` 及三个具名竖向段类型 | [`track_vertical_profile.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_vertical_profile.h)、[`track_vertical_profile.cc`](../../../libs/track_geometry/src/track_vertical_profile.cc) |
-| 五次 $(g,g',g'')$ 接缝 | `internal::BuildQuinticHermiteCoefficients` | [`track_profile_quintic.cc`](../../../libs/track_geometry/src/track_profile_quintic.cc) |
+| 五次 $(g,g',g'')$ 接缝 | `internal::BuildGradeSeam` | [`track_profile_seam.h`](../../../libs/track_geometry/src/track_profile_seam.h)、[`track_profile_seam.cc`](../../../libs/track_geometry/src/track_profile_seam.cc) |
 | 三维中心线、切线延长与轨型系运动学 | `TrackGeometry`、`EvaluateTrackFrame` | [`track_geometry.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_geometry.h)、[`track_geometry.cc`](../../../libs/track_geometry/src/track_geometry.cc) |
 | 位姿、中心线导数与站位旋转率的值类型 | `TrackFramePose`、`TrackFrameKinematics` | [`track_frame_pose.h`](../../../libs/track_geometry/include/orvd/track_geometry/track_frame_pose.h) |
