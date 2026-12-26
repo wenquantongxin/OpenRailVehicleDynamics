@@ -16,14 +16,16 @@ struct RollingMotion {
     double speed_meters_per_second;
     // Generalized velocities. First the bodies that run going forward at 1 m/s, on a road
     // then drifting to the left at 1 m/s and turning to the left at 1 rad/s as a whole.
-    // Then for every axle its wheels turning at 1 rad/s. What hangs on a wheel keeps from
-    // turning if its joints allow it, and is carried along if they do not.
+    // Then one column per independent wheel speed, with the motion that follows
+    // at 1 rad/s to satisfy constraints and keep elastic deformations unchanged.
     Eigen::MatrixXd modes;
-    // Of the modes, to begin with, and what a step of 1 m or 1 rad changes them by. The
-    // speed forward is given.
+    // Initial speeds of the modes. The forward speed is given.
     Eigen::VectorXd speeds;
+    // How much a unit step changes each speed, allowing for the fastest
+    // component of the motion that follows a wheel.
     Eigen::VectorXd speed_steps;
-    // What the input states besides. It is left as it is.
+    // The stated motion left after removing rolling in these same modes and
+    // fitting what remains to the same conditions.
     Eigen::VectorXd other_velocities;
     // For every mode of an axle on rails, the wheel-rail interface whose contact sets its
     // speed: of the wheels that turn it, the one declared last, as SIMPACK sets the speed by
@@ -31,10 +33,12 @@ struct RollingMotion {
     std::vector<std::optional<std::size_t>> setting_interfaces;
 };
 
-// Finds the motion in the pose the vehicle is in. Throws std::invalid_argument when
-// it has no wheels or stands on changing track.
-[[nodiscard]] RollingMotion CalcRollingMotion(const VehicleAtRest& vehicle,
-                                              double speed_meters_per_second);
+// Finds the motion in the current pose. When settling on a road, carry the
+// motion left after removing rolling in the initial pose, in the bodies' axes.
+// Throws std::invalid_argument without wheels or on changing track.
+[[nodiscard]] RollingMotion CalcRollingMotion(
+    const VehicleAtRest& vehicle, double speed_meters_per_second,
+    const Eigen::VectorXd* initial_other_velocities = nullptr);
 
 // The generalized accelerations of a vehicle on a road that keeps all speeds of its rolling
 // motion, the third being its turning about the vertical. The velocities of free bodies are given

@@ -272,7 +272,8 @@ void ExpectSameStart(const cfg::MechanicalAssemblyInput& other,
 // of the two the weld names first.
 void CheckWeldedToWheel(const std::filesystem::path& root) {
     const auto drawn = DraftWithLoads(root);
-    const auto disc = Body("disc", 100.0, {-0.2, 0.0, 0.1}, false);
+    const Vector3d offset(0.2, 0.0, -0.1);
+    const auto disc = Body("disc", 100.0, -offset, false);
     auto whole = drawn;
     for (auto& body : whole.blocks.front().mechanics.rigid_bodies)
         if (body.name == "front_leading_wheelset") {
@@ -285,12 +286,35 @@ void CheckWeldedToWheel(const std::filesystem::path& root) {
         auto welded = drawn;
         auto& mechanics = welded.blocks.front().mechanics;
         mechanics.rigid_bodies.push_back(disc);
-        mechanics.fixed_frames.push_back({"seat", "front_leading_wheelset", {0.2, 0.0, -0.1}});
+        mechanics.fixed_frames.push_back({"seat", "front_leading_wheelset", offset});
         mechanics.weld_joints.push_back(
             {"weld", disc_first ? "disc" : "seat", disc_first ? "seat" : "disc"});
         ExpectSameStart(SolveRunningStart(welded, kSpeed), expected, 1e-10,
                         "gz18 with a disc welded to a wheelset");
     }
+
+    // The same disc held by a constraint. Its origin travels around the axle.
+    auto held = drawn;
+    auto& block = held.blocks.front();
+    block.mechanics.rigid_bodies.push_back(Body("disc", 100.0, -offset));
+    block.mechanics.fixed_frames.push_back({"seat", "front_leading_wheelset", offset});
+    block.mechanics.frame_pair_constraints.push_back(
+        {.name = "hold",
+         .first_frame_name = "seat",
+         .second_frame_name = "disc",
+         .held_rotation = orvd::multibody_constraints::HeldRotation::kEverything});
+    auto placed = OnTrack(held, "front_leading_wheelset");
+    placed.body_name = "disc";
+    placed.track_station_meters += offset.x();
+    placed.vertical_offset_in_local_track_frame_meters += offset.z();
+    block.free_bodies.push_back(placed);
+    const auto start = SolveRunningStart(held, kSpeed);
+    ExpectSameStart(start, expected, 1e-10, "gz18 with a disc held to a wheelset");
+    const auto axle = OnTrack(start, "front_leading_wheelset");
+    const auto carried = OnTrack(start, "disc");
+    ExpectNear((Turning(carried) - Turning(axle)).norm(), 0.0, 1e-10, "the disc turns with it");
+    ExpectNear((Velocity(carried) - Velocity(axle) - Turning(axle).cross(offset)).norm(), 0.0,
+               1e-10, "the disc's origin goes around");
 }
 
 // A body in a bearing of another one, drawn turned in it by `angle`.
@@ -301,6 +325,128 @@ void AddInBearing(cfg::MechanicalAssemblyBlock& vehicle, const std::string& name
     vehicle.mechanics.rigid_bodies.push_back(Body(name, mass, Vector3d::Zero(), false));
     vehicle.mechanics.revolute_joints.push_back({bearing, carrier, name, axis});
     vehicle.revolute_joints.push_back({bearing, angle, rate});
+}
+
+// Separate a ring from the wheelset without changing its total mass or inertia.
+// Only the springs make the initially stationary ring turn with it.
+void CheckElasticDrive(const std::filesystem::path& root) {
+    const auto stored = LibraryVehicle(root, "gz18");
+    auto input = stored;
+    auto& block = input.blocks.front();
+    auto& parts = block.mechanics;
+    const std::string axle = "front_leading_wheelset";
+    AddInBearing(block, "ring", 50.0, axle, Vector3d::UnitY(), 0.0,
+                 -Turning(OnTrack(stored, axle)).y());
+    const auto& ring = parts.rigid_bodies.back();
+    for (auto& body : parts.rigid_bodies)
+        if (body.name == axle) {
+            body.mass_kilograms -= ring.mass_kilograms;
+            body.inertia_moments_about_center_of_mass_kilogram_square_meters -=
+                ring.inertia_moments_about_center_of_mass_kilogram_square_meters;
+        }
+    for (const double z : {-0.3, 0.3}) {
+        const std::string end = z < 0 ? "_top" : "_bottom";
+        parts.fixed_frames.push_back({"hub" + end, axle, {0.0, 0.0, z}});
+        parts.fixed_frames.push_back({"ring" + end, "ring", {0.0, 0.0, z}});
+        parts.translational_spring_dampers.push_back(
+            {.name = "rubber" + end,
+             .reference_frame_name = "hub" + end,
+             .opposite_frame_name = "ring" + end,
+             .stiffness_newtons_per_meter = {1e6, 0.0, 1e6}});
+        block.translational_spring_dampers.push_back({"rubber" + end, Vector3d::Zero()});
+    }
+    auto start = input;
+    for (int i = 0; i < 3; ++i) {
+        start = SolveRunningStart(start, kSpeed);
+        ExpectSameStart(start, stored, 1e-9, "gz18 with a spring-driven ring");
+        ExpectNear(start.blocks.front().revolute_joints.back().angular_rate_radians_per_second,
+                   0.0, 1e-10, "the ring turns with the axle each time");
+    }
+    const auto scene = cfg::AssembleMechanicalSystem(start);
+    const auto& assembled = *scene.vehicle_system;
+    const auto& system = assembled.system();
+    const auto& model = assembled.model();
+    const int angle = model.GetJointPositionRange(model.GetJointByName("ring_bearing")).start();
+    orvd::integrators::SystemContinuousStateAdvancer advance(
+        system, assembled.compiled_plan(), *scene.initial_context,
+        orvd::integrators::SystemIntegrationConfiguration{orvd::integrators::Radau5Configuration{{
+            1e-7, Eigen::VectorXd::Constant(system.continuous_state_size(), 1e-8)}}},
+        orvd::integrators::NoCallTimeAppliedForces{});
+    for (double time : {0.01, 0.05, 0.1}) {
+        advance.AdvanceTo(time);
+        ExpectNear(scene.initial_context->generalized_positions()[angle], 0.0, 1e-6,
+                   "the ring stays with the axle");
+    }
+}
+
+// Unequal wheel loads give different rolling radii. One motor ties the two front
+// axles together. Cross braces between the rear axle boxes leave their wheels free.
+void CheckCommonDrive(const std::filesystem::path& root) {
+    auto input = LibraryVehicle(root, "gz18");
+    auto& block = input.blocks.front();
+    double shift = 0.0;
+    for (auto& pair : block.wheel_pair_target_support_forces) {
+        shift += 3000.0;
+        pair.left_support_force_newtons -= shift;
+        pair.right_support_force_newtons += shift;
+    }
+    // Turn the rear axles slightly out of square, with the boxes still upright.
+    double angle = 2.5;
+    for (auto& placed : block.free_bodies) {
+        auto& body = std::get<cfg::FreeBodyStartupState>(placed);
+        if (!body.body_name.starts_with("rear_") || !body.body_name.ends_with("_wheelset"))
+            continue;
+        angle += 0.9;
+        body.rotation_local_track_from_body =
+            Eigen::AngleAxisd(4.4e-4 * angle, Vector3d::UnitZ()) *
+            Eigen::AngleAxisd(2e-5 * angle, Vector3d::UnitX()) *
+            Eigen::AngleAxisd(angle, Vector3d::UnitY()) * body.rotation_local_track_from_body;
+        const auto end = body.body_name.substr(0, body.body_name.find("_wheelset"));
+        for (auto& joint : block.revolute_joints)
+            if (joint.joint_name.starts_with(end)) joint.position_radians -= angle;
+    }
+    const auto plain = SolveRunningStart(input, kSpeed);
+    const auto scene = cfg::AssembleMechanicalSystem(input);
+    const auto& model = scene.vehicle_system->model();
+    const auto& system = scene.vehicle_system->system();
+    const auto view =
+        system.GetMultibodyComponentView(*scene.initial_context, system.multibody_component());
+    const auto eye = [&](const std::string& box, const Vector3d& offset) -> Vector3d {
+        block.mechanics.fixed_frames.push_back({box + "_eye", box, offset});
+        const auto pose = model.CalcPoseInWorld(view.context(), model.GetRigidBodyByName(box));
+        return pose.translation() + pose.rotation() * offset;
+    };
+    std::size_t order = 0;
+    for (const std::string side : {"right", "left"}) {
+        const std::string one = "rear_leading_" + side + "_axlebox_carrier";
+        const std::string two = side == "right" ? "rear_trailing_left_axlebox_carrier"
+                                                 : "rear_trailing_right_axlebox_carrier";
+        const Vector3d a = eye(one, {-0.2, 0.013, 0.07}), b = eye(two, {0.21, -0.017, 0.09});
+        block.mechanics.distance_constraints.push_back({.name = one + "_brace",
+                                                        .first_frame_name = one + "_eye",
+                                                        .second_frame_name = two + "_eye",
+                                                        .distance_meters = (a - b).norm(),
+                                                        .constraint_order = order++});
+    }
+    AddInBearing(block, "rotor", 200.0, "front_bogie_frame", Vector3d::UnitY());
+    for (const std::string axle : {"front_leading", "front_trailing"})
+        block.mechanics.coordinate_couplings.push_back(
+            {.name = axle + "_gear",
+             .terms = {{"rotor_bearing", 1.0}, {axle + "_right_axlebox_carrier_pivot", 5.0}},
+             .constraint_order = order++});
+    const auto start = SolveRunningStart(input, kSpeed);
+    const auto& joints = start.blocks.front().revolute_joints;
+    const double common = Turning(OnTrack(plain, "front_trailing_wheelset")).y();
+    for (const std::string axle : {"front_leading", "front_trailing"}) {
+        ExpectNear(Turning(OnTrack(start, axle + "_wheelset")).y(), common, 1e-10, axle);
+        for (const auto& joint : joints)
+            if (joint.joint_name.starts_with(axle) && joint.joint_name.ends_with("_carrier_pivot"))
+                ExpectNear(joint.angular_rate_radians_per_second, -common, 1e-10, joint.joint_name);
+    }
+    ExpectNear(joints.back().angular_rate_radians_per_second, 5.0 * common, 1e-10, "motor");
+    for (const std::string axle : {"rear_leading_wheelset", "rear_trailing_wheelset"})
+        ExpectNear(Turning(OnTrack(start, axle)).y(), Turning(OnTrack(plain, axle)).y(), 1e-10,
+                   axle + " stays independent");
 }
 
 // A wheelset of which the right wheel turns on the axle by itself. Wheels of one size
@@ -489,6 +635,8 @@ int main(int argc, char** argv) {
     CheckFromRest(argv[1]);
     CheckIrregularRails(argv[1]);
     CheckWeldedToWheel(argv[1]);
+    CheckCommonDrive(argv[1]);
+    CheckElasticDrive(argv[1]);
     CheckOneIndependentWheel(argv[1]);
     CheckCarriedByWheel(argv[1]);
     CheckBoxInAskewBearing(argv[1]);

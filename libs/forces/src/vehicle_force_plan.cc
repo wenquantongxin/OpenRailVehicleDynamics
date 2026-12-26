@@ -1,5 +1,6 @@
 #include "orvd/forces/vehicle_force_plan.h"
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -482,6 +483,80 @@ void VehicleForcePlan::CalcPointToPointHystereticSpringObservations(
             element, nominal_forces[hysteretic_spring_nominal_force_component(static_cast<int>(index))],
             motion);
     }
+}
+
+Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
+    const MultibodyEvaluationContext& context) const {
+    const int nv = model_->num_generalized_velocities();
+    const int max_rows =
+        3 * (translational_spring_damper_count() + reference_frame_linear_bushing_count()) +
+        point_to_point_linear_spring_damper_count() + point_to_point_hysteretic_spring_count() +
+        roll_spring_damper_couple_count();
+    Eigen::MatrixXd rates(max_rows, nv);
+    int row = 0;
+
+    Eigen::MatrixXd reference_turn(3, nv), reference_move(3, nv);
+    Eigen::MatrixXd opposite_turn(3, nv), opposite_move(3, nv);
+    const auto end_motion = [&](const ForceElementEnd& end, Eigen::MatrixXd& turn,
+                                Eigen::MatrixXd& move) {
+        if (const auto point = model_->CalcFrameOriginAsBodyFixedPoint(context, end.frame)) {
+            model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
+                context, point->body, point->position_in_body_frame_meters, &turn, &move);
+        } else {
+            turn.setZero();
+            move.setZero();
+        }
+    };
+    const auto motion_of = [&](const auto& element) {
+        end_motion(element.reference_end, reference_turn, reference_move);
+        end_motion(element.opposite_end, opposite_turn, opposite_move);
+        return CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
+    };
+
+    const auto along_axes = [&](const auto& element, const Eigen::Vector3d& stiffness) {
+        const auto motion = motion_of(element);
+        for (int i = 0; i < 3; ++i) {
+            if (stiffness[i] > 0.0) {
+                // The measuring axis turns with the reference frame.
+                const auto axis = motion.rotation_of_reference_in_world.col(i);
+                rates.row(row++) =
+                    axis.transpose() * (opposite_move - reference_move) +
+                    axis.cross(motion.displacement_in_world_meters).transpose() * reference_turn;
+            }
+        }
+    };
+    for (const auto& element : elements_.translational_spring_dampers) {
+        along_axes(element, element.stiffness_newtons_per_meter);
+    }
+    for (const auto& element : elements_.reference_frame_linear_bushings) {
+        along_axes(element, element.translational_stiffness_newtons_per_meter);
+    }
+    const auto along_line = [&](const auto& element) {
+        if (element.stiffness_newtons_per_meter > 0.0) {
+            const auto motion = motion_of(element);
+            const double length = CalcPointToPointMotion(motion, element.name).length_meters;
+            rates.row(row++) = (motion.displacement_in_world_meters / length).transpose() *
+                               (opposite_move - reference_move);
+        }
+    };
+    for (const auto& element : elements_.point_to_point_linear_spring_dampers) {
+        along_line(element);
+    }
+    for (const auto& element : elements_.point_to_point_hysteretic_springs) {
+        along_line(element);
+    }
+    for (const auto& element : elements_.roll_spring_damper_couples) {
+        if (element.stiffness_newton_meters_per_radian > 0.0) {
+            // The spring measures z_ref dot y_opp. The damper reads relative angular speed.
+            const auto motion = motion_of(element);
+            const auto& reference = motion.rotation_of_reference_in_world;
+            const Eigen::Vector3d y = reference * motion.rotation_of_opposite_in_reference.col(1);
+            rates.row(row++) = y.cross(reference.col(2)).transpose() *
+                               (opposite_turn - reference_turn);
+        }
+    }
+    rates.conservativeResize(row, Eigen::NoChange);
+    return rates;
 }
 
 Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(

@@ -10,15 +10,12 @@ namespace orvd::equilibrium {
 // On rails it is the start SIMPACK gives a solver, and nothing moves the vehicle. In the state
 // as stated, with its velocities, the rail of every wheel-rail interface is shifted so that its
 // wheel carries its target load (configuration::CalibrateNominalRailOffsets). Then the free
-// bodies placed on the track run along it at the speed, and every axle turns at the speed over
-// the effective rolling radius of its contact
-// (forces::WheelRailContactForcePlan::CalcEffectiveRollingRadii): of the wheels that turn one
-// axle, that of the one declared last, as SIMPACK's Vehicle Globals set it. All else keeps
-// turning relative to the track as the input states, as far as its joints allow: what is welded
-// to a wheel is carried along. The rate of a joint is relative: that of an axle box changes with
-// its wheelset, and a box that did not turn still does not. Positions, nominal forces and target
-// loads stay as stated, and nothing is balanced: what is out of balance moves once the run
-// begins. Track irregularities take part as the input states them.
+// bodies placed on the track run along it at the speed. Each independent wheel speed is
+// the running speed divided by the effective rolling radius of the contact
+// (forces::WheelRailContactForcePlan::CalcEffectiveRollingRadii). Of wheels that must turn
+// together, the last interface declared sets the speed, as SIMPACK's Vehicle Globals do for
+// one axle. Positions, nominal forces and target loads stay as stated. Nothing is balanced.
+// What is out of balance moves once the run begins. Track irregularities take part as stated.
 //
 // On a road, which is level, all free bodies run, and the speed is that of the origin of the
 // first one in the horizontal direction of its x axis. The road guides nothing. Found as well
@@ -28,20 +25,36 @@ namespace orvd::equilibrium {
 // resistance of tyres changes the velocities that its speed gives in one common proportion, and
 // no others. With these accelerations, and those of its turn, every
 // generalized force balances within 1e-8 of the total weight, moments taken over 1 m. The pose
-// is found together with the velocities.
+// is found together with the velocities. With constraints the search starts by closing
+// the stated pose to within rounding and keeps each trial pose closed.
+//
+// On rails and on a road, rolling is sought with the constraints satisfied and
+// elastic deformations unchanging. Damping allows steady relative motion. Starting
+// from the rolling allowed by the joints, the solver keeps each wheel's motion
+// and changes the other velocities as little as possible in the kinetic energy
+// metric. Independent motion stated in addition to rolling is kept. Rates that
+// have to follow the wheels are set by their speeds, whatever the input states.
+// The solver removes any part of the additional motion that would change elastic
+// deformations, provided it can do so without changing how any wheel moves.
+//
+// Where rolling requires elastic deformation to change, only the constraints
+// are imposed on that motion. Where even the constraints preclude rolling, the
+// joints alone determine it. The road search may then find no balance. On assembly
+// the usual checks apply to the returned state.
 //
 // A series spring-damper and a tyre to the side have a force of their own, which follows the
 // motion with a delay. It is the one that they settle at in this motion.
 //
-// All this describes the start. Where the track changes further on, a wheel is out of
-// balance, or the velocities deform a spring, the run may not stay like this.
+// Such a motion need not exist for every mechanism. It describes only the start. Where
+// the track changes further on, a wheel is out of balance, or the velocities deform a
+// spring, the run may not stay like this.
 //
 // The track has the same direction, grade and superelevation wherever a body of the vehicle
 // stands. Stated series forces and lateral tyre forces are not read. Nominal forces are: every
 // translational spring-damper and point-to-point hysteretic spring needs one, and nothing else
 // may have one.
 //
-// Returns the input in that state, ready to start from: on rails with the velocities of its
+// Returns the input in that state, on rails with the velocities of its
 // bodies and joints and its series forces, on a road with its positions as well and its lateral
 // tyre forces.
 //
@@ -52,9 +65,11 @@ namespace orvd::equilibrium {
 // track or without wheels on rails or tyres, for a rail vehicle whose target loads are not one
 // positive pair for every carrier, for a tyre that does not press on the road in the stated
 // pose, and when the input cannot be assembled or does not state every position and nominal
-// force once. Throws std::runtime_error when a target load cannot be carried within the rail
-// offsets SIMPACK admits. Throws SolutionNotFound (solution_not_found.h) when no state is found
-// on a road, naming what stays furthest from it.
+// force once. This includes StartOffConstraints when closing the stated road pose would
+// take more than rounding. Throws std::runtime_error when a target load cannot be carried
+// within the rail offsets SIMPACK admits, or ConstraintFailure if a trial pose cannot
+// be closed or the constraint response cannot be determined. Throws SolutionNotFound
+// (solution_not_found.h) when no steady state is found on a road.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second);
 

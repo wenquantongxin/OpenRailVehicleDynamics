@@ -12,6 +12,7 @@
 
 #include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "rolling_motion.h"
 #include "vehicle_at_rest.h"
 #include "wheels.h"
@@ -46,6 +47,7 @@ class RollingVehicle {
     RollingVehicle(VehicleAtRest& vehicle, const RollingMotion& motion)
         : vehicle_(vehicle),
           motion_(motion),
+          initial_other_velocities_(motion.other_velocities),
           model_(vehicle.assembled->model()),
           shares_(motion.modes.completeOrthogonalDecomposition().pseudoInverse()) {}
 
@@ -71,6 +73,14 @@ class RollingVehicle {
         for (const auto& block : model_.coordinate_blocks())
             if (block.kind == MechanicalCoordinateKind::kFreeQuaternion)
                 next.positions.segment<4>(block.positions.start()).normalize();
+        const auto& system = vehicle_.assembled->system();
+        if (const auto* constraints = system.constraints()) {
+            const auto view =
+                system.GetMultibodyComponentView(*vehicle_.context, system.multibody_component());
+            model_.SetGeneralizedPositions(&view.context(), next.positions);
+            constraints->ClosePositions(view.context(), *view.constraint_workspace());
+            next.positions = view.context().generalized_positions();
+        }
         return Evaluate(std::move(next));
     }
 
@@ -78,8 +88,13 @@ class RollingVehicle {
     // hangs on a wheel from turning may depend on the angles of the joints in between.
     [[nodiscard]] SteadyState InMotionOfItsPose(SteadyState state) {
         Install(state);
-        motion_.modes =
-            internal::CalcRollingMotion(vehicle_, motion_.speed_meters_per_second).modes;
+        auto current = internal::CalcRollingMotion(vehicle_, motion_.speed_meters_per_second,
+                                                   &initial_other_velocities_);
+        motion_.modes = std::move(current.modes);
+        motion_.other_velocities = std::move(current.other_velocities);
+        if (motion_.modes.cols() != state.speeds.size())
+            throw SolutionNotFound("the number of independent wheel speeds changed as the "
+                                   "vehicle settled");
         shares_ = motion_.modes.completeOrthogonalDecomposition().pseudoInverse();
         return Evaluate(std::move(state));
     }
@@ -129,6 +144,7 @@ class RollingVehicle {
 
     VehicleAtRest& vehicle_;
     RollingMotion motion_;
+    const VectorXd initial_other_velocities_;
     const MultibodyModel& model_;
     MatrixXd shares_;      // of the rolling motion's modes in a step
     VectorXd velocities_;  // in the rolling motion's modes
@@ -237,12 +253,19 @@ configuration::MechanicalAssemblyInput StartOnRails(VehicleAtRest& vehicle, doub
 }
 
 configuration::MechanicalAssemblyInput StartOnRoad(VehicleAtRest& vehicle, double speed) {
+    const auto& assembled = *vehicle.assembled;
+    if (const auto* constraints = assembled.system().constraints()) {
+        const auto& system = assembled.system();
+        const auto view =
+            system.GetMultibodyComponentView(*vehicle.context, system.multibody_component());
+        constraints->AssemblePositions({}, view.context(), *view.constraint_workspace());
+    }
     const auto motion = internal::CalcRollingMotion(vehicle, speed);
     RollingVehicle system(vehicle, motion);
     const SteadyState state = Settle(system, vehicle.total_weight);
     RequireBalance(vehicle, state);
     system.Install(state);
-    configuration::RecordInitialState(*vehicle.assembled, *vehicle.context,
+    configuration::RecordInitialState(assembled, *vehicle.context,
                                       vehicle.line ? &*vehicle.line : nullptr, vehicle.input);
     return std::move(vehicle.input);
 }

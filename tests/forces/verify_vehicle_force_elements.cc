@@ -1157,6 +1157,60 @@ void CheckPointToPointSeriesRefusals() {
            "coincident endpoints reject evaluation without a fabricated direction");
 }
 
+void CheckElasticDeformationJacobian() {
+    TwoBodyFixture fixture;
+    const auto& model = *fixture.model;
+    const auto reference = fixture.reference_end;
+    const auto opposite = fixture.opposite_end;
+    const ForceElementEnd origin{model.world_frame()};
+    const Eigen::Vector3d damping(1, 2, 3);
+    VehicleForceElementCollection elements;
+    elements.translational_spring_dampers.push_back(
+        {"translation", reference, opposite, Eigen::Vector3d(7, 0, 8), damping});
+    elements.reference_frame_linear_bushings.push_back(
+        {"bushing", reference, opposite, Eigen::Vector3d(0, 4, 0), damping, damping});
+    elements.point_to_point_linear_spring_dampers.push_back(
+        {"linear", reference, opposite, 0.5, 100, 2});
+    elements.point_to_point_hysteretic_springs.push_back(
+        {"hysteretic", reference, origin, 0.5, 100, 0.2, 1});
+    elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, 2, 3});
+    elements.series_spring_viscous_dampers.push_back(
+        {"series", reference, opposite, ForceElementAxis::kLongitudinal, 8, 2});
+    const VehicleForcePlan plan(model, std::move(elements));
+    const auto rates = plan.CalcElasticDeformationJacobian(*fixture.context);
+    const int nv = model.num_generalized_velocities();
+    Expect(rates.rows() == 6 && rates.cols() == nv,
+           "damping alone and steady series forces impose no deformation rate");
+    if (rates.rows() != 6 || rates.cols() != nv) {
+        return;
+    }
+
+    const Eigen::VectorXd q = fixture.context->generalized_positions();
+    Eigen::VectorXd qdot(q.size());
+    const auto deformations = [&](double dt) {
+        Eigen::VectorXd positions = q + dt * qdot;
+        positions.segment<4>(0).normalize();
+        positions.segment<4>(7).normalize();
+        model.SetGeneralizedPositions(fixture.context.get(), positions);
+        const auto sample = SampleMotion(fixture);
+        const auto& d = sample.displacement_in_reference;
+        Eigen::VectorXd values(6);
+        values << d.x(), d.z(), d.y(), sample.displacement_in_world.norm(),
+            sample.reference_point_in_world.norm(), sample.rotation_of_opposite_in_reference(2, 1);
+        return values;
+    };
+    constexpr double h = 1e-5;
+    for (int j = 0; j < nv; ++j) {
+        model.SetGeneralizedPositions(fixture.context.get(), q);
+        model.MapGeneralizedVelocitiesToPositionDerivatives(
+            *fixture.context, Eigen::VectorXd::Unit(nv, j), &qdot);
+        const Eigen::VectorXd difference = (deformations(h) - deformations(-h)) / (2 * h);
+        Expect((rates.col(j) - difference).norm() < 1e-8,
+               "elastic rates match differences of the deformations along velocity " +
+                   std::to_string(j));
+    }
+}
+
 // The welded support carries a marker at exactly the same pose as the world marker.
 // Each law must deliver the same wrench to the moving body whichever support it uses.
 void CheckWorldEnds() {
@@ -1479,6 +1533,7 @@ int main() {
         CheckPointToPointLinearLawAndWrenches();
         CheckPointToPointLinearRefusals();
         CheckPointToPointHystereticLawAndWrenches();
+        CheckElasticDeformationJacobian();
         CheckWorldEnds();
         CheckSameBodyEnds();
         CheckPlanRefusals();

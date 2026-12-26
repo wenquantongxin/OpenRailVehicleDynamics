@@ -429,6 +429,113 @@ void CheckSharedAxles(const std::filesystem::path& root) {
                         2.0 * kSpeed);
 }
 
+// A car loaded to the right. Each upper arm closes against the top of its knuckle.
+void CheckDoubleWishbones(const std::filesystem::path& root) {
+    constexpr double speed = 10.0;
+    auto input = EmptyInput();
+    auto& block = AddInstance(input);
+    auto& parts = block.mechanics;
+    const auto add_body = [&](const std::string& name, double mass, const Vector3d& centre,
+                              const Vector3d& inertia, bool free = false) {
+        auto& body = parts.rigid_bodies.emplace_back(Body(name, mass, centre, free));
+        body.inertia_moments_about_center_of_mass_kilogram_square_meters = inertia;
+    };
+    const auto bearing = [&](const std::string& name, const std::string& seat,
+                             const std::string& part, const Vector3d& axis) {
+        parts.revolute_joints.push_back({name, seat, part, axis});
+        block.revolute_joints.push_back({name, 0.0, 0.0});
+    };
+    add_body("car", 1500.0, {0.1, 0.15, -0.2}, {500.0, 2000.0, 2200.0}, true);
+    block.free_bodies.push_back(AtWorld("car", {0.0, 0.0, -0.44}));
+    auto tyre = RoadVehicle(root).blocks.front().mechanics.tyre_road_contacts.front();
+    tyre.parameters.rolling_resistance_coefficient = 0.01;
+    tyre.parameters.vertical_stiffness_newtons_per_meter = 2.5e5;
+    std::size_t order = 0;
+    for (const auto& [end, x] : {std::pair{std::string("front"), 1.3}, {"rear", -1.3}}) {
+        for (const auto& [side, s] : {std::pair{std::string("_left"), -1.0}, {"_right", 1.0}}) {
+            const std::string at = end + side;
+            auto& frames = parts.fixed_frames;
+            add_body(at + "_lower", 8.0, {0.0, 0.17 * s, 0.0}, {0.1, 0.05, 0.12});
+            add_body(at + "_knuckle", 15.0, {0.0, 0.05 * s, -0.1}, {0.2, 0.2, 0.15});
+            add_body(at + "_upper", 5.0, {0.0, 0.13 * s, 0.0}, {0.05, 0.03, 0.06});
+            add_body(at + "_wheel", 25.0, Vector3d::Zero(), {0.9, 1.6, 0.9});
+            frames.push_back({at + "_lower_pivot", "car", {x, 0.35 * s, 0.10}});
+            frames.push_back({at + "_upper_pivot", "car", {x, 0.42 * s, -0.15}});
+            frames.push_back({at + "_lower_end", at + "_lower", {0.0, 0.35 * s, 0.0}});
+            frames.push_back({at + "_upper_end", at + "_upper", {0.0, 0.26 * s, 0.02}});
+            frames.push_back({at + "_top", at + "_knuckle", {0.0, -0.02 * s, -0.23}});
+            frames.push_back({at + "_hub", at + "_knuckle", {0.0, 0.10 * s, -0.09}});
+            frames.push_back({at + "_mount", "car", {x, 0.70 * s, 0.10}});
+            bearing(at + "_lower_joint", at + "_lower_pivot", at + "_lower", Vector3d::UnitX());
+            bearing(at + "_knuckle_joint", at + "_lower_end", at + "_knuckle", Vector3d::UnitX());
+            bearing(at + "_upper_joint", at + "_upper_pivot", at + "_upper", Vector3d::UnitX());
+            bearing(at + "_spin", at + "_hub", at + "_wheel", Vector3d::UnitY());
+            parts.frame_pair_constraints.push_back({.name = at + "_ball",
+                                                    .first_frame_name = at + "_top",
+                                                    .second_frame_name = at + "_upper_end",
+                                                    .origins_held_along = {false, true, true},
+                                                    .constraint_order = order++});
+            parts.translational_spring_dampers.push_back(
+                {.name = at + "_spring",
+                 .reference_frame_name = at + "_mount",
+                 .opposite_frame_name = at + "_lower_end",
+                 .stiffness_newtons_per_meter = {0.0, 0.0, 3e4},
+                 .damping_newton_seconds_per_meter = {0.0, 0.0, 3e3}});
+            block.translational_spring_dampers.push_back({at + "_spring", {0.0, 0.0, -4000.0}});
+            tyre.name = at + "_tyre";
+            tyre.wheel_body_name = at + "_wheel";
+            parts.tyre_road_contacts.push_back(tyre);
+            block.tyre_lateral_forces.push_back({tyre.name, 0.0});
+        }
+    }
+    const auto start = SolveRunningStart(input, speed);
+    Expect(ExpectFreeRun(start, "double wishbones", speed) < 0.0, "the tyres slow the car");
+    ExpectSteadyRun(start, "double wishbones", 1e-5);
+
+    // The rear wheels drive a pinion through an open differential and a gear.
+    // Two springs transmit its motion to the rotor.
+    parts.fixed_frames.push_back({"drive", "car", {-1.3, 0.0, 0.05}});
+    add_body("cage", 12.0, Vector3d::Zero(), {0.05, 0.08, 0.05});
+    bearing("cage_bearing", "drive", "cage", Vector3d::UnitY());
+    for (const std::string part : {"pinion", "rotor"}) {
+        add_body(part, 6.0, Vector3d::Zero(), {0.01, 0.02, 0.01});
+        bearing(part + "_bearing", "drive", part, Vector3d::UnitY());
+    }
+    for (const double z : {-0.08, 0.08}) {
+        const std::string end = z < 0 ? "_top" : "_bottom";
+        parts.fixed_frames.push_back({"pinion" + end, "pinion", {0.0, 0.0, z}});
+        parts.fixed_frames.push_back({"rotor" + end, "rotor", {0.0, 0.0, z}});
+        parts.translational_spring_dampers.push_back(
+            {.name = "rubber" + end,
+             .reference_frame_name = "pinion" + end,
+             .opposite_frame_name = "rotor" + end,
+             .stiffness_newtons_per_meter = {2e5, 0.0, 2e5},
+             .damping_newton_seconds_per_meter = {20.0, 0.0, 20.0}});
+        block.translational_spring_dampers.push_back({"rubber" + end, Vector3d::Zero()});
+    }
+    parts.coordinate_couplings.push_back(
+        {.name = "differential",
+         .terms = {{"cage_bearing", 2.0}, {"rear_left_spin", -1.0}, {"rear_right_spin", -1.0}},
+         .constraint_order = order++});
+    parts.coordinate_couplings.push_back(
+        {.name = "gear",
+         .terms = {{"pinion_bearing", 1.0}, {"cage_bearing", 10.0}},
+         .constraint_order = order});
+    const auto rolling = SolveRunningStart(input, speed);
+    const auto again = SolveRunningStart(rolling, speed);
+    const auto rate = [&](const std::string& joint) {
+        const auto& joints = again.blocks.front().revolute_joints;
+        return std::ranges::find(joints, joint, &cfg::RevoluteJointStartupState::joint_name)
+            ->angular_rate_radians_per_second;
+    };
+    const double left = rate("rear_left_spin"), right = rate("rear_right_spin");
+    Expect(std::abs(left - right) > 1e-3, "the uneven load gives unequal wheel speeds");
+    ExpectNear(rate("cage_bearing"), (left + right) / 2.0, 1e-10, "the cage takes the mean");
+    ExpectNear(rate("pinion_bearing"), -10.0 * rate("cage_bearing"), 1e-9, "the gear ratio");
+    ExpectNear(rate("rotor_bearing"), rate("pinion_bearing"), 1e-9, "the springs carry the rotor");
+    (void)ExpectFreeRun(again, "open differential solved again", speed);
+}
+
 void CheckRefusal(const std::filesystem::path& root) {
     auto above = RoadVehicle(root);
     FirstBody(above).world_pose.position_meters.z() -= 0.06;
@@ -450,6 +557,7 @@ int main(int argc, char** argv) {
     CheckRotor(argv[1]);
     CheckWheelMountings(argv[1]);
     CheckSharedAxles(argv[1]);
+    CheckDoubleWishbones(argv[1]);
     CheckRefusal(argv[1]);
     if (failure_count != 0) return 1;
     std::printf("PASS running start on a road\n");
