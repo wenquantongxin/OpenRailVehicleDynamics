@@ -1237,6 +1237,19 @@ if(ORVD_BUILD_CONTACT_RS)
         PRIVATE orvd_contact_rs orvd_equilibrium)
     add_test(NAME verify_contact_rs_running_start
              COMMAND verify_contact_rs_running_start ${CMAKE_SOURCE_DIR})
+    # Check the friction coefficient that falls with the sliding speed of each
+    # patch against constant friction, and the rolling radius under it.
+    add_executable(verify_contact_rs_patch_friction_law
+        contact_rs/verify_contact_rs_patch_friction_law.cc)
+    orvd_configure_first_party_target(verify_contact_rs_patch_friction_law)
+    target_include_directories(verify_contact_rs_patch_friction_law
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(verify_contact_rs_patch_friction_law
+        PRIVATE orvd_contact_rs orvd_equilibrium)
+    add_test(NAME verify_contact_rs_patch_friction_law
+             COMMAND verify_contact_rs_patch_friction_law ${CMAKE_SOURCE_DIR}
+                 ${CMAKE_CURRENT_BINARY_DIR}/contact-rs-patch-friction-law)
+    set_tests_properties(verify_contact_rs_patch_friction_law PROPERTIES PROCESSORS 8)
     # A saved project runs on CONTACT-rs through the command and is archived
     # as a project's run, with the fields of the patches at listed samples.
     add_test(NAME verify_simulate_non_hertzian_contact

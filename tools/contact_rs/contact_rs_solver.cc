@@ -35,8 +35,9 @@ using wheel_rail_contact::WheelRailContactSolver;
 using wheel_rail_contact::WheelSide;
 
 // The speed that a wheel's trial motions share between running and turning
-// for its rolling radius. Creepages are ratios, so the radius does not depend
-// on it.
+// for its rolling radius. Creepages are ratios, and the friction coefficient
+// of the model that the radius is found with is constant, so the radius does
+// not depend on it.
 constexpr double kTrialSpeedMetersPerSecond = 1.0;
 // How closely the share of turning is found.
 constexpr double kTurningShareResolution = 1.0e-9;
@@ -163,9 +164,10 @@ using Model = std::unique_ptr<contact_rs_model, ModelDeleter>;
 
 class ContactRsSolver final : public WheelRailContactSolver {
   public:
-    ContactRsSolver(Model model, const ContactRsSettings& settings,
-                    double nominal_rolling_radius_meters)
+    ContactRsSolver(Model model, Model static_friction_model,
+                    const ContactRsSettings& settings, double nominal_rolling_radius_meters)
         : model_(std::move(model)),
+          static_friction_model_(std::move(static_friction_model)),
           normal_cache_(contact_rs_normal_cache_create(settings.normal_solution_capacity)),
           grid_capacity_(settings.grid_capacity),
           solves_loads_on_cuda_(settings.solves_loads_on_cuda),
@@ -248,6 +250,8 @@ class ContactRsSolver final : public WheelRailContactSolver {
                                                     const WheelRailContactInput& input,
                                                     Workspace& workspace) const override {
         auto& own = static_cast<ContactRsWorkspace&>(workspace);
+        const contact_rs_model& model =
+            static_friction_model_ != nullptr ? *static_friction_model_ : *model_;
         const Vector3d axle = input.wheel.rotation_track_from_profile.col(1);
         const Vector3d forward = input.rail_frame.rotation_track_from_profile.col(0);
         contact_rs_wheel wheel = ToWheel(side, input);
@@ -263,7 +267,7 @@ class ContactRsSolver final : public WheelRailContactSolver {
                 -turning_share * kTrialSpeedMetersPerSecond / nominal_rolling_radius_meters_ *
                 axle;
             own.wheels.assign(1, wheel);
-            SolveWheels(own, false);
+            SolveWheels(model, own, false);
             double moment = 0.0;
             for (std::size_t slot = 0; slot < own.patch_counts[0]; ++slot) {
                 const ContactPatchLoad load = ToLoad(own.patches[slot]);
@@ -316,7 +320,7 @@ class ContactRsSolver final : public WheelRailContactSolver {
         for (const WheelContactTask& wheel : wheels) {
             own.wheels.push_back(ToWheel(wheel.side, *wheel.input));
         }
-        SolveWheels(own, observe);
+        SolveWheels(*model_, own, observe);
         for (std::size_t i = 0; i < wheels.size(); ++i) {
             WheelContactLoad& load = *wheels[i].load;
             load.patch_count = own.patch_counts[i];
@@ -326,11 +330,12 @@ class ContactRsSolver final : public WheelRailContactSolver {
         }
     }
 
-    // Solves the wheels of the workspace: together on its device, each in a
-    // workspace of CONTACT-rs of its own, or one after another on the host.
-    // Asked to observe, it observes their patches and keeps the fields of the
-    // wheels the workspace names.
-    void SolveWheels(ContactRsWorkspace& workspace, bool observe) const {
+    // Solves the wheels of the workspace with the model: together on its
+    // device, each in a workspace of CONTACT-rs of its own, or one after
+    // another on the host. Asked to observe, it observes their patches and
+    // keeps the fields of the wheels the workspace names.
+    void SolveWheels(const contact_rs_model& model, ContactRsWorkspace& workspace,
+                     bool observe) const {
         const std::size_t count = workspace.wheels.size();
         contact_rs_device* const device = workspace.device.get();
         const std::size_t handle_count = device != nullptr ? count : 1;
@@ -349,13 +354,13 @@ class ContactRsSolver final : public WheelRailContactSolver {
         if (device != nullptr) {
             failed = observe
                          ? contact_rs_solve_observed_on_device(
-                               model_.get(), device, workspace.handles.data(),
+                               &model, device, workspace.handles.data(),
                                workspace.wheels.data(), count, workspace.patches.data(),
                                workspace.observations.data(), kMaxContactPatches,
                                workspace.patch_counts.data(), workspace.fields_wanted.data(),
                                KeepField, &workspace, reason, sizeof reason)
                          : contact_rs_solve_on_device(
-                               model_.get(), device, workspace.handles.data(),
+                               &model, device, workspace.handles.data(),
                                workspace.wheels.data(), count, workspace.patches.data(),
                                kMaxContactPatches, workspace.patch_counts.data(), reason,
                                sizeof reason);
@@ -363,12 +368,12 @@ class ContactRsSolver final : public WheelRailContactSolver {
             contact_rs_workspace* const handle = workspace.handles.front();
             failed = observe
                          ? contact_rs_solve_observed(
-                               model_.get(), handle, workspace.wheels.data(), count,
+                               &model, handle, workspace.wheels.data(), count,
                                workspace.patches.data(), workspace.observations.data(),
                                kMaxContactPatches, workspace.patch_counts.data(),
                                workspace.fields_wanted.data(), KeepField, &workspace, reason,
                                sizeof reason)
-                         : contact_rs_solve(model_.get(), handle, workspace.wheels.data(), count,
+                         : contact_rs_solve(&model, handle, workspace.wheels.data(), count,
                                             workspace.patches.data(), kMaxContactPatches,
                                             workspace.patch_counts.data(), reason, sizeof reason);
         }
@@ -381,6 +386,10 @@ class ContactRsSolver final : public WheelRailContactSolver {
     }
 
     Model model_;
+    // Under a friction law that falls with the sliding speed, the model with the
+    // static coefficient alone, which the rolling radius is found with. Null
+    // where the friction is constant: model_ is then that model.
+    Model static_friction_model_;
     // The normal solutions that the workspaces of this solver share.
     std::unique_ptr<contact_rs_normal_cache, NormalCacheDeleter> normal_cache_;
     std::size_t grid_capacity_;
@@ -393,12 +402,12 @@ class ContactRsSolver final : public WheelRailContactSolver {
 ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
     namespace json = configuration::strict_json;
     const auto settings = json::ParseStrictJson(json::ReadWholeFile(path, "CONTACT-rs settings"));
-    constexpr std::array<std::string_view, 9> names{
+    constexpr std::array<std::string_view, 10> names{
         "longitudinal_step_meters", "lateral_step_meters",   "tolerance",
         "inner_iteration_limit",    "outer_iteration_limit", "element_limit",
         "grid_capacity",            "normal_solution_capacity",
-        "solves_loads_on_cuda"};
-    // All but the last are required.
+        "solves_loads_on_cuda",     "friction_law"};
+    // All but the last two are required.
     json::RequireObjectKeys(settings, "$", names, std::span(names).first(8));
     const auto number = [&](const char* name) {
         return json::RequireFiniteNumber(settings.at(name), std::string("$.") + name);
@@ -406,6 +415,15 @@ ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
     const auto count = [&](const char* name) {
         return json::RequireIndex(settings.at(name), std::string("$.") + name);
     };
+    auto friction_law = ContactRsFrictionLaw::kConstant;
+    if (settings.contains("friction_law")) {
+        const std::string law = json::RequireString(settings.at("friction_law"), "$.friction_law");
+        if (law == "patch_exponential") {
+            friction_law = ContactRsFrictionLaw::kPatchExponential;
+        } else if (law != "constant") {
+            json::ThrowExpected("$.friction_law", "'constant' or 'patch_exponential'");
+        }
+    }
     return {.longitudinal_step_meters = number("longitudinal_step_meters"),
             .lateral_step_meters = number("lateral_step_meters"),
             .tolerance = number("tolerance"),
@@ -416,7 +434,8 @@ ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path) {
             .normal_solution_capacity = count("normal_solution_capacity"),
             .solves_loads_on_cuda =
                 settings.contains("solves_loads_on_cuda") &&
-                json::RequireBool(settings.at("solves_loads_on_cuda"), "$.solves_loads_on_cuda")};
+                json::RequireBool(settings.at("solves_loads_on_cuda"), "$.solves_loads_on_cuda"),
+            .friction_law = friction_law};
 }
 
 std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
@@ -442,7 +461,21 @@ std::shared_ptr<const WheelRailContactSolver> MakeContactRsSolver(
     if (model == nullptr) {
         Fail(reason);
     }
-    return std::make_shared<const ContactRsSolver>(std::move(model), settings,
+    Model static_friction_model;
+    if (settings.friction_law == ContactRsFrictionLaw::kPatchExponential) {
+        // The run has the law. The model made first keeps the static
+        // coefficient, for the rolling radius.
+        static_friction_model = std::move(model);
+        const auto& friction = contact.computation.friction;
+        model.reset(contact_rs_model_create_with_exponential_patch_friction(
+            &model_settings, friction.limiting_fraction, friction.decay_per_meter_per_second,
+            rail.data(), rail.size() / 2, wheel.data(), wheel.size() / 2, reason, sizeof reason));
+        if (model == nullptr) {
+            Fail(reason);
+        }
+    }
+    return std::make_shared<const ContactRsSolver>(std::move(model),
+                                                   std::move(static_friction_model), settings,
                                                    contact.wheel.nominal_rolling_radius_meters);
 }
 

@@ -14,12 +14,27 @@
 // CONTACT-rs as a wheel-rail contact solver: Kalker's CONTACT in Rust, called
 // through its C interface.
 //
-// It takes the profiles, the wheel radius, the material and the static friction
-// coefficient from the vehicle's contact settings and the track's cross-section,
-// as the default solver does. The grid and the iteration limits are its own.
-// Its friction coefficient is constant, and its normal force has no damping.
+// It takes the profiles, the wheel radius, the material and the friction from
+// the vehicle's contact settings and the track's cross-section, as the default
+// solver does. The grid and the iteration limits are its own. Its friction
+// coefficient is the static one or, by its settings, falls with the sliding
+// speed of each patch. Its normal force has no damping.
 
 namespace orvd::contact_rs {
+
+// How the friction coefficient of a patch is taken.
+enum class ContactRsFrictionLaw {
+    // The static coefficient of the vehicle's contact settings.
+    kConstant,
+    // mu0 * ((1 - A) * exp(-B * w) + A) for each solved patch. Of the vehicle's
+    // contact settings, mu0 is the static coefficient, A the limiting fraction
+    // and B the decay. w is the patch's reference speed times the length of its
+    // longitudinal and lateral creepages, as CONTACT-rs finds them. The spin
+    // creepage does not enter. The minimum reference speed in the vehicle's
+    // friction settings is not applied. CONTACT-rs raises mu0, and then mu, to
+    // 1e-6 where they are less.
+    kPatchExponential,
+};
 
 // What CONTACT-rs needs beyond the vehicle and the track.
 struct ContactRsSettings {
@@ -49,10 +64,12 @@ struct ContactRsSettings {
     // is, are then still solved on the host, by the methods of a solver
     // without the device.
     bool solves_loads_on_cuda{false};
+    ContactRsFrictionLaw friction_law{ContactRsFrictionLaw::kConstant};
 };
 
 // Reads the settings from a JSON object with a member of each name above and no
-// other. `solves_loads_on_cuda` may be left out for false.
+// other. `solves_loads_on_cuda` may be left out for false, and `friction_law`,
+// which is "constant" or "patch_exponential", for "constant".
 [[nodiscard]] ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path);
 
 // What the rail lays on the wheel over one loaded patch, on the grid the patch
@@ -86,7 +103,10 @@ struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
 // The solver takes its wheels one by one, each in a workspace of its own; the
 // workspaces share the normal solutions they find. A wheel turns at the radius
 // at which the rail's moment about its axle vanishes while it rolls along the
-// rail, and at the nominal rolling radius where it is clear of the rail.
+// rail with the static friction coefficient, and at the nominal rolling radius
+// where it is clear of the rail. The friction law of the run does not enter:
+// under one that falls with the sliding speed, the rail's moment about the axle
+// of a wheel that turns at this radius need not vanish.
 //
 // Told to solve its loads on the CUDA device, it takes all wheels at once in a
 // workspace that has a device of its own, and one by one on the host in the
