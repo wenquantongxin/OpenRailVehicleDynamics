@@ -4,7 +4,8 @@ The project states 60 km/h. The command starts the vehicle at another speed and 
 run as a project's run, naming the solver and its contact point, keeping its settings,
 adding the table of what the solver tells of each patch, and telling how long the advance
 spent in the contact. With samples listed, it adds the fields of their patches, which sum to
-the loads of the patch tables.
+the loads of the patch tables. With settings that record calls, it adds CONTACT-rs's solve
+record: of the calls while the run advanced, or of the wheels at the listed samples.
 
 The run has a 0.5 mm grid on the host, or the CONTACT-rs settings of a file given. With its
 loads on the CUDA device, CVODE's Jacobian is still differenced on the host."""
@@ -66,6 +67,7 @@ def main():
         samples = settings["duration_nanoseconds"] // settings["sample_period_nanoseconds"] + 1
         assert (output / "COMPLETE").read_text() == f"{samples} samples\n"
         assert filecmp.cmp(grid, output / "contact_rs_settings.json", shallow=False)
+        assert not (output / "contact_rs_problems.txt").exists()
         metadata = json.loads((output / "metadata.json").read_text())
         assert metadata["contact_strategy_identifier"] == "contact_rs"
         assert metadata["contact_observation_contract"]["contact_point_origin"].endswith(
@@ -174,6 +176,56 @@ def main():
                 for component, letter in enumerate("xyz"):
                     summed = sum(in_contact[name][axis] * axes[axis][component] for axis in range(3))
                     assert abs(summed - float(source[key][column.format(letter)])) <= 1e-9 * normal, (key, name, letter)
+
+        # Settings that record calls add the solve record to the result and change nothing else
+        # in it. The entries of the record are returned: kind, where solved, wheels, work.
+        def recorded(calls, reference, *samples_file):
+            recording = scratch / "recording.json"
+            recording.write_text(json.dumps(json.loads(grid.read_text()) | {"recorded_calls": calls}))
+            into = scratch / f"result_recording_{calls}"
+            run = subprocess.run([command, project, root, recording, str(SPEED), into, *samples_file],
+                                 capture_output=True, text=True)
+            assert run.returncode == 0, run.stderr
+            assert {path.name for path in into.iterdir()} == (
+                {path.name for path in reference.iterdir()} | {"contact_rs_problems.txt"})
+            for path in reference.iterdir():
+                assert path.name in ("performance.json", "contact_rs_settings.json") or filecmp.cmp(
+                    path, into / path.name, shallow=False), path
+            lines = [line.split() for line in (into / "contact_rs_problems.txt").read_text().splitlines()]
+            names = next(words[1:] for words in lines if words[0] == "work")
+            return [(words[1], words[2], int(words[3]), dict(zip(names, map(int, words[4:]))))
+                    for words in lines if words[0] == "call"]
+
+        # While the run advances, every solve call is recorded with its work: the loads, all
+        # wheels of a call together where the device solves them, and wheel by wheel on the host
+        # the finite differences of the Jacobian.
+        entries = recorded("advance", output)
+        on_device = json.loads(grid.read_text()).get("solves_loads_on_cuda", False)
+        assert {kind for kind, *_ in entries} == {"loads", "differences"}
+        for kind, where, wheels, _ in entries:
+            if kind == "loads" and on_device:
+                assert where == "device" and 1 <= wheels <= 8, (where, wheels)
+            else:
+                assert (where, wheels) == ("host", 1), (kind, where, wheels)
+        # Among the calls for finite differences, some use normal solutions again and solve
+        # the tangential problems alone, and some solve normal problems too.
+        differences = [work for kind, _, _, work in entries if kind == "differences"]
+        reused = [work for work in differences if work["normal_hits"] and not work["normal_solves"]]
+        assert reused and all(work["tangential_solves"] for work in reused)
+        assert any(work["normal_solves"] for work in differences)
+
+        # With the field samples recorded, the record holds the inputs of every wheel at the
+        # listed samples, sample after sample, and no work.
+        entries = recorded("field_samples", with_fields, scratch / "field_samples.txt")
+        assert [entry[:3] for entry in entries] == [
+            (f"fields:{sample}:{interface}", "inputs", 1) for sample in listed for interface in range(8)]
+        assert not any(any(work.values()) for *_, work in entries)
+
+        # Recording the field samples without a list of them is refused.
+        refused = subprocess.run([command, project, root, scratch / "recording.json", str(SPEED),
+                                  scratch / "refused"], capture_output=True, text=True)
+        assert refused.returncode == 1 and "none is listed" in refused.stderr, refused
+        assert not list(scratch.glob("refused*"))
 
         # A sample the run does not have is refused, and nothing is left behind.
         (scratch / "field_samples.txt").write_text(str(samples))

@@ -6,6 +6,9 @@
 // set turning. The result directory is that of a project's run, with the CONTACT-rs settings
 // beside it. Given a file that lists sample indices, it also holds the pressure and tractions
 // of every loaded patch at those samples, as the tables of orvd::contact_rs::ContactRsFieldTables.
+// Where the settings record calls, it holds contact_rs_problems.txt, an
+// orvd::contact_rs::ContactRsRecord of the solve calls while the run advances, or of the wheels
+// at the listed samples.
 
 #include <algorithm>
 #include <charconv>
@@ -112,10 +115,22 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
             return block.contact.has_value();
         }))
         throw std::invalid_argument("the project has no wheel-rail contact");
+    const auto solver_settings = orvd::contact_rs::ReadContactRsSettings(settings_copy);
+    using orvd::contact_rs::ContactRsRecordedCalls;
+    const bool records_advance =
+        solver_settings.recorded_calls == ContactRsRecordedCalls::kAdvance;
+    const bool records_field_samples =
+        solver_settings.recorded_calls == ContactRsRecordedCalls::kFieldSamples;
+    if (records_field_samples && field_samples.empty())
+        throw std::invalid_argument("the settings record the field samples, and none is listed");
+    std::shared_ptr<orvd::contact_rs::ContactRsRecord> record;
+    if (records_advance || records_field_samples)
+        record = orvd::contact_rs::MakeContactRsRecord(
+            result.working_path() / "contact_rs_problems.txt", solver_settings, *input.contact,
+            input.track->cross_section);
     // From here on the solver stays with the input: the start and the run share it.
     input.contact->solver = orvd::contact_rs::MakeContactRsSolver(
-        orvd::contact_rs::ReadContactRsSettings(settings_copy), *input.contact,
-        input.track->cross_section);
+        solver_settings, *input.contact, input.track->cross_section, record);
     std::cerr << "starting at " << speed_meters_per_second << " m/s\n";
     const auto start = orvd::equilibrium::SolveRunningStart(input, speed_meters_per_second);
     const auto scene = cfg::AssembleMechanicalSystem(start);
@@ -143,6 +158,10 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
                 std::cerr << "failure recorded in " << record->string() << '\n';
         });
     auto next_report = std::chrono::steady_clock::now();
+    // Recorded are the solve calls of the advance alone: not the start before it, nor the
+    // replay after.
+    if (records_advance)
+        record->Start();
     auto states = integration.Advance(clock.terminal_time_seconds(), times, [&](double accepted) {
         if (const auto now = std::chrono::steady_clock::now(); now >= next_report) {
             std::cerr << "advanced to " << accepted << " s of " << clock.terminal_time_seconds()
@@ -150,6 +169,8 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
             next_report = now + kProgressPeriod;
         }
     });
+    if (records_advance)
+        record->Finish();
     std::cerr << "observing " << times.size() << " samples\n";
     const auto observations =
         orvd::simulate_project::ProjectContactObservations(assembled, scene.body_placements, start);
@@ -157,13 +178,20 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     std::optional<orvd::contact_rs::ContactRsFieldTables> field_tables;
     if (field_samples_file)
         field_tables.emplace(result.working_path());
+    const auto& plan = *assembled.wheel_rail_contact_force_plan();
     const sim::ContactDetailRequest fields{
         field_samples, [&](const sim::VehicleContactSample& sample, std::size_t interface,
                            const orvd::wheel_rail_contact::WheelContactDetail& detail) {
             field_tables->Append(sample.sample_index,
-                                 assembled.wheel_rail_contact_force_plan()->interface_name(
-                                     static_cast<int>(interface)),
-                                 detail);
+                                 plan.interface_name(static_cast<int>(interface)), detail);
+            if (records_field_samples) {
+                record->AppendInputs(sample.sample_index, interface, detail);
+                // The record closes with the last wheel of the last sample, before the
+                // result is published.
+                if (sample.sample_index == field_samples.back() &&
+                    interface + 1 == static_cast<std::size_t>(plan.interface_count()))
+                    record->Finish();
+            }
         }};
     sim::PublishPassiveSimulationResult(result, assembled, clock, times, states, integration,
                                         context, &observations, inputs, {}, &fields);

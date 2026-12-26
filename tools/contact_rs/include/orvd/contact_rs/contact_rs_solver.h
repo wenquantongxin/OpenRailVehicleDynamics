@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <vector>
@@ -36,6 +37,16 @@ enum class ContactRsFrictionLaw {
     kPatchExponential,
 };
 
+// Which of a run's solves leave their inputs in a file of CONTACT-rs's solve
+// records, to be solved again by CONTACT-rs alone.
+enum class ContactRsRecordedCalls {
+    kNone,
+    // Every solve call while the run advances, with the work it took.
+    kAdvance,
+    // The wheels whose fields a replay keeps, as inputs only.
+    kFieldSamples,
+};
+
 // What CONTACT-rs needs beyond the vehicle and the track.
 struct ContactRsSettings {
     // Steps of a patch's grid along the rail and across it.
@@ -65,11 +76,13 @@ struct ContactRsSettings {
     // without the device.
     bool solves_loads_on_cuda{false};
     ContactRsFrictionLaw friction_law{ContactRsFrictionLaw::kConstant};
+    ContactRsRecordedCalls recorded_calls{ContactRsRecordedCalls::kNone};
 };
 
 // Reads the settings from a JSON object with a member of each name above and no
-// other. `solves_loads_on_cuda` may be left out for false, and `friction_law`,
-// which is "constant" or "patch_exponential", for "constant".
+// other. `solves_loads_on_cuda` may be left out for false, `friction_law`,
+// which is "constant" or "patch_exponential", for "constant", and
+// `recorded_calls`, which is "none", "advance" or "field_samples", for "none".
 [[nodiscard]] ContactRsSettings ReadContactRsSettings(const std::filesystem::path& path);
 
 // What the rail lays on the wheel over one loaded patch, on the grid the patch
@@ -94,11 +107,43 @@ struct ContactRsPatchField {
     std::vector<unsigned char> state;
 };
 
-// The detail the solver keeps of a wheel's solution: the fields of its loaded
-// patches, in their order.
+// The detail the solver keeps of a wheel's solution: the wheel as the solver
+// took it, and the fields of its loaded patches, in their order.
 struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
+    wheel_rail_contact::WheelSide side{wheel_rail_contact::WheelSide::kRight};
+    wheel_rail_contact::WheelRailContactInput input;
     std::vector<ContactRsPatchField> patches;
 };
+
+// A file of CONTACT-rs's solve records for a run: what the model is made from,
+// and entries that CONTACT-rs solves again without the vehicle. The format and
+// the program that replays it are CONTACT-rs's.
+class ContactRsRecord {
+  public:
+    virtual ~ContactRsRecord() = default;
+
+    // From here to Finish, the solver made with this record appends each of
+    // its solve calls with the work it took: as "loads", or as "differences"
+    // where the call is in a finite-difference workspace. The wheels of a call
+    // are those the solver is given. Finding a rolling radius is no such call.
+    virtual void Start() = 0;
+
+    // Appends the wheel of a detail that a solver of the same model kept, as
+    // an entry of inputs only named fields:<sample index>:<interface ordinal>.
+    virtual void AppendInputs(std::uint64_t sample_index, std::size_t interface_ordinal,
+                              const wheel_rail_contact::WheelContactDetail& detail) = 0;
+
+    // Writes what is left and closes the file. Nothing is appended after it.
+    virtual void Finish() = 0;
+};
+
+// Starts the file with what MakeContactRsSolver makes its model from, given
+// the same arguments. Throws std::runtime_error with CONTACT-rs's reason when
+// the file cannot be made, as the members above do when it cannot be written.
+[[nodiscard]] std::shared_ptr<ContactRsRecord> MakeContactRsRecord(
+    const std::filesystem::path& file, const ContactRsSettings& settings,
+    const configuration::MechanicalContactSettings& contact,
+    const configuration::TrackCrossSection& cross_section);
 
 // The solver takes its wheels one by one, each in a workspace of its own; the
 // workspaces share the normal solutions they find. A wheel turns at the radius
@@ -125,9 +170,13 @@ struct ContactRsFields final : wheel_rail_contact::WheelContactDetail {
 // when the rail's moment has no such zero, making a workspace when CONTACT-rs
 // has no device to give, and this function when CONTACT-rs refuses the profiles
 // or the settings.
+//
+// Given a record, which MakeContactRsRecord made from the same arguments, the
+// solver appends its solve calls to it as the record tells.
 [[nodiscard]] std::shared_ptr<const wheel_rail_contact::WheelRailContactSolver>
 MakeContactRsSolver(const ContactRsSettings& settings,
                     const configuration::MechanicalContactSettings& contact,
-                    const configuration::TrackCrossSection& cross_section);
+                    const configuration::TrackCrossSection& cross_section,
+                    std::shared_ptr<ContactRsRecord> record = nullptr);
 
 }  // namespace orvd::contact_rs
