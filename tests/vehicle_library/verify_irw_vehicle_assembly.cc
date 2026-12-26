@@ -446,9 +446,10 @@ void CheckRealBushingExecution(const VehicleDefinition& vehicle,
                    (p_c - opposite_pose.translation()).norm() <= 1.0e-13,
                "real bushing '" + name + "' applies forces at its two markers");
         const Eigen::Vector3d support = (p_c - p_a).cross(on_a.force_newtons);
+        // Compare the reference moment directly to avoid rounding the sum of the two moments.
+        const Eigen::Vector3d expected_a = support - on_c.torque_about_point_newton_metres;
         Expect(on_a.force_newtons == -on_c.force_newtons &&
-                   (on_a.torque_about_point_newton_metres +
-                    on_c.torque_about_point_newton_metres - support).norm() <= 1.0e-13,
+                   (on_a.torque_about_point_newton_metres - expected_a).norm() <= 1.0e-13,
                "real bushing '" + name + "' assigns the support moment to its reference end");
 
     }

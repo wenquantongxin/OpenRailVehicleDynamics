@@ -53,8 +53,7 @@ function FolderButton({ onPick, en, zh, className }: { onPick: (files: FileList)
         ref={input}
         type="file"
         hidden
-        // @ts-expect-error webkitdirectory is a non-standard attribute understood by browsers
-        webkitdirectory=""
+        {...{ webkitdirectory: '' }}
         multiple
         onChange={(event) => {
           if (event.target.files !== null && event.target.files.length > 0) {

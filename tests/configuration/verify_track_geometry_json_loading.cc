@@ -560,8 +560,8 @@ void CheckLocatedGeometryRefusals(const std::filesystem::path& path) {
         r.vertical_profile.segments[2] = CircularVerticalCurveSegment{10, 0.03, 1e40};
     });
     check(vertical, "inverse radius", [](Record& r) {
-        r.vertical_profile.segments[2] =
-            CircularVerticalCurveSegment{10, 1e4, std::nextafter(1e4, 2e4)};
+        // Distinct grades give an inverse radius near 1e-400, which rounds to zero in binary64.
+        r.vertical_profile.segments[2] = CircularVerticalCurveSegment{1e200, 0.0, 1e-200};
     });
     check(vertical, "grade rate", [](Record& r) {
         r.vertical_profile.segments[2] = ParabolicVerticalCurveSegment{10, -1e308, 1e308};

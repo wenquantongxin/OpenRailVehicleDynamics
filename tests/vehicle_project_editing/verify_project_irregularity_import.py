@@ -98,7 +98,7 @@ def exercise(service, root, folder):
     snapshot = folder / "snapshot"
     service.accepted("freeze_project", directory=str(snapshot))
     frozen = json.loads((snapshot / "moved.vehicle_project.json").read_text())
-    assert (snapshot / frozen["run"]["track"]["irregularity"]["manifest_path"]).resolve().is_relative_to(snapshot)
+    assert (snapshot / frozen["run"]["track"]["irregularity"]["manifest_path"]).resolve().is_relative_to(snapshot.resolve())
     service.accepted("open_vehicle_project", directory=str(snapshot), name="moved")
     assert plot("track_cross_section", [0, 4]) == drawn
 
