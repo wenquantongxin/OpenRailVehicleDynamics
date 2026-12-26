@@ -123,18 +123,14 @@ std::unique_ptr<multibody_constraints::MultibodyConstraints> BuildConstraints(
     for (const auto& block : input.blocks) append(block.mechanics);
     append(input.connections);
     if (constraints.empty()) return nullptr;
-    const auto refuse_with = [&](bool present, const char* what) {
-        if (present)
+    // The constraint equations have no explicit time dependence: a frame that an input turns would
+    // move one of their ends.
+    for (const auto& block : input.blocks)
+        if (!block.mechanics.angle_driven_frames.empty())
             throw internal::RecordValidationError(
                 first->record_type, first->record_name,
-                std::string("constraints are not yet calculated together with ") + what,
+                "constraints are not yet calculated together with frames driven by input angles",
                 first->field_name);
-    };
-    for (const auto& block : input.blocks) {
-        refuse_with(block.contact.has_value(), "wheel-rail contact");
-        refuse_with(!block.mechanics.tyre_road_contacts.empty(), "tyres");
-        refuse_with(!block.mechanics.angle_driven_frames.empty(), "frames driven by input angles");
-    }
     return std::make_unique<multibody_constraints::MultibodyConstraints>(model,
                                                                          std::move(constraints));
 }

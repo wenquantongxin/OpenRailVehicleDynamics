@@ -500,11 +500,18 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     drive.terms.front().joint_name = "missing/left/hinge";
     RequireRefusal(parent, {"drive", "missing/left/hinge"});
 
-    auto& coupling = train.model.vehicle_definition.frame_pair_constraints.emplace_back();
-    coupling.name = "coupling";
-    coupling.first_frame_name = "car_1/rear_coupler_mount";
-    coupling.second_frame_name = "car_2/front_coupler_mount";
-    RequireRefusal(train, {"constraints are not yet calculated together with wheel-rail contact"});
+    // On rails as well: a rigid link where the first coupler lies at its own length.
+    const auto coupler = train.model.vehicle_definition.point_to_point_hysteretic_springs.front();
+    auto& link = train.model.vehicle_definition.distance_constraints.emplace_back();
+    link.name = "link";
+    link.first_frame_name = coupler.reference_frame_name;
+    link.second_frame_name = coupler.opposite_frame_name;
+    link.distance_meters = coupler.nominal_length_meters;
+    const auto linked = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr));
+    Require(linked.vehicle_system->wheel_rail_contact_force_plan() &&
+                linked.vehicle_system->constraints() &&
+                linked.vehicle_system->constraints()->equation_count() == 1,
+            "a constraint between cars on rails was not assembled");
 }
 
 void VerifyLocations(ProjectDocument parent, SubsystemDefinition car, SubsystemDefinition cube,
