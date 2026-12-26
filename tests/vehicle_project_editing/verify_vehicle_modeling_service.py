@@ -1492,9 +1492,11 @@ def verify_constraints(service_command, mechanisms, work_directory):
     # The check points to the initial conditions, where closing is offered.
     require_check_refusal(service, {"settings": "initial_conditions"},
                           "Closing would change joint 'rocker_bearing'", None)
-    # The preload is not calculated with constraints, and not offered.
-    action, = (action for node in service.accepted("get_model_tree")["result"]["nodes"] if node["key"] == "globals"
-               for row in node["children"] for action in row["actions"])
+    nodes = service.accepted("get_model_tree")["result"]["nodes"]
+    preload, action = (action for node in nodes if node["key"] == "globals"
+                       for row in node["children"] for action in row["actions"])
+    assert preload["command"] == "solve_preload"
+    assert "rocker_bearing" in service.refused("solve_preload")["message"]
     assert action["command"] == "close_start_on_constraints" and action["previews"]
     assert [[option["value"] for option in field["options"]] for field in action["fields"]] == [
         ["crank_bearing", "coupler_bearing", "rocker_bearing"], []]
@@ -1564,8 +1566,7 @@ def verify_constraints(service_command, mechanisms, work_directory):
     assert properties_of(link) == {
         "name": "link", **ends, "distance_meters": 0.7, "may_be_redundant": "no"}
     assert service.accepted("check")["result"]["passed"]
-    refusal = service.refused("solve_preload")
-    assert "not yet calculated for a model with constraints" in refusal["message"]
+    service.accepted("solve_preload")
     drawings = service.accepted("get_preview")["result"]["preview"]["force_elements"]
     drawing, = (item for item in drawings if item["element"] == link)
     assert near(math.dist(drawing["reference_end_in_drawing_frame_meters"],

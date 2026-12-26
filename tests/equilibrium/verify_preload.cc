@@ -16,6 +16,7 @@
 #include "equilibrium/equilibrium_fixtures.h"
 #include "orvd/equilibrium/solution_not_found.h"
 #include "orvd/equilibrium/solve_preload.h"
+#include "orvd/multibody_constraints/constraint_failure.h"
 #include "orvd/vehicle_project/resolve_project_assembly_input.h"
 #include "orvd/vehicle_project/vehicle_project_file_reading_and_writing.h"
 
@@ -321,6 +322,73 @@ void CheckInstancesAndConnections() {
                "a kept element is found by its full address");
 }
 
+void AttachLoad(cfg::MechanicalAssemblyBlock& block, const std::string& body,
+                const Vector3d& position, double mass) {
+    block.mechanics.rigid_bodies.push_back(Body("load", mass, Vector3d::Zero()));
+    block.mechanics.fixed_frames.push_back({"seat", body, position});
+    block.mechanics.frame_pair_constraints.push_back(
+        {.name = "hold",
+         .first_frame_name = "seat",
+         .second_frame_name = "load",
+         .held_rotation = orvd::multibody_constraints::HeldRotation::kEverything});
+}
+
+void CheckLoadedBlock() {
+    auto input = BlockOnSprings(100.0, Vector3d::Zero(), {{0, 0, 0}, {1, 0, 0}});
+    auto& block = input.blocks.front();
+    const Vector3d seat(0.5, 0.0, 0.0);
+    AttachLoad(block, "block", seat, 300.0);
+    block.free_bodies.push_back(AtWorld("load", seat));
+    const auto solution = SolvePreload(input);
+    Expect(Held(solution), "the springs hold both bodies through the constraint");
+    ExpectNear(Lift(solution, "spring0"), 250.0 * kGravity, 1e-8, "block and half the load");
+    ExpectNear(Lift(solution, "spring1"), 150.0 * kGravity, 1e-8, "the other half of the load");
+
+    // Closing a 20 micrometre gap along the line of centres moves the lighter
+    // block by 15 micrometres. The first spring then pulls back with 15 N.
+    block.mechanics.translational_spring_dampers.front().stiffness_newtons_per_meter.x() = 1e6;
+    auto& load = std::get<cfg::WorldBodyInitialState>(block.free_bodies.back());
+    load.world_pose.position_meters.x() += 2e-5;
+    load.origin_velocity_in_world_meters_per_second.x() = 1.0;
+    const auto closed = SolvePreload(input);
+    ExpectNear(NominalForce(closed.input, "spring0")
+                   .force_on_reference_end_in_reference_frame_newtons.x(),
+               15.0, 1e-8, "the preload is found at the closed pose");
+    const auto& stated = std::get<cfg::WorldBodyInitialState>(
+        closed.input.blocks.front().free_bodies.back());
+    Expect(stated.world_pose.position_meters == load.world_pose.position_meters &&
+               stated.origin_velocity_in_world_meters_per_second.x() == 1.0,
+           "the recorded pose and velocity stay as stated");
+    load.world_pose.position_meters.x() = seat.x() + 0.005;
+    Expect(RefusalOf<orvd::multibody_constraints::StartOffConstraints>(
+               [&] { (void)SolvePreload(input); }).contains("'hold along x'"),
+           "a gap too large for rounding names the open constraint");
+}
+
+void CheckLoadedWheelset(const std::filesystem::path& root) {
+    auto input = Wheelset(root, 1500.0, 0.0, 0.42);
+    auto& block = input.blocks.front();
+    auto& axle = std::get<cfg::FreeBodyStartupState>(block.free_bodies.front());
+    axle.rotation_local_track_from_body = Eigen::Quaterniond::Identity();
+    const Vector3d seat(0.0, 0.2, -0.1);
+    AttachLoad(block, "axle", seat, 500.0);
+    auto load = axle;
+    load.body_name = "load";
+    load.lateral_offset_in_local_track_frame_meters += seat.y();
+    load.vertical_offset_in_local_track_frame_meters += seat.z();
+    block.free_bodies.push_back(load);
+
+    const auto solution = SolvePreload(input);
+    Expect(Held(solution), "the wheels support both the axle and the offset load");
+    const double datum = input.contact->wheel.wheel_lateral_datum_magnitude_meters;
+    const double transfer = 500.0 * kGravity * seat.y() / (2.0 * datum);
+    const auto& wheels = WheelLoads(solution).front();
+    ExpectNear(wheels.left_support_force_newtons, 1000.0 * kGravity - transfer, 1e-8,
+               "the offset load lightens the left wheel");
+    ExpectNear(wheels.right_support_force_newtons, 1000.0 * kGravity + transfer, 1e-8,
+               "the right wheel takes the balance");
+}
+
 void CheckWheelSupports(const std::filesystem::path& root) {
     constexpr double mass = 1500.0, weight = mass * kGravity;
     const double datum = Wheelset(root, mass, 0.0, 0.42)
@@ -530,6 +598,8 @@ int main(int argc, char** argv) {
     CheckSystemWithoutUnknowns();
     CheckSpringWithoutEffect();
     CheckInstancesAndConnections();
+    CheckLoadedBlock();
+    CheckLoadedWheelset(argv[1]);
     CheckWheelSupports(argv[1]);
     CheckLibraryVehicles(argv[1]);
     CheckFallingBodyBesideVehicle(argv[1]);

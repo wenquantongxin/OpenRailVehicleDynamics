@@ -2,7 +2,6 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/QR>
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -10,6 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "orvd/multibody_constraints/multibody_constraints.h"
 #include "vehicle_at_rest.h"
 #include "wheels.h"
 
@@ -26,12 +26,12 @@ using multibody_model::MultibodyModel;
 using system_assembly::SystemInstance;
 using system_assembly::SystemRuntimeContext;
 
-// A unit force acts on a coordinate with its direction cosine or its lever arm in
-// metres. A force whose whole effect is this small acts on nothing but by rounding.
+// Ignore a unit load whose generalized force, including the response of any
+// constraints, has a norm below this in metre and radian coordinates.
 constexpr double kNegligibleEffect = 1e-10;
 
-// Of the largest pivot. What is left of a dependent force is rounding, some 1e-16, and
-// the pivots of independent ones spread with the square root of the masses they move.
+// Relative to the largest pivot after mass weighting. Loads can have dependent
+// effects even when applied to different bodies joined by constraints.
 constexpr double kNegligiblePivot = 1e-10;
 
 void VisitDefinitions(const MechanicalAssemblyInput& input, auto visit) {
@@ -105,6 +105,21 @@ VectorXd CalcUnitSupport(const internal::WheelSupport& support, const MultibodyM
     return generalized_force;
 }
 
+// At rest the acceleration bias vanishes, so the constraint response is linear
+// in the load. For each unit load d, start with M^-1 d and keep M times the
+// resulting constrained acceleration, in the same coordinates as the residual.
+void IncludeConstraintResponse(const multibody_constraints::MultibodyConstraints& constraints,
+                               const system_assembly::MultibodyComponentView& multibody,
+                               const Eigen::MatrixXd& mass_matrix,
+                               const Eigen::LLT<Eigen::MatrixXd>& mass, Eigen::MatrixXd& applied) {
+    for (Eigen::Index column = 0; column < applied.cols(); ++column) {
+        VectorXd acceleration = mass.solve(applied.col(column));
+        constraints.ApplyConstraintForces(multibody.context(), *multibody.constraint_workspace(),
+                                          acceleration);
+        applied.col(column).noalias() = mass_matrix * acceleration;
+    }
+}
+
 // Of a system at rest, whose points accelerate with their Jacobians alone.
 std::vector<RemainingAcceleration> CalcBodyAccelerations(
     const MechanicalAssemblyInput& input, const MultibodyModel& model,
@@ -130,12 +145,6 @@ std::vector<RemainingAcceleration> CalcBodyAccelerations(
 PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
     if (internal::HasTyres(input))
         throw std::invalid_argument("the preload is not calculated for a vehicle on tyres");
-    if (input.connections.HasConstraints() ||
-        std::ranges::any_of(input.blocks, [](const auto& block) {
-            return block.mechanics.HasConstraints();
-        }))
-        throw std::invalid_argument(
-            "the preload is not yet calculated for a model with constraints");
     configuration::RequireNominalForces(input);
     // The declaration carries no contact force.
     const auto assembled = configuration::AssembleMechanicalDeclaration(input);
@@ -148,6 +157,11 @@ PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
     std::vector<configuration::ResolvedBodyPlacement> placements;
     const auto context = configuration::PlaceMechanicalInitialState(input, track, placements)
                              .MakeRuntimeContextAtRest(*assembled);
+    const auto multibody =
+        system.GetMultibodyComponentView(*context, system.multibody_component());
+    const auto* constraints = system.constraints();
+    if (constraints)
+        constraints->AssemblePositions({}, multibody.context(), *multibody.constraint_workspace());
 
     const auto components = CollectUnknownComponents(input, system, *context);
     for (const auto& component : components) component.Set(0.0);
@@ -172,8 +186,6 @@ PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
         applied.col(column) = (balance().vehicle - start.vehicle) / weight;
         component.Set(0.0);
     }
-    const auto multibody =
-        system.GetMultibodyComponentView(*context, system.multibody_component());
     for (std::size_t i = 0; i < supports.size(); ++i)
         applied.col(component_count + static_cast<Eigen::Index>(i)) =
             CalcUnitSupport(supports[i], model, multibody.context());
@@ -183,6 +195,8 @@ PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
     const Eigen::LLT<Eigen::MatrixXd> mass(mass_matrix);
     if (mass.info() != Eigen::Success)
         throw std::invalid_argument("the mass matrix of the system is not positive definite");
+    if (constraints)
+        IncludeConstraintResponse(*constraints, multibody, mass_matrix, mass, applied);
 
     // With M = L L^T, r^T M^-1 r is the square of L^-1 r.
     VectorXd unknowns = VectorXd::Zero(unknown_count);
@@ -201,7 +215,8 @@ PreloadSolution SolvePreload(MechanicalAssemblyInput input) {
 
     internal::RecordWheelLoads({unknowns.data() + component_count, supports.size()}, weight, input);
 
-    // Under the solution as it is recorded. The residual is the force still missing.
+    // The balance includes the springs and the response to them. Only the wheel
+    // supports and their constraint response remain to be applied.
     const auto support_count = static_cast<Eigen::Index>(supports.size());
     const VectorXd missing = balance().Residual() - applied.rightCols(support_count) *
                                                         unknowns.tail(support_count);

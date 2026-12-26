@@ -174,17 +174,17 @@ ModelTreeNode DescribeInitialConditions(const VehicleProject& project) {
                            {.en = "Initial conditions", .zh = "初始条件"});
     const bool has_tyres = internal::ProjectIntegrationStates(project).tyre_lateral_force;
     const bool has_constraints = DeclaresConstraints(project);
-    if (!has_tyres && !has_constraints)
+    if (!has_tyres)
         row.actions.emplace_back(ModelTreeFormAction{
             .command = "solve_preload",
             .title = {"Calculate preloads (pose unchanged)", "计算预载荷（位姿不变）"},
             .note = Title{
-                "Recalculates, for the present pose, the target wheel loads and the preloads of "
-                "the springs that have stiffness and are not set to be kept. All other force "
-                "elements take part as they act at rest. The initial velocities of the project "
-                "stay.",
-                "按当前位姿重算有刚度且未设为保持的弹簧预载荷和目标轮载。其余力元按静止条件参与"
-                "计算，工程中的初速不变。"},
+                "Recalculates target wheel loads and preloads of springs that have stiffness "
+                "and are not set to be kept. The calculation closes any constraints within "
+                "rounding and includes the other force elements at rest. The recorded pose "
+                "and initial velocities stay unchanged.",
+                "重算有刚度且未设为保持的弹簧预载荷和目标轮载。有约束时，先在舍入范围内闭合"
+                "位姿。其余力元按静止条件参与计算，工程中记录的位姿和初速不变。"},
             .keeps = KeptPreloads(project)});
     if (has_tyres || DeclaresWheelRailContact(project))
         row.actions.emplace_back(ModelTreeFormAction{

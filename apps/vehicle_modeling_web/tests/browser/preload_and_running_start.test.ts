@@ -15,7 +15,7 @@ test('the initial conditions offer the preload without a value and the running s
   const preload = page.locator('form[data-command="solve_preload"]');
   const start = page.locator('form[data-command="solve_running_start"]');
   for (const [action, note] of [
-    [preload, '其余力元按静止条件参与计算，工程中的初速不变。'],
+    [preload, '有约束时，先在舍入范围内闭合位姿。其余力元按静止条件参与计算，工程中记录的位姿和初速不变。'],
     [start, '按所填车速求各部件的初始速度、车轮转速和力元内力。位姿和目标轮载不变。'],
   ] as const) {
     await action.locator('.note-mark').hover();
