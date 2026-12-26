@@ -168,7 +168,7 @@ Linux GCC Release，60 km/h，8 个物理核、8 个 OpenMP 线程，输出周�
 | IRW R300＋AAR5，被动 | `50 s` | `8` | `37.283 s` | `1.341×` | `47.987 s` | `1.042×` |
 | IRW R300＋AAR5，100 Hz 受控 | `50 s` | `8` | `33.977 s` | `1.472×` | `44.130 s` | `1.133×` |
 
-硬件、容差与计时范围见 [Linux 计算评价](docs/performance/platform_evaluations/LINUX_X86_64.md)，其他平台与计时定义见[性能说明](docs/performance/README.md)。
+硬件、容差与计时范围见 [Linux 计算评价](docs/performance/platform_evaluations/LINUX_X86_64.md)。[macOS 计算评价](docs/performance/platform_evaluations/MACOS_APPLE_SILICON.md)列出 Apple M3 Max 上四个工况的计时、积分工作量和峰值驻留内存。计时定义见[性能说明](docs/performance/README.md)。
 
 ## 快速开始
 

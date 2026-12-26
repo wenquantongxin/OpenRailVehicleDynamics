@@ -168,7 +168,7 @@ Advance/control time covers numerical advancement, plus held-input synchronizati
 | IRW R300 + AAR5, passive | `50 s` | `8` | `37.283 s` | `1.341×` | `47.987 s` | `1.042×` |
 | IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `33.977 s` | `1.472×` | `44.130 s` | `1.133×` |
 
-Hardware, tolerances and timing ranges are documented in the [Linux evaluation](docs/performance/platform_evaluations/LINUX_X86_64.md); other platforms and timing definitions are in the [performance guide](docs/performance/README.md) (Chinese).
+The [Linux evaluation](docs/performance/platform_evaluations/LINUX_X86_64.md) gives hardware details, tolerances and timing ranges. The [macOS evaluation](docs/performance/platform_evaluations/MACOS_APPLE_SILICON.md) reports timings, integration work and peak resident memory for all four cases on Apple M3 Max. See the [performance guide](docs/performance/README.md) for timing definitions. All three guides are in Chinese.
 
 ## Quick start
 

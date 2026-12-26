@@ -9,7 +9,7 @@
 |---|---|---|
 | Ubuntu 24.04 x86-64 | GCC 13.3.0＋libgomp；Clang 20＋LLVM libomp | Release 构建与完整测试通过 |
 | Windows 10／11 x86-64 | MSYS2 UCRT64 GCC；MSYS2 CLANG64 Clang＋LLVM libomp | Windows 10 Pro，两套 Release 构建与完整测试通过 |
-| macOS Apple silicon arm64 | AppleClang 21＋Homebrew libomp；Homebrew GCC 15.2＋libgomp | 两套 Release 构建与完整测试通过 |
+| macOS Apple silicon arm64 | AppleClang 21＋Homebrew libomp；Homebrew GCC 15.2＋libgomp | AppleClang Release 构建、默认测试与安装消费者验证通过 |
 
 各平台的构建、测试与安装命令见对应手册。
 

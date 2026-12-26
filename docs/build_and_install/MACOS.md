@@ -13,8 +13,9 @@
 - 支持 Ninja／Makefile generator，不支持 Xcode generator；
 - generic Release 不添加 `-mcpu=native`；本机优化必须使用独立 build tree 和 prefix。
 
-macOS 26.6.2 arm64、CMake 4.2.3 环境下，AppleClang 21 与 Homebrew GCC 15.2 的
-Release 构建与完整测试通过。线程数与计时见
+AppleClang 的验证环境为 macOS 27.0.1 arm64、SDK 27.3、AppleClang 21、Homebrew libomp 23.1.2、
+CMake 4.2.3 和 Ninja 1.13.2。通用 arm64 Release 构建通过默认测试和可重定位安装消费者验证。
+GZ18 与 IRW 的线程设置、计时和内存占用见
 [macOS Apple silicon 计算评价](../performance/platform_evaluations/MACOS_APPLE_SILICON.md)。
 
 ## 安装工具链
@@ -48,9 +49,8 @@ xcrun clang++ --version
 brew list --versions libomp
 ```
 
-项目会以 `cmake_minimum_required(VERSION 3.24)` 拒绝更早版本；macOS 最近资格使用 CMake 4.2.3，
-3.24–4.1 的 AppleClang／Homebrew libomp 自动发现组合尚未逐版本资格。Homebrew 提供的 Eigen、fmt
-或 SUNDIALS 版本不是 ORVD 的资格依赖来源；仍应使用项目声明的四份固定源码归档。
+项目要求 CMake 3.24 或更高版本。CMake 3.24–4.1 下 AppleClang 对 Homebrew libomp 的自动发现
+尚未逐版本验证。Eigen、fmt、nlohmann/json 和 SUNDIALS 使用项目声明的四份固定源码归档。
 
 ## 共同路径
 
@@ -122,6 +122,7 @@ ctest --test-dir "$ORVD_APPLE_TEST_BUILD" -N
 OMP_NUM_THREADS=8 OMP_DYNAMIC=FALSE \
   ctest --test-dir "$ORVD_APPLE_TEST_BUILD" \
         --output-on-failure -j1
+cmake --install "$ORVD_APPLE_TEST_BUILD"
 ```
 
 先以 `ctest -N` 获取实际注册清单，再执行全部测试并记录通过数量。
@@ -130,15 +131,16 @@ OMP_NUM_THREADS=8 OMP_DYNAMIC=FALSE \
 
 ### 下游 consumer
 
-ORVD 安装包通过 `find_dependency(OpenMP COMPONENTS CXX)` 恢复 OpenMP，并复用同一 Homebrew
-libomp 自动发现逻辑。AppleClang consumer 只需提供包含 ORVD 与四个固定依赖的安装 prefix：
+ORVD 安装包通过 `find_dependency(OpenMP COMPONENTS CXX)` 恢复 OpenMP，并复用 Homebrew
+libomp 自动发现逻辑。使用上一步安装的源码构建时，将其安装前缀放在依赖前缀之前。
+只使用离线 bundle 时，`CMAKE_PREFIX_PATH` 仅需指定 `$ORVD_APPLE_PREFIX`。
 
 ```sh
 cmake -S /absolute/path/to/consumer \
       -B /absolute/path/to/consumer-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER="$ORVD_APPLE_CXX" \
-  -DCMAKE_PREFIX_PATH="$ORVD_APPLE_PREFIX"
+  -DCMAKE_PREFIX_PATH="$ORVD_APPLE_TEST_INSTALL;$ORVD_APPLE_PREFIX"
 cmake --build /absolute/path/to/consumer-build
 ```
 
