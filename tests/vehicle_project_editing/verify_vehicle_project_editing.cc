@@ -386,8 +386,8 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"initial_state.position_meters", pose.position_meters},
           // A half radian about y, as the probe's pose is turned.
           {"initial_state.rotation_reference_from_body",
-           PropertyOrientation{.matrix = pose.rotation_reference_from_body.toRotationMatrix(),
-                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0)}},
+           PropertyOrientation{.roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.5, 0.0),
+                               .matrix = pose.rotation_reference_from_body.toRotationMatrix()}},
           {"initial_state.body_origin_velocity_in_inertial_expressed_in_reference_frame_meters_per_"
            "second",
            Eigen::Vector3d(1, 2, 3)},
@@ -402,8 +402,8 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"position_in_body_frame_meters", frame.position_in_body_frame_meters},
           // 0.3 radian about z, as the probe's frame is turned.
           {"rotation_in_body_frame",
-           PropertyOrientation{.matrix = frame.rotation_in_body_frame,
-                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.0, 0.3)}}}},
+           PropertyOrientation{.roll_pitch_yaw_radians = Eigen::Vector3d(0.0, 0.0, 0.3),
+                               .matrix = frame.rotation_in_body_frame}}}},
         {ElementKind::kRevoluteJoint,
          revolute.name,
          MemberCount(revolute) + 2,
@@ -525,8 +525,8 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"body_name", reference(carrier.body_name)},
           // 0.4 radian about x, as the probe's carrier is turned.
           {"rotation_body_from_nonspinning_wheel_profile",
-           PropertyOrientation{.matrix = carrier.rotation_body_from_nonspinning_wheel_profile,
-                               .roll_pitch_yaw_radians = Eigen::Vector3d(0.4, 0.0, 0.0)}},
+           PropertyOrientation{.roll_pitch_yaw_radians = Eigen::Vector3d(0.4, 0.0, 0.0),
+                               .matrix = carrier.rotation_body_from_nonspinning_wheel_profile}},
           {"initial_state.left_support_force_newtons", 36.0},
           {"initial_state.right_support_force_newtons", 37.0}}},
         {ElementKind::kContactInterface,
@@ -1078,8 +1078,8 @@ void VerifyEditRefusals(const ReferenceVehicle& gz18) {
         {"an edit of a rotation giving its matrix beside its angles",
          {ElementKind::kFixedFrame, gz18.definition.fixed_frames.front().name},
          "rotation_in_body_frame",
-         PropertyOrientation{.matrix = Eigen::Matrix3d::Identity(),
-                             .roll_pitch_yaw_radians = Eigen::Vector3d::Zero()}},
+         PropertyOrientation{.roll_pitch_yaw_radians = Eigen::Vector3d::Zero(),
+                             .matrix = Eigen::Matrix3d::Identity()}},
         {"an edit with a value of the wrong kind", kPrimarySuspension,
          "stiffness_newtons_per_meter", 1.0e6},
         {"an edit with a number that is not finite",

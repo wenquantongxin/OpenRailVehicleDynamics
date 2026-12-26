@@ -118,8 +118,13 @@ struct PropertyToken {
 // angles. An edit gives the three angles alone, and the record then holds the
 // rotation they give.
 struct PropertyOrientation {
-    std::optional<Eigen::Matrix3d> matrix{};
+    // The angles come first. Given a vector, std::variant tries each alternative
+    // as `T x[] = {vector}`, which for this aggregate initializes the first
+    // member. A matrix there makes Clang 20 instantiate Eigen's conversion of
+    // three numbers to a 3x3 matrix, where a static assertion fails; GCC 13 does
+    // not instantiate it.
     std::optional<Eigen::Vector3d> roll_pitch_yaw_radians{};
+    std::optional<Eigen::Matrix3d> matrix{};
 
     friend bool operator==(const PropertyOrientation&, const PropertyOrientation&) = default;
 };

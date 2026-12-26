@@ -40,7 +40,7 @@ PropertyOrientation ReadOrientationOfMatrix(const Eigen::Matrix3d& matrix, bool 
     if (!is_rotation) {
         return {.matrix = matrix};
     }
-    return {.matrix = matrix, .roll_pitch_yaw_radians = RollPitchYawRadiansOfRotation(matrix)};
+    return {.roll_pitch_yaw_radians = RollPitchYawRadiansOfRotation(matrix), .matrix = matrix};
 }
 
 }  // namespace
