@@ -13,7 +13,7 @@
 
 | 头文件 | 内容 |
 |---|---|
-| `contact_rs_solver.h` | 设置 `ContactRsSettings` 及其读取 `ReadContactRsSettings`；建立求解器的 `MakeContactRsSolver` |
+| `contact_rs_solver.h` | 设置 `ContactRsSettings` 及其读取 `ReadContactRsSettings`；建立求解器的 `MakeContactRsSolver`；求解记录 `ContactRsRecord` 及建立它的 `MakeContactRsRecord` |
 | `contact_rs_field_tables.h` | `ContactRsFieldTables`：把接触斑上的压力与面力分布写成结果表 |
 
 ## 求解器
@@ -28,7 +28,7 @@
 
 ## 设置
 
-`ReadContactRsSettings` 读取一个 JSON 对象，它只能有下表的成员，除最后两项外都要给出。
+`ReadContactRsSettings` 读取一个 JSON 对象，它只能有下表的成员。除表中注明可以省略的成员外，其余都要给出。
 
 | 成员 | 含义 |
 |---|---|
@@ -41,6 +41,7 @@
 | `normal_solution_capacity` | 全部工作区合用的已收敛法向解个数，为零时不保留 |
 | `solves_loads_on_cuda` | 载荷是否在 CUDA 设备上求解；可以省略，省略时为否 |
 | `friction_law` | 摩擦系数的取法，`"constant"` 或 `"patch_exponential"`，见[摩擦律](#摩擦律)；可以省略，省略时为 `"constant"` |
+| `recorded_calls` | 把哪些求解的输入记进 CONTACT-rs 的[求解记录](https://github.com/wenquantongxin/CONTACT-rs/blob/main/docs/extensions/SOLVE_RECORDS.md)，供 CONTACT-rs 单独重放：`"none"`，`"advance"`（推进期间的每次求解调用，连同它的工作量），或 `"field_samples"`（留下分布的各车轮，只记输入）；可以省略，省略时为 `"none"` |
 
 两项容量只省计算，不改变结果。
 

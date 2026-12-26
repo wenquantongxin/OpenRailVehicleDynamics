@@ -23,4 +23,4 @@ orvd_simulate_non_hertzian_contact PROJECT DATA_ROOT CONTACT_RS_SETTINGS SPEED_M
 
 ## 结果
 
-结果目录与[工程运行的结果目录](../../libs/vehicle_simulation/README.md#结果目录)相同，另有所用设置的副本 `contact_rs_settings.json` 和求解器自有的逐斑量 `contact_solver_patches.tsv`；给了 `FIELD_SAMPLES` 时还有两张压力与切向面力分布表，见[求解器说明](../../tools/contact_rs/README.md#观测量与分布)。推进失败时不产生结果目录，而在它旁边留下失败记录。
+结果目录与[工程运行的结果目录](../../libs/vehicle_simulation/README.md#结果目录)相同，另有所用设置的副本 `contact_rs_settings.json` 和求解器自有的逐斑量 `contact_solver_patches.tsv`；给了 `FIELD_SAMPLES` 时还有两张压力与切向面力分布表，见[求解器说明](../../tools/contact_rs/README.md#观测量与分布)。设置里的 `recorded_calls` 取 `"advance"` 或 `"field_samples"` 时另有求解记录 `contact_rs_problems.txt`，见[求解器的设置](../../tools/contact_rs/README.md#设置)；取后者时须用 `FIELD_SAMPLES` 指定至少一个样本。推进失败时不产生结果目录，而在它旁边留下失败记录。
