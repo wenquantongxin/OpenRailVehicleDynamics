@@ -2,7 +2,7 @@
 
 # 起动状态装配
 
-本篇由给定的物理初始量构造连续状态 $`y_0=[q_0;v_0;z_0]`$，并说明配套的非状态量。[多体动力学方程](MULTIBODY_EQUATIONS_OF_MOTION.md)（下称多体篇）定义完整右端；[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)（时间积分篇）推进该初值。初态装配由给定初始量的赋值与换基构成。
+本篇由给定的物理初始量构造连续状态 $`y_0=[q_0;v_0;z_0]`$，并说明配套的非状态量。[多体动力学方程](MULTIBODY_EQUATIONS_OF_MOTION.md)（下称多体篇）定义完整右端；[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)（时间积分篇）推进该初值。没有[闭链约束](CLOSED_CHAIN_CONSTRAINTS.md)（下称约束篇）时，初态装配只是给定初始量的赋值与换基；有约束时，还须使位置闭合、速度相容。
 
 ## 1. 范围与记号
 
@@ -14,7 +14,7 @@
 
 自由体的初态在本篇以世界量陈述。带线路的模型可以改用线路坐标陈述自由体，[线路几何与轨道坐标系](../track_geometry/TRACK_GEOMETRY_AND_FRAMES.md)第 3.8 节把它换成同一组世界量。
 
-初始量是给定量；本篇说明它们怎样进入状态与参数。平衡位姿、预载与各速率以何种方法求得不在本篇范围内。本库自带两个求解：在给定位姿下求名义力与目标轮载的预载求解，以及在给定速度下求起动状态的求解，见 [`libs/equilibrium`](../../../libs/equilibrium/README.md)；两者的结果仍以本篇的初始量形式给出。
+初始量是给定量；本篇说明它们怎样进入状态与参数。其中的名义力与目标轮载、车辆以给定速度行进时的各速率，可以由[预载与起动状态的求解](PRELOAD_AND_RUNNING_START.md)（下称预载篇）求出，结果仍以本篇的初始量形式给出。
 
 ### 1.2 记号表
 
@@ -115,7 +115,16 @@ q_0=\Big[\ \{\mathsf q_{IB};\ \mathbf p_{IoBo\_I}\}_{B}\ ;\ \{\theta_j\}\ ;\ \{d
 v_0=\Big[\ \{\boldsymbol\omega_{IB\_I};\ \mathbf v_{IBo\_I}\}_{B}\ ;\ \{\dot\theta_j\}\ ;\ \{\dot d_j\}\ ;\ \{\boldsymbol\omega_{FM\_F}\}\ \Big],
 ```
 
-其中花括号表示按名称填入各自的段，段在向量中的位置属于模型，不由本篇规定。$`y_0=[q_0;v_0;z_0]`$ 与时刻 $`t_0=0`$ 一起写入一个新的运行上下文，成为时间积分篇第 1.1 节初值问题的初始条件 $`y(t_0)=y_0`$。
+其中花括号表示按名称填入各自的段，段在向量中的位置属于模型，不由本篇规定。$`y_0=[q_0;v_0;z_0]`$ 与时刻 $`t_0=0`$ 一起写入一个新的运行上下文，成为时间积分篇第 1.1 节初值问题的初始条件 $`y(t_0)=y_0`$。没有约束时，这样合成的就是 $`y_0`$；有约束时再作第 4.5 节的修正。
+
+### 4.5 带约束的系统
+
+系统带有闭链约束时，$`q_0`$、$`v_0`$ 的各分量不再相互独立：位置须满足约束方程，速度须满足 $`J(q_0)\,v_0=0`$，$`J`$ 是约束的 Jacobian。给定的初始量往往与此差少许，因此在赋值之后依次作两步修正：
+
+1. 移动位置，使约束方程成立，得到 $`q_0`$；
+2. 保持给定的速度分量，它们在原来所用的坐标系中陈述，按闭合后的姿态与站位重新换算为广义速度（第 3.2 节），再改动它，使它与约束相容，得到 $`v_0`$。
+
+两步的做法与限度见约束篇第 7 节。装配只容许舍入量级的改动。初始量离约束较远时，先指明只容许舍入改动的自由体与关节，由其余部分跟随它们闭合，把所得的位置与速度作为新的初始量，再行装配。$`z_0`$ 与名义力不因修正而改变。
 
 ## 5. 配套的非状态量
 
@@ -135,18 +144,18 @@ v_0=\Big[\ \{\boldsymbol\omega_{IB\_I};\ \mathbf v_{IBo\_I}\}_{B}\ ;\ \{\dot\the
 
 ### 5.4 名义钢轨偏移
 
-带轮轨接触的模型为每个轮轨接口另存一个名义钢轨偏移 $`z_{r,i}`$：它把该接口的钢轨型面沿竖向整体移动，见[轮轨位姿归约与不平顺输入](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)第 3.6 节。偏移不在给定的初始量之中。装配在 $`y_0`$ 写入上下文之后，由目标轮载在初始状态上把它标定出来：对每个接口求出使其竖向支承力等于目标轮载 $`F_i^\ast`$ 的偏移，偏移限制在 $`\pm2\ \mathrm{mm}`$ 之内，算法见力计划篇第 8 节。标定所用的是含全部给定速度的初始状态；接口的目标取其载体所属轮对在该侧的目标轮载。
+带轮轨接触的模型为每个轮轨接口另存一个名义钢轨偏移 $`z_{r,i}`$：它把该接口的钢轨型面沿竖向整体移动，见[轮轨位姿归约与不平顺输入](../wheel_rail_contact/WHEEL_RAIL_POSE_REDUCTION.md)第 3.6 节。偏移不在给定的初始量之中。装配在 $`y_0`$ 写入上下文之后，由目标轮载在初始状态上把它标定出来，带约束时即在第 4.5 节修正之后的状态上：对每个接口，在 $`\pm2\ \mathrm{mm}`$ 的范围内求取偏移，使竖向支承力在规定的容差之内达到目标轮载 $`F_i^\ast`$，条件、算法与容差见力计划篇第 8 节。标定所用的初始状态含 $`y_0`$ 中的全部速度，带约束时这些速度已按第 4.5 节换算并修正；接口的目标取其载体所属轮对在该侧的目标轮载。
 
 偏移与名义力一样存放在运行上下文中：每次右端求值只读，从不被积分，试算上下文复制同一组值；新建而未经标定的上下文里全部为零。目标轮载本身不进入右端，它只决定偏移。初始位姿与目标轮载不相容、以致所需偏移超出限制时，装配以错误终止。
 
-装配每次都在自己的 $`y_0`$ 上标定。[`libs/equilibrium`](../../../libs/equilibrium/README.md) 的起动状态求解为确定车轮的转速，先在它的输入状态上作一次同样的标定；那一组偏移只在该求解之内使用，不随它给出的速度进入装配，见力计划篇第 8.2 节。
+装配每次都在自己的 $`y_0`$ 上标定。求钢轨上的起动状态时，为确定车轮的转速，也在输入的状态上作一次同样的标定（预载篇第 5 节）；那一组偏移只在求解之内使用，不随所得的速度进入装配，见力计划篇第 8.2 节。
 
 ## 6. 数学性质与适用条件
 
-- **运动学一致性。** $`\mathsf q_{IB}`$ 是单位四元数，$`R_{IB}`$ 是真旋转；四元数的整体符号不携带物理内容，$`\pm\mathsf q_{IB}`$ 给出同一个 $`R_{IB}`$。$`v_0`$ 中每个自由体段是在 I 中表达的角速度与原点速度，与多体篇第 2.1 节自由体广义速度的定义相同，$`\dot q_0=N(q_0)v_0`$ 因此直接有定义，起动时不需要任何投影或归一化。
-- **各速度独立给定。** 关节速率与自由体的速度是相互独立的初始量，装配不在它们之间施加任何运动学关系，滚动关系亦然；运动方程中也没有滚动约束，自转与平动从 $`t_0`$ 起由完整动力学耦合。
+- **运动学一致性。** $`\mathsf q_{IB}`$ 是单位四元数，$`R_{IB}`$ 是真旋转；四元数的整体符号不携带物理内容，$`\pm\mathsf q_{IB}`$ 给出同一个 $`R_{IB}`$。$`v_0`$ 中每个自由体段是在 I 中表达的角速度与原点速度，与多体篇第 2.1 节自由体广义速度的定义相同，$`\dot q_0=N(q_0)v_0`$ 因此直接有定义，不需要归一化。没有约束时也不需要任何投影；有约束时，第 4.5 节的修正使 $`q_0`$ 满足约束方程，$`v_0`$ 与约束相容。
+- **各速度之间的关系。** 关节速率与自由体的速度是分别给定的初始量，装配在它们之间只施加闭链约束的关系，没有约束时它们完全独立。滚动不是约束：装配不使自转与平动满足滚动关系，运动方程中也没有滚动约束，二者从 $`t_0`$ 起由完整动力学耦合。
 - **初始载荷。** 各力律在 $`(q_0,v_0,z_0)`$、名义力与名义钢轨偏移下给出起动载荷；标定使每个轮轨接口在 $`t_0`$ 的竖向支承力等于其目标轮载，相对偏差不超过 $`10^{-5}`$。由此得到的 $`\dot v(t_0)`$ 决定初始机械暂态，内变量按各自的状态方程演化。
-- **定义域。** $`\lVert\mathsf q_{IB}\rVert=1`$。球铰的三个角本身没有限制，但 $`\cos(\mathrm{pitch})=0`$ 使 $`N(q)`$ 奇异，积分不能从那里起步（多体篇第 3.2 节）。
+- **定义域。** $`\lVert\mathsf q_{IB}\rVert=1`$。球铰的三个角本身没有限制，但 $`\cos(\mathrm{pitch})=0`$ 使 $`N(q)`$ 奇异，积分不能从那里开始（多体篇第 3.2 节）。带约束时，$`q_0`$ 还不能是约束的奇异位置（约束篇第 7.2 节）。
 - **不在 $`y_0`$ 中的量。** 时刻 $`t_0`$、名义力、名义钢轨偏移与保持输入都在上下文中而不在连续状态中，与基座第 5.1 节一致。
 
 ## 7. 源码映射
@@ -159,6 +168,7 @@ v_0=\Big[\ \{\boldsymbol\omega_{IB\_I};\ \mathbf v_{IBo\_I}\}_{B}\ ;\ \{\dot\the
 | $`\boldsymbol\omega_{IB\_I}`$、关节速率与 $`z_0`$ 的形成，状态区间的完整覆盖 | `MechanicalInitialState::MakeInitialRuntimeContext`，见 [`assemble_resolved_initial_context.cc`](../../../libs/configuration/src/assemble_resolved_initial_context.cc) |
 | 位姿与关节坐标按名称写入 $`q_0`$ 的各段 | `CalcInitialGeneralizedPositions`，见 [`initial_positions.h`](../../../libs/configuration/include/orvd/configuration/initial_positions.h) |
 | 系统与初始上下文的整体装配 | `AssembleMechanicalSystem`，见 [`assemble_mechanical_system.h`](../../../libs/configuration/include/orvd/configuration/assemble_mechanical_system.h) |
+| 带约束时位置的闭合与速度的相容；由其余部分跟随的闭合 | `AssembleMechanicalSystem`、`CloseStartOnConstraints`，见 [`assemble_mechanical_system.cc`](../../../libs/configuration/src/assemble_mechanical_system.cc) |
 | 自由体段内的分量顺序 | `MultibodyModel::GetFreeBodyPositionRange`、`MultibodyModel::GetFreeBodyVelocityRange`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
 | $`z`$ 块在状态中的位置 | `SystemInstance::internal_state_range`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |
 | $`y_0`$ 与 $`t_0`$ 写入运行上下文 | `SystemInstance::SetTimeAndContinuousState`，见 [`system_instance.h`](../../../libs/system_assembly/include/orvd/system_assembly/system_instance.h) |

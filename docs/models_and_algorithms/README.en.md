@@ -10,7 +10,7 @@ All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en
 
 | Topic | Questions covered |
 |---|---|
-| [Multibody dynamics](#multibody-dynamics) | How is the initial state specified? Given the current state and loads, how are accelerations and joint reactions calculated? |
+| [Multibody dynamics](#multibody-dynamics) | Given the current state and loads, how are accelerations and joint reactions calculated? How is a mechanism with loops handled? How is the initial state of a system specified, and how can it be found? |
 | [Numerical methods](#numerical-methods) | How is the solution at later times obtained from the initial state and the equations of motion? |
 | [Control](#control) | How can a controller track a reference output using a model of the system when the inputs are constrained? |
 | [Force elements](#force-elements) | How does relative motion between two attachment frames generate forces and moments? |
@@ -24,11 +24,13 @@ All chapters use the same [conventions and notation](CONVENTIONS_AND_NOTATION.en
 ### Multibody dynamics
 
 - The chapter on [multibody equations of motion](multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.en.md) relates body forces and moments to the generalized forces of a rigid-body tree and uses the articulated-body algorithm to solve for acceleration. It also covers joint reactions and the complete state derivative.
+- [Closed-chain constraints](multibody_dynamics/CLOSED_CHAIN_CONSTRAINTS.en.md) adds to the rigid-body tree the equations that close loops and the transmissions between joints. It finds the forces that uphold them and the constrained acceleration, and explains how repeated equations are told apart from singular positions and how a numerical solution is kept on the constraints.
 - [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md) builds the initial state from free-body poses and velocities, joint coordinates and rates, and the internal variables of force laws. It identifies the accompanying quantities supplied separately, including gravity, nominal forces, nominal rail offsets and held inputs.
+- [Solving for the preload and the start-up state](multibody_dynamics/PRELOAD_AND_RUNNING_START.en.md) finds the nominal forces and support forces at a given pose that make the accelerations of a vehicle on release from rest as small as possible, and the velocities of its parts when it runs at a given speed. On a road, pose and velocities are found together from the balance of forces.
 
 ### Numerical methods
 
-- The chapter on [BDF, Radau5, Newmark and Zhai time integration](numerical_methods/TIME_INTEGRATION_METHODS.en.md) gives the discretizations, accuracy, stability and within-step sampling of the four methods. BDF and Radau5 advance first-order state equations. Newmark and Zhai use the second-order equations of motion in coordinates.
+- The chapter on [BDF, Radau5, Newmark and Zhai time integration](numerical_methods/TIME_INTEGRATION_METHODS.en.md) gives the discretizations, accuracy, stability and within-step sampling of the four methods, and the step-end correction for systems with constraints. BDF and Radau5 advance first-order state equations. Newmark and Zhai use the second-order equations of motion in coordinates.
 
 ### Control
 

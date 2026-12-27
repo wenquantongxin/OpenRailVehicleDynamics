@@ -110,6 +110,20 @@ For $`l=\|\mathbf d_I\|>0`$,
 
 The last equality follows from $`\mathbf d_I\cdot(\boldsymbol\omega_A\times\mathbf d_I)=0`$. The length rate can therefore be evaluated from either the inertial attachment velocities or the reference-frame relative velocity.
 
+### 2.6 Rates of elastic deformation
+
+Every elastic force that is determined by the relative position or attitude of the two ends has a deformation measure. With $`\mathbf a_i=R_{IA}\mathbf e_i`$ and $`\mathbf c_i=R_{IC}\mathbf e_i`$, the measures and their rates are
+
+| Elastic force | Deformation measure | Rate |
+|---|---|---|
+| Three-axis translational element and reference-frame bushing, along axis $`i`$ of A | $`d_{A,i}`$ | $`u_{A,i}=\mathbf a_i\cdot(\mathbf v_{Co}-\mathbf v_{Ao})+(\mathbf a_i\times\mathbf d_I)\cdot\boldsymbol\omega_A`$ |
+| Point-to-point spring | $`l`$ | $`\dot l=\mathbf e_I\cdot(\mathbf v_{Co}-\mathbf v_{Ao})`$ |
+| Roll couple | $`(R_{AC})_{32}=\mathbf a_3\cdot\mathbf c_2`$ | $`(\mathbf c_2\times\mathbf a_3)\cdot(\boldsymbol\omega_C-\boldsymbol\omega_A)`$ |
+
+All rates are linear in the velocities and angular velocities of the two ends, and the motion of the ends is linear in the generalized velocities $`v`$. With one row for every positive stiffness they form a matrix $`E(q)`$ that depends on the configuration only, and the components of $`E(q)v`$ are the deformation rates of the springs. The deformation rate of a roll couple is in general different from the component $`\omega_{rel,A,1}`$ of the relative angular velocity that its damping uses; the two are equal for every relative angular velocity if and only if the y axes of the two ends point in the same direction.
+
+In a series element the deformation of the spring is determined by the internal-force state, not by the positions of the two ends alone, so it is not part of $`E(q)`$. While the relative velocity stays constant, the internal force tends to the value at which its derivative is zero, which is the force of the damper at that velocity: $`c\,u_{A,i}`$ for a fixed-axis element, and the value of the damping law at $`\dot l`$ for a point-to-point element. Both results are used in finding the velocities of a vehicle that runs steadily, see Section 4 of [Solving for the preload and the start-up state](../multibody_dynamics/PRELOAD_AND_RUNNING_START.en.md).
+
 ## 3. Wrench application and reduction
 
 ### 3.1 Load entries and body-fixed points
@@ -277,5 +291,6 @@ Both series families produce loads and internal-force derivatives in the same co
 | Endpoints and element types | `ForceElementEnd`, `VehicleForceElementCollection`, in [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
 | Relative motion and paired loads | `CalcRelativeMotion`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Poses, relative spatial velocity and attachment points | Corresponding queries of `MultibodyModel`, in [multibody_model.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
+| Rates of elastic deformation $`E(q)`$ and steady internal forces of series elements | `VehicleForcePlan::CalcElasticDeformationJacobian`, `VehicleForcePlan::CalcSteadySeriesForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | Wrench representation | `AppliedBodyWrench`, in [multibody_applied_forces.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | Full state derivative | `CompiledSystemPlan::CalcStateTimeDerivatives`, in [compiled_system_plan.cc](../../../libs/system_assembly/src/compiled_system_plan.cc) |

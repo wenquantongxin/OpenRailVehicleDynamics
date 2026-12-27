@@ -252,7 +252,7 @@ x=\begin{bmatrix}q\\v\\z\end{bmatrix},\qquad
 
 $`q`$ and $`v`$ are the generalized positions and velocities. The remaining continuous states integrated with the mechanical system are the internal variables, denoted collectively by $`z`$. The corresponding model defines the physical meaning, unit, sign convention and evolution equation of each component.
 
-Time, projection seeds, nominal forces, nominal rail offsets and held inputs are stored separately, and none of them is integrated with the continuous state. A held input is constant between consecutive input events. Nominal forces and nominal rail offsets are defined in section 5 of [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md).
+Time, projection seeds, nominal forces, nominal rail offsets and held inputs are stored separately, and none of them is integrated with the continuous state. A held input is constant between consecutive input events. Nominal forces and nominal rail offsets are defined in section 5 of [Startup state assembly](multibody_dynamics/STARTUP_STATE_ASSEMBLY.en.md). The multipliers of closed-chain constraints follow from the current state and loads and are not state components either, see section 3.1 of [Closed-chain constraints](multibody_dynamics/CLOSED_CHAIN_CONSTRAINTS.en.md).
 
 ### 5.2 Wrench reduction point and expressed-in frame
 
@@ -341,5 +341,15 @@ The letter $`N`$ has two established uses: in the multibody and numerical chain 
 | 质量矩阵 | mass matrix | `CalcGeneralizedMassMatrix` |
 | 逆动力学 | inverse dynamics | `CalcRequiredGeneralizedForces` |
 | 前向动力学 | forward dynamics | `CalcGeneralizedVelocityDerivatives` |
+| 铰反力 | joint reaction | `JointReaction` |
+| 闭链约束 | closed-chain constraint | `MultibodyConstraints` |
+| 约束 Jacobian | constraint Jacobian | `ConstraintWorkspace::velocity_jacobian` |
+| 乘子 | multiplier | `ConstraintWorkspace::multipliers` |
+| 闭合位置 | closed position | `ClosePositions` |
+| 相容速度 | compatible velocity | `CloseVelocities` |
+| 冗余 | redundancy | `ExamineIndependence` |
+| 奇异位置 | singular position | `DescribeSingularPosition` |
+| 名义力 | nominal force | `SystemInstance::SetNominalForce` |
+| 预载 | preload | `SolvePreload` |
 | 数值 Jacobian | numerical Jacobian | `DenseFiniteDifferenceJacobianProvider` |
 | 时间积分器 | time integrator | `ContinuousStateAdvancer` |

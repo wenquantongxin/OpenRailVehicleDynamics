@@ -252,7 +252,7 @@ x=\begin{bmatrix}q\\v\\z\end{bmatrix},\qquad
 
 $`q`$ 和 $`v`$ 分别为广义位置和广义速度。其余随系统一同积分的连续状态称为内变量，合记为 $`z`$。每个分量的物理含义、单位、正号与演化方程由相应的模型给出。
 
-时间、投影种子、名义力、名义钢轨偏移与保持输入单独存储，都不参与连续状态的积分。保持输入在相邻两次输入事件之间取常值。名义力与名义钢轨偏移的定义见[起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)第 5 节。
+时间、投影种子、名义力、名义钢轨偏移与保持输入单独存储，都不参与连续状态的积分。保持输入在相邻两次输入事件之间取常值。名义力与名义钢轨偏移的定义见[起动状态装配](multibody_dynamics/STARTUP_STATE_ASSEMBLY.md)第 5 节。闭链约束的乘子由当前状态与载荷求出，也不是状态分量，见[闭链约束](multibody_dynamics/CLOSED_CHAIN_CONSTRAINTS.md)第 3.1 节。
 
 ### 5.2 扳手的取矩点与表达系
 
@@ -341,5 +341,15 @@ $`\tau_{\mathrm{gravity}}`$ 和 $`\tau_{\mathrm{damping}}`$ 表示施加在系�
 | 质量矩阵 | mass matrix | `CalcGeneralizedMassMatrix` |
 | 逆动力学 | inverse dynamics | `CalcRequiredGeneralizedForces` |
 | 前向动力学 | forward dynamics | `CalcGeneralizedVelocityDerivatives` |
+| 铰反力 | joint reaction | `JointReaction` |
+| 闭链约束 | closed-chain constraint | `MultibodyConstraints` |
+| 约束 Jacobian | constraint Jacobian | `ConstraintWorkspace::velocity_jacobian` |
+| 乘子 | multiplier | `ConstraintWorkspace::multipliers` |
+| 闭合位置 | closed position | `ClosePositions` |
+| 相容速度 | compatible velocity | `CloseVelocities` |
+| 冗余 | redundancy | `ExamineIndependence` |
+| 奇异位置 | singular position | `DescribeSingularPosition` |
+| 名义力 | nominal force | `SystemInstance::SetNominalForce` |
+| 预载 | preload | `SolvePreload` |
 | 数值 Jacobian | numerical Jacobian | `DenseFiniteDifferenceJacobianProvider` |
 | 时间积分器 | time integrator | `ContinuousStateAdvancer` |

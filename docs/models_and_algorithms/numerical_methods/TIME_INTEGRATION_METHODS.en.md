@@ -4,7 +4,7 @@
 
 The same equations of motion admit two formulations for time integration. BDF and the three-stage, fifth-order Radau IIA method (Radau5) advance the first-order state equations directly. The Newmark average-acceleration method and Zhai's simple explicit method advance second-order equations for the mechanical coordinates coupled to first-order equations for the internal variables.
 
-This chapter first relates the two formulations, then examines the discretization, accuracy and stability of each method. It concludes with sampling within a step and handling changes in input. Sections 4.1 and 5.1 mark classical variants that ORVD does not use as **theory only**.
+This chapter first relates the two formulations, then examines the discretization, accuracy and stability of each method. It concludes with sampling within a step, the handling of changes in input and, for systems with constraints, the correction at the end of every step. Sections 4.1 and 5.1 mark classical variants that ORVD does not use as **theory only**.
 
 ## 1. Equation forms and common notation
 
@@ -224,7 +224,7 @@ The finite-difference Jacobian does not change the BDF nonlinear residual equati
 
 ### 2.5 Implementation in ORVD
 
-`CvodeContinuousStateAdvancer` in [`cvode_continuous_state_advancer.cc`](../../../libs/integrators/src/cvode_continuous_state_advancer.cc) constructs the CVODE backend with `CV_BDF` and fixes the maximum order to either 2 or 5. Maximum orders 2 and 5 correspond to two method options of the public configuration. The map from the complete $`[q;v;z]`$ state to the system right-hand side is `SystemRhsBridge::CalcTimeDerivatives`, cited in section 1.1. Dense output is supplied by CVODE's history polynomial over the most recent internal step.
+`CvodeContinuousStateAdvancer` in [`cvode_continuous_state_advancer.cc`](../../../libs/integrators/src/cvode_continuous_state_advancer.cc) constructs the CVODE backend with `CV_BDF` and fixes the maximum order to either 2 or 5. Maximum orders 2 and 5 correspond to two method options of the public configuration. The map from the complete $`[q;v;z]`$ state to the system right-hand side is `SystemRhsBridge::CalcTimeDerivatives`, cited in section 1.1. Dense output is supplied by CVODE's history polynomial over the most recent internal step. When the system has constraints, the endpoint of every internal step also receives the correction of section 7; the same holds for Radau5.
 
 ## 3. Radau5: three-stage fifth-order Radau IIA
 
@@ -435,7 +435,7 @@ where $`\pi_i`$, $`\sigma_i`$ and $`\zeta_k`$ are the position-correction, coord
 
 Each scale has the units of the quantity it measures. For the mechanical coordinates, the correction scales refer to $`q`$ and $`s=\dot q`$, while the residual scales and reference magnitudes refer to the coordinate acceleration $`b`$. Translation, angle and quaternion coordinates have separate scales. Quaternion scales are multiplied by the stored norm of the corresponding block at the last successful initialization. For an internal variable, the residual in section 4.2 is the state increment minus the trapezoidal approximation to the integral of its rate. Thus the correction scale, residual scale and reference magnitude for each $`z_k`$ all have the units of $`z_k`$.
 
-When the iteration limit is reached without acceptance, the attempt is rejected and handled by section 4.5. A singular difference matrix, non-finite values and failures of the right-hand side or projection evaluations are not recoverable.
+When the iteration limit is reached without acceptance, the attempt is rejected and handled by section 4.5. A singular difference matrix, non-finite values and failures of the right-hand side or projection evaluations are not recoverable; for systems with constraints there are exceptions, see section 7.3.
 
 ### 4.4 Endpoint projection
 
@@ -451,18 +451,20 @@ The position is rescaled to the reference norm. The coordinate velocity is first
 
 If projection changes the candidate, reevaluate $`B`$ and $`G`$ at the projected endpoint. Otherwise retain the derivatives from the last residual evaluation. The values $`b_1`$ and $`g_1`$ carried into the next step are always $`B`$ and $`G`$ at the accepted endpoint. The residual scales bound the difference between the acceleration unknown and $`B`$ only before projection. The endpoint state determines $`G`$ directly.
 
+When the system has constraints, the endpoint projection also includes the correction of section 7: after the quaternions have been restored to their reference norms, the positions and generalized velocities are corrected onto the constraints, and the velocities are then mapped back to coordinate velocities. Every coordinate block may change in this case.
+
 ### 4.5 Bounded step recovery
 
-Let the nominal step $`H`$ also be the maximum step. An attempt is rejected only when the core's own Newton iteration reaches its limit, with these rules:
+Let the nominal step $`H`$ also be the maximum step. An attempt is rejected when the core's own Newton iteration reaches its limit; without constraints this is the only case, and with constraints the cases of section 7.3 are added. The rules are:
 
 - A rejected attempt of step $`h`$ is retried from the same accepted endpoint with $`h/2`$; the accepted state, endpoint derivatives, projection reference and scales are unchanged.
-- A retry step may not fall below $`H/1024`$; if the next retry would, the advance ends with a nonlinear convergence failure.
+- A retry step may not fall below $`H/1024`$; if the next retry would, the advance fails.
 - After every two consecutive accepted and published substeps, the planned step doubles, up to $`H`$.
 - After a step change, the time grid is rebuilt from the current accepted endpoint; see section 6.1.
 - A short step imposed by a genuine stop boundary is first attempted with the actual remaining time and may be below the floor; its success counts toward consecutive successes but does not set the planned step to that short step.
 - A successful synchronization restores the planned step to $`H`$.
 
-Each retry solves the same endpoint equations of section 4.2 with the actual step size and applies the same endpoint projection after convergence; recovery does not change the discretization formulas. The properties in section 4.6 remain subject to their stated conditions. The mechanism responds only to nonlinear solution failure; it estimates no local truncation error and does not adjust steps on such an estimate. It is not error adaptivity and gives no global accuracy guarantee.
+Each retry solves the same endpoint equations of section 4.2 with the actual step size and applies the same endpoint projection after convergence; recovery does not change the discretization formulas. The properties in section 4.6 remain subject to their stated conditions. The mechanism responds only to an attempt that cannot be completed; it estimates no local truncation error and does not adjust steps on such an estimate. It is not error adaptivity and gives no global accuracy guarantee.
 
 ### 4.6 Mathematical properties and conditions of applicability
 
@@ -596,13 +598,57 @@ Both methods build endpoint times from a grid origin $`t_{\mathrm a}`$ and an in
 
 ### 6.2 Sampling interpolation
 
-Sample times do not become integration stops. Samples inside an interval are linear interpolations, component by component, of the accepted physical states at its two ends. A quaternion block first normalizes both ends, flips one of them if necessary so that both lie in the same hemisphere, interpolates linearly, normalizes and multiplies by the reference norm. The two ends of the interval are copied exactly. Interpolation evaluates no right-hand side and changes neither the method history nor the work counts.
+Sample times do not become integration stops. Samples inside an interval are linear interpolations, component by component, of the accepted physical states at its two ends. A quaternion block first normalizes both ends, flips one of them if necessary so that both lie in the same hemisphere, interpolates linearly, normalizes and multiplies by the reference norm. The two ends of the interval are copied exactly. Interpolation evaluates no right-hand side and changes neither the method history nor the work counts. With constraints, an interpolated sample does not in general satisfy them, see section 7.4.
 
 ### 6.3 Initialization and synchronization
 
 At initialization the coordinate velocity of each quaternion block must be orthogonal to the stored quaternion. On initialization or explicit synchronization, both methods take the supplied quaternions as projection references and reevaluate $`B`$ and $`G`$ with the supplied state and inputs. Newmark expands the quaternion scales using the new reference norms and restores the planned step size to $`H`$. Zhai clears its two-step history and uses the startup formula on the next step.
 
-## 7. Method comparison and source map
+## 7. Step-end correction of systems with constraints
+
+### 7.1 What is corrected
+
+When the system has [closed-chain constraints](../multibody_dynamics/CLOSED_CHAIN_CONSTRAINTS.en.md), the constraint chapter below, the $`\dot v`$ of the right-hand side is the constrained acceleration, and neither the constraints nor the multipliers add state components. The equation of section 1.1 is still a first-order ordinary differential equation, and the discrete formulas of all methods stay the same. The right-hand side, however, only upholds the acceleration equations of the constraints, or under redundancy the independent combinations chosen from them, and has no term that makes errors of position and velocity decay, so the errors that discretization introduces may accumulate step by step (Section 6.1 of the constraint chapter). The endpoint of every internal step is therefore corrected: the positions are closed onto the constraints, the velocities are projected onto compatible velocities, and the internal variables are left unchanged.
+
+Let $`\mathcal P`$ denote this correction. If the endpoint computed by the method is $`\tilde y_{n+1}`$, the accepted endpoint is
+
+```math
+y_{n+1}=\mathcal P\left(\tilde y_{n+1}\right),
+\qquad
+\delta_{n+1}=y_{n+1}-\tilde y_{n+1},
+```
+
+and the next step starts from $`y_{n+1}`$. Away from singular positions, if the starting state and the history values used in this step are taken from the exact solution, the correction $`\delta_{n+1}`$ does not exceed the order of the local error; Section 6.4 of the constraint chapter describes its effect on the accuracy over a whole motion. The step is accepted only if its endpoint also passes the checks of Section 6.5 of the constraint chapter.
+
+### 7.2 Its place in each method
+
+- **BDF.** The correction is found after the nonlinear solution has converged and before the error test, in the [projection step](https://sundials.readthedocs.io/en/latest/cvode/Mathematics_link.html#ivps-with-constraints) that CVODE carries out in every internal step; the error test still uses the estimate from before the correction. When the step is accepted, $`\delta_{n+1}`$ is added, with the coefficients of the various orders, to the history polynomial of the method. It thereby affects the predictions, step sizes and orders that follow, and the dense output over this step comes from the corrected polynomial.
+- **Radau5.** The correction is made after the error test has been passed. With $`\theta\in[0,1]`$ the position within the step and $`u(\theta)`$ the collocation polynomial that ends at $`\tilde y_{n+1}`$, the dense output becomes $`u(\theta)+\theta\,\delta_{n+1}`$, from which the starting values of the next step's stages are extrapolated as well.
+- **Newmark.** The correction is made after the Newton iteration has converged and is part of the endpoint projection of section 4.4; when it changes the endpoint, $`B`$ and $`G`$ are reevaluated.
+- **Zhai.** The correction is made after the explicit update and before $`B`$ and $`G`$ are evaluated at the endpoint; it too is part of the endpoint projection. Both coordinate-form methods keep the corrected endpoint and its derivatives as the history of the next step.
+
+### 7.3 When the correction cannot be completed
+
+When a step goes too far or comes near a singular position of the constraints, its endpoint may not close or may fail the checks; at a trial state far from the constraints, the right-hand side may also be unable to determine the constraint forces. A shorter step brings the trial states nearer to the beginning of the step, so the first three methods try again with a shorter one. While a difference matrix is being formed, the constraint forces may also be impossible to determine at a perturbed state.
+
+The table below is limited to cases in which the constraint forces cannot be determined, or the endpoint cannot be closed or fails the checks. When the iteration of the track projection inside the right-hand side does not converge, BDF and Radau5 also proceed as in the table; Newmark does so only for systems with constraints. Other failures, such as a force law or a geometric calculation leaving its domain, are not a reason to try again.
+
+| Method | Failure at a trial state or in the step-end correction | Failure in forming the difference matrix |
+|---|---|---|
+| BDF | CVODE shortens the step; for systems with constraints the minimum internal step is $`10^{-12}\ \mathrm{s}`$ | The same |
+| Radau5 | The step is halved | The perturbation is divided by ten, in at most four further attempts |
+| Newmark | The step is halved, with the lower limit and the recovery of section 4.5 | The same |
+| Zhai | The step is fixed; there is no second attempt | No difference matrix is used |
+
+When the right-hand side cannot be found at an endpoint already accepted, a shorter step is of no use and the advance fails.
+
+If in the end the advance cannot continue because of the constraints and the last accepted position is already near a singular position, the advance ends there and the motion completed so far is retained; the criterion is in Section 6.5 of the constraint chapter. This also holds for the Zhai method, which makes no second attempt. When the advance cannot continue for any other reason, it is treated as failed.
+
+### 7.4 Samples within a step
+
+The methods ensure that the endpoints of internal steps satisfy the constraints. Samples within a step, obtained from dense output or from the interpolation of section 6.2, do not in general satisfy them; the departure depends on how accurately the interpolation follows the motion. Where samples that satisfy the constraints are needed, the same closure and projection are applied separately to the positions and velocities read out, and the internal variables stay as they are. These changes are not written back to the history of the method and do not affect the integration itself.
+
+## 8. Method comparison and source map
 
 | Method | Basic equation | Main order | Implicitness | Stability | History structure |
 |---|---|---:|---|---|---|
@@ -624,4 +670,5 @@ The orders and stability properties in the table apply to the underlying schemes
 | Bounded step recovery | `NewmarkRecoveryStepPolicy` in [`coordinate_step_policy.h`](../../../libs/integrators/src/coordinate_step_policy.h) |
 | Zhai regular and self-starting steps | `AdvanceOneStep` in the `ZhaiCore` implementation, [`zhai_core.cc`](../../../libs/integrators/src/zhai_core.cc) |
 | Time grid, stop steps, publication, sampling and synchronization | `ChooseStep`, `Advance`, `CopyDenseState` and `Reinitialize` of `BasicCoordinateAdvancerImplementation` in [`basic_coordinate_advancer.h`](../../../libs/integrators/src/basic_coordinate_advancer.h); the endpoint-time criteria in [`coordinate_step_time.h`](../../../libs/integrators/src/coordinate_step_time.h) |
+| Step-end correction and the handling of its failures | `CompiledSystemPlan::CorrectStepEnd` in [`compiled_system_plan.cc`](../../../libs/system_assembly/src/compiled_system_plan.cc); `CalcStepEndCorrection` and `IsRecoverableFailure` of `SystemRhsBridge` in [`system_rhs_bridge.cc`](../../../libs/integrators/src/system_rhs_bridge.cc); `StepEndCorrector` of the Radau5 core in [`radau5_core.cc`](../../../external/radau5/src/radau5_core.cc) |
 | Public method configuration | `NewmarkConfiguration` and `ZhaiConfiguration` in [`mechanical_integration_configuration.h`](../../../libs/integrators/include/orvd/integrators/mechanical_integration_configuration.h); `SystemIntegrationConfiguration` in [`system_integration_configuration.h`](../../../libs/integrators/include/orvd/integrators/system_integration_configuration.h) |

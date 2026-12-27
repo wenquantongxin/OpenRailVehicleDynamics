@@ -110,6 +110,20 @@ R_{AC}=R_{IA}^{\mathsf T}R_{IC}.
 
 最后一个等号来自 $`\mathbf d_I\cdot(\boldsymbol\omega_A\times\mathbf d_I)=0`$。长度变化率既可由两安装点的惯性速度差求得，也可由参考架内相对速度求得。
 
+### 2.6 弹性变形的速率
+
+由两端相对位置或姿态决定的弹性力，各有一个变形度量。记 $`\mathbf a_i=R_{IA}\mathbf e_i`$、$`\mathbf c_i=R_{IC}\mathbf e_i`$，度量及其变化率为
+
+| 弹性力 | 变形度量 | 变化率 |
+|---|---|---|
+| 三向平动元件与参考架衬套，沿 A 的第 $`i`$ 轴 | $`d_{A,i}`$ | $`u_{A,i}=\mathbf a_i\cdot(\mathbf v_{Co}-\mathbf v_{Ao})+(\mathbf a_i\times\mathbf d_I)\cdot\boldsymbol\omega_A`$ |
+| 点对点弹簧 | $`l`$ | $`\dot l=\mathbf e_I\cdot(\mathbf v_{Co}-\mathbf v_{Ao})`$ |
+| 侧滚力偶 | $`(R_{AC})_{32}=\mathbf a_3\cdot\mathbf c_2`$ | $`(\mathbf c_2\times\mathbf a_3)\cdot(\boldsymbol\omega_C-\boldsymbol\omega_A)`$ |
+
+各变化率都是两端速度与角速度的线性函数，两端的运动又是广义速度 $`v`$ 的线性函数。每个为正的刚度占一行，合在一起得到只依赖位形的矩阵 $`E(q)`$，$`E(q)v`$ 的各分量就是各弹簧的变形率。侧滚力偶的变形率与它的阻尼所用的相对角速度分量 $`\omega_{rel,A,1}`$ 一般不同；两者对任意的相对角速度都相等，当且仅当两端的 y 轴同向。
+
+串联元件的弹簧变形由内力状态决定，不由两端的位置单独决定，因此不在 $`E(q)`$ 之中。相对速度保持不变时，内力趋于使其导数为零的值，也就是阻尼器在该速度下的力：定轴元件为 $`c\,u_{A,i}`$，点对点元件为它的阻尼律在 $`\dot l`$ 处的值。寻找车辆定常行进的速度时用到这两个结果，见[预载与起动状态的求解](../multibody_dynamics/PRELOAD_AND_RUNNING_START.md)第 4 节。
+
 ## 3. 扳手的施加与换点
 
 ### 3.1 载荷条目与刚体固定点
@@ -277,5 +291,6 @@ R_{AC}=R_{IA}^{\mathsf T}R_{IC}.
 | 端点和力元类型 | `ForceElementEnd`、`VehicleForceElementCollection`，见 [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
 | 相对运动与成对载荷 | `CalcRelativeMotion`、`VehicleForcePlan::CalcAppliedForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 位姿、相对空间速度与作用点 | `MultibodyModel` 的相应查询，见 [multibody_model.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
+| 弹性变形的速率 $`E(q)`$ 与串联元件的稳态内力 | `VehicleForcePlan::CalcElasticDeformationJacobian`、`VehicleForcePlan::CalcSteadySeriesForces`，见 [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
 | 扳手表示 | `AppliedBodyWrench`，见 [multibody_applied_forces.h](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
 | 完整状态导数 | `CompiledSystemPlan::CalcStateTimeDerivatives`，见 [compiled_system_plan.cc](../../../libs/system_assembly/src/compiled_system_plan.cc) |
