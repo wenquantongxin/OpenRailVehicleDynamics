@@ -1,6 +1,8 @@
 #include "project_run_records.h"
 
+#include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -40,6 +42,17 @@ vehicle_simulation::PassiveSimulationInputs ProjectRunInputs(
         inputs.wheel_rail.emplace(contact->wheel.profile.identifier(), contact->rail_profile_identifier,
                                   contact->computation.contact_strategy_identifier);
     return inputs;
+}
+
+void ShortenRunAtConstraintStop(configuration::SimulationSampleClock& clock,
+                                vehicle_simulation::PassiveSimulationInputs& inputs,
+                                std::size_t output_count, const std::string& reason) {
+    if (output_count < 2) throw std::runtime_error(reason);
+    auto& settings = inputs.settings;
+    settings.duration_nanoseconds =
+        static_cast<std::int64_t>(clock.TargetTimeNanoseconds(output_count - 1));
+    clock = configuration::SimulationSampleClock(settings.duration_nanoseconds,
+                                                 settings.sample_period_nanoseconds);
 }
 
 vehicle_simulation::PassiveContactObservationPlan ProjectContactObservations(

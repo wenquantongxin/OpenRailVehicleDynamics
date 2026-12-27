@@ -221,6 +221,44 @@ def main():
             (f"fields:{sample}:{interface}", "inputs", 1) for sample in listed for interface in range(8)]
         assert not any(any(work.values()) for *_, work in entries)
 
+        # A parallelogram pinned to the world comes to a singular position about 3 ms
+        # into the run. Only the listed samples reached before the stop can be replayed.
+        stopped = json.loads(project.read_text())
+        library = root / "mechanism_library/spring_four_bar/spring_four_bar.vehicle_project.json"
+        bars = json.loads(library.read_text())["model"]
+        linkage = bars["vehicle_definition"]
+        ends = {frame["name"]: frame["position_in_body_frame_meters"] for frame in linkage["fixed_frames"]}
+        ends["rocker_end"]["x"] = ends["crank_end"]["x"]
+        ends["coupler_end"]["x"] = ends["rocker_pivot"]["x"]
+        linkage["point_to_point_linear_spring_dampers"] = []
+        for joint in bars["initial_state"]["revolute_joints"]:
+            sign = -1 if joint["joint_name"] == "coupler_bearing" else 1
+            joint.update(position_radians=sign * 0.04, angular_rate_radians_per_second=-sign * 12)
+        stopped["model"]["subsystems"].append({"name": "linkage", "model": bars})
+        short_project = scratch / "short.vehicle_project.json"
+        short_project.write_text(json.dumps(stopped))
+        for keep in ([0, 1], []):
+            into = scratch / f"short_{len(keep)}"
+            selection = scratch / "field_samples.txt"
+            selection.write_text(" ".join(map(str, [*keep, samples - 1])))
+            run = subprocess.run([command, short_project, root, scratch / "recording.json",
+                                  str(SPEED), into, selection], capture_output=True, text=True)
+            assert run.returncode == 0, run.stderr
+            info = json.loads((into / "metadata.json").read_text())
+            count, period = info["sample_count"], settings["sample_period_nanoseconds"]
+            assert 2 <= count < samples and info["terminal_time_nanoseconds"] == (count - 1) * period
+            stop = info["stopped_by_constraints"]
+            assert "singular position" in stop["reason"] and "coupler_pin" in stop["reason"]
+            assert (count - 1) * period * 1e-9 <= stop["accepted_time_seconds"] < count * period * 1e-9
+            assert (into / "COMPLETE").read_text() == f"{count} samples\n"
+            assert len(read_table(into / "continuous_states.tsv")) == count
+            grids = read_table(into / "contact_rs_patch_field_grids.tsv")
+            assert {int(row["sample_index"]) for row in grids} == set(keep)
+            lines = (into / "contact_rs_problems.txt").read_text().splitlines()
+            assert any(line.startswith("wheel ") for line in lines)
+            assert [line.split()[1] for line in lines if line.startswith("call ")] == [
+                f"fields:{sample}:{wheel}" for sample in keep for wheel in range(8)]
+
         # Recording the field samples without a list of them is refused.
         refused = subprocess.run([command, project, root, scratch / "recording.json", str(SPEED),
                                   scratch / "refused"], capture_output=True, text=True)

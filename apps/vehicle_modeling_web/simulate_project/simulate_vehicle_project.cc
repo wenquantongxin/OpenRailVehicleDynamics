@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <chrono>
-#include <cstdint>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -192,19 +192,15 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
     auto sampled_states = integration.Advance(clock.terminal_time_seconds(), samples.times_seconds, report_step);
     const auto& stopped = integration.stopped_by_constraints();
     if (stopped) {
-        // What was reached is published as the run of a shorter duration: up to the last time of
-        // the output clock among the samples that came back.
+        // Playback frames between output samples do not extend the output clock.
         const auto reached = std::ranges::count_if(samples.output_columns, [&](std::size_t column) {
             return column < static_cast<std::size_t>(sampled_states.cols());
         });
-        if (reached < 2) throw std::runtime_error(*stopped);
+        simulate_project::ShortenRunAtConstraintStop(
+            clock, inputs, static_cast<std::size_t>(reached), *stopped);
         std::cerr << *stopped << '\n';
         WriteProgress({{"phase", "advance"}, {"accepted_time_seconds", context->time_seconds()},
                        {"stopped_by_constraints", *stopped}});
-        inputs.settings.duration_nanoseconds = static_cast<std::int64_t>(
-            clock.TargetTimeNanoseconds(static_cast<std::uint64_t>(reached - 1)));
-        clock = configuration::SimulationSampleClock(inputs.settings.duration_nanoseconds,
-                                                     settings.sample_period_nanoseconds);
         samples = vehicle_simulation::MakePlaybackSamplingTimes(
             clock, settings.frame_period_nanoseconds);
         sampled_states.conservativeResize(Eigen::NoChange,

@@ -98,11 +98,11 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     if (!stated.track)
         throw std::invalid_argument("the project has no track");
     const auto& settings = stated.simulation;
-    const cfg::SimulationSampleClock clock(settings.duration_nanoseconds,
-                                           settings.sample_period_nanoseconds);
-    const auto field_samples = field_samples_file
-                                   ? FieldSamples(*field_samples_file, clock.sample_count())
-                                   : std::vector<std::size_t>{};
+    cfg::SimulationSampleClock clock(settings.duration_nanoseconds,
+                                     settings.sample_period_nanoseconds);
+    auto field_samples = field_samples_file
+                             ? FieldSamples(*field_samples_file, clock.sample_count())
+                             : std::vector<std::size_t>{};
     auto input = project::ResolveProjectAssemblyInput(
         {project::ProjectModel(stated),
          project::ProjectRun(stated, project::RequireProjectGravity(stated)),
@@ -137,7 +137,7 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     const auto& assembled = *scene.vehicle_system;
     auto& context = *scene.initial_context;
 
-    const auto times = clock.MakeSampleTimesSeconds();
+    auto times = clock.MakeSampleTimesSeconds();
     Eigen::VectorXd initial(assembled.system().continuous_state_size());
     assembled.system().CopyContinuousState(context, initial);
     auto inputs = orvd::simulate_project::ProjectRunInputs(stated, start, project_file, data_root);
@@ -169,7 +169,16 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
             next_report = now + kProgressPeriod;
         }
     });
-    if (records_advance)
+    if (const auto& stopped = integration.stopped_by_constraints()) {
+        orvd::simulate_project::ShortenRunAtConstraintStop(
+            clock, inputs, static_cast<std::size_t>(states.cols()), *stopped);
+        std::cerr << *stopped << '\n';
+        times.resize(clock.sample_count());
+        field_samples.erase(std::ranges::lower_bound(field_samples, clock.sample_count()),
+                            field_samples.end());
+    }
+    // If no listed sample was reached, no wheel will close the record during replay.
+    if (records_advance || (records_field_samples && field_samples.empty()))
         record->Finish();
     std::cerr << "observing " << times.size() << " samples\n";
     const auto observations =
