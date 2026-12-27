@@ -54,8 +54,8 @@
 
 **反力不一定唯一。** [冗余](../multibody_constraints/README.md#冗余)的约束可以用不止一种方式分担同一组载荷而不改变运动。有约束声明允许冗余时，观测比较不同的分担方式，给每个反力分量标明它是否唯一，见[结果目录](#结果目录)。
 
-**推进可能提前停止。** 积分器会[在奇异位置附近停下](../integrators/README.md#带约束的系统)。此时 `Advance` 仍按上述方法闭合已经取得的样本，然后正常返回，只含已经到达的各采样时刻，不另加停下的端点；`stopped_by_constraints()` 给出原因。接受态停在最后一个成功内步的端点，继续推进前须先调用 `Synchronize`。
-已取得的样本怎样处置由调用方决定。运行工程的两个程序，即[工程仿真程序](../../apps/vehicle_modeling_web/README.md#运行与结果)与[非 Hertz 接触仿真程序](../../apps/non_hertzian_contact_simulation/README.md)，在初始时刻之外至少到达一个输出时刻时，以最后到达的输出时刻为终点，照常观测与归档；否则报告失败，不发布结果。
+**推进可能提前停止。** 积分器会[在奇异位置附近停下](../integrators/README.md#带约束的系统)。到不了停靠时刻，`Advance` 便作为推进失败抛出。能够利用半程结果的调用方改用 `AdvanceAsFarAsConstraintsAllow`：它按上述方法闭合已经取得的样本，然后正常返回，只含已经到达的各采样时刻，不另加停下的端点；`stopped_by_constraints()` 给出原因。两种情形下，接受态都停在最后一个成功内步的端点，继续推进前须先调用 `Synchronize`。
+半程的样本怎样处置由调用方决定。运行工程的两个程序，即[工程仿真程序](../../apps/vehicle_modeling_web/README.md#运行与结果)与[非 Hertz 接触仿真程序](../../apps/non_hertzian_contact_simulation/README.md)，采用后一种：在初始时刻之外至少到达一个输出时刻时，以最后到达的输出时刻为终点，照常观测与归档；否则报告失败，不发布结果。
 
 ## 结果目录
 
@@ -133,7 +133,7 @@
 
 - 结果目录的目标已存在时，`SimulationResultDirectory` 抛 `std::invalid_argument`；`.partial` 目录建不出来时抛 `std::runtime_error`。未发布的目录在对象析构时被清除。
 - 写文件失败时，流的异常照原样传出，结果不发布。
-- 构造、推进或同步失败时，`VehicleIntegration` 先把失败交给调用方给出的记录函数，再把原异常抛出；被接受的上下文停在最后一次写回的端点。因约束而提前停止不是失败，不留失败记录。
+- 构造、推进或同步失败时，`VehicleIntegration` 先把失败交给调用方给出的记录函数，再把原异常抛出；被接受的上下文停在最后一次写回的端点。因约束而提前停止时，`Advance` 也是如此；`AdvanceAsFarAsConstraintsAllow` 正常返回，不留失败记录。
 - 样本的闭合在接受态写回之后进行，它若失败，按推进失败记录并抛出，接受态却已前进，不会退回。重试之前应读取接受态的实际时刻。
 - 随库提供的记录函数写不出失败记录时，只在标准错误上报告，不掩盖原来的失败；调用方自备的记录函数须自己处理其中的异常。
 - 读结果时，打不开的 `metadata.json` 或数据表抛 `std::runtime_error`；窗口的时刻颠倒或像素宽度为零、表中有读不成数的单元，抛 `std::invalid_argument`。

@@ -124,6 +124,18 @@ void VehicleIntegration::Capture() {
 Eigen::MatrixXd VehicleIntegration::Advance(
     double stop, std::span<const double> sample_times,
     const std::function<void(double)>& on_accepted_step) {
+    return AdvanceAndSample(stop, sample_times, on_accepted_step, false);
+}
+
+Eigen::MatrixXd VehicleIntegration::AdvanceAsFarAsConstraintsAllow(
+    double stop, std::span<const double> sample_times,
+    const std::function<void(double)>& on_accepted_step) {
+    return AdvanceAndSample(stop, sample_times, on_accepted_step, true);
+}
+
+Eigen::MatrixXd VehicleIntegration::AdvanceAndSample(
+    double stop, std::span<const double> sample_times,
+    const std::function<void(double)>& on_accepted_step, bool constraints_may_stop_it) {
     try {
         if (!advancer_) {
             integrators::RequireValidStateSampleTimes(accepted_.time_seconds(), stop, sample_times);
@@ -141,6 +153,7 @@ Eigen::MatrixXd VehicleIntegration::Advance(
                 states = advancer_->AdvanceToWithDenseStateSamples(stop, sample_times,
                                                                    on_accepted_step);
             } catch (integrators::AdvanceStoppedByConstraints& stopped) {
+                if (!constraints_may_stop_it) throw;
                 stopped_by_constraints_ = stopped.what();
                 states = std::move(stopped.state_samples);
             }

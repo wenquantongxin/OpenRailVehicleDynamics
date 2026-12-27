@@ -647,6 +647,38 @@ def verify_constraints(command, root, scratch):
     check_project_scene(output, project, ends_at_accepted_endpoint=False)
 
 
+def verify_tool_stopped_by_constraints(reference_cli, root, scratch):
+    """Two rods couple the wheelsets of a bogie, with cranks opposite each other and not at right angles: as the
+    wheels roll, the rods come to lie in one line. A tool that needs the whole run publishes nothing and says why."""
+    assets = root / "vehicle_library/gz18"
+    vehicle = read_json(assets / "vehicle_definition.json")
+    pins = {"upper": -0.1, "lower": math.pi - 0.1}
+    for end in ("leading", "trailing"):
+        for pin, angle in pins.items():
+            vehicle["fixed_frames"].append({
+                "name": f"{end}_{pin}_pin", "body_name": f"front_{end}_wheelset",
+                "position_in_body_frame_meters": {"x": 0.2 * math.cos(angle), "y": 0.0, "z": 0.2 * math.sin(angle)},
+                "rotation_in_body_frame": {"form": "aligned_with_body"}})
+    vehicle["constraints"] = [
+        {"kind": "distance", "name": f"{pin}_rod", "first_frame_name": f"leading_{pin}_pin",
+         "second_frame_name": f"trailing_{pin}_pin", "distance_meters": 2.5, "may_be_redundant": False}
+        for pin in pins]
+    definition, output = scratch / "coupled_wheelsets.json", scratch / "coupled-wheelsets"
+    write_json(definition, vehicle)
+    result = subprocess.run(
+        [reference_cli, definition, assets / "startup_states/moving_startup_60kmh.json",
+         root / "track_library/geometries/straight_level_2000m.json", root, "aar6_irregularity", output,
+         "10000000", "500000"], capture_output=True, text=True)
+    assert result.returncode == 1 and not output.exists(), result
+    assert not Path(f"{output}.partial").exists(), result
+    failure = read_json(Path(f"{output}.failure_result.json"))
+    message = failure["original_message"]
+    assert failure["failure_stage"] == "advance" and not failure["completed"], failure
+    assert "singular position" in message and message in result.stderr, failure
+    assert "'upper_rod distance'" in message and "'lower_rod distance'" in message, failure
+    assert 2e-3 < failure["last_public_accepted_time_seconds"] < 3e-3, failure
+
+
 def compare_metadata(expected, actual, project_file):
     for key in ("completed", "sample_count", "terminal_time_nanoseconds", "sample_period_nanoseconds",
                 "vehicle_name", "mechanical_definition_identifier", "load_condition_identifier",
@@ -886,6 +918,7 @@ def main():
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         verify_constraints(command, root, scratch)
+        verify_tool_stopped_by_constraints(gz18, root, scratch)
         verify_vertical_rack(command, reader, template, root, scratch)
         verify_tyre_tolerance_and_state_columns(command, reader, template, root, scratch)
         curve = "r300_centerline_superelevation_1100m"

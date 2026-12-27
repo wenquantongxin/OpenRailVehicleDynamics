@@ -162,13 +162,15 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     // replay after.
     if (records_advance)
         record->Start();
-    auto states = integration.Advance(clock.terminal_time_seconds(), times, [&](double accepted) {
+    const auto report_step = [&](double accepted) {
         if (const auto now = std::chrono::steady_clock::now(); now >= next_report) {
             std::cerr << "advanced to " << accepted << " s of " << clock.terminal_time_seconds()
                       << " s\n";
             next_report = now + kProgressPeriod;
         }
-    });
+    };
+    auto states = integration.AdvanceAsFarAsConstraintsAllow(clock.terminal_time_seconds(), times,
+                                                             report_step);
     if (const auto& stopped = integration.stopped_by_constraints()) {
         orvd::simulate_project::ShortenRunAtConstraintStop(
             clock, inputs, static_cast<std::size_t>(states.cols()), *stopped);

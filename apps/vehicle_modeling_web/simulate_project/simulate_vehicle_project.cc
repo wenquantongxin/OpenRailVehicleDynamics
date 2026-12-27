@@ -189,7 +189,8 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
             next_update = now + std::chrono::milliseconds(250);
         }
     };
-    auto sampled_states = integration.Advance(clock.terminal_time_seconds(), samples.times_seconds, report_step);
+    auto sampled_states = integration.AdvanceAsFarAsConstraintsAllow(
+        clock.terminal_time_seconds(), samples.times_seconds, report_step);
     const auto& stopped = integration.stopped_by_constraints();
     if (stopped) {
         // Playback frames between output samples do not extend the output clock.

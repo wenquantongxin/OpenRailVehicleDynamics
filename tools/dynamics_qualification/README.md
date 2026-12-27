@@ -154,6 +154,8 @@ floating-point compilation remains required.
 A construction, advance or synchronization failure publishes the sibling
 `OUTPUT.failure_result.json` with the stage, requested target, last public
 accepted time, configuration, original exception and available work/timings.
+This also applies when constraints in the vehicle or consist cause the advance to
+stop near a singular position.
 Unavailable statistics are not filled with zeros. Results are never overwritten;
 a failed run publishes neither `COMPLETE` nor a partial successful trajectory.
 Failure-reporting errors do not replace the original exception.

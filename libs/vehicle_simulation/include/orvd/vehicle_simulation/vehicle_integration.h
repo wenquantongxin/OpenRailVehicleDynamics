@@ -89,13 +89,24 @@ class VehicleIntegration final {
     /// Returns one column per sample time. With an empty state, progress follows
     /// those times and the accepted context reaches stop without numerical work.
     ///
-    /// A system with constraints has to start on them. Where it stops near a
-    /// singular position, only the samples reached come back, and
-    /// stopped_by_constraints() says why. Samples between the ends of steps are
-    /// closed in position and velocity, without a check of the way. The accepted
-    /// context keeps the end of the last step even if closing a sample fails.
+    /// A system with constraints has to start on them. Before they are returned,
+    /// samples between the ends of steps are closed in position and velocity,
+    /// without a check of the way. The accepted context keeps the end of the last
+    /// step even if this fails.
+    ///
+    /// Where the integrator stops near a singular position of the constraints, the
+    /// failure is recorded and AdvanceStoppedByConstraints thrown on. The accepted
+    /// context again keeps the end of the last step, but the samples that the
+    /// exception carries are not closed. Synchronize before advancing again.
     Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times,
                             const std::function<void(double)>& on_accepted_step = {});
+    /// As Advance, but where the integrator stops near a singular position of the
+    /// constraints, the samples reached come back, closed like all others, and no
+    /// failure is recorded. stopped_by_constraints() says why. Synchronize before
+    /// advancing again.
+    Eigen::MatrixXd AdvanceAsFarAsConstraintsAllow(
+        double stop, std::span<const double> sample_times,
+        const std::function<void(double)>& on_accepted_step = {});
     [[nodiscard]] const std::optional<std::string>& stopped_by_constraints() const {
         return stopped_by_constraints_;
     }
@@ -105,6 +116,9 @@ class VehicleIntegration final {
     [[nodiscard]] const IntegrationTimings& timings() const { return timings_; }
 
  private:
+    Eigen::MatrixXd AdvanceAndSample(double stop, std::span<const double> sample_times,
+                                     const std::function<void(double)>& on_accepted_step,
+                                     bool constraints_may_stop_it);
     void Capture();
     void RecordFailure(const char* phase, double target, std::exception_ptr error);
     std::function<void(const IntegrationFailure&)> record_failure_;
