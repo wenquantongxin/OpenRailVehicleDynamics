@@ -86,10 +86,10 @@ test('a field filled in only in part, or with a text that is no number, is point
 });
 
 test('a refusal is shown at the property it names when the form shows it, and at the form otherwise', () => {
-  assert.equal(refusedField(springKind, { subject: null, property: 'end_a', message: 'no' }), 'end_a');
-  assert.equal(refusedField(springKind, { subject: null, property: 'name', message: 'taken' }), 'name');
-  assert.equal(refusedField(springKind, { subject: null, property: null, message: 'no contact record' }), null);
-  assert.equal(refusedField(bodyKind, { subject: null, property: 'carrier_body', message: 'not of this kind' }), null);
+  assert.equal(refusedField(springKind, { subject: null, property: 'end_a', message: 'no', messageZh: null }), 'end_a');
+  assert.equal(refusedField(springKind, { subject: null, property: 'name', message: 'taken', messageZh: null }), 'name');
+  assert.equal(refusedField(springKind, { subject: null, property: null, message: 'no contact record', messageZh: null }), null);
+  assert.equal(refusedField(bodyKind, { subject: null, property: 'carrier_body', message: 'not of this kind', messageZh: null }), null);
 });
 
 test('a rotation is entered as its three angles in radians: sent together when all three are filled in, not at all when none is', () => {

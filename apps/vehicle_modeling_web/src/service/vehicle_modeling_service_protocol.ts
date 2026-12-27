@@ -75,6 +75,8 @@ export interface LocatedMessage {
   subject: PropertySubject | null;
   property: string | null;
   message: string;
+  /** The message in Chinese, where the service has it. */
+  messageZh: string | null;
 }
 
 export type Refusal = LocatedMessage;
@@ -448,6 +450,7 @@ function readLocatedMessage(value: unknown, what: string): LocatedMessage {
     subject: nullable(field(value, 'subject', what), (subject) => readSubject(subject, `${what}.subject`)),
     property: nullable(field(value, 'property', what), (property) => text(property, `${what}.property`)),
     message: text(field(value, 'message', what), `${what}.message`),
+    messageZh: nullable(field(value, 'message_zh', what), (message) => text(message, `${what}.message_zh`)),
   };
 }
 

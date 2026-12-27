@@ -118,9 +118,9 @@ test('a rotation starts from another’s angles and is kept across kinds as a ve
 });
 
 test('a refusal is about the joint when it names an element of the joint kind chosen, and about the body otherwise', () => {
-  const aboutJoint = { subject: { element: { kind: 'kind_hinge', name: 'hinge_c' } }, property: 'end_parent', message: 'a loop' };
+  const aboutJoint = { subject: { element: { kind: 'kind_hinge', name: 'hinge_c' } }, property: 'end_parent', message: 'a loop', messageZh: null };
   assert.equal(refusalAboutJoint(aboutJoint, 'kind_hinge'), true);
   assert.equal(refusalAboutJoint(aboutJoint, 'kind_weld'), false);
   assert.equal(refusalAboutJoint(aboutJoint, null), false);
-  assert.equal(refusalAboutJoint({ subject: { element: { kind: 'kind_body', name: 'body_b' } }, property: null, message: 'named' }, 'kind_hinge'), false);
+  assert.equal(refusalAboutJoint({ subject: { element: { kind: 'kind_body', name: 'body_b' } }, property: null, message: 'named', messageZh: null }, 'kind_hinge'), false);
 });

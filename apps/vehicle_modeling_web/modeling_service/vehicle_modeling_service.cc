@@ -49,11 +49,12 @@
 // Response to a refused command
 //   {"id": <id>, "ok": false,
 //    "error": {"subject": <subject> or null, "property": "<name>" or null,
-//              "message": "<text>"}}
+//              "message": "<text>", "message_zh": "<text>" or null}}
 //   A refused command changes nothing. subject and property name what the
 //   refusal concerns when it concerns them; for add_element, subject is the
 //   element that was to be created. id is null when the line holds no JSON
-//   object with an id.
+//   object with an id. message is in English. message_zh is the same in Chinese,
+//   null for a message that reasons_in_chinese.cc does not have.
 //
 // Values
 //   element        {"kind": "<element kind>", "name": "<slash-separated object address>"}
@@ -574,7 +575,7 @@
 //              "coverage_statements": ["<sentence>", ...]}
 //     Checks the mechanical model, contact declarations and simulation settings. A
 //     faulty project is reported in refusals, never by refusing the command.
-//     Refusals and warnings have the same subject, property and message as a command error.
+//     Refusals and warnings have the same fields as a command error.
 //     Only refusals affect whether the check passes.
 //     coverage_statements says, in words a user can be shown, what the check
 //     covered and what passing means. A mechanically valid revision supplies the preview.
@@ -653,7 +654,8 @@
 //      "error": {"subject": {"element": {"kind": "rigid_body",
 //                                        "name": "carbody"}},
 //                "property": "name",
-//                "message": "an element's name cannot be empty"}}
+//                "message": "an element's name cannot be empty",
+//                "message_zh": null}}
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -697,6 +699,7 @@
 #include "orvd/vehicle_project_editing/vehicle_project_subject_edit_refusal.h"
 #include "orvd/vehicle_project_editing/vehicle_project_subject_properties.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
+#include "reasons_in_chinese.h"
 
 namespace {
 
@@ -1322,9 +1325,11 @@ Json EncodeModelTree(const VehicleProject& project, const AssetCatalogue& assets
 
 Json EncodeLocatedMessage(const std::optional<PropertySubject>& subject,
                           const std::optional<std::string>& property, std::string_view message) {
+    const auto chinese = orvd::vehicle_modeling_service::ReasonInChinese(message);
     return Json{{"subject", subject ? EncodeSubject(*subject) : Json(nullptr)},
                 {"property", property ? Json(*property) : Json(nullptr)},
-                {"message", std::string(message)}};
+                {"message", std::string(message)},
+                {"message_zh", chinese ? Json(*chinese) : Json(nullptr)}};
 }
 
 Json EncodeCheckReport(const MechanicalCheckReport& report) {

@@ -199,7 +199,7 @@ test('cancel waits for the answer and keeps either cancellation or publication, 
 
 test('a failed job retains its reason and optional record, and a refused start retains its location', async () => {
   const service = serviceWithTwoVehicles();
-  const refusal = { subject: subject(body), property: 'size_quantity', message: 'a positive size is required' };
+  const refusal = { subject: subject(body), property: 'size_quantity', message: 'a positive size is required', messageZh: null };
   for (const failure_record of [null, '/results/example.failure.json']) {
     const failed: ProjectJob = { ...runningJob, status: 'failed', reason: 'work stopped', failure_record };
     let latest: ProjectJob | null = runningJob;

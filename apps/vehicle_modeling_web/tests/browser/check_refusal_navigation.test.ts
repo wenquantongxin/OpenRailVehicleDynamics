@@ -27,6 +27,7 @@ test('both check lists navigate located refusals and show unlocated reasons as t
     if (fromMenu) assert.deepEqual(await list.getByRole('listitem').allTextContents(), await emptyView.getByRole('listitem').allTextContents());
     const plain = list.getByRole('listitem').filter({ hasText: 'magnitude must be finite and positive' });
     assert.equal(await plain.getByRole('button').count(), 0);
+    assert.match(await plain.innerText(), /重力加速度必须是有限的正数，现在是 0\.000000 m\/s²/);
     await plain.click();
     if (fromMenu) {
       assert.ok(await page.getByRole('button', { name: 'Expand properties 展开属性' }).isVisible());
@@ -39,6 +40,7 @@ test('both check lists navigate located refusals and show unlocated reasons as t
 
     const located = list.getByRole('button', { name: /must be a unit quaternion/ });
     assert.ok((await located.innerText()).includes(`Rigid body 刚体 ${body.body_name}`));
+    assert.match(await located.innerText(), /初始姿态必须是单位四元数/);
     await located.click();
     await page.locator(`[data-element="rigid_body:${body.body_name}"] [aria-current="true"]`).waitFor();
     await page.locator('[data-property="initial_state.rotation_reference_from_body"] input:focus').waitFor();

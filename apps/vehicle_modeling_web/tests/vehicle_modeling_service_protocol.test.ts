@@ -45,11 +45,11 @@ test('an accepted answer carries the session envelope and a refused one the serv
   const accepted = readAnswer({ id: 3, ok: true, revision: 4, can_undo: true, can_redo: false, has_unsaved_changes: true, result: {}, extra: 'ignored' });
   assert.deepEqual(accepted, { ok: true, session: { revision: 4, canUndo: true, canRedo: false, hasUnsavedChanges: true }, result: {} });
   assert.throws(() => readAnswer({ ok: true, revision: 4, can_undo: true, can_redo: false, result: {} }), /has_unsaved_changes is missing/);
-  const refused = readAnswer({ id: 3, ok: false, error: { subject: { element: { kind: 'kind_a', name: 'a' } }, property: 'p', message: 'no' } });
-  assert.deepEqual(refused, { ok: false, refusal: { subject: { element: { kind: 'kind_a', name: 'a' } }, property: 'p', message: 'no' } });
-  const aboutSettings = readAnswer({ id: 4, ok: false, error: { subject: { settings: 'made_up_word' }, property: 'p', message: 'read-only' } });
-  assert.deepEqual(aboutSettings, { ok: false, refusal: { subject: { settings: 'made_up_word' }, property: 'p', message: 'read-only' } });
-  assert.deepEqual(readAnswer({ id: 5, ok: false, error: { subject: null, property: null, message: 'no' } }), { ok: false, refusal: { subject: null, property: null, message: 'no' } });
+  const refused = readAnswer({ id: 3, ok: false, error: { subject: { element: { kind: 'kind_a', name: 'a' } }, property: 'p', message: 'no', message_zh: '不行' } });
+  assert.deepEqual(refused, { ok: false, refusal: { subject: { element: { kind: 'kind_a', name: 'a' } }, property: 'p', message: 'no', messageZh: '不行' } });
+  const aboutSettings = readAnswer({ id: 4, ok: false, error: { subject: { settings: 'made_up_word' }, property: 'p', message: 'read-only', message_zh: null } });
+  assert.deepEqual(aboutSettings, { ok: false, refusal: { subject: { settings: 'made_up_word' }, property: 'p', message: 'read-only', messageZh: null } });
+  assert.deepEqual(readAnswer({ id: 5, ok: false, error: { subject: null, property: null, message: 'no', message_zh: null } }), { ok: false, refusal: { subject: null, property: null, message: 'no', messageZh: null } });
   assert.throws(() => readAnswer({ id: 6, ok: false, error: { element: null, property: null, message: 'no' } }), /subject is missing/);
   assert.throws(() => readAnswer({ ok: true, revision: 4, can_undo: true, result: {} }), /can_redo is missing/);
 });

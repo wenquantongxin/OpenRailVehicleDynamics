@@ -107,9 +107,13 @@ class Service:
         assert response["id"] == self.last_id, response
         if response["ok"]:
             assert set(response) == {"id", "ok", *SESSION_FIELDS, "result"}, response
+            if command == "check":
+                # A reason without Chinese lacks its sentence in reasons_in_chinese.cc.
+                for reason in (*response["result"]["refusals"], *response["result"]["warnings"]):
+                    assert reason["message_zh"], reason
         else:
             assert set(response) == {"id", "ok", "error"}, response
-            assert set(response["error"]) == {"subject", "property", "message"}, response
+            assert set(response["error"]) == {"subject", "property", "message", "message_zh"}, response
             assert response["error"]["message"], response
         return response
 
@@ -133,12 +137,13 @@ def session_of(response):
     return tuple(response[field] for field in SESSION_FIELDS)
 
 
-def require_check_refusal(service, subject, message_fragment, field=None):
+def require_check_refusal(service, subject, message_fragment, field=None, chinese=""):
     report = service.accepted("check")["result"]
     assert not report["passed"], report
     refusal, = report["refusals"]
-    assert message_fragment in refusal["message"], refusal
-    assert refusal == {"subject": subject, "property": field, "message": refusal["message"]}, refusal
+    assert message_fragment in refusal["message"] and chinese in refusal["message_zh"], refusal
+    assert refusal == {"subject": subject, "property": field, "message": refusal["message"],
+                       "message_zh": refusal["message_zh"]}, refusal
 
 
 def is_vector(value):
@@ -634,7 +639,8 @@ def verify_model_tree_and_settings(service_command, gz18, irw):
     assert service.accepted("get_properties", subject=gravity)["result"]["properties"][0][
         "value"] == stated
     service.accepted("set_property", subject=gravity, property=GRAVITY, value=0)
-    require_check_refusal(service, None, "magnitude must be finite and positive")
+    require_check_refusal(service, None, "magnitude must be finite and positive",
+                          chinese="重力加速度必须是有限的正数，现在是 0.000000 m/s²。")
     service.accepted("undo")
 
     wheel = {"settings": "wheel"}
@@ -1534,6 +1540,12 @@ def verify_constraints(service_command, mechanisms, work_directory):
     set_property(rocker, rate, 0.0)
     held = {"held_joints": ["crank_bearing", "rocker_bearing"], "held_free_bodies": [], "preview": False}
     assert "let other velocities follow" in service.refused("close_start_on_constraints", **held)["message"]
+    # A joint named like a reason of its own: the refusal has no Chinese, which could only be a guess.
+    odd = "a' about x repeats joint 'b"
+    set_property(crank, "name", odd)
+    refusal = service.refused("close_start_on_constraints", **{**held, "held_joints": [odd, "rocker_bearing"]})
+    assert odd in refusal["message"] and refusal["message_zh"] is None, refusal
+    service.accepted("undo")
     assert "'coupler' is no joint that moves" in service.refused(
         "close_start_on_constraints", **{**held, "held_joints": ["coupler"]})["message"]
     assert "'crank' is no body that moves freely" in service.refused(

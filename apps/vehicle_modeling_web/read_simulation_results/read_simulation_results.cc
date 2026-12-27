@@ -158,7 +158,8 @@ Json Respond(const std::string& line, std::optional<OpenResult>& opened) {
                 {"result", QueryResult(request, opened)}};
     } catch (const std::exception& error) {
         return {{"id", id}, {"ok", false},
-                {"error", {{"subject", nullptr}, {"property", nullptr}, {"message", error.what()}}}};
+                {"error", {{"subject", nullptr}, {"property", nullptr}, {"message", error.what()},
+                           {"message_zh", nullptr}}}};
     }
 }
 

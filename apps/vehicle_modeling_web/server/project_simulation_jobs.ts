@@ -21,7 +21,7 @@ function serverAnswer(id: unknown, result: unknown): string {
 }
 
 function jobRefusal(id: unknown, message: string): string {
-  return JSON.stringify({ id, ok: false, error: { subject: null, property: null, message } });
+  return JSON.stringify({ id, ok: false, error: { subject: null, property: null, message, message_zh: null } });
 }
 
 const removeTree = (path: string) => rm(path, { recursive: true, force: true }).catch(console.error);

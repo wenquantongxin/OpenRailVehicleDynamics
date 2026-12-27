@@ -1890,6 +1890,13 @@ table.value.curve {
   color: var(--ink1);
 }
 
+/* A reason in Chinese, under the English one. */
+.reason-zh {
+  display: block;
+  font-family: var(--cjk);
+  color: var(--ink1);
+}
+
 /* The session's own notices: no refusal, so no alert colour. */
 .message.notice {
   border-color: var(--line-strong);

@@ -217,7 +217,7 @@ test('a pending cursor read skips intermediate positions and cannot overwrite a 
   hold = true;
   const late = session.setCursor(5);
   await session.selectTable('patches');
-  release({ ok: false, refusal: { subject: null, property: null, message: 'late refusal' } });
+  release({ ok: false, refusal: { subject: null, property: null, message: 'late refusal', messageZh: null } });
   await late;
   assert.equal(session.state.cursorSample, null);
   assert.equal(session.state.sampleError, null);
@@ -231,7 +231,7 @@ test('late curve and catalogue replies cannot replace the latest directory, sele
     if (command === 'open_result' && fields?.result_directory === 'first') return new Promise(resolve => { finishOpening = resolve; });
     if (command === 'read_curves') return new Promise(resolve => { finishSampling = resolve; });
     if (command === 'open_result' && fields?.result_directory === 'missing')
-      return Promise.resolve({ ok: false, refusal: { subject: null, property: null, message: 'missing result' } });
+      return Promise.resolve({ ok: false, refusal: { subject: null, property: null, message: 'missing result', messageZh: null } });
     return send(command, fields);
   });
   const first = session.open('first');

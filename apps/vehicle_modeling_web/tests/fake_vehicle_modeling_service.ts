@@ -156,7 +156,7 @@ export interface FakeSavedProject {
   visualGeometry: unknown;
 }
 
-type Refused = { refused: { subject: unknown; property: unknown; message: string } };
+type Refused = { refused: { subject: unknown; property: unknown; message: string; message_zh: null } };
 
 /** The service's rule for a project name, which the interface never applies: it shows the refusal. */
 const projectName = /^[A-Za-z0-9._-]+$/;
@@ -323,7 +323,7 @@ export class FakeVehicleModelingService {
   }
 
   private refused(message: string, subject: Subject | null = null, property: unknown = null): Refused {
-    return { refused: { subject, property, message } };
+    return { refused: { subject, property, message, message_zh: null } };
   }
 
   private kindOf(kind: string): FakeKind | undefined {
@@ -563,7 +563,7 @@ export class FakeVehicleModelingService {
         const refusals = this.elements.flatMap((each) =>
           Object.entries(each.values)
             .filter(([property, value]) => !isRotation(each.kind, property) && negativeNumbers(value))
-            .map(([property]) => ({ subject: { element: { kind: each.kind, name: each.name } }, property, message: `${each.name}: ${property} is negative` })),
+            .map(([property]) => ({ subject: { element: { kind: each.kind, name: each.name } }, property, message: `${each.name}: ${property} is negative`, message_zh: null })),
         );
         if (refusals.length === 0) this.preview = { project_revision: this.revision, grid_frame: null, path_frames: [], path_extension_lengths_meters: [0, 0], section_frames: [], swept_sections: [], ...this.drawingsOfElements() };
         return this.accepted({ passed: refusals.length === 0, refusals, warnings: [], coverage_statements: ['It covers nothing.'] });

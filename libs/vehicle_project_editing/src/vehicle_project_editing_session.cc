@@ -45,8 +45,7 @@ namespace {
 
 constexpr char kWheelWithoutTargetLoad[] =
     "The target wheel load must be greater than 0. State it, or calculate it with 'Calculate "
-    "preloads'. "
-    "目标轮载必须大于 0。可以自己填写，也可以点“计算预载荷”算出。";
+    "preloads'.";
 
 MechanicalCheckMessage LocateRecord(const configuration::internal::RecordLocation& record,
                                     const char* reason) {

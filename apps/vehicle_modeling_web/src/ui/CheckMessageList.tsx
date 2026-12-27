@@ -14,9 +14,10 @@ export function CheckMessageList(props: {
   const warning = props.level === 'warnings';
   return (
     <ul className={`check-${props.level}`}>
-      {props.messages.map(({ subject, property, message }, index) => {
+      {props.messages.map(({ subject, property, message, messageZh }, index) => {
         const reason = warning ? <>Warning <span lang="zh">提醒</span> · {message}</> : message;
-        if (subject === null) return <li key={index} className={warning ? 'check-warning' : 'message'}>{reason}</li>;
+        const reasonZh = messageZh && <span className="reason-zh" lang="zh">{messageZh}</span>;
+        if (subject === null) return <li key={index} className={warning ? 'check-warning' : 'message'}>{reason}{reasonZh}</li>;
         const element = subjectElement(subject);
         const row = rowPathOfSubject(props.tree, subject)?.at(-1);
         const title = element ? elementKindTitle(props.kinds, element.kind) : row?.title;
@@ -28,12 +29,13 @@ export function CheckMessageList(props: {
           </b>
         );
         const className = warning ? 'check-warning' : 'message refused';
-        if (!row) return <li key={index} className={className}>{location} <span>{reason}</span></li>;
+        if (!row) return <li key={index} className={className}>{location} <span>{reason}</span>{reasonZh}</li>;
         return (
           <li key={index}>
             <button type="button" className={className} onClick={() => props.onShow(subject, property)}>
               {!warning && location}
               <span>{reason}</span>
+              {reasonZh}
             </button>
           </li>
         );

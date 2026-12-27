@@ -50,7 +50,7 @@ test('generate a spectrum, edit its full-width seed and navigate from a warning 
   assert.equal(saved.run.track.irregularity.spectrum.realization_seed, decimal);
 
   await page.getByRole('button', { name: /Check passed/, expanded: false }).getByLabel('Warnings 提醒 1', { exact: true }).waitFor();
-  const warning = (await openMessages(page)).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m/ });
+  const warning = (await openMessages(page)).getByRole('button', { name: /Warning 提醒.*2000 m.*200 m.*在 2000 m 的激励范围内，.*每 200 m 重复一次/ });
   await warning.click();
   await page.locator('[data-property="frequency_count"] input:focus').waitFor();
   await page.locator('[data-subject="sequence/spectrum/components/0"] [aria-current="true"]').waitFor();

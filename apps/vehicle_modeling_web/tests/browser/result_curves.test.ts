@@ -37,6 +37,9 @@ test('a completed cube run opens its height curve and leaves the modelling draft
   await rename(published, moved);
   await page.getByRole('banner').getByRole('button', { name: 'Results 结果', exact: true }).click();
   await page.getByText('Open directory', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Result directory 结果目录' }).fill(join(directory, 'no result'));
+  await page.getByRole('button', { name: 'Open 打开', exact: true }).click();
+  await page.getByText('could not open result metadata').waitFor();
   await page.getByRole('textbox', { name: 'Result directory 结果目录' }).fill(moved);
   const opening = page.waitForResponse((response) => {
     if (!response.url().endsWith('/api/command')) return false;
