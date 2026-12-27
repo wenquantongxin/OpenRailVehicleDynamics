@@ -13,11 +13,11 @@
 
 ## 连续状态与接受态
 
-连续状态按 `[q;v;z]` 排列。内变量 $z$ 先放两类串联元件的内力，后放各轮胎的横向力，每个元件或轮胎占一个分量，单位为 N。
+连续状态按 `[q;v;z]` 排列。内变量 $`z`$ 先放两类串联元件的内力，后放各轮胎的横向力，每个元件或轮胎占一个分量，单位为 N。
 读取状态与写入导数使用同一份 `SystemInternalStateLayout`。查询区间时须区分两种起点。
 
-- `internal_state_layout()` 给出的区间从 $z$ 的首分量算起，同样适用于 $\dot z$。
-- `SystemInstance` 的 `series_spring_damper_force_state_range()` 和 `tyre_lateral_force_state_range()` 给出完整连续状态中的区间，起点已加上 $n_q+n_v$。
+- `internal_state_layout()` 给出的区间从 $`z`$ 的首分量算起，同样适用于 $`\dot z`$。
+- `SystemInstance` 的 `series_spring_damper_force_state_range()` 和 `tyre_lateral_force_state_range()` 给出完整连续状态中的区间，起点已加上 $`n_q+n_v`$。
 
 名义力、关节阻尼和保持输入作为上下文参数单独存储。名义力有两族：三向平动元件的三分量名义力，与点对点迟滞弹簧的标量名义力，各由 `SetNominalForce` 的一个重载写入。
 

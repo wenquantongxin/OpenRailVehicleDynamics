@@ -55,7 +55,7 @@
 
 **常数**（`friction_law` 为 `"constant"`，缺省）。取车辆接触设置中的静摩擦系数。
 
-**随滑动速度下降**（`"patch_exponential"`）。CONTACT-rs 对每个接触斑按其滑动速度取一个摩擦系数，斑内各单元共用。指数公式与缺省求解器的[斑级摩擦律](../../docs/models_and_algorithms/wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.md#33-随滑动速度下降的摩擦系数)相同，式中的 $\mu_0$、$A$、$B$ 取车辆接触设置 `FrictionLaw` 的 `static_coefficient`、`limiting_fraction` 与 `decay_per_meter_per_second`；`FrictionLaw` 的参考速度下限属于缺省求解器，不交给 CONTACT-rs。
+**随滑动速度下降**（`"patch_exponential"`）。CONTACT-rs 对每个接触斑按其滑动速度取一个摩擦系数，斑内各单元共用。指数公式与缺省求解器的[斑级摩擦律](../../docs/models_and_algorithms/wheel_rail_contact/TANGENTIAL_CONTACT_FASTSIM.md#33-随滑动速度下降的摩擦系数)相同，式中的 $`\mu_0`$、$`A`$、$`B`$ 取车辆接触设置 `FrictionLaw` 的 `static_coefficient`、`limiting_fraction` 与 `decay_per_meter_per_second`；`FrictionLaw` 的参考速度下限属于缺省求解器，不交给 CONTACT-rs。
 滑动速度的定义和摩擦系数的下限见 CONTACT-rs 的[由型面标记求解一侧车轮](https://github.com/wenquantongxin/CONTACT-rs/blob/main/docs/extensions/WHEEL_RAIL_MARKERS.md#整斑下降摩擦律)。两个求解器各自确定接触斑和滑动速度，参数相同而摩擦系数不必相同。
 
 有效滚动半径总按静摩擦系数求：轮轨位姿和钢轨偏移相同时，两种摩擦律给出的半径相同。摩擦系数随滑动速度下降时，车轮按这个半径转动，钢轨对车轴的力矩可以不为零。

@@ -8,34 +8,34 @@ The bushing connects attachment frames on two bodies and defines three-axis tran
 
 The origins of reference frame A and opposite frame C are the attachment points. Let
 
-$$
+```math
 \mathbf d_A=R_{IA}^{\mathsf T}(\mathbf p_C-\mathbf p_A),\qquad
 \mathbf u_A=\dot{\mathbf d}_A
 =R_{IA}^{\mathsf T}
 (\mathbf v_{Co}-\mathbf v_{Ao}-\boldsymbol\omega_A\times\mathbf d_I),
-$$
+```
 
-$$
+```math
 \boldsymbol\omega_{rel,A}
 =R_{IA}^{\mathsf T}(\boldsymbol\omega_C-\boldsymbol\omega_A).
-$$
+```
 
 The coefficients are constant diagonal matrices in the reference frame:
 
-$$
-K_t=\operatorname{diag}(k_1,k_2,k_3),\qquad
-C_t=\operatorname{diag}(c_1,c_2,c_3),\qquad
-C_r=\operatorname{diag}(c_{r,1},c_{r,2},c_{r,3}).
-$$
+```math
+K_t=\mathop{\mathrm{diag}}(k_1,k_2,k_3),\qquad
+C_t=\mathop{\mathrm{diag}}(c_1,c_2,c_3),\qquad
+C_r=\mathop{\mathrm{diag}}(c_{r,1},c_{r,2},c_{r,3}).
+```
 
-Units are N/m for $k_i$, N·s/m for $c_i$ and N·m·s/rad for $c_{r,i}$; all coefficients are finite and non-negative. Subscripts $t,r$ denote translation and rotation; $C_t,C_r$ are element damping matrices.
+Units are N/m for $`k_i`$, N·s/m for $`c_i`$ and N·m·s/rad for $`c_{r,i}`$; all coefficients are finite and non-negative. Subscripts $`t,r`$ denote translation and rotation; $`C_t,C_r`$ are element damping matrices.
 
 The reference-end constitutive force and damping couple are
 
-$$
+```math
 \mathbf f_A=K_t\mathbf d_A+C_t\mathbf u_A,\qquad
 \mathbf m_A=C_r\boldsymbol\omega_{rel,A}.
-$$
+```
 
 Translational elasticity has its zero at coincident attachment points. The rotational term uses physical relative angular velocity directly.
 
@@ -45,35 +45,35 @@ Translational elasticity has its zero at coincident attachment points. The rotat
 
 As the reference frame rotates with its body,
 
-$$
+```math
 \frac{\mathrm d}{\mathrm dt}
 \left(R_{IA}^{\mathsf T}\mathbf d_I\right)
 =R_{IA}^{\mathsf T}
 \left(\dot{\mathbf d}_I-\boldsymbol\omega_A\times\mathbf d_I\right)
 =\mathbf u_A.
-$$
+```
 
 Translational damping is paired with this displacement derivative. Rotational damping acts on the physical angular velocity of C relative to A, with its three coefficients defined along the axes of A.
 
 ### 2.2 Wrenches at the attachment points
 
-Write $\mathbf f_I=R_{IA}\mathbf f_A$ and $\mathbf m_I=R_{IA}\mathbf m_A$. Apply
+Write $`\mathbf f_I=R_{IA}\mathbf f_A`$ and $`\mathbf m_I=R_{IA}\mathbf m_A`$. Apply
 
-$$
+```math
 \mathcal W_{A_o}^{I}[\mathcal A]
 =(\mathbf d_I\times\mathbf f_I+\mathbf m_I,\ \mathbf f_I),
 \qquad
 \mathcal W_{C_o}^{I}[\mathcal C]
 =(-\mathbf m_I,\ -\mathbf f_I).
-$$
+```
 
-The reference end carries the support moment $\mathbf d_I\times\mathbf f_I$. About any point O, the resultant moment is
+The reference end carries the support moment $`\mathbf d_I\times\mathbf f_I`$. About any point O, the resultant moment is
 
-$$
+```math
 (\mathbf p_A-\mathbf x_O)\times\mathbf f_I
 +\mathbf d_I\times\mathbf f_I+\mathbf m_I
 -(\mathbf p_C-\mathbf x_O)\times\mathbf f_I-\mathbf m_I=\mathbf 0.
-$$
+```
 
 The resultant force is also zero.
 
@@ -81,7 +81,7 @@ The resultant force is also zero.
 
 The total power delivered to the bodies is
 
-$$
+```math
 \begin{aligned}
 \mathcal P
 &=\mathbf f_I\cdot(\mathbf v_{Ao}-\mathbf v_{Co})
@@ -90,24 +90,24 @@ $$
 &=-\mathbf f_A\cdot\mathbf u_A
 -\mathbf m_A\cdot\boldsymbol\omega_{rel,A}.
 \end{aligned}
-$$
+```
 
-Since $K_t$ is constant and symmetric in the reference frame,
+Since $`K_t`$ is constant and symmetric in the reference frame,
 
-$$
+```math
 \mathcal V=\tfrac12\mathbf d_A^{\mathsf T}K_t\mathbf d_A,\qquad
 \dot{\mathcal V}=\mathbf u_A^{\mathsf T}K_t\mathbf d_A.
-$$
+```
 
 The damping dissipation rate is
 
-$$
+```math
 \mathcal D
 =\mathbf u_A^{\mathsf T}C_t\mathbf u_A
 +\boldsymbol\omega_{rel,A}^{\mathsf T}C_r\boldsymbol\omega_{rel,A}\ge0,
 \qquad
 \mathcal P+\dot{\mathcal V}+\mathcal D=0.
-$$
+```
 
 The absorbed power therefore consists of the change in elastic storage and damping dissipation.
 

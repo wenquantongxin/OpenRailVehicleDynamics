@@ -39,34 +39,34 @@
 
 | 字段 | 符号 | 单位 | 含义 |
 |---|---|---|---|
-| `free_radius_meters` | $r_0$ | m | 自由半径 |
-| `effective_radius_coefficient` | $k_r$ | — | 有效滚动半径随压缩量减小的比例，$r_e=r_0-k_r\delta$ |
-| `vertical_stiffness_newtons_per_meter` | $c_z$ | N/m | 竖向刚度 |
-| `vertical_damping_newton_seconds_per_meter` | $d_z$ | N·s/m | 竖向阻尼 |
-| `nominal_load_newtons` | $F_{z0}$ | N | 参考曲线所对应的法向载荷 |
-| `nominal_friction` | $\mu_0$ | — | 参考曲线所对应的摩擦系数；名义摩擦力为 $F_0=\mu_0F_{z0}$ |
-| `longitudinal_slip_stiffness_newtons` | $C_x$ | N | 名义载荷下的纵向滑移刚度参数 |
-| `lateral_slip_stiffness_newtons` | $C_y$ | N | 名义载荷下的横向滑移刚度参数 |
-| `lateral_stiffness_load_slope` | $C_y'$ | — | 横向滑移刚度对法向力的斜率；纵向刚度按同一比例变化 |
-| `sliding_slip` | $\sigma_s$ | — | 参考曲线的滑动滑移 |
-| `sliding_force_newtons` | $F_s$ | N | 滑动力参数，见下 |
-| `asymptotic_force_newtons` | $F_\infty$ | N | 渐近力参数，见下 |
-| `inflation_pressure_kilopascals` | $p$ | kPa | 胎压，用于估计接地半长 |
-| `nominal_width_meters` | $w$ | m | 名义宽度，用于估计接地半长 |
-| `relaxation_length_meters` | $\ell$ | m | 横向松弛长度 |
-| `rolling_resistance_coefficient` | $f_r$ | — | 滚动阻力系数 |
-| `lateral_stiffness_newtons_per_meter` | $c_y$ | N/m | 胎体横向刚度，取零时不计胎体横移 |
+| `free_radius_meters` | $`r_0`$ | m | 自由半径 |
+| `effective_radius_coefficient` | $`k_r`$ | — | 有效滚动半径随压缩量减小的比例，$`r_e=r_0-k_r\delta`$ |
+| `vertical_stiffness_newtons_per_meter` | $`c_z`$ | N/m | 竖向刚度 |
+| `vertical_damping_newton_seconds_per_meter` | $`d_z`$ | N·s/m | 竖向阻尼 |
+| `nominal_load_newtons` | $`F_{z0}`$ | N | 参考曲线所对应的法向载荷 |
+| `nominal_friction` | $`\mu_0`$ | — | 参考曲线所对应的摩擦系数；名义摩擦力为 $`F_0=\mu_0F_{z0}`$ |
+| `longitudinal_slip_stiffness_newtons` | $`C_x`$ | N | 名义载荷下的纵向滑移刚度参数 |
+| `lateral_slip_stiffness_newtons` | $`C_y`$ | N | 名义载荷下的横向滑移刚度参数 |
+| `lateral_stiffness_load_slope` | $`C_y'`$ | — | 横向滑移刚度对法向力的斜率；纵向刚度按同一比例变化 |
+| `sliding_slip` | $`\sigma_s`$ | — | 参考曲线的滑动滑移 |
+| `sliding_force_newtons` | $`F_s`$ | N | 滑动力参数，见下 |
+| `asymptotic_force_newtons` | $`F_\infty`$ | N | 渐近力参数，见下 |
+| `inflation_pressure_kilopascals` | $`p`$ | kPa | 胎压，用于估计接地半长 |
+| `nominal_width_meters` | $`w`$ | m | 名义宽度，用于估计接地半长 |
+| `relaxation_length_meters` | $`\ell`$ | m | 横向松弛长度 |
+| `rolling_resistance_coefficient` | $`f_r`$ | — | 滚动阻力系数 |
+| `lateral_stiffness_newtons_per_meter` | $`c_y`$ | N/m | 胎体横向刚度，取零时不计胎体横移 |
 
 三处需要按公式理解：
 
-- **滑移刚度。** 两个滑移刚度参数均以 $3F_0/\sigma_s$ 为上限。参考曲线的零点斜率还取决于摩擦因子在原点的值。
-- **滑动力与渐近力两个参数经摩擦因子起作用。** 一般情形下参考曲线在 $\sigma_s$ 处取 $F_s$，大滑移处趋于 $F_0F_\infty/F_s$，渐近力参数不是渐近力本身；其余情形见[理论篇](../../docs/models_and_algorithms/tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 6.1 节。
-- **路面摩擦系数直接给出。** 调用时给的两个摩擦系数就是路面的纵向与横向摩擦系数，力的幅值以 $\mu F_z$ 为尺度；它们不是对 $\mu_0$ 的倍率。
+- **滑移刚度。** 两个滑移刚度参数均以 $`3F_0/\sigma_s`$ 为上限。参考曲线的零点斜率还取决于摩擦因子在原点的值。
+- **滑动力与渐近力两个参数经摩擦因子起作用。** 一般情形下参考曲线在 $`\sigma_s`$ 处取 $`F_s`$，大滑移处趋于 $`F_0F_\infty/F_s`$，渐近力参数不是渐近力本身；其余情形见[理论篇](../../docs/models_and_algorithms/tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 6.1 节。
+- **路面摩擦系数直接给出。** 调用时给的两个摩擦系数就是路面的纵向与横向摩擦系数，力的幅值以 $`\mu F_z`$ 为尺度；它们不是对 $`\mu_0`$ 的倍率。
 
 装配时，轮胎接触力计划对每条接触调用一次 `RequireValidFe253Parameters`。直接使用计算核时，在确定参数后调用一次即可。
 
-- 名义摩擦力 $F_0$、横向滑移刚度参数 $C_y$、$\sigma_s$、$F_s$、$p$、$w$ 与 $\ell$ 须为有限正数。纵向滑移刚度 $C_x$ 不作分母，可以为零。
-- 摩擦因子在所有非负滑移幅值上须无极点。令 $f=F_s/F_0$、$R=F_\infty/F_s$。当 $f=1$ 或 $R=1$ 时因子恒为 1。其余情形要求 $P=(f-R)/(1-f)$ 有限且非负，$P=0$ 时取常数 $\lvert R\rvert$。
+- 名义摩擦力 $`F_0`$、横向滑移刚度参数 $`C_y`$、$`\sigma_s`$、$`F_s`$、$`p`$、$`w`$ 与 $`\ell`$ 须为有限正数。纵向滑移刚度 $`C_x`$ 不作分母，可以为零。
+- 摩擦因子在所有非负滑移幅值上须无极点。令 $`f=F_s/F_0`$、$`R=F_\infty/F_s`$。当 $`f=1`$ 或 $`R=1`$ 时因子恒为 1。其余情形要求 $`P=(f-R)/(1-f)`$ 有限且非负，$`P=0`$ 时取常数 $`\lvert R\rvert`$。
 
 ## 参数文件
 
@@ -80,7 +80,7 @@
 
 - 法向力不为正。法向力是弹簧力与阻尼力之和，压缩量为负时也可以为正，核不另判几何接触；
 - 纵向速度为零；
-- 纵向滑移等于 −1，此时轮缘速度 $\Omega r_e$ 为零。
+- 纵向滑移等于 −1，此时轮缘速度 $`\Omega r_e`$ 为零。
 
 核不做截断或修补：法向力不会被置零，滑移也不会被限幅。
 
