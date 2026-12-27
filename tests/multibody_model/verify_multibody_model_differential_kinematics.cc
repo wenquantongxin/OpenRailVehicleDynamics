@@ -608,6 +608,18 @@ void CheckJacobianColumns() {
                 *context, body, point, &angular, &translational);
 
         const auto pose_at_state = fixture.model.CalcPoseInWorld(*context, body);
+        const auto tree = fixture.model.GetTreeVelocityRange(body);
+        Eigen::Matrix<double, 6, Eigen::Dynamic> in_tree(6, tree.size());
+        fixture.model.CalcRigidBodyPointSpatialVelocityJacobianInTree(
+            *context, body,
+            pose_at_state.translation() + pose_at_state.rotation() * point,
+            in_tree);
+        Eigen::MatrixXd whole = Eigen::MatrixXd::Zero(6, angular.cols());
+        whole.middleCols(tree.start(), tree.size()) = in_tree;
+        ExpectMatrixNear(whole.topRows<3>(), angular, 1.0e-14,
+                         "only the body's tree turns it");
+        ExpectMatrixNear(whole.bottomRows<3>(), translational, 1.0e-14,
+                         "only the body's tree moves a point of it");
         for (int column = 0;
              column < fixture.model.num_generalized_velocities(); ++column) {
             Eigen::VectorXd basis = Eigen::VectorXd::Zero(

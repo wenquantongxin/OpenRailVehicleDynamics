@@ -161,32 +161,35 @@ MultibodyConstraints::ResolvedFramePair MultibodyConstraints::Resolve(
 
 void MultibodyConstraints::CalcRows(const ResolvedFramePair& pair, EquationRows rows,
                                     const MultibodyEvaluationContext& context,
-                                    ConstraintWorkspace& workspace, bool assembling) const {
+                                    ConstraintWorkspace& workspace, Purpose purpose) const {
     const auto first = model_->CalcPoseInWorld(context, pair.stated.first_frame);
     const auto second = model_->CalcPoseInWorld(context, pair.stated.second_frame);
-    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(),
-                          second.translation(), workspace);
+    CalcRelativeJacobian(context, pair.first, pair.second, second.translation(),
+                         second.translation(), workspace);
     const double translation_rounding =
         1e-13 + 8.0 * std::numeric_limits<double>::epsilon() *
                     second.translation().lpNorm<Eigen::Infinity>();
-    const double point_motion = workspace.relative_point_jacobian_.norm();
-    const double angular_motion = workspace.relative_angular_jacobian_.norm();
-    const FramePairEquations described = DescribeFramePair(
-        pair.stated, first, second, CalcBodyMotion(pair.first, context, workspace),
-        CalcBodyMotion(pair.second, context, workspace), assembling);
+    const double point_motion = workspace.relative_jacobian_.bottomRows<3>().norm();
+    const double angular_motion = workspace.relative_jacobian_.topRows<3>().norm();
+    const auto motion = [&](const ConstraintEnd& end) {
+        return purpose == Purpose::kAccelerating ? CalcBodyMotion(end, context, workspace)
+                                                 : BodyMotion{};
+    };
+    const FramePairEquations described =
+        DescribeFramePair(pair.stated, first, second, motion(pair.first), motion(pair.second),
+                          purpose == Purpose::kAssembling);
+    UnitLoads loads(rows.count, 6);
     for (int i = 0; i < rows.count; ++i) {
         const BodyPairEquation& equation = described.equations[static_cast<std::size_t>(i)];
         const int row = rows.first + i;
         workspace.position_errors_[row] = equation.position_error;
         workspace.acceleration_biases_[row] = equation.acceleration_bias;
-        workspace.velocity_jacobian_.row(row).noalias() =
-            equation.force_direction.transpose() * workspace.relative_point_jacobian_;
-        workspace.velocity_jacobian_.row(row).noalias() +=
-            equation.torque_direction.transpose() * workspace.relative_angular_jacobian_;
+        loads.row(i) << equation.torque_direction.transpose(), equation.force_direction.transpose();
         const bool holds_translation = i < pair.translation_count;
         workspace.rounding_errors_[row] = holds_translation ? translation_rounding : 1e-13;
         workspace.largest_row_sizes_[row] = holds_translation ? point_motion : angular_motion;
     }
+    SetJacobianRows(pair.first, pair.second, rows, loads, workspace);
 }
 
 void MultibodyConstraints::AppendHeldPoints(const ResolvedFramePair& pair, int body_index,
@@ -202,13 +205,13 @@ void MultibodyConstraints::SetEquationScales(const ResolvedFramePair& pair, Equa
                                              ConstraintWorkspace& workspace,
                                              IndependenceAtStart& start) const {
     const auto second = model_->CalcPoseInWorld(context, pair.stated.second_frame);
-    CalcRelativeJacobians(context, pair.first, pair.second, second.translation(),
-                          second.translation(), workspace);
+    CalcRelativeJacobian(context, pair.first, pair.second, second.translation(),
+                         second.translation(), workspace);
     auto scales = start.equation_scales.segment(rows.first, rows.count);
     scales.head(pair.translation_count)
-        .setConstant(start.EquationScale(workspace.relative_point_jacobian_));
+        .setConstant(start.EquationScale(workspace.relative_jacobian_.bottomRows<3>()));
     scales.tail(rows.count - pair.translation_count)
-        .setConstant(start.EquationScale(workspace.relative_angular_jacobian_));
+        .setConstant(start.EquationScale(workspace.relative_jacobian_.topRows<3>()));
 }
 
 ConstraintReaction MultibodyConstraints::CalcReaction(

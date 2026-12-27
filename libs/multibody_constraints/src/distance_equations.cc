@@ -75,11 +75,15 @@ MultibodyConstraints::ResolvedDistance MultibodyConstraints::Resolve(
 
 void MultibodyConstraints::CalcRows(const ResolvedDistance& link, EquationRows rows,
                                     const MultibodyEvaluationContext& context,
-                                    ConstraintWorkspace& workspace, bool assembling) const {
-    const auto line = CalcLine(*model_, context, link.stated, assembling);
-    CalcRelativeJacobians(context, link.first, link.second, line.first, line.second, workspace);
-    const auto first = CalcBodyMotion(link.first, context, workspace);
-    const auto second = CalcBodyMotion(link.second, context, workspace);
+                                    ConstraintWorkspace& workspace, Purpose purpose) const {
+    const auto line =
+        CalcLine(*model_, context, link.stated, purpose == Purpose::kAssembling);
+    CalcRelativeJacobian(context, link.first, link.second, line.first, line.second, workspace);
+    const auto motion = [&](const ConstraintEnd& end) {
+        return purpose == Purpose::kAccelerating ? CalcBodyMotion(end, context, workspace)
+                                                 : internal::BodyMotion{};
+    };
+    const auto first = motion(link.first), second = motion(link.second);
     const Vector3d velocity = VelocityAt(second, line.second) - VelocityAt(first, line.first);
     const Vector3d transverse = velocity - line.direction.dot(velocity) * line.direction;
     const Vector3d bias = AccelerationAt(second, line.second) - AccelerationAt(first, line.first);
@@ -87,11 +91,12 @@ void MultibodyConstraints::CalcRows(const ResolvedDistance& link, EquationRows r
     // For g = |p2 - p1| - L the rate of the unit direction is transverse / length.
     const int row = rows.first;
     workspace.position_errors_[row] = line.length - link.stated.distance_meters;
-    workspace.velocity_jacobian_.row(row).noalias() =
-        line.direction.transpose() * workspace.relative_point_jacobian_;
+    UnitLoads load(1, 6);
+    load << Vector3d::Zero().transpose(), line.direction.transpose();
+    SetJacobianRows(link.first, link.second, rows, load, workspace);
     workspace.acceleration_biases_[row] =
         line.direction.dot(bias) + transverse.squaredNorm() / line.length;
-    workspace.largest_row_sizes_[row] = workspace.relative_point_jacobian_.norm();
+    workspace.largest_row_sizes_[row] = workspace.relative_jacobian_.bottomRows<3>().norm();
     workspace.rounding_errors_[row] =
         1e-13 + 8.0 * std::numeric_limits<double>::epsilon() *
                     std::max(line.first.lpNorm<Eigen::Infinity>(),
@@ -112,9 +117,9 @@ void MultibodyConstraints::SetEquationScales(const ResolvedDistance& link, Equat
                                              ConstraintWorkspace& workspace,
                                              IndependenceAtStart& start) const {
     const auto line = CalcLine(*model_, context, link.stated, false);
-    CalcRelativeJacobians(context, link.first, link.second, line.first, line.second, workspace);
+    CalcRelativeJacobian(context, link.first, link.second, line.first, line.second, workspace);
     start.equation_scales[rows.first] =
-        start.EquationScale(workspace.relative_point_jacobian_);
+        start.EquationScale(workspace.relative_jacobian_.bottomRows<3>());
 }
 
 ConstraintReaction MultibodyConstraints::CalcReaction(

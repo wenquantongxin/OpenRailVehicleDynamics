@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -402,6 +403,107 @@ void CheckJointsRestatedAsConstraints(unsigned seed) {
     loose.CalcGeneralizedVelocityDerivatives(*loose_context, loose_loads, torques, forces,
                                              *loose_storage, replayed);
     ExpectNear(replayed, of_loose, 1e-9 * of_loose.norm(), "reactions as loads" + which);
+}
+
+// A body that no constraint touches keeps its motion exactly, and makes no difference to the two
+// that are joined, also where its velocities lie between theirs.
+void CheckBystander() {
+    std::array<std::array<VectorXd, 3>, 2> results;
+    for (const bool present : {false, true}) {
+        RandomNumbers random(5);
+        MultibodyModel model;
+        std::vector<RigidBodyHandle> joined;
+        std::vector<FrameHandle> frames;
+        std::optional<RigidBodyHandle> bystander;
+        for (const std::string name : {"first", "second"}) {
+            joined.push_back(model.AddRigidBody(name, random.Inertia()));
+            model.DeclareFreeBody(joined.back());
+            frames.push_back(model.AddFixedFrame(name + "_end", joined.back(), random.Pose()));
+            if (!present || bystander) continue;
+            bystander = model.AddRigidBody("bystander", RandomNumbers(6).Inertia());
+            model.DeclareFreeBody(*bystander);
+        }
+        model.Finalize();
+        const MultibodyConstraints constraints(
+            model, {FramePairConstraint{"hinge", frames[0], frames[1], {true, true, true},
+                                        HeldRotation::kZAxesParallel}});
+        ConstraintWorkspace workspace(constraints);
+        Expect(constraints.touched_velocity_count() == 12, "a hinge touches the bodies it joins");
+        auto context = model.CreateDefaultContext();
+        const std::array<CoordinateOwner, 1> follower{joined[1]};
+        constraints.AssemblePositions(follower, *context, workspace);
+        VectorXd velocities = VectorXd::Ones(model.num_generalized_velocities());
+        for (const auto body : joined)
+            velocities.segment<6>(model.GetFreeBodyVelocityRange(body).start()) = random.Vector(6);
+        model.SetGeneralizedVelocities(context.get(), velocities);
+        constraints.CloseVelocities(*context, workspace);
+        VectorXd accelerations = velocities;
+        constraints.ApplyConstraintForces(*context, workspace, accelerations);
+        for (std::size_t i = 0; const auto body : joined) {
+            const auto range = model.GetFreeBodyVelocityRange(body);
+            results[present][i++] = accelerations.segment(range.start(), range.size());
+        }
+        results[present][2] = workspace.multipliers();
+        if (!bystander) continue;
+        const auto range = model.GetFreeBodyVelocityRange(*bystander);
+        ExpectNear(context->generalized_velocities().segment(range.start(), range.size()),
+                   VectorXd::Ones(6), 0.0, "closing leaves the velocities of others alone");
+        ExpectNear(accelerations.segment(range.start(), range.size()), VectorXd::Ones(6), 0.0,
+                   "constraint forces leave others alone");
+    }
+    for (std::size_t i = 0; i < 3; ++i)
+        ExpectNear(results[1][i], results[0][i], 1e-12 * results[0][i].norm(),
+                   "others make no difference to what is joined");
+}
+
+// Between bodies that cannot move a constraint holds nothing, which has to be permitted. The rest
+// of the model goes on as it would.
+void CheckNothingToHold() {
+    RandomNumbers random(4);
+    MultibodyModel model;
+    const auto wall = model.AddRigidBody("wall", random.Inertia());
+    model.AddWeldJoint("weld", model.world_frame(), model.body_frame(wall));
+    model.DeclareFreeBody(model.AddRigidBody("ball", random.Inertia()));
+    model.Finalize();
+    const auto apply = [&](bool permitted) {
+        const MultibodyConstraints constraints(
+            model, {FramePairConstraint{"fixed", model.world_frame(), model.body_frame(wall),
+                                        {true, true, true}, HeldRotation::kEverything, permitted}});
+        ConstraintWorkspace workspace(constraints);
+        auto context = model.CreateDefaultContext();
+        constraints.AssemblePositions({}, *context, workspace);
+        const VectorXd free = random.Vector(6);
+        VectorXd held = free;
+        constraints.ApplyConstraintForces(*context, workspace, held);
+        ExpectNear(held, free, 0.0, "a constraint between fixed bodies changes nothing");
+    };
+    apply(true);
+    ExpectThrows<std::invalid_argument>([&] { apply(false); }, std::array{"'fixed along x'"},
+                                        "a constraint between fixed bodies needs permission");
+}
+
+// Fitting the stated velocities weighs all bodies. One without inertia about its joint is refused,
+// though no constraint touches it.
+void CheckBystanderWithoutInertia() {
+    MultibodyModel model;
+    const auto arm = model.AddRigidBody(
+        "arm", {1.0, Vector3d::Zero(), Vector3d::Ones(), Vector3d::Zero()});
+    const auto needle = model.AddRigidBody(
+        "needle", {1.0, Vector3d::Zero(), {1.0, 1.0, 0.0}, Vector3d::Zero()});
+    const auto stopped = model.AddRevoluteJoint("stopped", model.world_frame(),
+                                                model.body_frame(arm), Vector3d::UnitZ(), 0.0);
+    model.AddRevoluteJoint("loose", model.world_frame(), model.body_frame(needle),
+                           Vector3d::UnitZ(), 0.0);
+    model.Finalize();
+    const MultibodyConstraints constraints(
+        model, {CoordinateCouplingConstraint{"stop", {{stopped, 1.0}}}});
+    ConstraintWorkspace workspace(constraints);
+    auto context = model.CreateDefaultContext();
+    constraints.AssemblePositions({}, *context, workspace);
+    model.SetGeneralizedVelocities(context.get(), VectorXd::Ones(2));
+    ExpectThrows<std::runtime_error>(
+        [&] { constraints.AssembleVelocities({}, *context, workspace); },
+        std::array{"masses differ so much"}, "a start with a body without inertia");
 }
 
 // Two bodies of 10 t and 20 t joined by a rod that weighs next to nothing, pushed towards each
@@ -1646,6 +1748,9 @@ int main() {
     CheckWhatIsHeld();
     CheckRatesOfEveryHeldDirection();
     for (const unsigned seed : {1, 2, 3, 4, 5}) CheckJointsRestatedAsConstraints(seed);
+    CheckBystander();
+    CheckNothingToHold();
+    CheckBystanderWithoutInertia();
     CheckLightRodBetweenHeavyBodies();
     CheckParallelogramAgainstItsEquation();
     CheckClosingAgain();

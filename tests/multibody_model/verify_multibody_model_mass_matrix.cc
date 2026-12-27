@@ -312,6 +312,15 @@ void CheckRichMassMatrix() {
                      "entry");
     ExpectMatrixNear(mass_matrix, mass_matrix.transpose(), 256.0,
                      "the mass matrix is symmetric to representation precision");
+    for (int i = 0; i < fixture.model.num_rigid_bodies(); ++i) {
+        const auto tree = fixture.model.GetTreeVelocityRange(
+            fixture.model.GetRigidBody(i));
+        Eigen::MatrixXd coupling =
+            mass_matrix.middleRows(tree.start(), tree.size());
+        coupling.middleCols(tree.start(), tree.size()).setZero();
+        Expect(coupling.isZero(0.0),
+               "the mass matrix couples a tree with no other");
+    }
 
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
         0.5 * (mass_matrix + mass_matrix.transpose()));

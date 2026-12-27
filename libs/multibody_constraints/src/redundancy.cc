@@ -57,7 +57,7 @@ const MatrixXd& MultibodyConstraints::EquationDirections(ConstraintWorkspace& wo
     if (start.constant_directions.size()) return start.constant_directions;
     auto& directions = workspace.directions_;
     // Full V of A^T includes all m-r directions even when there are more equations than speeds.
-    directions.compute(start.Measure(workspace.velocity_jacobian_).transpose(),
+    directions.compute(MeasureJacobian(start, workspace.velocity_jacobian_).transpose(),
                        Eigen::ComputeFullV);
     RequireSeparation(directions.singularValues(), directions.matrixV(), start.count, closed);
     if (closed) RequirePermission(directions.matrixV(), start.count);
@@ -69,7 +69,7 @@ EquationIndependence MultibodyConstraints::ExamineIndependence(
     const int count = workspace.start_->count;
     const int rows = equation_count();
     if (count == rows) return {count, VectorXd::Zero(rows), MatrixXd(rows, 0)};
-    CalcEquations(context, workspace);
+    CalcEquations(context, workspace, Purpose::kClosing);
     const auto discarded = EquationDirections(workspace, true).rightCols(rows - count);
     return {count, discarded.rowwise().norm(),
             workspace.start_->equation_scales.asDiagonal() * discarded};
@@ -125,8 +125,10 @@ void MultibodyConstraints::CheckNearbyPositions(MultibodyEvaluationContext& cont
     const auto& start = *workspace.start_;
     const int freedoms = model_->num_generalized_velocities() - start.count;
     if (freedoms == 0) return;
-    CalcEquations(context, workspace);
-    const auto jacobian = start.Measure(workspace.velocity_jacobian_);
+    CalcEquations(context, workspace, Purpose::kClosing);
+    // Of all velocities: the motion can also be one that no constraint touches.
+    MatrixXd jacobian = start.equation_scales.asDiagonal() * workspace.velocity_jacobian_;
+    start.squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(jacobian);
     const auto directions = jacobian.jacobiSvd(Eigen::ComputeFullV);
     const MatrixXd tangent =
         start.squared_speeds.matrixU().solve(directions.matrixV().rightCols(freedoms));
@@ -145,7 +147,7 @@ void MultibodyConstraints::CheckNearbyPositions(MultibodyEvaluationContext& cont
             MovePositions(context, workspace);
             const double moved = (context.generalized_positions() - positions).norm();
             try {
-                if (!TryClosePositions(context, workspace, false)) continue;
+                if (!TryClosePositions(context, workspace, Purpose::kClosing)) continue;
             } catch (const ConstraintFailure&) {
                 continue;
             }

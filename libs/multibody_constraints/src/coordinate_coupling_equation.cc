@@ -69,7 +69,7 @@ MultibodyConstraints::ResolvedCoupling MultibodyConstraints::Resolve(
 
 void MultibodyConstraints::CalcRows(const ResolvedCoupling& coupling, EquationRows rows,
                                     const MultibodyEvaluationContext& context,
-                                    ConstraintWorkspace& workspace, bool) const {
+                                    ConstraintWorkspace& workspace, Purpose) const {
     const int row = rows.first;
     const auto& positions = context.generalized_positions();
     double error = -coupling.constant;

@@ -1008,6 +1008,32 @@ GeneralizedVelocityRange MultibodyModel::GetFreeBodyVelocityRange(
                                                tree_joint.num_velocities());
 }
 
+GeneralizedVelocityRange MultibodyModel::GetTreeVelocityRange(
+    RigidBodyHandle body) const {
+    const Implementation& model = *implementation_;
+    model.ThrowIfNotFinalized("ask where a tree's velocities are");
+    const int ordinal = model.Resolve(
+        body, static_cast<int>(model.body_names_.size()), "rigid body");
+    const auto& forest = model.tree_.forest();
+    const auto& mobod = forest.mobods()[
+        model.tree_.get_link(model.tree_body_[ordinal]).mobod_index()];
+    if (mobod.is_world()) return MakeRange<GeneralizedVelocityRange>(0, 0);
+    const auto& tree = forest.trees()[mobod.tree()];
+    return MakeRange<GeneralizedVelocityRange>(tree.v_start(), tree.nv());
+}
+
+GeneralizedVelocityRange MultibodyModel::GetTreeVelocityRange(
+    JointHandle joint) const {
+    const Implementation& model = *implementation_;
+    model.ThrowIfNotFinalized("ask where a tree's velocities are");
+    const int ordinal = model.Resolve(
+        joint, static_cast<int>(model.joint_names_.size()), "joint");
+    const auto& tree = model.tree_.forest().trees()[
+        model.tree_.get_joint(model.tree_joint_[ordinal])
+            .GetMobilizerInUse().mobod().tree()];
+    return MakeRange<GeneralizedVelocityRange>(tree.v_start(), tree.nv());
+}
+
 // --- Evaluation --------------------------------------------------------------
 
 std::unique_ptr<MultibodyEvaluationContext> MultibodyModel::CreateDefaultContext()
@@ -1481,6 +1507,45 @@ void MultibodyModel::
     *angular_velocity_jacobian = spatial_jacobian.topRows<3>();
     *point_translational_velocity_jacobian =
         spatial_jacobian.bottomRows<3>();
+}
+
+void MultibodyModel::CalcRigidBodyPointSpatialVelocityJacobianInTree(
+    const MultibodyEvaluationContext& context, RigidBodyHandle body,
+    const Eigen::Vector3d& point_position_in_world_meters,
+    Eigen::Ref<Eigen::Matrix<double, 6, Eigen::Dynamic>> jacobian) const {
+    const Implementation& model = *implementation_;
+    model.ThrowIfNotFinalized("calculate a rigid-body point Jacobian");
+    Implementation::RequireOwnContext(model, &context,
+                                      "calculate a point Jacobian from");
+    if (!point_position_in_world_meters.allFinite()) {
+        Reject("the position of a body-fixed point in the world contains a "
+               "non-finite value; nothing was written");
+    }
+    const GeneralizedVelocityRange velocities = GetTreeVelocityRange(body);
+    if (jacobian.cols() != velocities.size()) {
+        Reject("the body's tree has " + std::to_string(velocities.size()) +
+               " velocities, but the point Jacobian has " +
+               std::to_string(jacobian.cols()) +
+               " columns; nothing was written");
+    }
+    const auto& mobods = model.tree_.forest().mobods();
+    const auto* mobod = &mobods[
+        model.tree_.get_link(model.tree_body_[HandleOrdinal(body)]).mobod_index()];
+    const auto& tree_context = context.implementation_->tree_context();
+    const auto& kinematics = model.tree_.EvalPositionKinematics(tree_context);
+    const auto& hinges =
+        model.tree_.EvalAcrossNodeJacobianWrtVExpressedInWorld(tree_context);
+    jacobian.setZero();
+    for (; !mobod->is_world(); mobod = &mobods[mobod->inboard_mobod()]) {
+        const Eigen::Vector3d arm =
+            point_position_in_world_meters -
+            kinematics.get_X_WB(mobod->index()).translation();
+        for (int i = mobod->v_start(); i < mobod->v_start() + mobod->nv(); ++i) {
+            const Eigen::Vector3d spin = hinges[i].head<3>();
+            jacobian.col(i - velocities.start())
+                << spin, hinges[i].tail<3>() + spin.cross(arm);
+        }
+    }
 }
 
 // --- Dynamics --------------------------------------------------------------

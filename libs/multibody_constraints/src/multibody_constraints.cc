@@ -2,6 +2,7 @@
 
 #include <format>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -18,8 +19,7 @@ using multibody_model::MultibodyEvaluationContext;
 using multibody_model::MultibodyModel;
 
 ConstraintWorkspace::ConstraintWorkspace(const MultibodyConstraints& constraints)
-    : mass_factor_(constraints.model().num_generalized_velocities()),
-      orthogonal_(constraints.model().num_generalized_velocities(), constraints.equation_count()) {
+    : orthogonal_(constraints.touched_velocity_count(), constraints.equation_count()) {
     const int position_count = constraints.model().num_generalized_positions();
     const int velocity_count = constraints.model().num_generalized_velocities();
     const int body_count = constraints.model().num_rigid_bodies();
@@ -33,11 +33,11 @@ ConstraintWorkspace::ConstraintWorkspace(const MultibodyConstraints& constraints
     positions_.setZero(position_count);
     body_angular_accelerations_.setZero(3, body_count);
     body_origin_accelerations_.setZero(3, body_count);
-    for (MatrixXd* of_motion : {&angular_jacobian_, &point_jacobian_, &relative_angular_jacobian_,
-                                &relative_point_jacobian_})
-        of_motion->setZero(3, velocity_count);
+    end_jacobian_.setZero(6, velocity_count);
+    relative_jacobian_.setZero(6, velocity_count);
     mass_matrix_.setZero(velocity_count, velocity_count);
-    weighted_jacobian_.setZero(velocity_count, equation_count);
+    weighted_jacobian_.setZero(constraints.touched_velocity_count(), equation_count);
+    weighted_change_.setZero(constraints.touched_velocity_count());
     weighted_sizes_.setZero(equation_count);
     reflection_products_.setZero(1);
 }
@@ -62,21 +62,40 @@ MultibodyConstraints::MultibodyConstraints(const MultibodyModel& model,
             },
             declaration);
     }
+    std::map<int, int> trees;
+    ForEachConstraint([&]<class T>(const T& equations, EquationRows) {
+        if constexpr (std::is_same_v<T, ResolvedCoupling>) {
+            for (const auto& term : equations.terms) {
+                const auto tree = model.GetTreeVelocityRange(term.joint);
+                trees.emplace(tree.start(), tree.size());
+            }
+        } else {
+            for (const ConstraintEnd* end : {&equations.first, &equations.second})
+                if (end->tree_velocity_count)
+                    trees.emplace(end->tree_velocity, end->tree_velocity_count);
+        }
+    });
+    // Where nothing that is held can move the equations are zero in all velocities alike.
+    if (trees.empty()) trees.emplace(0, model.num_generalized_velocities());
+    for (const auto& [velocity, count] : trees) {
+        touched_trees_.push_back({velocity, count, touched_velocity_count_});
+        touched_velocity_count_ += count;
+    }
 }
 
 void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
                                          ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace, false);
+    CalcEquations(context, workspace, Purpose::kAccelerating);
 }
 
 void MultibodyConstraints::CalcEquations(const MultibodyEvaluationContext& context,
-                                         ConstraintWorkspace& workspace, bool assembling) const {
-    if (coupling_count_ != constraints_.size())
+                                         ConstraintWorkspace& workspace, Purpose purpose) const {
+    if (purpose == Purpose::kAccelerating && coupling_count_ != constraints_.size())
         model_->CalcRigidBodyFrameSpatialAccelerationsRelativeToWorldExpressedInWorld(
             context, workspace.zero_velocity_derivatives_, &workspace.body_angular_accelerations_,
             &workspace.body_origin_accelerations_);
     ForEachConstraint([&](const auto& equations, EquationRows rows) {
-        CalcRows(equations, rows, context, workspace, assembling);
+        CalcRows(equations, rows, context, workspace, purpose);
     });
 }
 
@@ -86,11 +105,14 @@ MultibodyConstraints::ResolveEnds(multibody_model::FrameHandle first_frame,
                                  const std::string& name,
                                  const MultibodyEvaluationContext& context) const {
     const auto resolve_end = [&](multibody_model::FrameHandle frame) {
-        ConstraintEnd end{std::nullopt, -1};
+        ConstraintEnd end{std::nullopt, -1, 0, 0};
         if (const auto origin = model_->CalcFrameOriginAsBodyFixedPoint(context, frame)) {
             end.body = origin->body;
             for (int body_index = 0; body_index < model_->num_rigid_bodies(); ++body_index)
                 if (model_->GetRigidBody(body_index) == origin->body) end.body_index = body_index;
+            const auto tree = model_->GetTreeVelocityRange(origin->body);
+            end.tree_velocity = tree.start();
+            end.tree_velocity_count = tree.size();
         }
         return end;
     };
@@ -115,24 +137,31 @@ internal::BodyMotion MultibodyConstraints::CalcBodyMotion(
             workspace.body_origin_accelerations_.col(end.body_index)};
 }
 
-void MultibodyConstraints::CalcRelativeJacobians(
+void MultibodyConstraints::CalcRelativeJacobian(
     const MultibodyEvaluationContext& context, const ConstraintEnd& first,
     const ConstraintEnd& second, const Vector3d& first_point_in_world,
     const Vector3d& second_point_in_world, ConstraintWorkspace& workspace) const {
-    workspace.relative_angular_jacobian_.setZero();
-    workspace.relative_point_jacobian_.setZero();
+    workspace.relative_jacobian_.setZero();
     const auto add = [&](const ConstraintEnd& end, const Vector3d& point_in_world, double sign) {
         if (!end.body) return;
-        const auto body = model_->CalcPoseInWorld(context, *end.body);
-        model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
-            context, *end.body,
-            body.rotation().transpose() * (point_in_world - body.translation()),
-            &workspace.angular_jacobian_, &workspace.point_jacobian_);
-        workspace.relative_angular_jacobian_ += sign * workspace.angular_jacobian_;
-        workspace.relative_point_jacobian_ += sign * workspace.point_jacobian_;
+        auto own = workspace.end_jacobian_.leftCols(end.tree_velocity_count);
+        model_->CalcRigidBodyPointSpatialVelocityJacobianInTree(context, *end.body,
+                                                                point_in_world, own);
+        workspace.relative_jacobian_.middleCols(end.tree_velocity, end.tree_velocity_count) +=
+            sign * own;
     };
     add(first, first_point_in_world, -1.0);
     add(second, second_point_in_world, 1.0);
+}
+
+void MultibodyConstraints::SetJacobianRows(
+    const ConstraintEnd& first, const ConstraintEnd& second, EquationRows rows,
+    const UnitLoads& loads, ConstraintWorkspace& workspace) const {
+    for (const ConstraintEnd* end : {&first, &second})
+        workspace.velocity_jacobian_
+            .block(rows.first, end->tree_velocity, rows.count, end->tree_velocity_count)
+            .noalias() = loads * workspace.relative_jacobian_.middleCols(
+                                     end->tree_velocity, end->tree_velocity_count);
 }
 
 // With M = L L^T and L^-1 J^T = Q R, the response of the equations to the multipliers is
@@ -144,11 +173,6 @@ const MatrixXd* MultibodyConstraints::FactorResponse(const MultibodyEvaluationCo
     // Everything here is weighed with this inertia. It has to be the one that the motion without
     // constraints is calculated with.
     model_->CalcGeneralizedMassMatrix(context, workspace.mass_matrix_);
-    workspace.mass_factor_.compute(workspace.mass_matrix_);
-    if (workspace.mass_factor_.info() != Eigen::Success)
-        throw std::runtime_error(
-            "multibody constraints: masses differ so much that the mass matrix has lost digits it "
-            "cannot do without");
     const auto* directions = workspace.reduced() ? &EquationDirections(workspace, closed) : nullptr;
     if (directions) {
         // H = K^T S J. Factor L^-1 H^T exactly as for the original rows. The masses have
@@ -157,12 +181,20 @@ const MatrixXd* MultibodyConstraints::FactorResponse(const MultibodyEvaluationCo
         if (start.count == 0) return directions;
         workspace.combinations_ =
             start.equation_scales.asDiagonal() * directions->leftCols(start.count);
-        workspace.weighted_jacobian_.noalias() =
-            workspace.velocity_jacobian_.transpose() * workspace.combinations_;
-    } else {
-        workspace.weighted_jacobian_ = workspace.velocity_jacobian_.transpose();
     }
-    workspace.mass_factor_.matrixL().solveInPlace(workspace.weighted_jacobian_);
+    workspace.weighted_jacobian_.resize(touched_velocity_count_,
+                                        directions ? workspace.start_->count : equation_count());
+    for (const auto& [velocity, count, first] : touched_trees_) {
+        auto mass = workspace.mass_matrix_.block(velocity, velocity, count, count);
+        RequireFactored(Eigen::LLT<Eigen::Ref<MatrixXd>>(mass).info());
+        const auto jacobian = workspace.velocity_jacobian_.middleCols(velocity, count).transpose();
+        auto weighted = workspace.weighted_jacobian_.middleRows(first, count);
+        if (directions)
+            weighted.noalias() = jacobian * workspace.combinations_;
+        else
+            weighted = jacobian;
+        mass.triangularView<Eigen::Lower>().solveInPlace(weighted);
+    }
     workspace.weighted_sizes_ = workspace.weighted_jacobian_.colwise().norm();
     workspace.orthogonal_.compute(workspace.weighted_jacobian_);
     // Reject an equation that can hardly change or adds nothing to the rows before it.
@@ -191,6 +223,13 @@ const MatrixXd* MultibodyConstraints::FactorResponse(const MultibodyEvaluationCo
     return nullptr;
 }
 
+void MultibodyConstraints::RequireFactored(Eigen::ComputationInfo result) {
+    if (result != Eigen::Success)
+        throw std::runtime_error(
+            "multibody constraints: masses differ so much that the mass matrix has lost digits it "
+            "cannot do without");
+}
+
 void MultibodyConstraints::SolveResponse(ConstraintWorkspace& workspace) const {
     const bool reduced = workspace.reduced();
     const Eigen::Index count = reduced ? workspace.start_->count : equation_count();
@@ -207,11 +246,17 @@ void MultibodyConstraints::SolveResponse(ConstraintWorkspace& workspace) const {
     else
         loads = workspace.equation_rates_;
     upper.transpose().solveInPlace(loads);
-    workspace.velocity_change_.setZero();
-    workspace.velocity_change_.head(count) = loads;
-    workspace.orthogonal_.householderQ().applyThisOnTheLeft(workspace.velocity_change_,
+    workspace.weighted_change_.setZero();
+    workspace.weighted_change_.head(count) = loads;
+    workspace.orthogonal_.householderQ().applyThisOnTheLeft(workspace.weighted_change_,
                                                             workspace.reflection_products_);
-    workspace.mass_factor_.matrixU().solveInPlace(workspace.velocity_change_);
+    workspace.velocity_change_.setZero();
+    for (const auto& [velocity, size, first] : touched_trees_) {
+        auto change = workspace.velocity_change_.segment(velocity, size);
+        change = workspace.weighted_change_.segment(first, size);
+        workspace.mass_matrix_.block(velocity, velocity, size, size)
+            .triangularView<Eigen::Lower>().transpose().solveInPlace(change);
+    }
     upper.solveInPlace(loads);
     if (reduced) workspace.multipliers_.noalias() = workspace.combinations_ * loads;
 }
@@ -230,7 +275,7 @@ void MultibodyConstraints::ApplyConstraintForces(
 
 void MultibodyConstraints::ClosePositions(MultibodyEvaluationContext& context,
                                           ConstraintWorkspace& workspace) const {
-    if (!TryClosePositions(context, workspace, false))
+    if (!TryClosePositions(context, workspace, Purpose::kClosing))
         throw ConstraintFailure(
             "multibody constraints: no closed position was found nearby; still open are " +
             ListErrors(workspace.position_errors_,
@@ -239,12 +284,12 @@ void MultibodyConstraints::ClosePositions(MultibodyEvaluationContext& context,
 
 bool MultibodyConstraints::TryClosePositions(MultibodyEvaluationContext& context,
                                              ConstraintWorkspace& workspace,
-                                             bool assembling) const {
+                                             Purpose purpose) const {
     constexpr int kMostSteps = 20;
     constexpr double kLongestStep = 0.5;
     double largest_before = std::numeric_limits<double>::infinity();
     for (int step = 0;; ++step) {
-        CalcEquations(context, workspace, assembling);
+        CalcEquations(context, workspace, purpose);
         // As far as rounding lets them close. What is left open differently from one step of an
         // integrator to the next makes its solution jitter, the more the closer to a dead point.
         const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
@@ -282,7 +327,12 @@ void MultibodyConstraints::MovePositions(MultibodyEvaluationContext& context,
 
 void MultibodyConstraints::CloseVelocities(MultibodyEvaluationContext& context,
                                            ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace);
+    CalcEquations(context, workspace, Purpose::kClosing);
+    FitVelocities(context, workspace);
+}
+
+void MultibodyConstraints::FitVelocities(MultibodyEvaluationContext& context,
+                                         ConstraintWorkspace& workspace) const {
     const auto* directions = FactorResponse(context, workspace, true);
     VectorXd velocities = context.generalized_velocities();
     // Of large velocities rounding leaves more than there need be, which a second pass takes out.

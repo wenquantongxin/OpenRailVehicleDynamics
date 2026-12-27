@@ -381,6 +381,18 @@ class MultibodyModel {
     [[nodiscard]] GeneralizedVelocityRange GetFreeBodyVelocityRange(
         RigidBodyHandle body) const;
 
+    /// The velocities of this body's or joint's kinematic tree, which is
+    /// everything that joints connect with it without passing through the world.
+    /// They are consecutive, and the mass matrix couples none of them with any
+    /// others: a load on the body or joint accelerates nothing outside the tree.
+    /// Empty for the world and where the joints leave the tree no motion.
+    ///
+    /// @throws std::invalid_argument if the handle is invalid or foreign.
+    [[nodiscard]] GeneralizedVelocityRange GetTreeVelocityRange(
+        RigidBodyHandle body) const;
+    [[nodiscard]] GeneralizedVelocityRange GetTreeVelocityRange(
+        JointHandle joint) const;
+
     // --- Evaluation ---------------------------------------------------------
 
     /// A context holding this model's defaults.
@@ -635,6 +647,18 @@ class MultibodyModel {
         const Eigen::Vector3d& point_position_in_body_frame,
         Eigen::MatrixXd* angular_velocity_jacobian,
         Eigen::MatrixXd* point_translational_velocity_jacobian) const;
+
+    /// The same Jacobian for the velocities of the body's tree alone, one column
+    /// for each velocity in GetTreeVelocityRange(body). No others move the body.
+    /// The angular velocity takes the first three rows, the velocity of the
+    /// point the last three. The point is given where it is in the world.
+    ///
+    /// @throws std::invalid_argument if the handle is invalid or foreign, the
+    /// point is non-finite, or the output has another number of columns.
+    void CalcRigidBodyPointSpatialVelocityJacobianInTree(
+        const MultibodyEvaluationContext& context, RigidBodyHandle body,
+        const Eigen::Vector3d& point_position_in_world_meters,
+        Eigen::Ref<Eigen::Matrix<double, 6, Eigen::Dynamic>> jacobian) const;
 
     // --- Dynamics ----------------------------------------------------------
 

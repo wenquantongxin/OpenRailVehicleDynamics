@@ -67,7 +67,7 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
             .all();
     };
     double largest_before = std::numeric_limits<double>::infinity();
-    CalcEquations(context, workspace, true);
+    CalcEquations(context, workspace, Purpose::kAssembling);
     for (int step = 0;; ++step) {
         const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
         if (is_closed() && (largest <= 1e-15 || largest > 0.1 * largest_before)) return true;
@@ -77,6 +77,7 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
 
         model_->CalcGeneralizedMassMatrix(context, workspace.mass_matrix_);
         const Eigen::LLT<MatrixXd> mass(workspace.mass_matrix_(following, following));
+        RequireFactored(mass.info());
         MatrixXd weighted = workspace.velocity_jacobian_(Eigen::all, following);
         mass.matrixU().solveInPlace<Eigen::OnTheRight>(weighted);
         VectorXd change =
@@ -96,7 +97,7 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
             MovePositions(context, workspace);
             change *= 0.5;
             try {
-                CalcEquations(context, workspace, true);
+                CalcEquations(context, workspace, Purpose::kAssembling);
             } catch (const StartOffConstraints&) {
                 // The trial alone can put two ends on top of one another.
                 continue;
@@ -105,7 +106,7 @@ bool MultibodyConstraints::CloseByFollowers(const std::vector<int>& following,
         }
         if (!is_less_open) {
             model_->SetGeneralizedPositions(&context, before);
-            CalcEquations(context, workspace, true);
+            CalcEquations(context, workspace, Purpose::kAssembling);
             return is_closed();
         }
     }
@@ -115,7 +116,7 @@ StartCorrection MultibodyConstraints::AssemblePositions(std::span<const Coordina
                                                         MultibodyEvaluationContext& context,
                                                         ConstraintWorkspace& workspace) const {
     workspace.start_.reset();
-    CalcEquations(context, workspace, true);
+    CalcEquations(context, workspace, Purpose::kAssembling);
     const VectorXd stated = context.generalized_positions();
     Eigen::Index widest{}, most{};
     const double widest_gap = workspace.position_errors_.cwiseAbs().maxCoeff(&widest);
@@ -140,22 +141,23 @@ StartCorrection MultibodyConstraints::AssemblePositions(std::span<const Coordina
         // correcting along that free motion. A full count needs no second solve or measurement.
         const auto try_close = [&] {
             if (!has_permission_ || left_open <= 1e-15)
-                return TryClosePositions(context, workspace, true);
+                return TryClosePositions(context, workspace, Purpose::kAssembling);
             const VectorXd before = context.generalized_positions();
             bool closed = false;
             try {
-                closed = TryClosePositions(context, workspace, true);
+                closed = TryClosePositions(context, workspace, Purpose::kAssembling);
             } catch (const ConstraintFailure&) {
                 // Exactly repeated rows can already prevent the first step.
             }
             if (!closed) model_->SetGeneralizedPositions(&context, before);
-            CalcEquations(context, workspace, !closed);
+            CalcEquations(context, workspace,
+                          closed ? Purpose::kClosing : Purpose::kAssembling);
             measured = MeasureStart(context, workspace);
             if (measured->count == equation_count()) return closed;
             model_->SetGeneralizedPositions(&context, before);
             ConstraintWorkspace trial(*this);
             trial.start_ = std::move(measured);
-            return TryClosePositions(context, trial, true);
+            return TryClosePositions(context, trial, Purpose::kAssembling);
         };
         try {
             is_closed = try_close();
@@ -208,8 +210,9 @@ StartCorrection MultibodyConstraints::AssemblePositions(std::span<const Coordina
 StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const CoordinateOwner> followers,
                                                          MultibodyEvaluationContext& context,
                                                          ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace);
+    CalcEquations(context, workspace, Purpose::kClosing);
     const auto* directions = FactorResponse(context, workspace, true);
+    model_->CalcGeneralizedMassMatrix(context, workspace.mass_matrix_);
     const VectorXd stated = context.generalized_velocities();
     const VectorXd errors = workspace.velocity_jacobian_ * stated;
     VectorXd velocities = stated;
@@ -235,6 +238,7 @@ StartCorrection MultibodyConstraints::AssembleVelocities(std::span<const Coordin
             const VectorXd rounding = 1e-12 * (rows.cwiseAbs() * velocities.cwiseAbs());
             if ((error.array().abs() <= rounding.array()).all()) return;
             const Eigen::LLT<MatrixXd> mass(workspace.mass_matrix_(chosen, chosen));
+            RequireFactored(mass.info());
             MatrixXd weighted = rows(Eigen::all, chosen);
             mass.matrixU().solveInPlace<Eigen::OnTheRight>(weighted);
             VectorXd least = weighted.completeOrthogonalDecomposition().solve(-error);

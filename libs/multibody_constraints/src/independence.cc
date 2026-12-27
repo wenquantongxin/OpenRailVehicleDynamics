@@ -43,6 +43,7 @@ MultibodyConstraints::MeasureStart(const MultibodyEvaluationContext& context,
     // Every body counts by its spin and by its velocity at the points where it is held, or at its
     // own origin where it is not.
     MatrixXd squared_speeds = MatrixXd::Zero(velocity_count, velocity_count);
+    MatrixXd angular_jacobian(3, velocity_count), point_jacobian(3, velocity_count);
     for (int body_index = 0; body_index < model_->num_rigid_bodies(); ++body_index) {
         const RigidBodyHandle body = model_->GetRigidBody(body_index);
         const auto pose = model_->CalcPoseInWorld(context, body);
@@ -54,10 +55,10 @@ MultibodyConstraints::MeasureStart(const MultibodyEvaluationContext& context,
         for (const Vector3d& point : points) {
             model_->CalcRigidBodyPointSpatialVelocityJacobianRelativeToWorldExpressedInWorld(
                 context, body, pose.rotation().transpose() * (point - pose.translation()),
-                &workspace.angular_jacobian_, &workspace.point_jacobian_);
+                &angular_jacobian, &point_jacobian);
             squared_speeds +=
-                (workspace.angular_jacobian_.transpose() * workspace.angular_jacobian_ +
-                 workspace.point_jacobian_.transpose() * workspace.point_jacobian_) /
+                (angular_jacobian.transpose() * angular_jacobian +
+                 point_jacobian.transpose() * point_jacobian) /
                 static_cast<double>(points.size());
         }
     }
@@ -71,7 +72,7 @@ MultibodyConstraints::MeasureStart(const MultibodyEvaluationContext& context,
 
     // Equations that repeat others leave singular values of zero, or of the gap over the length of
     // the parts. Long chains have small ones too, but no sudden drop.
-    workspace.directions_.compute(start->Measure(workspace.velocity_jacobian_).transpose(),
+    workspace.directions_.compute(MeasureJacobian(*start, workspace.velocity_jacobian_).transpose(),
                                   Eigen::ComputeFullV);
     const VectorXd& values = workspace.directions_.singularValues();
     double before = 1.0;
@@ -88,7 +89,7 @@ MultibodyConstraints::MeasureStart(const MultibodyEvaluationContext& context,
 
 void MultibodyConstraints::RequireIndependentEquations(MultibodyEvaluationContext& context,
                                                        ConstraintWorkspace& workspace) const {
-    CalcEquations(context, workspace);
+    CalcEquations(context, workspace, Purpose::kClosing);
     EstablishStart(context, workspace, MeasureStart(context, workspace));
 }
 
@@ -127,14 +128,14 @@ void MultibodyConstraints::CloseStateReachedFrom(
     ClosePositions(context, workspace);
     // A set of constant rows stays independent along every path once checked at the start.
     if (coupling_count_ == constraints_.size()) {
-        CloseVelocities(context, workspace);
+        FitVelocities(context, workspace);
         return;
     }
     const VectorXd closed = context.generalized_positions();
     const auto& measure = *workspace.start_;
     const bool reduced = workspace.reduced();
     const int count = measure.count;
-    const MatrixXd end = measure.Measure(workspace.velocity_jacobian_);
+    const MatrixXd end = MeasureJacobian(measure, workspace.velocity_jacobian_);
     if (count > 0) {
         const double weakest =
             reduced ? end.jacobiSvd().singularValues()[count - 1] : CalcWeakest(end);
@@ -142,6 +143,8 @@ void MultibodyConstraints::CloseStateReachedFrom(
             throw ConstraintFailure(
                 "multibody constraints: a step ends next to a singular position");
     }
+    // While the workspace holds the equations of this position. What follows looks at the way.
+    FitVelocities(context, workspace);
 
     const double turn_remainder = EstimateTurnRemainder(context, closed_positions);
     RecordStepEndLines(context, workspace);
@@ -154,7 +157,6 @@ void MultibodyConstraints::CloseStateReachedFrom(
                           false);
         if (count == 0) {
             model_->SetGeneralizedPositions(&context, closed);
-            CloseVelocities(context, workspace);
             return;
         }
     }
@@ -199,16 +201,15 @@ void MultibodyConstraints::CloseStateReachedFrom(
         throw ConstraintFailure("multibody constraints: a step may pass a singular position");
 
     model_->SetGeneralizedPositions(&context, closed);
-    CloseVelocities(context, workspace);
 }
 
 std::optional<std::string> MultibodyConstraints::DescribeSingularPosition(
     const MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const {
     if (coupling_count_ == constraints_.size()) return std::nullopt;
-    CalcEquations(context, workspace);
+    CalcEquations(context, workspace, Purpose::kClosing);
     const auto& start = *workspace.start_;
     if (start.count == 0) return std::nullopt;
-    const MatrixXd rows = start.Measure(workspace.velocity_jacobian_);
+    const MatrixXd rows = MeasureJacobian(start, workspace.velocity_jacobian_);
     VectorXd weakest;
     if (workspace.reduced()) {
         const auto directions = rows.jacobiSvd(Eigen::ComputeThinU);
@@ -231,13 +232,20 @@ MatrixXd MultibodyConstraints::MeasureJacobianAt(
     const Eigen::Ref<const VectorXd>& positions, MultibodyEvaluationContext& context,
     ConstraintWorkspace& workspace) const {
     model_->SetGeneralizedPositions(&context, positions);
-    CalcEquations(context, workspace);
-    return workspace.start_->Measure(workspace.velocity_jacobian_);
+    CalcEquations(context, workspace, Purpose::kClosing);
+    return MeasureJacobian(*workspace.start_, workspace.velocity_jacobian_);
 }
 
-MatrixXd ConstraintWorkspace::IndependenceAtStart::Measure(const MatrixXd& jacobian) const {
-    MatrixXd rows = equation_scales.asDiagonal() * jacobian;
-    squared_speeds.matrixU().solveInPlace<Eigen::OnTheRight>(rows);
+// The squared speeds couple no velocities of different trees either.
+MatrixXd MultibodyConstraints::MeasureJacobian(const IndependenceAtStart& start,
+                                               const MatrixXd& jacobian) const {
+    MatrixXd rows(jacobian.rows(), touched_velocity_count_);
+    for (const auto& [velocity, count, first] : touched_trees_) {
+        auto part = rows.middleCols(first, count);
+        part = start.equation_scales.asDiagonal() * jacobian.middleCols(velocity, count);
+        start.squared_speeds.matrixLLT().block(velocity, velocity, count, count)
+            .triangularView<Eigen::Lower>().transpose().solveInPlace<Eigen::OnTheRight>(part);
+    }
     return rows;
 }
 

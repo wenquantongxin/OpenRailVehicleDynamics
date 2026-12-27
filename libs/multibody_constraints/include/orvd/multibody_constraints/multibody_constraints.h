@@ -24,6 +24,9 @@ struct BodyMotion;
 // The constraint equations g(q) = 0 at one state, one row each, and storage for solving them that
 // is reused from one state to the next. It also keeps how the equations stood where the motion
 // started. Every thread needs its own.
+//
+// The equations are those looked at last. Closing a state looks at others as well: to read them at
+// a given state, call CalcEquations there.
 class ConstraintWorkspace final {
   public:
     explicit ConstraintWorkspace(const MultibodyConstraints& constraints);
@@ -59,7 +62,6 @@ class ConstraintWorkspace final {
         double weakest{};  // Of the independent combinations.
         Eigen::MatrixXd constant_directions;  // A system of coordinate couplings alone.
         [[nodiscard]] double EquationScale(Eigen::MatrixXd motion) const;
-        [[nodiscard]] Eigen::MatrixXd Measure(const Eigen::MatrixXd& jacobian) const;
     };
 
     Eigen::VectorXd position_errors_, acceleration_biases_, multipliers_;
@@ -70,10 +72,13 @@ class ConstraintWorkspace final {
     Eigen::VectorXd zero_velocity_derivatives_, equation_rates_, velocity_change_, positions_;
     std::vector<Eigen::Vector3d> lines_at_step_end_;
     Eigen::MatrixXd body_angular_accelerations_, body_origin_accelerations_;  // 3 x bodies
-    Eigen::MatrixXd angular_jacobian_, point_jacobian_;                       // 3 x velocities
-    Eigen::MatrixXd relative_angular_jacobian_, relative_point_jacobian_;
-    Eigen::MatrixXd mass_matrix_, weighted_jacobian_;    // M = L L^T, and L^-1 J^T.
-    Eigen::LLT<Eigen::MatrixXd> mass_factor_;
+    // 6 x velocities, a spin above the velocity of a point: of one end, and of the second end
+    // relative to the first.
+    Eigen::Matrix<double, 6, Eigen::Dynamic> end_jacobian_, relative_jacobian_;
+    // M = L L^T in the trees that the constraints touch, with L in place of its lower part, and
+    // L^-1 J^T for their velocities.
+    Eigen::MatrixXd mass_matrix_, weighted_jacobian_;
+    Eigen::VectorXd weighted_change_;
     Eigen::HouseholderQR<Eigen::MatrixXd> orthogonal_;   // Of the weighted Jacobian.
     Eigen::RowVectorXd weighted_sizes_, reflection_products_;
     std::shared_ptr<const IndependenceAtStart> start_;
@@ -140,6 +145,9 @@ class MultibodyConstraints final {
     [[nodiscard]] const multibody_model::MultibodyModel& model() const { return *model_; }
     [[nodiscard]] int equation_count() const { return static_cast<int>(equation_names_.size()); }
     [[nodiscard]] bool allows_redundancy() const { return has_permission_; }
+    // Of the kinematic trees that some constraint touches, or of all where none can move.
+    // Constraint forces change no others.
+    [[nodiscard]] int touched_velocity_count() const { return touched_velocity_count_; }
 
     // --- Assembling a start ---
 
@@ -257,6 +265,7 @@ class MultibodyConstraints final {
     struct ConstraintEnd {
         std::optional<multibody_model::RigidBodyHandle> body;  // None in the world.
         int body_index;
+        int tree_velocity, tree_velocity_count;  // Of the tree the body belongs to.
     };
     struct ResolvedFramePair {
         FramePairConstraint stated;
@@ -308,12 +317,23 @@ class MultibodyConstraints final {
 
     using IndependenceAtStart = ConstraintWorkspace::IndependenceAtStart;
 
+    // The mass matrix couples no velocities of different trees. Outside those that the constraints
+    // touch, the Jacobian and all that follows from it are zero and left out.
+    struct TouchedTree {
+        int velocity, count;  // In the model.
+        int first;            // Among the velocities of all touched trees.
+    };
+
+    // Stated positions can be far from closed ones. Only accelerations take the biases, which need
+    // the motion of all bodies. Otherwise these are left at zero.
+    enum class Purpose { kAssembling, kClosing, kAccelerating };
+
     // Resolve appends the equation names in the order in which CalcRows fills their rows.
     ResolvedFramePair Resolve(FramePairConstraint stated,
                               const multibody_model::MultibodyEvaluationContext& context);
     void CalcRows(const ResolvedFramePair& pair, EquationRows rows,
                   const multibody_model::MultibodyEvaluationContext& context,
-                  ConstraintWorkspace& workspace, bool assembling) const;
+                  ConstraintWorkspace& workspace, Purpose purpose) const;
     void AppendHeldPoints(const ResolvedFramePair& pair, int body_index,
                           const multibody_model::MultibodyEvaluationContext& context,
                           std::vector<Eigen::Vector3d>& points) const;
@@ -332,7 +352,7 @@ class MultibodyConstraints final {
                              const multibody_model::MultibodyEvaluationContext& context);
     void CalcRows(const ResolvedDistance& link, EquationRows rows,
                   const multibody_model::MultibodyEvaluationContext& context,
-                  ConstraintWorkspace& workspace, bool assembling) const;
+                  ConstraintWorkspace& workspace, Purpose purpose) const;
     void AppendHeldPoints(const ResolvedDistance& link, int body_index,
                           const multibody_model::MultibodyEvaluationContext& context,
                           std::vector<Eigen::Vector3d>& points) const;
@@ -351,7 +371,7 @@ class MultibodyConstraints final {
                              const multibody_model::MultibodyEvaluationContext& context);
     void CalcRows(const ResolvedCoupling& coupling, EquationRows rows,
                   const multibody_model::MultibodyEvaluationContext& context,
-                  ConstraintWorkspace& workspace, bool assembling) const;
+                  ConstraintWorkspace& workspace, Purpose purpose) const;
     void AppendHeldPoints(const ResolvedCoupling&, int,
                           const multibody_model::MultibodyEvaluationContext&,
                           std::vector<Eigen::Vector3d>&) const {}
@@ -378,28 +398,38 @@ class MultibodyConstraints final {
     [[nodiscard]] internal::BodyMotion CalcBodyMotion(
         const ConstraintEnd& end, const multibody_model::MultibodyEvaluationContext& context,
         const ConstraintWorkspace& workspace) const;
-    void CalcRelativeJacobians(
+    // Of the point given for each end. Zero outside the trees of the two.
+    void CalcRelativeJacobian(
         const multibody_model::MultibodyEvaluationContext& context,
         const ConstraintEnd& first, const ConstraintEnd& second,
         const Eigen::Vector3d& first_point_in_world, const Eigen::Vector3d& second_point_in_world,
         ConstraintWorkspace& workspace) const;
+    // From the torque and the force that a unit multiplier of each equation puts on the second end,
+    // side by side in one row.
+    using UnitLoads = Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, 6, 6>;
+    void SetJacobianRows(const ConstraintEnd& first, const ConstraintEnd& second, EquationRows rows,
+                         const UnitLoads& loads, ConstraintWorkspace& workspace) const;
     // Returns the equation directions used in a reduced solve, or nullptr for a full one.
     // A change of velocities alone leaves these directions and their checks valid.
     const Eigen::MatrixXd* FactorResponse(
         const multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace,
         bool closed = false) const;
+    // Throws std::runtime_error unless this part of the mass matrix could be factored.
+    static void RequireFactored(Eigen::ComputationInfo result);
     // From the equation rates, the multipliers and the velocity change M^-1 J^T lambda.
     void SolveResponse(ConstraintWorkspace& workspace) const;
     // Moves the positions by the velocity change of the workspace, taken for one unit of time. A
     // quaternion keeps its length.
     void MovePositions(multibody_model::MultibodyEvaluationContext& context,
                        ConstraintWorkspace& workspace) const;
-    // During assembly the stated position can be far from a closed one.
     void CalcEquations(const multibody_model::MultibodyEvaluationContext& context,
-                       ConstraintWorkspace& workspace, bool assembling) const;
+                       ConstraintWorkspace& workspace, Purpose purpose) const;
+    // CloseVelocities at the closed position whose equations are in the workspace.
+    void FitVelocities(multibody_model::MultibodyEvaluationContext& context,
+                       ConstraintWorkspace& workspace) const;
     // As ClosePositions, but returns false where that throws for positions that do not close.
     bool TryClosePositions(multibody_model::MultibodyEvaluationContext& context,
-                           ConstraintWorkspace& workspace, bool assembling) const;
+                           ConstraintWorkspace& workspace, Purpose purpose) const;
     // Moves these velocities' positions alone until the equations are closed, every step leaving
     // them less open than the one before. Returns false when they do not close, at the positions
     // it found least open, whose assembly errors are then in the workspace.
@@ -423,6 +453,9 @@ class MultibodyConstraints final {
     void RequireCompatibleMotion(const multibody_model::MultibodyEvaluationContext& context,
                                  ConstraintWorkspace& workspace, const Eigen::MatrixXd& directions,
                                  bool probing = false) const;
+    // In units of the start: how fast the equations change for bodies of unit speed.
+    [[nodiscard]] Eigen::MatrixXd MeasureJacobian(const IndependenceAtStart& start,
+                                                  const Eigen::MatrixXd& jacobian) const;
     [[nodiscard]] Eigen::MatrixXd MeasureJacobianAt(
         const Eigen::Ref<const Eigen::VectorXd>& positions,
         multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace) const;
@@ -435,6 +468,8 @@ class MultibodyConstraints final {
     const multibody_model::MultibodyModel* model_;
     std::vector<ResolvedConstraint> constraints_;
     std::vector<std::size_t> distance_indices_;
+    std::vector<TouchedTree> touched_trees_;  // In the order of the model.
+    int touched_velocity_count_{};
     std::size_t coupling_count_{};
     bool has_permission_{};
     std::vector<std::string> equation_names_;  // "coupler_pin along x"
