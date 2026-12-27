@@ -14,19 +14,21 @@
 
 **OpenRailVehicleDynamics** (ORVD) connects 3-D track, track irregularity, wheel–rail contact, the multibody vehicle, suspension and actuation, sampled control and time integration into one transparent computational chain. Users assemble a complete vehicle from JSON definitions and compute carbody and wheelset motion, per-wheel contact patches, three-component wheel–rail forces, creepages and control events.
 
-ORVD also supports road train dynamics, including vehicle body motion, tyre forces and reactions at articulation joints. Users can combine rigid bodies, joints and force elements to model general mechanical systems and analyse their motion and loads.
+ORVD also supports road train dynamics, including vehicle body motion, tyre forces and reactions at articulation joints. Users can also combine rigid bodies, joints, constraints and force elements to model general mechanical systems, including mechanisms with closed loops, and analyse their motion and loads.
 
 ## Core capabilities
 
 | Area | Capability |
 |---|---|
-| Rigid bodies and force elements | Tree assembly of rigid bodies and joints, position and velocity kinematics, mass matrix, inverse and forward dynamics, external-force projection and joint reactions. Translational spring–damper, series spring–viscous damper, point-to-point series spring–bilinear damper, saturating piecewise damper, roll element, reference-frame linear bushing, active torque couples, gravity and contact forces and moments |
+| Rigid bodies and force elements | Tree assembly of rigid bodies and joints, position and velocity kinematics, mass matrix, inverse and forward dynamics, external-force projection and joint reactions. Translational spring–damper, point-to-point linear spring–damper, point-to-point hysteretic spring, series spring–viscous damper, point-to-point series spring–bilinear damper, saturating piecewise damper, roll element, reference-frame linear bushing, active torque couples, gravity and contact forces and moments |
+| Closed-chain constraints | Frame-pair constraints, distance constraints and linear couplings between joint coordinates, also in combination with wheel–rail or tyre contact. Constraint forces are found together with the accelerations, and positions and velocities are corrected onto the constraints at startup and at the end of each integration step. Redundant constraints can be permitted, and it is determined which reaction components are unique. Models with frames driven by input angles cannot use constraints yet |
+| Preload and starting state | Spring preloads and wheel loads of systems without tyres in a given pose; the velocities and internal forces with which a vehicle starts to run at a given speed, and for road vehicles the equilibrium pose as well |
 | Track and irregularity | Horizontal curvature, superelevation, constant grade, parabolic and circular vertical curves, Hermite seams (cubic for curvature, quintic for grade, septic for superelevation) and their 3-D coupling, local station projection and boundary tangent extension; frozen spatial point sequences and reproducible AAR5/AAR6 spatial spectra, AAR5/AAR6 lateral, vertical, gauge and roll irregularities, and ERRI low lateral and vertical irregularities |
 | Wheel–rail contact | Profile resampling by cumulative chord length, wheel and rail profile interpolation, multi-patch contact geometry, EEC normal force, Kalker coefficients, FASTSIM tangential forces and per-patch creepages; nominal rail offsets calibrated from target wheel loads, and a contact solver that can be replaced at assembly |
 | Tyre–road contact | Vertical tyre deflection and normal force, combined longitudinal and lateral slip, lateral force relaxation, self-aligning moment and rolling resistance |
 | Control and actuation | Full-state wheel-speed guidance, longitudinal cruise control, torque shaping, model predictive control and allocation of steering angles and wheel torques. Periodic control events are committed atomically on the accepted state |
 | Time integration | CVODE BDF2/BDF5, Radau5, Newmark with bounded step recovery, Zhai; unified strongly typed configuration, advancement to target times, within-step sampling and accepted-state transactions |
-| Efficient computation | OpenMP parallel evaluation of the wheel–rail contacts with fixed-slot publication and no cross-wheel floating-point reduction, so results do not depend on the worker count; column-parallel dense finite-difference Jacobian for CVODE |
+| Efficient computation | Parallel evaluation of the wheel–rail contacts with OpenMP, with results that do not depend on the number of threads as long as the solver and the numerical settings are the same; column-parallel dense finite-difference Jacobian for CVODE |
 | Integration and display | Assembly from JSON definitions, relocatable CMake installation, position-independent static archives and offline dependency source bundles. Sampling with `scene_observation`, records and resources with `scene_record`, encoding with `scene_stream` and UDP transmission with `state_stream`. Browser-based modelling, project checks, time histories and 3-D replay |
 
 ORVD evaluates loads from the current state, computes generalised accelerations by forward dynamics and integrates the equations of motion to update the configuration, velocities and internal variables. Calculations use double precision, with dense output for states at sample times. Dashed arrows show optional control loops. The controller samples the system and updates commands at control events. The commands remain constant between events.
@@ -65,14 +67,17 @@ The tyre model computes deflection and slip from the motion of each wheel relati
 
 ```mermaid
 flowchart LR
-  M[Rigid bodies, joints and force elements] --> K[Kinematics and loads]
+  M[Rigid bodies, joints, constraints and force elements] --> K[Kinematics and loads]
   S[Current state] --> K
-  K --> D[Forward dynamics]
+  K --> D[Forward dynamics with constraint forces]
   D -->|Time integration| N[Updated state]
+  D --> C[Constraint reactions]
   D -->|Inverse dynamics| R[Joint reaction forces and moments]
 ```
 
-Joints connect rigid bodies. Force elements such as springs and dampers apply loads in response to the relative motion of their ends. To obtain joint reaction forces and moments, ORVD uses the accelerations from forward dynamics and the same applied loads in an inverse dynamics calculation.
+Joints connect the rigid bodies into a tree. Force elements such as springs and dampers apply loads in response to the relative motion of their ends. For a mechanism with closed loops, selected connections are cut so that the rest is a tree, and constraints close the cuts. A constraint can restrict the relative pose of two frames, maintain the distance between two points or impose a linear relation between joint coordinates. The constraint forces are found together with the accelerations, and at the end of every integration step the positions and velocities are corrected onto the constraints. To obtain the joint reactions, ORVD uses these accelerations and the same loads, constraint forces included, in an inverse dynamics calculation.
+
+The [mechanism projects](mechanism_library/README.md) (Chinese) are seven mechanisms that are ready to run, from a double pendulum to a pantograph. Constraints can also be used in models of rail and road vehicles.
 
 ## Vehicle-level validation
 
@@ -151,9 +156,10 @@ IRW has 25 rigid bodies and a 169-dimensional continuous state, including 14 ser
 |---|---|
 | Analytical and physical properties | Rigid-body transforms, kinematics, mass matrix, inverse and forward dynamics, track geometry, contact, control recursion and the CVODE analytical system |
 | Multibody operator reference | Positions, velocities, differential kinematics, mass matrix, inverse and forward dynamics and external forces checked against a cross-process Drake reference program |
+| Mechanism reference | Every mechanism project is run and its motion checked against an independent calculation; depending on the mechanism, loads or the uniqueness of reaction components are checked as well |
 | Vehicle-level time-series reference | Rigid-wheelset, independently-rotating-wheel, passive and closed-loop vehicle responses checked against SIMPACK |
 
-The default test suite runs on Ubuntu 24.04 x86-64 (GCC 13; Clang 20 + LLVM libomp), Windows 10/11 x86-64 (MSYS2 UCRT64 GCC; CLANG64 Clang + LLVM libomp) and macOS Apple silicon arm64 (AppleClang 21 + Homebrew libomp; Homebrew GCC 15), and includes a real OpenMP team probe, a relocatable-install consumer, the plain dependency closure and the shared-Drake exclusion gate. The fixed-slot results of the wheel contacts do not change with the worker count, while parallel execution must still form a real multithreaded team.
+The default test suite runs on Ubuntu 24.04 x86-64 (GCC 13; Clang 20 + LLVM libomp), Windows 10/11 x86-64 (MSYS2 UCRT64 GCC; CLANG64 Clang + LLVM libomp) and macOS Apple silicon arm64 (AppleClang 21 + Homebrew libomp; Homebrew GCC 15). It also checks that OpenMP actually uses several threads, that external programs can be built and run after the installation has been moved, that all runtime dependencies are present and that no shared Drake library is pulled in unintentionally.
 
 ## Computational performance
 
@@ -194,19 +200,25 @@ target_link_libraries(my_vehicle_simulation PRIVATE ORVD::integrators)
 <details>
 <summary><strong>Targets exported by the installation</strong></summary>
 
-The installation exports 18 product module targets. Use the `ORVD::` namespace when linking.
+The installation exports 20 product module targets. Use the `ORVD::` namespace when linking.
 
 - **Control and actuation** — `control`, `actuation`
 - **Track and contact** — `track_geometry`, `track_irregularity`, `wheel_rail_contact`, `tyre_road_contact`
-- **Dynamics and integration** — `multibody_runtime`, `multibody_model`, `forces`, `system_assembly`, `integrators`
-- **Projects and simulation** — `configuration`, `vehicle_project`, `vehicle_project_editing`, `vehicle_simulation`
+- **Dynamics and integration** — `multibody_runtime`, `multibody_model`, `multibody_constraints`, `forces`, `system_assembly`, `integrators`
+- **Projects and simulation** — `configuration`, `equilibrium`, `vehicle_project`, `vehicle_project_editing`, `vehicle_simulation`
 - **3-D observation** — `scene_observation` (rigid-body world-state sampling, wheel placement and track sampling), `scene_record` (portable scene records and resource bundles) and `scene_stream` (portable OSTS encoding and decoding)
 
 The vendored rigid multibody tree they depend on is installed alongside as a position-independent static archive.
 
 </details>
 
-On Linux the optional `ORVD::simpack_realtime` component can be built and installed explicitly to drive a local SIMPACK Realtime model through mechanical observation and four-axle differential-torque callbacks; the default product and ordinary install consumers do not depend on SIMPACK or its proprietary ABI, see the [Linux build guide](docs/build_and_install/LINUX.md#可选-simpack-realtime-组件) (Chinese). Linux also has the `ORVD::state_stream` component, off by default, which sends the observations encoded by `scene_stream` over non-blocking UDP to an independent display; build and install it with `-DORVD_BUILD_STATE_STREAM=ON`; the portable protocol and Python receiver example are documented in [scene_stream](libs/scene_stream/README.md).
+Linux has three further optional components, none of which is built by default:
+
+- **`ORVD::simpack_realtime`** drives a local SIMPACK Realtime model through mechanical observation and four-axle differential-torque callbacks. The default product and ordinary install consumers do not depend on SIMPACK or its proprietary ABI. The full commands are in the [Linux build guide](docs/build_and_install/LINUX.md#可选-simpack-realtime-组件) (Chinese).
+- **`ORVD::state_stream`** sends the observations encoded by `scene_stream` over non-blocking UDP to an independent display. Build and install it with `-DORVD_BUILD_STATE_STREAM=ON`. The portable protocol and a Python receiver example are documented in [scene_stream](libs/scene_stream/README.md) (Chinese).
+- **The CONTACT-rs wheel–rail contact solver** computes non-Hertzian contact. The [non-Hertzian contact simulation](apps/non_hertzian_contact_simulation/README.md) (Chinese) uses it both to find the starting state and to advance the vehicle. The [Linux build guide](docs/build_and_install/LINUX.md#可选-contact-rs-轮轨接触求解器) (Chinese) describes how to build it.
+
+The first two can be installed; to use them, list `simpack_realtime` or `state_stream` under `COMPONENTS` in `find_package`. The CONTACT-rs solver and the program that uses it are run from the build directory and are not installed with the product.
 
 Dependency installation, offline builds, tests and consumption commands for Linux, Windows and macOS are in the [build and install guide](docs/build_and_install/README.md) (Chinese); the layout of the offline source bundle is in the [dependency superbuild guide](distribution/dependencies/README.md) (Chinese).
 
@@ -215,9 +227,9 @@ Dependency installation, offline builds, tests and consumption commands for Linu
 | Category | Entry | Content |
 |---|---|---|
 | Product libraries | [`libs/`](libs/) | Installable C++ product modules and public headers |
-| Assets | [`vehicle_library/`](vehicle_library/), [`track_library/`](track_library/), [`controller_library/`](controller_library/) | GZ18, IRW and VTT mechanical models, initial states, wheel profiles, tyre parameters, actuation and reference models. Track geometry, rail profiles and track irregularities. Parameters for IRW full-state guidance, cruise control and torque shaping, and for VTT straight-line control and path tracking |
-| Applications | [`apps/`](apps/) | [Web modeller](apps/vehicle_modeling_web/README.md), [scene viewer](apps/scene_viewer_web/README.md), [Closed-loop control of virtual track trains](apps/vtt_control/README.md) |
-| Tools | [`tools/`](tools/) | Dynamics qualification, profile conversion, packaging, source boundary and UDP state stream |
+| Assets | [`vehicle_library/`](vehicle_library/), [`mechanism_library/`](mechanism_library/), [`track_library/`](track_library/), [`controller_library/`](controller_library/) | GZ18, IRW and VTT mechanical models, initial states, wheel profiles, tyre parameters, actuation and reference models. Seven mechanism projects. Track geometry, rail profiles and track irregularities. Parameters for IRW full-state guidance, cruise control and torque shaping, and for VTT straight-line control and path tracking |
+| Applications | [`apps/`](apps/) | [Web modeller](apps/vehicle_modeling_web/README.md), [scene viewer](apps/scene_viewer_web/README.md), [closed-loop control of virtual track trains](apps/vtt_control/README.md), [non-Hertzian contact simulation](apps/non_hertzian_contact_simulation/README.md) |
+| Tools | [`tools/`](tools/) | Dynamics qualification, conversion of profiles and tyre parameters, scene export, CONTACT-rs contact solver, packaging, source boundary and UDP state stream |
 | Experiments | [`experiments/`](experiments/) | Reusable experiment orchestration, result extraction and plotting examples |
 | Tests | [`tests/`](tests/) | Analytical, property, cross-implementation, installation and platform tests |
 | Third party and distribution | [`external/`](external/), [`distribution/`](distribution/) | Vendored Drake multibody tree subset and Radau5; offline dependency source bundles |

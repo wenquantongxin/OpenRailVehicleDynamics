@@ -20,6 +20,7 @@ ctest --preset release                      # 运行该预设的全部测试
 |---|---|
 | 编译环境、浮点选项和头文件能否独立使用 | [工具链](toolchain/)、[刚体树适配头编译检查](header_diagnostics/) |
 | 刚体和关节怎样编号，位姿、速度和力是否算对 | [拓扑](topology/)、[位姿代数](math/)、[多体模型](multibody_model/) |
+| 约束能否闭合机构的回路，约束力与反力是否算对，接近奇异位置时怎样停下 | [多体约束](multibody_constraints/)、[带约束的推进](integrators/verify_advance_with_constraints.cc)、[机构工程](vehicle_simulation/verify_mechanism_library.py) |
 | 状态由谁持有，缓存何时重算，试算状态怎样提交 | [多体运行时](multibody_runtime/)、[系统装配](system_assembly/)、[积分器](integrators/) |
 | 线路、接触和力元能否重现各自的几何与力学关系 | [线路几何](track_geometry/)、[轨道不平顺](track_irregularity/)、[轮轨](wheel_rail_contact/)、[轮胎](tyre_road_contact/)、[力元](forces/) |
 | 两个独立实现对同一场景的观测是否在容差内一致 | [场景与观测定义](contract/)、[ORVD](orvd_candidate/)、[Drake](drake_reference/)、[比较程序](comparison/) |
@@ -38,6 +39,8 @@ ctest --preset release                      # 运行该预设的全部测试
 - **位姿。** 比较两个物理姿态时，先检查两个矩阵都是旋转矩阵，再求相对转角。[位姿组合测试](math/verify_double_pose_composition_contract.cc)检验矩阵乘法，按定义逐元素比较。四个组合函数都允许输出与输入共用存储，期望值须在函数覆盖输入之前算好。
 - **速度与加速度。** [空间速度测试](multibody_model/verify_multibody_model_spatial_kinematics.cc)从刚体运动、换点和换系关系求期望值。[微分运动学测试](multibody_model/verify_multibody_model_differential_kinematics.cc)用位姿的中心差分逐列核对雅可比矩阵，用空间速度的中心差分核对加速度。在相同的位姿和速度下改变广义加速度，空间加速度的变化还应等于雅可比矩阵乘以广义加速度的变化。
 - **质量矩阵。** [质量矩阵测试](multibody_model/verify_multibody_model_mass_matrix.cc)从各刚体的质量、惯量和运动独立计算总动能。每次只让一个广义速度分量取单位值，可求得对角项。让两个分量同时取单位值，再减去两次单独运动的动能，可求得耦合项。矩阵对称性另行核对，因为动能对反对称部分不敏感。
+- **约束与反力。** [多体约束测试](multibody_constraints/verify_multibody_constraints.cc)用方程值的中心差分核对它的一阶、二阶导数。同一个系统的全部关节改写成约束之后，加速度应当不变，约束反力应当等于原来的关节反力。[机构工程测试](vehicle_simulation/verify_mechanism_library.py)按网页的做法新建并运行各个机构，核对的内容见[机构工程](../mechanism_library/README.md#核对)。
+- **预载与起动状态。** [预载测试](equilibrium/verify_preload.cc)先用能够直接写出答案的小系统核对，再为没有给出预载的整车求解，检查各部件能否静止。[起动测试](equilibrium/verify_running_start.cc)检查随库车辆的各轮承受目标轮载、没有纵向蠕滑；刚性轮对两轮的有效滚动半径不同时，只有最后声明的车轮没有纵向蠕滑。GZ18 起动后再推进一段，各自由体应当前进相同的距离，横轴的方向不变。[路面起动测试](equilibrium/verify_running_start_on_road.cc)另与 SIMPACK 求得的平衡比较。
 - **站位投影。** 空间点到线路的连线可以在距离取极大值时也垂直于切线。[投影测试](track_geometry/verify_track_station_projection.cc)在弯道上分别构造极小点和极大点，检验程序是否按距离平方的二阶条件选取局部极小点。
 - **力元与接触。** [力元测试](forces/verify_vehicle_force_elements.cc)检查两端载荷、功率和耗散。[轮胎力律测试](tyre_road_contact/verify_fe253.cc)检查纯滚动、滑移反向，以及整体平移、旋转车轮与路面后轮心载荷是否随之正确变换。[单轮仿真](vehicle_simulation/verify_single_wheel_simulation.cc)从结果文件读回横向力状态，与指数衰减解析解比较。
 
@@ -65,6 +68,8 @@ ctest --preset drake-reference
 
 **一步积分怎样核对。** [连续状态推进测试](integrators/continuous_state_advancer_contract.cc)以自由落体和线性振子检查端点与步内插值，用显含时间的方程检查求导时刻。求导发生致命错误后，测试核对原异常、最后接受的时间与状态、旧插值区间失效，以及重新初始化后的恢复。[Radau5 测试](integrators/verify_radau5_core.cc)另查刚性问题、Newton 迭代的接受边界、差分列的重试和误差范数。对接近奇异的实矩阵、复矩阵，分别检验线性方程的残差及相对于解析解的误差。[Newmark](integrators/verify_newmark_core.cc) 和 [Zhai](integrators/verify_zhai_core.cc) 用解析解和逐次减半的步长检查二阶收敛。
 
+**带约束时怎样推进。** [带约束的推进测试](integrators/verify_advance_with_constraints.cc)检查内步端点的位置与速度是否满足约束。四连杆的曲柄应在由能量方程算出的时刻转满一周，回到原来的角度与转速。齿轮摆每过四分之一周期，角度与转速也与能量方程给出的值比较。弹簧四连杆与空间六杆环没有这样的解，以 BDF5 的结果为参照核对 Newmark 与 Zhai。平行四边形机构转向各杆共线的奇异位置时，推进应当提前停止，保留此前的样本和最后一个成功内步的端点。Zhai 不细分步长，步长过大而可能越过奇异位置的一步应当失败，接受态不变。
+
 **哪些结果应逐位一致。** 对同一可执行程序，[GZ18](dynamics_qualification/verify_gz18_straight_aar6_v60_passive_dense_output_and_publication.cc) 与 [IRW](dynamics_qualification/verify_irw_r300_v60_passive_and_100hz_full_state_guidance.cc) 的短时测试以串行运行为基准，改变并行工作线程数，核对状态表、物理观测、接触斑、终态与数值统计。跨工具链的数值结果使用相应物理容差。[浮点编译检查](toolchain/verify_strict_floating_point_qualification.py)另行检验配置和实际编译选项，拒绝 `-ffast-math` 一类改变浮点语义的设置，允许控制融合乘加的选项。
 
 ## 安装包与重定位
@@ -76,8 +81,9 @@ ctest --preset drake-reference
 | 系统与积分 | 用 CVODE BDF2、BDF5、Radau5、Newmark 和 Zhai 推进阻尼转子，对照解析解，并检查球铰坐标映射与数值失败行为。 |
 | 配置与线路 | 从安装目录加载线路、车辆与初态。线路几何与不平顺库各自独立调用。 |
 | 接触与力元 | 分别调用轮轨接触、轮胎稳态力和力元接口，各程序单独链接所用模块。 |
+| 平衡与起动 | 求出弹簧托住一个重物所需的预载。 |
 | 场景记录与状态流 | 写入并读回刚体场景记录，检查状态流的编码、分包、报头和正文解码。 |
 | 工程与编辑 | 保存并重开工程，从随包数据装配车辆，检查刚体初值修改、预览、撤销和树中属性。 |
-| 仿真与结果 | 写出、发布并读回状态表，核对失败记录，并从已安装工程命令生成的自由落体结果中读取指定时间窗。 |
+| 仿真与结果 | 写出、发布并读回状态表，核对失败记录。用已安装的工程命令运行自由落体工程和机构库中的双摆，再从自由落体的结果中读取指定时间窗。 |
 
 搬移后的任务命令和结果命令各自实际运行，VTT 控制入口也从该安装完成一次闭环运行。测试检查 CMake 元数据中有无残留的源码路径与原安装前缀，并用[动态依赖检查](installation/verify_runtime_dependencies.cmake)检查未解析依赖和共享 Drake 库。另一个程序刻意加载带 Drake 标识的共享库，验证检查器确实能检出这种依赖。

@@ -14,19 +14,21 @@
 
 **OpenRailVehicleDynamics**（ORVD）将三维线路、轨道不平顺、轮轨接触、车辆多体系统、悬挂与作动、采样控制和时间积分连接为一条透明的计算链。用户以 JSON 定义装配完整车辆，计算车体与轮对运动、逐轮接触斑、三向轮轨力、蠕滑率和控制事件。
 
-ORVD 也支持道路列车的动力学分析，可计算车体运动、轮胎力和铰接反力。用户还可以用刚体、关节和力元建立一般机械系统的模型，分析其运动和受力。
+ORVD 也支持道路列车的动力学分析，可计算车体运动、轮胎力和铰接反力。用户还可以用刚体、关节、约束和力元建立一般机械系统的模型，包括带闭合回路的机构，分析其运动和受力。
 
 ## 核心能力
 
 | 领域 | 能力 |
 |---|---|
-| 刚体与力元 | 刚体与关节的树形装配、位置／速度运动学、质量矩阵、逆／前向动力学、外力投影与关节反力。平动弹簧阻尼、串联弹簧黏性阻尼、点对点串联弹簧双斜率阻尼、饱和分段阻尼、侧滚元、参考架线性衬套、主动转矩力偶、重力及接触力和力矩 |
+| 刚体与力元 | 刚体与关节的树形装配、位置／速度运动学、质量矩阵、逆／前向动力学、外力投影与关节反力。平动弹簧阻尼、点对点线性弹簧阻尼、点对点迟滞弹簧、串联弹簧黏性阻尼、点对点串联弹簧双斜率阻尼、饱和分段阻尼、侧滚元、参考架线性衬套、主动转矩力偶、重力及接触力和力矩 |
+| 闭链约束 | 坐标系对约束、定距约束和关节坐标的线性耦合，可与轮轨接触或轮胎并用；约束力与加速度一同求出，起动时和每个积分步末把位置与速度修正到约束上；可以容许冗余，并判断哪些反力分量唯一。带输入转角坐标系的模型暂不能使用约束 |
+| 预载与起动 | 不带轮胎的系统在给定位姿下的弹簧预载荷与轮载；车辆以给定速度开始运行时各部分的速度与内力，路面上的车辆另求平衡位姿 |
 | 线路与不平顺 | 平面曲率、超高、恒坡、抛物线与圆弧竖曲线、Hermite 接缝（曲率三次、纵坡五次、超高七次）及其三维耦合，局部站位投影与边界切线延长；冻结空间点列与可复核的 AAR5／AAR6 空间谱，AAR5／AAR6 横向、竖向、轨距与侧滚不平顺，ERRI low 横／垂向不平顺 |
 | 轮轨接触 | 型面按累积弦长重采样、轮轨外形插值、多接触斑几何、EEC 法向力、Kalker 系数、FASTSIM 切向力与逐斑蠕滑率；由目标轮载标定名义钢轨偏移，接触求解器可在装配时替换 |
 | 轮胎—路面接触 | 轮胎垂向变形与法向力、纵横向联合滑移、横向力松弛、回正力矩与滚动阻力 |
 | 控制与作动 | 全状态轮速导向、纵向巡航控制、转矩整形、模型预测控制、转角与轮端转矩分配。周期控制事件在接受态上原子提交 |
 | 时间积分 | CVODE BDF2／BDF5、Radau5、带有界缩步恢复的 Newmark、Zhai；统一强类型配置、目标时刻推进、步内采样与接受态事务 |
-| 高效计算 | 各轮轨接触的 OpenMP 并行求值，固定槽发布、无跨轮浮点归约，结果不随工作者数量变化；CVODE 稠密差分 Jacobian 按列并行 |
+| 高效计算 | 各轮轨接触由 OpenMP 并行求值，求解方法与数值条件相同时，结果不随线程数变化；CVODE 稠密差分 Jacobian 按列并行 |
 | 集成与展示 | JSON 定义装配、可重定位 CMake 安装、位置无关静态归档、离线依赖源码包。`scene_observation` 采样、`scene_record` 记录与资源、`scene_stream` 编码、`state_stream` UDP 发送。浏览器建模、工程检查、结果曲线与三维回放 |
 
 ORVD 根据当前状态计算各项载荷，由前向动力学求得广义加速度，再通过时间积分更新系统的位形、速度和内变量。计算采用双精度，积分器通过稠密输出给出采样时刻的状态。图中虚线表示可选的控制回路。控制器在事件时刻采样并更新指令，指令在相邻事件之间保持不变。
@@ -65,14 +67,17 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  M[刚体、关节与力元] --> K[运动学与载荷计算]
+  M[刚体、关节、约束与力元] --> K[运动学与载荷计算]
   S[当前状态] --> K
-  K --> D[前向动力学]
+  K --> D[前向动力学与约束力求解]
   D -->|时间积分| N[更新后的状态]
+  D --> C[约束反力]
   D -->|逆动力学| R[关节反力与反力矩]
 ```
 
-刚体通过关节连接，弹簧、阻尼器等力元根据两端的相对运动产生载荷。求关节反力与反力矩时，将前向动力学求得的加速度和同一组载荷代入逆动力学。
+刚体通过关节连接成树，弹簧、阻尼器等力元根据两端的相对运动产生载荷。机构有回路时，选取若干处连接切开，使其余部分成为树，再用约束闭合各个切口。约束可以限制两个坐标系的相对位姿、保持两点之间的距离，或规定关节坐标之间的线性关系。约束力与加速度一同求出，每个积分步末再把位置与速度修正到约束上。求关节反力时，将所得的加速度和包括约束力在内的同一组载荷代入逆动力学。
+
+[机构工程](mechanism_library/README.md)收有七个可以直接运行的机构，从双摆到受电弓。约束也可以用在轨道车辆与道路车辆的模型中。
 
 ## 整车验证
 
@@ -151,9 +156,10 @@ IRW 包含 25 个刚体、169 维连续状态，其中有 14 项串联内力状�
 |---|---|
 | 解析与物理性质 | 刚体变换、运动学、质量矩阵、逆／前向动力学、轨道几何、接触、控制递推和 CVODE 解析系统 |
 | 多体算子参照 | 通过跨进程 Drake 参考程序核对位置、速度、微分运动学、质量矩阵、逆／前向动力学和外力 |
+| 机构参照 | 逐个运行机构工程，以独立的计算核对运动，并按各机构的特点核对载荷或反力分量的唯一性 |
 | 整车时序参照 | 通过 SIMPACK 核对刚性轮对、独立车轮、被动运行和闭环控制的车辆响应 |
 
-默认测试集合在 Ubuntu 24.04 x86-64（GCC 13；Clang 20＋LLVM libomp）、Windows 10／11 x86-64（MSYS2 UCRT64 GCC；CLANG64 Clang＋LLVM libomp）与 macOS Apple silicon arm64（AppleClang 21＋Homebrew libomp；Homebrew GCC 15）上运行，包含真实 OpenMP 团队探针、可重定位安装消费者、普通依赖闭包和共享 Drake 排除门。轮轨接触的固定槽结果不随工作者数量变化；并行执行仍必须实际形成多线程团队。
+默认测试集合在 Ubuntu 24.04 x86-64（GCC 13；Clang 20＋LLVM libomp）、Windows 10／11 x86-64（MSYS2 UCRT64 GCC；CLANG64 Clang＋LLVM libomp）与 macOS Apple silicon arm64（AppleClang 21＋Homebrew libomp；Homebrew GCC 15）上运行。其中还检查 OpenMP 是否实际使用了多个线程，安装目录搬移之后外部程序能否构建和运行，运行时依赖是否齐全，以及有没有意外引入共享的 Drake 库。
 
 ## 计算性能
 
@@ -194,19 +200,25 @@ target_link_libraries(my_vehicle_simulation PRIVATE ORVD::integrators)
 <details>
 <summary><strong>安装包导出的目标</strong></summary>
 
-安装包导出 18 个产品模块目标，使用时添加 `ORVD::` 命名空间。
+安装包导出 20 个产品模块目标，使用时添加 `ORVD::` 命名空间。
 
 - **控制与作动** — `control`、`actuation`
 - **线路与接触** — `track_geometry`、`track_irregularity`、`wheel_rail_contact`、`tyre_road_contact`
-- **动力学与积分** — `multibody_runtime`、`multibody_model`、`forces`、`system_assembly`、`integrators`
-- **工程与仿真** — `configuration`、`vehicle_project`、`vehicle_project_editing`、`vehicle_simulation`
+- **动力学与积分** — `multibody_runtime`、`multibody_model`、`multibody_constraints`、`forces`、`system_assembly`、`integrators`
+- **工程与仿真** — `configuration`、`equilibrium`、`vehicle_project`、`vehicle_project_editing`、`vehicle_simulation`
 - **三维观察** — `scene_observation`（刚体世界状态采样、车轮放置与线路采样）、`scene_record`（场景记录与资源包读写）和 `scene_stream`（可移植 OSTS 编解码）
 
 它们依赖的 vendored 刚体多体树一并安装为位置无关静态归档。
 
 </details>
 
-Linux 可显式构建并安装 `ORVD::simpack_realtime` 可选组件，以机械观测和四轴差动转矩回调驱动本机 SIMPACK Realtime 模型；默认产品及普通安装消费者不依赖 SIMPACK 或其专有 ABI，完整命令见 [Linux 构建说明](docs/build_and_install/LINUX.md#可选-simpack-realtime-组件)。Linux 另有默认关闭的 `ORVD::state_stream` 组件，把 `scene_stream` 编码的观测以非阻塞 UDP 发送给独立显示器，通过 `-DORVD_BUILD_STATE_STREAM=ON` 构建安装；可移植协议与 Python 接收示例见 [scene_stream](libs/scene_stream/README.md)。
+Linux 另有三个可选组件，默认都不构建：
+
+- **`ORVD::simpack_realtime`** 以机械观测和四轴差动转矩回调驱动本机的 SIMPACK Realtime 模型。默认产品及普通安装消费者不依赖 SIMPACK 或其专有 ABI。完整命令见 [Linux 构建说明](docs/build_and_install/LINUX.md#可选-simpack-realtime-组件)。
+- **`ORVD::state_stream`** 把 `scene_stream` 编码的观测以非阻塞 UDP 发送给独立显示器，通过 `-DORVD_BUILD_STATE_STREAM=ON` 构建安装。可移植协议与 Python 接收示例见 [scene_stream](libs/scene_stream/README.md)。
+- **CONTACT-rs 轮轨接触求解器**用于非 Hertz 接触计算，由[非 Hertz 接触仿真程序](apps/non_hertzian_contact_simulation/README.md)在求起动状态和推进车辆时使用。构建方法见 [Linux 构建说明](docs/build_and_install/LINUX.md#可选-contact-rs-轮轨接触求解器)。
+
+前两个可以安装，使用时须在 `find_package` 的 `COMPONENTS` 中列出 `simpack_realtime` 或 `state_stream`。CONTACT-rs 求解器与使用它的程序只在构建目录中使用，不随产品安装。
 
 Linux、Windows 与 macOS 的依赖安装、离线构建、测试及消费命令见[分平台构建与安装说明](docs/build_and_install/README.md)；离线源码包的内部结构见[依赖超级构建说明](distribution/dependencies/README.md)。
 
@@ -215,9 +227,9 @@ Linux、Windows 与 macOS 的依赖安装、离线构建、测试及消费命令
 | 类别 | 入口 | 内容 |
 |---|---|---|
 | 产品库 | [`libs/`](libs/) | 可安装的 C++ 产品模块与公共头 |
-| 资产 | [`vehicle_library/`](vehicle_library/)、[`track_library/`](track_library/)、[`controller_library/`](controller_library/) | GZ18、IRW 与 VTT 机械模型、起动状态、车轮型面、轮胎参数、作动与参考模型。线路几何、钢轨型面与轨道不平顺。IRW 全状态导向、巡航控制与转矩整形参数，VTT 直线控制与路径跟踪参数 |
-| 应用 | [`apps/`](apps/) | [网页建模](apps/vehicle_modeling_web/README.md)、[场景查看器](apps/scene_viewer_web/README.md)、[虚拟轨道列车的闭环控制](apps/vtt_control/README.md) |
-| 工具 | [`tools/`](tools/) | 动力学资格、型面转换、打包、源码边界与 UDP 状态流 |
+| 资产 | [`vehicle_library/`](vehicle_library/)、[`mechanism_library/`](mechanism_library/)、[`track_library/`](track_library/)、[`controller_library/`](controller_library/) | GZ18、IRW 与 VTT 机械模型、起动状态、车轮型面、轮胎参数、作动与参考模型。七个机构工程。线路几何、钢轨型面与轨道不平顺。IRW 全状态导向、巡航控制与转矩整形参数，VTT 直线控制与路径跟踪参数 |
+| 应用 | [`apps/`](apps/) | [网页建模](apps/vehicle_modeling_web/README.md)、[场景查看器](apps/scene_viewer_web/README.md)、[虚拟轨道列车的闭环控制](apps/vtt_control/README.md)、[非 Hertz 接触仿真](apps/non_hertzian_contact_simulation/README.md) |
+| 工具 | [`tools/`](tools/) | 动力学资格、型面与轮胎参数转换、场景导出、CONTACT-rs 接触求解器、打包、源码边界与 UDP 状态流 |
 | 实验 | [`experiments/`](experiments/) | 可复用的实验编排、结果提取与绘图示例 |
 | 测试 | [`tests/`](tests/) | 解析、性质、跨实现、安装和平台测试 |
 | 第三方与分发 | [`external/`](external/)、[`distribution/`](distribution/) | vendored Drake 多体树子集与 Radau5；离线依赖源码包 |
