@@ -60,6 +60,12 @@ OMP_NUM_THREADS=8 OMP_THREAD_LIMIT=8 OMP_DYNAMIC=FALSE \
 The GZ18 runner accepts `--consist PATH` to assemble the vehicle instances and
 force elements in a [consist definition](../../vehicle_library/README.md#编组).
 The vehicle, startup, track and irregularity inputs retain their positional arguments.
+The consist supplies the instances and the connections between them. Its first
+instance is the template of every car: the vehicle definition and the startup
+state in it are replaced by those named on the command line, while its
+wheel–rail carriers and interfaces are kept. The `initial_values` of each
+instance are then applied on top. Wheel and contact settings come from the
+vehicle's contact record under the data root.
 `--consist` and `--scene-record` are mutually exclusive.
 
 Three cars on tangent track with AAR6, using default BDF2:
@@ -124,7 +130,9 @@ synchronizes it at each subsequent update except the terminal one.
 expression frames. Its `numerical_execution_contract` records the selected
 method, its parameters by family, coordinate ownership and initial quaternion
 norms. It reports internal state parameters only for families present
-in the assembled system.
+in the assembled system. `nominal_rail_offsets_meters` lists the offset of the
+rail at each wheel–rail interface, calibrated during assembly from the target
+wheel loads in the startup state.
 
 `performance.json` keeps ordinary execution timings and one `integration_work`
 ledger. Statistics are accumulated by increments within initialization epochs;

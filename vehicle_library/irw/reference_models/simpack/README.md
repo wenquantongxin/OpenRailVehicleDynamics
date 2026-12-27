@@ -28,6 +28,7 @@ SIMPACK 型面搜索路径须提供这三个原生型面文件。
 
 SIMPACK 加载上述主模型及子结构。ORVD 原生运行器读取
 [`vehicle_definition.json`](../../vehicle_definition.json) 与
-[`moving_startup_60kmh.json`](../../startup_states/moving_startup_60kmh.json)，
-启动文件中的轨面偏移作为固定接触几何输入使用。命令见
+[`moving_startup_60kmh.json`](../../startup_states/moving_startup_60kmh.json)。
+启动文件给出各轮对左右两侧的目标轮载，与主模型各轮的名义预载一致；名义钢轨偏移不在文件中，装配时
+由目标轮载在初始状态上标定。命令见
 [动力学运行工具](../../../../tools/dynamics_qualification/README.md)。

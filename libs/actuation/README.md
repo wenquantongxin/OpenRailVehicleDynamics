@@ -6,7 +6,13 @@
 
 独立车轮的转矩调理器在驱动侧限幅。调用 `WheelDriveTorqueCommandConditioner::Step` 时，传入车轮转矩请求（N·m）、车轮相对车轴的角速度（rad/s，按调理器的正向约定），以及上次返回的驱动侧转矩记忆。结果中的实际转矩已换算到车轮侧，下一次调用仍使用驱动侧记忆。[接口定义](include/orvd/actuation/wheel_drive_torque_command_conditioner.h)
 
-调理器按请求与轮速的方向区分牵引和再生，近零速时采用配置的前进轮速符号。它按驱动侧转速从相应的特性表查出转矩上限和变化率。牵引与再生之间切换时，转矩先减至零，再按新方向增大。结果中的 `limit_flags` 标明限幅和查表情况。[随包特性表](../../vehicle_library/irw/drive_torque_conditioners/irw_reference_wheel_drive_torque_conditioner.json)
+调理器依次作三步：
+
+1. **定方向。** 请求与轮速同向为牵引，反向为再生。轮速的绝对值不超过配置的门槛时，实际转向不能可靠判别，改用配置的前进方向。请求的绝对值不超过配置的死区时，目标转矩取零；死区可以为零。
+2. **限大小。** 按驱动侧转速从相应的特性表查出转矩上限和变化率，把目标裁剪到上限之内。[随包特性表](../../vehicle_library/irw/drive_torque_conditioners/irw_reference_wheel_drive_torque_conditioner.json)
+3. **限变化。** 转矩从上次的值向目标变化，变化量受变化率限制。牵引与再生之间切换时，先减至零，再按新方向增大。
+
+结果中的 `limit_flags` 标明限幅和查表情况。
 
 ## VTT 车轮执行器
 

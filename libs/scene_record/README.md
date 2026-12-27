@@ -18,6 +18,9 @@
 
 `SceneRecordWriter(directory, description, assets, with_wheel_spin_angles)` 写入记录，
 `ReadSceneRecord(directory)` 返回 `SceneRecord{description, assets, frames}`。
+`SceneRecordReader(directory)` 打开时读入静态描述与资源，核对帧表与状态表的长度，不读入各帧；
+`ReadFrames(start, end)` 再按纳秒时刻读出一段，起点不得晚于终点：从起点或其之前最近的一帧（若有）
+开始，到不晚于终点的最后一帧为止。长记录可以这样分段读取。
 记录的 `schema` 为 `orvd.scene_record`。写入目录须不存在；`Close()` 发布 `scene.json`，
 读取器以该文件识别完整记录。
 
@@ -45,7 +48,8 @@
 各块的偏移与个数由 `scene.json` 的 `frame_table.columns` 声明。
 
 - **帧行号与样本身份**：帧行号是帧表的 0 起行序，定位与插值用它；`sample_index` 是运行程序给出的样本身份，
-  可与行号不同，缺失时为 `-1`（`absent_integer_identity`），只用于显示。`time_nanoseconds` 同理。
+  可与行号不同，缺失时为 `-1`（`absent_integer_identity`），只用于显示。
+- **纳秒时刻**：`time_nanoseconds` 缺失时同样为 `-1`。按时段读取时以它确定边界，缺失时改用 `time_seconds`。
 - **整数身份范围**：整数身份经 binary64 存储，绝对值不超过 `integer_identity_exact_range`（2^53）时精确，超出即拒绝写入。
 - **坐标与单位**：位置为米，角为弧度，时间为秒；世界系是 ORVD 模型世界系，轨道场景下即轨道惯性系 I（+x 沿线路原点处的增里程方向、+y 向右、+z 向下）。
   四元数把刚体坐标映射到世界坐标；车轮刚体的姿态已含自转。
