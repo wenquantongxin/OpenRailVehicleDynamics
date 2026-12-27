@@ -692,7 +692,8 @@ void CheckStarts() {
     expect_refused(Linkage(0.0, 1.0, true), 1.0, {"'pin along z', 'pin about x', 'pin about y'",
                                                   "say no more"},
                    "a pin holds what the joints ensure already");
-    expect_refused(Linkage(), 0.0, {"'pin along", "dead point"}, "a dead point is no start");
+    expect_refused(Linkage(), 0.0, {"'pin along", "singular position"},
+                   "a start at a singular position");
 
     // One rod, and the abscissa of its end held: this says the less, the nearer the rod lies to the
     // x axis. What decides is where the rod is once its end is held, not where it was stated to be.
@@ -1674,15 +1675,15 @@ void CheckSingularPositions() {
         linkage.Set(to, 1.0);
         linkage.constraints->CloseStateReachedFrom(start, *linkage.context, *linkage.workspace);
     };
-    Expect(!describe_at(0.05), "well clear of the dead point");
+    Expect(!describe_at(0.05), "well clear of the singular position");
     Expect(describe_at(1e-3).value_or("").contains("'pin along"),
-           "a rod's breadth from the dead point");
+           "near the singular position");
     step(0.04, 0.02);
     ExpectThrows<ConstraintFailure>([&] { step(0.04, 1e-4); }, std::array{"next to a singular"},
-                                    "no step ends at the dead point");
+                                    "no step ends too close to the singular position");
     ExpectThrows<ConstraintFailure>([&] { step(0.02, -0.03); },
                                     std::array{"may pass a singular position"},
-                                    "no step passes the dead point");
+                                    "no step passes the singular position");
     ExpectThrows<ConstraintFailure>([&] { step(0.3, 0.3 + 2.0 * std::numbers::pi); },
                                     std::array{"turns a body too far"},
                                     "no step goes all the way round");
@@ -1693,7 +1694,7 @@ void CheckSingularPositions() {
             linkage.constraints->ApplyConstraintForces(*linkage.context, *linkage.workspace,
                                                        accelerations);
         },
-        std::array{"says no more"}, "no forces are found at the dead point");
+        std::array{"says no more"}, "no forces are found at the singular position");
 
     // A table turns under a slider that it holds in one of its planes. With the slider at rest the
     // equation changes with the slide alone, as 0.975 - cos(angle): this is zero at 0.224 rad.

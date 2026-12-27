@@ -701,8 +701,8 @@ add_test(NAME verify_system_continuous_state_advancer
          COMMAND verify_system_continuous_state_advancer)
 
 # Systems with constraints: a four-bar linkage against the equation of its one
-# degree of freedom, the loads in its joints, and a dead point, where an advance
-# ends with what was reached.
+# degree of freedom, the loads in its joints, and what an advance returns when
+# it stops near a singular position.
 add_executable(verify_advance_with_constraints
     integrators/verify_advance_with_constraints.cc)
 orvd_configure_first_party_target(verify_advance_with_constraints)

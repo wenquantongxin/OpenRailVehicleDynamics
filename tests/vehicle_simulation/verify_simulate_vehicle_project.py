@@ -552,7 +552,7 @@ def verify_vertical_rack(command, reader, template, root, scratch):
 def verify_constraints(command, root, scratch):
     """The four bars of the mechanism library, which a pin closes. What the stated positions leave open is closed
     where it could be rounding and refused otherwise, as are velocities that the pin does not allow and a method
-    that does not keep it closed. A linkage that comes to a dead point gives what it has reached, and says so."""
+    that does not keep it closed. A run stopped near a singular position reports what it reached and why."""
     library = read_json(root / "mechanism_library/spring_four_bar/spring_four_bar.vehicle_project.json")
     file, output = scratch / "linkage.vehicle_project.json", scratch / "linkage-result"
 

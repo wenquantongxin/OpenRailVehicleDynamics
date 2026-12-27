@@ -154,7 +154,7 @@ test('a run that its constraints stopped is completed with what it reached, and 
   await child.instruct('publish-stopped');
   const ended = (await command('cancel_job', { job_id: job.job_id })).result.job;
   assert.deepEqual([ended.status, ended.result_directory, ended.failure_record, ended.reason],
-    ['completed', child.output, null, 'no motion past a dead point']);
+    ['completed', child.output, null, 'stopped near a singular position']);
 });
 
 test('a native failure keeps its archive; an unreported exit uses the last diagnostic', async (t) => {

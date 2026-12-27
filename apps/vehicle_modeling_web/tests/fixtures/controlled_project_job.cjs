@@ -64,7 +64,7 @@ if (args[0] === '--data-root') {
         fs.renameSync(partial, output);
         if (instruction === 'publish') progress({ phase: 'complete', output_directory: output });
         if (instruction === 'publish-stopped') {
-          progress({ phase: 'complete', output_directory: output, stopped_by_constraints: 'no motion past a dead point' });
+          progress({ phase: 'complete', output_directory: output, stopped_by_constraints: 'stopped near a singular position' });
         }
         break;
       case 'fail':

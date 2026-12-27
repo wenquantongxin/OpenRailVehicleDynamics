@@ -431,14 +431,14 @@ void CheckLoads() {
     ExpectNear(balance.Residual().lpNorm<Eigen::Infinity>(), 0.0, 1e-11, "balanced forces");
 }
 
-// Without gravity a parallelogram turns at a constant rate. At its dead points all rods lie in one
-// line, and the coupler could begin to turn against the crank.
-void CheckDeadPoint() {
+// Without gravity a parallelogram turns at a constant rate. Its singular positions
+// occur when all four bars line up and the pin equations lose independence.
+void CheckSingularPosition() {
     constexpr Dimensions parallelogram{0.3, 0.8, 0.3, 0.8, 0.0};
     constexpr double start_angle = pi - 1.0, rate = 1.0;  // One second ahead of it.
 
-    // The advance ends next to the dead point, for loose tolerances and after a restart as for
-    // others, and hands over what it reached.
+    // Even with loose tolerances or after a restart, the advance stops near the
+    // singular position and returns what it reached.
     const std::array<SystemIntegrationMethodConfiguration, 5> methods{
         CvodeBdf5Configuration{Tolerances(1e-3)}, CvodeBdf5Configuration{Tolerances(1e-7)},
         Radau5Configuration{Tolerances(1e-7)}, ZhaiConfiguration{0.001},
@@ -460,7 +460,7 @@ void CheckDeadPoint() {
                     throw;
                 }
             },
-            "'end_pin along", "no way past the dead point");
+            "'end_pin along", "advance stopped near the singular position");
         // The first nominal Newmark step from 0.95 ends at the singular position.
         // The later samples require at least one reduced step to have succeeded.
         Expect(samples.cols() == 3, "samples up to where it stopped");
@@ -468,7 +468,7 @@ void CheckDeadPoint() {
             ExpectNear(linkage.Angle(samples.col(i)),
                        start_angle + times[static_cast<std::size_t>(i)], 1e-6, "a sample");
         const double left = 1.0 - linkage.context->time_seconds();
-        Expect(left > 2e-4 && left < 5e-3, "close to the dead point, but not at it");
+        Expect(left > 2e-4 && left < 5e-3, "close to the singular position, but not at it");
         ExpectNear(linkage.AngleNow(), pi - left, 1e-6, "the end of the last step is kept");
     }
 
@@ -500,8 +500,8 @@ void CheckDeadPoint() {
     ExpectThrows<ContinuousStateNumericalFailure>([&] { limited.AdvanceTo(2.0); }, "exceeded 30",
                                                   "a limit on the work");
 
-    // With a rocker longer by ten micrometres there is no dead point: just before, the rocker turns
-    // back sharply. Steps far longer than that must not end where the parallelogram would be.
+    // With a rocker ten micrometres longer, the rocker turns back sharply without
+    // reaching a singular position. A long step must still follow the turn.
     constexpr Dimensions nearly_parallel{0.3, 0.8, 0.30001, 0.8, 0.0};
     FourBar turning(nearly_parallel);
     turning.Start(start_angle, rate);
@@ -688,7 +688,7 @@ void CheckRefusals() {
     FourBar flat({0.3, 0.8, 0.3, 0.8, 9.81});
     ExpectThrows<std::invalid_argument>(
         [&] { (void)flat.MakeAdvancer(CvodeBdf5Configuration{Tolerances(1e-7)}); },
-        "'end_pin along", "a start at a dead point");
+        "'end_pin along", "a start at a singular position");
 }
 
 }  // namespace
@@ -700,7 +700,7 @@ int main() {
     CheckSpringFourBar(test::TestIntegrationMethod::kZhai);
     CheckSpringFourBar(test::TestIntegrationMethod::kNewmark);
     CheckTurningBody();
-    CheckDeadPoint();
+    CheckSingularPosition();
     CheckRectangularBricard();
     CheckRefusals();
     if (failure_count == 0) std::printf("PASS advance with constraints\n");

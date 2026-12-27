@@ -159,13 +159,13 @@ ModelTreeFormAction CloseStartAction(const VehicleProject& project) {
             .note = Title{"Moves the stated initial positions and velocities to where the "
                           "constraints are met. What is ticked stays as stated, but for rounding, "
                           "and all others follow, each change taking the least kinetic energy. "
-                          "Dimensions, masses and force elements stay. Where a mechanism closes in "
-                          "more than one way, the one found may not be the one meant: the preview "
-                          "lists how far every stated position (Δq) and velocity (Δv) changes.",
+                          "Dimensions, masses and force elements stay. If several positions close, "
+                          "the one found may not be the one meant. The preview lists only entries "
+                          "with a noticeable change in position (Δq) or velocity (Δv).",
                           "从所填的初始位置和速度出发，移到满足约束处。勾选的保持所填（舍入量级的"
                           "修正除外），其余跟随，改动按动能最小分配。尺寸、质量和力元不变。机构有"
-                          "多种合法时，求得的未必是想要的那一种：预览列出各项所填位置 (Δq) 和"
-                          "速度 (Δv) 的改动量。"},
+                          "多种闭合方式时，求得的未必符合预期。预览只列出位置 (Δq) 或速度 (Δv) "
+                          "有明显改动的项。"},
             .previews = true};
 }
 

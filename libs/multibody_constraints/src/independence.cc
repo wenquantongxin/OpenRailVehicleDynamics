@@ -101,7 +101,7 @@ void MultibodyConstraints::EstablishStart(MultibodyEvaluationContext& context,
         if (!has_permission_)
             throw std::invalid_argument(std::format(
                 "multibody constraints: {} say no more than other equations and the joints do. "
-                "Hold fewer directions, or start away from a dead point. If the "
+                "Hold fewer directions, or start away from a singular position. If the "
                 "repetition is intentional, select 'Allow redundancy' on the constraints "
                 "involved",
                 NameEquations(directions.rightCols(equation_count() - start->count)
