@@ -9,8 +9,8 @@ namespace orvd::equilibrium::internal {
 
 [[nodiscard]] double TotalWeight(const configuration::MechanicalAssemblyInput& input);
 
-// What the search for a state starts from: a vehicle that stands in its stated pose
-// on its track as designed, without internal forces.
+// What the search for a state starts from: the stated pose and nominal forces, with
+// velocities and internal states of zero.
 struct VehicleAtRest {
     explicit VehicleAtRest(const configuration::MechanicalAssemblyInput& stated);
 

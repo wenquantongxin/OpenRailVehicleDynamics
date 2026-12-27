@@ -290,8 +290,8 @@ bool MultibodyConstraints::TryClosePositions(MultibodyEvaluationContext& context
     double largest_before = std::numeric_limits<double>::infinity();
     for (int step = 0;; ++step) {
         CalcEquations(context, workspace, purpose);
-        // As far as rounding lets them close. What is left open differently from one step of an
-        // integrator to the next makes its solution jitter, the more the closer to a dead point.
+        // Close as far as rounding allows. Gaps that vary from step to step make the
+        // solution jitter, especially near a singular position.
         const double largest = workspace.position_errors_.lpNorm<Eigen::Infinity>();
         const bool is_closed =
             (workspace.position_errors_.array().abs() <= workspace.rounding_errors_.array()).all();

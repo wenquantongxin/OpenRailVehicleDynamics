@@ -89,10 +89,8 @@ class ResolvedInitialContext {
 //
 // Each free body is placed in the track frame at its stated station.
 //
-// Everything is checked before anything is written, and the context is not the
-// caller's until all of it succeeded. A failure part-way therefore leaves no
-// half-written state anywhere: the context it would have gone into is destroyed
-// with the exception.
+// The caller receives the context only after assembly and rail calibration
+// succeed. A failure discards the entire context.
 //
 // The order of the checks is itself a contract. The record's own invariants
 // come first, so an ill-formed value gets its own diagnostic rather than a

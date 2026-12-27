@@ -32,10 +32,11 @@ namespace orvd::equilibrium {
 // elastic deformations unchanging. Damping allows steady relative motion. Starting
 // from the rolling allowed by the joints, the solver keeps each wheel's motion
 // and changes the other velocities as little as possible in the kinetic energy
-// metric. Independent motion stated in addition to rolling is kept. Rates that
-// have to follow the wheels are set by their speeds, whatever the input states.
-// The solver removes any part of the additional motion that would change elastic
-// deformations, provided it can do so without changing how any wheel moves.
+// metric. Rates that have to follow the wheels are set by their speeds, whatever
+// the input states. Independent motion stated in addition to rolling is kept. It is
+// fitted as a whole while the wheels turn as they do: first to the constraints, then
+// to unchanging elastic deformations. At the first fit that cannot be met, the motion
+// found so far stays.
 //
 // Where rolling requires elastic deformation to change, only the constraints
 // are imposed on that motion. Where even the constraints preclude rolling, the
@@ -49,10 +50,10 @@ namespace orvd::equilibrium {
 // the track changes further on, a wheel is out of balance, or the velocities deform a
 // spring, the run may not stay like this.
 //
-// The track has the same direction, grade and superelevation wherever a body of the vehicle
-// stands. Stated series forces and lateral tyre forces are not read. Nominal forces are: every
-// translational spring-damper and point-to-point hysteretic spring needs one, and nothing else
-// may have one.
+// At the stations of track-referenced free bodies, the track frame must have one
+// orientation and zero rotation per metre within rounding. Stated series and lateral
+// tyre forces are ignored. Only translational spring-dampers and point-to-point
+// hysteretic springs take nominal forces, one each.
 //
 // Returns the input in that state, on rails with the velocities of its
 // bodies and joints and its series forces, on a road with its positions as well and its lateral
@@ -61,15 +62,14 @@ namespace orvd::equilibrium {
 // There may be other such states on a road than the one reached from the stated pose, and this
 // one need not be stable. Wheels that turn independently do not centre themselves.
 //
-// Throws std::invalid_argument for a speed that is not positive, for a vehicle on changing
-// track or without wheels on rails or tyres, for a rail vehicle whose target loads are not one
-// positive pair for every carrier, for a tyre that does not press on the road in the stated
-// pose, and when the input cannot be assembled or does not state every position and nominal
-// force once. This includes StartOffConstraints when closing the stated road pose would
-// take more than rounding. Throws std::runtime_error when a target load cannot be carried
-// within the rail offsets SIMPACK admits, or ConstraintFailure if a trial pose cannot
-// be closed or the constraint response cannot be determined. Throws SolutionNotFound
-// (solution_not_found.h) when no steady state is found on a road.
+// Throws std::invalid_argument for nonpositive speed, changing track, missing wheels,
+// invalid positions or nominal forces, failure to give one positive load pair per
+// carrier, or tyre law violations (including nonpositive normal force) even at trial
+// states. Throws StartOffConstraints if the stated road pose needs more than rounding.
+// Throws std::runtime_error if the allowed rail offsets cannot give a target load,
+// or ConstraintFailure if a trial pose cannot close or the constraint response fails.
+// Throws SolutionNotFound (solution_not_found.h) if the road search finds no balance
+// or the number of independent wheel speeds changes.
 [[nodiscard]] configuration::MechanicalAssemblyInput SolveRunningStart(
     const configuration::MechanicalAssemblyInput& input, double speed_meters_per_second);
 

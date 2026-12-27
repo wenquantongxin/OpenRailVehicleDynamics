@@ -12,8 +12,8 @@
 
 namespace orvd::configuration {
 
-// How far a stated start was from meeting the constraints, and what the initial context holds
-// instead. What is no rounding is refused, not corrected.
+// Initial constraint errors and corrections. Only coordinates allowed to follow
+// may change by more than rounding.
 struct StartOnConstraints {
     multibody_constraints::StartCorrection positions;
     multibody_constraints::StartCorrection velocities;
@@ -71,10 +71,10 @@ void RecordInitialMotion(const AssembledVehicleSystem& assembled,
 // one nominal force, by its address, and nothing else may have one.
 void RequireNominalForces(const MechanicalAssemblyInput& input);
 
-// The target loads of the wheel pairs, one record for each contact carrier and
-// none besides, every load positive, each with the station of its carrier.
+// The target loads of the wheel pairs, each with the station of its carrier.
 //
-// Throws std::invalid_argument otherwise.
+// Throws std::invalid_argument unless every contact carrier has one positive pair and nothing
+// else has one, and std::out_of_range for a carrier that is not placed on the track.
 [[nodiscard]] std::vector<ResolvedWheelPairPlacement> ResolveWheelPairPlacements(
     const MechanicalAssemblyInput& input);
 
@@ -97,11 +97,10 @@ struct HeldAtStart {
     std::vector<std::string> joints;
 };
 
-// What closing a start changes in the initial record of a joint, or in that of a body that moves
-// freely for its place and for its orientation: by how much it moves, in metres or radians, and by
-// how much its velocity changes, in these per second. Both are of the numbers the record states,
-// in the frames it states them in. With its sign for one number, a length for several; of an
-// orientation, the angle it turns by.
+// Changes in the recorded positions and velocities, in their stated frames, in metres
+// or radians and these per second. Scalar changes are signed. Vectors, including
+// roll, pitch and yaw at a ball joint, use the norm of the difference. A free body's
+// orientation uses the angle between rotations.
 struct StartChange {
     std::string address;
     multibody_model::MechanicalCoordinateKind coordinates;
@@ -118,14 +117,13 @@ struct ClosedStart {
     std::vector<StartChange> changes;
 };
 
-// Moves the start that the input states onto its constraints, however far that is. What is held
-// stays as stated, but for rounding, and all others follow: in their positions first, then in
-// their velocities, which are fitted from the numbers that are stated, at the closed positions
-// (multibody_constraints::MultibodyConstraints::AssemblePositions and AssembleVelocities).
+// Seeks a closed start from the one that the input states. What is held changes only within
+// rounding. All others may move farther, and the start found need not be the nearest. The
+// velocities are then fitted, from the stated numbers, at the closed positions.
 //
-// Throws std::invalid_argument when the input has no constraints, when something held is no body
-// that moves freely or no joint that moves, and, saying what is in the way, when no such start
-// was found.
+// Throws std::invalid_argument for missing constraints, invalid held bodies or joints,
+// or an incompatible start, and std::runtime_error if the mass factorization or
+// constraint response fails.
 [[nodiscard]] ClosedStart CloseStartOnConstraints(MechanicalAssemblyInput input,
                                                   const HeldAtStart& held);
 

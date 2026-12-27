@@ -89,12 +89,11 @@ class VehicleIntegration final {
     /// Returns one column per sample time. With an empty state, progress follows
     /// those times and the accepted context reaches stop without numerical work.
     ///
-    /// A system with constraints may stop next to a singular position of theirs.
-    /// The columns of the sample times it has reached then come back alone,
-    /// stopped_by_constraints() says why, and the accepted context holds the end
-    /// of the last step. Every column of such a system meets the constraints:
-    /// the samples between the ends of steps are closed like these, by as much
-    /// as reading them off the dense output had left them open.
+    /// A system with constraints has to start on them. Where it stops near a
+    /// singular position, only the samples reached come back, and
+    /// stopped_by_constraints() says why. Samples between the ends of steps are
+    /// closed in position and velocity, without a check of the way. The accepted
+    /// context keeps the end of the last step even if closing a sample fails.
     Eigen::MatrixXd Advance(double stop, std::span<const double> sample_times,
                             const std::function<void(double)>& on_accepted_step = {});
     [[nodiscard]] const std::optional<std::string>& stopped_by_constraints() const {

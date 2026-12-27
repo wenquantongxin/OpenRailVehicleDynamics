@@ -216,9 +216,9 @@ class ContinuousStateAdvancer {
         const Eigen::Ref<const Eigen::VectorXd>& committed_continuous_state) =
         0;
 
-    /// Returns the valid interval for dense output from the most recent
-    /// successful positive-length internal step. A new or reinitialized
-    /// backend, and a backend whose last advance failed, returns no interval.
+    /// Returns the interval of the last successful positive-length step, which
+    /// dense output covers. There is none after creation, reinitialization or a
+    /// failure inside the backend. Invalid arguments leave it unchanged.
     [[nodiscard]] virtual std::optional<ContinuousStateDenseOutputInterval>
     dense_output_interval() const = 0;
 

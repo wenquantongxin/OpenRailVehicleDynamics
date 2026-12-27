@@ -31,8 +31,8 @@ struct PlaybackSamplingTimes {
 
 class PlaybackSceneSampler {
    public:
-    // Without dense intermediate samples every frame after the first is the end of an advance.
-    // With them the last frame is, unless the run stopped between two frames.
+    // Without dense intermediate samples every frame after the first is an accepted endpoint.
+    // With them only the last can be one, as ends_at_accepted_endpoint tells.
     PlaybackSceneSampler(const multibody_model::MultibodyModel& model,
                          const scene_observation::SceneTopology& topology,
                          bool dense_intermediate_samples = true,

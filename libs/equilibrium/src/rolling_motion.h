@@ -16,8 +16,9 @@ struct RollingMotion {
     double speed_meters_per_second;
     // Generalized velocities. First the bodies that run going forward at 1 m/s, on a road
     // then drifting to the left at 1 m/s and turning to the left at 1 rad/s as a whole.
-    // Then one column per independent wheel speed, with the motion that follows
-    // at 1 rad/s to satisfy constraints and keep elastic deformations unchanged.
+    // Then one column per independent wheel speed, at 1 rad/s, with the motion that follows:
+    // it meets the constraints and keeps elastic deformations unchanged where that is possible
+    // (see SolveRunningStart).
     Eigen::MatrixXd modes;
     // Initial speeds of the modes. The forward speed is given.
     Eigen::VectorXd speeds;

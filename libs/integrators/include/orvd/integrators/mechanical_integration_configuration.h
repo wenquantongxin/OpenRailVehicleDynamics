@@ -77,12 +77,12 @@ struct NewtonParameterError : std::invalid_argument {
 void RequireValidNewtonIterationLimit(int maximum_iterations);
 
 struct NewmarkConfiguration final {
-    /// Positive finite nominal and maximum step size, in seconds.
-    /// Reaching the Newton iteration limit or a recoverable constraint failure
-    /// halves the attempted step. At the H/1024 retry floor, the first constraint
-    /// failure for this step, if any, is rethrown. Two successfully published
-    /// substeps double the plan up to H. Synchronization restores H. Stop-limited
-    /// first attempts may be shorter than the retry floor.
+    /// Positive finite nominal and maximum step size H, in seconds.
+    /// Reaching the Newton iteration limit or a recoverable evaluation failure
+    /// halves the attempted step. If the retry would fall below H/1024, the first
+    /// recoverable failure of this step, if any, is rethrown. Two accepted
+    /// substeps double the plan up to H. Synchronization restores H. A stop may
+    /// limit the first try to less than H/1024.
     double nominal_step_size_seconds{};
     NewmarkNewtonConfiguration nonlinear_solver;
 };

@@ -136,12 +136,13 @@ class VehicleForcePlan {
     [[nodiscard]] Eigen::VectorXd CalcSteadySeriesForces(
         const multibody_model::MultibodyEvaluationContext& context) const;
 
-    /// Maps generalized velocities to the rates of the elastic deformations at
-    /// the current pose. Each positive stiffness contributes one row. The rows
-    /// follow the translational elements, bushings, linear and hysteretic line
-    /// springs, then roll couples, in input order and axis order within each.
-    /// Series elements carry their own force states (see CalcSteadySeriesForces).
-    /// Throws std::runtime_error if a line spring has zero or non-finite length.
+    /// Maps generalized velocities to elastic deformation rates at the current
+    /// pose, one row per positive stiffness. Rows follow translational elements,
+    /// bushings, linear and hysteretic line springs, then roll couples, in input
+    /// and axis order.
+    /// Series elements use force states (see CalcSteadySeriesForces).
+    /// Throws std::runtime_error for zero or non-finite length of a line spring
+    /// with positive stiffness.
     [[nodiscard]] Eigen::MatrixXd CalcElasticDeformationJacobian(
         const multibody_model::MultibodyEvaluationContext& context) const;
 

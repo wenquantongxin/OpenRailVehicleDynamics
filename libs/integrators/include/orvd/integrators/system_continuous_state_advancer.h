@@ -30,10 +30,9 @@ namespace orvd::integrators {
 void RequireValidStateSampleTimes(double accepted_time_seconds, double target_time_seconds,
                                   std::span<const double> sample_times_seconds);
 
-/// The advance ended next to a singular position of the constraints, such as the
-/// dead point of a linkage, where the system could go on in more than one way.
-/// Unlike after other failures, what was reached is kept: the accepted context
-/// holds the end of the last step.
+/// The advance stopped near a singular position of the constraints, where it
+/// could not reliably go on. Unlike after other failures, what was reached is
+/// kept: the accepted context holds the end of the last step.
 class AdvanceStoppedByConstraints final : public std::runtime_error {
    public:
     AdvanceStoppedByConstraints(const std::string& reason, Eigen::MatrixXd samples)
@@ -51,11 +50,9 @@ class AdvanceStoppedByConstraints final : public std::runtime_error {
 /// its prescribed step and propagates a failed correction without retrying.
 ///
 /// `system`, `plan` and `accepted_context` are borrowed and must outlive this
-/// object. The dedicated RHS context and numerical backend are private. The
-/// configuration explicitly selects one of the supported methods. A
-/// successful public advance accepts time and the complete continuous state
-/// exactly once; a failed advance requires explicit synchronization from the
-/// still-valid accepted context before another attempt.
+/// object. The trial context and configured numerical backend are private.
+/// A successful advance commits time and state together. If it fails after
+/// entering the backend, synchronize from the accepted context before retrying.
 class SystemContinuousStateAdvancer final {
    public:
     SystemContinuousStateAdvancer(
@@ -110,18 +107,16 @@ class SystemContinuousStateAdvancer final {
     ///
     /// `sample_times_seconds` must be non-empty, finite and strictly
     /// increasing. Its first entry must equal the accepted time and its last
-    /// entry must equal `target_time_seconds`. The first and last columns equal
-    /// the entry and accepted endpoint states, respectively. Intermediate
-    /// sample times do not become numerical-backend stops. When supplied,
-    /// on_accepted_step receives each successful internal endpoint time in seconds.
-    /// The public context is committed only after the whole advance succeeds.
+    /// entry must equal `target_time_seconds`. On success the first and last
+    /// columns hold the starting and target states. Intermediate samples do
+    /// not stop the backend. When supplied, on_accepted_step receives each
+    /// successful internal endpoint time in seconds.
     ///
-    /// The returned matrix and the accepted endpoint are one transaction. Any
-    /// failure after entering the backend returns no matrix and requires
-    /// explicit synchronization, and all but AdvanceStoppedByConstraints leave
-    /// the accepted context unchanged. A
-    /// same-time request is admitted only as one sample and does not enter the
-    /// backend.
+    /// Success commits the target state. AdvanceStoppedByConstraints commits
+    /// the last endpoint and carries the samples reached. Other failures
+    /// preserve the accepted context. As in AdvanceTo, a failure after entering
+    /// the backend requires synchronization before the next advance.
+    /// A same-time request takes one sample without entering the backend.
     [[nodiscard]] Eigen::MatrixXd AdvanceToWithDenseStateSamples(
         double target_time_seconds,
         std::span<const double> sample_times_seconds,
@@ -145,12 +140,10 @@ class SystemContinuousStateAdvancer final {
     /// wheel-rail projection branches into the trial/backend configuration,
     /// then reinitializes numerical history.
     ///
-    /// Call this after an external accepted-state or admitted context-local
-    /// physical-parameter change, and after a failed advance. A caller that
-    /// relocates a vehicle to an unrelated track branch must construct a newly
-    /// resolved start-up context rather than asking this local history to find
-    /// a global root. It is deliberately explicit and is not part of the RHS
-    /// hot path.
+    /// Call this after an external change to the accepted state or context-local
+    /// physical parameters, or after a failure once the backend was entered.
+    /// Relocating a vehicle to an unrelated track branch requires a newly
+    /// resolved starting context. Local history cannot find a global root.
     void SynchronizeAfterAcceptedContextChange();
 
    private:

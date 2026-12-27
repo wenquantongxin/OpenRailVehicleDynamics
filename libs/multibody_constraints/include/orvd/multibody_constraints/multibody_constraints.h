@@ -43,8 +43,8 @@ class ConstraintWorkspace final {
         return acceleration_biases_;
     }
     // Force in newtons or torque in newton metres. Couplings use their normalized equation.
-    // Multipliers belong to the last state at which constraint forces were applied. Closing
-    // a state overwrites them.
+    // Closure may overwrite them. Apply constraint forces at the state of interest
+    // before reading them.
     [[nodiscard]] const Eigen::VectorXd& multipliers() const { return multipliers_; }
 
   private:
@@ -53,7 +53,8 @@ class ConstraintWorkspace final {
     // What later positions are compared with to tell how close they are to a singular one, where
     // equations stop being independent. Geometry alone decides, whatever the masses are.
     struct IndependenceAtStart {
-        // One over the fastest motion an equation can hold.
+        // One over the greatest relative speed, spin or coupling rate behind an equation at unit
+        // speed in the metric S below, or one where nothing can move.
         Eigen::VectorXd equation_scales;
         // Of S, where v^T S v adds up the squared speeds of all bodies, one radian counted as a
         // metre.
@@ -88,9 +89,9 @@ class ConstraintWorkspace final {
     Eigen::VectorXd independent_multipliers_;
 };
 
-// At the closed position queried. The row norms in the discarded space are independent of its
-// choice of basis. Adding any combination of the columns of idle_multipliers to the workspace
-// multipliers changes no generalized load. A coupling uses its normalized equation here too.
+// At the closed position, idle_shares are basis-independent row norms in the discarded
+// space. The columns of idle_multipliers produce zero generalized load to the accuracy
+// of the rank decision. Couplings use their normalized equations.
 struct EquationIndependence {
     int independent_count;
     Eigen::VectorXd idle_shares;
@@ -130,10 +131,10 @@ using CoordinateOwner =
 //
 //     vdot = vdot_free + M^-1 J^T lambda,    J vdot + Jdot v = 0,
 //
-// where vdot_free comes from all other loads. Positions and velocities are brought back to where
-// the constraints allow them by the change that takes the least kinetic energy. An equation can
-// repeat what the joints ensure or what other equations hold only if every declaration involved
-// allows it. Establish the start before using such constraints in a motion or for its loads.
+// where vdot_free comes from all other loads. Each linear correction to positions or
+// velocities has least norm in the mass metric. Equations may repeat what other equations
+// or joints hold only if every constraint involved allows it. Establish the start before
+// using such constraints in a motion or for its loads.
 class MultibodyConstraints final {
   public:
     // The model has to outlive this. Throws std::invalid_argument when nothing in the model moves
@@ -151,16 +152,14 @@ class MultibodyConstraints final {
 
     // --- Assembling a start ---
 
-    // Closes the stated positions. The followers go as far as it takes, in steps of a tenth of a
-    // metre or radian at most and four hundred of them. Where a mechanism closes in more than one
-    // way they mostly reach the one nearest to the stated positions, but that is not ensured: what
-    // they changed has to be looked at. The others stay as stated, but for what rounding leaves
-    // open, which is closed without asking: no equation is then open by more than 1e-4 and none
-    // of the others changes by more than 1e-4, in metres or radians. Anything wider is a mistake,
-    // or a decision that is not taken here. Each change takes the least kinetic energy. The turning
-    // of a body that moves freely counts by its angle whatever its axis, as its spin does in
-    // AssembleVelocities: both are stated about other axes than the model's, and what is rounding
-    // must not depend on them.
+    // Closes the stated positions. Followers move first, in at most 400 steps of up to
+    // 0.1 metre or radian per component. All coordinates then close any remaining gap.
+    // If some coordinates do not follow, neither that gap nor their changes may exceed
+    // 1e-4 metres or radians. Inspect the result where several positions close: the
+    // nearest is not assured.
+    //
+    // For a free body a turn through angle theta counts as 2 |sin(theta/2)|. Like the
+    // length of the spin change in AssembleVelocities, this is independent of the axes.
     //
     // Throws StartOffConstraints, whose message names what is open, and a change of the others
     // that would close it or that no closed position was found; and std::invalid_argument naming
@@ -171,21 +170,20 @@ class MultibodyConstraints final {
                                       multibody_model::MultibodyEvaluationContext& context,
                                       ConstraintWorkspace& workspace) const;
 
-    // Fits the stated velocities to the constraints at closed positions. The followers take up all
-    // they can, short of running a million times as fast as the others. These stay as stated, but
-    // for rounding: up to 1e-3 metres or radians per second. Each change takes the least kinetic
-    // energy.
+    // Fits the stated velocities at closed positions. The followers correct the directions they
+    // control well, the others the rest, and all take part in a last fit. Only the changes of
+    // the others are limited, to 1e-3 metres or radians per second.
     //
-    // Throws StartOffConstraints, naming the equations and the velocity that would have to change,
-    // when the velocities that do not follow contradict one another.
+    // Throws StartOffConstraints for larger changes or if the fitted velocities
+    // admit no compatible acceleration.
     StartCorrection AssembleVelocities(std::span<const CoordinateOwner> followers,
                                        multibody_model::MultibodyEvaluationContext& context,
                                        ConstraintWorkspace& workspace) const;
 
-    // Establish the number of independent equations and the geometry against which to measure
-    // later positions. Probes nearby closed positions when some equations repeat others, leaving
-    // the stated position and velocity intact. Throws std::invalid_argument for repetitions without
-    // permission, ambiguous counts and singular starts. AssemblePositions does this on success.
+    // Counts independent equations and sets the reference geometry, preserving the state.
+    // For redundancy, probes nearby closed positions unless all equations are couplings
+    // or no freedom remains. Throws std::invalid_argument for unpermitted redundancy,
+    // ambiguous counts or singular starts. AssemblePositions does this on success.
     void RequireIndependentEquations(multibody_model::MultibodyEvaluationContext& context,
                                      ConstraintWorkspace& workspace) const;
 
@@ -213,28 +211,27 @@ class MultibodyConstraints final {
         const multibody_model::MultibodyEvaluationContext& context, ConstraintWorkspace& workspace,
         Eigen::Ref<Eigen::VectorXd> generalized_velocity_derivatives) const;
 
-    // Brings a state that was reached from closed positions, as in one step of an integrator, back
-    // to one that the constraints allow: ClosePositions, then CloseVelocities.
+    // Closes positions and velocities after a step from closed_positions. Also checks
+    // independence at the endpoint and along the step.
     //
-    // Throws ConstraintFailure also when the way from there ends next to a singular position, a
-    // thousand times closer than the motion started, or may have passed one. There the mechanism
-    // can go on in more than one way, and chance would decide which it takes. A shorter way shows
-    // whether it only came close and turned.
+    // Throws ConstraintFailure if the smallest retained singular value of the scaled
+    // Jacobian falls to 1e-3 of its starting value or less at the endpoint, or if the
+    // step may have crossed a singular position.
     void CloseStateReachedFrom(const Eigen::Ref<const Eigen::VectorXd>& closed_positions,
                                multibody_model::MultibodyEvaluationContext& context,
                                ConstraintWorkspace& workspace) const;
 
-    // Says which equations stop being independent when the position in `context` is next to a
-    // singular one, a hundred times closer than the motion started.
+    // Names the main equations in the weakest retained combination, where its singular value
+    // has fallen to 1e-2 of its starting value or less.
     [[nodiscard]] std::optional<std::string> DescribeSingularPosition(
         const multibody_model::MultibodyEvaluationContext& context,
         ConstraintWorkspace& workspace) const;
 
     // Moves the positions to closed ones nearby. A quaternion keeps its length.
     //
-    // Throws ConstraintFailure when they do not close, or a coordinate would move by more than half
-    // a radian or half a metre at once, or the equations are not independent on the way. The
-    // positions are then those of the last try.
+    // Throws ConstraintFailure if closure or independence checks fail, or if a correction
+    // in generalized velocity coordinates exceeds 0.5 m or rad in any component.
+    // The positions are then those of the last try.
     void ClosePositions(multibody_model::MultibodyEvaluationContext& context,
                         ConstraintWorkspace& workspace) const;
 

@@ -40,12 +40,12 @@ inline constexpr std::string_view
     kIrwStraightErriLowV200PassiveScenarioIdentifier =
         "irw_straight_erri_low_v200_passive";
 
-// One internal passive IRW run configuration. The scenario identity binds the
-// line, irregularity requirement, initial speed and private numerical recipe.
-// The 80, 100, 120, 160 and 200 km/h identities additionally bind eight
-// explicit wheel rates derived by scaling the bundled 60 km/h resolved state.
-// The runner does not infer an identity from an irregularity name. This type
-// is not installed or exported.
+// One internal passive IRW run configuration. The scenario identity fixes the line,
+// the irregularity and the whole start-up state: the bundled 60 km/h state with the
+// longitudinal body speeds and all eight wheel rates scaled to the scenario's speed. An
+// explicit integration configuration replaces the default integration settings. The runner
+// does not infer an identity from an irregularity name. This type is not installed or
+// exported.
 struct IrwPassiveScenarioRunConfiguration final {
     std::string scenario_identifier;
     std::filesystem::path vehicle_definition_path;

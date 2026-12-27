@@ -179,10 +179,11 @@ class VehicleProjectEditingSession {
     ReplaceTyreParameters(const std::string& address,
                           const tyre_road_contact::Fe253Parameters& parameters);
 
-    // Finds the nominal force of every translational spring-damper and point-to-point
-    // hysteretic spring and the wheel loads that hold the vehicle in its stated pose, or come
-    // closest to it, and overwrites the stated ones in one edit. What is set to be kept or has
-    // no stiffness stays as stated. Returns the accelerations left over.
+    // Finds the nominal spring forces and the wheel loads that hold the vehicle in its stated
+    // pose or, where none do, leave it the least acceleration in the mass metric on release
+    // from rest, and overwrites the stated ones in one edit. With constraints they are found
+    // for the pose closed within rounding, and the stated pose stays. What is set to be kept or
+    // has no stiffness stays too. Returns the largest accelerations left over.
     //
     // Throws std::runtime_error when the forces found leave a wheel without compressive
     // support, and what assembling the project throws. Nothing has changed then.
@@ -197,11 +198,10 @@ class VehicleProjectEditingSession {
     // carried, and what assembling the project throws. Nothing has changed then.
     void SolveRunningStart(double speed_meters_per_second);
 
-    // Moves the stated initial positions and velocities onto the constraints, however far that
-    // is, and overwrites them in one edit. What is held stays as stated, but for rounding, and
-    // all others follow (configuration::CloseStartOnConstraints). Returns the records that
-    // change. A start that a check has nothing to tell of is left as it is, and nothing is
-    // returned.
+    // Closes the initial positions and velocities in one edit. Held coordinates stay
+    // as stated within rounding. The others follow (configuration::CloseStartOnConstraints).
+    // Returns the changes worth reporting for this choice of held coordinates. An empty
+    // result leaves the project unchanged.
     //
     // Throws std::invalid_argument when no such start is found, and what assembling the project
     // throws. Nothing has changed then.

@@ -140,9 +140,8 @@ class AssembledVehicleSystem {
      std::optional<VehicleContactTopology> checked_contact_topology_;
 };
 
-// Assembles the model, the force plan, the system instance and the compiled
-// plan from one call-time value of the description, and records the name sets a
-// start-up state will be checked against.
+// Assembles the model, force plans, declared constraints, system instance
+// and compiled plan. Records the names checked at start-up.
 //
 // Gravity is the caller's to state for the same reason it is in
 // `AssembleVehicleMultibodyModel`: the same vehicle is the same vehicle on any
@@ -155,9 +154,8 @@ class AssembledVehicleSystem {
 // the system owns the resulting topology. No profile files, line or start-up
 // state are needed for this geometric check.
 //
-// Throws whatever `AssembleVehicleMultibodyModel` and `BuildVehicleForcePlan`
-// throw for a description this layer cannot accept, and the declaration
-// errors reported by `BuildVehicleContactTopology`.
+// Throws on errors in the model, force, constraint and contact declarations.
+// Constraints preclude frames driven by input angles.
 [[nodiscard]] std::unique_ptr<AssembledVehicleSystem> AssembleVehicleSystem(
     const VehicleDefinition& vehicle,
     double gravitational_acceleration_magnitude_meters_per_second_squared,

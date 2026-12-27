@@ -113,9 +113,11 @@ class CompiledSystemPlan {
     /// The three that follow are all that an integrator needs of the constraints of a system, and
     /// are for a system that has some.
     ///
-    /// Establishes the start at which to measure the constraints. Throws std::invalid_argument
-    /// if the motion cannot start there. CopyContextLocalData shares this start with the other
-    /// contexts that take derivatives, correct a step or report loads along this motion.
+    /// Establishes the start that later positions are measured against. Throws
+    /// std::invalid_argument if the checks of their independence fail there, or
+    /// multibody_constraints::ConstraintFailure if a distance has no direction.
+    /// CopyContextLocalData shares this start with the other contexts that take derivatives,
+    /// correct a step or report loads along this motion.
     void RequireIndependentConstraints(SystemRuntimeContext& context) const;
 
     /// Brings the state in `context`, which one step from the continuous state `step_start_state`
@@ -126,8 +128,8 @@ class CompiledSystemPlan {
     void CorrectStepEnd(const Eigen::Ref<const Eigen::VectorXd>& step_start_state,
                         SystemRuntimeContext& context) const;
 
-    /// Says which constraints stop being independent, where the state in `context` is next to a
-    /// singular position.
+    /// Where the state in `context` is near a singular position, names the main equations in the
+    /// combination closest to losing independence.
     [[nodiscard]] std::optional<std::string> DescribeSingularPosition(
         SystemRuntimeContext& context) const;
 
