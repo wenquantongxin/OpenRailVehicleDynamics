@@ -25,8 +25,8 @@ $`\mathbf e_I`$ 从参考端 A 指向对端 C；$`F>0`$ 为拉力。弹簧刚度
 ```math
 D(v_d)=
 \begin{cases}
-c\,v_d,& |v_d|\le v_b,\\
-\mathop{\mathrm{sgn}}(v_d)\left[f_b+c_2(|v_d|-v_b)\right],& |v_d|>v_b.
+c\,v_d,& |v_d|\le v_b,
+\\ \mathop{\mathrm{sgn}}(v_d)\left[f_b+c_2(|v_d|-v_b)\right],& |v_d|>v_b.
 \end{cases}
 ```
 
@@ -35,8 +35,8 @@ c\,v_d,& |v_d|\le v_b,\\
 ```math
 D^{-1}(F)=
 \begin{cases}
-F/c,& |F|\le f_b,\\
-\mathop{\mathrm{sgn}}(F)\left[f_b/c+(|F|-f_b)/c_2\right],& |F|>f_b.
+F/c,& |F|\le f_b,
+\\ \mathop{\mathrm{sgn}}(F)\left[f_b/c+(|F|-f_b)/c_2\right],& |F|>f_b.
 \end{cases}
 ```
 

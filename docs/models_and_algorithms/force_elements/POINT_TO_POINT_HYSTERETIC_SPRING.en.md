@@ -28,9 +28,9 @@ The finite parameters are centreline stiffness $`k\ge0`$ (N/m), dimensionless hy
 ```math
 S(\xi)=
 \begin{cases}
--1,&\xi\le-1,\\
-\xi,&-1<\xi<1,\\
-1,&\xi\ge1.
+-1,&\xi\le-1,
+\\ \xi,&-1<\xi<1,
+\\ 1,&\xi\ge1.
 \end{cases}
 ```
 

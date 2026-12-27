@@ -137,8 +137,8 @@ v_y=\mathbf v_c\cdot\mathbf e_y,
 ```math
 B(y)=
 \begin{cases}
-F_0\left(a_1y+a_2y^{2}+a_3y^{3}\right), & y\le1,\\
-F_0, & y>1,
+F_0\left(a_1y+a_2y^{2}+a_3y^{3}\right), & y\le1,
+\\ F_0, & y>1,
 \end{cases}
 \qquad
 a_1=\frac{\bar C_y\,\sigma_s}{F_0},\quad a_2=3-2a_1,\quad a_3=a_1-2.
@@ -219,8 +219,8 @@ x=\frac{\lvert\sigma_y\rvert}{\sigma_s},
 \qquad
 t=
 \begin{cases}
-\dfrac{a}{3}\,\dfrac{(1-x)^{3}}{1-x+x^{2}/3}, & x<1,\\[2mm]
-0, & x\ge1.
+\dfrac{a}{3}\,\dfrac{(1-x)^{3}}{1-x+x^{2}/3}, & x<1,
+\\[2mm] 0, & x\ge1.
 \end{cases}
 ```
 

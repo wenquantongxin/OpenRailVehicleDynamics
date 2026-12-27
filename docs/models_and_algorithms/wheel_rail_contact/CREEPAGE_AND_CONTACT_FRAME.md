@@ -37,9 +37,9 @@ R_{TC}=R_{TT_\ell}\,R_x(\alpha_r),
 \qquad
 R_x(\alpha_r)=
 \begin{bmatrix}
-1&0&0\\
-0&\cos\alpha_r&-\sin\alpha_r\\
-0&\sin\alpha_r&\cos\alpha_r
+1&0&0
+\\ 0&\cos\alpha_r&-\sin\alpha_r
+\\ 0&\sin\alpha_r&\cos\alpha_r
 \end{bmatrix}.
 ```
 
@@ -75,10 +75,10 @@ R_x(\alpha_r)=
 
 ### 2.2 钢轨材料参考点处的运动
 
-装配层在钢轨材料参考点 `R` 处形成相对运动。接触几何给出 `R` 在钢轨型面系中的坐标 $`(x_R,Y_R,Z_R)`$；记钢轨型面原点为 $`\mathbf o_c`$，它在轨型系中的位置为
+装配层在钢轨材料参考点 `R` 处形成相对运动。接触几何给出 `R` 在钢轨型面系中的坐标 $`\mathbf r_R=(x_R,Y_R,Z_R)`$；记钢轨型面原点在轨型系中的位置为 $`\mathbf o_c`$，则 `R` 在轨型系中的位置向量为
 
 ```math
-\mathbf x_R=\mathbf o_c+R_{TT_\ell}\begin{bmatrix}x_R\\Y_R\\Z_R\end{bmatrix}.
+\mathbf x_R=\mathbf o_c+R_{TT_\ell}\,\mathbf r_R.
 ```
 
 若轮型面基准的位置与速度为 $`\mathbf o_W`$、$`\mathbf v_o`$，轮体角速度为 $`\boldsymbol\omega`$，则
@@ -114,9 +114,9 @@ V_0=\frac{1}{2}\left(\dot s_c+v_{\mathrm{rim}}\right).
 ```math
 V=
 \begin{cases}
-V_0,&|V_0|\ge V_{\min},\\
-\mathop{\mathrm{copysign}}(V_{\min},V_0),&0<|V_0|< V_{\min},\\
-+V_{\min},&V_0=0.
+V_0,&|V_0|\ge V_{\min},
+\\ \mathop{\mathrm{copysign}}(V_{\min},V_0),&0<|V_0|< V_{\min},
+\\ +V_{\min},&V_0=0.
 \end{cases}
 ```
 

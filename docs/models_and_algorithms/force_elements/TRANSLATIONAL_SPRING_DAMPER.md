@@ -37,7 +37,7 @@
 
 ### 1.3 与共用篇及基座的关系
 
-本篇沿用共用篇第 1 节与[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)（下称基座）的记号：$`R_{AB}`$ 把 B 中分量变到 A 中，粗体 $`\mathbf d`$ 是相对位置向量，$`\mathbf u`$ 是相对速度，功率写 $`\mathcal P`$，未标作用端的 $`\mathbf f`$ 指参考端所受载荷，末下标为表达系。本篇新增的符号已在上表标出，其中三处需要说明：名义力 $`\mathbf f_0`$ 的下标 0 不是表达系，它始终在 A 中表达；上标 $`\mathrm{el}`$、$`\mathrm d`$ 只区分弹性与阻尼部分，不改变末下标的含义；零力位移 $`\mathbf d_{0,A}`$ 采用与共用篇 $`\boldsymbol\omega_{rel,A}`$ 相同的"限定词在前、表达系在后"双下标写法。本族的刚度与阻尼按基座第 5.3 节写成小写向量 $`\mathbf k`$、$`\mathbf c`$，需要矩阵形式时写 $`\mathop{\mathrm{diag}}(\mathbf k)`$、$`\mathop{\mathrm{diag}}(\mathbf c)`$。
+本篇沿用共用篇第 1 节与[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)（下称基座）的记号：$`R_{AB}`$ 把 B 中分量变到 A 中，$`\mathbf d`$ 是相对位置向量，$`\mathbf u`$ 是相对速度，功率写 $`\mathcal P`$，未标作用端的 $`\mathbf f`$ 指参考端所受载荷，末下标为表达系。本篇新增的符号已在上表标出，其中三处需要说明：名义力 $`\mathbf f_0`$ 的下标 0 不是表达系，它始终在 A 中表达；上标 $`\mathrm{el}`$、$`\mathrm d`$ 只区分弹性与阻尼部分，不改变末下标的含义；零力位移 $`\mathbf d_{0,A}`$ 采用与共用篇 $`\boldsymbol\omega_{rel,A}`$ 相同的"限定词在前、表达系在后"双下标写法。本族的刚度与阻尼按基座第 5.3 节写成小写向量 $`\mathbf k`$、$`\mathbf c`$，需要矩阵形式时写 $`\mathop{\mathrm{diag}}(\mathbf k)`$、$`\mathop{\mathrm{diag}}(\mathbf c)`$。
 
 ## 2. 模型与推导
 
@@ -187,7 +187,7 @@ $`\mathcal V`$ 在零力位移 $`\mathbf d_{0,A}`$ 处取最小值，常数项�
 
 **纯阻尼**（$`\mathbf k=\mathbf 0`$、$`\mathbf f_0=\mathbf 0`$）。$`\mathbf f_A=\mathbf c\circ\mathbf u_A`$，$`\mathcal P=-\mathcal D\le0`$，没有储能。力仍在 A 中按轴陈述，仍随 $`\mathcal A`$ 的姿态转动，仍带支承矩 $`\mathbf d_A\times(\mathbf c\circ\mathbf u_A)`$；它不是沿两原点连线、只对连线长度变化率作出反应的一维阻尼器。
 
-**单轴**（$`\mathbf k=k\,\mathbf e_j`$、$`\mathbf c=c\,\mathbf e_j`$、$`\mathbf f_0=f_0\,\mathbf e_j`$）。此时
+**单轴**（刚度、阻尼与名义力都只有第 $`j`$ 个分量，分别是标量 $`k`$、$`c`$、$`f_0`$）。此时
 
 ```math
 \mathbf f_A=\left(k\,d_{A,j}+c\,u_{A,j}+f_0\right)\mathbf e_j,
@@ -197,7 +197,7 @@ $`\mathcal V`$ 在零力位移 $`\mathbf d_{0,A}`$ 处取最小值，常数项�
 
 力沿 A 的第 $`j`$ 轴而不沿两原点连线，支承矩在 $`\mathbf d_A`$ 平行于 $`\mathbf e_j`$ 或标量力为零时为零，一般非零。[串联弹簧—黏性阻尼力元](SERIES_SPRING_VISCOUS_DAMPER.md)与[奇对称饱和分段线性阻尼力元](SATURATED_PIECEWISE_LINEAR_DAMPER.md)以各自的标量力沿用这一载荷形式。
 
-**各向同性**（$`\mathbf k=k\begin{bmatrix}1&1&1\end{bmatrix}^{\mathsf T}`$、$`\mathbf c=c\begin{bmatrix}1&1&1\end{bmatrix}^{\mathsf T}`$）。此时 $`R_{IA}\mathop{\mathrm{diag}}(\mathbf k)R_{IA}^{\mathsf T}`$ 是 $`k`$ 倍单位矩阵，
+**各向同性**（$`k_1=k_2=k_3=k`$、$`c_1=c_2=c_3=c`$）。此时 $`R_{IA}\mathop{\mathrm{diag}}(\mathbf k)R_{IA}^{\mathsf T}`$ 是 $`k`$ 倍单位矩阵，
 
 ```math
 \mathbf f_I=k\,\mathbf d_I+c\,\mathbf u_I+R_{IA}\mathbf f_0.

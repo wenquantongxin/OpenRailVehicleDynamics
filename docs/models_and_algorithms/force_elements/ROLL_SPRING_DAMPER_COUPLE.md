@@ -77,9 +77,9 @@ m=k\,\sigma+c\,\omega_{rel,A,1},
 ```math
 R_{AC}=R_x(\phi)=
 \begin{bmatrix}
-1&0&0\\
-0&\cos\phi&-\sin\phi\\
-0&\sin\phi&\cos\phi
+1&0&0
+\\ 0&\cos\phi&-\sin\phi
+\\ 0&\sin\phi&\cos\phi
 \end{bmatrix},
 \qquad
 \sigma=(R_{AC})_{32}=\sin\phi .

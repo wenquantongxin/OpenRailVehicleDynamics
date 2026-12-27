@@ -31,8 +31,8 @@ L_{sp}=\frac{\pi a\sqrt{\kappa}}{4C_{23}G}.
 ```math
 \widetilde{\xi}_{sp}=
 \begin{cases}
- \xi_{sp},& V\ge 0,\\
--\xi_{sp},& V<0.
+ \xi_{sp},& V\ge 0,
+\\ -\xi_{sp},& V<0.
 \end{cases}
 ```
 
@@ -60,10 +60,10 @@ h(v)=\sqrt{1-v^2}.
 \begin{aligned}
 \tau_x(x,y)
 &=-\int_x^{x_\ell}r_x(y)\,dx'
-=-r_x(y)(x_\ell-x),\\
-\tau_y(x,y)
-&=-\int_x^{x_\ell}r_y(x')\,dx'\\
-&=-\frac{\xi_y}{L_y}(x_\ell-x)
+=-r_x(y)(x_\ell-x),
+\\ \tau_y(x,y)
+&=-\int_x^{x_\ell}r_y(x')\,dx'
+\\ &=-\frac{\xi_y}{L_y}(x_\ell-x)
 -\frac{\widetilde{\xi}_{sp}}{2L_{sp}}(x_\ell^2-x^2).
 \end{aligned}
 ```

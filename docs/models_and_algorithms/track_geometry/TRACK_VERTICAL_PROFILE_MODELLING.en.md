@@ -36,9 +36,9 @@ The horizontal projection of the three-dimensional centerline derivative is a un
 ```math
 \mathbf C'(s)=
 \begin{bmatrix}
-\cos\psi(s)\\
-\sin\psi(s)\\
--g(s)
+\cos\psi(s)
+\\ \sin\psi(s)
+\\ -g(s)
 \end{bmatrix},
 \qquad
 \left\lVert\mathbf C'(s)\right\rVert=\sqrt{1+g(s)^2}.
@@ -233,12 +233,12 @@ g_{\mathrm{seam}}(s)=\sum_{i=0}^{5}d_i H_i(\xi),
 
 ```math
 \begin{aligned}
-H_0(\xi)&=1-10\xi^3+15\xi^4-6\xi^5,\\
-H_1(\xi)&=\xi-6\xi^3+8\xi^4-3\xi^5,\\
-H_2(\xi)&=\tfrac12\xi^2-\tfrac32\xi^3+\tfrac32\xi^4-\tfrac12\xi^5,\\
-H_3(\xi)&=10\xi^3-15\xi^4+6\xi^5,\\
-H_4(\xi)&=-4\xi^3+7\xi^4-3\xi^5,\\
-H_5(\xi)&=\tfrac12\xi^3-\xi^4+\tfrac12\xi^5.
+H_0(\xi)&=1-10\xi^3+15\xi^4-6\xi^5,
+\\ H_1(\xi)&=\xi-6\xi^3+8\xi^4-3\xi^5,
+\\ H_2(\xi)&=\tfrac12\xi^2-\tfrac32\xi^3+\tfrac32\xi^4-\tfrac12\xi^5,
+\\ H_3(\xi)&=10\xi^3-15\xi^4+6\xi^5,
+\\ H_4(\xi)&=-4\xi^3+7\xi^4-3\xi^5,
+\\ H_5(\xi)&=\tfrac12\xi^3-\xi^4+\tfrac12\xi^5.
 \end{aligned}
 ```
 
@@ -282,9 +282,9 @@ The second station derivative is
 ```math
 \mathbf C''(s)=
 \begin{bmatrix}
--\kappa\sin\psi\\
-\kappa\cos\psi\\
--g'
+-\kappa\sin\psi
+\\ \kappa\cos\psi
+\\ -g'
 \end{bmatrix}.
 ```
 
@@ -327,9 +327,9 @@ Let $`n=\sqrt{1+g^2}`$ and $`\mathbf t=\mathbf C'`$. The roll-free tangent-frame
 \qquad
 \mathbf y_0=
 \begin{bmatrix}
--\sin\psi\\
-\cos\psi\\
-0
+-\sin\psi
+\\ \cos\psi
+\\ 0
 \end{bmatrix},
 \qquad
 \mathbf z_0=\mathbf x_0\times\mathbf y_0.
@@ -353,9 +353,9 @@ R_{IT}=R_{I0}R_x(\phi),
 \qquad
 R_x(\phi)=
 \begin{bmatrix}
-1&0&0\\
-0&\cos\phi&-\sin\phi\\
-0&\sin\phi&\cos\phi
+1&0&0
+\\ 0&\cos\phi&-\sin\phi
+\\ 0&\sin\phi&\cos\phi
 \end{bmatrix}.
 ```
 
@@ -383,9 +383,9 @@ n'=\frac{gg'}{n},
 ```math
 \mathbf y_0'=
 \begin{bmatrix}
--\kappa\cos\psi\\
--\kappa\sin\psi\\
-0
+-\kappa\cos\psi
+\\ -\kappa\sin\psi
+\\ 0
 \end{bmatrix},
 \qquad
 \mathbf z_0'=\mathbf x_0'\times\mathbf y_0+\mathbf x_0\times\mathbf y_0'.

@@ -127,14 +127,14 @@ The uniform-step BDF1–BDF5 formulas are
 ```math
 \begin{aligned}
 \text{BDF1:}\quad
-&y_{n+1}-y_n=h f_{n+1},\\
-\text{BDF2:}\quad
-&\frac{3}{2}y_{n+1}-2y_n+\frac{1}{2}y_{n-1}=h f_{n+1},\\
-\text{BDF3:}\quad
-&\frac{11}{6}y_{n+1}-3y_n+\frac{3}{2}y_{n-1}-\frac{1}{3}y_{n-2}=h f_{n+1},\\
-\text{BDF4:}\quad
-&\frac{25}{12}y_{n+1}-4y_n+3y_{n-1}-\frac{4}{3}y_{n-2}+\frac{1}{4}y_{n-3}=h f_{n+1},\\
-\text{BDF5:}\quad
+&y_{n+1}-y_n=h f_{n+1},
+\\ \text{BDF2:}\quad
+&\frac{3}{2}y_{n+1}-2y_n+\frac{1}{2}y_{n-1}=h f_{n+1},
+\\ \text{BDF3:}\quad
+&\frac{11}{6}y_{n+1}-3y_n+\frac{3}{2}y_{n-1}-\frac{1}{3}y_{n-2}=h f_{n+1},
+\\ \text{BDF4:}\quad
+&\frac{25}{12}y_{n+1}-4y_n+3y_{n-1}-\frac{4}{3}y_{n-2}+\frac{1}{4}y_{n-3}=h f_{n+1},
+\\ \text{BDF5:}\quad
 &\frac{137}{60}y_{n+1}-5y_n+5y_{n-1}-\frac{10}{3}y_{n-2}+\frac{5}{4}y_{n-3}-\frac{1}{5}y_{n-4}=h f_{n+1}.
 \end{aligned}
 ```
@@ -182,8 +182,8 @@ The increment $`\Delta_j`$ follows the scale rule of CVODE's built-in dense diff
 \qquad
 \Delta_{\min}=
 \begin{cases}
-\mu\,\lvert h\rvert\,U\,n_x\,\lVert f(t,y)\rVert_{\mathrm{WRMS}}, & \lVert f(t,y)\rVert_{\mathrm{WRMS}}\neq0,\\
-1, & \lVert f(t,y)\rVert_{\mathrm{WRMS}}=0.
+\mu\,\lvert h\rvert\,U\,n_x\,\lVert f(t,y)\rVert_{\mathrm{WRMS}}, & \lVert f(t,y)\rVert_{\mathrm{WRMS}}\neq0,
+\\ 1, & \lVert f(t,y)\rVert_{\mathrm{WRMS}}=0.
 \end{cases}
 ```
 
@@ -240,24 +240,20 @@ c_3=1.
 
 ### 3.1 Butcher tableau and stage equations
 
-The Butcher tableau is
+The Butcher tableau consists of the nodes $`c_i`$ above, the coefficient matrix $`A=(a_{ij})`$ and the weights $`b`$:
 
 ```math
-\begin{array}{c|ccc}
-c_1 & \frac{88-7\sqrt6}{360}
-    & \frac{296-169\sqrt6}{1800}
-    & \frac{-2+3\sqrt6}{225}\\
-c_2 & \frac{296+169\sqrt6}{1800}
-    & \frac{88+7\sqrt6}{360}
-    & \frac{-2-3\sqrt6}{225}\\
-1   & \frac{16-\sqrt6}{36}
-    & \frac{16+\sqrt6}{36}
-    & \frac{1}{9}\\
-\hline
-    & \frac{16-\sqrt6}{36}
-    & \frac{16+\sqrt6}{36}
-    & \frac{1}{9}
-\end{array}.
+A=
+\begin{bmatrix}
+\frac{88-7\sqrt6}{360} & \frac{296-169\sqrt6}{1800} & \frac{-2+3\sqrt6}{225}
+\\ \frac{296+169\sqrt6}{1800} & \frac{88+7\sqrt6}{360} & \frac{-2-3\sqrt6}{225}
+\\ \frac{16-\sqrt6}{36} & \frac{16+\sqrt6}{36} & \frac{1}{9}
+\end{bmatrix},
+\qquad
+b^{\mathsf T}=
+\begin{bmatrix}
+\frac{16-\sqrt6}{36} & \frac{16+\sqrt6}{36} & \frac{1}{9}
+\end{bmatrix}.
 ```
 
 The three stages simultaneously satisfy
@@ -386,8 +382,8 @@ The endpoint equation is the residual in the unknown $`x=(b_1,z_1)`$,
 ```math
 \mathcal R(x)=
 \begin{bmatrix}
-b_1-B(t_1,q_1,s_1,z_1)\\
-z_1-z_0-\frac h2\left(g_0+G(t_1,q_1,s_1,z_1)\right)
+b_1-B(t_1,q_1,s_1,z_1)
+\\ z_1-z_0-\frac h2\left(g_0+G(t_1,q_1,s_1,z_1)\right)
 \end{bmatrix}
 =0,
 ```

@@ -86,8 +86,8 @@ $`k_i`$ 的单位为 N/m，$`c_i`$ 为 N·s/m，$`c_{r,i}`$ 为 N·m·s/rad；�
 \mathcal P
 &=\mathbf f_I\cdot(\mathbf v_{Ao}-\mathbf v_{Co})
 +\boldsymbol\omega_A\cdot(\mathbf d_I\times\mathbf f_I+\mathbf m_I)
--\boldsymbol\omega_C\cdot\mathbf m_I\\
-&=-\mathbf f_A\cdot\mathbf u_A
+-\boldsymbol\omega_C\cdot\mathbf m_I
+\\ &=-\mathbf f_A\cdot\mathbf u_A
 -\mathbf m_A\cdot\boldsymbol\omega_{rel,A}.
 \end{aligned}
 ```

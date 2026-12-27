@@ -31,8 +31,8 @@ The strip march takes the positive $`x`$ end as the leading edge. Let $`V`$ be t
 ```math
 \widetilde{\xi}_{sp}=
 \begin{cases}
- \xi_{sp},& V\ge 0,\\
--\xi_{sp},& V<0.
+ \xi_{sp},& V\ge 0,
+\\ -\xi_{sp},& V<0.
 \end{cases}
 ```
 
@@ -60,10 +60,10 @@ Material enters with zero shear stress at the leading edge $`x_\ell=ah`$ and tra
 \begin{aligned}
 \tau_x(x,y)
 &=-\int_x^{x_\ell}r_x(y)\,dx'
-=-r_x(y)(x_\ell-x),\\
-\tau_y(x,y)
-&=-\int_x^{x_\ell}r_y(x')\,dx'\\
-&=-\frac{\xi_y}{L_y}(x_\ell-x)
+=-r_x(y)(x_\ell-x),
+\\ \tau_y(x,y)
+&=-\int_x^{x_\ell}r_y(x')\,dx'
+\\ &=-\frac{\xi_y}{L_y}(x_\ell-x)
 -\frac{\widetilde{\xi}_{sp}}{2L_{sp}}(x_\ell^2-x^2).
 \end{aligned}
 ```

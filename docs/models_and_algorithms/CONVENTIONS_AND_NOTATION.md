@@ -25,9 +25,9 @@
 ```math
 \mathbf C'(s)=
 \begin{bmatrix}
-\cos\psi(s)\\
-\sin\psi(s)\\
--g(s)
+\cos\psi(s)
+\\ \sin\psi(s)
+\\ -g(s)
 \end{bmatrix},
 \qquad
 \lVert\mathbf C'(s)\rVert=\sqrt{1+g(s)^2}
@@ -148,9 +148,9 @@ R_{TC}=R_{TT_\ell}\,R_x(\alpha_r),
 \qquad
 R_x(\alpha_r)=
 \begin{bmatrix}
-1&0&0\\
-0&\cos\alpha_r&-\sin\alpha_r\\
-0&\sin\alpha_r&\cos\alpha_r
+1&0&0
+\\ 0&\cos\alpha_r&-\sin\alpha_r
+\\ 0&\sin\alpha_r&\cos\alpha_r
 \end{bmatrix}
 ```
 
@@ -221,9 +221,9 @@ R_{FM}=R_z(\mathrm{yaw})R_y(\mathrm{pitch})R_x(\mathrm{roll})
 
 ```math
 \begin{aligned}
-\mathrm{roll}&=\mathop{\mathrm{atan2}}(R_{32},R_{22}),\\
-\mathrm{yaw}&=\mathop{\mathrm{atan2}}\left(-R_{12},\sqrt{R_{11}^2+R_{13}^2}\right),\\
-\mathrm{pitch}&=\mathop{\mathrm{atan2}}(R_{13},R_{11})
+\mathrm{roll}&=\mathop{\mathrm{atan2}}(R_{32},R_{22}),
+\\ \mathrm{yaw}&=\mathop{\mathrm{atan2}}\left(-R_{12},\sqrt{R_{11}^2+R_{13}^2}\right),
+\\ \mathrm{pitch}&=\mathop{\mathrm{atan2}}(R_{13},R_{11})
 \end{aligned}
 ```
 

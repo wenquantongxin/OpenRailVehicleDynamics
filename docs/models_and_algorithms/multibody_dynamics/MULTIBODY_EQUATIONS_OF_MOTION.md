@@ -22,7 +22,7 @@
 | $`q_B`$、$`v_B`$、$`n_{v,B}`$ | 属于刚体 B 入端关系（关节或自由体声明）的 $`q`$、$`v`$ 块及后者的维数 | 本篇新增 |
 | $`n_q`$、$`n_v`$ | $`q`$、$`v`$ 的维数 | 基座 §4.2 |
 | $`N(q)`$、$`N^{+}(q)`$ | 位置导数映射及其左伪逆 | 基座 §4.5 |
-| $`(\lambda_0,\boldsymbol\lambda)`$、$`\hat\lambda`$、$`Q(\lambda)`$ | 自由体的四元数（存储顺序 $`w,x,y,z`$）、其单位化，以及由它构成的 $`4\times3`$ 矩阵 | 本篇新增 |
+| $`\lambda=(\lambda_0,\boldsymbol\lambda_{\mathrm v})`$、$`\hat\lambda`$、$`Q(\lambda)`$ | 自由体的四元数（标量部分在前，矢量部分在后，存储顺序 $`w,x,y,z`$）、其单位化，以及由它构成的 $`4\times3`$ 矩阵 | 本篇新增 |
 | $`\boldsymbol\eta`$、$`E(\boldsymbol\eta)`$、$`H(\boldsymbol\eta)`$ | Ball-RPY 的三角（滚转、俯仰、偏航）及其角速率映射 | 基座 §4.3；本篇 §3.2 |
 | $`\mathbf a`$、$`\theta`$、$`d`$ | 单轴关节在 F 中的单位轴、回转角、移动位移 | 本篇新增 |
 | $`u`$、$`\mathbf a_P`$ | 输入转角坐标系的转角及其在父系中的单位轴 | 本篇新增 |
@@ -48,7 +48,7 @@
 
 ### 1.3 与基座记号的关系
 
-本篇沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)第 4.1 节的旋转矩阵规则与第 5.2 节的扳手记号。多体层把惯性参考称为世界系 W；模型装配把 W 取为基座第 2.1 节的惯性系 I（重力向量沿 I 的 $`+z`$ 设置，初始状态也在 I 中给出），因此本篇的 W 与其他各篇的 I 是同一个坐标系。以下符号在本篇局部使用，均在此声明：铰接体递推的运动子空间记 $`S`$（源码 `H_PB_W`），不用 $`H`$，因为 $`H(\boldsymbol\eta)`$ 与 $`E(\boldsymbol\eta)`$ 表示本篇第 3.2 节推导的角速率映射；本篇的 $`J`$ 是运动学 Jacobian，与[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)中的 $`J=\partial f/\partial y`$ 无关；$`C`$ 单独出现时是树中的子节点，带自变量的 $`C(q,v)`$ 是基座第 5.3 节的系统矩阵；$`P`$ 单独出现时是父节点，带体下标的 $`P_B`$ 是铰接体惯量；$`V_B`$ 是空间速度，不是力元各篇的储能 $`\mathcal V`$；$`g`$ 是重力加速度大小，与基座第 2.1 节的纵坡 $`g(s)`$ 无关，带体下标的 $`g_B`$ 是递推增益；$`\lambda`$ 是四元数分量，与时间积分篇稳定性分析中的特征值无关；$`N`$ 只表示位置导数映射；小写 $`\tau`$ 是广义力，粗体 $`\boldsymbol\tau`$ 是空间力矩，与基座第 5.3 节一致。
+本篇沿用[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)第 4.1 节的旋转矩阵规则与第 5.2 节的扳手记号。多体层把惯性参考称为世界系 W；模型装配把 W 取为基座第 2.1 节的惯性系 I（重力向量沿 I 的 $`+z`$ 设置，初始状态也在 I 中给出），因此本篇的 W 与其他各篇的 I 是同一个坐标系。以下符号在本篇局部使用，均在此声明：铰接体递推的运动子空间记 $`S`$（源码 `H_PB_W`），不用 $`H`$，因为 $`H(\boldsymbol\eta)`$ 与 $`E(\boldsymbol\eta)`$ 表示本篇第 3.2 节推导的角速率映射；本篇的 $`J`$ 是运动学 Jacobian，与[时间积分方法](../numerical_methods/TIME_INTEGRATION_METHODS.md)中的 $`J=\partial f/\partial y`$ 无关；$`C`$ 单独出现时是树中的子节点，带自变量的 $`C(q,v)`$ 是基座第 5.3 节的系统矩阵；$`P`$ 单独出现时是父节点，带体下标的 $`P_B`$ 是铰接体惯量；$`V_B`$ 是空间速度，不是力元各篇的储能 $`\mathcal V`$；$`g`$ 是重力加速度大小，与基座第 2.1 节的纵坡 $`g(s)`$ 无关，带体下标的 $`g_B`$ 是递推增益；$`\lambda`$ 是自由体的四元数，与时间积分篇稳定性分析中的特征值无关；$`N`$ 只表示位置导数映射；以来源作下标的 $`\tau_{\mathrm g}`$、$`\tau_{\mathrm d}`$、$`\tau_{\mathrm{app}}`$ 是广义力，扳手中的 $`\boldsymbol\tau`$（如 $`\boldsymbol\tau_Q^E`$）是空间力矩，与基座第 5.3 节一致。
 
 ## 2. 刚体树与广义坐标
 
@@ -62,7 +62,7 @@
 | 移动副 | 1 | 1 | 沿 $`\mathbf a`$ 的位移 $`d`$，$`R_{FM}=\mathbf 1`$，$`\mathbf p_{FoMo\_F}=d\,\mathbf a`$ | $`\dot d`$，$`\mathbf v_{FMo\_F}=\dot d\,\mathbf a`$ |
 | Ball-RPY 球铰 | 3 | 3 | $`\boldsymbol\eta=(\text{roll},\text{pitch},\text{yaw})`$，$`R_{FM}=R_z(\text{yaw})R_y(\text{pitch})R_x(\text{roll})`$，$`\mathbf p_{FoMo}=\mathbf 0`$ | $`\boldsymbol\omega_{FM\_F}`$，不是 $`\dot{\boldsymbol\eta}`$ |
 | 焊接副 | 0 | 0 | 无；$`R_{FM}=\mathbf 1`$，$`\mathbf p_{FoMo}=\mathbf 0`$，两刚体的相对放置全部由两个固定坐标系给出 | 无 |
-| 自由体 | 7 | 6 | 四元数 $`(\lambda_0,\boldsymbol\lambda)`$ 与体原点在世界中的位置 $`\mathbf p_{WoBo\_W}`$ | $`\boldsymbol\omega_{WB\_W}`$ 与 $`\mathbf v_{WBo\_W}`$，均在世界系表达 |
+| 自由体 | 7 | 6 | 四元数 $`(\lambda_0,\boldsymbol\lambda_{\mathrm v})`$ 与体原点在世界中的位置 $`\mathbf p_{WoBo\_W}`$ | $`\boldsymbol\omega_{WB\_W}`$ 与 $`\mathbf v_{WBo\_W}`$，均在世界系表达 |
 
 单轴关节的轴以父端坐标系中的方向给出并单位化，只用其方向；因为 M 只绕该轴相对 F 转动或沿该轴平移，同一根轴在 F 与 M 中的分量相同。Ball-RPY 的合成顺序与基座第 4.3 节相同，三个角按滚转、俯仰、偏航存放，速度是物理角速度。自由体的四元数按存储值使用，不做单位化；它的两块速度分别是刚体的绝对角速度与体原点的绝对速度，都在世界系中表达（基座第 4.2 节）。
 
@@ -110,16 +110,16 @@ $`N(q)`$ 按关系分块：每个关节或自由体声明的 $`q_B`$ 块只与�
 
 ### 3.1 四元数自由体的 $`N(q)`$ 与左伪逆
 
-自由体的位置块是四元数 $`(\lambda_0,\boldsymbol\lambda)`$ 与体原点位置，速度块是 $`(\boldsymbol\omega;\mathbf v_{Bo})`$，$`\boldsymbol\omega=\boldsymbol\omega_{WB\_W}`$。单位四元数的姿态满足 $`\dot R_{WB}=[\boldsymbol\omega]_\times R_{WB}`$，对应的四元数微分方程是 $`\dot\lambda=\tfrac12\,\boldsymbol\omega\otimes\lambda`$，其中 $`\boldsymbol\omega`$ 作为纯四元数从左侧相乘（世界系角速度从左乘，体系角速度从右乘）。展开得
+自由体的位置块是四元数 $`\lambda=(\lambda_0,\boldsymbol\lambda_{\mathrm v})`$ 与体原点位置，速度块是 $`(\boldsymbol\omega;\mathbf v_{Bo})`$，$`\boldsymbol\omega=\boldsymbol\omega_{WB\_W}`$。单位四元数的姿态满足 $`\dot R_{WB}=[\boldsymbol\omega]_\times R_{WB}`$，对应的四元数微分方程是 $`\dot\lambda=\tfrac12\,\boldsymbol\omega\otimes\lambda`$，其中 $`\boldsymbol\omega`$ 作为纯四元数从左侧相乘（世界系角速度从左乘，体系角速度从右乘）。展开得
 
 ```math
-\dot\lambda_0=-\tfrac12\,\boldsymbol\lambda\cdot\boldsymbol\omega,
+\dot\lambda_0=-\tfrac12\,\boldsymbol\lambda_{\mathrm v}\cdot\boldsymbol\omega,
 \qquad
-\dot{\boldsymbol\lambda}=\tfrac12\left(\lambda_0\boldsymbol\omega+\boldsymbol\omega\times\boldsymbol\lambda\right),
+\dot{\boldsymbol\lambda}_{\mathrm v}=\tfrac12\left(\lambda_0\boldsymbol\omega+\boldsymbol\omega\times\boldsymbol\lambda_{\mathrm v}\right),
 \qquad
 N_{\mathrm q}(\lambda)=\tfrac12\,Q(\lambda),
 \qquad
-Q(\lambda)=\begin{bmatrix}-\boldsymbol\lambda^{\mathsf T}\\ \lambda_0\mathbf 1-[\boldsymbol\lambda]_\times\end{bmatrix}.
+Q(\lambda)=\begin{bmatrix}-\boldsymbol\lambda_{\mathrm v}^{\mathsf T}\\ \lambda_0\mathbf 1-[\boldsymbol\lambda_{\mathrm v}]_\times\end{bmatrix}.
 ```
 
 $`Q`$ 的三列与 $`\lambda`$ 正交且互相正交：$`Q(\lambda)^{\mathsf T}\lambda=\mathbf 0`$，$`Q(\lambda)^{\mathsf T}Q(\lambda)=\lVert\lambda\rVert^2\mathbf 1_3`$。于是 $`\lambda\cdot\dot\lambda=0`$，精确解保持 $`\lVert\lambda\rVert`$ 不变。实现按存储值使用四元数，既不单位化也不改写它，因此 $`\dot q`$ 对存储值是线性的：把四元数放大 $`s`$ 倍，它的四个导数分量也放大 $`s`$ 倍，而三个平动导数不变。位置块的平动部分 $`\dot{\mathbf p}_{WoBo\_W}=\mathbf v_{WBo\_W}`$，映射为单位阵。位姿求值只用四元数的方向，旋转矩阵由单位化后的四元数构成。

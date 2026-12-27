@@ -53,8 +53,8 @@ F_y=-G\,a\,b\,C_{22}\xi_y
 
 ```math
 \begin{aligned}
-\{\kappa_i\}_{i=0}^{19}={}&\{0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0,\\
-&1/0.9,1/0.8,1/0.7,1/0.6,1/0.5,1/0.4,1/0.3,1/0.2,1/0.1,11\}.
+\{\kappa_i\}_{i=0}^{19}={}&\{0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0,
+\\ &1/0.9,1/0.8,1/0.7,1/0.6,1/0.5,1/0.4,1/0.3,1/0.2,1/0.1,11\}.
 \end{aligned}
 ```
 
@@ -114,9 +114,9 @@ $`\kappa=11`$ 是本模型为延伸有限表而取的端点，表 E3 不含这�
 
 ```math
 \begin{aligned}
-C_{11}&=\frac{\pi^2}{4(1-\nu)},\\
-C_{22}&=\frac{\pi^2}{4},\\
-C_{23}&=\frac{\pi\sqrt{\sigma}}{3(1-\nu)}
+C_{11}&=\frac{\pi^2}{4(1-\nu)},
+\\ C_{22}&=\frac{\pi^2}{4},
+\\ C_{23}&=\frac{\pi\sqrt{\sigma}}{3(1-\nu)}
 \left[1+\nu\left(\frac{\Lambda}{2}+\ln4-5\right)\right].
 \end{aligned}
 ```
@@ -137,9 +137,9 @@ W=(1-\nu)\Lambda+2\nu.
 
 ```math
 \begin{aligned}
-C_{11}&=\frac{2\pi}{S\sigma}\left(1+\frac{3-\ln4}{S}\right),\\
-C_{22}&=\frac{2\pi}{\sigma W}\left(1+\frac{(1-\nu)(3-\ln4)}{W}\right),\\
-C_{23}&=\frac{2\pi}{3\sigma^{3/2}\left[(1-\nu)\Lambda-2+4\nu\right]}.
+C_{11}&=\frac{2\pi}{S\sigma}\left(1+\frac{3-\ln4}{S}\right),
+\\ C_{22}&=\frac{2\pi}{\sigma W}\left(1+\frac{(1-\nu)(3-\ln4)}{W}\right),
+\\ C_{23}&=\frac{2\pi}{3\sigma^{3/2}\left[(1-\nu)\Lambda-2+4\nu\right]}.
 \end{aligned}
 ```
 

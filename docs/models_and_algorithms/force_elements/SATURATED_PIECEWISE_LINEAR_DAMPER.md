@@ -66,8 +66,8 @@ c_i=\frac{g_i-g_{i-1}}{u_i-u_{i-1}},\qquad i=1,\dots,n.
 ```math
 g(w)=
 \begin{cases}
-g_{i-1}+c_i\left(w-u_{i-1}\right),& u_{i-1}\le w\le u_i,\quad i=1,\dots,n,\\
-g_n,& w>u_n.
+g_{i-1}+c_i\left(w-u_{i-1}\right),& u_{i-1}\le w\le u_i,\quad i=1,\dots,n,
+\\ g_n,& w>u_n.
 \end{cases}
 ```
 

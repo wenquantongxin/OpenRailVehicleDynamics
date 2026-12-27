@@ -22,8 +22,8 @@ y_k=CA^k x_0+\sum_{j=0}^{k-1}CA^{k-1-j}B\,u_j,\qquad k=1,\ldots,N.
 \begin{aligned}
 \min_{u_0,\ldots,u_{N-1}}\quad &
 \sum_{k=1}^{N}\lVert y_k-r_k\rVert_Q^2+
-\sum_{k=0}^{N-1}\lVert u_k\rVert_R^2\\
-\text{subject to}\quad &
+\sum_{k=0}^{N-1}\lVert u_k\rVert_R^2
+\\ \text{subject to}\quad &
 u_{\min}\le u_k\le u_{\max},\qquad
 \Delta u_{\min}\le u_k-u_{k-1}\le\Delta u_{\max},
 \quad k=0,\ldots,N-1.

@@ -37,7 +37,7 @@ The element connects the reference-end frame A and the opposite-end frame C of S
 
 ### 1.3 Relation to the shared chapter and the conventions
 
-This chapter uses the notation of Section 1 of the shared chapter and [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) (the conventions): $`R_{AB}`$ maps components in B to components in A, the bold $`\mathbf d`$ is the relative position vector, $`\mathbf u`$ is a relative velocity, power is written $`\mathcal P`$, an unmarked $`\mathbf f`$ is the load on the reference end and the last subscript names the expressed-in frame. The symbols new to this chapter are marked in the table above; three of them call for a remark. The subscript 0 of the nominal force $`\mathbf f_0`$ is not an expressed-in frame, the vector being always expressed in A; the superscripts $`\mathrm{el}`$ and $`\mathrm d`$ only separate the elastic and damping parts and leave the meaning of the last subscript unchanged; and the zero-force displacement $`\mathbf d_{0,A}`$ uses the same qualifier-then-frame double subscript as $`\boldsymbol\omega_{rel,A}`$ of the shared chapter. The stiffness and damping of the family are the lowercase vectors $`\mathbf k`$ and $`\mathbf c`$ required by Section 5.3 of the conventions; where a matrix form is needed it is written $`\mathop{\mathrm{diag}}(\mathbf k)`$, $`\mathop{\mathrm{diag}}(\mathbf c)`$.
+This chapter uses the notation of Section 1 of the shared chapter and [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md) (the conventions): $`R_{AB}`$ maps components in B to components in A, $`\mathbf d`$ is the relative position vector, $`\mathbf u`$ is a relative velocity, power is written $`\mathcal P`$, an unmarked $`\mathbf f`$ is the load on the reference end and the last subscript names the expressed-in frame. The symbols new to this chapter are marked in the table above; three of them call for a remark. The subscript 0 of the nominal force $`\mathbf f_0`$ is not an expressed-in frame, the vector being always expressed in A; the superscripts $`\mathrm{el}`$ and $`\mathrm d`$ only separate the elastic and damping parts and leave the meaning of the last subscript unchanged; and the zero-force displacement $`\mathbf d_{0,A}`$ uses the same qualifier-then-frame double subscript as $`\boldsymbol\omega_{rel,A}`$ of the shared chapter. The stiffness and damping of the family are the lowercase vectors $`\mathbf k`$ and $`\mathbf c`$ required by Section 5.3 of the conventions; where a matrix form is needed it is written $`\mathop{\mathrm{diag}}(\mathbf k)`$, $`\mathop{\mathrm{diag}}(\mathbf c)`$.
 
 ## 2. Model and derivation
 
@@ -187,7 +187,7 @@ The two similarity-transformed matrices are symmetric, with eigenvalues $`k_i`$ 
 
 **Pure damper** ($`\mathbf k=\mathbf 0`$, $`\mathbf f_0=\mathbf 0`$). $`\mathbf f_A=\mathbf c\circ\mathbf u_A`$ and $`\mathcal P=-\mathcal D\le0`$, with no stored energy. The force is still stated axis by axis in A, still turns with the attitude of $`\mathcal A`$ and still carries the support moment $`\mathbf d_A\times(\mathbf c\circ\mathbf u_A)`$; it is not a one-dimensional dashpot along the line of centers responding only to the rate of change of that line's length.
 
-**Single axis** ($`\mathbf k=k\,\mathbf e_j`$, $`\mathbf c=c\,\mathbf e_j`$, $`\mathbf f_0=f_0\,\mathbf e_j`$). Then
+**Single axis** (stiffness, damping and nominal force have only a $`j`$-th component, the scalars $`k`$, $`c`$ and $`f_0`$). Then
 
 ```math
 \mathbf f_A=\left(k\,d_{A,j}+c\,u_{A,j}+f_0\right)\mathbf e_j,
@@ -197,7 +197,7 @@ The two similarity-transformed matrices are symmetric, with eigenvalues $`k_i`$ 
 
 The force lies along the $`j`$-th axis of A rather than along the line of centers, and the support moment vanishes when $`\mathbf d_A`$ is parallel to $`\mathbf e_j`$ or the scalar force is zero, and not in general. The [series spring-viscous-damper element](SERIES_SPRING_VISCOUS_DAMPER.en.md) and the [odd-symmetric saturated piecewise-linear damper](SATURATED_PIECEWISE_LINEAR_DAMPER.en.md) use this load form with their own scalar forces.
 
-**Isotropic** ($`\mathbf k=k\begin{bmatrix}1&1&1\end{bmatrix}^{\mathsf T}`$, $`\mathbf c=c\begin{bmatrix}1&1&1\end{bmatrix}^{\mathsf T}`$). Now $`R_{IA}\mathop{\mathrm{diag}}(\mathbf k)R_{IA}^{\mathsf T}`$ is $`k`$ times the identity, and
+**Isotropic** ($`k_1=k_2=k_3=k`$, $`c_1=c_2=c_3=c`$). Now $`R_{IA}\mathop{\mathrm{diag}}(\mathbf k)R_{IA}^{\mathsf T}`$ is $`k`$ times the identity, and
 
 ```math
 \mathbf f_I=k\,\mathbf d_I+c\,\mathbf u_I+R_{IA}\mathbf f_0.

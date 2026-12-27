@@ -63,10 +63,10 @@ p_i(t)=c_{0,i}+c_{1,i}\,t+c_{2,i}\,t^{2}+c_{3,i}\,t^{3},\qquad t=\frac{y-y_i}{h_
 
 ```math
 \begin{aligned}
-c_{0,i}&=z_i,\\
-c_{1,i}&=h_i\,m_i,\\
-c_{2,i}&=-3z_i+3z_{i+1}-2h_i\,m_i-h_i\,m_{i+1},\\
-c_{3,i}&=2z_i-2z_{i+1}+h_i\,m_i+h_i\,m_{i+1}
+c_{0,i}&=z_i,
+\\ c_{1,i}&=h_i\,m_i,
+\\ c_{2,i}&=-3z_i+3z_{i+1}-2h_i\,m_i-h_i\,m_{i+1},
+\\ c_{3,i}&=2z_i-2z_{i+1}+h_i\,m_i+h_i\,m_{i+1}
 \end{aligned}
 ```
 
@@ -89,9 +89,9 @@ z''(y)=\frac{1}{h_i^{2}}\left(2c_{2,i}+6c_{3,i}\,t\right)
 
 ```math
 \begin{aligned}
-2m_0+m_1&=\frac{3}{h}\,(z_1-z_0),\\
-m_{i-1}+4m_i+m_{i+1}&=\frac{3}{h}\,(z_{i+1}-z_{i-1}),\qquad 1\le i\le n-2,\\
-m_{n-2}+2m_{n-1}&=\frac{3}{h}\,(z_{n-1}-z_{n-2})
+2m_0+m_1&=\frac{3}{h}\,(z_1-z_0),
+\\ m_{i-1}+4m_i+m_{i+1}&=\frac{3}{h}\,(z_{i+1}-z_{i-1}),\qquad 1\le i\le n-2,
+\\ m_{n-2}+2m_{n-1}&=\frac{3}{h}\,(z_{n-1}-z_{n-2})
 \end{aligned}
 ```
 
@@ -132,8 +132,8 @@ z''(y)=0\quad(y\le y_0\ \lor\ y\ge y_{n-1})
 
 ```math
 m_i=\begin{cases}
-0,&\delta_{i-1}\,\delta_i\le 0\\
-\dfrac{w_{\mathrm L}+w_{\mathrm R}}{\dfrac{w_{\mathrm L}}{\delta_{i-1}}+\dfrac{w_{\mathrm R}}{\delta_i}},&\text{otherwise}
+0,&\delta_{i-1}\,\delta_i\le 0
+\\ \dfrac{w_{\mathrm L}+w_{\mathrm R}}{\dfrac{w_{\mathrm L}}{\delta_{i-1}}+\dfrac{w_{\mathrm R}}{\delta_i}},&\text{otherwise}
 \end{cases},\qquad
 w_{\mathrm L}=2h_i+h_{i-1},\quad w_{\mathrm R}=h_i+2h_{i-1}
 ```
@@ -151,8 +151,8 @@ m_0=\begin{cases}0,&\tilde m_0\,\delta_0\le 0\\ 3\delta_0,&\delta_0\,\delta_1\lt
 
 ```math
 \begin{aligned}
-z'(y)&=\delta_i\left[r_{\mathrm L}(1-t)^2+2\,(3-r_{\mathrm L}-r_{\mathrm R})\,t(1-t)+r_{\mathrm R}\,t^2\right]\\
-&=\delta_i\left[\left(\sqrt{r_{\mathrm L}}\,(1-t)-\sqrt{r_{\mathrm R}}\,t\right)^2+2\left(3-r_{\mathrm L}-r_{\mathrm R}+\sqrt{r_{\mathrm L}r_{\mathrm R}}\right)t(1-t)\right],
+z'(y)&=\delta_i\left[r_{\mathrm L}(1-t)^2+2\,(3-r_{\mathrm L}-r_{\mathrm R})\,t(1-t)+r_{\mathrm R}\,t^2\right]
+\\ &=\delta_i\left[\left(\sqrt{r_{\mathrm L}}\,(1-t)-\sqrt{r_{\mathrm R}}\,t\right)^2+2\left(3-r_{\mathrm L}-r_{\mathrm R}+\sqrt{r_{\mathrm L}r_{\mathrm R}}\right)t(1-t)\right],
 \end{aligned}
 ```
 

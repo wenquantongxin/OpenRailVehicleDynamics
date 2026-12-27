@@ -57,14 +57,14 @@ $`T_\ell`$ 的姿态由线路在截面站位的姿态、该侧钢轨的方向斜
 ```math
 q_\epsilon(s)=
 \begin{cases}
-\eta_q(s), & s\in I_q\cap I_T,\\
-0, & \text{otherwise},
+\eta_q(s), & s\in I_q\cap I_T,
+\\ 0, & \text{otherwise},
 \end{cases}
 \qquad
 q_\epsilon'(s)=
 \begin{cases}
-\eta_q'(s), & s\in I_q\cap I_T,\\
-0, & \text{otherwise}.
+\eta_q'(s), & s\in I_q\cap I_T,
+\\ 0, & \text{otherwise}.
 \end{cases}
 ```
 
@@ -133,9 +133,9 @@ R_{TW}=R_x(\phi_w)\,R_z(\psi_w).
 ```math
 \mathbf a=R_{TW}\mathbf e_2=
 \begin{bmatrix}
--\sin\psi_w\\
-\cos\phi_w\cos\psi_w\\
-\sin\phi_w\cos\psi_w
+-\sin\psi_w
+\\ \cos\phi_w\cos\psi_w
+\\ \sin\phi_w\cos\psi_w
 \end{bmatrix}.
 ```
 
@@ -189,8 +189,8 @@ t_z=c_z+r_0\cos\varphi .
 \begin{bmatrix}d_y\\d_z^{\uparrow}\end{bmatrix}
 =
 \begin{bmatrix}
-\cos\varphi & \sin\varphi\\
-\sin\varphi & -\cos\varphi
+\cos\varphi & \sin\varphi
+\\ \sin\varphi & -\cos\varphi
 \end{bmatrix}
 \begin{bmatrix}t_y\\t_z\end{bmatrix}.
 ```

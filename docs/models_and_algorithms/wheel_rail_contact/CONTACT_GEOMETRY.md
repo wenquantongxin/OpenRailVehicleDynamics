@@ -54,9 +54,9 @@
 ```math
 \mathbf p_w(\eta,\tau)=
 \begin{bmatrix}
-r(\eta)\sin\tau\\
-\eta\\
-r(\eta)\cos\tau
+r(\eta)\sin\tau
+\\ \eta
+\\ r(\eta)\cos\tau
 \end{bmatrix},
 \qquad
 r(\eta)=r_0+h(\eta),

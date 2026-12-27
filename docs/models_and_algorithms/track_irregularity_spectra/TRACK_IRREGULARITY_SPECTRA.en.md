@@ -335,8 +335,8 @@ c_{n+1}\\s_{n+1}
 \end{bmatrix}
 =
 \begin{bmatrix}
-\cos\Delta\alpha_j&-\sin\Delta\alpha_j\\
-\sin\Delta\alpha_j&\cos\Delta\alpha_j
+\cos\Delta\alpha_j&-\sin\Delta\alpha_j
+\\ \sin\Delta\alpha_j&\cos\Delta\alpha_j
 \end{bmatrix}
 \begin{bmatrix}
 c_n\\s_n
@@ -374,13 +374,13 @@ The placement envelope is
 ```math
 w(s)=
 \begin{cases}
-0, & s\le s_0,\\
-q\!\left((s-s_0)/L_{\mathrm{in}}\right),
-& s_0< s< s_0+L_{\mathrm{in}},\\
-1, & s_0+L_{\mathrm{in}}\le s\le s_1-L_{\mathrm{out}},\\
-q\!\left((s_1-s)/L_{\mathrm{out}}\right),
-& s_1-L_{\mathrm{out}}< s< s_1,\\
-0, & s\ge s_1,
+0, & s\le s_0,
+\\ q\!\left((s-s_0)/L_{\mathrm{in}}\right),
+& s_0< s< s_0+L_{\mathrm{in}},
+\\ 1, & s_0+L_{\mathrm{in}}\le s\le s_1-L_{\mathrm{out}},
+\\ q\!\left((s_1-s)/L_{\mathrm{out}}\right),
+& s_1-L_{\mathrm{out}}< s< s_1,
+\\ 0, & s\ge s_1,
 \end{cases}
 ```
 

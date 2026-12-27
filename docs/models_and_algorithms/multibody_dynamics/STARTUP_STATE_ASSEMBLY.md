@@ -37,7 +37,7 @@
 
 ### 1.3 与基座及他篇记号的关系
 
-坐标系、旋转矩阵与角速度的下标沿用基座第 4.1 节：$`R_{IB}`$ 把体系分量变到 I 中的分量，$`\boldsymbol\omega_{IB\_B}`$ 是 B 相对 I 的角速度在 B 中表达，$`\mathbf v_{IBo\_I}`$ 是 B 的原点相对 I 的速度在 I 中表达。本篇以串联篇、平动篇、迟滞篇、力计划篇分别简称[串联弹簧—黏性阻尼力元](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)、[三向平动弹簧—阻尼力元](../force_elements/TRANSLATIONAL_SPRING_DAMPER.md)、[点对点迟滞弹簧](../force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)与[轮轨接触力计划的运动学装配](../wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)。无衬线的 $`\mathsf q`$ 是单位四元数，与广义位置 $`q`$ 不是同一个量。$`g`$ 只表示重力加速度大小，与多体篇第 2.4 节相同。$`F_i`$ 沿用串联篇的力状态 $`F`$。
+坐标系、旋转矩阵与角速度的下标沿用基座第 4.1 节：$`R_{IB}`$ 把体系分量变到 I 中的分量，$`\boldsymbol\omega_{IB\_B}`$ 是 B 相对 I 的角速度在 B 中表达，$`\mathbf v_{IBo\_I}`$ 是 B 的原点相对 I 的速度在 I 中表达。本篇以串联篇、平动篇、迟滞篇、力计划篇分别简称[串联弹簧—黏性阻尼力元](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)、[三向平动弹簧—阻尼力元](../force_elements/TRANSLATIONAL_SPRING_DAMPER.md)、[点对点迟滞弹簧](../force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)与[轮轨接触力计划的运动学装配](../wheel_rail_contact/CONTACT_FORCE_PLAN_KINEMATICS.md)。带坐标系下标的 $`\mathsf q_{IB}`$ 是单位四元数，与广义位置 $`q`$ 不是同一个量。$`g`$ 只表示重力加速度大小，与多体篇第 2.4 节相同。$`F_i`$ 沿用串联篇的力状态 $`F`$。
 
 ## 2. 给定的初始量
 

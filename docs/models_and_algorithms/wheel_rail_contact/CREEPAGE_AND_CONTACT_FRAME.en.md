@@ -37,9 +37,9 @@ R_{TC}=R_{TT_\ell}\,R_x(\alpha_r),
 \qquad
 R_x(\alpha_r)=
 \begin{bmatrix}
-1&0&0\\
-0&\cos\alpha_r&-\sin\alpha_r\\
-0&\sin\alpha_r&\cos\alpha_r
+1&0&0
+\\ 0&\cos\alpha_r&-\sin\alpha_r
+\\ 0&\sin\alpha_r&\cos\alpha_r
 \end{bmatrix}.
 ```
 
@@ -75,10 +75,10 @@ Relative translational and angular velocities are expressed in the contact frame
 
 ### 2.2 Motion at the rail material reference point
 
-The assembly layer forms the relative motion at the rail material reference point `R`. Contact geometry supplies the coordinates $`(x_R,Y_R,Z_R)`$ of `R` in the rail profile frame; with $`\mathbf o_c`$ denoting the rail profile origin, its position in the track frame is
+The assembly layer forms the relative motion at the rail material reference point `R`. Contact geometry supplies the coordinates $`\mathbf r_R=(x_R,Y_R,Z_R)`$ of `R` in the rail profile frame; with $`\mathbf o_c`$ denoting the position of the rail profile origin in the track frame, the position vector of `R` in that frame is
 
 ```math
-\mathbf x_R=\mathbf o_c+R_{TT_\ell}\begin{bmatrix}x_R\\Y_R\\Z_R\end{bmatrix}.
+\mathbf x_R=\mathbf o_c+R_{TT_\ell}\,\mathbf r_R.
 ```
 
 Let $`\mathbf o_W`$ and $`\mathbf v_o`$ be the position and velocity of the wheel-profile datum and $`\boldsymbol\omega`$ the wheel-body angular velocity. Then
@@ -114,9 +114,9 @@ To define the division near standstill, the implementation applies a signed floo
 ```math
 V=
 \begin{cases}
-V_0,&|V_0|\ge V_{\min},\\
-\mathop{\mathrm{copysign}}(V_{\min},V_0),&0<|V_0|< V_{\min},\\
-+V_{\min},&V_0=0.
+V_0,&|V_0|\ge V_{\min},
+\\ \mathop{\mathrm{copysign}}(V_{\min},V_0),&0<|V_0|< V_{\min},
+\\ +V_{\min},&V_0=0.
 \end{cases}
 ```
 

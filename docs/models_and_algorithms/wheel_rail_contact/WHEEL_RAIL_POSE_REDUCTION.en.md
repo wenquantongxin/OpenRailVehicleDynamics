@@ -57,14 +57,14 @@ The four components are represented by natural cubic splines $`\eta_y(s)`$, $`\e
 ```math
 q_\epsilon(s)=
 \begin{cases}
-\eta_q(s), & s\in I_q\cap I_T,\\
-0, & \text{otherwise},
+\eta_q(s), & s\in I_q\cap I_T,
+\\ 0, & \text{otherwise},
 \end{cases}
 \qquad
 q_\epsilon'(s)=
 \begin{cases}
-\eta_q'(s), & s\in I_q\cap I_T,\\
-0, & \text{otherwise}.
+\eta_q'(s), & s\in I_q\cap I_T,
+\\ 0, & \text{otherwise}.
 \end{cases}
 ```
 
@@ -133,9 +133,9 @@ The geometry of a profile of revolution does not change with rotation about the 
 ```math
 \mathbf a=R_{TW}\mathbf e_2=
 \begin{bmatrix}
--\sin\psi_w\\
-\cos\phi_w\cos\psi_w\\
-\sin\phi_w\cos\psi_w
+-\sin\psi_w
+\\ \cos\phi_w\cos\psi_w
+\\ \sin\phi_w\cos\psi_w
 \end{bmatrix}.
 ```
 
@@ -189,8 +189,8 @@ The encoding above is exactly
 \begin{bmatrix}d_y\\d_z^{\uparrow}\end{bmatrix}
 =
 \begin{bmatrix}
-\cos\varphi & \sin\varphi\\
-\sin\varphi & -\cos\varphi
+\cos\varphi & \sin\varphi
+\\ \sin\varphi & -\cos\varphi
 \end{bmatrix}
 \begin{bmatrix}t_y\\t_z\end{bmatrix}.
 ```

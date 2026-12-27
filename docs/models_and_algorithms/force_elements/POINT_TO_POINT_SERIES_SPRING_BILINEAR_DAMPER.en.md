@@ -25,8 +25,8 @@ For damper extension rate $`v_d`$,
 ```math
 D(v_d)=
 \begin{cases}
-c\,v_d,& |v_d|\le v_b,\\
-\mathop{\mathrm{sgn}}(v_d)\left[f_b+c_2(|v_d|-v_b)\right],& |v_d|>v_b.
+c\,v_d,& |v_d|\le v_b,
+\\ \mathop{\mathrm{sgn}}(v_d)\left[f_b+c_2(|v_d|-v_b)\right],& |v_d|>v_b.
 \end{cases}
 ```
 
@@ -35,8 +35,8 @@ The branches meet continuously, and the outer branch extends with slope $`c_2`$.
 ```math
 D^{-1}(F)=
 \begin{cases}
-F/c,& |F|\le f_b,\\
-\mathop{\mathrm{sgn}}(F)\left[f_b/c+(|F|-f_b)/c_2\right],& |F|>f_b.
+F/c,& |F|\le f_b,
+\\ \mathop{\mathrm{sgn}}(F)\left[f_b/c+(|F|-f_b)/c_2\right],& |F|>f_b.
 \end{cases}
 ```
 
