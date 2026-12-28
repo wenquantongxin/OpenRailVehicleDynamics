@@ -5,7 +5,7 @@
 - [Linux x86-64](platform_evaluations/LINUX_X86_64.md) 使用 Ryzen 9 9950X3D 和 GCC，绑定 8 个物理核。
 - [macOS Apple silicon](platform_evaluations/MACOS_APPLE_SILICON.md) 使用 M3 Max 和 AppleClang，由系统调度，另列峰值驻留内存。
 
-两组测量的线路输入、轮轨计算和线程调度有差异。比较耗时时应同时核对积分工作量。
+两组测量采用相同的线路、四通道不平顺、轮轨接触模型和积分配置。
 
 [GZ18 单线程积分器评价](integrator_evaluations/LINUX_X86_64_SINGLE_THREAD.md)给出四种方法的计算量、墙钟与数值差值。
 运行命令和积分配置见[车辆运行工具](../../tools/dynamics_qualification/README.md)。

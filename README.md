@@ -92,7 +92,7 @@ SIMPACK serves as the vehicle-level reference. Wheel–rail forces are summed pe
 
 ### GZ18: rigid-wheelset vehicle
 
-The 109-dimensional continuous state of GZ18 covers the carbody, two bogie frames, four rigid wheelsets, the suspension force elements and eight wheel–rail contacts. The figure shows lateral and yaw responses of all four wheelsets through the initial tangent, entry transition, circular curve, exit transition and final tangent.
+The 109-dimensional continuous state of GZ18 covers the motion of the rigid bodies, including the carbody, two bogie frames and four rigid wheelsets, and the series internal forces in the suspension. The vehicle has eight wheel–rail contacts. The figure shows lateral and yaw responses of all four wheelsets through the initial tangent, entry transition, circular curve, exit transition and final tangent.
 
 ![GZ18 R300 AAR5 50 s wheelset lateral displacement and yaw comparison](docs/figures/gz18/gz18_r300_aar5_50s_wheelset_response.png)
 
@@ -105,10 +105,10 @@ The 109-dimensional continuous state of GZ18 covers the carbody, two bogie frame
 
 **Accuracy overview**: each cell lists RMS / maximum difference; kinematic RMS values give the range over the four wheelsets.
 
-| Case | Lateral (µm) | Yaw (µrad) | `N` (kN) | `Tx` (kN) | `Ty` (kN) |
+| Case | Lateral (µm) | Yaw (µrad) | `N` (N) | `Tx` (N) | `Ty` (N) |
 |---|---:|---:|---:|---:|---:|
-| Tangent track + AAR6 | `0.23–0.27 / 1.38` | `0.09–0.11 / 0.63` | `0.008 / 0.088` | `0.003 / 0.106` | `0.002 / 0.018` |
-| R300 + AAR5 | `0.94–2.04 / 13.59` | `0.61–1.44 / 12.56` | `0.094 / 20.148` | `0.018 / 4.041` | `0.023 / 5.045` |
+| Tangent track + AAR6 | `0.0757–0.0853 / 0.298` | `0.0265–0.0290 / 0.125` | `2.59 / 61.3` | `0.429 / 9.03` | `0.281 / 11.0` |
+| R300 + AAR5 | `0.510–1.35 / 10.7` | `0.247–1.13 / 10.7` | `79.1 / 20325` | `13.5 / 4157` | `19.0 / 5028` |
 
 **All-wheel three-component wheel–rail forces**
 
@@ -124,9 +124,9 @@ R300 + AAR5:
 
 ### IRW: independently rotating wheel vehicle
 
-IRW has 25 rigid bodies and a 169-dimensional continuous state, including 14 series internal-force states. The zero-torque passive run covers R300 at 60 km/h with four-channel AAR5 excitation for 50 s. BDF5, Radau5 and SIMPACK closely reproduce the amplitudes and phases of the four wheel pairs' lateral and yaw responses, including curve entry and the recovery after curve exit.
+IRW has 25 rigid bodies and a 169-dimensional continuous state, including 14 series internal-force states. The zero-torque passive run covers R300 at 60 km/h with four-channel AAR5 excitation for 50 s. BDF5, Radau5 and SIMPACK closely reproduce the amplitudes and phases of the four axle bridges' lateral and yaw responses, including curve entry and the recovery after curve exit.
 
-![IRW R300 AAR5 passive 50 s four-wheel-pair lateral displacement and yaw comparison](docs/figures/irw/irw_r300_aar5_50s_axlebridge_response.png)
+![IRW R300 AAR5 passive 50 s lateral displacement and yaw comparison for all four axle bridges](docs/figures/irw/irw_r300_aar5_50s_axlebridge_response.png)
 
 <details>
 <summary><strong>Expand full comparison</strong></summary>
@@ -137,16 +137,16 @@ IRW has 25 rigid bodies and a 169-dimensional continuous state, including 14 ser
 
 **100 Hz full-state control**: the vehicle uses full-state wheel-speed guidance and torque shaping. BDF5, Radau5 and SIMPACK FIXBDF each run the closed loop; their lateral and yaw responses remain closely aligned through the curve and into the final tangent.
 
-![IRW 100 Hz controlled 50 s four-wheel-pair lateral displacement and yaw comparison](docs/figures/irw/irw_r300_aar5_full_state_controlled_50s_axlebridge_response.png)
+![IRW 100 Hz controlled 50 s lateral displacement and yaw comparison for all four axle bridges](docs/figures/irw/irw_r300_aar5_full_state_controlled_50s_axlebridge_response.png)
 
 ![IRW 100 Hz controlled 50 s all-wheel three-component wheel–rail force comparison](docs/figures/irw/irw_r300_aar5_full_state_controlled_50s_wheel_force_response.png)
 
-**Accuracy overview**: each cell lists RMS / maximum difference between the default BDF method and SIMPACK on the common 10 ms clock. Kinematic RMS values give the range over the four wheel pairs; force RMS values combine all eight wheels. Maxima cover all corresponding channels and samples.
+**Accuracy overview**: each cell lists RMS / maximum difference between the default BDF method and SIMPACK on the common 10 ms clock. Kinematic RMS values give the range over the four axle bridges; force RMS values combine all eight wheels. Maxima cover all corresponding channels and samples.
 
-| Case | Lateral (mm) | Yaw (mrad) | `N` (kN) | `Tx` (kN) | `Ty` (kN) |
+| Case | Lateral (µm) | Yaw (µrad) | `N` (N) | `Tx` (N) | `Ty` (N) |
 |---|---:|---:|---:|---:|---:|
-| Zero-torque passive | `0.0063–0.0111 / 0.0564` | `0.0009–0.0014 / 0.0179` | `0.147 / 7.956` | `0.009 / 0.557` | `0.042 / 2.000` |
-| 100 Hz full-state controlled | `0.010–0.016 / 0.113` | `0.004–0.007 / 0.075` | `0.455 / 48.652` | `0.052 / 3.855` | `0.113 / 12.399` |
+| Zero-torque passive | `0.00893–0.0105 / 0.0556` | `0.00665–0.0376 / 0.289` | `1.11 / 128` | `0.0322 / 2.01` | `0.276 / 32.6` |
+| 100 Hz full-state controlled | `6.11–8.76 / 96.5` | `1.93–4.49 / 56.7` | `239 / 25735` | `24.9 / 2397` | `52.2 / 3960` |
 
 </details>
 
@@ -169,10 +169,10 @@ Advance/control time covers numerical advancement, plus held-input synchronizati
 
 | Case | Simulated | Threads | Advance/control | Advance/control real-time factor | Full process | Full-process real-time factor |
 |---|---:|---:|---:|---:|---:|---:|
-| GZ18 tangent track + AAR6 | `20 s` | `8` | `2.161 s` | `9.254×` | `4.811 s` | `4.157×` |
-| GZ18 R300 + AAR5 | `16 s` | `8` | `1.803 s` | `8.875×` | `4.071 s` | `3.930×` |
-| IRW R300 + AAR5, passive | `50 s` | `8` | `37.283 s` | `1.341×` | `47.987 s` | `1.042×` |
-| IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `33.977 s` | `1.472×` | `44.130 s` | `1.133×` |
+| GZ18 tangent track + AAR6 | `20 s` | `8` | `2.191 s` | `9.127×` | `4.808 s` | `4.160×` |
+| GZ18 R300 + AAR5 | `16 s` | `8` | `1.780 s` | `8.987×` | `4.013 s` | `3.987×` |
+| IRW R300 + AAR5, passive | `50 s` | `8` | `37.400 s` | `1.337×` | `47.972 s` | `1.042×` |
+| IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `33.451 s` | `1.495×` | `43.327 s` | `1.154×` |
 
 The [Linux evaluation](docs/performance/platform_evaluations/LINUX_X86_64.md) gives hardware details, tolerances and timing ranges. The [macOS evaluation](docs/performance/platform_evaluations/MACOS_APPLE_SILICON.md) reports timings, integration work and peak resident memory for all four cases on Apple M3 Max. See the [performance guide](docs/performance/README.md) for timing definitions. All three guides are in Chinese.
 
