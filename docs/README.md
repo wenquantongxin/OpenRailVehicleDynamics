@@ -29,6 +29,6 @@
 
 ## 工程与验证
 
-- [测试目录](../tests/README.md)与[SIMPACK 模型对照](engineering/SIMPACK_MODEL_COMPARISON.md)分别给出测试入口和 GZ18 专项对照的条件与结果。
+- [测试目录](../tests/README.md)与[SIMPACK 模型对照](engineering/SIMPACK_MODEL_COMPARISON.md)分别给出测试入口和分项对照的条件与结果。
 - [计算性能](performance/README.md)给出计时口径与平台实测结果。
 - [架构决策](adr/README.md)、[第一方工程约束](engineering/FIRST_PARTY_ENGINEERING_RULES.md)和[按目标推进的开发方法](engineering/GOAL_DRIVEN_DEVELOPMENT.md)记录设计取舍与开发约定。

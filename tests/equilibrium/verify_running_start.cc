@@ -114,7 +114,7 @@ void CheckAgainstStoredStates(const std::filesystem::path& root) {
         }
         if (name == "gz18") {
             // SIMPACK Vehicle Globals at 60 km/h with the wheels already rolling.
-            constexpr double spin = 39.6596891614061;
+            constexpr double spin = 39.657271523577904;
             for (const auto& joint : start.blocks.front().revolute_joints)
                 ExpectNear(joint.angular_rate_radians_per_second, spin, 1e-7,
                            "axlebox counter-rotation at " + joint.joint_name);
@@ -217,8 +217,8 @@ cfg::MechanicalAssemblyInput DraftWithLoads(const std::filesystem::path& root) {
 
 // Drawn at rest, GZ18 starts as SIMPACK starts a model at rest: its rails are shifted at rest,
 // where no creep tilts the contact forces, and then it is given its speed. Its wheels then turn
-// faster than when it starts rolling, by as much as SIMPACK's do: 2.4892e-5 rad/s, from
-// 39.659689161 to 39.659714053 rad/s.
+// faster than when it starts rolling, by as much as SIMPACK's do: 2.2117e-5 rad/s, from
+// 39.657271524 to 39.657293640 rad/s.
 void CheckFromRest(const std::filesystem::path& root) {
     const auto stored = LibraryVehicle(root, "gz18");
     const auto draft = DraftWithLoads(root);
@@ -230,7 +230,7 @@ void CheckFromRest(const std::filesystem::path& root) {
         ExpectNear((Velocity(found) - Velocity(expected)).norm(), 0.0, 1e-9,
                    "gz18 from rest: " + expected.body_name + " in speed");
         if (expected.body_name.ends_with("wheelset"))
-            ExpectNear(Turning(found).y() - Turning(expected).y(), -2.4892e-5, 1e-7,
+            ExpectNear(Turning(found).y() - Turning(expected).y(), -2.2117e-5, 1e-7,
                        "gz18 from rest: " + expected.body_name + " turns as in SIMPACK");
     }
     ExpectCarried(start, "gz18 from rest");

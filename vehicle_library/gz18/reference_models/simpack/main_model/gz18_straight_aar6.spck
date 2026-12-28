@@ -1262,7 +1262,7 @@ body.attr.2d.width (                $S_BF_F.$B_FR                 ) = 5.00000000
 body.attr.2d.height (               $S_BF_F.$B_FR                 ) = 3.00000000000000000E+01
 
 joint.st.pos (            1 ,       $S_BF_F.$J_FR                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_F.$J_FR                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_F.$J_FR                 ) = 3.96572715235779043E+01 ! Velocity
 joint.attr.2d.substr (    1 ,       $S_BF_F.$J_FR                 ) = $S_BF_F.$S_WS_F
 joint.attr.2d.pos.x (     1 ,       $S_BF_F.$J_FR                 ) = 160
 joint.attr.2d.pos.y (     1 ,       $S_BF_F.$J_FR                 ) = -130
@@ -1287,7 +1287,7 @@ body.attr.2d.width (                $S_BF_F.$B_FL                 ) = 5.00000000
 body.attr.2d.height (               $S_BF_F.$B_FL                 ) = 3.00000000000000000E+01
 
 joint.st.pos (            1 ,       $S_BF_F.$J_FL                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_F.$J_FL                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_F.$J_FL                 ) = 3.96572715235779043E+01 ! Velocity
 joint.attr.2d.substr (    1 ,       $S_BF_F.$J_FL                 ) = $S_BF_F.$S_WS_F
 joint.attr.2d.pos.x (     1 ,       $S_BF_F.$J_FL                 ) = 120
 joint.attr.2d.pos.y (     1 ,       $S_BF_F.$J_FL                 ) = -20
@@ -1312,7 +1312,7 @@ body.attr.2d.width (                $S_BF_F.$B_RR                 ) = 5.00000000
 body.attr.2d.height (               $S_BF_F.$B_RR                 ) = 3.00000000000000000E+01
 
 joint.st.pos (            1 ,       $S_BF_F.$J_RR                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_F.$J_RR                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_F.$J_RR                 ) = 3.96572715235779043E+01 ! Velocity
 joint.attr.2d.substr (    1 ,       $S_BF_F.$J_RR                 ) = $S_BF_F
 joint.attr.2d.pos.x (     1 ,       $S_BF_F.$J_RR                 ) = 600
 joint.attr.2d.pos.y (     1 ,       $S_BF_F.$J_RR                 ) = 50
@@ -1329,7 +1329,7 @@ body.attr.2d.width (                $S_BF_F.$B_RL                 ) = 5.00000000
 body.attr.2d.height (               $S_BF_F.$B_RL                 ) = 3.00000000000000000E+01
 
 joint.st.pos (            1 ,       $S_BF_F.$J_RL                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_F.$J_RL                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_F.$J_RL                 ) = 3.96572715235779043E+01 ! Velocity
 joint.attr.2d.substr (    1 ,       $S_BF_F.$J_RL                 ) = $S_BF_F
 joint.attr.2d.pos.x (     1 ,       $S_BF_F.$J_RL                 ) = 390
 joint.attr.2d.pos.y (     1 ,       $S_BF_F.$J_RL                 ) = -60
@@ -1418,7 +1418,7 @@ joint.st.vel (            2 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = 0.00000000
 joint.st.vel (            3 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            4 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            5 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
-joint.st.vel (            6 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = -3.96596891613989868E+01 ! Velocity
+joint.st.vel (            6 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = -3.96572715235779043E+01 ! Velocity
 joint.attr.2d.substr (    1 ,       $S_BF_F.$S_WS_F.$J_wheelset   ) = $S_BF_F.$S_WS_F
 joint.attr.2d.paths.from.x (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$J_wheelset) = 20, 20
 joint.attr.2d.paths.from.y (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$J_wheelset) = 210, 187
@@ -1426,7 +1426,7 @@ joint.attr.2d.paths.to.x (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$J_wheelset) 
 joint.attr.2d.paths.to.y (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$J_wheelset) = 110, 153
 
 
-force.st.desc (           1 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
@@ -1450,7 +1450,7 @@ force.attr.2d.paths.from.y (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$F_RWContac
 force.attr.2d.paths.to.x (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = 50, 50, 421.25, 421.25, 421.25, 421.25, 421.25, 347
 force.attr.2d.paths.to.y (   1 ,   1 ,   1 ,   1 , $S_BF_F.$S_WS_F.$F_RWContact_RWP_R) = 30, 20, 20, 16.25, 5, -10, -20, -20
 
-force.st.desc (           1 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_L) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_L) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_F.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
@@ -1523,10 +1523,10 @@ joint.st.vel (            2 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = 0.00000000
 joint.st.vel (            3 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            4 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            5 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
-joint.st.vel (            6 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = -3.96596891613989868E+01 ! Velocity
+joint.st.vel (            6 ,       $S_BF_F.$S_WS_R.$J_wheelset   ) = -3.96572715235779043E+01 ! Velocity
 
 
-force.st.desc (           1 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
@@ -1545,7 +1545,7 @@ force.preld.ref.idx (    10 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = 10    
 force.preld.ref.fac (    10 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = 1.00000000000000000E+00 ! Reference Preload multiplication factor
 force.par (              10 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_R) = { $_P002_TYPE78_NOMINAL_Z } ! [N] Nominal preload
 
-force.st.desc (           1 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_L) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_L) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_F.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
@@ -1607,19 +1607,19 @@ joint.par (              19 ,       $S_BF_R.$J_BF                 ) = 0.00000000
 
 
 joint.st.pos (            1 ,       $S_BF_R.$J_FR                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_R.$J_FR                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_R.$J_FR                 ) = 3.96572715235779043E+01 ! Velocity
 
 
 joint.st.pos (            1 ,       $S_BF_R.$J_FL                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_R.$J_FL                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_R.$J_FL                 ) = 3.96572715235779043E+01 ! Velocity
 
 
 joint.st.pos (            1 ,       $S_BF_R.$J_RR                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_R.$J_RR                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_R.$J_RR                 ) = 3.96572715235779043E+01 ! Velocity
 
 
 joint.st.pos (            1 ,       $S_BF_R.$J_RL                 ) = 0.00000000000000000E+00 ! Position
-joint.st.vel (            1 ,       $S_BF_R.$J_RL                 ) = 3.96596891613989868E+01 ! Velocity
+joint.st.vel (            1 ,       $S_BF_R.$J_RL                 ) = 3.96572715235779043E+01 ! Velocity
 
 
 joint.from (                        $S_BF_R.$J_DUM                ) = $M_vehicle_R            ! From Marker
@@ -1651,10 +1651,10 @@ joint.st.vel (            2 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = 0.00000000
 joint.st.vel (            3 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            4 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            5 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
-joint.st.vel (            6 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = -3.96596891613989868E+01 ! Velocity
+joint.st.vel (            6 ,       $S_BF_R.$S_WS_F.$J_wheelset   ) = -3.96572715235779043E+01 ! Velocity
 
 
-force.st.desc (           1 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
@@ -1673,7 +1673,7 @@ force.preld.ref.idx (    10 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = 10    
 force.preld.ref.fac (    10 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = 1.00000000000000000E+00 ! Reference Preload multiplication factor
 force.par (              10 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_R) = { $_P002_TYPE78_NOMINAL_Z } ! [N] Nominal preload
 
-force.st.desc (           1 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_L) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_L) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_R.$S_WS_F.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
@@ -1723,10 +1723,10 @@ joint.st.vel (            2 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = 0.00000000
 joint.st.vel (            3 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            4 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
 joint.st.vel (            5 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = 0.00000000000000000E+00 ! Velocity
-joint.st.vel (            6 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = -3.96596891613989868E+01 ! Velocity
+joint.st.vel (            6 ,       $S_BF_R.$S_WS_R.$J_wheelset   ) = -3.96572715235779043E+01 ! Velocity
 
 
-force.st.desc (           1 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = 0.00000000000000000E+00 ! Descriptive states
@@ -1745,7 +1745,7 @@ force.preld.ref.idx (    10 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = 10    
 force.preld.ref.fac (    10 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = 1.00000000000000000E+00 ! Reference Preload multiplication factor
 force.par (              10 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_R) = { $_P002_TYPE78_NOMINAL_Z } ! [N] Nominal preload
 
-force.st.desc (           1 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_L) = -3.05635763371866760E-04 ! Descriptive states
+force.st.desc (           1 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_L) = -2.30625866240959207E-04 ! Descriptive states
 force.st.desc (           2 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           3 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states
 force.st.desc (           4 ,       $S_BF_R.$S_WS_R.$F_RWContact_RWP_L) = 0.00000000000000000E+00 ! Descriptive states

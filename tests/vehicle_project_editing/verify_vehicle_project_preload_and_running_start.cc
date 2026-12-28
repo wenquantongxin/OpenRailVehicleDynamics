@@ -105,8 +105,8 @@ void VerifyVehicle(const std::filesystem::path& root, const std::string& name) {
                                 }),
             name + ": a wheel pair did not receive its loads");
 
-    // The rails are shifted, not the vehicle. Shifted at rest, they let the wheels turn some
-    // 2.5e-5 rad/s faster than the library's, which were found rolling, as SIMPACK's do.
+    // The rails are shifted, not the vehicle. Shifted at rest, they let the wheels turn a
+    // little faster than the library's, which were found rolling, as SIMPACK's do.
     session.SolveRunningStart(kSpeed);
     RequireCheckPasses(session, name + " ready to run");
     const auto& started = session.project().initial_state;

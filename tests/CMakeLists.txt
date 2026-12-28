@@ -1099,7 +1099,7 @@ add_test(NAME verify_track_irregularity_field_source_resolution
          COMMAND verify_track_irregularity_field_source_resolution
              ${CMAKE_SOURCE_DIR})
 
-# GZ18 profile binding, gauge geometry and two-patch flange contact.
+# GZ18 profile binding, gauge geometry and flange contact.
 add_executable(verify_gz18_wheel_rail_contact_binding
     configuration/gz18_wheel_rail_contact_header_self_containment.cc
     configuration/verify_gz18_wheel_rail_contact_binding.cc)

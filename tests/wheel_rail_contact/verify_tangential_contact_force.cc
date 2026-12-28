@@ -173,7 +173,7 @@ int main() {
         (4.0 * kalker.lateral_spin * shear);
 
     {
-        // SIMPACK GZ18, first left wheel at 37.9525 s, wheel-side forces.
+        // A flange contact in SIMPACK, wheel-side forces.
         // The pole lies outside the ellipse but inside the rectangle, with
         // one side narrower than the refinement threshold.
         const TangentialContactPatch patch{139050.29668559707, 0.01019516747432472,
@@ -194,7 +194,7 @@ int main() {
                 "reverse rolling must flip only the spin used by FASTSIM");
     }
     {
-        // The same wheel at 29.226 s with a coarser mesh and threshold.
+        // Another one with a coarser mesh and threshold.
         auto coarse = configuration;
         coarse.lateral_strips = coarse.longitudinal_cells = 11;
         coarse.refinement_width = 0.02;

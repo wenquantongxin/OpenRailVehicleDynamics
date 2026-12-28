@@ -1,4 +1,4 @@
-// GZ18 assets, gauge geometry and contact against a native two-patch result.
+// GZ18 assets, gauge geometry and contact against native flange contacts.
 
 #include <algorithm>
 #include <cmath>
@@ -221,7 +221,7 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     const auto left_heights = left_geometry.outline_height_meters();
     const auto right_slopes = right_geometry.outline_height_slope();
     const auto left_slopes = left_geometry.outline_height_slope();
-    const bool has_expected_nodes = right_nodes.size() == 226 &&
+    const bool has_expected_nodes = right_nodes.size() == 305 &&
         left_nodes.size() == right_nodes.size() &&
         right_heights.size() == right_nodes.size() && left_heights.size() == left_nodes.size() &&
         right_slopes.size() == right_nodes.size() && left_slopes.size() == left_nodes.size();
@@ -239,34 +239,34 @@ void CheckPersonality(const Gz18WheelRailContact& contact, const fs::path& data_
     }
 }
 
-// SIMPACK RE78, RE79 and RE80 at a two-patch flange contact on the left
-// wheel of the third axle. The pair pose and approach speeds are inputs.
-void CheckTwoPatchContact(const Gz18WheelRailContact& contact) {
+// SIMPACK RE78, RE79 and RE80 on the first left wheel: at 37.926 s, where its normal
+// force peaks, and at 37.9305 s, where it climbs the flange. The pair pose and the
+// approach speed are inputs.
+void CheckFlangeContact(const Gz18WheelRailContact& contact) {
     const auto& model = contact.model(WheelSide::kLeft);
-    constexpr double yaw = -0.011719571837156339;
-    const orvd::wheel_rail_contact::ContactPoseScalars pose{
-        -0.023218965938021356, yaw, -0.0030637905408339326 / std::cos(yaw),
-        0.0018020358162280092};
-    orvd::wheel_rail_contact::ContactGeometryWorkspace workspace;
-    const auto result = model.geometry().Solve(pose, workspace);
-    Require(result.count == 2, "the two flange patches are not resolved");
-    if (result.count != 2) return;
-
     struct Reference {
-        double approach, lateral, angle, penetration, elastic, normal;
+        double roll, yaw, lateral, height, approach;
+        double rail_lateral, angle, penetration, elastic, normal;
     };
-    constexpr Reference patches[]{
-        {0.0024093320771593763, 0.03243366157457074, 0.8333986293781226,
-         4.7705752783373246e-5, 27471.0182984648, 27729.579682034055},
-        {-0.015338010955095183, 0.03490764188201187, 1.178012610790242,
-         4.724231739115929e-5, 28417.28634517457, 26734.96193435021}};
-    for (std::size_t i = 0; i < result.count; ++i) {
-        const auto& g = result.patches[i];
-        const auto& ref = patches[i];
+    constexpr Reference samples[]{
+        {-0.023301789337674152, -0.008715018309104762, -0.0033481440844065806,
+         0.0016235498348372366, -0.03166088858573528, 0.032598577881396404,
+         0.8520840278773397, 0.00011053134114379731, 115821.01789184142, 111237.60411080104},
+        {-0.023087248675446547, -0.008364598828970534, -0.003487142205192024,
+         0.0019479571955172983, -0.012415439043181625, 0.034813388029322934,
+         1.1603417245551904, 4.610878812447758e-05, 31047.55905118041, 29606.77478640306}};
+    orvd::wheel_rail_contact::ContactGeometryWorkspace workspace;
+    for (const auto& ref : samples) {
+        const auto result = model.geometry().Solve(
+            {ref.roll, ref.yaw, ref.lateral / std::cos(ref.yaw), ref.height}, workspace);
+        Require(result.count == 1, "the flange contact is not a single patch");
+        if (result.count != 1) return;
+        const auto& g = result.patches[0];
         const auto force = model.normal_law().Solve(
             {g.cross_section_area_square_meters, g.arc_width_meters, g.longitudinal_length_meters},
             ref.approach);
-        RequireClose(g.rail_reference_lateral_meters, ref.lateral, 2e-12, "rail contact ordinate");
+        RequireClose(g.rail_reference_lateral_meters, ref.rail_lateral, 2e-12,
+                     "rail contact ordinate");
         RequireClose(g.common_normal_angle_radians, ref.angle, 1e-9, "common normal");
         RequireClose(force.equivalent_penetration_meters, ref.penetration, 1e-12,
                      "equivalent penetration");
@@ -355,7 +355,7 @@ int main(int argc, char* argv[]) {
             data_root, startup.wheel_rail_binding,
             orvd::test::LoadStandardGaugeCrossSection(data_root));
         CheckPersonality(*contact, data_root);
-        CheckTwoPatchContact(*contact);
+        CheckFlangeContact(*contact);
         CheckIdentityRefusals(data_root, startup, argv[3]);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "GZ18 contact binding threw: %s\n", error.what());

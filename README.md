@@ -107,8 +107,8 @@ The 109-dimensional continuous state of GZ18 covers the motion of the rigid bodi
 
 | Case | Lateral (µm) | Yaw (µrad) | `N` (N) | `Tx` (N) | `Ty` (N) |
 |---|---:|---:|---:|---:|---:|
-| Tangent track + AAR6 | `0.0757–0.0853 / 0.298` | `0.0265–0.0290 / 0.125` | `2.59 / 61.3` | `0.429 / 9.03` | `0.281 / 11.0` |
-| R300 + AAR5 | `0.510–1.35 / 10.7` | `0.247–1.13 / 10.7` | `79.1 / 20325` | `13.5 / 4157` | `19.0 / 5028` |
+| Tangent track + AAR6 | `0.0835–0.0990 / 0.370` | `0.0269–0.0313 / 0.137` | `1.68 / 19.8` | `0.400 / 5.77` | `0.200 / 4.00` |
+| R300 + AAR5 | `0.427–1.21 / 9.72` | `0.203–0.942 / 11.1` | `43.2 / 2769` | `11.2 / 427` | `10.2 / 684` |
 
 **All-wheel three-component wheel–rail forces**
 
@@ -169,8 +169,8 @@ Advance/control time covers numerical advancement, plus held-input synchronizati
 
 | Case | Simulated | Threads | Advance/control | Advance/control real-time factor | Full process | Full-process real-time factor |
 |---|---:|---:|---:|---:|---:|---:|
-| GZ18 tangent track + AAR6 | `20 s` | `8` | `2.191 s` | `9.127×` | `4.808 s` | `4.160×` |
-| GZ18 R300 + AAR5 | `16 s` | `8` | `1.780 s` | `8.987×` | `4.013 s` | `3.987×` |
+| GZ18 tangent track + AAR6 | `20 s` | `8` | `2.200 s` | `9.091×` | `5.197 s` | `3.848×` |
+| GZ18 R300 + AAR5 | `16 s` | `8` | `1.930 s` | `8.291×` | `4.286 s` | `3.733×` |
 | IRW R300 + AAR5, passive | `50 s` | `8` | `37.400 s` | `1.337×` | `47.972 s` | `1.042×` |
 | IRW R300 + AAR5, 100 Hz controlled | `50 s` | `8` | `33.451 s` | `1.495×` | `43.327 s` | `1.154×` |
 

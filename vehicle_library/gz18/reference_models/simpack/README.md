@@ -8,10 +8,11 @@
 - [gz18_three_car.spck](main_model/gz18_three_car.spck)：三节主模型，重复引用同目录的单车模型。
 - `database/mbs_db_substructure/bogie_motor.spck`：构架子结构。
 - `database/mbs_db_substructure/wheelset_motor.spck`：轮对子结构。
+- `database/LM.prw`：标准 LM 车轮型面（TB/T 449）。
 
 使用 SIMPACK 2021x 普通时间积分（`simpack-slv --integration`），由
 `vehicle.applystartvel=1` 设置启动速度。模型采用双精度结果输出，子结构路径为
-`../database`。本机须提供 `LM.prw` 和 `UIC60.prr` 型面。
+`../database`。本机须提供 `UIC60.prr` 型面。
 
 ## 三节编组
 
@@ -39,7 +40,7 @@ RMS 差在完整工况窗口内对全列十二个轮对或两处车钩的同类�
 
 | 工况 | 横移 RMS 差 / µm | 摇头 RMS 差 / µrad | 车钩轴力 RMS 差 / N |
 |---|---:|---:|---:|
-| 直线＋AAR6，60 km/h，20 s | 0.0792 | 0.0276 | 0.101 |
-| R300＋AAR5，60 km/h，50 s | 0.881 | 0.668 | 1.20 |
+| 直线＋AAR6，60 km/h，20 s | 0.0936 | 0.0298 | 0.105 |
+| R300＋AAR5，60 km/h，50 s | 0.830 | 0.573 | 1.15 |
 
 两软件的车钩拉压变化及轮对横移、摇头响应在整体幅值、相位和进出曲线过程上接近。
