@@ -282,13 +282,15 @@ void CheckRecordIsMappedAndOwned(const std::filesystem::path& path) {
     const auto& linear = vehicle.force_elements.point_to_point_linear_spring_dampers.at(0);
     const auto& hysteretic = vehicle.force_elements.point_to_point_hysteretic_springs.at(0);
     Require(linear.name == "linear_link" && linear.reference_frame_name == "longibar_child_frame" &&
-                linear.opposite_frame_name == "carbody" && linear.nominal_length_meters == 0.8 &&
-                linear.stiffness_newtons_per_meter == 8000000.0 &&
-                linear.damping_newton_seconds_per_meter == 130000.0 &&
-                hysteretic.name == "hysteretic_link" && hysteretic.nominal_length_meters == 0.9 &&
-                hysteretic.stiffness_newtons_per_meter == 9000000.0 &&
-                hysteretic.hysteresis_ratio == 0.25 &&
-                hysteretic.hysteresis_transition_speed_meters_per_second == 0.001,
+                linear.opposite_frame_name == "carbody" &&
+                linear.parameters.nominal_length_meters == 0.8 &&
+                linear.parameters.stiffness_newtons_per_meter == 8000000.0 &&
+                linear.parameters.damping_newton_seconds_per_meter == 130000.0 &&
+                hysteretic.name == "hysteretic_link" &&
+                hysteretic.parameters.nominal_length_meters == 0.9 &&
+                hysteretic.parameters.stiffness_newtons_per_meter == 9000000.0 &&
+                hysteretic.parameters.hysteresis_ratio == 0.25 &&
+                hysteretic.parameters.hysteresis_transition_speed_meters_per_second == 0.001,
             "shared point-to-point definitions lost parameters or local endpoints");
 
     // Each constitutive family maps its own fields, in its own order. The three
@@ -297,19 +299,20 @@ void CheckRecordIsMappedAndOwned(const std::filesystem::path& path) {
     Require(translational.reference_frame_name == "front_bogie_leading_left_axlebox_pivot" &&
                 translational.opposite_frame_name == "carbody",
             "a force element's two ends were exchanged");
-    Require(
-        translational.stiffness_newtons_per_meter ==
-                Eigen::Vector3d(185000.0, 190000.0, 230000.0) &&
-            translational.damping_newton_seconds_per_meter == Eigen::Vector3d(0.0, 0.0, 20000.0),
-        "translational constants were not mapped in order");
+    Require(translational.parameters.stiffness_newtons_per_meter ==
+                    Eigen::Vector3d(185000.0, 190000.0, 230000.0) &&
+                translational.parameters.damping_newton_seconds_per_meter ==
+                    Eigen::Vector3d(0.0, 0.0, 20000.0),
+            "translational constants were not mapped in order");
     Require(vehicle.force_elements.roll_spring_damper_couples.front()
-                        .stiffness_newton_meters_per_radian == 1500000.0 &&
+                        .parameters.stiffness_newton_meters_per_radian == 1500000.0 &&
                 vehicle.force_elements.roll_spring_damper_couples.front()
-                        .damping_newton_meter_seconds_per_radian == 250.0,
+                        .parameters.damping_newton_meter_seconds_per_radian == 250.0,
             "roll couple constants were not mapped, or were exchanged");
     const auto& series = vehicle.force_elements.series_spring_viscous_dampers.front();
-    Require(series.axis == "lateral" && series.series_stiffness_newtons_per_meter == 1.0e9 &&
-                series.series_damping_newton_seconds_per_meter == 60000.0,
+    Require(series.axis == "lateral" &&
+                series.parameters.series_stiffness_newtons_per_meter == 1.0e9 &&
+                series.parameters.series_damping_newton_seconds_per_meter == 60000.0,
             "series constants were not mapped, or stiffness and damping were "
             "exchanged");
     const auto& point_to_point =
@@ -317,15 +320,15 @@ void CheckRecordIsMappedAndOwned(const std::filesystem::path& path) {
     Require(point_to_point.name == "point_to_point_damper" &&
                 point_to_point.reference_frame_name == "longibar_child_frame" &&
                 point_to_point.opposite_frame_name == "carbody" &&
-                point_to_point.series_stiffness_newtons_per_meter == 10790000.0 &&
-                point_to_point.damping_below_knee_newton_seconds_per_meter == 776988.0 &&
-                point_to_point.knee_force_newtons == 10000.0 &&
-                point_to_point.damping_above_knee_newton_seconds_per_meter == 50000.0,
+                point_to_point.parameters.series_stiffness_newtons_per_meter == 10790000.0 &&
+                point_to_point.parameters.damping_below_knee_newton_seconds_per_meter == 776988.0 &&
+                point_to_point.parameters.knee_force_newtons == 10000.0 &&
+                point_to_point.parameters.damping_above_knee_newton_seconds_per_meter == 50000.0,
             "point-to-point endpoints or constants were not mapped");
     const auto& clipped = vehicle.force_elements.saturated_piecewise_linear_dampers.front();
-    Require(clipped.axis == "longitudinal" && clipped.curve.size() == 3 &&
-                clipped.curve[1].relative_velocity_meters_per_second == 0.02 &&
-                clipped.curve[1].force_newtons == 12000.0,
+    Require(clipped.axis == "longitudinal" && clipped.parameters.curve.size() == 3 &&
+                clipped.parameters.curve[1].relative_velocity_meters_per_second == 0.02 &&
+                clipped.parameters.curve[1].force_newtons == 12000.0,
             "the clipped damper's curve was not mapped in order");
 
     const auto& carbody = vehicle.rigid_bodies.front();
@@ -373,15 +376,15 @@ void CheckRecordIsMappedAndOwned(const std::filesystem::path& path) {
                 vehicle.weld_joints.front().child_frame_name == "front_carbody_interface_body",
             "weld endpoints were not mapped, or were exchanged");
     const auto& bushing = vehicle.force_elements.reference_frame_linear_bushings.front();
-    Require(
-        bushing.reference_frame_name == "longibar_child_frame" &&
-            bushing.opposite_frame_name == "carbody" &&
-            bushing.translational_stiffness_newtons_per_meter == Eigen::Vector3d(7.0, 8.0, 9.0) &&
-            bushing.rotational_damping_newton_meter_seconds_per_radian ==
-                Eigen::Vector3d(4.0, 5.0, 6.0) &&
-            bushing.translational_damping_newton_seconds_per_meter ==
-                Eigen::Vector3d(10.0, 11.0, 12.0),
-        "reference-frame bushing endpoints or constants were not mapped");
+    Require(bushing.reference_frame_name == "longibar_child_frame" &&
+                bushing.opposite_frame_name == "carbody" &&
+                bushing.parameters.translational_stiffness_newtons_per_meter ==
+                    Eigen::Vector3d(7.0, 8.0, 9.0) &&
+                bushing.parameters.rotational_damping_newton_meter_seconds_per_radian ==
+                    Eigen::Vector3d(4.0, 5.0, 6.0) &&
+                bushing.parameters.translational_damping_newton_seconds_per_meter ==
+                    Eigen::Vector3d(10.0, 11.0, 12.0),
+            "reference-frame bushing endpoints or constants were not mapped");
 }
 
 void CheckRejections(const std::filesystem::path& path) {
@@ -491,14 +494,6 @@ void CheckRejections(const std::filesystem::path& path) {
                      "      \"reference_frame_name\": \"no_such_point_to_point_frame\""),
          {"$.point_to_point_series_spring_bilinear_dampers[0].reference_frame_name",
           "no_such_point_to_point_frame"}},
-        {ReplaceOnce(valid, "\"knee_force_newtons\": 10000.0", "\"knee_force_newtons\": 0.0"),
-         {"$.point_to_point_series_spring_bilinear_dampers[0].knee_force_newtons",
-          "strictly positive"}},
-        {ReplaceOnce(valid, "\"damping_above_knee_newton_seconds_per_meter\": 50000.0",
-                     "\"damping_above_knee_newton_seconds_per_meter\": -1.0"),
-         {"$.point_to_point_series_spring_bilinear_dampers[0].damping_above_knee_newton_seconds_"
-          "per_meter",
-          "strictly positive"}},
         {ReplaceOnce(valid, "\"point_to_point_series_spring_bilinear_dampers\": [",
                      "\"point_to_point_dampers\": ["),
          {"$.point_to_point_dampers", "unknown key"}},
@@ -533,10 +528,6 @@ void CheckRejections(const std::filesystem::path& path) {
          {"$.ball_rpy_joints[0].child_frame_name", "no_such_ball_frame"}},
         {ReplaceOnce(valid, "\"body_name\": \"carbody\",", "\"body_name\": \"no_such_body\","),
          {"$.fixed_frames[0].body_name", "no_such_body"}},
-        // The axis is a closed vocabulary, and a force element's ends must be
-        // declared like any other reference.
-        {ReplaceOnce(valid, "\"axis\": \"lateral\"", "\"axis\": \"sideways\""),
-         {"$.series_spring_viscous_dampers[0].axis", "lateral"}},
         {ReplaceOnce(valid,
                      "\"reference_frame_name\": "
                      "\"front_bogie_leading_left_axlebox_pivot\",\n      "
@@ -549,10 +540,6 @@ void CheckRejections(const std::filesystem::path& path) {
         {ReplaceOnce(valid, "\"force_newtons\": 12000.0}\n      ]",
                      "\"force_newtons\": 12000.0, \"slope\": 1.0}\n      ]"),
          {"$.saturated_piecewise_linear_dampers[0].curve[2].slope", "unknown key"}},
-        {ReplaceOnce(valid, "{\"x\": 7.0, \"y\": 8.0, \"z\": 9.0}",
-                     "{\"x\": -7.0, \"y\": 8.0, \"z\": 9.0}"),
-         {"$.reference_frame_linear_bushings[0].translational_stiffness_newtons_per_meter",
-          "non-negative"}},
         {ReplaceOnce(valid,
                      "\"name\": \"longibar_bushing\",\n"
                      "      \"reference_frame_name\": \"longibar_child_frame\",\n"
@@ -641,24 +628,26 @@ void CheckMechanicalRecordRoundtrip() {
     unfinished.fixed_frames.front().rotation_in_body_frame(1, 1) = 2.0;
     unfinished.mechanical_track_station_layout.wheel_pair_station_reference_body_names = {""};
     unfinished.force_elements.translational_spring_dampers.front().reference_frame_name.clear();
-    unfinished.force_elements.translational_spring_dampers.front().stiffness_newtons_per_meter.x() =
-        -1.0;
+    unfinished.force_elements.translational_spring_dampers.front()
+        .parameters.stiffness_newtons_per_meter.x() = -1.0;
     unfinished.force_elements.roll_spring_damper_couples.front()
-        .stiffness_newton_meters_per_radian = -2.0;
+        .parameters.stiffness_newton_meters_per_radian = -2.0;
     unfinished.force_elements.series_spring_viscous_dampers.front().axis.clear();
     unfinished.force_elements.series_spring_viscous_dampers.front()
-        .series_stiffness_newtons_per_meter = 0.0;
+        .parameters.series_stiffness_newtons_per_meter = 0.0;
     unfinished.force_elements.point_to_point_series_spring_bilinear_dampers.front()
-        .knee_force_newtons = 0.0;
+        .parameters.knee_force_newtons = 0.0;
     unfinished.force_elements.saturated_piecewise_linear_dampers.front().axis = "unfinished_axis";
-    unfinished.force_elements.saturated_piecewise_linear_dampers.front().curve.clear();
+    unfinished.force_elements.saturated_piecewise_linear_dampers.front().parameters.curve.clear();
     unfinished.force_elements.reference_frame_linear_bushings.front()
-        .translational_damping_newton_seconds_per_meter.y() = -3.0;
-    unfinished.force_elements.point_to_point_linear_spring_dampers.front().nominal_length_meters =
-        0.0;
+        .parameters.translational_damping_newton_seconds_per_meter.y() = -3.0;
+    unfinished.force_elements.point_to_point_linear_spring_dampers.front()
+        .parameters.nominal_length_meters = 0.0;
     unfinished.force_elements.point_to_point_linear_spring_dampers.front().name.clear();
-    unfinished.force_elements.point_to_point_hysteretic_springs.front().nominal_length_meters = 0.0;
-    unfinished.force_elements.point_to_point_hysteretic_springs.front().hysteresis_ratio = 2.0;
+    unfinished.force_elements.point_to_point_hysteretic_springs.front()
+        .parameters.nominal_length_meters = 0.0;
+    unfinished.force_elements.point_to_point_hysteretic_springs.front()
+        .parameters.hysteresis_ratio = 2.0;
     require_roundtrip(unfinished);
 
     RequireVehicleDefinitionDeclarationInvariants(fixture, std::string(path));

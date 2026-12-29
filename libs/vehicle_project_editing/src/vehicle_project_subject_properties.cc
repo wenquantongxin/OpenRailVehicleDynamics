@@ -176,9 +176,10 @@ std::vector<PropertyDescription> Descriptions(const InitialStateReferenceFrame* 
             descriptions.push_back(DescribeProperty(property, frame));
         }
     };
-    append(kRecordProperties<typename Kind::Record>);
-    if constexpr (std::is_same_v<typename Kind::Record, forces::TyreRoadContactDefinition>)
-        append(kRecordProperties<tyre_road_contact::Fe253Parameters>);
+    using Record = typename Kind::Record;
+    append(kRecordProperties<Record>);
+    if constexpr (requires { Record::parameters; })
+        append(kRecordProperties<decltype(Record::parameters)>);
     if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         append(kRecordProperties<typename Kind::InitialRecord>);
     }

@@ -214,9 +214,9 @@ void CheckSourceScalarsAndBindings(const VehicleDefinition& vehicle) {
                    "mk_frame_front__M_Frame_PS_Spring_baseA1" &&
                primary.opposite_frame_name ==
                    "mk_axlebridge_ff__M_AxleBridge_PS_Spring_baseA" &&
-               primary.stiffness_newtons_per_meter ==
+               primary.parameters.stiffness_newtons_per_meter ==
                    Eigen::Vector3d(752924.0, 752924.0, 507289.0) &&
-               primary.damping_newton_seconds_per_meter ==
+               primary.parameters.damping_newton_seconds_per_meter ==
                    Eigen::Vector3d(0.0, 0.0, 5000.0),
            "the first primary spring binds its real Frame-A and axlebridge "
            "markers with the constants");
@@ -231,7 +231,7 @@ void CheckSourceScalarsAndBindings(const VehicleDefinition& vehicle) {
                    "mk_frame_front__M_Frame_AirSpring_A" &&
                air.opposite_frame_name ==
                    "mk_dum_front__M_DUM_AirSpring_A" &&
-               air.stiffness_newtons_per_meter ==
+               air.parameters.stiffness_newtons_per_meter ==
                    Eigen::Vector3d(101065.0, 101065.0, 150390.0),
            "the air spring keeps Frame A as its reference end");
 
@@ -254,11 +254,11 @@ void CheckSourceScalarsAndBindings(const VehicleDefinition& vehicle) {
                                tag,
                    "each reference-frame bushing binds its named longibar and "
                    "frame endpoints");
-            Expect(bushing.rotational_damping_newton_meter_seconds_per_radian ==
+            Expect(bushing.parameters.rotational_damping_newton_meter_seconds_per_radian ==
                            Eigen::Vector3d::Constant(10000.0) &&
-                       bushing.translational_stiffness_newtons_per_meter ==
+                       bushing.parameters.translational_stiffness_newtons_per_meter ==
                            Eigen::Vector3d::Constant(1.0e8) &&
-                       bushing.translational_damping_newton_seconds_per_meter ==
+                       bushing.parameters.translational_damping_newton_seconds_per_meter ==
                            Eigen::Vector3d::Constant(1000000.0),
                    "each reference-frame bushing keeps the isotropic "
                    "constants");

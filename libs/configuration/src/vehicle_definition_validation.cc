@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "configuration_identifier_validation.h"
-#include "point_to_point_spring_definition_validation.h"
 #include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_definition_invariants.h"
@@ -103,24 +102,6 @@ void RequireFrame(const VehicleDefinition& model, FrameUse use, const std::strin
             typeid(record), DeclarationName(record),
             path + "." + field + " names '" + name + "', which this description never declares",
             field);
-    }
-}
-
-void RequireAxis(const std::string& axis, const std::string& path) {
-    if (axis != "longitudinal" && axis != "lateral" && axis != "vertical") {
-        throw std::invalid_argument(path + " must be 'longitudinal', 'lateral' or 'vertical'");
-    }
-}
-
-void RequirePositive(double value, const std::string& path) {
-    if (!(value > 0.0)) {
-        throw std::invalid_argument(path + " must be a strictly positive number");
-    }
-}
-
-void RequireNonNegative(const Eigen::Vector3d& values, const std::string& path) {
-    if ((values.array() < 0.0).any()) {
-        throw std::invalid_argument(path + " must be three finite non-negative coefficients");
     }
 }
 
@@ -336,55 +317,6 @@ void RequireVehicleDefinitionInvariants(const VehicleDefinition& vehicle, const 
                                         ".rotation_in_body_frame must be a finite right-handed "
                                         "orthonormal rotation matrix");
         }
-    }
-    for (std::size_t index = 0; index < vehicle.force_elements.series_spring_viscous_dampers.size();
-         ++index) {
-        RequireAxis(vehicle.force_elements.series_spring_viscous_dampers[index].axis,
-                    ElementPath(path + ".series_spring_viscous_dampers", index) + ".axis");
-    }
-    for (std::size_t index = 0;
-         index < vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size();
-         ++index) {
-        const auto& element =
-            vehicle.force_elements.point_to_point_series_spring_bilinear_dampers[index];
-        const std::string element_path =
-            ElementPath(path + ".point_to_point_series_spring_bilinear_dampers", index);
-        RequirePositive(element.series_stiffness_newtons_per_meter,
-                        element_path + ".series_stiffness_newtons_per_meter");
-        RequirePositive(element.damping_below_knee_newton_seconds_per_meter,
-                        element_path + ".damping_below_knee_newton_seconds_per_meter");
-        RequirePositive(element.knee_force_newtons, element_path + ".knee_force_newtons");
-        RequirePositive(element.damping_above_knee_newton_seconds_per_meter,
-                        element_path + ".damping_above_knee_newton_seconds_per_meter");
-    }
-    for (std::size_t index = 0;
-         index < vehicle.force_elements.saturated_piecewise_linear_dampers.size(); ++index) {
-        RequireAxis(vehicle.force_elements.saturated_piecewise_linear_dampers[index].axis,
-                    ElementPath(path + ".saturated_piecewise_linear_dampers", index) + ".axis");
-    }
-    for (std::size_t index = 0;
-         index < vehicle.force_elements.reference_frame_linear_bushings.size(); ++index) {
-        const auto& element = vehicle.force_elements.reference_frame_linear_bushings[index];
-        const std::string element_path =
-            ElementPath(path + ".reference_frame_linear_bushings", index);
-        RequireNonNegative(element.translational_stiffness_newtons_per_meter,
-                           element_path + ".translational_stiffness_newtons_per_meter");
-        RequireNonNegative(element.translational_damping_newton_seconds_per_meter,
-                           element_path + ".translational_damping_newton_seconds_per_meter");
-        RequireNonNegative(element.rotational_damping_newton_meter_seconds_per_radian,
-                           element_path + ".rotational_damping_newton_meter_seconds_per_radian");
-    }
-    for (std::size_t index = 0;
-         index < vehicle.force_elements.point_to_point_linear_spring_dampers.size(); ++index) {
-        RequirePointToPointLinearSpringDamperInvariants(
-            vehicle.force_elements.point_to_point_linear_spring_dampers[index],
-            ElementPath(path + ".point_to_point_linear_spring_dampers", index));
-    }
-    for (std::size_t index = 0;
-         index < vehicle.force_elements.point_to_point_hysteretic_springs.size(); ++index) {
-        RequirePointToPointHystereticSpringInvariants(
-            vehicle.force_elements.point_to_point_hysteretic_springs[index],
-            ElementPath(path + ".point_to_point_hysteretic_springs", index));
     }
     RequireVehicleDefinitionDeclarationInvariants(vehicle, path);
 }

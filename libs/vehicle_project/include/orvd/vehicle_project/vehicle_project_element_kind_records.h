@@ -12,7 +12,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "orvd/configuration/point_to_point_spring_definitions.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"

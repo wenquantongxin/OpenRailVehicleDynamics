@@ -20,11 +20,11 @@ PointToPointLinearSpringDamperDefinition ParsePointToPointLinearSpringDamper(
         RequireString(value.at("name"), path + ".name"),
         RequireString(value.at("reference_frame_name"), path + ".reference_frame_name"),
         RequireString(value.at("opposite_frame_name"), path + ".opposite_frame_name"),
-        RequireFiniteNumber(value.at("nominal_length_meters"), path + ".nominal_length_meters"),
-        RequireFiniteNumber(value.at("stiffness_newtons_per_meter"),
-                            path + ".stiffness_newtons_per_meter"),
-        RequireFiniteNumber(value.at("damping_newton_seconds_per_meter"),
-                            path + ".damping_newton_seconds_per_meter")};
+        {RequireFiniteNumber(value.at("nominal_length_meters"), path + ".nominal_length_meters"),
+         RequireFiniteNumber(value.at("stiffness_newtons_per_meter"),
+                             path + ".stiffness_newtons_per_meter"),
+         RequireFiniteNumber(value.at("damping_newton_seconds_per_meter"),
+                             path + ".damping_newton_seconds_per_meter")}};
     return element;
 }
 
@@ -38,12 +38,12 @@ PointToPointHystereticSpringDefinition ParsePointToPointHystereticSpring(const J
         RequireString(value.at("name"), path + ".name"),
         RequireString(value.at("reference_frame_name"), path + ".reference_frame_name"),
         RequireString(value.at("opposite_frame_name"), path + ".opposite_frame_name"),
-        RequireFiniteNumber(value.at("nominal_length_meters"), path + ".nominal_length_meters"),
-        RequireFiniteNumber(value.at("stiffness_newtons_per_meter"),
-                            path + ".stiffness_newtons_per_meter"),
-        RequireFiniteNumber(value.at("hysteresis_ratio"), path + ".hysteresis_ratio"),
-        RequireFiniteNumber(value.at("hysteresis_transition_speed_meters_per_second"),
-                            path + ".hysteresis_transition_speed_meters_per_second")};
+        {RequireFiniteNumber(value.at("nominal_length_meters"), path + ".nominal_length_meters"),
+         RequireFiniteNumber(value.at("stiffness_newtons_per_meter"),
+                             path + ".stiffness_newtons_per_meter"),
+         RequireFiniteNumber(value.at("hysteresis_ratio"), path + ".hysteresis_ratio"),
+         RequireFiniteNumber(value.at("hysteresis_transition_speed_meters_per_second"),
+                             path + ".hysteresis_transition_speed_meters_per_second")}};
     return element;
 }
 

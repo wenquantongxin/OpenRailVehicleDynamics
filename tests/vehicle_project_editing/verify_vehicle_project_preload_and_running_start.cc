@@ -193,8 +193,8 @@ void VerifyConsist(const std::filesystem::path& root) {
     auto train = ProjectModel(project);
     for (auto& car : train.subsystems) LeaveOutTheStart(*car.model.initial_state);
     train.vehicle_definition.force_elements.series_spring_viscous_dampers.push_back(
-        {"link", "car_1/rear_coupler_mount", "car_2/front_coupler_mount", "longitudinal", 1e6,
-         1e4});
+        {"link", "car_1/rear_coupler_mount", "car_2/front_coupler_mount", "longitudinal", {1e6,
+         1e4}});
     train.initial_state->series_spring_viscous_dampers.push_back({"link", 500.0});
     auto& mechanics = project.vehicle_definition;
     mechanics.force_elements.point_to_point_hysteretic_springs.clear();
@@ -264,7 +264,9 @@ void VerifyUnsprungCarBody(const std::filesystem::path& root) {
     for (const auto& body : unsprung.vehicle_definition.rigid_bodies)
         if (!body.name.contains("carbody")) rest += body.mass_kilograms;
     for (auto& spring : unsprung.vehicle_definition.force_elements.translational_spring_dampers)
-        if (spring.name.ends_with("air_spring")) spring.stiffness_newtons_per_meter.z() = 0.0;
+        if (spring.name.ends_with("air_spring")) {
+            spring.parameters.stiffness_newtons_per_meter.z() = 0.0;
+        }
     for (auto& stated : unsprung.initial_state.translational_spring_dampers)
         if (stated.element_name.ends_with("air_spring"))
             stated.force_on_reference_end_in_reference_frame_newtons.z() = 0.0;
@@ -289,7 +291,7 @@ void VerifyWithoutWheels(const std::filesystem::path& root) {
         {.name = "spring",
          .reference_frame_name = "body",
          .opposite_frame_name = "world",
-         .stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1e6)});
+         .parameters = {.stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1e6)}});
     project.initial_state.translational_spring_dampers.push_back(
         {"spring", Eigen::Vector3d::Zero()});
     const double weight = project.vehicle_definition.rigid_bodies.front().mass_kilograms *

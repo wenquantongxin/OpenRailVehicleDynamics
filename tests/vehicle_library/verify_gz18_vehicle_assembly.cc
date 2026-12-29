@@ -683,8 +683,8 @@ void CheckForcePlanAndParameterOwnership(const VehicleDefinition& vehicle,
            "slice of the state block");
 
     // A record edited after the plan was compiled cannot reach it.
-    plan_source.force_elements.translational_spring_dampers.front().stiffness_newtons_per_meter *=
-        3.0;
+    plan_source.force_elements.translational_spring_dampers.front()
+        .parameters.stiffness_newtons_per_meter *= 3.0;
     Eigen::VectorXd after_edit(109);
     compiled.CalcStateTimeDerivatives(*first, after_edit);
     Expect(after_edit == relaxing,

@@ -279,7 +279,7 @@ void CheckFullWrenchAndPower() {
         *fixture.model,
         WithTranslationalElements({TranslationalSpringDamper{
             "test_translation", fixture.reference_end, fixture.opposite_end,
-            stiffness, damping}}));
+            {stiffness, damping}}}));
     Eigen::VectorXd no_state(0);
     Eigen::VectorXd nominal(3);
     nominal << 1300.0, -900.0, 2100.0;
@@ -402,7 +402,7 @@ void CheckReferenceFrameBushing() {
         *fixture.model,
         WithBushingElements({ReferenceFrameLinearBushing{
             "test_bushing", fixture.reference_end, fixture.opposite_end,
-            stiffness, damping, rotational_damping}}));
+            {stiffness, damping, rotational_damping}}}));
     Eigen::VectorXd no_state(0);
     Eigen::VectorXd no_nominal(0);
     Eigen::VectorXd derivatives(0);
@@ -511,7 +511,7 @@ void CheckTranslationalEnergyIdentity() {
         *fixture.model,
         WithTranslationalElements({TranslationalSpringDamper{
             "test_translation", fixture.reference_end, fixture.opposite_end,
-            stiffness, damping}}));
+            {stiffness, damping}}}));
     Eigen::VectorXd no_state(0);
     Eigen::VectorXd nominal(3);
     nominal << 1300.0, -900.0, 2100.0;
@@ -551,7 +551,7 @@ void CheckSeriesEnergyIdentity() {
         *fixture.model,
         WithSeriesElements({SeriesSpringViscousDamper{
             "test_series", fixture.reference_end, fixture.opposite_end,
-            ForceElementAxis::kLateral, kStiffness, kDamping}}));
+            ForceElementAxis::kLateral, {kStiffness, kDamping}}}));
     Eigen::VectorXd series(1);
     series << 3700.0;
     Eigen::VectorXd nominal(0);
@@ -578,9 +578,9 @@ void CheckClippedDamperLawAndDissipation() {
     SaturatedPiecewiseLinearDamper damper{
         "test_clipped", fixture.reference_end, fixture.opposite_end,
         ForceElementAxis::kLongitudinal,
-        {SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
-         SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0},
-         SaturatedPiecewiseLinearDamperPoint{0.04, 12000.0}}};
+        {{SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
+          SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0},
+          SaturatedPiecewiseLinearDamperPoint{0.04, 12000.0}}}};
 
     // Continuity at the origin, on the linear run, at the saturation corner and
     // inside both saturated regions; and odd symmetry everywhere.
@@ -648,7 +648,7 @@ void CheckRollCoupleAndItsFiniteAttitudeResidual() {
         *fixture.model,
         WithRollElements({RollSpringDamperCouple{
             "test_roll", fixture.reference_end, fixture.opposite_end,
-            kStiffness, kDamping}}));
+            {kStiffness, kDamping}}}));
     Eigen::VectorXd none(0);
     Eigen::VectorXd derivatives(0);
     const auto wrenches = Evaluate(fixture, plan, none, none, derivatives);
@@ -729,7 +729,7 @@ void CheckSeriesAnalyticDerivative() {
         *fixture.model,
         WithSeriesElements({SeriesSpringViscousDamper{
             "test_series", fixture.reference_end, fixture.opposite_end,
-            ForceElementAxis::kLateral, kStiffness, kDamping}}));
+            ForceElementAxis::kLateral, {kStiffness, kDamping}}}));
     Eigen::VectorXd series(1);
     series << 640.0;
     Eigen::VectorXd nominal(0);
@@ -753,7 +753,7 @@ void CheckPointToPointSeriesLawAndWrenches() {
     constexpr double kStiffness = 2000.0;
     PointToPointSeriesSpringBilinearDamper element{
         "point_to_point_series", fixture.reference_end, fixture.opposite_end,
-        kStiffness, 500.0, 100.0, 125.0};
+        {kStiffness, 500.0, 100.0, 125.0}};
     VehicleForcePlan plan(*fixture.model,
                          WithPointToPointSeriesElements({element}));
     Expect(plan.series_spring_damper_force_state_count() == 1 &&
@@ -822,8 +822,8 @@ void CheckPointToPointSeriesLawAndWrenches() {
                "endpoint power equals minus spring storage rate and dissipation");
     }
 
-    element.damping_above_knee_newton_seconds_per_meter =
-        element.damping_below_knee_newton_seconds_per_meter;
+    element.parameters.damping_above_knee_newton_seconds_per_meter =
+        element.parameters.damping_below_knee_newton_seconds_per_meter;
     VehicleForcePlan linear_plan(*fixture.model,
                                  WithPointToPointSeriesElements({element}));
     for (const double force : {-350.0, 40.0, 350.0}) {
@@ -853,9 +853,7 @@ void CheckPointToPointLinearLawAndWrenches() {
             const PointToPointLinearSpringDamper element{"coupler",
                                                          fixture.reference_end,
                                                          fixture.opposite_end,
-                                                         length - extension,
-                                                         stiffness,
-                                                         damping};
+                                                         {length - extension, stiffness, damping}};
             const VehicleForcePlan plan(*fixture.model, WithPointToPointLinearElements({element}));
             Expect(plan.point_to_point_linear_spring_damper_count() == 1 &&
                        plan.point_to_point_linear_spring_damper_name(0) == "coupler" &&
@@ -865,7 +863,7 @@ void CheckPointToPointLinearLawAndWrenches() {
             const auto wrenches = Evaluate(fixture, plan, empty, empty, no_derivative);
             std::vector<PointToPointLinearSpringDamperObservation> observations(1);
             plan.CalcPointToPointLinearSpringDamperObservations(*fixture.context, observations);
-            const double spring = stiffness * (length - element.nominal_length_meters);
+            const double spring = stiffness * (length - element.parameters.nominal_length_meters);
             const double viscous = damping * rate;
             const double force = spring + viscous;
             const double scale =
@@ -932,7 +930,7 @@ void CheckPointToPointHystereticLawAndWrenches() {
                 VehicleForceElementCollection elements;
                 elements.point_to_point_hysteretic_springs.push_back(
                     {"hysteretic", fixture.reference_end, fixture.opposite_end,
-                     length - stated_extension, stiffness, ratio, transition_speed});
+                     {length - stated_extension, stiffness, ratio, transition_speed}});
                 const VehicleForcePlan plan(*fixture.model, std::move(elements));
                 Expect(plan.point_to_point_hysteretic_spring_count() == 1 &&
                            plan.point_to_point_hysteretic_spring_name(0) == "hysteretic" &&
@@ -992,7 +990,7 @@ void CheckPointToPointHystereticLawAndWrenches() {
         }
     }
     const PointToPointHystereticSpring valid{
-        "hysteretic", fixture.reference_end, fixture.opposite_end, 0.8, 8000.0, 0.25, 0.001};
+        "hysteretic", fixture.reference_end, fixture.opposite_end, {0.8, 8000.0, 0.25, 0.001}};
     const auto rejected = [&](const PointToPointHystereticSpring& element) {
         VehicleForceElementCollection elements;
         elements.point_to_point_hysteretic_springs.push_back(element);
@@ -1003,26 +1001,26 @@ void CheckPointToPointHystereticLawAndWrenches() {
         }
         return false;
     };
+    using Parameters = orvd::forces::PointToPointHystereticSpringParameters;
     for (const auto member :
-         {&PointToPointHystereticSpring::nominal_length_meters,
-          &PointToPointHystereticSpring::stiffness_newtons_per_meter,
-          &PointToPointHystereticSpring::hysteresis_ratio,
-          &PointToPointHystereticSpring::hysteresis_transition_speed_meters_per_second}) {
+         {&Parameters::nominal_length_meters, &Parameters::stiffness_newtons_per_meter,
+          &Parameters::hysteresis_ratio,
+          &Parameters::hysteresis_transition_speed_meters_per_second}) {
         for (const double value : {-1.0, std::numeric_limits<double>::infinity(),
                                    std::numeric_limits<double>::quiet_NaN()}) {
             auto invalid = valid;
-            invalid.*member = value;
+            invalid.parameters.*member = value;
             Expect(rejected(invalid), "hysteretic spring rejects negative or nonfinite parameters");
         }
     }
     auto invalid = valid;
-    invalid.hysteresis_ratio = 1.01;
+    invalid.parameters.hysteresis_ratio = 1.01;
     Expect(rejected(invalid), "hysteretic ratio must not exceed one");
     invalid = valid;
-    invalid.hysteresis_transition_speed_meters_per_second = 0.0;
+    invalid.parameters.hysteresis_transition_speed_meters_per_second = 0.0;
     Expect(rejected(invalid), "hysteretic transition speed is positive");
     invalid = valid;
-    invalid.nominal_length_meters = 0.0;
+    invalid.parameters.nominal_length_meters = 0.0;
     Expect(rejected(invalid), "hysteretic nominal length is positive");
     auto same_body = valid;
     same_body.opposite_end = fixture.same_body_end;
@@ -1032,7 +1030,7 @@ void CheckPointToPointHystereticLawAndWrenches() {
 void CheckPointToPointLinearRefusals() {
     const TwoBodyFixture fixture;
     const PointToPointLinearSpringDamper valid{
-        "coupler", fixture.reference_end, fixture.opposite_end, 0.8, 8.0e6, 1.3e5};
+        "coupler", fixture.reference_end, fixture.opposite_end, {0.8, 8.0e6, 1.3e5}};
     const auto rejects = [&](const PointToPointLinearSpringDamper& element) {
         try {
             VehicleForcePlan plan(*fixture.model, WithPointToPointLinearElements({element}));
@@ -1041,22 +1039,23 @@ void CheckPointToPointLinearRefusals() {
         }
         return false;
     };
-    for (const auto member : {&PointToPointLinearSpringDamper::nominal_length_meters,
-                              &PointToPointLinearSpringDamper::stiffness_newtons_per_meter,
-                              &PointToPointLinearSpringDamper::damping_newton_seconds_per_meter}) {
+    using Parameters = orvd::forces::PointToPointLinearSpringDamperParameters;
+    for (const auto member :
+         {&Parameters::nominal_length_meters, &Parameters::stiffness_newtons_per_meter,
+          &Parameters::damping_newton_seconds_per_meter}) {
         for (const double value : {-1.0, std::numeric_limits<double>::infinity(),
                                    std::numeric_limits<double>::quiet_NaN()}) {
             auto invalid = valid;
-            invalid.*member = value;
+            invalid.parameters.*member = value;
             Expect(rejects(invalid), "parallel law rejects negative and nonfinite parameters");
         }
     }
     auto element = valid;
-    element.nominal_length_meters = 0.0;
+    element.parameters.nominal_length_meters = 0.0;
     Expect(rejects(element), "parallel law requires positive nominal length");
     element = valid;
-    element.stiffness_newtons_per_meter = 0.0;
-    element.damping_newton_seconds_per_meter = 0.0;
+    element.parameters.stiffness_newtons_per_meter = 0.0;
+    element.parameters.damping_newton_seconds_per_meter = 0.0;
     Expect(!rejects(element), "parallel law allows zero stiffness and damping");
     element = valid;
     element.opposite_end = fixture.same_body_end;
@@ -1092,7 +1091,7 @@ void CheckPointToPointSeriesRefusals() {
     const TwoBodyFixture fixture;
     const PointToPointSeriesSpringBilinearDamper valid{
         "point_to_point_series", fixture.reference_end, fixture.opposite_end,
-        2000.0, 500.0, 100.0, 125.0};
+        {2000.0, 500.0, 100.0, 125.0}};
     const auto rejects = [&](const Damper& element) {
         try {
             VehicleForcePlan plan(*fixture.model,
@@ -1103,30 +1102,30 @@ void CheckPointToPointSeriesRefusals() {
         }
         return false;
     };
-    for (const auto member : {
-             &Damper::series_stiffness_newtons_per_meter,
-             &Damper::damping_below_knee_newton_seconds_per_meter,
-             &Damper::knee_force_newtons,
-             &Damper::damping_above_knee_newton_seconds_per_meter}) {
+    using Parameters = orvd::forces::PointToPointSeriesSpringBilinearDamperParameters;
+    for (const auto member :
+         {&Parameters::series_stiffness_newtons_per_meter,
+          &Parameters::damping_below_knee_newton_seconds_per_meter, &Parameters::knee_force_newtons,
+          &Parameters::damping_above_knee_newton_seconds_per_meter}) {
         for (const double value : {0.0, -1.0,
                                    std::numeric_limits<double>::infinity(),
                                    std::numeric_limits<double>::quiet_NaN()}) {
             auto element = valid;
-            element.*member = value;
+            element.parameters.*member = value;
             Expect(rejects(element),
                    "each bilinear constant must be finite and strictly positive");
         }
     }
     auto invalid = valid;
-    invalid.damping_below_knee_newton_seconds_per_meter = 1.0e-308;
+    invalid.parameters.damping_below_knee_newton_seconds_per_meter = 1.0e-308;
     Expect(rejects(invalid), "overflowing inner relaxation rate is rejected");
     invalid = valid;
-    invalid.damping_above_knee_newton_seconds_per_meter = 1.0e-308;
+    invalid.parameters.damping_above_knee_newton_seconds_per_meter = 1.0e-308;
     Expect(rejects(invalid), "overflowing outer relaxation rate is rejected");
     invalid = valid;
-    invalid.series_stiffness_newtons_per_meter = 1.0;
-    invalid.damping_below_knee_newton_seconds_per_meter = 1.0e-300;
-    invalid.knee_force_newtons = 1.0e9;
+    invalid.parameters.series_stiffness_newtons_per_meter = 1.0;
+    invalid.parameters.damping_below_knee_newton_seconds_per_meter = 1.0e-300;
+    invalid.parameters.knee_force_newtons = 1.0e9;
     Expect(rejects(invalid), "overflowing knee velocity is rejected");
     auto same_body = valid;
     same_body.opposite_end = fixture.same_body_end;
@@ -1166,16 +1165,16 @@ void CheckElasticDeformationJacobian() {
     const Eigen::Vector3d damping(1, 2, 3);
     VehicleForceElementCollection elements;
     elements.translational_spring_dampers.push_back(
-        {"translation", reference, opposite, Eigen::Vector3d(7, 0, 8), damping});
+        {"translation", reference, opposite, {Eigen::Vector3d(7, 0, 8), damping}});
     elements.reference_frame_linear_bushings.push_back(
-        {"bushing", reference, opposite, Eigen::Vector3d(0, 4, 0), damping, damping});
+        {"bushing", reference, opposite, {Eigen::Vector3d(0, 4, 0), damping, damping}});
     elements.point_to_point_linear_spring_dampers.push_back(
-        {"linear", reference, opposite, 0.5, 100, 2});
+        {"linear", reference, opposite, {0.5, 100, 2}});
     elements.point_to_point_hysteretic_springs.push_back(
-        {"hysteretic", reference, origin, 0.5, 100, 0.2, 1});
-    elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, 2, 3});
+        {"hysteretic", reference, origin, {0.5, 100, 0.2, 1}});
+    elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, {2, 3}});
     elements.series_spring_viscous_dampers.push_back(
-        {"series", reference, opposite, ForceElementAxis::kLongitudinal, 8, 2});
+        {"series", reference, opposite, ForceElementAxis::kLongitudinal, {8, 2}});
     const VehicleForcePlan plan(model, std::move(elements));
     const auto rates = plan.CalcElasticDeformationJacobian(*fixture.context);
     const int nv = model.num_generalized_velocities();
@@ -1240,20 +1239,20 @@ void CheckWorldEnds() {
         VehicleForceElementCollection elements;
         const Eigen::Vector3d coefficients(1, 2, 3);
         elements.translational_spring_dampers.push_back(
-            {"translation", reference, opposite, coefficients, coefficients});
-        elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, 2, 3});
+            {"translation", reference, opposite, {coefficients, coefficients}});
+        elements.roll_spring_damper_couples.push_back({"roll", reference, opposite, {2, 3}});
         elements.series_spring_viscous_dampers.push_back(
-            {"series", reference, opposite, ForceElementAxis::kLongitudinal, 8, 2});
+            {"series", reference, opposite, ForceElementAxis::kLongitudinal, {8, 2}});
         elements.point_to_point_series_spring_bilinear_dampers.push_back(
-            {"bilinear", reference, opposite, 8, 2, 1, 4});
+            {"bilinear", reference, opposite, {8, 2, 1, 4}});
         elements.point_to_point_linear_spring_dampers.push_back(
-            {"linear", reference, opposite, 0.5, 100, 2});
+            {"linear", reference, opposite, {0.5, 100, 2}});
         elements.point_to_point_hysteretic_springs.push_back(
-            {"hysteretic", reference, opposite, 0.5, 100, 0.2, 1});
+            {"hysteretic", reference, opposite, {0.5, 100, 0.2, 1}});
         elements.saturated_piecewise_linear_dampers.push_back(
-            {"damper", reference, opposite, ForceElementAxis::kLateral, {{0, 0}, {2, 5}}});
+            {"damper", reference, opposite, ForceElementAxis::kLateral, {{{0, 0}, {2, 5}}}});
         elements.reference_frame_linear_bushings.push_back(
-            {"bushing", reference, opposite, coefficients, coefficients, coefficients});
+            {"bushing", reference, opposite, {coefficients, coefficients, coefficients}});
         return elements;
     };
     // Of the translational spring-damper, then of the hysteretic spring.
@@ -1396,7 +1395,7 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithTranslationalElements({TranslationalSpringDamper{
                     "same_end", fixture.reference_end, fixture.reference_end,
-                    Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}));
+                    {Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}}));
         },
         "an element naming one frame as both ends is refused");
     refuses(
@@ -1405,8 +1404,8 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithSeriesElements({SeriesSpringViscousDamper{
                     "zero_series", fixture.reference_end,
-                    fixture.opposite_end, ForceElementAxis::kLateral, 0.0,
-                    1000.0}}));
+                    fixture.opposite_end, ForceElementAxis::kLateral, {0.0,
+                    1000.0}}}));
         },
         "a series element with zero stiffness is refused: it has no time "
         "constant and belongs to another family");
@@ -1416,8 +1415,8 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithSeriesElements({SeriesSpringViscousDamper{
                     "overflowing_series", fixture.reference_end,
-                    fixture.opposite_end, ForceElementAxis::kLateral, 1.0e9,
-                    1.0e-300}}));
+                    fixture.opposite_end, ForceElementAxis::kLateral, {1.0e9,
+                    1.0e-300}}}));
         },
         "overflowing_series",
         "a series element whose stiffness-to-damping ratio overflows is "
@@ -1429,9 +1428,9 @@ void CheckPlanRefusals() {
                 WithClippedElements({SaturatedPiecewiseLinearDamper{
                     "unordered_curve", fixture.reference_end,
                     fixture.opposite_end, ForceElementAxis::kLateral,
-                    {SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
-                     SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0},
-                     SaturatedPiecewiseLinearDamperPoint{0.01, 9000.0}}}}));
+                    {{SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
+                      SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0},
+                      SaturatedPiecewiseLinearDamperPoint{0.01, 9000.0}}}}}));
         },
         "a curve whose velocities do not ascend is refused");
     refuses(
@@ -1451,8 +1450,8 @@ void CheckPlanRefusals() {
                 WithClippedElements({SaturatedPiecewiseLinearDamper{
                     "missing_origin", fixture.reference_end,
                     fixture.opposite_end, ForceElementAxis::kLateral,
-                    {SaturatedPiecewiseLinearDamperPoint{0.01, 500.0},
-                     SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0}}}}));
+                    {{SaturatedPiecewiseLinearDamperPoint{0.01, 500.0},
+                      SaturatedPiecewiseLinearDamperPoint{0.02, 12000.0}}}}}));
         },
         "a curve that does not start at the origin is refused");
     refuses(
@@ -1461,7 +1460,7 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithTranslationalElements({TranslationalSpringDamper{
                     "", fixture.reference_end, fixture.opposite_end,
-                    Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}));
+                    {Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}}));
         },
         "an empty force-element name is refused");
     refuses(
@@ -1470,11 +1469,11 @@ void CheckPlanRefusals() {
             elements.translational_spring_dampers = {
                 TranslationalSpringDamper{
                     "duplicate", fixture.reference_end, fixture.opposite_end,
-                    Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}};
+                    {Eigen::Vector3d::Ones(), Eigen::Vector3d::Zero()}}};
             elements.series_spring_viscous_dampers = {
                 SeriesSpringViscousDamper{
                     "duplicate", fixture.reference_end, fixture.opposite_end,
-                    ForceElementAxis::kLateral, 1000.0, 100.0}};
+                    ForceElementAxis::kLateral, {1000.0, 100.0}}};
             VehicleForcePlan plan(
                 *fixture.model, std::move(elements));
         },
@@ -1485,8 +1484,8 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithTranslationalElements({TranslationalSpringDamper{
                     "active_spring", fixture.reference_end,
-                    fixture.opposite_end, Eigen::Vector3d(-1.0, 2.0, 3.0),
-                    Eigen::Vector3d::Zero()}}));
+                    fixture.opposite_end, {Eigen::Vector3d(-1.0, 2.0, 3.0),
+                    Eigen::Vector3d::Zero()}}}));
         },
         "active_spring",
         "a negative translational stiffness is refused with the element name");
@@ -1496,7 +1495,7 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithRollElements({RollSpringDamperCouple{
                     "active_roll", fixture.reference_end,
-                    fixture.opposite_end, 1000.0, -1.0}}));
+                    fixture.opposite_end, {1000.0, -1.0}}}));
         },
         "a negative roll damping coefficient is refused");
     refuses(
@@ -1506,8 +1505,8 @@ void CheckPlanRefusals() {
                 WithClippedElements({SaturatedPiecewiseLinearDamper{
                     "active_curve", fixture.reference_end,
                     fixture.opposite_end, ForceElementAxis::kLateral,
-                    {SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
-                     SaturatedPiecewiseLinearDamperPoint{0.02, -10.0}}}}));
+                    {{SaturatedPiecewiseLinearDamperPoint{0.0, 0.0},
+                      SaturatedPiecewiseLinearDamperPoint{0.02, -10.0}}}}}));
         },
         "a negative force on the non-negative half of a damper curve is "
         "refused");
@@ -1517,9 +1516,9 @@ void CheckPlanRefusals() {
                 *fixture.model,
                 WithBushingElements({ReferenceFrameLinearBushing{
                     "active_bushing", fixture.reference_end,
-                    fixture.opposite_end, Eigen::Vector3d::Constant(1.0e8),
+                    fixture.opposite_end, {Eigen::Vector3d::Constant(1.0e8),
                     Eigen::Vector3d::Constant(100.0),
-                    Eigen::Vector3d(100.0, -1.0, 100.0)}}));
+                    Eigen::Vector3d(100.0, -1.0, 100.0)}}}));
         },
         "active_bushing",
         "a negative bushing coefficient is refused with the element name");

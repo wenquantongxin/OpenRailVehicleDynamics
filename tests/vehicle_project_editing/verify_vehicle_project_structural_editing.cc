@@ -102,8 +102,7 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
         .name = beside.name + "_parallel",
         .reference_frame_name = beside.reference_frame_name,
         .opposite_frame_name = beside.opposite_frame_name,
-        .stiffness_newtons_per_meter = beside.stiffness_newtons_per_meter,
-        .damping_newton_seconds_per_meter = beside.damping_newton_seconds_per_meter};
+        .parameters = beside.parameters};
     const ElementReference element{ElementKind::kTranslationalSpringDamper, added.name};
 
     const ElementReference created = RequireAccepted(
@@ -111,8 +110,9 @@ void VerifyAddingAForceElement(const ReferenceVehicle& gz18) {
             element.kind, element.name,
             {{"reference_frame_name", ReferencedElementName{added.reference_frame_name}},
              {"opposite_frame_name", ReferencedElementName{added.opposite_frame_name}},
-             {"stiffness_newtons_per_meter", added.stiffness_newtons_per_meter},
-             {"damping_newton_seconds_per_meter", added.damping_newton_seconds_per_meter}}),
+             {"stiffness_newtons_per_meter", added.parameters.stiffness_newtons_per_meter},
+             {"damping_newton_seconds_per_meter",
+              added.parameters.damping_newton_seconds_per_meter}}),
         "adding a GZ18 spring-damper");
     Require(created == element && session.revision() == 1 && session.can_undo(),
             "adding a spring-damper did not return it as one edit of one revision");
@@ -843,9 +843,9 @@ void VerifyBuildingAThirdAxle(const ReferenceVehicle& gz18) {
                 ElementKind::kTranslationalSpringDamper, third_side + "_primary_suspension",
                 {{"reference_frame_name", ReferencedElementName{bogie_frame}},
                  {"opposite_frame_name", ReferencedElementName{wheelset_frame}},
-                 {"stiffness_newtons_per_meter", suspension.stiffness_newtons_per_meter},
+                 {"stiffness_newtons_per_meter", suspension.parameters.stiffness_newtons_per_meter},
                  {"damping_newton_seconds_per_meter",
-                  suspension.damping_newton_seconds_per_meter}}),
+                  suspension.parameters.damping_newton_seconds_per_meter}}),
             "adding a primary suspension of the third axle");
     }
 
@@ -927,14 +927,14 @@ void VerifyCurve(const ReferenceVehicle& gz18) {
         Named(
             session.project().vehicle_definition.force_elements.saturated_piecewise_linear_dampers,
             damper.name)
-            .curve.empty(),
+            .parameters.curve.empty(),
         "a new saturated piecewise-linear damper does not start with an empty curve");
     editing_verification::RequireCheckRefusal(session.CheckMechanics(), "states an axis ''", damper);
     RequireAccepted(session.SetSubjectProperty(damper, "axis", PropertyToken{beside.axis}),
                     "choosing the new damper's direction");
     const MechanicalCheckReport refused = session.CheckMechanics();
     editing_verification::RequireCheckRefusal(refused, "needs at least two curve points", damper);
-    RequireAccepted(session.SetSubjectProperty(damper, "curve", beside.curve),
+    RequireAccepted(session.SetSubjectProperty(damper, "curve", beside.parameters.curve),
                     "setting the new damper's curve");
     RequireCheckPasses(session, "GZ18 with a new damper and its curve");
 }

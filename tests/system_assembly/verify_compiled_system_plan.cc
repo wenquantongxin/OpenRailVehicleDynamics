@@ -205,7 +205,7 @@ void CheckStateDerivativeWithoutBodyWrenches() {
     orvd::forces::VehicleForceElementCollection elements;
     elements.series_spring_viscous_dampers.push_back({
         "series", {model.world_frame()}, {anchor}, orvd::forces::ForceElementAxis::kLongitudinal,
-        8.0, 2.0});
+        {8.0, 2.0}});
     const orvd::forces::VehicleForcePlan vehicle(model, std::move(elements));
     const SystemAssemblyDescription description(model, {.vehicle = &vehicle});
     const SystemInstance system(description);
@@ -235,7 +235,7 @@ void CheckJointReactionAtCurrentSpringForce() {
     orvd::forces::VehicleForceElementCollection elements;
     elements.series_spring_viscous_dampers.push_back({
         "spring", {model.world_frame()}, {mount}, orvd::forces::ForceElementAxis::kLateral,
-        8.0, 2.0});
+        {8.0, 2.0}});
     const orvd::forces::VehicleForcePlan springs(model, std::move(elements));
     const SystemAssemblyDescription description(model, {.vehicle = &springs});
     const SystemInstance system(description);
@@ -293,10 +293,10 @@ void CheckGeneralizedForceBalanceOfASupportedArm() {
 
     orvd::forces::VehicleForceElementCollection elements;
     elements.translational_spring_dampers.push_back(
-        {"spring", {tip}, {anchor}, {0.0, 0.0, 500.0}, {0.0, 0.0, kDamping}});
+        {"spring", {tip}, {anchor}, {{0.0, 0.0, 500.0}, {0.0, 0.0, kDamping}}});
     elements.series_spring_viscous_dampers.push_back(
-        {"series", {tip}, {anchor}, orvd::forces::ForceElementAxis::kVertical, kSeriesStiffness,
-         kSeriesDamping});
+        {"series", {tip}, {anchor}, orvd::forces::ForceElementAxis::kVertical,
+         {kSeriesStiffness, kSeriesDamping}});
     const orvd::forces::VehicleForcePlan vehicle(model, std::move(elements));
     const orvd::forces::ActiveTorqueCouplePlan drive(model, {{"drive", "axis", "arm", "support"}});
     const SystemAssemblyDescription description(

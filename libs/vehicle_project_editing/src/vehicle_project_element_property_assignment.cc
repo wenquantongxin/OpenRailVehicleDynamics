@@ -36,7 +36,7 @@ bool AllFinite(const Eigen::Vector3d& vector) {
 bool AllFinite(const SaturatedPiecewiseLinearDamperCurve& curve) {
     return std::ranges::all_of(
         curve,
-        [](const configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition& point) {
+        [](const forces::SaturatedPiecewiseLinearDamperPoint& point) {
             return std::isfinite(point.relative_velocity_meters_per_second) &&
                    std::isfinite(point.force_newtons);
         });

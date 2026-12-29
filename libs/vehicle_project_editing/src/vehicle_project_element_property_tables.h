@@ -12,7 +12,6 @@
 #include <type_traits>
 #include <variant>
 
-#include "orvd/configuration/point_to_point_spring_definitions.h"
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
 #include "orvd/vehicle_project/vehicle_project.h"
@@ -157,14 +156,13 @@ inline constexpr ValueTokens<multibody_constraints::HeldRotation, 4> kHeldRotati
 // The fields of a saturated piecewise-linear damper curve's rows: every member
 // of a curve point, in declaration order.
 inline constexpr std::array kSaturatedPiecewiseLinearDamperCurveRowFields{
-    CurveRowField{"relative_velocity_meters_per_second",
-                  {"Relative velocity", "相对速度"},
-                  &configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition::
-                      relative_velocity_meters_per_second},
     CurveRowField{
-        "force_newtons",
-        {"Force", "力"},
-        &configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition::force_newtons},
+        "relative_velocity_meters_per_second",
+        {"Relative velocity", "相对速度"},
+        &forces::SaturatedPiecewiseLinearDamperPoint::relative_velocity_meters_per_second},
+    CurveRowField{"force_newtons",
+                  {"Force", "力"},
+                  &forces::SaturatedPiecewiseLinearDamperPoint::force_newtons},
 };
 
 // A member naming another element of `referenced_kinds`: required as a
@@ -396,15 +394,41 @@ constexpr auto PropertiesOfRecord(std::type_identity<configuration::VehicleWeldJ
     });
 }
 
+template <class Parameters>
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehicleTranslationalSpringDamperDefinition>) {
-    using Record = configuration::VehicleTranslationalSpringDamperDefinition;
+    std::type_identity<configuration::ForceElementDefinition<Parameters>>) {
+    using Record = configuration::ForceElementDefinition<Parameters>;
     return std::to_array<RecordProperty<Record>>({
         {"name", kNameTitle, &Record::name},
         {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
+         Reference(&Record::reference_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kForceEnd)},
         {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
+         Reference(&Record::opposite_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kForceEnd)},
+    });
+}
+
+template <class Parameters>
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::SingleAxisForceElementDefinition<Parameters>>) {
+    using Record = configuration::SingleAxisForceElementDefinition<Parameters>;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"reference_frame_name", kReferenceFrameTitle,
+         Reference(&Record::reference_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kForceEnd)},
+        {"opposite_frame_name", kOppositeFrameTitle,
+         Reference(&Record::opposite_frame_name, kReferencedFrame,
+                   configuration::FrameUse::kForceEnd)},
+        {"axis", {"Force direction", "作用方向"}, Token(&Record::axis, kForceElementAxisTokens)},
+    });
+}
+
+constexpr auto PropertiesOfRecord(
+    std::type_identity<forces::TranslationalSpringDamperParameters>) {
+    using Record = forces::TranslationalSpringDamperParameters;
+    return std::to_array<RecordProperty<Record>>({
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},
          &Record::stiffness_newtons_per_meter},
@@ -466,14 +490,9 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehicleRollSpringDamperCoupleDefinition>) {
-    using Record = configuration::VehicleRollSpringDamperCoupleDefinition;
+    std::type_identity<forces::RollSpringDamperCoupleParameters>) {
+    using Record = forces::RollSpringDamperCoupleParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"stiffness_newton_meters_per_radian",
          {"Torsional stiffness", "扭转刚度"},
          &Record::stiffness_newton_meters_per_radian},
@@ -484,15 +503,9 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehicleSeriesSpringViscousDamperDefinition>) {
-    using Record = configuration::VehicleSeriesSpringViscousDamperDefinition;
+    std::type_identity<forces::SeriesSpringViscousDamperParameters>) {
+    using Record = forces::SeriesSpringViscousDamperParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"axis", {"Force direction", "作用方向"}, Token(&Record::axis, kForceElementAxisTokens)},
         {"series_stiffness_newtons_per_meter",
          {"Spring stiffness", "弹簧刚度"},
          &Record::series_stiffness_newtons_per_meter},
@@ -503,14 +516,9 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehiclePointToPointSeriesSpringBilinearDamperDefinition>) {
-    using Record = configuration::VehiclePointToPointSeriesSpringBilinearDamperDefinition;
+    std::type_identity<forces::PointToPointSeriesSpringBilinearDamperParameters>) {
+    using Record = forces::PointToPointSeriesSpringBilinearDamperParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"series_stiffness_newtons_per_meter",
          {"Spring stiffness", "弹簧刚度"},
          &Record::series_stiffness_newtons_per_meter},
@@ -525,28 +533,17 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehicleSaturatedPiecewiseLinearDamperDefinition>) {
-    using Record = configuration::VehicleSaturatedPiecewiseLinearDamperDefinition;
+    std::type_identity<forces::SaturatedPiecewiseLinearDamperParameters>) {
+    using Record = forces::SaturatedPiecewiseLinearDamperParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"axis", {"Force direction", "作用方向"}, Token(&Record::axis, kForceElementAxisTokens)},
         {"curve", {"Force–velocity curve", "力–速度曲线"}, &Record::curve},
     });
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::VehicleReferenceFrameLinearBushingDefinition>) {
-    using Record = configuration::VehicleReferenceFrameLinearBushingDefinition;
+    std::type_identity<forces::ReferenceFrameLinearBushingParameters>) {
+    using Record = forces::ReferenceFrameLinearBushingParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"translational_stiffness_newtons_per_meter",
          {"Translational stiffness", "平动刚度"},
          &Record::translational_stiffness_newtons_per_meter},
@@ -560,14 +557,9 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::PointToPointLinearSpringDamperDefinition>) {
-    using Record = configuration::PointToPointLinearSpringDamperDefinition;
+    std::type_identity<forces::PointToPointLinearSpringDamperParameters>) {
+    using Record = forces::PointToPointLinearSpringDamperParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"nominal_length_meters", {"Nominal length", "名义长度"}, &Record::nominal_length_meters},
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},
@@ -579,14 +571,9 @@ constexpr auto PropertiesOfRecord(
 }
 
 constexpr auto PropertiesOfRecord(
-    std::type_identity<configuration::PointToPointHystereticSpringDefinition>) {
-    using Record = configuration::PointToPointHystereticSpringDefinition;
+    std::type_identity<forces::PointToPointHystereticSpringParameters>) {
+    using Record = forces::PointToPointHystereticSpringParameters;
     return std::to_array<RecordProperty<Record>>({
-        {"name", kNameTitle, &Record::name},
-        {"reference_frame_name", kReferenceFrameTitle,
-         Reference(&Record::reference_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
-        {"opposite_frame_name", kOppositeFrameTitle,
-         Reference(&Record::opposite_frame_name, kReferencedFrame, configuration::FrameUse::kForceEnd)},
         {"nominal_length_meters", {"Nominal length", "名义长度"}, &Record::nominal_length_meters},
         {"stiffness_newtons_per_meter",
          {"Stiffness", "刚度"},
@@ -892,7 +879,7 @@ inline constexpr auto kRecordProperties = PropertiesOfRecord(std::type_identity<
 template <typename Kind, typename State, typename Record, typename Visit>
 void VisitPropertyRecords(State* state, const std::string& initial_name, Record& record, Visit visit) {
     visit(record);
-    if constexpr (std::is_same_v<std::remove_cv_t<Record>, forces::TyreRoadContactDefinition>)
+    if constexpr (requires { record.parameters; })
         visit(record.parameters);
     if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
         if (state && Kind::HasInitialRecord(record)) {

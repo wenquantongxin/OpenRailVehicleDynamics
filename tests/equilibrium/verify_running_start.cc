@@ -352,7 +352,7 @@ void CheckElasticDrive(const std::filesystem::path& root) {
             {.name = "rubber" + end,
              .reference_frame_name = "hub" + end,
              .opposite_frame_name = "ring" + end,
-             .stiffness_newtons_per_meter = {1e6, 0.0, 1e6}});
+             .parameters = {.stiffness_newtons_per_meter = {1e6, 0.0, 1e6}}});
         block.translational_spring_dampers.push_back({"rubber" + end, Vector3d::Zero()});
     }
     auto start = input;
@@ -560,7 +560,7 @@ void CheckWorkedSeriesElements(const std::filesystem::path& root) {
     };
     auto along = wheelset_and_post(0.0);
     along.blocks.front().mechanics.force_elements.series_spring_viscous_dampers.push_back(
-        {"drag", "post", "axle", "longitudinal", stiffness, damping});
+        {"drag", "post", "axle", "longitudinal", {stiffness, damping}});
     const auto start = SolveRunningStart(along, kSpeed);
     ExpectNear(start.blocks.front()
                    .series_spring_viscous_dampers.front()
@@ -571,7 +571,7 @@ void CheckWorkedSeriesElements(const std::filesystem::path& root) {
             auto between = wheelset_and_post(ahead);
             auto& mechanics = between.blocks.front().mechanics;
             mechanics.force_elements.point_to_point_series_spring_bilinear_dampers.push_back(
-                {"drag", "post", "axle", stiffness, damping, knee, beyond});
+                {"drag", "post", "axle", {stiffness, damping, knee, beyond}});
             const auto found = SolveRunningStart(between, speed);
             const double pull =
                 speed < knee / damping ? damping * speed : knee + beyond * (speed - knee / damping);

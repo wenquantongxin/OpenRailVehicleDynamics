@@ -15,7 +15,6 @@
 namespace orvd::forces {
 namespace {
 
-using internal::VisitForceElementFamilies;
 using multibody_model::AppliedBodyWrench;
 using multibody_model::FrameHandle;
 using multibody_model::MultibodyEvaluationContext;
@@ -122,17 +121,18 @@ std::string ElementDescription(std::string_view family, std::size_t index,
 
 void ValidateSaturatedDamperCurve(
     const SaturatedPiecewiseLinearDamper& element, const std::string& what) {
-    if (element.curve.size() < 2) {
+    const auto& curve = element.parameters.curve;
+    if (curve.size() < 2) {
         Reject(what + " needs at least two curve points");
     }
-    if (element.curve.front().relative_velocity_meters_per_second != 0.0 ||
-        element.curve.front().force_newtons != 0.0) {
+    if (curve.front().relative_velocity_meters_per_second != 0.0 ||
+        curve.front().force_newtons != 0.0) {
         Reject(what +
                " must start at the origin; the curve states the non-negative "
                "half and the other half is its odd reflection");
     }
-    for (std::size_t point = 0; point < element.curve.size(); ++point) {
-        const auto& current = element.curve[point];
+    for (std::size_t point = 0; point < curve.size(); ++point) {
+        const auto& current = curve[point];
         if (!std::isfinite(current.relative_velocity_meters_per_second) ||
             !std::isfinite(current.force_newtons)) {
             Reject(what + " has a curve point that is not finite");
@@ -145,7 +145,7 @@ void ValidateSaturatedDamperCurve(
         if (point == 0) {
             continue;
         }
-        const auto& previous = element.curve[point - 1];
+        const auto& previous = curve[point - 1];
         if (!(current.relative_velocity_meters_per_second >
               previous.relative_velocity_meters_per_second)) {
             Reject(what +
@@ -160,7 +160,7 @@ double EvaluateValidatedSaturatedDamperCurve(
     double relative_velocity_meters_per_second) {
     const double sign = relative_velocity_meters_per_second < 0.0 ? -1.0 : 1.0;
     const double speed = std::abs(relative_velocity_meters_per_second);
-    const auto& curve = damper.curve;
+    const auto& curve = damper.parameters.curve;
     if (speed >= curve.back().relative_velocity_meters_per_second) {
         return sign * curve.back().force_newtons;
     }
@@ -181,27 +181,29 @@ double EvaluateValidatedSaturatedDamperCurve(
 }
 
 double InverseBilinearDamping(
-    const PointToPointSeriesSpringBilinearDamper& element, double force) {
+    const PointToPointSeriesSpringBilinearDamperParameters& parameters, double force) {
     const double magnitude = std::abs(force);
-    if (magnitude <= element.knee_force_newtons) {
-        return force / element.damping_below_knee_newton_seconds_per_meter;
+    if (magnitude <= parameters.knee_force_newtons) {
+        return force / parameters.damping_below_knee_newton_seconds_per_meter;
     }
     return std::copysign(
-        element.knee_force_newtons /
-                element.damping_below_knee_newton_seconds_per_meter +
-            (magnitude - element.knee_force_newtons) /
-                element.damping_above_knee_newton_seconds_per_meter,
+        parameters.knee_force_newtons / parameters.damping_below_knee_newton_seconds_per_meter +
+            (magnitude - parameters.knee_force_newtons) /
+                parameters.damping_above_knee_newton_seconds_per_meter,
         force);
 }
 
-double BilinearDamping(const PointToPointSeriesSpringBilinearDamper& element, double velocity) {
+double BilinearDamping(const PointToPointSeriesSpringBilinearDamperParameters& parameters,
+                       double velocity) {
     const double speed = std::abs(velocity);
     const double knee_speed =
-        element.knee_force_newtons / element.damping_below_knee_newton_seconds_per_meter;
-    if (speed <= knee_speed) return element.damping_below_knee_newton_seconds_per_meter * velocity;
+        parameters.knee_force_newtons / parameters.damping_below_knee_newton_seconds_per_meter;
+    if (speed <= knee_speed) {
+        return parameters.damping_below_knee_newton_seconds_per_meter * velocity;
+    }
     return std::copysign(
-        element.knee_force_newtons +
-            element.damping_above_knee_newton_seconds_per_meter * (speed - knee_speed),
+        parameters.knee_force_newtons +
+            parameters.damping_above_knee_newton_seconds_per_meter * (speed - knee_speed),
         velocity);
 }
 
@@ -223,56 +225,61 @@ PointToPointMotion CalcPointToPointMotion(const RelativeMotion& motion, std::str
 
 PointToPointLinearSpringDamperObservation EvaluateLinearPointToPoint(
     const PointToPointLinearSpringDamper& element, const RelativeMotion& motion) {
+    const auto& parameters = element.parameters;
     const auto [length, rate] = CalcPointToPointMotion(motion, element.name);
     const double spring =
-        element.stiffness_newtons_per_meter * (length - element.nominal_length_meters);
-    const double damping = element.damping_newton_seconds_per_meter * rate;
+        parameters.stiffness_newtons_per_meter * (length - parameters.nominal_length_meters);
+    const double damping = parameters.damping_newton_seconds_per_meter * rate;
     return {length, rate, spring, damping, spring + damping};
 }
 
 PointToPointHystereticSpringObservation EvaluateHystereticPointToPoint(
     const PointToPointHystereticSpring& element, double nominal_force,
     const RelativeMotion& motion) {
+    const auto& parameters = element.parameters;
     const auto [length, rate] = CalcPointToPointMotion(motion, element.name);
     const double spring =
-        element.stiffness_newtons_per_meter * (length - element.nominal_length_meters) +
+        parameters.stiffness_newtons_per_meter * (length - parameters.nominal_length_meters) +
         nominal_force;
     const double hysteresis =
-        element.hysteresis_ratio * std::abs(spring) *
-        std::clamp(rate / element.hysteresis_transition_speed_meters_per_second, -1.0, 1.0);
+        parameters.hysteresis_ratio * std::abs(spring) *
+        std::clamp(rate / parameters.hysteresis_transition_speed_meters_per_second, -1.0, 1.0);
     return {length, rate, spring, hysteresis, spring + hysteresis};
 }
 
 void RequireValidParameters(const TranslationalSpringDamper& element, const std::string& what) {
-    RequirePassive(element.stiffness_newtons_per_meter, what + " stiffness");
-    RequirePassive(element.damping_newton_seconds_per_meter, what + " damping");
+    const auto& parameters = element.parameters;
+    RequirePassive(parameters.stiffness_newtons_per_meter, what + " stiffness");
+    RequirePassive(parameters.damping_newton_seconds_per_meter, what + " damping");
 }
 
 void RequireValidParameters(const RollSpringDamperCouple& element, const std::string& what) {
-    if (!std::isfinite(element.stiffness_newton_meters_per_radian) ||
-        element.stiffness_newton_meters_per_radian < 0.0 ||
-        !std::isfinite(element.damping_newton_meter_seconds_per_radian) ||
-        element.damping_newton_meter_seconds_per_radian < 0.0) {
+    const auto& parameters = element.parameters;
+    if (!std::isfinite(parameters.stiffness_newton_meters_per_radian) ||
+        parameters.stiffness_newton_meters_per_radian < 0.0 ||
+        !std::isfinite(parameters.damping_newton_meter_seconds_per_radian) ||
+        parameters.damping_newton_meter_seconds_per_radian < 0.0) {
         Reject(what + " needs finite non-negative stiffness and damping");
     }
 }
 
 void RequireValidParameters(const SeriesSpringViscousDamper& element, const std::string& what) {
+    const auto& parameters = element.parameters;
     (void)AxisIndex(element.axis);
     // Either constant at zero leaves the constitutive law without a time
     // constant: the element would be algebraic, and belongs to a different
     // family and to no state component.
-    if (!(element.series_stiffness_newtons_per_meter > 0.0) ||
-        !std::isfinite(element.series_stiffness_newtons_per_meter) ||
-        !(element.series_damping_newton_seconds_per_meter > 0.0) ||
-        !std::isfinite(element.series_damping_newton_seconds_per_meter)) {
+    if (!(parameters.series_stiffness_newtons_per_meter > 0.0) ||
+        !std::isfinite(parameters.series_stiffness_newtons_per_meter) ||
+        !(parameters.series_damping_newton_seconds_per_meter > 0.0) ||
+        !std::isfinite(parameters.series_damping_newton_seconds_per_meter)) {
         Reject(what +
                " needs a finite positive series stiffness and damping; with "
                "either at zero it is an algebraic element and carries no "
                "state");
     }
-    if (!std::isfinite(element.series_stiffness_newtons_per_meter /
-                       element.series_damping_newton_seconds_per_meter)) {
+    if (!std::isfinite(parameters.series_stiffness_newtons_per_meter /
+                       parameters.series_damping_newton_seconds_per_meter)) {
         Reject(what +
                " has stiffness divided by damping outside the finite "
                "binary64 range");
@@ -281,10 +288,11 @@ void RequireValidParameters(const SeriesSpringViscousDamper& element, const std:
 
 void RequireValidParameters(const PointToPointSeriesSpringBilinearDamper& element,
                             const std::string& what) {
-    const double stiffness = element.series_stiffness_newtons_per_meter;
-    const double inner_damping = element.damping_below_knee_newton_seconds_per_meter;
-    const double knee_force = element.knee_force_newtons;
-    const double outer_damping = element.damping_above_knee_newton_seconds_per_meter;
+    const auto& parameters = element.parameters;
+    const double stiffness = parameters.series_stiffness_newtons_per_meter;
+    const double inner_damping = parameters.damping_below_knee_newton_seconds_per_meter;
+    const double knee_force = parameters.knee_force_newtons;
+    const double outer_damping = parameters.damping_above_knee_newton_seconds_per_meter;
     for (const double value : {stiffness, inner_damping, knee_force, outer_damping}) {
         if (!(value > 0.0) || !std::isfinite(value)) {
             Reject(what + " needs four finite positive constants");
@@ -300,11 +308,13 @@ void RequireValidParameters(const PointToPointSeriesSpringBilinearDamper& elemen
 
 void RequireValidParameters(const PointToPointLinearSpringDamper& element,
                             const std::string& what) {
-    if (!(element.nominal_length_meters > 0.0) || !std::isfinite(element.nominal_length_meters) ||
-        !std::isfinite(element.stiffness_newtons_per_meter) ||
-        element.stiffness_newtons_per_meter < 0.0 ||
-        !std::isfinite(element.damping_newton_seconds_per_meter) ||
-        element.damping_newton_seconds_per_meter < 0.0) {
+    const auto& parameters = element.parameters;
+    if (!(parameters.nominal_length_meters > 0.0) ||
+        !std::isfinite(parameters.nominal_length_meters) ||
+        !std::isfinite(parameters.stiffness_newtons_per_meter) ||
+        parameters.stiffness_newtons_per_meter < 0.0 ||
+        !std::isfinite(parameters.damping_newton_seconds_per_meter) ||
+        parameters.damping_newton_seconds_per_meter < 0.0) {
         Reject(what +
                " needs finite positive nominal length and finite "
                "non-negative stiffness and damping");
@@ -312,12 +322,15 @@ void RequireValidParameters(const PointToPointLinearSpringDamper& element,
 }
 
 void RequireValidParameters(const PointToPointHystereticSpring& element, const std::string& what) {
-    if (!(element.nominal_length_meters > 0.0) || !std::isfinite(element.nominal_length_meters) ||
-        !std::isfinite(element.stiffness_newtons_per_meter) ||
-        element.stiffness_newtons_per_meter < 0.0 || !std::isfinite(element.hysteresis_ratio) ||
-        element.hysteresis_ratio < 0.0 || element.hysteresis_ratio > 1.0 ||
-        !(element.hysteresis_transition_speed_meters_per_second > 0.0) ||
-        !std::isfinite(element.hysteresis_transition_speed_meters_per_second)) {
+    const auto& parameters = element.parameters;
+    if (!(parameters.nominal_length_meters > 0.0) ||
+        !std::isfinite(parameters.nominal_length_meters) ||
+        !std::isfinite(parameters.stiffness_newtons_per_meter) ||
+        parameters.stiffness_newtons_per_meter < 0.0 ||
+        !std::isfinite(parameters.hysteresis_ratio) || parameters.hysteresis_ratio < 0.0 ||
+        parameters.hysteresis_ratio > 1.0 ||
+        !(parameters.hysteresis_transition_speed_meters_per_second > 0.0) ||
+        !std::isfinite(parameters.hysteresis_transition_speed_meters_per_second)) {
         Reject(what +
                " needs finite positive nominal length and transition speed, "
                "non-negative stiffness and hysteresis ratio in [0, 1]");
@@ -331,11 +344,12 @@ void RequireValidParameters(const SaturatedPiecewiseLinearDamper& element,
 }
 
 void RequireValidParameters(const ReferenceFrameLinearBushing& element, const std::string& what) {
-    RequirePassive(element.rotational_damping_newton_meter_seconds_per_radian,
+    const auto& parameters = element.parameters;
+    RequirePassive(parameters.rotational_damping_newton_meter_seconds_per_radian,
                    what + " rotational damping");
-    RequirePassive(element.translational_stiffness_newtons_per_meter,
+    RequirePassive(parameters.translational_stiffness_newtons_per_meter,
                    what + " translational stiffness");
-    RequirePassive(element.translational_damping_newton_seconds_per_meter,
+    RequirePassive(parameters.translational_damping_newton_seconds_per_meter,
                    what + " translational damping");
 }
 
@@ -363,26 +377,28 @@ struct SeriesForce {
 
 ReferenceForce CalcForce(const TranslationalSpringDamper& element, const RelativeMotion& motion,
                          const Eigen::Vector3d& nominal_force) {
+    const auto& parameters = element.parameters;
     // The opposite end moving away from the reference end in the reference
     // frame's own axes stretches the element, and the force on the
     // reference end follows it: the element pulls its reference end toward
     // the opposite one.
-    return {element.stiffness_newtons_per_meter.cwiseProduct(
+    return {parameters.stiffness_newtons_per_meter.cwiseProduct(
                 motion.displacement_in_reference_frame_meters) +
-            element.damping_newton_seconds_per_meter.cwiseProduct(
+            parameters.damping_newton_seconds_per_meter.cwiseProduct(
                 motion.velocity_in_reference_frame_meters_per_second) +
             nominal_force};
 }
 
 PureCouple CalcForce(const RollSpringDamperCouple& element, const RelativeMotion& motion) {
+    const auto& parameters = element.parameters;
     // The linear roll coordinate is the (2,1) entry of the relative
     // rotation in Eigen's zero-based indexing — the third row, second
     // column — which is sin(roll) for a pure roll and equals the roll angle
     // to first order.
     const double roll = motion.rotation_of_opposite_in_reference(2, 1);
     const double roll_rate = motion.angular_velocity_in_reference_frame_radians_per_second.x();
-    const double moment = element.stiffness_newton_meters_per_radian * roll +
-                          element.damping_newton_meter_seconds_per_radian * roll_rate;
+    const double moment = parameters.stiffness_newton_meters_per_radian * roll +
+                          parameters.damping_newton_meter_seconds_per_radian * roll_rate;
     // A moment about the reference frame's own first axis, taken to the
     // world. It is already a moment in physical space; no attitude map is
     // involved.
@@ -391,14 +407,15 @@ PureCouple CalcForce(const RollSpringDamperCouple& element, const RelativeMotion
 
 SeriesForce<ReferenceForce> CalcForce(const SeriesSpringViscousDamper& element,
                                       const RelativeMotion& motion, double force) {
+    const auto& parameters = element.parameters;
     const int axis = AxisIndex(element.axis);
     const double velocity = motion.velocity_in_reference_frame_meters_per_second[axis];
     // dF/dt = K v - (K/C) F. The state is the force itself, because the
     // spring and the damper share it while their deflections differ.
     const double series_force_derivative =
-        element.series_stiffness_newtons_per_meter * velocity -
-        (element.series_stiffness_newtons_per_meter /
-         element.series_damping_newton_seconds_per_meter) * force;
+        parameters.series_stiffness_newtons_per_meter * velocity -
+        (parameters.series_stiffness_newtons_per_meter /
+         parameters.series_damping_newton_seconds_per_meter) * force;
     Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
     force_in_reference[axis] = force;
     return {{force_in_reference}, series_force_derivative};
@@ -408,8 +425,10 @@ SeriesForce<LineForce> CalcForce(const PointToPointSeriesSpringBilinearDamper& e
                                 const RelativeMotion& motion, double force) {
     const auto [length, length_rate] = CalcPointToPointMotion(motion, element.name);
     const Eigen::Vector3d direction_in_world = motion.displacement_in_world_meters / length;
-    const double series_force_derivative = element.series_stiffness_newtons_per_meter *
-                                           (length_rate - InverseBilinearDamping(element, force));
+    const auto& parameters = element.parameters;
+    const double series_force_derivative =
+        parameters.series_stiffness_newtons_per_meter *
+        (length_rate - InverseBilinearDamping(parameters, force));
     return {{force * direction_in_world}, series_force_derivative};
 }
 
@@ -436,42 +455,43 @@ ReferenceForce CalcForce(const SaturatedPiecewiseLinearDamper& element,
 }
 
 ForceAndCouple CalcForce(const ReferenceFrameLinearBushing& element, const RelativeMotion& motion) {
-    const auto& stiffness = element.translational_stiffness_newtons_per_meter;
-    const auto& damping = element.translational_damping_newton_seconds_per_meter;
+    const auto& parameters = element.parameters;
+    const auto& stiffness = parameters.translational_stiffness_newtons_per_meter;
+    const auto& damping = parameters.translational_damping_newton_seconds_per_meter;
     const Eigen::Vector3d force =
         stiffness.cwiseProduct(motion.displacement_in_reference_frame_meters) +
         damping.cwiseProduct(motion.velocity_in_reference_frame_meters_per_second);
     const Eigen::Vector3d moment =
         motion.rotation_of_reference_in_world *
-        element.rotational_damping_newton_meter_seconds_per_radian.cwiseProduct(
+        parameters.rotational_damping_newton_meter_seconds_per_radian.cwiseProduct(
             motion.angular_velocity_in_reference_frame_radians_per_second);
     return {force, moment};
 }
 
 double SteadyForce(const SeriesSpringViscousDamper& element, const RelativeMotion& motion) {
-    return element.series_damping_newton_seconds_per_meter *
+    return element.parameters.series_damping_newton_seconds_per_meter *
            motion.velocity_in_reference_frame_meters_per_second[AxisIndex(element.axis)];
 }
 
 double SteadyForce(const PointToPointSeriesSpringBilinearDamper& element,
                    const RelativeMotion& motion) {
     const auto line = CalcPointToPointMotion(motion, element.name);
-    return BilinearDamping(element, line.length_rate_meters_per_second);
+    return BilinearDamping(element.parameters, line.length_rate_meters_per_second);
 }
 
 template <class Element>
 int FindOrdinal(const VehicleForceElementCollection& collection, std::string_view name) {
     int ordinal = 0;
-    VisitForceElementFamilies(collection, [&]<class FamilyElement>(
-                                              const std::vector<FamilyElement>& elements,
-                                              auto family) {
+    const auto find = [&]<class FamilyElement>(const std::vector<FamilyElement>& elements,
+                                               auto family) {
         if constexpr (std::same_as<Element, FamilyElement>) {
             const auto found = std::ranges::find(elements, name, &FamilyElement::name);
             if (found == elements.end())
                 Reject("no " + std::string(family.name) + " is named '" + std::string(name) + "'");
             ordinal = static_cast<int>(found - elements.begin());
         }
-    });
+    };
+    VisitForceElementFamilies(find, collection);
     return ordinal;
 }
 
@@ -486,7 +506,7 @@ VehicleForcePlan::VehicleForcePlan(
     }
     const auto validation_context = model.CreateDefaultContext();
     std::unordered_set<std::string> names;
-    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+    const auto validate = [&](const auto& elements, auto family) {
         for (std::size_t index = 0; index < elements.size(); ++index) {
             const auto& element = elements[index];
             const std::string what = ElementDescription(family.name, index, element.name);
@@ -502,7 +522,8 @@ VehicleForcePlan::VehicleForcePlan(
                 throw ForceElementValidationError(element.name, error.what());
             }
         }
-    });
+    };
+    VisitForceElementFamilies(validate, elements_);
 }
 
 int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(std::string_view name) const {
@@ -624,13 +645,13 @@ Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
         }
     };
     for (const auto& element : elements_.translational_spring_dampers) {
-        along_axes(element, element.stiffness_newtons_per_meter);
+        along_axes(element, element.parameters.stiffness_newtons_per_meter);
     }
     for (const auto& element : elements_.reference_frame_linear_bushings) {
-        along_axes(element, element.translational_stiffness_newtons_per_meter);
+        along_axes(element, element.parameters.translational_stiffness_newtons_per_meter);
     }
     const auto along_line = [&](const auto& element) {
-        if (element.stiffness_newtons_per_meter > 0.0) {
+        if (element.parameters.stiffness_newtons_per_meter > 0.0) {
             const auto motion = motion_of(element);
             const double length = CalcPointToPointMotion(motion, element.name).length_meters;
             rates.row(row++) = (motion.displacement_in_world_meters / length).transpose() *
@@ -644,7 +665,7 @@ Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
         along_line(element);
     }
     for (const auto& element : elements_.roll_spring_damper_couples) {
-        if (element.stiffness_newton_meters_per_radian > 0.0) {
+        if (element.parameters.stiffness_newton_meters_per_radian > 0.0) {
             // The spring measures z_ref dot y_opp. The damper reads relative angular speed.
             const auto motion = motion_of(element);
             const auto& reference = motion.rotation_of_reference_in_world;
@@ -661,14 +682,15 @@ Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(
     const MultibodyEvaluationContext& context) const {
     Eigen::VectorXd forces(series_spring_damper_force_state_count());
     Eigen::Index state_index = 0;
-    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+    const auto steady_forces = [&](const auto& elements, auto family) {
         if constexpr (family.kSeriesForceStates == 1) {
             for (const auto& element : elements) {
                 forces[state_index++] = SteadyForce(element, CalcRelativeMotion(
                     *model_, context, element.reference_end, element.opposite_end));
             }
         }
-    });
+    };
+    VisitForceElementFamilies(steady_forces, elements_);
     return forces;
 }
 
@@ -730,7 +752,7 @@ void VehicleForcePlan::CalcAppliedForces(
     };
 
     Eigen::Index nominal_index = 0, state_index = 0;
-    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+    const auto apply_forces = [&](const auto& elements, auto family) {
         constexpr int nominal_components = family.kNominalForceComponents;
         for (const auto& element : elements) {
             const auto motion = CalcRelativeMotion(
@@ -750,7 +772,8 @@ void VehicleForcePlan::CalcAppliedForces(
             }
             nominal_index += nominal_components;
         }
-    });
+    };
+    VisitForceElementFamilies(apply_forces, elements_);
 }
 
 }  // namespace orvd::forces

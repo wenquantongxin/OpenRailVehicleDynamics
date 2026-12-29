@@ -77,8 +77,8 @@ DeclaredVehicle MakeThreeAxleBogie() {
             {.name = "suspension_" + std::to_string(axle_index),
              .reference_frame_name = "bogie",
              .opposite_frame_name = wheelset,
-             .stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1.0e6),
-             .damping_newton_seconds_per_meter = Eigen::Vector3d::Constant(1.0e4)});
+             .parameters = {.stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1.0e6),
+                            .damping_newton_seconds_per_meter = Eigen::Vector3d::Constant(1.0e4)}});
         result.contact.carriers.push_back({carrier, wheelset, Eigen::Matrix3d::Identity()});
         result.contact.interfaces.push_back(
             {wheelset + ".right", carrier, wheelset, WheelSide::kRight, std::nullopt});
@@ -286,8 +286,8 @@ void VerifyJointAndForceLoops() {
         {.name = "cross_branch_spring",
          .reference_frame_name = "left_link",
          .opposite_frame_name = "right_link",
-         .stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1.0e6),
-         .damping_newton_seconds_per_meter = Eigen::Vector3d::Constant(1.0e4)});
+         .parameters = {.stiffness_newtons_per_meter = Eigen::Vector3d::Constant(1.0e6),
+                        .damping_newton_seconds_per_meter = Eigen::Vector3d::Constant(1.0e4)}});
     const auto system = RequireDeclarationAndAssembly(branched);
     Require(system->force_plan().translational_spring_damper_count() == 4,
             "cross-branch force was not retained in the force plan");

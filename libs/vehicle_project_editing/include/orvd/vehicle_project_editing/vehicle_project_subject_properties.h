@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/forces/vehicle_force_elements.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 #include "orvd/vehicle_project_editing/vehicle_project_property_subjects.h"
 #include "orvd/vehicle_project_editing/vehicle_project_titles_in_english_and_chinese.h"
@@ -131,7 +132,7 @@ struct PropertyOrientation {
 
 // The non-negative half of a saturated piecewise-linear damper's odd curve.
 using SaturatedPiecewiseLinearDamperCurve =
-    std::vector<configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition>;
+    std::vector<forces::SaturatedPiecewiseLinearDamperPoint>;
 
 // Ordered pairs of a joint reference and a coefficient.
 using ReferenceNumberRows =
@@ -157,7 +158,7 @@ struct PropertyTitle {
 struct CurveRowField {
     std::string_view name;
     PropertyTitle title;
-    double configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition::* member;
+    double forces::SaturatedPiecewiseLinearDamperPoint::* member;
 };
 
 struct PropertyDescription {

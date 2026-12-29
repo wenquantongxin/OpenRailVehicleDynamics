@@ -87,7 +87,7 @@ void CheckFourLeggedBlock() {
     // to be found, and of what plays no part at rest, change nothing.
     auto& block = input.blocks.front();
     block.mechanics.force_elements.series_spring_viscous_dampers.push_back(
-        {"series", "leg0", "foot0", "vertical", 1e6, 1e4});
+        {"series", "leg0", "foot0", "vertical", {1e6, 1e4}});
     auto& state = std::get<cfg::WorldBodyInitialState>(block.free_bodies.front());
     state.world_pose.position_meters.z() = 0.002;
     const auto lower = SolvePreload(input);
@@ -144,7 +144,7 @@ void CheckGivenForce() {
     auto input = BlockOnSprings(mass, Vector3d::Zero(), {Vector3d::Zero()});
     auto& block = input.blocks.front();
     auto guide = VerticalSpring("guide", "leg0", "foot0");
-    guide.stiffness_newtons_per_meter = {1e6, 0.0, 0.0};
+    guide.parameters.stiffness_newtons_per_meter = {1e6, 0.0, 0.0};
     block.mechanics.force_elements.translational_spring_dampers.push_back(guide);
     block.translational_spring_dampers = {{"spring0", {push, 0.0, 7.0}}, {"guide", {9.0, 0.0, 0.0}}};
     const auto solution = SolvePreload(input);
@@ -167,9 +167,9 @@ void CheckHystereticSprings() {
     block.mechanics.fixed_frames.push_back({"hung/above", "world", {0.0, 0.0, -2.0}});
     // Between the instances as a coupler is, and within one.
     block.mechanics.force_elements.point_to_point_hysteretic_springs.push_back(
-        {"hung/inner", "hung/block", "hung/above", 1.5, 600.0, 0.25, 1e-3});
+        {"hung/inner", "hung/block", "hung/above", {1.5, 600.0, 0.25, 1e-3}});
     input.connections.force_elements.point_to_point_hysteretic_springs.push_back(
-        {"outer", "hung/above", "hung/block", 1.5, 600.0, 0.25, 1e-3});
+        {"outer", "hung/above", "hung/block", {1.5, 600.0, 0.25, 1e-3}});
     const auto tension = [](const PreloadSolution& solution, const std::string& element) {
         return std::ranges::find(solution.input.blocks.front().point_to_point_hysteretic_springs,
                                  element,
@@ -194,7 +194,7 @@ void CheckHystereticSprings() {
                "the other spring carries the rest");
 
     input.connections.force_elements.point_to_point_hysteretic_springs.front()
-        .stiffness_newtons_per_meter = 0.0;
+        .parameters.stiffness_newtons_per_meter = 0.0;
     stated.back().kept_by_preload = false;
     solution = SolvePreload(input);
     Expect(Held(solution) && tension(solution, "outer") == 40.0,
@@ -348,7 +348,7 @@ void CheckLoadedBlock() {
     // Closing a 20 micrometre gap along the line of centres moves the lighter
     // block by 15 micrometres. The first spring then pulls back with 15 N.
     block.mechanics.force_elements.translational_spring_dampers.front()
-        .stiffness_newtons_per_meter.x() = 1e6;
+        .parameters.stiffness_newtons_per_meter.x() = 1e6;
     auto& load = std::get<cfg::WorldBodyInitialState>(block.free_bodies.back());
     load.world_pose.position_meters.x() += 2e-5;
     load.origin_velocity_in_world_meters_per_second.x() = 1.0;

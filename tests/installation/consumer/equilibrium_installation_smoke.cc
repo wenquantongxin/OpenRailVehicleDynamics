@@ -19,7 +19,7 @@ int main() {
         {.name = "spring",
          .reference_frame_name = "block",
          .opposite_frame_name = "world",
-         .stiffness_newtons_per_meter = {0.0, 0.0, 1e4}});
+         .parameters = {.stiffness_newtons_per_meter = {0.0, 0.0, 1e4}}});
     block.free_bodies.push_back(orvd::configuration::WorldBodyInitialState{
         {"block"}, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
     block.translational_spring_dampers.push_back({"spring", Eigen::Vector3d::Zero()});

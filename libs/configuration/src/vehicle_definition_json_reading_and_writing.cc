@@ -198,9 +198,9 @@ VehicleTranslationalSpringDamperDefinition ParseTranslationalSpringDamper(const 
     const ForceElementEnds ends = ParseEnds(value, path);
     element.reference_frame_name = ends.reference_frame_name;
     element.opposite_frame_name = ends.opposite_frame_name;
-    element.stiffness_newtons_per_meter = RequireVector(value.at("stiffness_newtons_per_meter"),
-                                                        path + ".stiffness_newtons_per_meter");
-    element.damping_newton_seconds_per_meter = RequireVector(
+    element.parameters.stiffness_newtons_per_meter = RequireVector(
+        value.at("stiffness_newtons_per_meter"), path + ".stiffness_newtons_per_meter");
+    element.parameters.damping_newton_seconds_per_meter = RequireVector(
         value.at("damping_newton_seconds_per_meter"), path + ".damping_newton_seconds_per_meter");
     return element;
 }
@@ -216,10 +216,10 @@ VehicleRollSpringDamperCoupleDefinition ParseRollSpringDamperCouple(const Json& 
     const ForceElementEnds ends = ParseEnds(value, path);
     element.reference_frame_name = ends.reference_frame_name;
     element.opposite_frame_name = ends.opposite_frame_name;
-    element.stiffness_newton_meters_per_radian =
+    element.parameters.stiffness_newton_meters_per_radian =
         RequireFiniteNumber(value.at("stiffness_newton_meters_per_radian"),
                             path + ".stiffness_newton_meters_per_radian");
-    element.damping_newton_meter_seconds_per_radian =
+    element.parameters.damping_newton_meter_seconds_per_radian =
         RequireFiniteNumber(value.at("damping_newton_meter_seconds_per_radian"),
                             path + ".damping_newton_meter_seconds_per_radian");
     return element;
@@ -237,10 +237,10 @@ VehicleSeriesSpringViscousDamperDefinition ParseSeriesSpringViscousDamper(const 
     element.reference_frame_name = ends.reference_frame_name;
     element.opposite_frame_name = ends.opposite_frame_name;
     element.axis = RequireString(value.at("axis"), path + ".axis");
-    element.series_stiffness_newtons_per_meter =
+    element.parameters.series_stiffness_newtons_per_meter =
         RequireFiniteNumber(value.at("series_stiffness_newtons_per_meter"),
                             path + ".series_stiffness_newtons_per_meter");
-    element.series_damping_newton_seconds_per_meter =
+    element.parameters.series_damping_newton_seconds_per_meter =
         RequireFiniteNumber(value.at("series_damping_newton_seconds_per_meter"),
                             path + ".series_damping_newton_seconds_per_meter");
     return element;
@@ -261,12 +261,12 @@ VehiclePointToPointSeriesSpringBilinearDamperDefinition ParsePointToPointSeriesS
     const auto finite_constant = [&value, &path](const char* key) {
         return RequireFiniteNumber(value.at(key), path + "." + key);
     };
-    element.series_stiffness_newtons_per_meter =
+    element.parameters.series_stiffness_newtons_per_meter =
         finite_constant("series_stiffness_newtons_per_meter");
-    element.damping_below_knee_newton_seconds_per_meter =
+    element.parameters.damping_below_knee_newton_seconds_per_meter =
         finite_constant("damping_below_knee_newton_seconds_per_meter");
-    element.knee_force_newtons = finite_constant("knee_force_newtons");
-    element.damping_above_knee_newton_seconds_per_meter =
+    element.parameters.knee_force_newtons = finite_constant("knee_force_newtons");
+    element.parameters.damping_above_knee_newton_seconds_per_meter =
         finite_constant("damping_above_knee_newton_seconds_per_meter");
     return element;
 }
@@ -284,12 +284,12 @@ VehicleSaturatedPiecewiseLinearDamperDefinition ParseSaturatedPiecewiseLinearDam
     const Json& curve = value.at("curve");
     const std::string curve_path = path + ".curve";
     RequireArray(curve, curve_path);
-    element.curve.reserve(curve.size());
+    element.parameters.curve.reserve(curve.size());
     for (std::size_t point = 0; point < curve.size(); ++point) {
         const std::string point_path = ElementPath(curve_path, point);
         RequireExactKeys(curve[point], point_path,
                          {"relative_velocity_meters_per_second", "force_newtons"});
-        element.curve.push_back(VehicleSaturatedPiecewiseLinearDamperPointDefinition{
+        element.parameters.curve.push_back(forces::SaturatedPiecewiseLinearDamperPoint{
             RequireFiniteNumber(curve[point].at("relative_velocity_meters_per_second"),
                                 point_path + ".relative_velocity_meters_per_second"),
             RequireFiniteNumber(curve[point].at("force_newtons"), point_path + ".force_newtons")});
@@ -312,11 +312,11 @@ VehicleReferenceFrameLinearBushingDefinition ParseReferenceFrameLinearBushing(
     const auto coefficient = [&](const char* key) {
         return RequireVector(value.at(key), path + "." + key);
     };
-    element.translational_stiffness_newtons_per_meter =
+    element.parameters.translational_stiffness_newtons_per_meter =
         coefficient("translational_stiffness_newtons_per_meter");
-    element.translational_damping_newton_seconds_per_meter =
+    element.parameters.translational_damping_newton_seconds_per_meter =
         coefficient("translational_damping_newton_seconds_per_meter");
-    element.rotational_damping_newton_meter_seconds_per_radian =
+    element.parameters.rotational_damping_newton_meter_seconds_per_radian =
         coefficient("rotational_damping_newton_meter_seconds_per_radian");
     return element;
 }
@@ -724,18 +724,18 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
         EncodeArray(vehicle.force_elements.translational_spring_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["stiffness_newtons_per_meter"] =
-                EncodeVector(element.stiffness_newtons_per_meter);
+                EncodeVector(element.parameters.stiffness_newtons_per_meter);
             encoded["damping_newton_seconds_per_meter"] =
-                EncodeVector(element.damping_newton_seconds_per_meter);
+                EncodeVector(element.parameters.damping_newton_seconds_per_meter);
             return encoded;
         });
     result["roll_spring_damper_couples"] =
         EncodeArray(vehicle.force_elements.roll_spring_damper_couples, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["stiffness_newton_meters_per_radian"] =
-                element.stiffness_newton_meters_per_radian;
+                element.parameters.stiffness_newton_meters_per_radian;
             encoded["damping_newton_meter_seconds_per_radian"] =
-                element.damping_newton_meter_seconds_per_radian;
+                element.parameters.damping_newton_meter_seconds_per_radian;
             return encoded;
         });
     result["series_spring_viscous_dampers"] =
@@ -743,9 +743,9 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
             Json encoded = EncodeForceEnds(element);
             encoded["axis"] = element.axis;
             encoded["series_stiffness_newtons_per_meter"] =
-                element.series_stiffness_newtons_per_meter;
+                element.parameters.series_stiffness_newtons_per_meter;
             encoded["series_damping_newton_seconds_per_meter"] =
-                element.series_damping_newton_seconds_per_meter;
+                element.parameters.series_damping_newton_seconds_per_meter;
             return encoded;
         });
     result["point_to_point_series_spring_bilinear_dampers"] = EncodeArray(
@@ -753,19 +753,19 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
         [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["series_stiffness_newtons_per_meter"] =
-                element.series_stiffness_newtons_per_meter;
+                element.parameters.series_stiffness_newtons_per_meter;
             encoded["damping_below_knee_newton_seconds_per_meter"] =
-                element.damping_below_knee_newton_seconds_per_meter;
-            encoded["knee_force_newtons"] = element.knee_force_newtons;
+                element.parameters.damping_below_knee_newton_seconds_per_meter;
+            encoded["knee_force_newtons"] = element.parameters.knee_force_newtons;
             encoded["damping_above_knee_newton_seconds_per_meter"] =
-                element.damping_above_knee_newton_seconds_per_meter;
+                element.parameters.damping_above_knee_newton_seconds_per_meter;
             return encoded;
         });
     result["saturated_piecewise_linear_dampers"] = EncodeArray(
         vehicle.force_elements.saturated_piecewise_linear_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["axis"] = element.axis;
-            encoded["curve"] = EncodeArray(element.curve, [](const auto& point) -> Json {
+            encoded["curve"] = EncodeArray(element.parameters.curve, [](const auto& point) -> Json {
                 return {{"relative_velocity_meters_per_second",
                          point.relative_velocity_meters_per_second},
                         {"force_newtons", point.force_newtons}};
@@ -776,29 +776,30 @@ Json EncodeVehicleDefinitionToJson(const VehicleDefinition& vehicle, const std::
         vehicle.force_elements.reference_frame_linear_bushings, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
             encoded["translational_stiffness_newtons_per_meter"] =
-                EncodeVector(element.translational_stiffness_newtons_per_meter);
+                EncodeVector(element.parameters.translational_stiffness_newtons_per_meter);
             encoded["translational_damping_newton_seconds_per_meter"] =
-                EncodeVector(element.translational_damping_newton_seconds_per_meter);
+                EncodeVector(element.parameters.translational_damping_newton_seconds_per_meter);
             encoded["rotational_damping_newton_meter_seconds_per_radian"] =
-                EncodeVector(element.rotational_damping_newton_meter_seconds_per_radian);
+                EncodeVector(element.parameters.rotational_damping_newton_meter_seconds_per_radian);
             return encoded;
         });
     result["point_to_point_linear_spring_dampers"] = EncodeArray(
         vehicle.force_elements.point_to_point_linear_spring_dampers, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
-            encoded["nominal_length_meters"] = element.nominal_length_meters;
-            encoded["stiffness_newtons_per_meter"] = element.stiffness_newtons_per_meter;
-            encoded["damping_newton_seconds_per_meter"] = element.damping_newton_seconds_per_meter;
+            encoded["nominal_length_meters"] = element.parameters.nominal_length_meters;
+            encoded["stiffness_newtons_per_meter"] = element.parameters.stiffness_newtons_per_meter;
+            encoded["damping_newton_seconds_per_meter"] =
+                element.parameters.damping_newton_seconds_per_meter;
             return encoded;
         });
     result["point_to_point_hysteretic_springs"] = EncodeArray(
         vehicle.force_elements.point_to_point_hysteretic_springs, [](const auto& element) {
             Json encoded = EncodeForceEnds(element);
-            encoded["nominal_length_meters"] = element.nominal_length_meters;
-            encoded["stiffness_newtons_per_meter"] = element.stiffness_newtons_per_meter;
-            encoded["hysteresis_ratio"] = element.hysteresis_ratio;
+            encoded["nominal_length_meters"] = element.parameters.nominal_length_meters;
+            encoded["stiffness_newtons_per_meter"] = element.parameters.stiffness_newtons_per_meter;
+            encoded["hysteresis_ratio"] = element.parameters.hysteresis_ratio;
             encoded["hysteresis_transition_speed_meters_per_second"] =
-                element.hysteresis_transition_speed_meters_per_second;
+                element.parameters.hysteresis_transition_speed_meters_per_second;
             return encoded;
         });
     result["active_torque_couples"] = EncodeArray(vehicle.active_torque_couples, [](const auto& couple) -> Json {

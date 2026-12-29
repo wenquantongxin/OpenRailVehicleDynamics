@@ -71,11 +71,11 @@ int main() {
         bushing.name = "installed_reference_frame_bushing";
         bushing.reference_end = ForceElementEnd{frame_a};
         bushing.opposite_end = ForceElementEnd{frame_c};
-        bushing.rotational_damping_newton_meter_seconds_per_radian =
+        bushing.parameters.rotational_damping_newton_meter_seconds_per_radian =
             Eigen::Vector3d(17.0, 19.0, 23.0);
-        bushing.translational_stiffness_newtons_per_meter =
+        bushing.parameters.translational_stiffness_newtons_per_meter =
             Eigen::Vector3d(31000.0, 27000.0, 23000.0);
-        bushing.translational_damping_newton_seconds_per_meter =
+        bushing.parameters.translational_damping_newton_seconds_per_meter =
             Eigen::Vector3d(170.0, 190.0, 230.0);
 
         VehicleForceElementCollection elements;
@@ -97,7 +97,7 @@ int main() {
             frame_c_pose.translation() - frame_a_pose.translation();
         const Eigen::Vector3d expected_force =
             frame_a_pose.rotation() *
-            bushing.translational_stiffness_newtons_per_meter.cwiseProduct(
+            bushing.parameters.translational_stiffness_newtons_per_meter.cwiseProduct(
                 frame_a_pose.rotation().transpose() * displacement);
         const Eigen::Vector3d expected_support =
             displacement.cross(expected_force);

@@ -2,13 +2,10 @@
 
 #include <algorithm>
 #include <functional>
-#include <iterator>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 #include "orvd/multibody_runtime/multibody_physical_parameters.h"
 #include "orvd/track_geometry/track_inertial_frame.h"
@@ -99,40 +96,6 @@ struct EndResolver {
     }
 };
 
-void AppendPointToPointLinearSpringDampers(
-    std::span<const PointToPointLinearSpringDamperDefinition> definitions,
-    const internal::SolverName& qualified, const MultibodyModel& model,
-    forces::VehicleForceElementCollection& elements) {
-    const EndResolver resolve{&model};
-    for (const auto& element : definitions) {
-        const auto name = qualified(element.name);
-        const std::string what = "point-to-point linear spring-damper '" + name + "'";
-        elements.point_to_point_linear_spring_dampers.push_back(
-            {name,
-             resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-             resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-             element.nominal_length_meters, element.stiffness_newtons_per_meter,
-             element.damping_newton_seconds_per_meter});
-    }
-}
-
-void AppendPointToPointHystereticSprings(
-    std::span<const PointToPointHystereticSpringDefinition> definitions,
-    const internal::SolverName& qualified, const MultibodyModel& model,
-    forces::VehicleForceElementCollection& elements) {
-    const EndResolver resolve{&model};
-    for (const auto& element : definitions) {
-        const auto name = qualified(element.name);
-        const std::string what = "point-to-point hysteretic spring '" + name + "'";
-        elements.point_to_point_hysteretic_springs.push_back(
-            {name,
-             resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-             resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-             element.nominal_length_meters, element.stiffness_newtons_per_meter,
-             element.hysteresis_ratio, element.hysteresis_transition_speed_meters_per_second});
-    }
-}
-
 }  // namespace
 
 void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
@@ -140,103 +103,24 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
                                           forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
 
-    std::vector<forces::TranslationalSpringDamper> translational;
-    translational.reserve(vehicle.force_elements.translational_spring_dampers.size());
-    for (const auto& element : vehicle.force_elements.translational_spring_dampers) {
-        const std::string what = "translational spring-damper '" + element.name + "'";
-        translational.push_back(forces::TranslationalSpringDamper{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            element.stiffness_newtons_per_meter, element.damping_newton_seconds_per_meter});
-    }
-
-    std::vector<forces::RollSpringDamperCouple> roll;
-    roll.reserve(vehicle.force_elements.roll_spring_damper_couples.size());
-    for (const auto& element : vehicle.force_elements.roll_spring_damper_couples) {
-        const std::string what = "roll spring-damper couple '" + element.name + "'";
-        roll.push_back(forces::RollSpringDamperCouple{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            element.stiffness_newton_meters_per_radian,
-            element.damping_newton_meter_seconds_per_radian});
-    }
-
-    std::vector<forces::SeriesSpringViscousDamper> series;
-    series.reserve(vehicle.force_elements.series_spring_viscous_dampers.size());
-    for (const auto& element : vehicle.force_elements.series_spring_viscous_dampers) {
-        const std::string what = "series spring-viscous damper '" + element.name + "'";
-        series.push_back(forces::SeriesSpringViscousDamper{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            ParseAxis(element, what), element.series_stiffness_newtons_per_meter,
-            element.series_damping_newton_seconds_per_meter});
-    }
-
-    std::vector<forces::PointToPointSeriesSpringBilinearDamper> point_to_point;
-    point_to_point.reserve(
-        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers.size());
-    for (const auto& element :
-         vehicle.force_elements.point_to_point_series_spring_bilinear_dampers) {
-        const std::string what =
-            "point-to-point series spring-bilinear damper '" + element.name + "'";
-        point_to_point.push_back(forces::PointToPointSeriesSpringBilinearDamper{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            element.series_stiffness_newtons_per_meter,
-            element.damping_below_knee_newton_seconds_per_meter, element.knee_force_newtons,
-            element.damping_above_knee_newton_seconds_per_meter});
-    }
-
-    std::vector<forces::SaturatedPiecewiseLinearDamper> clipped;
-    clipped.reserve(vehicle.force_elements.saturated_piecewise_linear_dampers.size());
-    for (const auto& element : vehicle.force_elements.saturated_piecewise_linear_dampers) {
-        const std::string what =
-            "saturated piecewise linear damper '" + element.name + "'";
-        std::vector<forces::SaturatedPiecewiseLinearDamperPoint> curve;
-        curve.reserve(element.curve.size());
-        for (const auto& point : element.curve) {
-            curve.push_back(forces::SaturatedPiecewiseLinearDamperPoint{
-                point.relative_velocity_meters_per_second, point.force_newtons});
+    const auto append = [&](const auto& definitions, auto& bound, auto family) {
+        bound.reserve(bound.size() + definitions.size());
+        for (const auto& element : definitions) {
+            auto name = qualified(element.name);
+            const std::string what = std::string(family.name) + " '" + element.name + "'";
+            const auto reference = resolve(element, qualified(element.reference_frame_name),
+                                           what + " reference end");
+            const auto opposite = resolve(element, qualified(element.opposite_frame_name),
+                                          what + " opposite end");
+            if constexpr (requires { element.axis; }) {
+                bound.push_back({std::move(name), reference, opposite, ParseAxis(element, what),
+                                 element.parameters});
+            } else {
+                bound.push_back({std::move(name), reference, opposite, element.parameters});
+            }
         }
-        clipped.push_back(forces::SaturatedPiecewiseLinearDamper{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            ParseAxis(element, what), std::move(curve)});
-    }
-
-    std::vector<forces::ReferenceFrameLinearBushing> bushings;
-    bushings.reserve(vehicle.force_elements.reference_frame_linear_bushings.size());
-    for (const auto& element : vehicle.force_elements.reference_frame_linear_bushings) {
-        const std::string what = "reference-frame linear bushing '" +
-                                 element.name + "'";
-        bushings.push_back(forces::ReferenceFrameLinearBushing{
-            qualified(element.name),
-            resolve(element, qualified(element.reference_frame_name), what + " reference end"),
-            resolve(element, qualified(element.opposite_frame_name), what + " opposite end"),
-            element.translational_stiffness_newtons_per_meter,
-            element.translational_damping_newton_seconds_per_meter,
-            element.rotational_damping_newton_meter_seconds_per_radian});
-    }
-
-    const auto append = [](auto& into, auto& from) {
-        into.insert(into.end(), std::make_move_iterator(from.begin()),
-                    std::make_move_iterator(from.end()));
     };
-    append(elements.translational_spring_dampers, translational);
-    append(elements.roll_spring_damper_couples, roll);
-    append(elements.series_spring_viscous_dampers, series);
-    append(elements.point_to_point_series_spring_bilinear_dampers, point_to_point);
-    append(elements.saturated_piecewise_linear_dampers, clipped);
-    append(elements.reference_frame_linear_bushings, bushings);
-    AppendPointToPointLinearSpringDampers(
-        vehicle.force_elements.point_to_point_linear_spring_dampers, qualified, model, elements);
-    AppendPointToPointHystereticSprings(vehicle.force_elements.point_to_point_hysteretic_springs,
-                                       qualified, model, elements);
+    forces::VisitForceElementFamilies(append, vehicle.force_elements, elements);
 }
 
 std::unique_ptr<forces::VehicleForcePlan> BuildVehicleForcePlan(const VehicleDefinition& vehicle,

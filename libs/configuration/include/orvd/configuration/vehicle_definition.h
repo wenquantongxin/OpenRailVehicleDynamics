@@ -12,9 +12,9 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
-#include "orvd/configuration/point_to_point_spring_definitions.h"
 #include "orvd/forces/active_torque_couple_definition.h"
 #include "orvd/forces/tyre_road_contact_definition.h"
+#include "orvd/forces/vehicle_force_elements.h"
 #include "orvd/multibody_constraints/frame_pair_constraint.h"
 #include "orvd/multibody_model/multibody_model_handles.h"
 
@@ -152,71 +152,45 @@ struct VehicleWeldJointDefinition {
 // here. It belongs to a resolved start-up state, not to what the vehicle is, and
 // is supplied per context.
 
-struct VehicleTranslationalSpringDamperDefinition {
+// Frame names are local to a mechanical definition. Connections between
+// subsystem instances use full object addresses.
+template <class Parameters>
+struct ForceElementDefinition {
     std::string name;
     std::string reference_frame_name;
     std::string opposite_frame_name;
-    Eigen::Vector3d stiffness_newtons_per_meter{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d damping_newton_seconds_per_meter{Eigen::Vector3d::Zero()};
+    Parameters parameters{};
 };
 
-struct VehicleRollSpringDamperCoupleDefinition {
-    std::string name;
-    std::string reference_frame_name;
-    std::string opposite_frame_name;
-    double stiffness_newton_meters_per_radian{0.0};
-    double damping_newton_meter_seconds_per_radian{0.0};
-};
-
-struct VehicleSeriesSpringViscousDamperDefinition {
+template <class Parameters>
+struct SingleAxisForceElementDefinition {
     std::string name;
     std::string reference_frame_name;
     std::string opposite_frame_name;
     // "longitudinal", "lateral" or "vertical", in the reference frame.
     std::string axis;
-    double series_stiffness_newtons_per_meter{0.0};
-    double series_damping_newton_seconds_per_meter{0.0};
+    Parameters parameters{};
 };
 
-struct VehiclePointToPointSeriesSpringBilinearDamperDefinition {
-    std::string name;
-    std::string reference_frame_name;
-    std::string opposite_frame_name;
-    double series_stiffness_newtons_per_meter{0.0};
-    double damping_below_knee_newton_seconds_per_meter{0.0};
-    double knee_force_newtons{0.0};
-    double damping_above_knee_newton_seconds_per_meter{0.0};
-};
+using VehicleTranslationalSpringDamperDefinition =
+    ForceElementDefinition<forces::TranslationalSpringDamperParameters>;
+using VehicleRollSpringDamperCoupleDefinition =
+    ForceElementDefinition<forces::RollSpringDamperCoupleParameters>;
+using VehicleSeriesSpringViscousDamperDefinition =
+    SingleAxisForceElementDefinition<forces::SeriesSpringViscousDamperParameters>;
+using VehiclePointToPointSeriesSpringBilinearDamperDefinition =
+    ForceElementDefinition<forces::PointToPointSeriesSpringBilinearDamperParameters>;
+using PointToPointLinearSpringDamperDefinition =
+    ForceElementDefinition<forces::PointToPointLinearSpringDamperParameters>;
+using PointToPointHystereticSpringDefinition =
+    ForceElementDefinition<forces::PointToPointHystereticSpringParameters>;
+using VehicleSaturatedPiecewiseLinearDamperDefinition =
+    SingleAxisForceElementDefinition<forces::SaturatedPiecewiseLinearDamperParameters>;
+using VehicleReferenceFrameLinearBushingDefinition =
+    ForceElementDefinition<forces::ReferenceFrameLinearBushingParameters>;
 
-struct VehicleSaturatedPiecewiseLinearDamperPointDefinition {
-    double relative_velocity_meters_per_second{0.0};
-    double force_newtons{0.0};
-};
-
-struct VehicleSaturatedPiecewiseLinearDamperDefinition {
-    std::string name;
-    std::string reference_frame_name;
-    std::string opposite_frame_name;
-    std::string axis;
-    // The non-negative half of an odd curve, starting at the origin and
-    // ascending in velocity. The negative half is its reflection and is not
-    // written down, so a curve cannot be asymmetric by transcription.
-    std::vector<VehicleSaturatedPiecewiseLinearDamperPointDefinition> curve;
-};
-
-// Components are expressed in the reference frame. The reference end carries
-// the support moment of the translational force.
-struct VehicleReferenceFrameLinearBushingDefinition {
-    std::string name;
-    std::string reference_frame_name;
-    std::string opposite_frame_name;
-    Eigen::Vector3d translational_stiffness_newtons_per_meter{
-        Eigen::Vector3d::Zero()};
-    Eigen::Vector3d translational_damping_newton_seconds_per_meter{
-        Eigen::Vector3d::Zero()};
-    Eigen::Vector3d rotational_damping_newton_meter_seconds_per_radian{
-        Eigen::Vector3d::Zero()};
-};
+using VehicleForceElementDefinitions =
+    forces::ForceElementFamilies<ForceElementDefinition, SingleAxisForceElementDefinition>;
 
 // Holds two frames together in chosen directions and so closes a chain of
 // bodies that the joints leave open. What is held is stated as in
@@ -266,23 +240,6 @@ struct VehicleCoordinateCouplingDefinition {
 // body receives its contact wrench.
 struct VehicleMechanicalTrackStationLayoutDefinition {
     std::vector<std::string> wheel_pair_station_reference_body_names;
-};
-
-struct VehicleForceElementDefinitions {
-    std::vector<VehicleTranslationalSpringDamperDefinition>
-        translational_spring_dampers;
-    std::vector<VehicleRollSpringDamperCoupleDefinition>
-        roll_spring_damper_couples;
-    std::vector<VehicleSeriesSpringViscousDamperDefinition>
-        series_spring_viscous_dampers;
-    std::vector<VehiclePointToPointSeriesSpringBilinearDamperDefinition>
-        point_to_point_series_spring_bilinear_dampers;
-    std::vector<VehicleSaturatedPiecewiseLinearDamperDefinition>
-        saturated_piecewise_linear_dampers;
-    std::vector<VehicleReferenceFrameLinearBushingDefinition>
-        reference_frame_linear_bushings;
-    std::vector<PointToPointLinearSpringDamperDefinition> point_to_point_linear_spring_dampers;
-    std::vector<PointToPointHystereticSpringDefinition> point_to_point_hysteretic_springs;
 };
 
 struct VehicleDefinition {

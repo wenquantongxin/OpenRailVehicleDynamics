@@ -361,7 +361,7 @@ void CheckWheelMountings(const std::filesystem::path& root) {
         {.name = "track_rod",
          .reference_frame_name = "arm",
          .opposite_frame_name = "track_rod_seat",
-         .stiffness_newtons_per_meter = {0.0, 1e7, 0.0}});
+         .parameters = {.stiffness_newtons_per_meter = {0.0, 1e7, 0.0}}});
     vehicle.translational_spring_dampers.push_back({"track_rod", Vector3d::Zero()});
     (void)ExpectFreeRun(SolveRunningStart(steered, kSpeed), "vtt with a wheel on a kingpin");
 }
@@ -417,8 +417,8 @@ void CheckSharedAxles(const std::filesystem::path& root) {
                 {.name = wheel + "_spring",
                  .reference_frame_name = wheel + "_mount",
                  .opposite_frame_name = wheel + "_foot",
-                 .stiffness_newtons_per_meter = {5e6, 5e6, 5e5},
-                 .damping_newton_seconds_per_meter = {1e4, 1e4, 1e4}});
+                 .parameters = {.stiffness_newtons_per_meter = {5e6, 5e6, 5e5},
+                                .damping_newton_seconds_per_meter = {1e4, 1e4, 1e4}}});
             block.translational_spring_dampers.push_back({wheel + "_spring", {0.0, 0.0, -28e3}});
         }
     }
@@ -479,8 +479,8 @@ void CheckDoubleWishbones(const std::filesystem::path& root) {
                 {.name = at + "_spring",
                  .reference_frame_name = at + "_mount",
                  .opposite_frame_name = at + "_lower_end",
-                 .stiffness_newtons_per_meter = {0.0, 0.0, 3e4},
-                 .damping_newton_seconds_per_meter = {0.0, 0.0, 3e3}});
+                 .parameters = {.stiffness_newtons_per_meter = {0.0, 0.0, 3e4},
+                                .damping_newton_seconds_per_meter = {0.0, 0.0, 3e3}}});
             block.translational_spring_dampers.push_back({at + "_spring", {0.0, 0.0, -4000.0}});
             tyre.name = at + "_tyre";
             tyre.wheel_body_name = at + "_wheel";
@@ -509,8 +509,8 @@ void CheckDoubleWishbones(const std::filesystem::path& root) {
             {.name = "rubber" + end,
              .reference_frame_name = "pinion" + end,
              .opposite_frame_name = "rotor" + end,
-             .stiffness_newtons_per_meter = {2e5, 0.0, 2e5},
-             .damping_newton_seconds_per_meter = {20.0, 0.0, 20.0}});
+             .parameters = {.stiffness_newtons_per_meter = {2e5, 0.0, 2e5},
+                            .damping_newton_seconds_per_meter = {20.0, 0.0, 20.0}}});
         block.translational_spring_dampers.push_back({"rubber" + end, Vector3d::Zero()});
     }
     parts.coordinate_couplings.push_back(

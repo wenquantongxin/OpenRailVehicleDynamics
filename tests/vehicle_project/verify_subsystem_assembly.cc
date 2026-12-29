@@ -351,9 +351,10 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     cube.initial_state->free_bodies.front().position_meters.x() = 2.0;
     model.subsystems.push_back(Instance("right.x", std::move(cube)));
     auto& springs = model.vehicle_definition.force_elements.series_spring_viscous_dampers;
-    springs.emplace_back("first", "left/body", "right.x/body", "lateral", 1e4, 300.0);
-    auto& spring = springs.emplace_back(
-        "link", "left/body", "right.x/body", "longitudinal", 2e4, 300.0);
+    springs.emplace_back("first", "left/body", "right.x/body", "lateral",
+                         forces::SeriesSpringViscousDamperParameters{1e4, 300.0});
+    auto& spring = springs.emplace_back("link", "left/body", "right.x/body", "longitudinal",
+                                        forces::SeriesSpringViscousDamperParameters{2e4, 300.0});
     model.initial_state.emplace().series_spring_viscous_dampers = {{"first", 11.0}, {"link", 37.0}};
     auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto& system = *assembled.vehicle_system;
@@ -507,7 +508,7 @@ void VerifyParentConstraint(ProjectDocument train, SubsystemDefinition cube) {
     link.name = "link";
     link.first_frame_name = coupler.reference_frame_name;
     link.second_frame_name = coupler.opposite_frame_name;
-    link.distance_meters = coupler.nominal_length_meters;
+    link.distance_meters = coupler.parameters.nominal_length_meters;
     const auto linked = AssembleMechanicalSystem(ResolveProjectAssemblyInput(train, nullptr));
     Require(linked.vehicle_system->wheel_rail_contact_force_plan() &&
                 linked.vehicle_system->constraints() &&

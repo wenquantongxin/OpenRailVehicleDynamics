@@ -107,9 +107,11 @@ std::expected<vehicle_project::ElementReference, SubjectEditRefusal> CreateEleme
             if (auto assigned = assign_given(kRecordProperties<typename Kind::Record>); !assigned) {
                 return std::unexpected(assigned.error());
             }
-            if constexpr (std::is_same_v<typename Kind::Record, forces::TyreRoadContactDefinition>) {
-                if (auto assigned = assign_given(kRecordProperties<tyre_road_contact::Fe253Parameters>); !assigned)
+            if constexpr (requires { created.parameters; }) {
+                if (auto assigned = assign_given(kRecordProperties<decltype(created.parameters)>);
+                    !assigned) {
                     return std::unexpected(assigned.error());
+                }
             }
             if constexpr (vehicle_project::KindWithInitialRecord<Kind>) {
                 vehicle_project::AddDefaultInitialRecord<Kind>(project, created);

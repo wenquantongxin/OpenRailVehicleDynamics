@@ -347,7 +347,7 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
         {.name = "spring_of_zero_nominal_length",
          .reference_frame_name = vehicle.rigid_bodies.front().name,
          .opposite_frame_name = "body_of_zero_mass",
-         .stiffness_newtons_per_meter = 1.0e5});
+         .parameters = {.stiffness_newtons_per_meter = 1.0e5}});
     unfinished_gz18.initial_state.free_bodies.erase(
         unfinished_gz18.initial_state.free_bodies.begin());
     unfinished_gz18.element_groups = NestedGroupsOfEveryKind();

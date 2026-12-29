@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "orvd/configuration/point_to_point_spring_definitions.h"
+#include "orvd/configuration/vehicle_definition.h"
 #include "strict_json.h"
 
 namespace orvd::configuration::internal {

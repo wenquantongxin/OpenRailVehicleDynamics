@@ -233,57 +233,59 @@ VehicleProject MakePropertyProbeProject() {
         {.name = "probe_translational_spring_damper",
          .reference_frame_name = "probe_frame",
          .opposite_frame_name = "probe_body",
-         .stiffness_newtons_per_meter = Eigen::Vector3d(9.1, 9.2, 9.3),
-         .damping_newton_seconds_per_meter = Eigen::Vector3d(10.1, 10.2, 10.3)}};
+         .parameters = {.stiffness_newtons_per_meter = Eigen::Vector3d(9.1, 9.2, 9.3),
+                        .damping_newton_seconds_per_meter = Eigen::Vector3d(10.1, 10.2, 10.3)}}};
     vehicle.force_elements.roll_spring_damper_couples = {
         {.name = "probe_roll_spring_damper_couple",
          .reference_frame_name = "probe_body",
          .opposite_frame_name = "probe_frame",
-         .stiffness_newton_meters_per_radian = 11.1,
-         .damping_newton_meter_seconds_per_radian = 11.2}};
+         .parameters = {.stiffness_newton_meters_per_radian = 11.1,
+                        .damping_newton_meter_seconds_per_radian = 11.2}}};
     vehicle.force_elements.series_spring_viscous_dampers = {
         {.name = "probe_series_spring_viscous_damper",
          .reference_frame_name = "probe_frame",
          .opposite_frame_name = "probe_second_body",
          .axis = "lateral",
-         .series_stiffness_newtons_per_meter = 12.1,
-         .series_damping_newton_seconds_per_meter = 12.2}};
+         .parameters = {.series_stiffness_newtons_per_meter = 12.1,
+                        .series_damping_newton_seconds_per_meter = 12.2}}};
     vehicle.force_elements.point_to_point_series_spring_bilinear_dampers = {
         {.name = "probe_bilinear_damper",
          .reference_frame_name = "probe_second_body",
          .opposite_frame_name = "probe_frame",
-         .series_stiffness_newtons_per_meter = 13.1,
-         .damping_below_knee_newton_seconds_per_meter = 13.2,
-         .knee_force_newtons = 13.3,
-         .damping_above_knee_newton_seconds_per_meter = 13.4}};
+         .parameters = {.series_stiffness_newtons_per_meter = 13.1,
+                        .damping_below_knee_newton_seconds_per_meter = 13.2,
+                        .knee_force_newtons = 13.3,
+                        .damping_above_knee_newton_seconds_per_meter = 13.4}}};
     vehicle.force_elements.saturated_piecewise_linear_dampers = {
         {.name = "probe_saturated_damper",
          .reference_frame_name = "probe_jointed_body",
          .opposite_frame_name = "probe_frame",
          .axis = "longitudinal",
-         .curve = {{0.0, 0.0}, {14.1, 14.2}}}};
+         .parameters = {.curve = {{0.0, 0.0}, {14.1, 14.2}}}}};
     vehicle.force_elements.reference_frame_linear_bushings = {
         {.name = "probe_bushing",
          .reference_frame_name = "probe_frame",
          .opposite_frame_name = "probe_jointed_body",
-         .translational_stiffness_newtons_per_meter = Eigen::Vector3d(15.1, 15.2, 15.3),
-         .translational_damping_newton_seconds_per_meter = Eigen::Vector3d(16.1, 16.2, 16.3),
-         .rotational_damping_newton_meter_seconds_per_radian = Eigen::Vector3d(17.1, 17.2, 17.3)}};
+         .parameters = {
+             .translational_stiffness_newtons_per_meter = Eigen::Vector3d(15.1, 15.2, 15.3),
+             .translational_damping_newton_seconds_per_meter = Eigen::Vector3d(16.1, 16.2, 16.3),
+             .rotational_damping_newton_meter_seconds_per_radian =
+                 Eigen::Vector3d(17.1, 17.2, 17.3)}}};
     vehicle.force_elements.point_to_point_linear_spring_dampers = {
         {.name = "probe_linear_spring_damper",
          .reference_frame_name = "probe_body",
          .opposite_frame_name = "probe_jointed_body",
-         .nominal_length_meters = 18.1,
-         .stiffness_newtons_per_meter = 18.2,
-         .damping_newton_seconds_per_meter = 18.3}};
+         .parameters = {.nominal_length_meters = 18.1,
+                        .stiffness_newtons_per_meter = 18.2,
+                        .damping_newton_seconds_per_meter = 18.3}}};
     vehicle.force_elements.point_to_point_hysteretic_springs = {
         {.name = "probe_hysteretic_spring",
          .reference_frame_name = "probe_jointed_body",
          .opposite_frame_name = "probe_body",
-         .nominal_length_meters = 19.1,
-         .stiffness_newtons_per_meter = 19.2,
-         .hysteresis_ratio = 19.3,
-         .hysteresis_transition_speed_meters_per_second = 19.4}};
+         .parameters = {.nominal_length_meters = 19.1,
+                        .stiffness_newtons_per_meter = 19.2,
+                        .hysteresis_ratio = 19.3,
+                        .hysteresis_transition_speed_meters_per_second = 19.4}}};
 
     configuration::VehicleContactDeclaration contact;
     contact.carriers = {
@@ -344,7 +346,10 @@ struct ExpectedElementKind {
 
 template <typename Record>
 std::size_t MemberCount(const Record& record) {
-    return std::tuple_size_v<decltype(Members(record))>;
+    constexpr auto count = std::tuple_size_v<decltype(Members(record))>;
+    if constexpr (requires { record.parameters; })
+        return count - 1 + MemberCount(record.parameters);
+    return count;
 }
 
 // The token a wheel side is written as, stated here independently of the
@@ -443,8 +448,9 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
          {{"name", own_name(translational.name)},
           {"reference_frame_name", reference(translational.reference_frame_name)},
           {"opposite_frame_name", reference(translational.opposite_frame_name)},
-          {"stiffness_newtons_per_meter", translational.stiffness_newtons_per_meter},
-          {"damping_newton_seconds_per_meter", translational.damping_newton_seconds_per_meter},
+          {"stiffness_newtons_per_meter", translational.parameters.stiffness_newtons_per_meter},
+          {"damping_newton_seconds_per_meter",
+           translational.parameters.damping_newton_seconds_per_meter},
           {"initial_state.force_on_reference_end_in_reference_frame_newtons",
            Eigen::Vector3d(33, 34, 35)},
           {"initial_state.components_kept_by_preload", PropertyToken{"xz"}}}},
@@ -454,9 +460,10 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
          {{"name", own_name(roll.name)},
           {"reference_frame_name", reference(roll.reference_frame_name)},
           {"opposite_frame_name", reference(roll.opposite_frame_name)},
-          {"stiffness_newton_meters_per_radian", roll.stiffness_newton_meters_per_radian},
+          {"stiffness_newton_meters_per_radian",
+           roll.parameters.stiffness_newton_meters_per_radian},
           {"damping_newton_meter_seconds_per_radian",
-           roll.damping_newton_meter_seconds_per_radian}}},
+           roll.parameters.damping_newton_meter_seconds_per_radian}}},
         {ElementKind::kSeriesSpringViscousDamper,
          series.name,
          MemberCount(series) + 1,
@@ -464,9 +471,10 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"reference_frame_name", reference(series.reference_frame_name)},
           {"opposite_frame_name", reference(series.opposite_frame_name)},
           {"axis", PropertyToken{series.axis}},
-          {"series_stiffness_newtons_per_meter", series.series_stiffness_newtons_per_meter},
+          {"series_stiffness_newtons_per_meter",
+           series.parameters.series_stiffness_newtons_per_meter},
           {"series_damping_newton_seconds_per_meter",
-           series.series_damping_newton_seconds_per_meter},
+           series.parameters.series_damping_newton_seconds_per_meter},
           {"initial_state.reference_end_axial_force_newtons", 31.0}}},
         {ElementKind::kPointToPointSeriesSpringBilinearDamper,
          bilinear.name,
@@ -474,12 +482,13 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
          {{"name", own_name(bilinear.name)},
           {"reference_frame_name", reference(bilinear.reference_frame_name)},
           {"opposite_frame_name", reference(bilinear.opposite_frame_name)},
-          {"series_stiffness_newtons_per_meter", bilinear.series_stiffness_newtons_per_meter},
+          {"series_stiffness_newtons_per_meter",
+           bilinear.parameters.series_stiffness_newtons_per_meter},
           {"damping_below_knee_newton_seconds_per_meter",
-           bilinear.damping_below_knee_newton_seconds_per_meter},
-          {"knee_force_newtons", bilinear.knee_force_newtons},
+           bilinear.parameters.damping_below_knee_newton_seconds_per_meter},
+          {"knee_force_newtons", bilinear.parameters.knee_force_newtons},
           {"damping_above_knee_newton_seconds_per_meter",
-           bilinear.damping_above_knee_newton_seconds_per_meter},
+           bilinear.parameters.damping_above_knee_newton_seconds_per_meter},
           {"initial_state.reference_end_axial_force_newtons", -32.0}}},
         {ElementKind::kSaturatedPiecewiseLinearDamper,
          saturated.name,
@@ -488,7 +497,7 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"reference_frame_name", reference(saturated.reference_frame_name)},
           {"opposite_frame_name", reference(saturated.opposite_frame_name)},
           {"axis", PropertyToken{saturated.axis}},
-          {"curve", saturated.curve}}},
+          {"curve", saturated.parameters.curve}}},
         {ElementKind::kReferenceFrameLinearBushing,
          bushing.name,
          MemberCount(bushing),
@@ -496,31 +505,32 @@ std::vector<ExpectedElementKind> ExpectedProbeProperties(const VehicleProject& p
           {"reference_frame_name", reference(bushing.reference_frame_name)},
           {"opposite_frame_name", reference(bushing.opposite_frame_name)},
           {"translational_stiffness_newtons_per_meter",
-           bushing.translational_stiffness_newtons_per_meter},
+           bushing.parameters.translational_stiffness_newtons_per_meter},
           {"translational_damping_newton_seconds_per_meter",
-           bushing.translational_damping_newton_seconds_per_meter},
+           bushing.parameters.translational_damping_newton_seconds_per_meter},
           {"rotational_damping_newton_meter_seconds_per_radian",
-           bushing.rotational_damping_newton_meter_seconds_per_radian}}},
+           bushing.parameters.rotational_damping_newton_meter_seconds_per_radian}}},
         {ElementKind::kPointToPointLinearSpringDamper,
          linear.name,
          MemberCount(linear),
          {{"name", own_name(linear.name)},
           {"reference_frame_name", reference(linear.reference_frame_name)},
           {"opposite_frame_name", reference(linear.opposite_frame_name)},
-          {"nominal_length_meters", linear.nominal_length_meters},
-          {"stiffness_newtons_per_meter", linear.stiffness_newtons_per_meter},
-          {"damping_newton_seconds_per_meter", linear.damping_newton_seconds_per_meter}}},
+          {"nominal_length_meters", linear.parameters.nominal_length_meters},
+          {"stiffness_newtons_per_meter", linear.parameters.stiffness_newtons_per_meter},
+          {"damping_newton_seconds_per_meter",
+           linear.parameters.damping_newton_seconds_per_meter}}},
         {ElementKind::kPointToPointHystereticSpring,
          hysteretic.name,
          MemberCount(hysteretic) + 2,
          {{"name", own_name(hysteretic.name)},
           {"reference_frame_name", reference(hysteretic.reference_frame_name)},
           {"opposite_frame_name", reference(hysteretic.opposite_frame_name)},
-          {"nominal_length_meters", hysteretic.nominal_length_meters},
-          {"stiffness_newtons_per_meter", hysteretic.stiffness_newtons_per_meter},
-          {"hysteresis_ratio", hysteretic.hysteresis_ratio},
+          {"nominal_length_meters", hysteretic.parameters.nominal_length_meters},
+          {"stiffness_newtons_per_meter", hysteretic.parameters.stiffness_newtons_per_meter},
+          {"hysteresis_ratio", hysteretic.parameters.hysteresis_ratio},
           {"hysteresis_transition_speed_meters_per_second",
-           hysteretic.hysteresis_transition_speed_meters_per_second},
+           hysteretic.parameters.hysteresis_transition_speed_meters_per_second},
           {"initial_state.axial_force_newtons", -40.0},
           {"initial_state.kept_by_preload", PropertyToken{"yes"}}}},
         {ElementKind::kContactCarrier,
@@ -636,7 +646,7 @@ void RequireDescribedAsStated(const PropertyDescription& description, const Prop
         Require(description.row_fields.empty(), what + " is described with row fields");
         return;
     }
-    const configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition point{
+    const forces::SaturatedPiecewiseLinearDamperPoint point{
         .relative_velocity_meters_per_second = 21.1, .force_newtons = 21.2};
     const std::vector<std::pair<std::string, double>> members_by_name{
         {"relative_velocity_meters_per_second", point.relative_velocity_meters_per_second},
@@ -990,7 +1000,7 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
     const std::size_t suspension = PrimarySuspensionIndex(original);
     const Eigen::Vector3d original_stiffness =
         original.force_elements.translational_spring_dampers[suspension]
-            .stiffness_newtons_per_meter;
+            .parameters.stiffness_newtons_per_meter;
     const Eigen::Vector3d edited_stiffness = original_stiffness + Eigen::Vector3d(0.0, 0.0, 2.0e5);
 
     const std::uint64_t opened_revision = session.revision();
@@ -1004,9 +1014,9 @@ void VerifyPrimarySuspensionEdit(const ReferenceVehicle& gz18) {
         vehicle_project::GenerateVehicleDefinition(session.project());
     configuration::VehicleDefinition edited_with_original_stiffness = edited;
     edited_with_original_stiffness.force_elements.translational_spring_dampers[suspension]
-        .stiffness_newtons_per_meter = original_stiffness;
+        .parameters.stiffness_newtons_per_meter = original_stiffness;
     Require(edited.force_elements.translational_spring_dampers[suspension]
-                        .stiffness_newtons_per_meter == edited_stiffness &&
+                        .parameters.stiffness_newtons_per_meter == edited_stiffness &&
                 Same(original, edited_with_original_stiffness),
             "the generated definition does not differ from the original in exactly the edited "
             "stiffness");
@@ -1391,7 +1401,7 @@ void VerifyCheckRefusesBeforeAssembly(const ReferenceVehicle& gz18) {
                                                     const std::optional<std::string>& property =
                                                         std::nullopt) {
         project.vehicle_definition.force_elements.translational_spring_dampers.at(1)
-            .stiffness_newtons_per_meter = Eigen::Vector3d(0.0, 0.0, -1.4e6);
+            .parameters.stiffness_newtons_per_meter = Eigen::Vector3d(0.0, 0.0, -1.4e6);
         VehicleProjectEditingSession session(std::move(project), ORVD_TEST_DATA_ROOT);
         RequireCheckRefusal(session.CheckMechanics(), reason_fragment, subject, property);
         Require(!session.preview().has_value(),

@@ -37,10 +37,7 @@ struct ForceElementEnd {
 // The nominal force is not here. It is a per-instance startup quantity that a
 // resolved start-up state supplies to a context, not part of what the vehicle
 // is, so the plan reads it from the context each evaluation.
-struct TranslationalSpringDamper {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct TranslationalSpringDamperParameters {
     Eigen::Vector3d stiffness_newtons_per_meter{Eigen::Vector3d::Zero()};
     Eigen::Vector3d damping_newton_seconds_per_meter{Eigen::Vector3d::Zero()};
 };
@@ -55,10 +52,7 @@ struct TranslationalSpringDamper {
 // the relative angular velocity in the reference frame. The moment this
 // produces is already a moment in physical space: it is not a generalized force
 // conjugate to an Euler angle and does not pass through any attitude map.
-struct RollSpringDamperCouple {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct RollSpringDamperCoupleParameters {
     double stiffness_newton_meters_per_radian{0.0};
     double damping_newton_meter_seconds_per_radian{0.0};
 };
@@ -73,11 +67,7 @@ struct RollSpringDamperCouple {
 //
 // with time constant damping / stiffness. The series families carry their force
 // states in the system's third continuous-state block.
-struct SeriesSpringViscousDamper {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
-    ForceElementAxis axis{ForceElementAxis::kLateral};
+struct SeriesSpringViscousDamperParameters {
     double series_stiffness_newtons_per_meter{0.0};
     double series_damping_newton_seconds_per_meter{0.0};
 };
@@ -90,10 +80,7 @@ struct SeriesSpringViscousDamper {
 // The inverse damping law is F/C inside the knee, and
 // sign(F) * (Fb/C + (abs(F) - Fb)/C2) outside it. The tensile force F is the
 // state, with dF/dt = K * (length_rate - inverse_damping(F)).
-struct PointToPointSeriesSpringBilinearDamper {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct PointToPointSeriesSpringBilinearDamperParameters {
     double series_stiffness_newtons_per_meter{0.0};
     double damping_below_knee_newton_seconds_per_meter{0.0};
     double knee_force_newtons{0.0};
@@ -104,10 +91,7 @@ struct PointToPointSeriesSpringBilinearDamper {
 // between two attachment points. Positive force pulls the points together:
 // F = stiffness * (length - nominal_length) + damping * length_rate.
 // Both forces act at their attachment points without an additional couple.
-struct PointToPointLinearSpringDamper {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct PointToPointLinearSpringDamperParameters {
     double nominal_length_meters{0.0};
     double stiffness_newtons_per_meter{0.0};
     double damping_newton_seconds_per_meter{0.0};
@@ -117,10 +101,7 @@ struct PointToPointLinearSpringDamper {
 // x, length rate v and nominal force F0, which comes from the context, the
 // spring force is S = k*x + F0 and F = S + eta*abs(S)*clamp(v/epsilon, -1, 1).
 // Positive force pulls the attachment points together. No internal state.
-struct PointToPointHystereticSpring {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct PointToPointHystereticSpringParameters {
     double nominal_length_meters{0.0};
     double stiffness_newtons_per_meter{0.0};
     double hysteresis_ratio{0.0};
@@ -139,11 +120,7 @@ struct SaturatedPiecewiseLinearDamperPoint {
     double force_newtons{0.0};
 };
 
-struct SaturatedPiecewiseLinearDamper {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
-    ForceElementAxis axis{ForceElementAxis::kLateral};
+struct SaturatedPiecewiseLinearDamperParameters {
     // Strictly ascending in velocity, with finite non-negative force and the
     // first point at zero velocity and zero force.
     std::vector<SaturatedPiecewiseLinearDamperPoint> curve;
@@ -157,10 +134,7 @@ struct SaturatedPiecewiseLinearDamper {
 // Forces act at the two attachment points. The reference end also carries
 // (p_opposite - p_reference) x force_on_reference. The rotational damping
 // moment acts as an equal-and-opposite couple on the two bodies.
-struct ReferenceFrameLinearBushing {
-    std::string name;
-    ForceElementEnd reference_end;
-    ForceElementEnd opposite_end;
+struct ReferenceFrameLinearBushingParameters {
     Eigen::Vector3d translational_stiffness_newtons_per_meter{
         Eigen::Vector3d::Zero()};
     Eigen::Vector3d translational_damping_newton_seconds_per_meter{
@@ -169,25 +143,53 @@ struct ReferenceFrameLinearBushing {
         Eigen::Vector3d::Zero()};
 };
 
-// The complete typed force-element input to one immutable vehicle force plan.
-// A named aggregate keeps family identity at call sites and lets the collection
-// grow without another position-dependent constructor argument. It is an
-// ownership envelope, not a common constitutive base class: each vector keeps
-// its own force law and output contract.
-struct VehicleForceElementCollection {
-    std::vector<TranslationalSpringDamper> translational_spring_dampers;
-    std::vector<RollSpringDamperCouple> roll_spring_damper_couples;
-    std::vector<SeriesSpringViscousDamper> series_spring_viscous_dampers;
-    std::vector<PointToPointSeriesSpringBilinearDamper>
-        point_to_point_series_spring_bilinear_dampers;
-    std::vector<PointToPointLinearSpringDamper> point_to_point_linear_spring_dampers;
-    std::vector<PointToPointHystereticSpring> point_to_point_hysteretic_springs;
-    std::vector<SaturatedPiecewiseLinearDamper>
-        saturated_piecewise_linear_dampers;
-    std::vector<ReferenceFrameLinearBushing> reference_frame_linear_bushings;
+template <class Parameters>
+struct BoundForceElement {
+    std::string name;
+    ForceElementEnd reference_end;
+    ForceElementEnd opposite_end;
+    Parameters parameters{};
 };
 
-namespace internal {
+template <class Parameters>
+struct BoundSingleAxisForceElement {
+    std::string name;
+    ForceElementEnd reference_end;
+    ForceElementEnd opposite_end;
+    ForceElementAxis axis{ForceElementAxis::kLateral};
+    Parameters parameters{};
+};
+
+using TranslationalSpringDamper = BoundForceElement<TranslationalSpringDamperParameters>;
+using RollSpringDamperCouple = BoundForceElement<RollSpringDamperCoupleParameters>;
+using SeriesSpringViscousDamper = BoundSingleAxisForceElement<SeriesSpringViscousDamperParameters>;
+using PointToPointSeriesSpringBilinearDamper =
+    BoundForceElement<PointToPointSeriesSpringBilinearDamperParameters>;
+using PointToPointLinearSpringDamper = BoundForceElement<PointToPointLinearSpringDamperParameters>;
+using PointToPointHystereticSpring = BoundForceElement<PointToPointHystereticSpringParameters>;
+using SaturatedPiecewiseLinearDamper =
+    BoundSingleAxisForceElement<SaturatedPiecewiseLinearDamperParameters>;
+using ReferenceFrameLinearBushing = BoundForceElement<ReferenceFrameLinearBushingParameters>;
+
+// The mechanical definition and the bound plan group the same families by force law.
+template <template <class> class Element, template <class> class SingleAxisElement>
+struct ForceElementFamilies {
+    std::vector<Element<TranslationalSpringDamperParameters>> translational_spring_dampers;
+    std::vector<Element<RollSpringDamperCoupleParameters>> roll_spring_damper_couples;
+    std::vector<SingleAxisElement<SeriesSpringViscousDamperParameters>>
+        series_spring_viscous_dampers;
+    std::vector<Element<PointToPointSeriesSpringBilinearDamperParameters>>
+        point_to_point_series_spring_bilinear_dampers;
+    std::vector<Element<PointToPointLinearSpringDamperParameters>>
+        point_to_point_linear_spring_dampers;
+    std::vector<Element<PointToPointHystereticSpringParameters>> point_to_point_hysteretic_springs;
+    std::vector<SingleAxisElement<SaturatedPiecewiseLinearDamperParameters>>
+        saturated_piecewise_linear_dampers;
+    std::vector<Element<ReferenceFrameLinearBushingParameters>> reference_frame_linear_bushings;
+};
+
+using VehicleForceElementCollection =
+    ForceElementFamilies<BoundForceElement, BoundSingleAxisForceElement>;
 
 template <int NominalForceComponents, int SeriesForceStates>
 struct ForceFamily {
@@ -198,23 +200,23 @@ struct ForceFamily {
 
 // Visit the families in evaluation order. The two counts give the number of nominal force
 // components and the number of series force states per element, respectively.
-void VisitForceElementFamilies(const VehicleForceElementCollection& elements, auto visit) {
-    visit(elements.translational_spring_dampers, ForceFamily<3, 0>{"translational spring-damper"});
-    visit(elements.roll_spring_damper_couples, ForceFamily<0, 0>{"roll spring-damper couple"});
-    visit(elements.series_spring_viscous_dampers,
+// With several collections, pass the corresponding vectors together to the visitor.
+void VisitForceElementFamilies(auto visit, auto&... elements) {
+    visit(elements.translational_spring_dampers...,
+          ForceFamily<3, 0>{"translational spring-damper"});
+    visit(elements.roll_spring_damper_couples..., ForceFamily<0, 0>{"roll spring-damper couple"});
+    visit(elements.series_spring_viscous_dampers...,
           ForceFamily<0, 1>{"series spring-viscous damper"});
-    visit(elements.point_to_point_series_spring_bilinear_dampers,
+    visit(elements.point_to_point_series_spring_bilinear_dampers...,
           ForceFamily<0, 1>{"point-to-point series spring-bilinear damper"});
-    visit(elements.point_to_point_linear_spring_dampers,
+    visit(elements.point_to_point_linear_spring_dampers...,
           ForceFamily<0, 0>{"point-to-point linear spring-damper"});
-    visit(elements.point_to_point_hysteretic_springs,
+    visit(elements.point_to_point_hysteretic_springs...,
           ForceFamily<1, 0>{"point-to-point hysteretic spring"});
-    visit(elements.saturated_piecewise_linear_dampers,
+    visit(elements.saturated_piecewise_linear_dampers...,
           ForceFamily<0, 0>{"saturated piecewise linear damper"});
-    visit(elements.reference_frame_linear_bushings,
+    visit(elements.reference_frame_linear_bushings...,
           ForceFamily<0, 0>{"reference-frame linear bushing"});
 }
-
-}  // namespace internal
 
 }  // namespace orvd::forces

@@ -80,60 +80,62 @@ inline auto Members(const configuration::VehicleWeldJointDefinition& joint) {
     return std::tie(name, parent_frame_name, child_frame_name);
 }
 
-inline auto Members(const configuration::VehicleTranslationalSpringDamperDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, stiffness, damping] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, stiffness, damping);
+template <class Parameters>
+inline auto Members(const configuration::ForceElementDefinition<Parameters>& element) {
+    const auto& [name, reference_frame_name, opposite_frame_name, parameters] = element;
+    return std::tie(name, reference_frame_name, opposite_frame_name, parameters);
 }
 
-inline auto Members(const configuration::VehicleRollSpringDamperCoupleDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, stiffness, damping] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, stiffness, damping);
+template <class Parameters>
+inline auto Members(const configuration::SingleAxisForceElementDefinition<Parameters>& element) {
+    const auto& [name, reference_frame_name, opposite_frame_name, axis, parameters] = element;
+    return std::tie(name, reference_frame_name, opposite_frame_name, axis, parameters);
 }
 
-inline auto Members(const configuration::VehicleSeriesSpringViscousDamperDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, axis, stiffness, damping] =
-        element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, axis, stiffness, damping);
+inline auto Members(const forces::TranslationalSpringDamperParameters& parameters) {
+    const auto& [stiffness, damping] = parameters;
+    return std::tie(stiffness, damping);
 }
 
-inline auto Members(
-    const configuration::VehiclePointToPointSeriesSpringBilinearDamperDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, stiffness, damping_below_knee,
-                 knee_force, damping_above_knee] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, stiffness, damping_below_knee,
-                    knee_force, damping_above_knee);
+inline auto Members(const forces::RollSpringDamperCoupleParameters& parameters) {
+    const auto& [stiffness, damping] = parameters;
+    return std::tie(stiffness, damping);
 }
 
-inline auto Members(
-    const configuration::VehicleSaturatedPiecewiseLinearDamperPointDefinition& point) {
+inline auto Members(const forces::SeriesSpringViscousDamperParameters& parameters) {
+    const auto& [stiffness, damping] = parameters;
+    return std::tie(stiffness, damping);
+}
+
+inline auto Members(const forces::PointToPointSeriesSpringBilinearDamperParameters& parameters) {
+    const auto& [stiffness, damping_below_knee, knee_force, damping_above_knee] = parameters;
+    return std::tie(stiffness, damping_below_knee, knee_force, damping_above_knee);
+}
+
+inline auto Members(const forces::PointToPointLinearSpringDamperParameters& parameters) {
+    const auto& [nominal_length, stiffness, damping] = parameters;
+    return std::tie(nominal_length, stiffness, damping);
+}
+
+inline auto Members(const forces::PointToPointHystereticSpringParameters& parameters) {
+    const auto& [nominal_length, stiffness, hysteresis_ratio, hysteresis_transition_speed] =
+        parameters;
+    return std::tie(nominal_length, stiffness, hysteresis_ratio, hysteresis_transition_speed);
+}
+
+inline auto Members(const forces::SaturatedPiecewiseLinearDamperPoint& point) {
     const auto& [relative_velocity, force] = point;
     return std::tie(relative_velocity, force);
 }
 
-inline auto Members(const configuration::VehicleSaturatedPiecewiseLinearDamperDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, axis, curve] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, axis, curve);
+inline auto Members(const forces::SaturatedPiecewiseLinearDamperParameters& parameters) {
+    const auto& [curve] = parameters;
+    return std::tie(curve);
 }
 
-inline auto Members(const configuration::VehicleReferenceFrameLinearBushingDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, translational_stiffness,
-                 translational_damping, rotational_damping] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, translational_stiffness,
-                    translational_damping, rotational_damping);
-}
-
-inline auto Members(const configuration::PointToPointLinearSpringDamperDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, nominal_length, stiffness,
-                 damping] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, nominal_length, stiffness,
-                    damping);
-}
-
-inline auto Members(const configuration::PointToPointHystereticSpringDefinition& element) {
-    const auto& [name, reference_frame_name, opposite_frame_name, nominal_length, stiffness,
-                 hysteresis_ratio, hysteresis_transition_speed] = element;
-    return std::tie(name, reference_frame_name, opposite_frame_name, nominal_length, stiffness,
-                    hysteresis_ratio, hysteresis_transition_speed);
+inline auto Members(const forces::ReferenceFrameLinearBushingParameters& parameters) {
+    const auto& [translational_stiffness, translational_damping, rotational_damping] = parameters;
+    return std::tie(translational_stiffness, translational_damping, rotational_damping);
 }
 
 inline auto Members(const configuration::VehicleFramePairConstraintDefinition& constraint) {
@@ -168,13 +170,13 @@ inline auto Members(const configuration::VehicleMechanicalTrackStationLayoutDefi
 inline auto Members(const configuration::VehicleForceElementDefinitions& elements) {
     const auto& [translational_spring_dampers, roll_spring_damper_couples,
                  series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
-                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs] =
+                 point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                 saturated_piecewise_linear_dampers, reference_frame_linear_bushings] =
         elements;
     return std::tie(translational_spring_dampers, roll_spring_damper_couples,
                     series_spring_viscous_dampers, point_to_point_series_spring_bilinear_dampers,
-                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings,
-                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs);
+                    point_to_point_linear_spring_dampers, point_to_point_hysteretic_springs,
+                    saturated_piecewise_linear_dampers, reference_frame_linear_bushings);
 }
 
 inline auto Members(const configuration::VehicleDefinition& vehicle) {

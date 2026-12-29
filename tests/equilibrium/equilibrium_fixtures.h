@@ -75,7 +75,7 @@ inline cfg::VehicleTranslationalSpringDamperDefinition VerticalSpring(const std:
     return {.name = name,
             .reference_frame_name = on_body,
             .opposite_frame_name = support,
-            .stiffness_newtons_per_meter = {0.0, 0.0, 1e6}};
+            .parameters = {.stiffness_newtons_per_meter = {0.0, 0.0, 1e6}}};
 }
 
 inline cfg::MechanicalAssemblyInput EmptyInput() {

@@ -73,7 +73,7 @@ std::vector<UnknownComponent> CollectUnknownComponents(MechanicalAssemblyInput& 
             const auto index =
                 system.GetTranslationalSpringDamperIndexByName(SolverObjectName(element.name));
             for (int axis = 0; axis < 3; ++axis)
-                if (element.stiffness_newtons_per_meter[axis] != 0.0 &&
+                if (element.parameters.stiffness_newtons_per_meter[axis] != 0.0 &&
                     !stated.components_kept_by_preload[axis])
                     unknowns.push_back({&force[axis], [&system, &context, &force, index] {
                                             system.SetNominalForce(context, index, force);
@@ -86,7 +86,7 @@ std::vector<UnknownComponent> CollectUnknownComponents(MechanicalAssemblyInput& 
             auto& force = stated.axial_force_newtons;
             const auto index =
                 system.GetPointToPointHystereticSpringIndexByName(SolverObjectName(element.name));
-            if (element.stiffness_newtons_per_meter != 0.0 && !stated.kept_by_preload)
+            if (element.parameters.stiffness_newtons_per_meter != 0.0 && !stated.kept_by_preload)
                 unknowns.push_back({&force, [&system, &context, &force, index] {
                                         system.SetNominalForce(context, index, force);
                                     }});
