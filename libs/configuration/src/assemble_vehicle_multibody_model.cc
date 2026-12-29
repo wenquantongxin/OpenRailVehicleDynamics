@@ -103,11 +103,12 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
                                           forces::VehicleForceElementCollection& elements) {
     const EndResolver resolve{&model};
 
-    const auto append = [&](const auto& definitions, auto& bound, auto family) {
+    const auto append = [&](const auto& definitions, auto& bound) {
         bound.reserve(bound.size() + definitions.size());
         for (const auto& element : definitions) {
             auto name = qualified(element.name);
-            const std::string what = std::string(family.name) + " '" + element.name + "'";
+            const std::string what =
+                std::string(element.parameters.kFamily.name) + " '" + element.name + "'";
             const auto reference = resolve(element, qualified(element.reference_frame_name),
                                            what + " reference end");
             const auto opposite = resolve(element, qualified(element.opposite_frame_name),

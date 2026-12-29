@@ -16,6 +16,7 @@
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/multibody_model/multibody_evaluation_context.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 #include "orvd/wheel_rail_contact/profile_points.h"
 
 namespace orvd::vehicle_project_editing::internal {
@@ -93,22 +94,13 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
                      pose_of_frame(element.opposite_frame_name).translation()});
             }
         };
-        draw_force_elements(ElementKind::kTranslationalSpringDamper,
-                            vehicle.force_elements.translational_spring_dampers);
-        draw_force_elements(ElementKind::kRollSpringDamperCouple,
-                            vehicle.force_elements.roll_spring_damper_couples);
-        draw_force_elements(ElementKind::kSeriesSpringViscousDamper,
-                            vehicle.force_elements.series_spring_viscous_dampers);
-        draw_force_elements(ElementKind::kPointToPointSeriesSpringBilinearDamper,
-                            vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
-        draw_force_elements(ElementKind::kSaturatedPiecewiseLinearDamper,
-                            vehicle.force_elements.saturated_piecewise_linear_dampers);
-        draw_force_elements(ElementKind::kReferenceFrameLinearBushing,
-                            vehicle.force_elements.reference_frame_linear_bushings);
-        draw_force_elements(ElementKind::kPointToPointLinearSpringDamper,
-                            vehicle.force_elements.point_to_point_linear_spring_dampers);
-        draw_force_elements(ElementKind::kPointToPointHystereticSpring,
-                            vehicle.force_elements.point_to_point_hysteretic_springs);
+        for (const auto kind : vehicle_project::kForceElementKinds) {
+            vehicle_project::VisitElementKind(kind, [&]<class Kind>(Kind) {
+                if constexpr (requires { Kind::kForceElements; }) {
+                    draw_force_elements(kind, vehicle.force_elements.*Kind::kForceElements);
+                }
+            });
+        }
         // Mark coincident origins or draw the link between separated origins.
         VisitConstraintsInOrder(vehicle, [&]<typename Record>(const Record& constraint) {
             using Coupling = configuration::VehicleCoordinateCouplingDefinition;

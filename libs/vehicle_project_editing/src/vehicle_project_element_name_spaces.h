@@ -7,6 +7,7 @@
 #include <string>
 
 #include "orvd/vehicle_project/vehicle_project.h"
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
 
 // The name spaces elements are named in, as the kernel has them: rigid bodies
 // and fixed frames share one, since a frame is named by either. Joint kinds share
@@ -28,16 +29,7 @@ inline constexpr std::array kConstraintKinds{
     vehicle_project::ElementKind::kFramePairConstraint,
     vehicle_project::ElementKind::kDistanceConstraint,
     vehicle_project::ElementKind::kCoordinateCouplingConstraint};
-inline constexpr std::array kForceElementKinds{
-    vehicle_project::ElementKind::kTranslationalSpringDamper,
-    vehicle_project::ElementKind::kRollSpringDamperCouple,
-    vehicle_project::ElementKind::kSeriesSpringViscousDamper,
-    vehicle_project::ElementKind::kPointToPointSeriesSpringBilinearDamper,
-    vehicle_project::ElementKind::kSaturatedPiecewiseLinearDamper,
-    vehicle_project::ElementKind::kReferenceFrameLinearBushing,
-    vehicle_project::ElementKind::kPointToPointLinearSpringDamper,
-    vehicle_project::ElementKind::kPointToPointHystereticSpring,
-};
+using vehicle_project::kForceElementKinds;
 
 inline constexpr std::array kVisualPartKinds{
     vehicle_project::ElementKind::kVisualBox, vehicle_project::ElementKind::kVisualCylinder,

@@ -4,6 +4,9 @@
 #include <utility>
 #include <vector>
 
+#include "orvd/vehicle_project/vehicle_project_element_kind_records.h"
+#include "orvd/vehicle_project_editing/vehicle_project_model_tree_by_domains.h"
+
 namespace orvd::vehicle_modeling_service {
 namespace {
 
@@ -531,14 +534,6 @@ constexpr Sentence kPhrases[] = {
     {"body '{}' along {}", "刚体“{0}”沿世界坐标系 {1} 轴的分量"},
     {"the turning of body '{}'", "刚体“{0}”的转动"},
 
-    {"translational spring-damper", "平动弹簧阻尼"},
-    {"roll spring-damper couple", "侧滚弹簧阻尼力偶"},
-    {"series spring-viscous damper", "串联弹簧粘滞阻尼"},
-    {"point-to-point series spring-bilinear damper", "点对点串联弹簧双线性阻尼"},
-    {"saturated piecewise linear damper", "饱和分段线性阻尼"},
-    {"reference-frame linear bushing", "参考坐标系线性衬套"},
-    {"point-to-point linear spring-damper", "点对点线性弹簧阻尼"},
-    {"point-to-point hysteretic spring", "点对点迟滞弹簧"},
     {"stiffness", "刚度"},
     {"damping", "阻尼"},
     {"rotational damping", "转动阻尼"},
@@ -627,7 +622,13 @@ std::optional<Division> Divide(std::string_view text, std::string_view english) 
 // than one way.
 std::optional<std::string> Translate(std::string_view text, std::span<const Sentence> sentences) {
     const auto say = [](const Part& part) -> std::optional<std::string> {
-        if (part.kind == '>') return Translate(part.text, kPhrases);
+        if (part.kind == '>') {
+            for (const auto kind : vehicle_project::kForceElementKinds) {
+                if (part.text == vehicle_project::DescribeElementKind(kind))
+                    return vehicle_project_editing::ElementKindTitle(kind).zh;
+            }
+            return Translate(part.text, kPhrases);
+        }
         if (part.kind == 's') return Translate(part.text, kSentences);
         // Digits, signs and points, and what inf and nan are written with.
         if (part.kind == 'n' && (part.text.empty() ||

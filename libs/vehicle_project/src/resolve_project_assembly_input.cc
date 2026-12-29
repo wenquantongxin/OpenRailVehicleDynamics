@@ -25,18 +25,6 @@ void VisitMechanicalJointFamilies(Visit visit) {
     visit(&cfg::VehicleDefinition::prismatic_joints);
 }
 
-template <typename Visit>
-void VisitMechanicalForceFamilies(Visit visit) {
-    visit(&cfg::VehicleForceElementDefinitions::translational_spring_dampers);
-    visit(&cfg::VehicleForceElementDefinitions::roll_spring_damper_couples);
-    visit(&cfg::VehicleForceElementDefinitions::series_spring_viscous_dampers);
-    visit(&cfg::VehicleForceElementDefinitions::point_to_point_series_spring_bilinear_dampers);
-    visit(&cfg::VehicleForceElementDefinitions::saturated_piecewise_linear_dampers);
-    visit(&cfg::VehicleForceElementDefinitions::reference_frame_linear_bushings);
-    visit(&cfg::VehicleForceElementDefinitions::point_to_point_linear_spring_dampers);
-    visit(&cfg::VehicleForceElementDefinitions::point_to_point_hysteretic_springs);
-}
-
 // Index the actual solver namespace while retaining the source spelling. An
 // endpoint must match its source address even if another address gives the same dotted name.
 class ObjectNames {
@@ -156,9 +144,9 @@ struct AssemblyNames {
         declare_family(mechanics.frame_pair_constraints, joints);
         declare_family(mechanics.distance_constraints, joints);
         declare_family(mechanics.coordinate_couplings, joints);
-        VisitMechanicalForceFamilies([&](auto member) {
-            declare_family(mechanics.force_elements.*member, forces);
-        });
+        forces::VisitForceElementFamilies(
+            [&](const auto& records) { declare_family(records, forces); },
+            mechanics.force_elements);
         declare_family(mechanics.tyre_road_contacts, tyres);
         if (const auto& contact = definition.wheel_rail_contact_declaration) {
             declare(contact->carriers, carriers,
@@ -231,8 +219,8 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
                 {typeid(joint), joint.name, "child_frame_name"}, cfg::FrameUse::kJointChild);
         }
     });
-    VisitMechanicalForceFamilies([&](auto family) {
-        for (auto& force : std::exchange(mechanics.force_elements.*family, {})) {
+    const auto separate_connections = [&](auto& local, auto& connecting) {
+        for (auto& force : std::exchange(local, {})) {
             const bool connects_descendants =
                 force.reference_frame_name.contains('/') || force.opposite_frame_name.contains('/');
             force.name = SubsystemObjectAddress(path, force.name);
@@ -241,13 +229,15 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
             force.opposite_frame_name = names.Frame(path, force.opposite_frame_name,
                 {typeid(force), force.name, "opposite_frame_name"}, cfg::FrameUse::kForceEnd);
             if (connects_descendants) {
-                (connections.force_elements.*family).push_back(std::move(force));
+                connecting.push_back(std::move(force));
             } else {
                 has_records = true;
-                (mechanics.force_elements.*family).push_back(std::move(force));
+                local.push_back(std::move(force));
             }
         }
-    });
+    };
+    forces::VisitForceElementFamilies(
+        separate_connections, mechanics.force_elements, connections.force_elements);
     if (!mechanics.HasConstraints()) return has_records;
     // Source orders are local to an instance. Append its connections in that order, with
     // consecutive numbers in the shared list so they cannot interleave with earlier instances.
@@ -445,13 +435,15 @@ void internal::RequireMechanicalDeclaration(const cfg::VehicleDefinition& vehicl
 
 void internal::ThrowProjectForceRefusal(const configuration::MechanicalAssemblyInput& input,
                                         const forces::ForceElementValidationError& error) {
-    const auto locate = [&](const cfg::VehicleDefinition& definition) {
-        VisitMechanicalForceFamilies([&](auto family) {
-            for (const auto& force : definition.force_elements.*family) {
-                if (cfg::SolverObjectName(force.name) == error.element_name)
-                    throw cfg::internal::RecordValidationError(typeid(force), force.name, error.what());
+    const auto check_family = [&](const auto& elements) {
+        for (const auto& force : elements) {
+            if (cfg::SolverObjectName(force.name) == error.element_name) {
+                throw cfg::internal::RecordValidationError(typeid(force), force.name, error.what());
             }
-        });
+        }
+    };
+    const auto locate = [&](const cfg::VehicleDefinition& definition) {
+        forces::VisitForceElementFamilies(check_family, definition.force_elements);
     };
     for (const auto& block : input.blocks)
         locate(block.mechanics);

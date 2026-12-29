@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 
 #include "orvd/configuration/vehicle_contact_record.h"
 #include "orvd/configuration/vehicle_definition.h"
+#include "orvd/forces/vehicle_force_elements.h"
 #include "orvd/vehicle_project/vehicle_project.h"
 
 // What each element kind is and where a project keeps its records.
@@ -196,107 +198,77 @@ struct ElementKindRecords<ElementKind::kWeldJoint> {
     }
 };
 
-template <>
-struct ElementKindRecords<ElementKind::kTranslationalSpringDamper>
-    : NamedInitialRecords<&ProjectInitialState::translational_spring_dampers,
-                          &configuration::TranslationalSpringDamperNominalForce::element_name> {
-    using Record = configuration::VehicleTranslationalSpringDamperDefinition;
-    static constexpr char kInitialRecordsKey[] = "translational_spring_dampers";
-    static constexpr std::string_view kKindDescription = "translational spring-damper";
-    static constexpr std::string_view kKindWord = "translational_spring_damper";
-    static constexpr std::string Record::* kElementName = &Record::name;
+template <auto elements>
+struct ForceElementKindRecords {
+    static constexpr auto kForceElements = elements;
+    using Definitions = configuration::VehicleForceElementDefinitions;
+    using Record = std::ranges::range_value_t<decltype(Definitions{}.*elements)>;
+    static constexpr auto kKindDescription = forces::kForceFamily<Record>.name;
+    static constexpr auto kKindWord = forces::kForceFamily<Record>.kind_word;
+    static constexpr auto kElementName = &Record::name;
     static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.translational_spring_dampers;
+        return &(project.vehicle_definition.force_elements.*elements);
     }
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kRollSpringDamperCouple> {
-    using Record = configuration::VehicleRollSpringDamperCoupleDefinition;
-    static constexpr std::string_view kKindDescription = "roll spring-damper couple";
-    static constexpr std::string_view kKindWord = "roll_spring_damper_couple";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.roll_spring_damper_couples;
-    }
+struct ElementKindRecords<ElementKind::kTranslationalSpringDamper>
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::translational_spring_dampers>,
+      NamedInitialRecords<
+          &ProjectInitialState::translational_spring_dampers,
+          &configuration::TranslationalSpringDamperNominalForce::element_name> {
+    static constexpr char kInitialRecordsKey[] = "translational_spring_dampers";
 };
+
+template <>
+struct ElementKindRecords<ElementKind::kRollSpringDamperCouple>
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::roll_spring_damper_couples> {};
 
 template <>
 struct ElementKindRecords<ElementKind::kSeriesSpringViscousDamper>
-    : NamedInitialRecords<&ProjectInitialState::series_spring_viscous_dampers,
-                          &configuration::SeriesSpringViscousDamperForceState::element_name> {
-    using Record = configuration::VehicleSeriesSpringViscousDamperDefinition;
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::series_spring_viscous_dampers>,
+      NamedInitialRecords<
+          &ProjectInitialState::series_spring_viscous_dampers,
+          &configuration::SeriesSpringViscousDamperForceState::element_name> {
     static constexpr char kInitialRecordsKey[] = "series_spring_viscous_dampers";
-    static constexpr std::string_view kKindDescription = "series spring-viscous damper";
-    static constexpr std::string_view kKindWord = "series_spring_viscous_damper";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.series_spring_viscous_dampers;
-    }
 };
 
 template <>
 struct ElementKindRecords<ElementKind::kPointToPointSeriesSpringBilinearDamper>
-    : NamedInitialRecords<
+    : ForceElementKindRecords<&configuration::VehicleForceElementDefinitions::
+                                  point_to_point_series_spring_bilinear_dampers>,
+      NamedInitialRecords<
           &ProjectInitialState::point_to_point_series_spring_bilinear_dampers,
           &configuration::PointToPointSeriesSpringBilinearDamperForceState::element_name> {
-    using Record = configuration::VehiclePointToPointSeriesSpringBilinearDamperDefinition;
     static constexpr char kInitialRecordsKey[] = "point_to_point_series_spring_bilinear_dampers";
-    static constexpr std::string_view kKindDescription =
-        "point-to-point series spring-bilinear damper";
-    static constexpr std::string_view kKindWord = "point_to_point_series_spring_bilinear_damper";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements
-                    .point_to_point_series_spring_bilinear_dampers;
-    }
 };
 
 template <>
-struct ElementKindRecords<ElementKind::kSaturatedPiecewiseLinearDamper> {
-    using Record = configuration::VehicleSaturatedPiecewiseLinearDamperDefinition;
-    static constexpr std::string_view kKindDescription = "saturated piecewise-linear damper";
-    static constexpr std::string_view kKindWord = "saturated_piecewise_linear_damper";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.saturated_piecewise_linear_dampers;
-    }
-};
+struct ElementKindRecords<ElementKind::kSaturatedPiecewiseLinearDamper>
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::saturated_piecewise_linear_dampers> {};
 
 template <>
-struct ElementKindRecords<ElementKind::kReferenceFrameLinearBushing> {
-    using Record = configuration::VehicleReferenceFrameLinearBushingDefinition;
-    static constexpr std::string_view kKindDescription = "reference-frame linear bushing";
-    static constexpr std::string_view kKindWord = "reference_frame_linear_bushing";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.reference_frame_linear_bushings;
-    }
-};
+struct ElementKindRecords<ElementKind::kReferenceFrameLinearBushing>
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::reference_frame_linear_bushings> {};
 
 template <>
-struct ElementKindRecords<ElementKind::kPointToPointLinearSpringDamper> {
-    using Record = configuration::PointToPointLinearSpringDamperDefinition;
-    static constexpr std::string_view kKindDescription = "point-to-point linear spring-damper";
-    static constexpr std::string_view kKindWord = "point_to_point_linear_spring_damper";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.point_to_point_linear_spring_dampers;
-    }
-};
+struct ElementKindRecords<ElementKind::kPointToPointLinearSpringDamper>
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::point_to_point_linear_spring_dampers> {};
 
 template <>
 struct ElementKindRecords<ElementKind::kPointToPointHystereticSpring>
-    : NamedInitialRecords<&ProjectInitialState::point_to_point_hysteretic_springs,
-                          &configuration::PointToPointHystereticSpringNominalForce::element_name> {
-    using Record = configuration::PointToPointHystereticSpringDefinition;
+    : ForceElementKindRecords<
+          &configuration::VehicleForceElementDefinitions::point_to_point_hysteretic_springs>,
+      NamedInitialRecords<
+          &ProjectInitialState::point_to_point_hysteretic_springs,
+          &configuration::PointToPointHystereticSpringNominalForce::element_name> {
     static constexpr char kInitialRecordsKey[] = "point_to_point_hysteretic_springs";
-    static constexpr std::string_view kKindDescription = "point-to-point hysteretic spring";
-    static constexpr std::string_view kKindWord = "point_to_point_hysteretic_spring";
-    static constexpr std::string Record::* kElementName = &Record::name;
-    static auto* Records(ProjectOrSubsystem auto& project) {
-        return &project.vehicle_definition.force_elements.point_to_point_hysteretic_springs;
-    }
 };
 
 template <>
@@ -442,7 +414,7 @@ struct ElementKindRecords<ElementKind::kVisualAxes> {
 // Throws std::invalid_argument when `kind` is none of ElementKind's
 // enumerators, which only a cast can produce.
 template <typename Visitor>
-decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
+constexpr decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
     switch (kind) {
         case ElementKind::kRigidBody:
             return visitor(ElementKindRecords<ElementKind::kRigidBody>{});
@@ -502,6 +474,17 @@ decltype(auto) VisitElementKind(ElementKind kind, Visitor&& visitor) {
                                 std::to_string(std::to_underlying(kind)) +
                                 " is none of the element kinds");
 }
+
+constexpr bool IsForceElementKind(ElementKind kind) {
+    return VisitElementKind(
+        kind, []<class Kind>(Kind) { return requires { Kind::kForceElements; }; });
+}
+
+inline constexpr auto kForceElementKinds = [] {
+    std::array<ElementKind, std::ranges::count_if(kElementKinds, IsForceElementKind)> kinds{};
+    std::ranges::copy_if(kElementKinds, kinds.begin(), IsForceElementKind);
+    return kinds;
+}();
 
 template <typename Kind>
 concept KindWithInitialRecord = requires { typename Kind::InitialRecord; };

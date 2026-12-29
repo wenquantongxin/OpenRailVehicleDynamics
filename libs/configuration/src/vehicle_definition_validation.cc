@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "configuration_identifier_validation.h"
+#include "force_element_arrays.h"
 #include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
 #include "vehicle_definition_invariants.h"
@@ -210,7 +211,7 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
         RequireTyreBodyReference(vehicle, tyre, path);
 
     std::unordered_map<std::string, std::string> force_name_paths;
-    const auto require_force_declarations = [&](const char* key, const auto& elements) {
+    const auto require_force_declarations = [&](const std::string& key, const auto& elements) {
         for (std::size_t index = 0; index < elements.size(); ++index) {
             const auto& element = elements[index];
             const std::string element_path = ElementPath(path + "." + key, index);
@@ -234,23 +235,7 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                          element_path, "opposite_frame_name");
         }
     };
-    require_force_declarations("translational_spring_dampers",
-                               vehicle.force_elements.translational_spring_dampers);
-    require_force_declarations("roll_spring_damper_couples",
-                               vehicle.force_elements.roll_spring_damper_couples);
-    require_force_declarations("series_spring_viscous_dampers",
-                               vehicle.force_elements.series_spring_viscous_dampers);
-    require_force_declarations(
-        "point_to_point_series_spring_bilinear_dampers",
-        vehicle.force_elements.point_to_point_series_spring_bilinear_dampers);
-    require_force_declarations("saturated_piecewise_linear_dampers",
-                               vehicle.force_elements.saturated_piecewise_linear_dampers);
-    require_force_declarations("reference_frame_linear_bushings",
-                               vehicle.force_elements.reference_frame_linear_bushings);
-    require_force_declarations("point_to_point_linear_spring_dampers",
-                               vehicle.force_elements.point_to_point_linear_spring_dampers);
-    require_force_declarations("point_to_point_hysteretic_springs",
-                               vehicle.force_elements.point_to_point_hysteretic_springs);
+    VisitForceElementArrays(vehicle.force_elements, require_force_declarations);
 
     if (!vehicle.HasConstraints()) return;
     // A constraint is told from the joints by name wherever their forces are listed together.

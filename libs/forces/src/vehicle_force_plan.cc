@@ -482,12 +482,12 @@ double SteadyForce(const PointToPointSeriesSpringBilinearDamper& element,
 template <class Element>
 int FindOrdinal(const VehicleForceElementCollection& collection, std::string_view name) {
     int ordinal = 0;
-    const auto find = [&]<class FamilyElement>(const std::vector<FamilyElement>& elements,
-                                               auto family) {
+    const auto find = [&]<class FamilyElement>(const std::vector<FamilyElement>& elements) {
         if constexpr (std::same_as<Element, FamilyElement>) {
             const auto found = std::ranges::find(elements, name, &FamilyElement::name);
             if (found == elements.end())
-                Reject("no " + std::string(family.name) + " is named '" + std::string(name) + "'");
+                Reject("no " + std::string(kForceFamily<Element>.name) + " is named '" +
+                       std::string(name) + "'");
             ordinal = static_cast<int>(found - elements.begin());
         }
     };
@@ -506,10 +506,11 @@ VehicleForcePlan::VehicleForcePlan(
     }
     const auto validation_context = model.CreateDefaultContext();
     std::unordered_set<std::string> names;
-    const auto validate = [&](const auto& elements, auto family) {
+    const auto validate = [&]<class Element>(const std::vector<Element>& elements) {
         for (std::size_t index = 0; index < elements.size(); ++index) {
             const auto& element = elements[index];
-            const std::string what = ElementDescription(family.name, index, element.name);
+            const std::string what =
+                ElementDescription(kForceFamily<Element>.name, index, element.name);
             try {
                 RequireUniqueName(element.name, what, &names);
                 if (element.reference_end.frame == element.opposite_end.frame) {
@@ -546,8 +547,8 @@ int VehicleForcePlan::FindPointToPointHystereticSpringOrdinal(std::string_view n
 double VehicleForcePlan::SaturatedPiecewiseLinearDamperForce(
     const SaturatedPiecewiseLinearDamper& damper,
     double relative_velocity_meters_per_second) {
-    const std::string what = ElementDescription(
-        "saturated piecewise linear damper", 0, damper.name);
+    const std::string what =
+        ElementDescription(kForceFamily<SaturatedPiecewiseLinearDamper>.name, 0, damper.name);
     ValidateSaturatedDamperCurve(damper, what);
     if (!std::isfinite(relative_velocity_meters_per_second)) {
         Reject(what + " was queried at a non-finite relative velocity");
@@ -682,8 +683,8 @@ Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(
     const MultibodyEvaluationContext& context) const {
     Eigen::VectorXd forces(series_spring_damper_force_state_count());
     Eigen::Index state_index = 0;
-    const auto steady_forces = [&](const auto& elements, auto family) {
-        if constexpr (family.kSeriesForceStates == 1) {
+    const auto steady_forces = [&]<class Element>(const std::vector<Element>& elements) {
+        if constexpr (kForceFamily<Element>.series_force_states == 1) {
             for (const auto& element : elements) {
                 forces[state_index++] = SteadyForce(element, CalcRelativeMotion(
                     *model_, context, element.reference_end, element.opposite_end));
@@ -752,12 +753,12 @@ void VehicleForcePlan::CalcAppliedForces(
     };
 
     Eigen::Index nominal_index = 0, state_index = 0;
-    const auto apply_forces = [&](const auto& elements, auto family) {
-        constexpr int nominal_components = family.kNominalForceComponents;
+    const auto apply_forces = [&]<class Element>(const std::vector<Element>& elements) {
+        constexpr int nominal_components = kForceFamily<Element>.nominal_force_components;
         for (const auto& element : elements) {
             const auto motion = CalcRelativeMotion(
                 *model_, context, element.reference_end, element.opposite_end);
-            if constexpr (family.kSeriesForceStates == 1) {
+            if constexpr (kForceFamily<Element>.series_force_states == 1) {
                 const auto [load, series_force_derivative] =
                     CalcForce(element, motion, series_forces[state_index]);
                 series_force_derivatives[state_index++] = series_force_derivative;
