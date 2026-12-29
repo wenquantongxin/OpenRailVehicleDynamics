@@ -63,7 +63,7 @@ g(q)\in\mathbb R^{m}.
 \boldsymbol\omega_{\mathrm r}=\boldsymbol\omega_2-\boldsymbol\omega_1,
 ```
 
-$`\mathbf v^{(k)}(\mathbf p_2)`$ 是第 $`k`$ 端所在刚体在空间点 $`\mathbf p_2`$ 处的材料速度，$`\boldsymbol\omega_k`$ 是它的角速度；属于世界的一端，两者都为零。$`\mathbf u`$ 是第二原点相对第一端刚体的速度，含运输项，见[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.3 节。
+$`\mathbf v^{(k)}(\mathbf p_2)`$ 是第 $`k`$ 端所在刚体在空间点 $`\mathbf p_2`$ 处的材料速度，$`\boldsymbol\omega_k`$ 是它的角速度；属于世界的一端，两者都为零。$`\mathbf u`$ 是第二原点相对第一端刚体的速度，已减去该刚体在这一点的牵连速度，见[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.3 节。
 
 两端一同作刚体运动时，它们之间的约束不受影响。方程的变化率因此只取决于相对运动，并且是它的线性函数：
 

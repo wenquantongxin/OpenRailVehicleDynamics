@@ -17,7 +17,7 @@ JSON 只在实现内部，公共头不暴露解析器类型。安装目标为 `O
 | `generate_assembly_inputs_from_vehicle_project.h` | 生成机械定义、接触记录与线路坐标下的起动状态 |
 | `project_irregularity.h` | 不平顺来源：库中数据、导入的数据包或按谱生成 |
 | `visual_definition.h` | 显示外形 |
-| `vehicle_project_element_kind_records.h` | 各对象种类的记录、名称成员与文件里的种类词 |
+| `vehicle_project_element_kind_records.h` | 各种对象的记录类型、名称成员与文件中的种类标识。力元的种类标识与英文名称取自其参数类型的 [`kFamily`](../forces/README.md#参数与排列次序) |
 
 ## 模型与运行设置
 
@@ -27,7 +27,7 @@ JSON 只在实现内部，公共头不暴露解析器类型。安装目标为 `O
 
 | 键 | 内容 |
 |---|---|
-| `vehicle_definition` | 本层的机械定义，其中的约束见[约束的声明](../configuration/README.md#约束的声明) |
+| `vehicle_definition` | 本层的机械定义，见[力元的声明](../configuration/README.md#力元的声明)与[约束的声明](../configuration/README.md#约束的声明) |
 | `visual_definition` | 显示外形，可为空 |
 | `wheel_rail_contact_declaration` | 本层的轮轨接触声明：载体与接口，可为空 |
 | `initial_state` | 本层对象的初态与参考系，可为空 |

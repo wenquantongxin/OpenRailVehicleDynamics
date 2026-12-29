@@ -2,65 +2,51 @@
 
 # 侧滚弹簧—阻尼力偶
 
-本篇定义并推导侧滚弹簧—阻尼力偶。这个力元只对两端的相对侧滚作出反应：它从相对姿态 $`R_{AC}`$ 读取一个无量纲的滚转度量，从相对角速度 $`\boldsymbol\omega_{rel,A}`$ 读取一个速率分量，把二者线性组合成绕参考端第一轴的力矩，再以一对等大反向的纯力偶施加于两个刚体。两端坐标系、相对运动、三种扳手施加方式与功率恒等式的推导见[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)（下称共用篇），本篇沿用其记号与结论，只写本族自己的定义、推导、实现与性质。本族的类型与本构常数是 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) 中的 `RollSpringDamperCouple`。本构求值与纯力偶对的写出是 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) 中 `VehicleForcePlan::CalcAppliedForces` 的侧滚族分支。
+侧滚弹簧—阻尼力偶用来表示抗侧滚扭杆一类装置。它从两端的相对姿态取一个侧滚量，从相对角速度取一个分量，两者线性组合成绕参考端坐标系第一轴的力矩。两个刚体所受的力偶大小相等、方向相反。
+
+本篇给出侧滚量的定义，推导小转角极限，说明有限转动下两个输入的几何含义，并由功率与储能讨论适用范围。两端坐标系、相对运动、扳手与功率关系见[力元连接运动学与空间扳手](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)。
 
 ## 1. 对象与记号
 
-### 1.1 元件与两端
+### 1.1 两端与作用轴
 
-本族连接参考端坐标系 A 与对端坐标系 C，二者分别固定在刚体 $`\mathcal A`$ 与 $`\mathcal C`$ 上，含义同共用篇第 1.1 节。元件由两个标量常数刻画：侧滚刚度 $`k`$ 与侧滚阻尼 $`c`$，都在 A 中陈述，作用轴是 A 的第一轴。它通常用来表示抗侧滚扭杆一类只对相对侧滚产生反力矩的装置。
+参考端坐标系 A 与对端坐标系 C 分别固定在刚体 $`\mathcal A`$ 与 $`\mathcal C`$ 上。A 的第一轴为侧滚轴。两端只受力偶，因此只要坐标系的方向不变，改变安装点在各自刚体上的位置就不影响载荷。
 
-共用篇第 5.1 节的相对运动含四个量，本族只消费其中两个：相对姿态 $`R_{AC}`$ 与相对角速度 $`\boldsymbol\omega_{rel,A}`$。相对位置 $`\mathbf d_A`$ 与相对平动速度 $`\mathbf u_A`$ 既不进入本构，也不进入载荷；元件因此对两端原点在各自刚体上的位置不敏感，只对两端的姿态与角速度敏感。
+### 1.2 记号
 
-### 1.2 记号表
+两端坐标系、相对运动、扳手与功率的记号沿用《力元连接运动学与空间扳手》。矩阵元和标准基向量的记法见[坐标与记号约定](../CONVENTIONS_AND_NOTATION.md)。
 
-| 记号 | 含义 | 来源 |
-|---|---|---|
-| A、C、$`\mathcal A`$、$`\mathcal C`$、I | 参考端与对端坐标系、承载它们的两个刚体、惯性系 | 共用篇 §1.1 |
-| $`R_{IA}`$、$`R_{IC}`$、$`R_{AC}=R_{IA}^{\mathsf T}R_{IC}`$ | 两端姿态与相对姿态；矩阵元 $`R_{ij}`$ 一基编号 | 基座 §4.1、共用篇 §2.1 |
-| $`\boldsymbol\omega_A`$、$`\boldsymbol\omega_C`$ | 两刚体相对 I 的角速度，在 I 中表达 | 共用篇 §1.2 |
-| $`\boldsymbol\omega_{rel,A}`$、$`\boldsymbol\omega_{rel,I}`$ | C 相对 A 的角速度，在 A 与 I 中表达 | 共用篇 §2.4 |
-| $`\omega_{rel,A,1}`$、$`\omega_{rel,A,2}`$ | $`\boldsymbol\omega_{rel,A}`$ 的第一、第二分量 | 共用篇 §4.3 的分量写法 |
-| $`\mathbf e_1`$、$`\mathbf e_2`$、$`\mathbf e_3`$ | 标准基向量 | 基座 §4.1 |
-| $`\mathbf a_i=R_{IA}\mathbf e_i`$ | A 的第 $`i`$ 条单位轴在 I 中的方向；C 的单位轴直接写 $`R_{IC}\mathbf e_j`$ | 本篇新增 |
-| $`\sigma`$ | 滚转度量 $`(R_{AC})_{32}`$，无量纲 | 本篇新增 |
-| $`\phi`$ | 纯滚转下 C 相对 A 绕 A 第一轴的转角 | 本篇新增 |
-| $`\psi`$、$`\theta`$ | 角坐标对照所用 Z-Y-X 分解中的偏航角与俯仰角 | 本篇新增 |
-| $`k`$、$`c`$ | 侧滚刚度与侧滚阻尼 | 基座 §5.3 |
-| $`m`$、$`\mathbf m_A=m\,\mathbf e_1`$、$`\mathbf m_I`$ | 参考端所受纯力偶的标量，以及它在 A 与 I 中的向量 | 共用篇 §1.3 |
-| $`\mathcal W_Q^E[\mathcal A]`$ | 作用于刚体 $`\mathcal A`$、关于 Q 取矩、在 E 中表达的扳手 | 共用篇 §1.3 |
-| $`\mathbf r_{A_o}^{\mathcal A}`$、$`\mathbf r_{C_o}^{\mathcal C}`$ | 两端原点在各自刚体体坐标系中的坐标 | 共用篇 §3.1 |
-| $`\mathcal P`$ | 力元向两刚体输送的总功率 | 共用篇 §1.2 |
-| $`\mathcal V`$、$`\mathcal D`$ | 纯滚转下的储能与耗散功率 | 共用篇 §1.2 |
-| $`\mathop{\mathrm{skew}}(\mathbf w)`$ | 反对称矩阵 | 共用篇 §1.2 |
+| 记号 | 含义 |
+|---|---|
+| $`k`$、$`c`$ | 侧滚刚度与侧滚阻尼系数 |
+| $`\sigma`$ | 无量纲侧滚量 |
+| $`\omega_{rel,A,1}`$ | C 相对 A 的角速度沿 A 第一轴的分量 |
+| $`m`$ | 参考端绕侧滚轴所受的力矩 |
+| $`\phi`$ | 纯侧滚时的相对转角，或 Z-Y-X 分解中的滚转角 |
 
-### 1.3 符号声明
+### 1.3 侧滚量与转角
 
-本篇的 $`\phi`$ 是纯滚转下 C 相对 A 绕 A 第一轴的转角，只在纯滚转与角坐标对照中出现；它与基座第 2.2 节的超高角 $`\phi`$、第 2.6 节的位姿滚转 $`\varphi`$ 是局部重名，三者不出现在同一篇中。$`\psi`$、$`\theta`$ 只在第 2.4 节与第 4 节的角坐标对照中出现，与基座的航向 $`\psi`$、高低不平顺角 $`\theta_\epsilon`$ 无关。$`\sigma`$ 是正弦型的无量纲量，不是角度。$`\mathcal V`$、$`\mathcal D`$ 沿用共用篇登记的储能与耗散记号，本篇只在纯滚转下定义它们。刚度 $`k`$ 与阻尼 $`c`$ 按基座第 5.3 节小写；$`k`$ 以 N·m/rad 计量，这是它在小角极限下等价扭转刚度的单位，因为它所乘的 $`\sigma`$ 无量纲，而 $`c`$ 所乘的 $`\omega_{rel,A,1}`$ 是真实的角速率。
+纯侧滚时 $`\sigma`$ 等于 $`\sin\phi`$，只有在小转角下才近似等于以弧度计的 $`\phi`$。刚度 $`k`$ 按零转角处的切线刚度以 N·m/rad 计，$`c`$ 以 N·m·s/rad 计。
 
 ## 2. 模型与推导
 
-### 2.1 滚转度量与滚转速率
+### 2.1 侧滚量与角速度分量
 
-滚转度量取相对姿态矩阵的一个元：
+记 $`\mathbf a_i=R_{IA}\mathbf e_i`$ 为 A 的第 $`i`$ 条轴在惯性系 I 中的单位向量。侧滚量定义为相对姿态矩阵 $`R_{AC}=R_{IA}^{\mathsf T}R_{IC}`$ 的第三行第二列元素，即
 
 ```math
 \sigma=(R_{AC})_{32}=\mathbf e_3^{\mathsf T}R_{AC}\,\mathbf e_2=\mathbf a_3\cdot R_{IC}\mathbf e_2 .
 ```
 
-下标按基座第 4.1 节一基编号，即第三行第二列，对应 Eigen 零基索引的 `(2, 1)`。第二个等号按基座第 4.1 节：$`R_{AC}\mathbf e_2`$ 是 C 的第二轴在 A 中的分量列，$`\sigma`$ 是它的第三分量。第三个等号用 $`R_{AC}=R_{IA}^{\mathsf T}R_{IC}`$，把同一个数写成两条单位轴在 I 中的点积：$`\sigma`$ 是 C 的第二轴沿 A 的第三轴的投影，等价地，是 $`R_{IC}\mathbf e_2`$ 偏离 A 第一、二轴所张平面的仰角的正弦。两条都是单位向量，所以 $`|\sigma|\le1`$ 对任何相对姿态成立。
-
-滚转速率取相对角速度沿 A 第一轴的分量：
+它是 C 的第二轴在 A 的第三轴上的投影，因而 $`|\sigma|\le1`$。将两刚体的角速度之差投影到侧滚轴上，得到阻尼所用的角速度分量
 
 ```math
 \omega_{rel,A,1}=\mathbf e_1\cdot\boldsymbol\omega_{rel,A}=\mathbf a_1\cdot\left(\boldsymbol\omega_C-\boldsymbol\omega_A\right).
 ```
 
-第二个等号用共用篇第 2.4 节的 $`\boldsymbol\omega_{rel,A}=R_{IA}^{\mathsf T}(\boldsymbol\omega_C-\boldsymbol\omega_A)`$。它是 C 相对 A 此刻绕 A 第一轴转动的快慢，是一个不依赖任何角坐标的几何量。
-
 ### 2.2 恢复力矩与阻尼力矩
 
-参考端所受的力矩是恢复项与阻尼项之和，方向沿 A 的第一轴：
+以绕 A 第一轴的右手方向为正，参考端所受力矩为
 
 ```math
 m=k\,\sigma+c\,\omega_{rel,A,1},
@@ -68,11 +54,11 @@ m=k\,\sigma+c\,\omega_{rel,A,1},
 \mathbf m_A=m\,\mathbf e_1 .
 ```
 
-对端所受力矩为 $`-\mathbf m_A`$，这是共用篇第 1.3 节的符号约定。符号的含义：C 相对 A 正向滚转时 $`\sigma>0`$，弹性项给参考端绕 $`\mathbf a_1`$ 的正力矩、使其转向 C 的姿态，给对端负力矩、使其转回 A 的姿态，是恢复项；阻尼项反抗相对角速度 $`\omega_{rel,A,1}`$ 而非相对转角——$`\sigma>0`$ 而 $`\omega_{rel,A,1}<0`$ 时它阻碍回零的运动——是耗散项。总力矩的符号由两项共同决定。$`k\ge0`$ 与 $`c\ge0`$ 是本构的定义域，见第 4 节。
+对端所受力矩在 A 中为 $`-\mathbf m_A`$。以小幅正向侧滚为例，弹性项使两端趋于对齐。若此时两端正在转回平衡位置，$`\omega_{rel,A,1}<0`$，阻尼项就与弹性项反向，阻碍回转。
 
-### 2.3 纯滚转与小角极限
+### 2.3 纯侧滚与小转角极限
 
-设 C 相对 A 只绕 A 的第一轴转过角 $`\phi`$：
+设 C 相对 A 只绕侧滚轴转过 $`\phi`$，则
 
 ```math
 R_{AC}=R_x(\phi)=
@@ -85,7 +71,7 @@ R_{AC}=R_x(\phi)=
 \sigma=(R_{AC})_{32}=\sin\phi .
 ```
 
-对时间求导，$`\dot R_x(\phi)=\dot\phi\,\mathop{\mathrm{skew}}(\mathbf e_1)\,R_x(\phi)`$，与共用篇第 2.4 节的 $`\dot R_{AC}=\mathop{\mathrm{skew}}(\boldsymbol\omega_{rel,A})R_{AC}`$ 比较得
+将 $`\dot R_x=\dot\phi\,\mathop{\mathrm{skew}}(\mathbf e_1)R_x`$ 与 $`\dot R_{AC}=\mathop{\mathrm{skew}}(\boldsymbol\omega_{rel,A})R_{AC}`$ 比较，得到
 
 ```math
 \boldsymbol\omega_{rel,A}=\dot\phi\,\mathbf e_1,
@@ -93,25 +79,23 @@ R_{AC}=R_x(\phi)=
 \omega_{rel,A,1}=\dot\phi .
 ```
 
-于是纯滚转下的力矩为
+代入力矩表达式，得到
 
 ```math
 m=k\sin\phi+c\,\dot\phi .
 ```
 
-小角极限：$`\sin\phi=\phi-\tfrac16\phi^3+O(\phi^5)`$，故
+由 $`\sin\phi=\phi-\phi^3/6+O(\phi^5)`$ 可得
 
 ```math
 m=k\,\phi+c\,\dot\phi+O(\phi^3),
 ```
 
-元件在一阶上是绕 A 第一轴的线性扭转弹簧与线性扭转阻尼的并联。恢复项对 $`\phi`$ 的切线刚度是 $`k\cos\phi`$，在 $`\phi=0`$ 处等于 $`k`$，随 $`|\phi|`$ 增大而减小。
+即一阶近似下，线性扭转弹簧与黏性扭转阻尼器并联。有限转角下，弹性项的切线刚度为 $`k\cos\phi`$。
 
-### 2.4 有限耦合转动下两个输入的几何含义
+### 2.4 有限转动下两个输入的几何含义
 
-纯滚转下两个输入是 $`(\sin\phi,\dot\phi)`$，是同一个角的正弦与导数；一般的 $`R_{AC}`$ 含滚转以外的转动成分，此时二者连这一层关系也没有，各自的含义须分别陈述。
-
-$`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的第三轴依赖相对姿态：C 绕自身第二轴的任何转动、A 绕自身第三轴的任何转动都不改变 $`\sigma`$。它的时间导数由共用篇第 2.4 节的 $`\dot R_{AC}`$ 得到，
+在纯侧滚中，两个输入分别是同一转角的正弦和时间导数。几种转动耦合时，两者不再有这种关系。例如，绕 C 自身的第二轴以角速率 $`\dot\beta`$ 转动 C，$`\sigma`$ 不变，却产生沿侧滚轴的相对角速度 $`\dot\beta\,(R_{AC})_{12}`$。对侧滚量求导得
 
 ```math
 \dot\sigma=\mathbf e_3^{\mathsf T}\mathop{\mathrm{skew}}(\boldsymbol\omega_{rel,A})\,R_{AC}\,\mathbf e_2
@@ -119,9 +103,7 @@ $`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的�
 =(R_{AC})_{22}\,\omega_{rel,A,1}-(R_{AC})_{12}\,\omega_{rel,A,2}.
 ```
 
-它一般不等于 $`\omega_{rel,A,1}`$：纯滚转时二者相差因子 $`\cos\phi`$，相对角速度有第二分量时还多出一项。反过来，$`\omega_{rel,A,1}`$ 是角速度沿一条随 $`\mathcal A`$ 运动的轴的分量，它不是任何位形坐标的时间导数。因此 $`(\sigma,\omega_{rel,A,1})`$ 是本族的两个模型坐标——一个位形层的标量与一个速度层的标量——而不是某个坐标 $`q`$ 及其 $`\dot q`$；只有在纯滚转子流形上它们才退化为 $`(\sin\phi,\dot\phi)`$。
-
-为看清这一点，可任取一种角坐标分解作对照。按基座第 4.3 节的 Z-Y-X 合成记 $`R_{AC}=R_z(\psi)R_y(\theta)R_x(\phi)`$，则
+可见 $`\dot\sigma`$ 在纯侧滚时已含因子 $`\cos\phi`$，一般还与相对角速度的第二分量有关。取 $`R_{AC}=R_z(\psi)R_y(\theta)R_x(\phi)`$，用摇头角 $`\psi`$、俯仰角 $`\theta`$ 和滚转角 $`\phi`$ 表示两个输入，得到
 
 ```math
 \sigma=\sin\phi\cos\theta,
@@ -129,19 +111,17 @@ $`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的�
 \omega_{rel,A,1}=\dot\phi\cos\theta\cos\psi-\dot\theta\sin\psi .
 ```
 
-两个量都不是这一分解的滚转角 $`\phi`$ 及其导数 $`\dot\phi`$：$`\theta=\psi=0`$ 时它们退化为 $`(\sin\phi,\dot\phi)`$，第一个量仍是正弦而非角本身，只在小角一阶近似下才可换成 $`\phi`$；换用别的分解顺序会得到别的表达式。模型不使用任何一组这样的角，它们只出现在这一对照中。
+因此 $`\omega_{rel,A,1}`$ 一般不等于滚转角的时间导数。它也不是任何姿态角函数的时间导数。假设它是函数 $`\chi(\phi,\theta,\psi)`$ 的时间导数，由于上式没有 $`\dot\psi`$ 项，$`\chi`$ 与 $`\psi`$ 无关；但 $`\dot\phi`$ 与 $`\dot\theta`$ 的系数，即 $`\partial\chi/\partial\phi`$ 与 $`\partial\chi/\partial\theta`$，又随 $`\psi`$ 变化，两者矛盾。力元因此直接以相对角速度为输入，不需要选定一组姿态角。在功率中，与 $`\omega_{rel,A,1}`$ 配对的是绕侧滚轴的力矩 $`m`$，见第 2.6 节。若以姿态角表示运动，力矩的变换见[多体动力学方程](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节。
 
-力偶 $`m\,\mathbf e_1`$ 是绕 $`\mathbf a_1`$ 的物理力矩，在功率中与 $`\omega_{rel,A,1}`$ 配对。角坐标共轭的广义力矩经角速率映射的转置形成物理力矩，其推导见[多体动力学](../multibody_dynamics/MULTIBODY_EQUATIONS_OF_MOTION.md)第 3.2 节。
+### 2.5 两端的力偶
 
-### 2.5 转入惯性系与纯力偶对
-
-载荷在 I 中写出。把 A 中的力偶转入 I，
+将参考端所受力偶变换到惯性系，得到
 
 ```math
 \mathbf m_I=R_{IA}\,\mathbf m_A=m\,\mathbf a_1 .
 ```
 
-力偶向量沿 A 的第一轴，这条轴随刚体 $`\mathcal A`$ 运动，不随 $`\mathcal C`$ 运动。两端按共用篇第 3.3 节的纯力偶对施加：
+两端的扳手为
 
 ```math
 \mathcal W_{A_o}^{I}[\mathcal A]=\left(\mathbf m_I,\ \mathbf 0\right),
@@ -149,11 +129,11 @@ $`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的�
 \mathcal W_{C_o}^{I}[\mathcal C]=\left(-\mathbf m_I,\ \mathbf 0\right).
 ```
 
-两条载荷不含力，纯力偶与取矩点无关，合力与合力矩为零；平动族的支承矩在这里没有对应物，因为没有力，也就没有力臂。对端所受力偶在 C 中的分量为 $`-m\,R_{AC}^{\mathsf T}\mathbf e_1`$，即 $`R_{AC}`$ 第一行的相反数乘 $`m`$，一般在 C 的三条轴上都有分量；只有纯滚转时 $`R_{IC}\mathbf e_1=\mathbf a_1`$，它才落在 C 的第一轴上。
+合力与合力矩均为零。力偶的轴线方向随 A 转动，对端所受力偶在 C 中为 $`-mR_{AC}^{\mathsf T}\mathbf e_1`$，一般在 C 的三条轴上都有分量。
 
-### 2.6 功率原则
+### 2.6 功率一致性条件
 
-本族采用共用篇第 4.5 节表中的第二行：纯力偶对配相对角速度。按共用篇第 4.1 节，无力的扳手向刚体输送的功率是力偶与该刚体角速度的点积，两刚体合计
+两个力偶传给两刚体的总功率为
 
 ```math
 \mathcal P=\mathbf m_I\cdot\boldsymbol\omega_A-\mathbf m_I\cdot\boldsymbol\omega_C
@@ -162,15 +142,15 @@ $`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的�
 =-m\,\omega_{rel,A,1}.
 ```
 
-第二个等号用 $`\mathbf m_I=m\,\mathbf a_1`$ 与 $`\boldsymbol\omega_{rel,I}=\boldsymbol\omega_C-\boldsymbol\omega_A`$；第三个等号用 $`\mathbf a_1\cdot\boldsymbol\omega_{rel,I}=\mathbf e_1^{\mathsf T}R_{IA}^{\mathsf T}\boldsymbol\omega_{rel,I}=\mathbf e_1\cdot\boldsymbol\omega_{rel,A}`$。本构律以 $`\omega_{rel,A,1}`$ 为速率输入、以 $`m`$ 为输出，它所记的功率正是 $`-m\,\omega_{rel,A,1}`$：端点功率与本构功率相等，本族满足组织原则。这一相等不依赖两端原点的位置，因为纯力偶的功率不含作用点。
-
-代入本构，
+它恰为元件吸收的功率 $`m\,\omega_{rel,A,1}`$ 的相反数，满足《力元连接运动学与空间扳手》第 4.5 节的功率一致性条件。分开弹性项与阻尼项，得到
 
 ```math
 \mathcal P=-k\,\sigma\,\omega_{rel,A,1}-c\,\omega_{rel,A,1}^{2}.
 ```
 
-第二项对任何运动都不为正，是阻尼耗散。第一项在纯滚转下是储能的全导数：
+当 $`c\ge0`$ 时，阻尼项对任何运动都不做正功。若改用 $`c\,\dot\sigma`$ 作为阻尼力矩，其功率为 $`-c\,\dot\sigma\,\omega_{rel,A,1}`$，由第 2.4 节可知，这个乘积可正可负。
+
+纯侧滚时，记储能为 $`\mathcal V`$、耗散率为 $`\mathcal D`$，有
 
 ```math
 -k\sin\phi\,\dot\phi=-\frac{d}{dt}\mathcal V,
@@ -180,61 +160,50 @@ $`\sigma=\mathbf a_3\cdot R_{IC}\mathbf e_2`$ 只通过 C 的第二轴与 A 的�
 \mathcal D=c\,\dot\phi^{2},
 ```
 
-于是 $`\mathcal P=-\dot{\mathcal V}-\mathcal D`$。阻尼输入必须取 $`\omega_{rel,A,1}`$ 而不是 $`\dot\sigma`$，正是功率原则的要求：力偶对的端点功率恒为 $`-m\,\omega_{rel,A,1}`$，若把阻尼项改写成 $`c\,\dot\sigma`$，其端点功率 $`-c\,\dot\sigma\,\omega_{rel,A,1}`$ 按第 2.4 节的 $`\dot\sigma`$ 一般不定号，元件在耦合转动下可以向系统做正功。
+于是 $`\mathcal P=-\dot{\mathcal V}-\mathcal D`$。这一储能关系在纯侧滚时成立，在一般的耦合转动下未必成立，见第 4 节。
 
-## 3. 计算实现
+## 3. 计算过程
 
-### 3.1 相对运动的读取
+### 3.1 相对姿态与角速度
 
-每次求值，元件先按共用篇第 5.1 节得到一份相对运动。本族读取其中的 $`R_{AC}`$、$`\boldsymbol\omega_{rel,A}`$，以及写入载荷所需的 $`R_{IA}`$ 与两端原点的刚体固定点；$`\mathbf d_A`$、$`\mathbf u_A`$、$`\mathbf d_I`$ 不被读取。$`\sigma`$ 取 $`R_{AC}`$ 零基索引 `(2, 1)` 的元，$`\omega_{rel,A,1}`$ 取 $`\boldsymbol\omega_{rel,A}`$ 的第一分量。二者都由当前 $`(q,v)`$ 代数确定，元件没有内部状态，不占用 $`z`$ 块。
+由两端姿态求 $`R_{AC}`$，取第三行第二列元素作为 $`\sigma`$。将相对角速度在 A 中表达，取第一分量作为 $`\omega_{rel,A,1}`$。这两个输入都由当前运动确定，无须内变量。
 
-### 3.2 本构求值与转入惯性系
+### 3.2 力矩的大小与方向
 
-力矩按 $`m=k\,\sigma+c\,\omega_{rel,A,1}`$ 求值，再按 $`\mathbf m_I=R_{IA}\,(m,0,0)^{\mathsf T}`$ 转入 I。这一步没有分支：$`m`$ 是 $`R_{AC}`$ 的元与 $`\boldsymbol\omega_{rel,A}`$ 的分量的同一个多项式，在所有相对姿态上以同一表达式求值，包括 $`\sigma`$ 接近 $`\pm1`$ 的姿态。第 4 节所述的度量饱和是 $`\sigma`$ 作为矩阵元的自身性质，实现中不存在任何截断或换支。
+由 $`m=k\sigma+c\,\omega_{rel,A,1}`$ 得到力矩的代数值，乘以 $`\mathbf a_1`$ 得到 $`\mathbf m_I`$。两个输入都直接由姿态矩阵与角速度求得，不经过转角，故在 $`\sigma=\pm1`$ 处公式不变。
 
-### 3.3 纯力偶对的写出
+### 3.3 两端的扳手
 
-以参考端原点为正端、对端原点为负端，两端的载荷在 I 中表达，按共用篇第 5.2 节写出：
-
-```math
-\left(\mathcal A,\ \mathbf r_{A_o}^{\mathcal A},\ \mathbf m_I,\ \mathbf 0\right),
-\qquad
-\left(\mathcal C,\ \mathbf r_{C_o}^{\mathcal C},\ -\mathbf m_I,\ \mathbf 0\right).
-```
-
-多体层按共用篇第 3.5 节把每条载荷移到所在刚体的原点；力为零，力臂项为零，力矩原样并入两刚体的合力矩。载荷条目中记录的两端原点因此只是形式上的作用点，换成各自刚体上的任何其他固定点，结果不变。
+两端的扳手见第 2.5 节，分别以各自的安装点为作用点。由于没有力，换算到所在刚体的原点时力矩不变。若一端固定在世界上，该端的力偶由世界承受。
 
 ## 4. 数学性质与适用条件
 
-**储能与耗散。** 纯滚转下 $`\mathcal V=k(1-\cos\phi)\ge0`$、$`\mathcal D=c\,\dot\phi^2\ge0`$，$`k\ge0`$、$`c\ge0`$ 时元件是无源的。$`k=0`$ 时它是纯侧滚阻尼器，$`c=0`$ 时是纯侧滚弹簧，二者同时为零时元件对运动没有作用。
+刚度与阻尼系数均须有限且非负。相对转动只有纯侧滚时，储能与耗散率都非负，力元无源；一般的耦合转动见下文“耦合转动下的储能”。取 $`k=0`$ 得纯阻尼器，取 $`c=0`$ 得纯弹簧，两者同时为零时没有载荷。
 
-**度量饱和与恢复力矩的上界。** $`|\sigma|\le1`$ 对任何相对姿态成立，故弹性力矩的大小不超过 $`k`$，与相对转角的大小无关。纯滚转下切线刚度 $`k\cos\phi`$ 在 $`|\phi|`$ 从 0 增至 $`\pi/2`$ 时单调减到零，$`|\phi|>\pi/2`$ 时为负：元件是软化弹簧，越过 $`\pm\pi/2`$ 后恢复力矩随转角增大而减小。$`\mathcal V`$ 在 $`\phi=\pi`$ 处取极大值，那里弹性力矩为零、切线刚度为 $`-k`$，是弹性部分的不稳定平衡。$`\phi\mapsto\sin\phi`$ 在 $`(-\pi,\pi]`$ 上不是单射，$`\phi`$ 与 $`\pi-\phi`$ 给出同一个 $`\sigma`$，弹性部分无法区分这两种位形。阻尼项以 $`\omega_{rel,A,1}`$ 为输入，不受饱和影响。
+**转角范围。** 弹性力矩的大小不超过 $`k`$。当 $`k>0`$ 且 $`|\phi|\le\pi`$ 时，切线刚度随 $`|\phi|`$ 从 $`k`$ 降至 $`-k`$，在 $`\pi/2`$ 处为零。半周处弹性力矩为零，势能最大，是不稳定平衡位置。$`\phi`$ 与 $`\pi-\phi`$ 的正弦相同，弹性力矩不能区分这两个转角。
 
-**适用范围。** 作为恢复元件，本族只在 $`|\phi|<\pi/2`$ 内有正的切线刚度；作为线性扭转弹簧的替身，只在 $`|\phi|\ll1`$ 内成立，恢复力矩相对线性律的偏差为 $`1-\sin\phi/\phi=\tfrac16\phi^2+O(\phi^4)`$。需要在大相对转角下保持线性或硬化恢复特性的场合不属于本族。
+因此，若要求弹簧的切线刚度为正，转角应限于 $`|\phi|<\pi/2`$。若还要求近似线性，须有 $`|\phi|\ll1`$，此时恢复力矩相对于线性律的偏差为 $`1-\sin\phi/\phi=\phi^2/6+O(\phi^4)`$。阻尼力矩不受侧滚量上界的限制。
 
-**弹性部分在整个旋转群上没有势函数。** 若存在 $`\mathcal V(R_{AC})`$ 使 $`-k\,\sigma\,\omega_{rel,A,1}=-\dot{\mathcal V}`$ 对一切 $`\boldsymbol\omega_{rel,A}`$ 成立，则 $`\mathcal V`$ 沿绕 A 第二、三轴的无穷小转动的方向导数为零；绕第二、三轴的无穷小转动的交换子是绕第一轴的无穷小转动，故 $`\mathcal V`$ 沿第一轴的方向导数也为零，$`\mathcal V`$ 为常数，与 $`k\ne0`$ 矛盾。这一论证是局部的：在 $`\sigma\ne0`$ 的任何开邻域内弹性力矩场都不可积，沿一般的相对姿态闭合路径弹性部分可以做非零净功。第 2.6 节的 $`\mathcal V=k(1-\cos\phi)`$ 是限制到纯滚转曲线上的势能，不延伸为整个旋转群上的势函数。用第 2.4 节的 Z-Y-X 对照写出偏差，
+**耦合转动下的储能。** 当 $`k>0`$ 时，纯侧滚的势能不能推广到所有相对姿态。假设存在只依赖相对姿态的势函数 $`\mathcal V`$，则 $`\dot{\mathcal V}=k\,\sigma\,\omega_{rel,A,1}`$。由第 2.4 节，右端没有 $`\dot\psi`$ 项，$`\mathcal V`$ 与 $`\psi`$ 无关；但 $`\dot\phi`$ 的系数 $`k\sin\phi\cos^{2}\theta\cos\psi`$ 随 $`\psi`$ 变化，两者矛盾。因此相对姿态经过耦合转动回到原处时，弹性力矩可以做非零的净功。沿相反方向经过同一组姿态，净功反号，所以总有一个方向使弹性力矩每绕行一周都向两刚体输出能量；绕行足够缓慢时，阻尼的耗散小于这一输出。若相对姿态可以任意变化，$`k>0`$ 的本力元就不是无源的。
+
+仍取纯侧滚的储能 $`\mathcal V=k(1-\cos\phi)`$，以第 2.4 节的姿态角表示，实际弹性功率与 $`-\dot{\mathcal V}`$ 之差为
 
 ```math
 -k\,\sigma\,\omega_{rel,A,1}+\frac{d}{dt}\mathcal V
 =-k\sin\phi\left[\dot\phi\left(\cos^{2}\theta\cos\psi-1\right)-\dot\theta\cos\theta\sin\psi\right],
 ```
 
-方括号中两项在 $`\theta=\psi=0`$ 时恒为零；$`\theta`$、$`\psi`$ 小时，第一项是 $`(\theta^2+\psi^2)\,\dot\phi`$ 量级，第二项是 $`\psi\,\dot\theta`$ 量级。相对转动以绕 $`\mathbf a_1`$ 的滚转为主时，弹性部分与 $`\mathcal V`$ 的偏差随其余两个角一起消失。
+当 $`\theta`$、$`\psi`$ 很小时，括号中的两项分别为 $`O((\theta^2+\psi^2)\dot\phi)`$ 和 $`O(\psi\dot\theta)`$。姿态角的时间导数有界时，两项都随俯仰角与摇头角趋于零而消失，纯侧滚的储能关系近似成立。
 
-**无角坐标奇点。** $`\sigma`$ 是 $`R_{AC}`$ 的一个矩阵元，$`\omega_{rel,A,1}`$ 是角速度的一个分量，二者对任何相对姿态都有定义且光滑；本族直接使用这两个量，无提取角坐标带来的奇点或分支；其角速度输入符合共用篇第 6 节的适用条件。
-
-**对相对平动不敏感。** $`\mathbf d_A`$ 与 $`\mathbf u_A`$ 不进入本构；两端原点在各自刚体上的位置改变而姿态不变时，元件及其载荷都不变。
-
-**参考端的选择是本构的一部分。** 互换两端后，度量变为 $`(R_{CA})_{32}=(R_{AC})_{23}=\mathbf a_2\cdot R_{IC}\mathbf e_3`$，力偶轴变为 $`R_{IC}\mathbf e_1`$。纯滚转时 $`(R_{AC})_{23}=-\sin\phi`$ 且 $`R_{IC}\mathbf e_1=\mathbf a_1`$，互换后的元件给出同一对载荷；含滚转以外成分时二者不同，两个元件不等价。
+**参考端的选择。** 两个输入对任何相对姿态都光滑，没有姿态角的奇异性，但其定义依赖参考端。互换两端后，侧滚量变为 $`(R_{AC})_{23}`$，作用轴变为 $`R_{IC}\mathbf e_1`$。纯侧滚时轴线方向不变，两个输入都反号，作用于各刚体的力偶不变。一般耦合转动下，互换两端会改变模型。
 
 ## 5. 源码映射
 
 | 理论对象 | 主要实现 |
 |---|---|
-| 本族类型、两端与常数 $`k`$、$`c`$ | `RollSpringDamperCouple`，见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| 相对运动 $`R_{AC}`$、$`\boldsymbol\omega_{rel,A}`$、$`R_{IA}`$ 的一次求取 | `VehicleForcePlan::CalcAppliedForces` 内的 `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 相对角速度 $`\boldsymbol\omega_{rel,A}`$ 的契约 | `MultibodyModel::CalcFrameSpatialVelocityRelativeToFrameExpressedInFrame`，见 [`multibody_model.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_model.h) |
-| $`\sigma`$、$`\omega_{rel,A,1}`$、$`m`$ 的求值与 $`\mathbf m_I`$ 的形成 | `VehicleForcePlan::CalcAppliedForces` 的侧滚族分支，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 纯力偶对的写出 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
-| 载荷条目与刚体固定点 | `AppliedBodyWrench`、`BodyFixedPoint`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
-| 载荷换点到刚体原点并进入前向动力学 | `MultibodyModel::CalcStateTimeDerivatives`，见 [`multibody_model.cc`](../../../libs/multibody_model/src/multibody_model.cc) |
+| 力元的类型、两端与常数 $`k`$、$`c`$ | `RollSpringDamperCouple`、`RollSpringDamperCoupleParameters`，见 [`vehicle_force_elements.h`](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
+| 相对姿态 $`R_{AC}`$、相对角速度 $`\boldsymbol\omega_{rel,A}`$ 与参考端姿态 $`R_{IA}`$ | `CalcRelativeMotion`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 侧滚量 $`\sigma`$、角速度分量 $`\omega_{rel,A,1}`$、力矩 $`m`$ 与惯性系中的力偶 $`\mathbf m_I`$ | `CalcForce`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 作用于两端的扳手 | `VehicleForcePlan::CalcAppliedForces`，见 [`vehicle_force_plan.cc`](../../../libs/forces/src/vehicle_force_plan.cc) |
+| 扳手的表示与作用点的体坐标 | `AppliedBodyWrench`、`BodyFixedPoint`，见 [`multibody_applied_forces.h`](../../../libs/multibody_model/include/orvd/multibody_model/multibody_applied_forces.h) |
+| 扳手换算到刚体原点后对前向动力学的贡献 | `MultibodyModel::CalcStateTimeDerivatives`，见 [`multibody_model.cc`](../../../libs/multibody_model/src/multibody_model.cc) |

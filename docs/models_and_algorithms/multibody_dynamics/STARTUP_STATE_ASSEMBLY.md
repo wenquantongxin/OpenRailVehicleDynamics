@@ -51,7 +51,7 @@
 
 **每个 Ball-RPY 球铰。** 三个角 $`(\mathrm{roll},\mathrm{pitch},\mathrm{yaw})`$，按基座第 4.3 节合成 $`R_{FM}=R_z(\mathrm{yaw})R_y(\mathrm{pitch})R_x(\mathrm{roll})`$；以及子系 M 相对父系 F 的角速度 $`\boldsymbol\omega_{FM\_F}`$，在 F 中表达。焊接副没有坐标，也没有初始量。
 
-**每个内变量。** 初值，其单位与正号由定义它的力律给出。串联元件 $`i`$ 的内力 $`F_i`$ 以 N 计：[定轴元件](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)沿参考架指定轴取正；[点对点元件](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)以由参考端指向对端的拉力为正。轮胎松弛后的横向力以 N 计，沿接触轴系的横向 $`\mathbf e_y`$ 为正，见[轮胎—路面接触：Pacejka 相似模型](../tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 7 节。
+**每个内变量。** 初值，其单位与正号由定义它的力律给出。串联元件 $`i`$ 的内力 $`F_i`$ 以 N 计：[串联弹簧—黏性阻尼元件](../force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)以参考端沿指定轴正向受力为正，指定轴取自参考端坐标系；[点对点串联弹簧—双斜率阻尼元件](../force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)以受拉为正。轮胎松弛后的横向力以 N 计，沿接触轴系的横向 $`\mathbf e_y`$ 为正，见[轮胎—路面接触：Pacejka 相似模型](../tyre_road_contact/TYRE_ROAD_CONTACT_PACEJKA_SIMILARITY.md)第 7 节。
 
 **每个三向平动弹簧—阻尼元件。** 名义力 $`\mathbf f_0`$：作用于参考端、在参考端坐标系中表达的常向量，含义见[三向平动弹簧—阻尼力元](../force_elements/TRANSLATIONAL_SPRING_DAMPER.md)第 2.3 节。
 

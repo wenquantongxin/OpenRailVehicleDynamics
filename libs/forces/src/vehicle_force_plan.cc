@@ -46,7 +46,7 @@ struct RelativeMotion {
     Eigen::Matrix3d rotation_of_opposite_in_reference;
     Eigen::Vector3d velocity_in_reference_frame_meters_per_second;
     Eigen::Vector3d angular_velocity_in_reference_frame_radians_per_second;
-    // The same displacement in the world, needed for the support moment, which
+    // The same displacement in the world, needed for the additional moment, which
     // is a statement about where the two application points are.
     Eigen::Vector3d displacement_in_world_meters;
     Eigen::Matrix3d rotation_of_reference_in_world;
@@ -354,7 +354,7 @@ void RequireValidParameters(const ReferenceFrameLinearBushing& element, const st
 }
 
 // Each force is given for the reference end. The opposite end receives its negative.
-// A line force or a pure couple needs no support moment.
+// A line force or a pure couple needs no additional moment.
 struct ReferenceForce {
     Eigen::Vector3d force_in_reference;
 };
@@ -738,7 +738,7 @@ void VehicleForcePlan::CalcAppliedForces(
             apply_at(element.opposite_end, zero, -load.moment_in_world);
         } else {
             // A force acting along the reference axes may be oblique to the line
-            // between the ends. Its support moment belongs at the reference end.
+            // between the ends. Its additional moment belongs at the reference end.
             const Eigen::Vector3d force =
                 motion.rotation_of_reference_in_world * load.force_in_reference;
             Eigen::Vector3d reference_moment = motion.displacement_in_world_meters.cross(force);

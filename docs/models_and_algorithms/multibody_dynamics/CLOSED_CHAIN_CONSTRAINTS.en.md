@@ -63,7 +63,7 @@ Let $`\mathbf d=\mathbf p_2-\mathbf p_1`$. The relative motion of the two ends i
 \boldsymbol\omega_{\mathrm r}=\boldsymbol\omega_2-\boldsymbol\omega_1,
 ```
 
-where $`\mathbf v^{(k)}(\mathbf p_2)`$ is the material velocity, at the point $`\mathbf p_2`$ of space, of the body at end $`k`$, and $`\boldsymbol\omega_k`$ its angular velocity; for an end on the world both are zero. $`\mathbf u`$ is the velocity of the second origin relative to the body of the first end and includes the transport term, see Section 2.3 of [Force-element kinematics and spatial wrenches](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md).
+where $`\mathbf v^{(k)}(\mathbf p_2)`$ is the material velocity, at the point $`\mathbf p_2`$ of space, of the body at end $`k`$, and $`\boldsymbol\omega_k`$ its angular velocity; for an end on the world both are zero. $`\mathbf u`$ is the velocity of the second origin relative to the body of the first end, with the transport velocity of that body at this point subtracted, see Section 2.3 of [Force-element kinematics and spatial wrenches](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md).
 
 When the two ends move together as one rigid body, the constraint between them is not affected. The rate of an equation therefore depends on the relative motion only, and it is a linear function of it:
 

@@ -13,7 +13,7 @@
 // Every element connects two named frames, but the constitutive frame and the
 // wrench application points belong to the element family. The translational,
 // fixed-axis series, clipped and bushing families use a reference end and its
-// balancing support moment. Point-to-point elements act along the line joining
+// additional moment. Point-to-point elements act along the line joining
 // their attachment points without an additional couple.
 
 namespace orvd::forces {

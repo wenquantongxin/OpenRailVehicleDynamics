@@ -65,7 +65,7 @@ At rest the biases due to the motion are zero (Section 3.3 of the constraint cha
 \dot v=\Pi M^{-1}\left(\tau_\varnothing+Bp\right),
 ```
 
-where $`\tau_\varnothing`$ is the generalized force at $`p=0`$, containing gravity, the elastic forces already present at the given pose and the nominal forces that keep their given values. A $`p`$ that makes $`\dot v=0`$ need not exist, because some motions are not affected by any unknown force. The preload is therefore defined by
+where $`\tau_\varnothing`$ is the generalized force at $`p=0`$, containing gravity, the forces that the springs already carry at the given pose through their deformation, and the nominal forces that keep their given values. A $`p`$ that makes $`\dot v=0`$ need not exist, because some motions are not affected by any unknown force. The preload is therefore defined by
 
 ```math
 \min_p\ \dot v^{\mathsf T}M\,\dot v .
@@ -89,7 +89,7 @@ The objective is a convex quadratic function of $`p`$; the necessary and suffici
 B^{\mathsf T}\dot v=0 .
 ```
 
-Every component of $`B^{\mathsf T}v`$ is the velocity conjugate in power to the respective unknown force. For a support force it is the velocity of the supported point of the wheel along the direction of support. For a nominal force it is the negative of the deformation rate of the spring in that direction: the nominal force of a three-axis translational element is stated as the force on its reference end, positive along the positive axes of the reference-end frame, and with the support moment at that end included its conjugate velocity is $`-u_{A,i}`$; that of a point-to-point spring is positive in tension, with the conjugate velocity $`-\dot l`$, see Section 2.6 of the shared force-element chapter. At the instant of release from rest the rates of change of these velocities are $`B^{\mathsf T}\dot v`$. The condition states that there is no acceleration in any direction in which an unknown force acts.
+Every component of $`B^{\mathsf T}v`$ is the velocity conjugate in power to the respective unknown force. For a support force it is the velocity of the supported point of the wheel along the direction of support. For a nominal force it is the negative of the deformation rate of the spring in that direction: the nominal force of a three-axis translational element is stated as the force on its reference end, positive along the positive axes of the reference-end frame, and with the additional moment at that end included its conjugate velocity is $`-u_{A,i}`$; that of a point-to-point spring is positive in tension, with the conjugate velocity $`-\dot l`$. For the deformation rates and the corresponding power relations see Sections 2.6 and 4.5 of [Force-element kinematics and spatial wrenches](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md). At the instant of release from rest the rates of change of these velocities are $`B^{\mathsf T}\dot v`$. The condition states that there is no acceleration in any direction in which an unknown force acts.
 
 Suppose now that, at the given pose, ideal rigid restrictions are imposed in all these directions. The result is a **rigidified system** with the constraints $`Jv=0`$ and $`B^{\mathsf T}v=0`$. On release from rest its acceleration and constraint reactions satisfy
 
@@ -104,7 +104,7 @@ B^{\mathsf T}\dot v=0,
 which is exactly the condition for the minimum above, and the acceleration under constraints is unique (Section 3.2 of the constraint chapter). Two conclusions follow.
 
 - The remaining acceleration $`\dot v`$ is that of the rigidified system. Leaving aside the sign of the support forces, whether a preload can keep the vehicle at rest depends only on whether the rigidified system can stay at rest; if it cannot, the vehicle starts to move in some direction in which no unknown force acts.
-- $`p`$ is the set of reactions of these rigid restrictions while the elastic forces already present in the springs continue to act. If the elastic forces in these directions are taken away as well, the corresponding reactions are the sums of elastic and nominal force, that is, the forces of the springs at the given pose. Both views give the same acceleration.
+- $`p`$ is the set of reactions of these rigid restrictions while the forces that the springs carry through their deformation continue to act. If these forces are taken away in the same directions as well, the corresponding reactions are their sums with the nominal forces, that is, the forces of the springs at the given pose. Both views give the same acceleration.
 
 ### 3.3 Uniqueness of the solution
 

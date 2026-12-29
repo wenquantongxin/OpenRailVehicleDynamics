@@ -221,7 +221,7 @@ V_{MF}^{W}=V_F-\Phi(\mathbf p_{MoFo\_W})^{\mathsf T}V_M,
 V_{MF}^{E}=\begin{bmatrix}R_{WE}^{\mathsf T}&\mathbf 0\\ \mathbf 0&R_{WE}^{\mathsf T}\end{bmatrix}V_{MF}^{W}.
 ```
 
-角分量是 $`\boldsymbol\omega_{WF}-\boldsymbol\omega_{WM}`$；平动分量是 $`F_o`$ 在 M 中度量的速度，先把 M 的速度搬到 $`F_o`$ 再作差，而不是两个原点世界速度的简单之差。这正是[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.3 节含运输项的相对速度 $`\mathbf u`$ 的多体来源。
+角分量是 $`\boldsymbol\omega_{WF}-\boldsymbol\omega_{WM}`$；平动分量是 $`F_o`$ 在 M 中度量的速度，先把 M 的速度搬到 $`F_o`$ 再作差，而不是两个原点世界速度的简单之差。取 M 为参考端坐标系 A、F 为对端坐标系 C，$`V_{MF}^{W}`$ 的平动分量就是[力元连接运动学与空间扳手](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)第 2.3 节的 $`\mathbf u_I`$，在 A 中表达时为 $`\mathbf u_A`$。
 
 ### 4.3 体扳手条目及其到体原点的搬移
 

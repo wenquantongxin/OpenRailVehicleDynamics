@@ -206,7 +206,7 @@ D=\sqrt{1+g^{2}}+\mathbf e_1^{\mathsf T}\left(\boldsymbol\omega_{IT\_T}\times\bo
 \boldsymbol\omega_{IT\_T}=R_{IT}^{\mathsf T}\boldsymbol\omega_{IT}.
 ```
 
-点的惯性速度沿轨型系纵轴的分量等于 $`D`$ 乘以站位速率。$`D`$ 的第一项来自 $`\lVert\mathbf C'\rVert`$，第二项是轨型系每米转动带来的运输项；在无纵坡的平面曲线上 $`D=1-\kappa\,(\rho_y\cos\phi-\rho_z\sin\phi)`$，即一减去曲率与该点相对中心线的水平横向偏距之积，超高为零时为 $`1-\kappa\rho_y`$。由 $`\mathbf C''=(\sqrt{1+g^2})'\,\mathbf x_T+\sqrt{1+g^2}\,\boldsymbol\omega_{IT}\times\mathbf x_T`$ 与 $`\mathbf e_1^{\mathsf T}\boldsymbol\rho=0`$，第 3.6 节的二阶导满足
+点的惯性速度沿轨型系纵轴的分量等于 $`D`$ 乘以站位速率。$`D`$ 的第一项来自 $`\lVert\mathbf C'\rVert`$，第二项是轨型系每米转动带来的牵连项；在无纵坡的平面曲线上 $`D=1-\kappa\,(\rho_y\cos\phi-\rho_z\sin\phi)`$，即一减去曲率与该点相对中心线的水平横向偏距之积，超高为零时为 $`1-\kappa\rho_y`$。由 $`\mathbf C''=(\sqrt{1+g^2})'\,\mathbf x_T+\sqrt{1+g^2}\,\boldsymbol\omega_{IT}\times\mathbf x_T`$ 与 $`\mathbf e_1^{\mathsf T}\boldsymbol\rho=0`$，第 3.6 节的二阶导满足
 
 ```math
 f''(s)=\sqrt{1+g^{2}}\;D,
@@ -232,7 +232,7 @@ R_{IB}=R_{IT}(s_B)\,R_{TB},
 
 偏置没有纵向分量，体原点位于其自身站位的横截面内：$`\mathbf p_{IoBo\_I}-\mathbf C(s_B)`$ 与 $`\mathbf C'(s_B)`$ 正交，$`s_B`$ 是第 3.6 节目标函数的驻点，$`f''(s_B)>0`$ 时就是体原点的投影站位。
 
-速度的换算是换基，不含运输项：$`\mathbf v_{IBo\_T}`$ 是相对 I 的速度，只是写在局部轨型系的基里。相对一个随体沿线路移动的轨型系的速度才需要按第 3.7 节补上 $`\dot s_B\big(\mathbf C'(s_B)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho_B\big)`$，角速度补上 $`\dot s_B\,\boldsymbol\omega_{IT}`$。因此在曲线上，跟随曲线的摇头角速度须包含在给定的 $`\boldsymbol\omega_{IB\_B}`$ 之内。$`v_{x,B}`$ 也不是站位速率：按第 3.7 节，$`v_{x,B}=D\,\dot s_B`$，$`D`$ 在 $`\boldsymbol\rho=\boldsymbol\rho_B`$ 处取值；在水平、无超高、曲率为 $`\kappa`$ 的曲线上 $`v_{x,B}=(1-\kappa y_B)\dot s_B`$。
+速度的换算是换基，不含牵连项：$`\mathbf v_{IBo\_T}`$ 是相对 I 的速度，只是写在局部轨型系的基里。相对一个随体沿线路移动的轨型系的速度才需要按第 3.7 节补上 $`\dot s_B\big(\mathbf C'(s_B)+\boldsymbol\omega_{IT}\times R_{IT}\boldsymbol\rho_B\big)`$，角速度补上 $`\dot s_B\,\boldsymbol\omega_{IT}`$。因此在曲线上，跟随曲线的摇头角速度须包含在给定的 $`\boldsymbol\omega_{IB\_B}`$ 之内。$`v_{x,B}`$ 也不是站位速率：按第 3.7 节，$`v_{x,B}=D\,\dot s_B`$，$`D`$ 在 $`\boldsymbol\rho=\boldsymbol\rho_B`$ 处取值；在水平、无超高、曲率为 $`\kappa`$ 的曲线上 $`v_{x,B}=(1-\kappa y_B)\dot s_B`$。
 
 在平直、无超高的线路上，$`R_{IT}=\mathbf 1`$、$`\mathbf C(s)=(s-s_{\min},0,0)^{\mathsf T}`$，各式退化为 $`R_{IB}=R_{TB}`$、$`\mathbf p_{IoBo\_I}=(s_B-s_{\min},y_B,z_B)^{\mathsf T}`$。在一般线路上，两个刚体各自的 $`T(s_{B_1})`$ 与 $`T(s_{B_2})`$ 不同，即使 $`R_{TB_1}=R_{TB_2}`$，其相对姿态 $`R_{B_1B_2}=R_{TB_1}^{\mathsf T}R_{IT}(s_{B_1})^{\mathsf T}R_{IT}(s_{B_2})R_{TB_2}`$ 也由两站位之间的线路决定。
 

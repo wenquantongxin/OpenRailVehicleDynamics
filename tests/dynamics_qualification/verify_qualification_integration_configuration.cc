@@ -294,8 +294,8 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
         definition.force_elements.point_to_point_series_spring_bilinear_dampers.size());
     const std::string point_to_point_name = "test_point_to_point_series_damper";
     definition.force_elements.point_to_point_series_spring_bilinear_dampers.push_back(
-        {point_to_point_name, linear.reference_frame_name, linear.opposite_frame_name, 1.079e7,
-         776988.0, 1e4, 5e4});
+        {point_to_point_name, linear.reference_frame_name, linear.opposite_frame_name,
+         {1.079e7, 776988.0, 1e4, 5e4}});
     if (empty_force_state) {
         definition.force_elements.series_spring_viscous_dampers.clear();
         definition.force_elements.point_to_point_series_spring_bilinear_dampers.clear();

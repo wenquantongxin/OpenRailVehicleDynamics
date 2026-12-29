@@ -221,7 +221,7 @@ V_{MF}^{W}=V_F-\Phi(\mathbf p_{MoFo\_W})^{\mathsf T}V_M,
 V_{MF}^{E}=\begin{bmatrix}R_{WE}^{\mathsf T}&\mathbf 0\\ \mathbf 0&R_{WE}^{\mathsf T}\end{bmatrix}V_{MF}^{W}.
 ```
 
-The angular component is $`\boldsymbol\omega_{WF}-\boldsymbol\omega_{WM}`$; the translational component is the velocity of $`F_o`$ measured in M, obtained by first shifting the velocity of M to $`F_o`$ and then taking the difference, not the simple difference of the world velocities of the two origins. This is precisely the multibody source of the relative velocity $`\mathbf u`$ with its transport term in Section 2.3 of [Force-element kinematics and spatial wrenches](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md).
+The angular component is $`\boldsymbol\omega_{WF}-\boldsymbol\omega_{WM}`$; the translational component is the velocity of $`F_o`$ measured in M, obtained by first shifting the velocity of M to $`F_o`$ and then taking the difference, not the simple difference of the world velocities of the two origins. With M as the reference-end frame A and F as the opposite-end frame C, the translational component of $`V_{MF}^{W}`$ is $`\mathbf u_I`$ of Section 2.3 of [Force-element kinematics and spatial wrenches](../force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md); expressed in A it is $`\mathbf u_A`$.
 
 ### 4.3 Body-wrench entries and their shift to the body origin
 

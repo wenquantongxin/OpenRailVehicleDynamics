@@ -90,4 +90,4 @@ GZ18 在 `+50‰` 纵坡上以 60 km/h 起动时，首轴左轮初始 `ṡ_c=16.
 | [IRW 主动转矩轴与符号](../../libs/forces/src/active_torque_couple_plan.cc)：表达差异 | ORVD 以轴桥 `+Y` 的世界方向施加轮侧正转矩、构架反转矩。参考 Type-110／Type-93 使用构架 From 标记的 Y 分量，From 侧原始正号与轮侧正号相反；构架轴与轴桥轴在相对转动后可不共轴。相同标量不一定产生相同空间力偶。 | 按实际输出作用侧换号后，在两轴可区分的同一姿态比较空间力矩与虚功，再核对所用控制模型的实际输入映射。 |
 | [IRW 控制观察时相](../../libs/configuration/src/irw_full_state_control_event_session.cc)：通信路径待核实 | 当前 ORVD 在 100 Hz 事件读取当前接受机械状态；启动先作一次只推进控制记忆的更新，再以同一机械状态生成首个 `10 ms` 保持量。既有 SIMAT 对照曾采用上一通信拍机械输入；不能将其泛化为所有 SIMPACK 路径，或把启动双更新与观察龄混成同一延迟。 | 对实际参考路径逐事件记录输入状态时刻、初始化更新、事件序号及保持区间，分别比较请求、调理后及实际保持转矩；采样行号不代替事件序号。 |
 
-IRW 构架侧衬套的参考架本构、真实端点与支承矩见[参考架线性衬套](../models_and_algorithms/force_elements/REFERENCE_FRAME_LINEAR_BUSHING.md)；接触与线路公式见[模型与算法](../models_and_algorithms/README.md)。
+IRW 构架侧衬套的本构关系、两安装点的扳手与参考端的附加力矩见[参考坐标系线性衬套](../models_and_algorithms/force_elements/REFERENCE_FRAME_LINEAR_BUSHING.md)。接触与线路公式见[模型与算法](../models_and_algorithms/README.md)。

@@ -38,12 +38,12 @@
 
 ### 力元
 
-- [力元连接运动学与空间扳手](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)给出各类力元共用的两端相对运动、力矩换点和功率关系。
-- [三向平动弹簧—阻尼力元](force_elements/TRANSLATIONAL_SPRING_DAMPER.md)在参考端的三个轴上由相对位移与速度求力，并说明名义力与参考端支承力矩的作用。
-- [侧滚弹簧—阻尼力偶](force_elements/ROLL_SPRING_DAMPER_COUPLE.md)从两端的相对姿态提取侧滚量，与绕该轴的相对角速度一起确定一对反向力矩。
-- [串联弹簧—黏性阻尼力元](force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)从定轴弹簧与黏性阻尼器串联时内力相等的条件导出 Maxwell 元件的内力方程，给出松弛时间与解析响应。
+- [力元连接运动学与空间扳手](force_elements/FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.md)给出各类力元共用的两端相对运动、取矩点的变换和功率关系。
+- [三向平动弹簧—阻尼力元](force_elements/TRANSLATIONAL_SPRING_DAMPER.md)在参考端的三个轴上由相对位移与速度求力，并说明名义力与参考端的附加力矩的作用。
+- [侧滚弹簧—阻尼力偶](force_elements/ROLL_SPRING_DAMPER_COUPLE.md)由两端的相对姿态求侧滚量，它与绕侧滚轴的相对角速度一起确定两端大小相等、方向相反的力偶。
+- [串联弹簧—黏性阻尼力元](force_elements/SERIES_SPRING_VISCOUS_DAMPER.md)从弹簧与黏性阻尼器串联时内力相等的条件导出 Maxwell 元件的内力方程，给出松弛时间与解析响应。
 - [奇对称饱和分段线性阻尼力元](force_elements/SATURATED_PIECEWISE_LINEAR_DAMPER.md)由正向速度的力曲线构造反向响应，说明末节点以外的饱和力与阻尼耗散。
-- [参考架线性衬套](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.md)在参考安装架中定义平动弹性、平动阻尼和转动阻尼，求出两端的力与力矩。
+- [参考坐标系线性衬套](force_elements/REFERENCE_FRAME_LINEAR_BUSHING.md)在参考端坐标系中定义平动弹性、平动阻尼和转动阻尼，求出两端的力与力矩。
 - [点对点串联弹簧—双斜率阻尼力元](force_elements/POINT_TO_POINT_SERIES_SPRING_BILINEAR_DAMPER.md)沿两端连线传递轴向力，由两段阻尼特性和伸缩运动求内力的变化率。
 - [点对点迟滞弹簧](force_elements/POINT_TO_POINT_HYSTERETIC_SPRING.md)用伸缩量与名义力确定力的上下包络，用伸缩速度描述加载与卸载之间的过渡，并分析往复运动中的耗能。
 

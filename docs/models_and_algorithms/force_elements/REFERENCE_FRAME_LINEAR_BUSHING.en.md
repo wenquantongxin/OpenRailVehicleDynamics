@@ -2,11 +2,15 @@
 
 # Reference-frame linear bushing
 
-The bushing connects attachment frames on two bodies and defines three-axis translational elasticity, translational damping and rotational damping in the reference frame. Relative motion, wrench and power notation follows [Force-element kinematics and spatial wrenches](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md).
+A reference-frame linear bushing represents a compliant connection that resists translation and damps relative rotation. The reference frame of its name is the reference-end frame, and each axis of that frame has its own translational stiffness, translational damping and rotational damping. Relative angular velocity produces a damping couple, whereas the relative angle itself produces no elastic couple.
+
+This chapter derives the wrenches at the attachment points, distinguishes the additional moment at the reference end from the rotational damping couple and relates stored energy to dissipation. See [Force-element kinematics and spatial wrenches](FORCE_ELEMENT_KINEMATICS_AND_WRENCHES.en.md) for the kinematics and power relations.
 
 ## 1. Definition
 
-The origins of reference frame A and opposite frame C are the attachment points. Let
+Notation for frames, relative motion, wrenches and power follows the chapter on force-element kinematics. For matrix entries see [Conventions and notation](../CONVENTIONS_AND_NOTATION.en.md).
+
+The reference-end frame A and the opposite-end frame C are fixed to bodies $`\mathcal A`$ and $`\mathcal C`$, respectively. The attachment points $`A_o`$ and $`C_o`$ have positions $`\mathbf p_A`$ and $`\mathbf p_C`$ in the inertial frame I. Their velocities $`\mathbf v_{Ao}`$ and $`\mathbf v_{Co}`$ and the angular velocities $`\boldsymbol\omega_A`$ and $`\boldsymbol\omega_C`$ of the bodies are also expressed in I. With $`\mathbf d_I=\mathbf p_C-\mathbf p_A`$, the relative position, velocity and angular velocity expressed in A are
 
 ```math
 \mathbf d_A=R_{IA}^{\mathsf T}(\mathbf p_C-\mathbf p_A),\qquad
@@ -20,7 +24,7 @@ The origins of reference frame A and opposite frame C are the attachment points.
 =R_{IA}^{\mathsf T}(\boldsymbol\omega_C-\boldsymbol\omega_A).
 ```
 
-The coefficients are constant diagonal matrices in the reference frame:
+The coefficients along the axes are constant in A. The subscripts $`t`$ and $`r`$ denote translation and rotation. The three diagonal matrices are
 
 ```math
 K_t=\mathop{\mathrm{diag}}(k_1,k_2,k_3),\qquad
@@ -28,22 +32,26 @@ C_t=\mathop{\mathrm{diag}}(c_1,c_2,c_3),\qquad
 C_r=\mathop{\mathrm{diag}}(c_{r,1},c_{r,2},c_{r,3}).
 ```
 
-Units are N/m for $`k_i`$, N·s/m for $`c_i`$ and N·m·s/rad for $`c_{r,i}`$; all coefficients are finite and non-negative. Subscripts $`t,r`$ denote translation and rotation; $`C_t,C_r`$ are element damping matrices.
+| Symbol | Meaning |
+|---|---|
+| $`k_i`$ | Translational stiffness along axis $`i`$, in N/m |
+| $`c_i`$ | Translational damping coefficient along axis $`i`$, in N·s/m |
+| $`c_{r,i}`$ | Rotational damping coefficient about axis $`i`$, in N·m·s/rad |
 
-The reference-end constitutive force and damping couple are
+All coefficients must be finite and nonnegative. The force and rotational damping couple on the reference end are
 
 ```math
 \mathbf f_A=K_t\mathbf d_A+C_t\mathbf u_A,\qquad
 \mathbf m_A=C_r\boldsymbol\omega_{rel,A}.
 ```
 
-Translational elasticity has its zero at coincident attachment points. The rotational term uses physical relative angular velocity directly.
+Translational deformation vanishes when the attachment points coincide. Rotational damping depends directly on relative angular velocity.
 
-## 2. Loads and power
+## 2. Derivation of loads and power
 
-### 2.1 Reference-frame velocity
+### 2.1 Relative velocity in the reference-end frame
 
-As the reference frame rotates with its body,
+Translational damping acts on the rate of deformation. Since A rotates with its body, differentiation must account for changes in both the separation vector and the directions of the axes,
 
 ```math
 \frac{\mathrm d}{\mathrm dt}
@@ -53,11 +61,11 @@ As the reference frame rotates with its body,
 =\mathbf u_A.
 ```
 
-Translational damping is paired with this displacement derivative. Rotational damping acts on the physical angular velocity of C relative to A, with its three coefficients defined along the axes of A.
+Thus the transport term $`\boldsymbol\omega_A\times\mathbf d_I`$ must be subtracted from the velocity difference of the attachment points before the result is expressed in A.
 
 ### 2.2 Wrenches at the attachment points
 
-Write $`\mathbf f_I=R_{IA}\mathbf f_A`$ and $`\mathbf m_I=R_{IA}\mathbf m_A`$. Apply
+Transform the force and damping couple to the inertial frame, with $`\mathbf f_I=R_{IA}\mathbf f_A`$ and $`\mathbf m_I=R_{IA}\mathbf m_A`$. The forces at the attachment points are equal and opposite but generally act along different lines. To balance their moment, the reference end also carries an additional moment, giving
 
 ```math
 \mathcal W_{A_o}^{I}[\mathcal A]
@@ -67,7 +75,7 @@ Write $`\mathbf f_I=R_{IA}\mathbf f_A`$ and $`\mathbf m_I=R_{IA}\mathbf m_A`$. A
 =(-\mathbf m_I,\ -\mathbf f_I).
 ```
 
-The reference end carries the support moment $`\mathbf d_I\times\mathbf f_I`$. About any point O, the resultant moment is
+The damping couples cancel in the resultant moment. About any point O at position $`\mathbf x_O`$, the resultant moment is
 
 ```math
 (\mathbf p_A-\mathbf x_O)\times\mathbf f_I
@@ -75,11 +83,9 @@ The reference end carries the support moment $`\mathbf d_I\times\mathbf f_I`$. A
 -(\mathbf p_C-\mathbf x_O)\times\mathbf f_I-\mathbf m_I=\mathbf 0.
 ```
 
-The resultant force is also zero.
+### 2.3 Stored energy and dissipation
 
-### 2.3 Storage and dissipation
-
-The total power delivered to the bodies is
+Take the dot product of each force with the velocity of its attachment point and of each moment with the angular velocity of its body. Their sum is the total power delivered by the bushing,
 
 ```math
 \begin{aligned}
@@ -92,14 +98,14 @@ The total power delivered to the bodies is
 \end{aligned}
 ```
 
-Since $`K_t`$ is constant and symmetric in the reference frame,
+The second line shows that the power of the additional moment corresponds to the transport term in $`\mathbf u_A`$, while the rotational damping couple is power-conjugate to the relative angular velocity. Both agree with the power-consistency condition in Section 4.5 of the chapter on force-element kinematics. Since $`K_t`$ is constant and symmetric in A, the elastic energy and its rate of change are
 
 ```math
 \mathcal V=\tfrac12\mathbf d_A^{\mathsf T}K_t\mathbf d_A,\qquad
 \dot{\mathcal V}=\mathbf u_A^{\mathsf T}K_t\mathbf d_A.
 ```
 
-The damping dissipation rate is
+Substitution of the two damping terms gives the dissipation rate and power balance,
 
 ```math
 \mathcal D
@@ -109,19 +115,17 @@ The damping dissipation rate is
 \mathcal P+\dot{\mathcal V}+\mathcal D=0.
 ```
 
-The absorbed power therefore consists of the change in elastic storage and damping dissipation.
+## 3. Properties and conditions of applicability
 
-## 3. Properties and domain
+When the attachment points coincide, the elastic force and additional moment vanish. Both damping contributions still depend on the corresponding relative velocities. If translational stiffness and damping both vanish along an axis, the bushing transmits no force along that axis. Dissipation is positive whenever a nonzero velocity component has a positive damping coefficient.
 
-- Coefficient axes move with the reference frame; anisotropy is defined in A. The reference-end choice also determines the transport term and support-moment allocation.
-- At coincident attachment points, translational elastic force and support moment vanish; translational and rotational damping still follow from relative velocities.
-- Semidefinite coefficients allow free motion in some directions; positive-definite damping gives positive dissipation for the corresponding nonzero relative velocity.
-- Force and couple are algebraic functions of current relative motion. Translational storage is carried by the multibody position and velocity state.
-- Applying the same spatial rigid transformation to both ends preserves the reference-frame constitutive quantities and rotates the inertial loads accordingly.
+The bushing stores translational elastic energy, yet its loads follow from the current relative motion without an additional internal variable. Under a common rigid transformation of both ends, the force and couple retain their components in A and rotate accordingly in the inertial frame. Interchanging the ends changes the frame defining the coefficients, the transport term and the end carrying the additional moment, generally changing the loads.
 
 ## 4. Source mapping
 
 | Theoretical object | Implementation |
 |---|---|
-| Endpoints and three sets of diagonal coefficients | `ReferenceFrameLinearBushing`, in [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
-| Relative motion, support moment and damping couple | `CalcRelativeMotion`, `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
+| Element type, attachment frames and three sets of diagonal coefficients | `ReferenceFrameLinearBushing`, `ReferenceFrameLinearBushingParameters`, in [vehicle_force_elements.h](../../../libs/forces/include/orvd/forces/vehicle_force_elements.h) |
+| Relative motion of the ends | `CalcRelativeMotion`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
+| Force $`\mathbf f_A`$ in the reference-end frame and damping couple $`\mathbf m_I`$ in the inertial frame | `CalcForce`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |
+| Force in the inertial frame, additional moment at the reference end and wrenches at the two ends | `VehicleForcePlan::CalcAppliedForces`, in [vehicle_force_plan.cc](../../../libs/forces/src/vehicle_force_plan.cc) |

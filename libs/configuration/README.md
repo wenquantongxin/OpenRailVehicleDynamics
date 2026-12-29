@@ -55,6 +55,36 @@ JSON 只存在于实现内部，公共接口不暴露解析器类型。安装目
 `AssembleGz18WheelRailContact` 与 `AssembleIrwWheelRailContact` 从显式数据根装配两种已安装的接触配置，各自持有接触求解器与左右两侧的固定几何量。
 接触求解器在装配时选定：`MechanicalContactSettings::solver` 给出一个 `WheelRailContactSolver` 时用它，不给时由型面、预处理设置与接触计算设置建立 `EecFastsimSolver`。
 
+### 力元的声明
+
+[力元](../forces/README.md#车辆力元)写在机械定义的数组 `force_elements` 里。这个键是必填的，没有力元时为空数组。每条记录以 `kind` 指明力元的种类，并给出元件的名称 `name`、参考端坐标系的名称 `reference_frame_name` 与对端坐标系的名称 `opposite_frame_name`。其余的键随种类而定：
+
+| 力元 | `kind` | 其余的键 |
+|---|---|---|
+| 三向平动弹簧—阻尼 | `translational_spring_damper` | `stiffness_newtons_per_meter`、`damping_newton_seconds_per_meter` |
+| 侧滚弹簧—阻尼力偶 | `roll_spring_damper_couple` | `stiffness_newton_meters_per_radian`、`damping_newton_meter_seconds_per_radian` |
+| 串联弹簧—黏性阻尼 | `series_spring_viscous_damper` | `axis`、`series_stiffness_newtons_per_meter`、`series_damping_newton_seconds_per_meter` |
+| 点对点串联弹簧—双斜率阻尼 | `point_to_point_series_spring_bilinear_damper` | `series_stiffness_newtons_per_meter`、`damping_below_knee_newton_seconds_per_meter`、`knee_force_newtons`、`damping_above_knee_newton_seconds_per_meter` |
+| 点对点线性弹簧—阻尼 | `point_to_point_linear_spring_damper` | `nominal_length_meters`、`stiffness_newtons_per_meter`、`damping_newton_seconds_per_meter` |
+| 点对点迟滞弹簧 | `point_to_point_hysteretic_spring` | `nominal_length_meters`、`stiffness_newtons_per_meter`、`hysteresis_ratio`、`hysteresis_transition_speed_meters_per_second` |
+| 奇对称饱和分段线性阻尼 | `saturated_piecewise_linear_damper` | `axis`、`curve` |
+| 参考坐标系线性衬套 | `reference_frame_linear_bushing` | `translational_stiffness_newtons_per_meter`、`translational_damping_newton_seconds_per_meter`、`rotational_damping_newton_meter_seconds_per_radian` |
+
+- `axis` 是力的作用轴，取 `longitudinal`、`lateral` 或 `vertical`，依次指参考端坐标系的 x、y、z 轴。
+- 三向平动弹簧—阻尼与参考坐标系线性衬套的刚度和阻尼按参考端坐标系的三个轴给出，各写成含 `x`、`y`、`z` 三个键的对象。
+- `curve` 是力随相对速度变化的曲线，由若干点组成，每点给出相对速度 `relative_velocity_meters_per_second` 与力 `force_newtons`。曲线只给出非负速度的一侧，负速度的一侧由奇对称得到。
+
+声明须满足下列条件：
+
+- 名称不为空，不与同一份机械定义中的其他力元相同。
+- 两端引用的坐标系存在，并且不是同一个坐标系。
+- 参数为有限的数。两种串联力元的各参数、点对点力元的名义长度与迟滞弹簧的过渡速度为正；其余的刚度与阻尼非负；迟滞比不小于 0，不大于 1。两种串联力元的刚度与各阻尼系数之比，以及双斜率阻尼器的拐点速度，也须有限。
+- 曲线至少有两点，第一点的速度与力都为零，速度严格递增，力非负。
+
+作用轴是否合法、参数是否满足上述取值条件，在装配时检查。尚未填完的[车辆工程](../vehicle_project/README.md)因此也可以读入、编辑和保存，只须符合[加载](#加载)时对文件的要求；未选定的作用轴写成空字符串。
+
+各种力元可以混排，读入、编辑与写出都保持数组中的次序；装配后按种类排列，见[参数与排列次序](../forces/README.md#参数与排列次序)。名义力以及串联力元内力的初值属于[初始状态](#初始状态)，不写在这个数组里。
+
 ### 约束的声明
 
 [约束](../multibody_constraints/README.md#三种约束)写在机械定义的数组 `constraints` 里。这个键是必填的，没有约束时为空数组。每条记录以 `kind` 指明种类，各种类都有名称 `name` 与布尔值 `may_be_redundant`，其余的键随种类而定：
