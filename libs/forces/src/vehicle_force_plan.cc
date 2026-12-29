@@ -3,6 +3,7 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 namespace orvd::forces {
 namespace {
 
+using internal::VisitForceElementFamilies;
 using multibody_model::AppliedBodyWrench;
 using multibody_model::FrameHandle;
 using multibody_model::MultibodyEvaluationContext;
@@ -337,21 +339,157 @@ void RequireValidParameters(const ReferenceFrameLinearBushing& element, const st
                    what + " translational damping");
 }
 
+// Each force is given for the reference end. The opposite end receives its negative.
+// A line force or a pure couple needs no support moment.
+struct ReferenceForce {
+    Eigen::Vector3d force_in_reference;
+};
+struct LineForce {
+    Eigen::Vector3d force_in_world;
+};
+struct PureCouple {
+    Eigen::Vector3d moment_in_world;
+};
+struct ForceAndCouple {
+    Eigen::Vector3d force_in_reference;
+    Eigen::Vector3d couple_in_world;
+};
+
+template <class Load>
+struct SeriesForce {
+    Load load;
+    double series_force_derivative;
+};
+
+ReferenceForce CalcForce(const TranslationalSpringDamper& element, const RelativeMotion& motion,
+                         const Eigen::Vector3d& nominal_force) {
+    // The opposite end moving away from the reference end in the reference
+    // frame's own axes stretches the element, and the force on the
+    // reference end follows it: the element pulls its reference end toward
+    // the opposite one.
+    return {element.stiffness_newtons_per_meter.cwiseProduct(
+                motion.displacement_in_reference_frame_meters) +
+            element.damping_newton_seconds_per_meter.cwiseProduct(
+                motion.velocity_in_reference_frame_meters_per_second) +
+            nominal_force};
+}
+
+PureCouple CalcForce(const RollSpringDamperCouple& element, const RelativeMotion& motion) {
+    // The linear roll coordinate is the (2,1) entry of the relative
+    // rotation in Eigen's zero-based indexing — the third row, second
+    // column — which is sin(roll) for a pure roll and equals the roll angle
+    // to first order.
+    const double roll = motion.rotation_of_opposite_in_reference(2, 1);
+    const double roll_rate = motion.angular_velocity_in_reference_frame_radians_per_second.x();
+    const double moment = element.stiffness_newton_meters_per_radian * roll +
+                          element.damping_newton_meter_seconds_per_radian * roll_rate;
+    // A moment about the reference frame's own first axis, taken to the
+    // world. It is already a moment in physical space; no attitude map is
+    // involved.
+    return {motion.rotation_of_reference_in_world * Eigen::Vector3d(moment, 0.0, 0.0)};
+}
+
+SeriesForce<ReferenceForce> CalcForce(const SeriesSpringViscousDamper& element,
+                                      const RelativeMotion& motion, double force) {
+    const int axis = AxisIndex(element.axis);
+    const double velocity = motion.velocity_in_reference_frame_meters_per_second[axis];
+    // dF/dt = K v - (K/C) F. The state is the force itself, because the
+    // spring and the damper share it while their deflections differ.
+    const double series_force_derivative =
+        element.series_stiffness_newtons_per_meter * velocity -
+        (element.series_stiffness_newtons_per_meter /
+         element.series_damping_newton_seconds_per_meter) * force;
+    Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
+    force_in_reference[axis] = force;
+    return {{force_in_reference}, series_force_derivative};
+}
+
+SeriesForce<LineForce> CalcForce(const PointToPointSeriesSpringBilinearDamper& element,
+                                const RelativeMotion& motion, double force) {
+    const auto [length, length_rate] = CalcPointToPointMotion(motion, element.name);
+    const Eigen::Vector3d direction_in_world = motion.displacement_in_world_meters / length;
+    const double series_force_derivative = element.series_stiffness_newtons_per_meter *
+                                           (length_rate - InverseBilinearDamping(element, force));
+    return {{force * direction_in_world}, series_force_derivative};
+}
+
+LineForce CalcForce(const PointToPointLinearSpringDamper& element, const RelativeMotion& motion) {
+    const auto observation = EvaluateLinearPointToPoint(element, motion);
+    return {observation.force_newtons *
+            (motion.displacement_in_world_meters / observation.length_meters)};
+}
+
+LineForce CalcForce(const PointToPointHystereticSpring& element, const RelativeMotion& motion,
+                    double nominal_force) {
+    const auto observation = EvaluateHystereticPointToPoint(element, nominal_force, motion);
+    return {observation.force_newtons *
+            (motion.displacement_in_world_meters / observation.length_meters)};
+}
+
+ReferenceForce CalcForce(const SaturatedPiecewiseLinearDamper& element,
+                         const RelativeMotion& motion) {
+    const int axis = AxisIndex(element.axis);
+    Eigen::Vector3d force = Eigen::Vector3d::Zero();
+    force[axis] = EvaluateValidatedSaturatedDamperCurve(
+        element, motion.velocity_in_reference_frame_meters_per_second[axis]);
+    return {force};
+}
+
+ForceAndCouple CalcForce(const ReferenceFrameLinearBushing& element, const RelativeMotion& motion) {
+    const auto& stiffness = element.translational_stiffness_newtons_per_meter;
+    const auto& damping = element.translational_damping_newton_seconds_per_meter;
+    const Eigen::Vector3d force =
+        stiffness.cwiseProduct(motion.displacement_in_reference_frame_meters) +
+        damping.cwiseProduct(motion.velocity_in_reference_frame_meters_per_second);
+    const Eigen::Vector3d moment =
+        motion.rotation_of_reference_in_world *
+        element.rotational_damping_newton_meter_seconds_per_radian.cwiseProduct(
+            motion.angular_velocity_in_reference_frame_radians_per_second);
+    return {force, moment};
+}
+
+double SteadyForce(const SeriesSpringViscousDamper& element, const RelativeMotion& motion) {
+    return element.series_damping_newton_seconds_per_meter *
+           motion.velocity_in_reference_frame_meters_per_second[AxisIndex(element.axis)];
+}
+
+double SteadyForce(const PointToPointSeriesSpringBilinearDamper& element,
+                   const RelativeMotion& motion) {
+    const auto line = CalcPointToPointMotion(motion, element.name);
+    return BilinearDamping(element, line.length_rate_meters_per_second);
+}
+
+template <class Element>
+int FindOrdinal(const VehicleForceElementCollection& collection, std::string_view name) {
+    int ordinal = 0;
+    VisitForceElementFamilies(collection, [&]<class FamilyElement>(
+                                              const std::vector<FamilyElement>& elements,
+                                              auto family) {
+        if constexpr (std::same_as<Element, FamilyElement>) {
+            const auto found = std::ranges::find(elements, name, &FamilyElement::name);
+            if (found == elements.end())
+                Reject("no " + std::string(family.name) + " is named '" + std::string(name) + "'");
+            ordinal = static_cast<int>(found - elements.begin());
+        }
+    });
+    return ordinal;
+}
+
 }  // namespace
 
 VehicleForcePlan::VehicleForcePlan(
-    const MultibodyModel& model, VehicleForceElementCollection elements)
-    : model_(&model), elements_(std::move(elements)) {
+    const MultibodyModel& model, VehicleForceElementCollection collection)
+    : model_(&model), elements_(std::move(collection)) {
     if (!model.is_finalized()) {
         throw std::logic_error(
             "VehicleForcePlan requires a finalized multibody model");
     }
     const auto validation_context = model.CreateDefaultContext();
     std::unordered_set<std::string> names;
-    const auto validate = [&](const auto& family, std::string_view description) {
-        for (std::size_t index = 0; index < family.size(); ++index) {
-            const auto& element = family[index];
-            const std::string what = ElementDescription(description, index, element.name);
+    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+        for (std::size_t index = 0; index < elements.size(); ++index) {
+            const auto& element = elements[index];
+            const std::string what = ElementDescription(family.name, index, element.name);
             try {
                 RequireUniqueName(element.name, what, &names);
                 if (element.reference_end.frame == element.opposite_end.frame) {
@@ -364,64 +502,24 @@ VehicleForcePlan::VehicleForcePlan(
                 throw ForceElementValidationError(element.name, error.what());
             }
         }
-    };
-    validate(elements_.translational_spring_dampers, "translational spring-damper");
-    validate(elements_.roll_spring_damper_couples, "roll spring-damper couple");
-    validate(elements_.series_spring_viscous_dampers, "series spring-viscous damper");
-    validate(elements_.point_to_point_series_spring_bilinear_dampers,
-             "point-to-point series spring-bilinear damper");
-    validate(elements_.point_to_point_linear_spring_dampers, "point-to-point linear spring-damper");
-    validate(elements_.point_to_point_hysteretic_springs, "point-to-point hysteretic spring");
-    validate(elements_.saturated_piecewise_linear_dampers, "saturated piecewise linear damper");
-    validate(elements_.reference_frame_linear_bushings, "reference-frame linear bushing");
+    });
 }
 
-int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(
-    std::string_view name) const {
-    for (std::size_t index = 0;
-         index < elements_.translational_spring_dampers.size(); ++index) {
-        if (elements_.translational_spring_dampers[index].name == name) {
-            return static_cast<int>(index);
-        }
-    }
-    Reject("no translational spring-damper is named '" + std::string(name) +
-           "'");
+int VehicleForcePlan::FindTranslationalSpringDamperOrdinal(std::string_view name) const {
+    return FindOrdinal<TranslationalSpringDamper>(elements_, name);
 }
 
-int VehicleForcePlan::FindSeriesSpringViscousDamperOrdinal(
-    std::string_view name) const {
-    for (std::size_t index = 0;
-         index < elements_.series_spring_viscous_dampers.size(); ++index) {
-        if (elements_.series_spring_viscous_dampers[index].name == name) {
-            return static_cast<int>(index);
-        }
-    }
-    Reject("no series spring-viscous damper is named '" + std::string(name) +
-           "'");
+int VehicleForcePlan::FindSeriesSpringViscousDamperOrdinal(std::string_view name) const {
+    return FindOrdinal<SeriesSpringViscousDamper>(elements_, name);
 }
 
 int VehicleForcePlan::FindPointToPointSeriesSpringBilinearDamperOrdinal(
     std::string_view name) const {
-    for (std::size_t index = 0;
-         index < elements_.point_to_point_series_spring_bilinear_dampers.size();
-         ++index) {
-        if (elements_.point_to_point_series_spring_bilinear_dampers[index].name ==
-            name) {
-            return static_cast<int>(index);
-        }
-    }
-    Reject("no point-to-point series spring-bilinear damper is named '" +
-           std::string(name) + "'");
+    return FindOrdinal<PointToPointSeriesSpringBilinearDamper>(elements_, name);
 }
 
 int VehicleForcePlan::FindPointToPointHystereticSpringOrdinal(std::string_view name) const {
-    for (std::size_t index = 0; index < elements_.point_to_point_hysteretic_springs.size();
-         ++index) {
-        if (elements_.point_to_point_hysteretic_springs[index].name == name) {
-            return static_cast<int>(index);
-        }
-    }
-    Reject("no point-to-point hysteretic spring is named '" + std::string(name) + "'");
+    return FindOrdinal<PointToPointHystereticSpring>(elements_, name);
 }
 
 double VehicleForcePlan::SaturatedPiecewiseLinearDamperForce(
@@ -562,20 +660,15 @@ Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
 Eigen::VectorXd VehicleForcePlan::CalcSteadySeriesForces(
     const MultibodyEvaluationContext& context) const {
     Eigen::VectorXd forces(series_spring_damper_force_state_count());
-    Eigen::Index state = 0;
-    for (const auto& element : elements_.series_spring_viscous_dampers) {
-        const RelativeMotion motion =
-            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        const double velocity =
-            motion.velocity_in_reference_frame_meters_per_second[AxisIndex(element.axis)];
-        forces[state++] = element.series_damping_newton_seconds_per_meter * velocity;
-    }
-    for (const auto& element : elements_.point_to_point_series_spring_bilinear_dampers) {
-        const RelativeMotion motion =
-            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        forces[state++] = BilinearDamping(
-            element, CalcPointToPointMotion(motion, element.name).length_rate_meters_per_second);
-    }
+    Eigen::Index state_index = 0;
+    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+        if constexpr (family.kSeriesForceStates == 1) {
+            for (const auto& element : elements) {
+                forces[state_index++] = SteadyForce(element, CalcRelativeMotion(
+                    *model_, context, element.reference_end, element.opposite_end));
+            }
+        }
+    });
     return forces;
 }
 
@@ -612,158 +705,52 @@ void VehicleForcePlan::CalcAppliedForces(
                 point->body, point->position_in_body_frame_meters, world, moment, force};
         }
     };
-    const auto apply_line_force = [&](const auto& element, const Eigen::Vector3d& force) {
-        apply_at(element.reference_end, force, zero);
-        apply_at(element.opposite_end, -force, zero);
-    };
-    // A force acting along the reference axes may be oblique to the line
-    // between the ends. Its support moment belongs at the reference end.
-    const auto apply_reference_force = [&](const auto& element, const RelativeMotion& motion,
-                                           const Eigen::Vector3d& force_in_reference,
-                                           const Eigen::Vector3d* couple = nullptr) {
-        const Eigen::Vector3d force = motion.rotation_of_reference_in_world * force_in_reference;
-        Eigen::Vector3d reference_moment = motion.displacement_in_world_meters.cross(force);
-        Eigen::Vector3d opposite_moment = zero;
-        if (couple) {
-            reference_moment += *couple;
-            opposite_moment -= *couple;
+    const auto apply = [&]<class Load>(const auto& element, const RelativeMotion& motion,
+                                      const Load& load) {
+        if constexpr (std::same_as<Load, LineForce>) {
+            apply_at(element.reference_end, load.force_in_world, zero);
+            apply_at(element.opposite_end, -load.force_in_world, zero);
+        } else if constexpr (std::same_as<Load, PureCouple>) {
+            apply_at(element.reference_end, zero, load.moment_in_world);
+            apply_at(element.opposite_end, zero, -load.moment_in_world);
+        } else {
+            // A force acting along the reference axes may be oblique to the line
+            // between the ends. Its support moment belongs at the reference end.
+            const Eigen::Vector3d force =
+                motion.rotation_of_reference_in_world * load.force_in_reference;
+            Eigen::Vector3d reference_moment = motion.displacement_in_world_meters.cross(force);
+            Eigen::Vector3d opposite_moment = zero;
+            if constexpr (std::same_as<Load, ForceAndCouple>) {
+                reference_moment += load.couple_in_world;
+                opposite_moment -= load.couple_in_world;
+            }
+            apply_at(element.reference_end, force, reference_moment);
+            apply_at(element.opposite_end, -force, opposite_moment);
         }
-        apply_at(element.reference_end, force, reference_moment);
-        apply_at(element.opposite_end, -force, opposite_moment);
     };
 
-    for (std::size_t index = 0;
-         index < elements_.translational_spring_dampers.size(); ++index) {
-        const auto& element = elements_.translational_spring_dampers[index];
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        // The opposite end moving away from the reference end in the reference
-        // frame's own axes stretches the element, and the force on the
-        // reference end follows it: the element pulls its reference end toward
-        // the opposite one.
-        const Eigen::Vector3d force_in_reference =
-            element.stiffness_newtons_per_meter.cwiseProduct(
-                motion.displacement_in_reference_frame_meters) +
-            element.damping_newton_seconds_per_meter.cwiseProduct(
-                motion.velocity_in_reference_frame_meters_per_second) +
-            nominal_forces.segment<3>(3 * static_cast<Eigen::Index>(index));
-        apply_reference_force(element, motion, force_in_reference);
-    }
-
-    for (const auto& element : elements_.roll_spring_damper_couples) {
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        // The linear roll coordinate is the (2,1) entry of the relative
-        // rotation in Eigen's zero-based indexing — the third row, second
-        // column — which is sin(roll) for a pure roll and equals the roll angle
-        // to first order.
-        const double roll = motion.rotation_of_opposite_in_reference(2, 1);
-        const double roll_rate =
-            motion.angular_velocity_in_reference_frame_radians_per_second.x();
-        const double moment =
-            element.stiffness_newton_meters_per_radian * roll +
-            element.damping_newton_meter_seconds_per_radian * roll_rate;
-        // A moment about the reference frame's own first axis, taken to the
-        // world. It is already a moment in physical space; no attitude map is
-        // involved.
-        const Eigen::Vector3d moment_in_world =
-            motion.rotation_of_reference_in_world * Eigen::Vector3d(moment, 0.0, 0.0);
-        apply_at(element.reference_end, zero, moment_in_world);
-        apply_at(element.opposite_end, zero, -moment_in_world);
-    }
-
-    for (std::size_t index = 0;
-         index < elements_.series_spring_viscous_dampers.size(); ++index) {
-        const auto& element = elements_.series_spring_viscous_dampers[index];
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        const int axis = AxisIndex(element.axis);
-        const double relative_velocity =
-            motion.velocity_in_reference_frame_meters_per_second[axis];
-        const double force = series_forces[static_cast<Eigen::Index>(index)];
-        // dF/dt = K v - (K/C) F. The state is the force itself, because the
-        // spring and the damper share it while their deflections differ.
-        series_force_derivatives[static_cast<Eigen::Index>(index)] =
-            element.series_stiffness_newtons_per_meter * relative_velocity -
-            (element.series_stiffness_newtons_per_meter /
-             element.series_damping_newton_seconds_per_meter) *
-                force;
-        Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
-        force_in_reference[axis] = force;
-        apply_reference_force(element, motion, force_in_reference);
-    }
-
-    for (std::size_t index = 0;
-         index < elements_.point_to_point_series_spring_bilinear_dampers.size();
-         ++index) {
-        const auto& element =
-            elements_.point_to_point_series_spring_bilinear_dampers[index];
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        const auto [length, length_rate] = CalcPointToPointMotion(motion, element.name);
-        const Eigen::Vector3d direction_in_world =
-            motion.displacement_in_world_meters / length;
-        const Eigen::Index state_index =
-            static_cast<Eigen::Index>(series_spring_viscous_damper_count()) +
-            static_cast<Eigen::Index>(index);
-        const double force = series_forces[state_index];
-        series_force_derivatives[state_index] =
-            element.series_stiffness_newtons_per_meter *
-            (length_rate - InverseBilinearDamping(element, force));
-        const Eigen::Vector3d force_in_world = force * direction_in_world;
-        apply_line_force(element, force_in_world);
-    }
-
-    for (const auto& element : elements_.point_to_point_linear_spring_dampers) {
-        const RelativeMotion motion =
-            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        const auto observation = EvaluateLinearPointToPoint(element, motion);
-        const Eigen::Vector3d force_in_world =
-            observation.force_newtons *
-            (motion.displacement_in_world_meters / observation.length_meters);
-        apply_line_force(element, force_in_world);
-    }
-
-    for (std::size_t index = 0; index < elements_.point_to_point_hysteretic_springs.size();
-         ++index) {
-        const auto& element = elements_.point_to_point_hysteretic_springs[index];
-        const RelativeMotion motion =
-            CalcRelativeMotion(*model_, context, element.reference_end, element.opposite_end);
-        const auto observation = EvaluateHystereticPointToPoint(
-            element, nominal_forces[hysteretic_spring_nominal_force_component(static_cast<int>(index))],
-            motion);
-        const Eigen::Vector3d force_in_world =
-            observation.force_newtons *
-            (motion.displacement_in_world_meters / observation.length_meters);
-        apply_line_force(element, force_in_world);
-    }
-
-    for (const auto& element :
-         elements_.saturated_piecewise_linear_dampers) {
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        const int axis = AxisIndex(element.axis);
-        Eigen::Vector3d force_in_reference = Eigen::Vector3d::Zero();
-        force_in_reference[axis] = EvaluateValidatedSaturatedDamperCurve(
-            element, motion.velocity_in_reference_frame_meters_per_second[axis]);
-        apply_reference_force(element, motion, force_in_reference);
-    }
-
-    for (const auto& element : elements_.reference_frame_linear_bushings) {
-        const RelativeMotion motion = CalcRelativeMotion(
-            *model_, context, element.reference_end, element.opposite_end);
-        const Eigen::Vector3d force_in_reference =
-            element.translational_stiffness_newtons_per_meter.cwiseProduct(
-                motion.displacement_in_reference_frame_meters) +
-            element.translational_damping_newton_seconds_per_meter.cwiseProduct(
-                motion.velocity_in_reference_frame_meters_per_second);
-        const Eigen::Vector3d moment_in_world =
-            motion.rotation_of_reference_in_world *
-            element.rotational_damping_newton_meter_seconds_per_radian
-                .cwiseProduct(
-                    motion.angular_velocity_in_reference_frame_radians_per_second);
-        apply_reference_force(element, motion, force_in_reference, &moment_in_world);
-    }
+    Eigen::Index nominal_index = 0, state_index = 0;
+    VisitForceElementFamilies(elements_, [&](const auto& elements, auto family) {
+        constexpr int nominal_components = family.kNominalForceComponents;
+        for (const auto& element : elements) {
+            const auto motion = CalcRelativeMotion(
+                *model_, context, element.reference_end, element.opposite_end);
+            if constexpr (family.kSeriesForceStates == 1) {
+                const auto [load, series_force_derivative] =
+                    CalcForce(element, motion, series_forces[state_index]);
+                series_force_derivatives[state_index++] = series_force_derivative;
+                apply(element, motion, load);
+            } else if constexpr (nominal_components == 3) {
+                const auto preload = nominal_forces.segment<nominal_components>(nominal_index);
+                apply(element, motion, CalcForce(element, motion, preload));
+            } else if constexpr (nominal_components == 1) {
+                apply(element, motion, CalcForce(element, motion, nominal_forces[nominal_index]));
+            } else {
+                apply(element, motion, CalcForce(element, motion));
+            }
+            nominal_index += nominal_components;
+        }
+    });
 }
 
 }  // namespace orvd::forces

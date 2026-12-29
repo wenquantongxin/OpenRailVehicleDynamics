@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Eigen/Core>
@@ -185,5 +186,35 @@ struct VehicleForceElementCollection {
         saturated_piecewise_linear_dampers;
     std::vector<ReferenceFrameLinearBushing> reference_frame_linear_bushings;
 };
+
+namespace internal {
+
+template <int NominalForceComponents, int SeriesForceStates>
+struct ForceFamily {
+    std::string_view name;
+    static constexpr int kNominalForceComponents = NominalForceComponents;
+    static constexpr int kSeriesForceStates = SeriesForceStates;
+};
+
+// Visit the families in evaluation order. The two counts give the number of nominal force
+// components and the number of series force states per element, respectively.
+void VisitForceElementFamilies(const VehicleForceElementCollection& elements, auto visit) {
+    visit(elements.translational_spring_dampers, ForceFamily<3, 0>{"translational spring-damper"});
+    visit(elements.roll_spring_damper_couples, ForceFamily<0, 0>{"roll spring-damper couple"});
+    visit(elements.series_spring_viscous_dampers,
+          ForceFamily<0, 1>{"series spring-viscous damper"});
+    visit(elements.point_to_point_series_spring_bilinear_dampers,
+          ForceFamily<0, 1>{"point-to-point series spring-bilinear damper"});
+    visit(elements.point_to_point_linear_spring_dampers,
+          ForceFamily<0, 0>{"point-to-point linear spring-damper"});
+    visit(elements.point_to_point_hysteretic_springs,
+          ForceFamily<1, 0>{"point-to-point hysteretic spring"});
+    visit(elements.saturated_piecewise_linear_dampers,
+          ForceFamily<0, 0>{"saturated piecewise linear damper"});
+    visit(elements.reference_frame_linear_bushings,
+          ForceFamily<0, 0>{"reference-frame linear bushing"});
+}
+
+}  // namespace internal
 
 }  // namespace orvd::forces
