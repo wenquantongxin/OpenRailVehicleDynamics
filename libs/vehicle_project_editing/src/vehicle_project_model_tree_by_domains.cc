@@ -583,6 +583,8 @@ Title ElementKindTitle(ElementKind kind) {
             return {.en = "Point-to-point hysteretic spring", .zh = "点对点迟滞弹簧"};
         case ElementKind::kPointPlaneContact:
             return {.en = "Point-plane contact", .zh = "点—平面接触"};
+        case ElementKind::kRevoluteSpringDamper:
+            return {.en = "Revolute spring-damper", .zh = "转动铰弹簧阻尼"};
         case ElementKind::kFramePairConstraint:
             return {.en = "Frame pair constraint", .zh = "坐标系对约束"};
         case ElementKind::kCoordinateCouplingConstraint:

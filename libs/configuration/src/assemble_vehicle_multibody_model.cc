@@ -11,6 +11,7 @@
 #include "orvd/track_geometry/track_inertial_frame.h"
 #include "record_validation_error.h"
 #include "vehicle_definition_inertia.h"
+#include "vehicle_definition_validation.h"
 #include "vehicle_instance_assembly.h"
 
 namespace orvd::configuration {
@@ -109,15 +110,27 @@ void internal::AppendVehicleForceElements(const VehicleDefinition& vehicle,
             auto name = qualified(element.name);
             const std::string what =
                 std::string(element.parameters.kFamily.name) + " '" + element.name + "'";
-            const auto reference = resolve(element, qualified(element.reference_frame_name),
-                                           what + " reference end");
-            const auto opposite = resolve(element, qualified(element.opposite_frame_name),
-                                          what + " opposite end");
-            if constexpr (requires { element.axis; }) {
-                bound.push_back({std::move(name), reference, opposite, ParseAxis(element, what),
+            if constexpr (requires { element.joint_name; }) {
+                const auto& joint = RequireForceRevoluteJoint(vehicle, element, what);
+                const auto parent = resolve(element, qualified(joint.parent_frame_name),
+                                            what + " reference end");
+                const auto child = resolve(element, qualified(joint.child_frame_name),
+                                           what + " opposite end");
+                bound.push_back({std::move(name), parent, child,
+                                 model.GetJointByName(qualified(joint.name)),
+                                 joint.axis_in_parent_frame.stableNormalized(),
                                  element.parameters});
             } else {
-                bound.push_back({std::move(name), reference, opposite, element.parameters});
+                const auto reference = resolve(element, qualified(element.reference_frame_name),
+                                               what + " reference end");
+                const auto opposite = resolve(element, qualified(element.opposite_frame_name),
+                                              what + " opposite end");
+                if constexpr (requires { element.axis; }) {
+                    bound.push_back({std::move(name), reference, opposite, ParseAxis(element, what),
+                                     element.parameters});
+                } else {
+                    bound.push_back({std::move(name), reference, opposite, element.parameters});
+                }
             }
         }
     };

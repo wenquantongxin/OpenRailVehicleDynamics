@@ -144,9 +144,8 @@ struct VehicleWeldJointDefinition {
     std::string child_frame_name;
 };
 
-// The force elements, named by real constitutive law. Each states which of its
-// two ends is the reference end. Each law defines its force direction and
-// support-moment convention.
+// Each force law defines the direction of the load and any additional moment.
+// Elements that name two frames specify which is the reference end.
 //
 // A nominal force — the preload a suspension element carries at rest — is not
 // here. It belongs to a resolved start-up state, not to what the vehicle is, and
@@ -174,6 +173,16 @@ struct SingleAxisForceElementDefinition {
     std::size_t force_element_order{};
 };
 
+// A revolute joint declared in the same mechanical definition supplies the
+// reference end (parent frame) and the opposite end (child frame).
+template <class Parameters>
+struct RevoluteForceElementDefinition {
+    std::string name;
+    std::string joint_name;
+    Parameters parameters{};
+    std::size_t force_element_order{};
+};
+
 using VehicleTranslationalSpringDamperDefinition =
     ForceElementDefinition<forces::TranslationalSpringDamperParameters>;
 using VehicleRollSpringDamperCoupleDefinition =
@@ -191,8 +200,11 @@ using VehicleSaturatedPiecewiseLinearDamperDefinition =
 using VehicleReferenceFrameLinearBushingDefinition =
     ForceElementDefinition<forces::ReferenceFrameLinearBushingParameters>;
 
-using VehicleForceElementDefinitions =
-    forces::ForceElementFamilies<ForceElementDefinition, SingleAxisForceElementDefinition>;
+using VehicleRevoluteSpringDamperDefinition =
+    RevoluteForceElementDefinition<forces::RevoluteSpringDamperParameters>;
+
+using VehicleForceElementDefinitions = forces::ForceElementFamilies<
+    ForceElementDefinition, SingleAxisForceElementDefinition, RevoluteForceElementDefinition>;
 
 // Holds two frames together in chosen directions and so closes a chain of
 // bodies that the joints leave open. What is held is stated as in

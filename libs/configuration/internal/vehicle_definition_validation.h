@@ -22,6 +22,10 @@ void RequireTyreBodyReference(const VehicleDefinition& vehicle,
 
 bool HasSingleCoordinateJoint(const VehicleDefinition& vehicle, const std::string& name);
 
+const VehicleRevoluteJointDefinition& RequireForceRevoluteJoint(
+    const VehicleDefinition& vehicle, const VehicleRevoluteSpringDamperDefinition& element,
+    const std::string& path);
+
 // File diagnostics use the zero-based index and member name. An editor
 // numbers rows from one. No index means the whole list is at fault.
 struct CouplingTermsError {

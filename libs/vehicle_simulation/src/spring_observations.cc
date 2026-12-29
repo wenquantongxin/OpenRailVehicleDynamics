@@ -14,8 +14,12 @@ SpringObservationSamples::SpringObservationSamples(const forces::VehicleForcePla
     : plan_(plan),
       linear_(plan ? sample_count * plan->point_to_point_linear_spring_damper_count() : 0),
       hysteretic_(plan ? sample_count * plan->point_to_point_hysteretic_spring_count() : 0),
-      contacts_(plan ? sample_count * plan->point_plane_contact_count() : 0) {
-    if (!linear_.empty() || !hysteretic_.empty() || !contacts_.empty()) times_.resize(sample_count);
+      contacts_(plan ? sample_count * plan->point_plane_contact_count() : 0),
+      revolute_torques_(plan ? sample_count * plan->revolute_spring_damper_count() : 0) {
+    if (!linear_.empty() || !hysteretic_.empty() || !contacts_.empty() ||
+        !revolute_torques_.empty()) {
+        times_.resize(sample_count);
+    }
 }
 
 void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanoseconds, double seconds,
@@ -37,6 +41,11 @@ void SpringObservationSamples::Sample(std::size_t index, std::uint64_t nanosecon
         const std::size_t count = plan_->point_plane_contact_count();
         plan_->CalcPointPlaneContactObservations(
             context, std::span(contacts_).subspan(index * count, count));
+    }
+    if (!revolute_torques_.empty()) {
+        const std::size_t count = plan_->revolute_spring_damper_count();
+        plan_->CalcRevoluteSpringDamperTorques(
+            context, std::span(revolute_torques_).subspan(index * count, count));
     }
 }
 
@@ -85,6 +94,9 @@ void SpringObservationSamples::WriteTables(const std::filesystem::path& director
                                 contact.tangential_force_newtons,
                                 force.x(), force.y(), force.z()};
           });
+    write(revolute_torques_, kRevoluteSpringDampersFile, kRevoluteSpringDamperColumns,
+          &forces::VehicleForcePlan::revolute_spring_damper_name,
+          [](double torque) { return std::array{torque}; });
 }
 
 }  // namespace orvd::vehicle_simulation

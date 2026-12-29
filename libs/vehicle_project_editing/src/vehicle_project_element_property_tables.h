@@ -434,6 +434,17 @@ constexpr auto PropertiesOfRecord(
     });
 }
 
+template <class Parameters>
+constexpr auto PropertiesOfRecord(
+    std::type_identity<configuration::RevoluteForceElementDefinition<Parameters>>) {
+    using Record = configuration::RevoluteForceElementDefinition<Parameters>;
+    return std::to_array<RecordProperty<Record>>({
+        {"name", kNameTitle, &Record::name},
+        {"joint_name", {"Revolute joint", "转动铰"},
+         Reference(&Record::joint_name, kReferencedRevoluteJoint)},
+    });
+}
+
 constexpr auto PropertiesOfRecord(
     std::type_identity<forces::TranslationalSpringDamperParameters>) {
     using Record = forces::TranslationalSpringDamperParameters;
@@ -613,6 +624,24 @@ constexpr auto PropertiesOfRecord(std::type_identity<forces::PointPlaneContactPa
          {"Friction transition speed (m/s, no static friction at rest)",
           "摩擦过渡速度（零速时无静摩擦）(m/s)"},
          &Record::friction_transition_speed_meters_per_second},
+    });
+}
+
+constexpr auto PropertiesOfRecord(std::type_identity<forces::RevoluteSpringDamperParameters>) {
+    using Record = forces::RevoluteSpringDamperParameters;
+    return std::to_array<RecordProperty<Record>>({
+        {"stiffness_newton_meters_per_radian",
+         {"Stiffness (N·m/rad)", "刚度 (N·m/rad)"},
+         &Record::stiffness_newton_meters_per_radian},
+        {"damping_newton_meter_seconds_per_radian",
+         {"Damping (N·m·s/rad)", "阻尼 (N·m·s/rad)"},
+         &Record::damping_newton_meter_seconds_per_radian},
+        {"nominal_angle_radians",
+         {"Nominal angle (rad)", "名义角度 (rad)"},
+         &Record::nominal_angle_radians},
+        {"constant_torque_newton_meters",
+         {"Constant torque (N·m)", "恒定力矩 (N·m)"},
+         &Record::constant_torque_newton_meters},
     });
 }
 

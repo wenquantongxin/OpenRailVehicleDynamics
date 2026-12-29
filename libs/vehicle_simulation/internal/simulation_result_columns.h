@@ -22,6 +22,7 @@ inline constexpr char kContactSolverPatchesFile[] = "contact_solver_patches.tsv"
 inline constexpr char kLinearDampersFile[] = "point_to_point_linear_spring_dampers.tsv";
 inline constexpr char kHystereticSpringsFile[] = "point_to_point_hysteretic_springs.tsv";
 inline constexpr char kPointPlaneContactsFile[] = "point_plane_contacts.tsv";
+inline constexpr char kRevoluteSpringDampersFile[] = "revolute_spring_dampers.tsv";
 
 inline constexpr std::array kObservationJoinKey{"sample_index", "time_nanoseconds"};
 inline constexpr char kTimeSecondsColumn[] = "time_seconds";
@@ -121,10 +122,10 @@ inline constexpr ResultColumn kElementLength{"length_meters", "m"};
 inline constexpr ResultColumn kElementLengthRate{"length_rate_meters_per_second", "m/s"};
 inline constexpr ResultColumn kSpringForce{"spring_force_newtons", "N"};
 inline constexpr ResultColumn kElementForce{"force_newtons", "N"};
+inline constexpr ResultColumn kElementTorque{"torque_newton_metres", "N·m"};
 // A coordinate coupling applies one signed load along each named joint axis.
 inline constexpr ResultColumn kIsUnique{"is_unique", "1"};
-inline constexpr ResultColumn kCouplingTorqueColumns[]{
-    {"torque_newton_metres", "N·m"}, kIsUnique};
+inline constexpr ResultColumn kCouplingTorqueColumns[]{kElementTorque, kIsUnique};
 inline constexpr ResultColumn kCouplingForceColumns[]{kElementForce, kIsUnique};
 inline constexpr ResultColumn kLinearDamperColumns[]{
     kElementLength, kElementLengthRate, kSpringForce, {"damping_force_newtons", "N"}, kElementForce};
@@ -139,6 +140,7 @@ inline constexpr ResultColumn kPointPlaneContactColumns[]{
     {"force_on_point_in_world_x_newtons", "N", ResultColumnFrame::kWorld},
     {"force_on_point_in_world_y_newtons", "N", ResultColumnFrame::kWorld},
     {"force_on_point_in_world_z_newtons", "N", ResultColumnFrame::kWorld}};
+inline constexpr ResultColumn kRevoluteSpringDamperColumns[]{kElementTorque};
 
 inline void WriteWorldBodyState(std::ostream& output, const scene_observation::BodyState& body) {
     for (double value : body.position_meters)

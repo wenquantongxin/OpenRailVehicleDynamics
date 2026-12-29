@@ -66,6 +66,7 @@ inline constexpr QuantityTitle kQuantityTitles[] = {
     {"damping_force_newtons", "Damping force", "阻尼力"},
     {"hysteresis_force_newtons", "Hysteresis force", "滞回力"},
     {"force_newtons", "Resultant force", "合力"},
+    {"torque_newton_metres", "Revolute spring-damper torque", "转动铰弹簧阻尼力矩"},
     {"force_x_newtons", "Joint reaction force X", "关节反力 X 分量"},
     {"force_y_newtons", "Joint reaction force Y", "关节反力 Y 分量"},
     {"force_z_newtons", "Joint reaction force Z", "关节反力 Z 分量"},

@@ -343,12 +343,15 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
         child.name = name;
         vehicle.rigid_bodies.push_back(child);
     }
-    vehicle.revolute_joints.push_back({"hinge", "body", "rotor"});
+    vehicle.revolute_joints.push_back({"hinge", "body", "rotor", {0.0, 3.0, 0.0}});
+    vehicle.force_elements.revolute_spring_dampers.push_back(
+        {"return", "hinge", {2.0, 0.1, 1.2, 0.3}});
     vehicle.ball_rpy_joints.push_back({"pivot", "rotor", "tip"});
-    cube.initial_state->revolute_joints.push_back({"hinge"});
+    cube.initial_state->revolute_joints.push_back({"hinge", 0.25});
     cube.initial_state->ball_rpy_joints.push_back({"pivot"});
     model.subsystems = {Instance("left", cube)};
     cube.initial_state->free_bodies.front().position_meters.x() = 2.0;
+    cube.initial_state->revolute_joints.front().position_radians = -0.25;
     model.subsystems.push_back(Instance("right.x", std::move(cube)));
     auto& springs = model.vehicle_definition.force_elements.series_spring_viscous_dampers;
     springs.emplace_back("first", "left/body", "right.x/body", "lateral",
@@ -359,6 +362,17 @@ void VerifyParentForceState(ProjectDocument parent, SubsystemDefinition cube) {
     auto assembled = AssembleMechanicalSystem(ResolveProjectAssemblyInput(parent, nullptr));
     const auto& system = *assembled.vehicle_system;
     const auto& mechanics = system.system();
+    const auto rest = Eigen::VectorXd::Zero(system.model().num_generalized_velocities());
+    const auto balance =
+        system.compiled_plan().CalcGeneralizedForceBalance(*assembled.initial_context, rest);
+    for (int i : {0, 1}) {
+        const std::string prefix = i == 0 ? "left." : "right.x.";
+        const auto hinge = system.model().GetJointByName(prefix + "hinge");
+        const int v = system.model().GetJointVelocityRange(hinge).start();
+        Require(system.force_plan().revolute_spring_damper_name(i) == prefix + "return" &&
+                    std::abs(balance.vehicle[v] - (i == 0 ? 2.2 : 3.2)) < 1e-12,
+                "each instance applies its spring torque about its own normalized hinge axis");
+    }
     const auto declared = vehicle_project_editing::internal::ProjectIntegrationStates(model);
     Require(declared == configuration::IntegrationStateFamilies{
                             .translation = 2, .angle = 4, .quaternion = 2, .series_force = 2} &&

@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #include "orvd/multibody_model/multibody_frame_spatial_velocity.h"
 #include "orvd/multibody_model/multibody_rigid_pose.h"
@@ -277,20 +278,38 @@ PointPlaneContactLoad EvaluatePointPlaneContact(const PointPlaneContact& element
     return {penetration, velocity.z(), slip_speed, force};
 }
 
+std::pair<double, double> RevoluteAngleAndSpeed(const MultibodyModel& model,
+                                               const MultibodyEvaluationContext& context,
+                                               multibody_model::JointHandle joint) {
+    return {context.generalized_positions()[model.GetJointPositionRange(joint).start()],
+            context.generalized_velocities()[model.GetJointVelocityRange(joint).start()]};
+}
+
+double CalcRevoluteSpringDamperTorque(const RevoluteSpringDamperParameters& parameters,
+                                      double angle, double speed) {
+    return parameters.constant_torque_newton_meters +
+           parameters.stiffness_newton_meters_per_radian *
+               (parameters.nominal_angle_radians - angle) -
+           parameters.damping_newton_meter_seconds_per_radian * speed;
+}
+
 void RequireValidParameters(const TranslationalSpringDamper& element, const std::string& what) {
     const auto& parameters = element.parameters;
     RequirePassive(parameters.stiffness_newtons_per_meter, what + " stiffness");
     RequirePassive(parameters.damping_newton_seconds_per_meter, what + " damping");
 }
 
-void RequireValidParameters(const RollSpringDamperCouple& element, const std::string& what) {
-    const auto& parameters = element.parameters;
+void RequireRotationalStiffnessAndDamping(const auto& parameters, const std::string& what) {
     if (!std::isfinite(parameters.stiffness_newton_meters_per_radian) ||
         parameters.stiffness_newton_meters_per_radian < 0.0 ||
         !std::isfinite(parameters.damping_newton_meter_seconds_per_radian) ||
         parameters.damping_newton_meter_seconds_per_radian < 0.0) {
         Reject(what + " needs finite non-negative stiffness and damping");
     }
+}
+
+void RequireValidParameters(const RollSpringDamperCouple& element, const std::string& what) {
+    RequireRotationalStiffnessAndDamping(element.parameters, what);
 }
 
 void RequireValidParameters(const SeriesSpringViscousDamper& element, const std::string& what) {
@@ -403,6 +422,15 @@ void RequireValidParameters(const PointPlaneContact& element, const std::string&
     if (!std::isfinite(parameters.friction_transition_speed_meters_per_second) ||
         parameters.friction_transition_speed_meters_per_second <= 0.0) {
         Reject(what + " needs a finite positive friction transition speed");
+    }
+}
+
+void RequireValidParameters(const RevoluteSpringDamper& element, const std::string& what) {
+    const auto& parameters = element.parameters;
+    RequireRotationalStiffnessAndDamping(parameters, what);
+    if (!std::isfinite(parameters.nominal_angle_radians) ||
+        !std::isfinite(parameters.constant_torque_newton_meters)) {
+        Reject(what + " needs a finite nominal angle and constant torque");
     }
 }
 
@@ -523,6 +551,12 @@ ForceAndCouple CalcForce(const ReferenceFrameLinearBushing& element, const Relat
 
 ReferenceForce CalcForce(const PointPlaneContact& element, const RelativeMotion& motion) {
     return {EvaluatePointPlaneContact(element, motion).force_in_reference};
+}
+
+PureCouple CalcForce(const RevoluteSpringDamper& element, const RelativeMotion& motion,
+                     double angle, double speed) {
+    const double torque = CalcRevoluteSpringDamperTorque(element.parameters, angle, speed);
+    return {-torque * (motion.rotation_of_reference_in_world * element.unit_axis_in_parent_frame)};
 }
 
 double SteadyForce(const SeriesSpringViscousDamper& element, const RelativeMotion& motion) {
@@ -687,13 +721,33 @@ void VehicleForcePlan::CalcPointPlaneContactObservations(
     }
 }
 
+std::string_view VehicleForcePlan::revolute_spring_damper_name(int ordinal) const {
+    if (ordinal < 0 || ordinal >= revolute_spring_damper_count()) {
+        throw std::out_of_range("revolute spring-damper ordinal");
+    }
+    return elements_.revolute_spring_dampers[static_cast<std::size_t>(ordinal)].name;
+}
+
+void VehicleForcePlan::CalcRevoluteSpringDamperTorques(
+    const MultibodyEvaluationContext& context, std::span<double> torques_newton_metres) const {
+    if (torques_newton_metres.size() != elements_.revolute_spring_dampers.size()) {
+        Reject("the revolute spring-damper torque output has the wrong length");
+    }
+    for (std::size_t index = 0; index < torques_newton_metres.size(); ++index) {
+        const auto& element = elements_.revolute_spring_dampers[index];
+        const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
+        torques_newton_metres[index] =
+            CalcRevoluteSpringDamperTorque(element.parameters, angle, speed);
+    }
+}
+
 Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
     const MultibodyEvaluationContext& context) const {
     const int nv = model_->num_generalized_velocities();
     const int max_rows =
         3 * (translational_spring_damper_count() + reference_frame_linear_bushing_count()) +
         point_to_point_linear_spring_damper_count() + point_to_point_hysteretic_spring_count() +
-        roll_spring_damper_couple_count();
+        roll_spring_damper_couple_count() + revolute_spring_damper_count();
     Eigen::MatrixXd rates(max_rows, nv);
     int row = 0;
 
@@ -755,6 +809,12 @@ Eigen::MatrixXd VehicleForcePlan::CalcElasticDeformationJacobian(
             const Eigen::Vector3d y = reference * motion.rotation_of_opposite_in_reference.col(1);
             rates.row(row++) = y.cross(reference.col(2)).transpose() *
                                (opposite_turn - reference_turn);
+        }
+    }
+    for (const auto& element : elements_.revolute_spring_dampers) {
+        if (element.parameters.stiffness_newton_meters_per_radian > 0.0) {
+            rates.row(row).setZero();
+            rates(row++, model_->GetJointVelocityRange(element.joint).start()) = 1.0;
         }
     }
     rates.conservativeResize(row, Eigen::NoChange);
@@ -850,6 +910,9 @@ void VehicleForcePlan::CalcAppliedForces(
                 apply(element, motion, CalcForce(element, motion, preload));
             } else if constexpr (nominal_components == 1) {
                 apply(element, motion, CalcForce(element, motion, nominal_forces[nominal_index]));
+            } else if constexpr (std::same_as<Element, RevoluteSpringDamper>) {
+                const auto [angle, speed] = RevoluteAngleAndSpeed(*model_, context, element.joint);
+                apply(element, motion, CalcForce(element, motion, angle, speed));
             } else {
                 apply(element, motion, CalcForce(element, motion));
             }

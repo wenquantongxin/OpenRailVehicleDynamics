@@ -88,15 +88,23 @@ VehicleProjectPreview ComputeVehicleProjectPreview(
 
         const auto draw_force_elements = [&](ElementKind kind, const auto& elements) {
             for (const auto& element : elements) {
-                const auto reference = pose_of_frame(element.reference_frame_name);
-                const Eigen::Vector3d point =
-                    pose_of_frame(element.opposite_frame_name).translation();
-                Eigen::Vector3d start = reference.translation();
-                if (kind == ElementKind::kPointPlaneContact) {
-                    const Eigen::Vector3d normal = reference.rotation().col(2);
-                    start = point - normal.dot(point - start) * normal;
+                if constexpr (requires { element.joint_name; }) {
+                    const auto joint = std::ranges::find(
+                        preview.revolute_joints, element.joint_name,
+                        &RevoluteJointDrawing::joint_name);
+                    const auto& point = joint->location_in_drawing_frame_meters;
+                    preview.force_elements.push_back({{kind, element.name}, point, point});
+                } else {
+                    const auto reference = pose_of_frame(element.reference_frame_name);
+                    const Eigen::Vector3d point =
+                        pose_of_frame(element.opposite_frame_name).translation();
+                    Eigen::Vector3d start = reference.translation();
+                    if (kind == ElementKind::kPointPlaneContact) {
+                        const Eigen::Vector3d normal = reference.rotation().col(2);
+                        start = point - normal.dot(point - start) * normal;
+                    }
+                    preview.force_elements.push_back({{kind, element.name}, start, point});
                 }
-                preview.force_elements.push_back({{kind, element.name}, start, point});
             }
         };
         for (const auto kind : vehicle_project::kForceElementKinds) {

@@ -351,6 +351,11 @@ void VerifyUnfinishedProjectsReadBackAsWritten(const VehicleProject& gz18,
          .opposite_frame_name = "body_of_zero_mass",
          .parameters = {1e5, 5000, 0.0001, 1, 0.004},
          .force_element_order = NextForceElementOrder(vehicle)});
+    vehicle.force_elements.revolute_spring_dampers.push_back(
+        {.name = "return_spring",
+         .joint_name = "hinge",
+         .parameters = {2.0, 0.1, 1.2, -0.3},
+         .force_element_order = NextForceElementOrder(vehicle)});
     vehicle.force_elements.point_to_point_linear_spring_dampers.push_back(
         {.name = "spring_of_zero_nominal_length",
          .reference_frame_name = vehicle.rigid_bodies.front().name,

@@ -75,6 +75,7 @@ constexpr std::array kForceElementKinds{
     ElementKind::kPointToPointLinearSpringDamper,
     ElementKind::kPointToPointHystereticSpring,
     ElementKind::kPointPlaneContact,
+    ElementKind::kRevoluteSpringDamper,
     ElementKind::kActiveTorqueCouple,
 };
 

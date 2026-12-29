@@ -221,19 +221,23 @@ bool ResolveMechanics(cfg::VehicleDefinition& mechanics, cfg::VehicleDefinition&
     });
     const auto separate_connections = [&](auto& local, auto& connecting) {
         for (auto& force : std::exchange(local, {})) {
-            const bool connects_descendants =
-                force.reference_frame_name.contains('/') || force.opposite_frame_name.contains('/');
             force.name = SubsystemObjectAddress(path, force.name);
-            force.reference_frame_name = names.Frame(path, force.reference_frame_name,
-                {typeid(force), force.name, "reference_frame_name"}, cfg::FrameUse::kForceEnd);
-            force.opposite_frame_name = names.Frame(path, force.opposite_frame_name,
-                {typeid(force), force.name, "opposite_frame_name"}, cfg::FrameUse::kForceEnd);
-            if (connects_descendants) {
-                connecting.push_back(std::move(force));
+            if constexpr (requires { force.joint_name; }) {
+                force.joint_name = SubsystemObjectAddress(path, force.joint_name);
             } else {
-                has_records = true;
-                local.push_back(std::move(force));
+                const bool connects_descendants = force.reference_frame_name.contains('/') ||
+                                                  force.opposite_frame_name.contains('/');
+                force.reference_frame_name = names.Frame(path, force.reference_frame_name,
+                    {typeid(force), force.name, "reference_frame_name"}, cfg::FrameUse::kForceEnd);
+                force.opposite_frame_name = names.Frame(path, force.opposite_frame_name,
+                    {typeid(force), force.name, "opposite_frame_name"}, cfg::FrameUse::kForceEnd);
+                if (connects_descendants) {
+                    connecting.push_back(std::move(force));
+                    continue;
+                }
             }
+            has_records = true;
+            local.push_back(std::move(force));
         }
     };
     forces::VisitForceElementFamilies(

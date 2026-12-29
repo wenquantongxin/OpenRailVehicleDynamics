@@ -9,7 +9,7 @@
 
 namespace orvd::vehicle_simulation {
 
-// Sample point-to-point springs and point-plane contacts on the mechanical output clock.
+// Sample line springs, point-plane contacts and revolute springs on the mechanical output clock.
 // The force plan supplies the element names in the same order as the observations.
 class SpringObservationSamples {
   public:
@@ -29,6 +29,7 @@ class SpringObservationSamples {
     std::vector<forces::PointToPointLinearSpringDamperObservation> linear_;
     std::vector<forces::PointToPointHystereticSpringObservation> hysteretic_;
     std::vector<forces::PointPlaneContactObservation> contacts_;
+    std::vector<double> revolute_torques_;
 };
 
 }  // namespace orvd::vehicle_simulation

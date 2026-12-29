@@ -167,6 +167,26 @@ void CheckPointPlaneContact() {
     ExpectAcceleration(SolvePreload(input), "point", {0, 0, -0.19}, Vector3d::Zero());
 }
 
+void CheckRevoluteSpringDamper() {
+    auto input = BlockOnSprings(2.0, {0.3, 0, 0}, {{0.5, 0, 0}});
+    auto& block = input.blocks.front();
+    block.mechanics.rigid_bodies.front().moves_freely_in_world = false;
+    block.free_bodies.clear();
+    block.mechanics.revolute_joints.push_back({"hinge", "world", "block", Vector3d::UnitY()});
+    block.revolute_joints.push_back({"hinge"});
+    block.mechanics.force_elements.revolute_spring_dampers.push_back(
+        {"return", "hinge", {4.0, 0.1, 0.25, 1.0}});
+
+    const auto solution = SolvePreload(input);
+    ExpectNear(Lift(solution, "spring0"), (2.0 * kGravity * 0.3 - 1.0 - 4.0 * 0.25) / 0.5, 1e-9,
+               "the vertical spring balances the moment left by the given hinge torque");
+    const auto& elements = solution.input.blocks.front().mechanics.force_elements;
+    const auto& [stiffness, damping, angle, torque] =
+        elements.revolute_spring_dampers.at(0).parameters;
+    Expect(stiffness == 4.0 && damping == 0.1 && angle == 0.25 && torque == 1.0,
+           "preload leaves the revolute spring-damper parameters unchanged");
+}
+
 // A block hangs on two point-to-point springs, each 0.5 m longer than its nominal length.
 void CheckHystereticSprings() {
     constexpr double mass = 100.0, weight = mass * kGravity, stretched = 0.5 * 600.0;
@@ -606,6 +626,7 @@ int main(int argc, char** argv) {
     CheckGivenForce();
     CheckHystereticSprings();
     CheckPointPlaneContact();
+    CheckRevoluteSpringDamper();
     CheckUnbalancedBlock();
     CheckFallingBlocks();
     CheckSystemWithoutUnknowns();

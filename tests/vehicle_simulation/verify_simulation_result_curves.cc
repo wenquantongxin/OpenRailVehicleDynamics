@@ -79,6 +79,8 @@ void WriteFixture(const fs::path& directory) {
     auto contacts = OpenSimulationResultFile(directory / "point_plane_contacts.tsv");
     contacts << clock << "element_name\tpenetration_meters\tslip_speed_meters_per_second\t"
                       << "normal_force_newtons\tforce_on_point_in_world_z_newtons\n";
+    auto springs = OpenSimulationResultFile(directory / "revolute_spring_dampers.tsv");
+    springs << clock << "element_name\ttorque_newton_metres\n";
     auto torques = OpenSimulationResultFile(directory / "coupling_torques.tsv");
     auto forces = OpenSimulationResultFile(directory / "coupling_forces.tsv");
     torques << clock << "element_name\tjoint_name\ttorque_newton_metres\tis_unique\n";
@@ -101,6 +103,7 @@ void WriteFixture(const fs::path& directory) {
         linear << keys << "member.A\t1\n" << keys << "member.B\t2\n";
         hysteresis << keys << "member.A\t9\n";
         contacts << keys << "ground\t0.001\t0\t100\t-100\n";
+        springs << keys << "spring\t-0.75\n";
     }
     observations.close();
     patches.close();
@@ -108,6 +111,7 @@ void WriteFixture(const fs::path& directory) {
     linear.close();
     hysteresis.close();
     contacts.close();
+    springs.close();
     torques.close();
     forces.close();
 }
@@ -131,7 +135,7 @@ void CheckSegment(const std::vector<ResultCurvePoint>& points, std::initializer_
 void VerifyCurves(const fs::path& directory) {
     SimulationResultCurves result(directory);
     Require(result.start_time_nanoseconds() == 0 && result.terminal_time_nanoseconds() == kLastSample * kPeriod &&
-            result.tables().size() == 8, "wrong result time range or set of available tables");
+            result.tables().size() == 9, "wrong result time range or set of available tables");
     const auto& observed = result.channels("observations.tsv");
     const auto lateral = Channel(observed, "car.1.wheel.lateral_meters", "car.1.wheel", "m");
     const auto yaw = Channel(observed, "car.1.wheel.yaw_radians", "car.1.wheel", "rad");
@@ -236,6 +240,12 @@ void VerifyCurves(const fs::path& directory) {
                 point_plane[vertical].reference_frame == "world",
             "the normal force is a magnitude and the force on the point is in world axes");
     check_element("point_plane_contacts.tsv", "force_on_point_in_world_z_newtons", "ground", -100);
+    const auto table = "revolute_spring_dampers.tsv";
+    const auto& springs = result.channels(table);
+    const std::array spring{Channel(springs, "torque_newton_metres", "spring", "N·m")};
+    Require(springs.size() == 1 && springs.front().joint_name.empty() &&
+                result.ReadSample(table, spring, kPeriod).values == Values{-0.75},
+            "spring torque belongs to the element alone");
 }
 
 }  // namespace

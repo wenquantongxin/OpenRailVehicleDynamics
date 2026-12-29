@@ -133,6 +133,21 @@ bool HasSingleCoordinateJoint(const VehicleDefinition& vehicle, const std::strin
                                  &VehiclePrismaticJointDefinition::name);
 }
 
+const VehicleRevoluteJointDefinition& RequireForceRevoluteJoint(
+    const VehicleDefinition& vehicle, const VehicleRevoluteSpringDamperDefinition& element,
+    const std::string& path) {
+    const auto joint = std::ranges::find(vehicle.revolute_joints, element.joint_name,
+                                         &VehicleRevoluteJointDefinition::name);
+    if (joint == vehicle.revolute_joints.end()) {
+        throw RecordValidationError(
+            typeid(element), element.name,
+            path + ".joint_name '" + element.joint_name +
+                "' must name a revolute joint in this mechanical definition",
+            "joint_name");
+    }
+    return *joint;
+}
+
 std::optional<CouplingTermsError> CheckCouplingTerms(
     std::span<const VehicleCoordinateCouplingTermDefinition> terms,
     const std::function<bool(const std::string&)>& names_single_coordinate_joint) {
@@ -226,10 +241,14 @@ void RequireVehicleDefinitionDeclarationInvariants(const VehicleDefinition& vehi
                                             element.name + "', first declared at " + first->second,
                                         "name");
         }
-        RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
-                     element_path, "reference_frame_name");
-        RequireFrame(vehicle, FrameUse::kForceEnd, element.opposite_frame_name, element,
-                     element_path, "opposite_frame_name");
+        if constexpr (requires { element.joint_name; }) {
+            RequireForceRevoluteJoint(vehicle, element, element_path);
+        } else {
+            RequireFrame(vehicle, FrameUse::kForceEnd, element.reference_frame_name, element,
+                         element_path, "reference_frame_name");
+            RequireFrame(vehicle, FrameUse::kForceEnd, element.opposite_frame_name, element,
+                         element_path, "opposite_frame_name");
+        }
     });
 
     if (!vehicle.HasConstraints()) return;

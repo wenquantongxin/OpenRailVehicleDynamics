@@ -253,12 +253,25 @@ void VisitParameterFields(
           parameters.friction_transition_speed_meters_per_second);
 }
 
+void VisitParameterFields(
+    ForceFieldRecord<forces::RevoluteSpringDamperParameters> auto& parameters, auto visit) {
+    visit("stiffness_newton_meters_per_radian", parameters.stiffness_newton_meters_per_radian);
+    visit("damping_newton_meter_seconds_per_radian",
+          parameters.damping_newton_meter_seconds_per_radian);
+    visit("nominal_angle_radians", parameters.nominal_angle_radians);
+    visit("constant_torque_newton_meters", parameters.constant_torque_newton_meters);
+}
+
 void VisitForceFields(auto& element, auto visit) {
     visit("name", element.name);
-    visit("reference_frame_name", element.reference_frame_name);
-    visit("opposite_frame_name", element.opposite_frame_name);
-    if constexpr (requires { element.axis; }) {
-        visit("axis", element.axis);
+    if constexpr (requires { element.joint_name; }) {
+        visit("joint_name", element.joint_name);
+    } else {
+        visit("reference_frame_name", element.reference_frame_name);
+        visit("opposite_frame_name", element.opposite_frame_name);
+        if constexpr (requires { element.axis; }) {
+            visit("axis", element.axis);
+        }
     }
     VisitParameterFields(element.parameters, visit);
 }

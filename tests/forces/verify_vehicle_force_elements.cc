@@ -1,7 +1,9 @@
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1105,6 +1107,78 @@ void CheckPointPlaneContact() {
     Expect(std::abs(power + 0.225) < 1e-10, "sliding dissipates 0.225 W on the rotating plane");
 }
 
+void CheckRevoluteSpringDamper() {
+    MultibodyModel model;
+    orvd::multibody_runtime::RigidBodyInertiaParameters inertia;
+    inertia.mass_kilograms = 1.0;
+    inertia.unit_inertia_moments.setOnes();
+    const auto parent = model.AddRigidBody("parent", inertia);
+    const auto child = model.AddRigidBody("child", inertia);
+    const auto tip = model.AddRigidBody("tip", inertia);
+    model.DeclareFreeBody(parent);
+    const ForceElementEnd a{model.body_frame(parent)}, b{model.body_frame(child)};
+    const Eigen::Vector3d axis = Eigen::Vector3d::UnitX();
+    const auto joint = model.AddRevoluteJoint("hinge", a.frame, b.frame, axis, 0.0);
+    const auto tip_joint =
+        model.AddRevoluteJoint("tip_joint", b.frame, model.body_frame(tip), axis, 0.0);
+    model.Finalize();
+    auto context = model.CreateDefaultContext();
+    const int q = model.GetJointPositionRange(joint).start();
+    const int v = model.GetJointVelocityRange(joint).start();
+    Expect(q != v, "the free parent separates the joint position and velocity indices");
+    Eigen::VectorXd positions = context->generalized_positions();
+    Eigen::VectorXd velocities = context->generalized_velocities();
+    const double half = std::sqrt(0.5);
+    positions.segment<4>(model.GetFreeBodyPositionRange(parent).start()) << half, 0, 0, half;
+    velocities.segment<6>(model.GetFreeBodyVelocityRange(parent).start()) << 1, 2, 3, 4, 5, 6;
+    velocities[v] = 0.7;
+    velocities[model.GetJointVelocityRange(tip_joint).start()] = -3.0;
+
+    VehicleForceElementCollection elements;
+    elements.revolute_spring_dampers = {
+        {"spring", a, b, joint, axis, {2.0, 0.1, 1.2, 0.3}},
+        {"bias", a, b, joint, axis, {0.0, 0.0, 0.0, -0.4}}};
+    const VehicleForcePlan plan(model, std::move(elements));
+    const auto angular_velocity = [&](ForceElementEnd end) {
+        return model.CalcFrameSpatialVelocityRelativeToWorldExpressedInWorld(*context, end.frame)
+            .angular_velocity_radians_per_second();
+    };
+    const auto evaluate = [&](double angle) {
+        positions[q] = angle;
+        model.SetGeneralizedState(context.get(), positions, velocities);
+        std::array<double, 2> torques;
+        plan.CalcRevoluteSpringDamperTorques(*context, torques);
+        std::array<AppliedBodyWrench, 4> loads;
+        Eigen::VectorXd empty;
+        plan.CalcAppliedForces(*context, empty, empty, loads, empty);
+        const double spring = 1.63 - 2.0 * (angle - 0.5);
+        Expect(std::abs(torques[0] - spring) < 1e-12 && torques[1] == -0.4,
+               "spring torque uses the hinge speed and the second torque stays constant");
+        for (int i : {0, 1}) {
+            const auto& first = loads[2 * i];
+            const auto& second = loads[2 * i + 1];
+            const Eigen::Vector3d moment = torques[i] * Eigen::Vector3d::UnitY();
+            Expect(first.body == parent && second.body == child && first.force_newtons.isZero() &&
+                       second.force_newtons.isZero() &&
+                       (first.torque_about_point_newton_metres + moment).norm() < 1e-12 &&
+                       (second.torque_about_point_newton_metres - moment).norm() < 1e-12,
+                   "the rotated axis carries opposite torques, positive on the child");
+            const double power = first.torque_about_point_newton_metres.dot(angular_velocity(a)) +
+                                 second.torque_about_point_newton_metres.dot(angular_velocity(b));
+            Expect(std::abs(power - torques[i] * velocities[v]) < 1e-12,
+                   "the two moving ends deliver the joint torque times the joint speed");
+        }
+        return loads[1].torque_about_point_newton_metres.y();
+    };
+    const double first = evaluate(0.5);
+    const double next = evaluate(0.5 + 2 * std::numbers::pi);
+    Expect(std::abs(first - next - 4 * std::numbers::pi) < 1e-12,
+           "one full revolution changes spring torque by two pi times stiffness");
+    const auto rates = plan.CalcElasticDeformationJacobian(*context);
+    Expect(rates.rows() == 1 && rates.row(0) == Eigen::RowVectorXd::Unit(velocities.size(), v),
+           "only the spring contributes a row selecting the hinge speed");
+}
+
 void CheckPointToPointLinearRefusals() {
     const TwoBodyFixture fixture;
     const PointToPointLinearSpringDamper valid{
@@ -1621,6 +1695,7 @@ int main() {
         CheckPointToPointLinearRefusals();
         CheckPointToPointHystereticLawAndWrenches();
         CheckPointPlaneContact();
+        CheckRevoluteSpringDamper();
         CheckElasticDeformationJacobian();
         CheckWorldEnds();
         CheckSameBodyEnds();

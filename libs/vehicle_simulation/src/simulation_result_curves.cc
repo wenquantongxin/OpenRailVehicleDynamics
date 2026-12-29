@@ -153,6 +153,7 @@ class IndexedCurveTable {
             if (table == kLinearDampersFile) quantities = kLinearDamperColumns;
             if (table == kHystereticSpringsFile) quantities = kHystereticSpringColumns;
             if (table == kPointPlaneContactsFile) quantities = kPointPlaneContactColumns;
+            if (table == kRevoluteSpringDampersFile) quantities = kRevoluteSpringDamperColumns;
             if (table == kTyreObservationsFile) quantities = kTyreColumns;
             if (table == kJointReactionsFile) quantities = kJointReactionColumns;
             if (table == kJointReactionUniquenessFile) quantities = kJointReactionUniquenessColumns;
@@ -203,9 +204,10 @@ class SimulationResultCurves::Catalogue {
         input >> metadata;
         for (const auto* file : {kObservationsFile, kContinuousStatesFile, kContactPatchesFile,
                                  kLinearDampersFile, kHystereticSpringsFile,
-                                 kPointPlaneContactsFile, kTyreObservationsFile,
-                                 kJointReactionsFile, kJointReactionUniquenessFile,
-                                 kCouplingTorquesFile, kCouplingForcesFile}) {
+                                 kPointPlaneContactsFile, kRevoluteSpringDampersFile,
+                                 kTyreObservationsFile, kJointReactionsFile,
+                                 kJointReactionUniquenessFile, kCouplingTorquesFile,
+                                 kCouplingForcesFile}) {
             if (std::filesystem::exists(directory / file)) {
                 tables.emplace_back(file);
                 indexed.try_emplace(file);

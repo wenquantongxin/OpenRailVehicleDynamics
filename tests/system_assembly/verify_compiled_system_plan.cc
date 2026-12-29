@@ -259,6 +259,45 @@ void CheckJointReactionAtCurrentSpringForce() {
     }
 }
 
+void CheckJointReactionAtCurrentRevoluteSpringTorque() {
+    for (const double damping : {0.0, 0.25}) {
+        MultibodyModel model;
+        auto inertia = MakeInertia();
+        inertia.unit_inertia_moments.setConstant(0.38 / inertia.mass_kilograms);
+        const auto arm = model.AddRigidBody("arm", inertia);
+        const auto parent = model.world_frame(), child = model.body_frame(arm);
+        const Eigen::Vector3d axis = Eigen::Vector3d::UnitZ();
+        const auto joint = model.AddRevoluteJoint("hinge", parent, child, axis, damping);
+        model.Finalize();
+
+        orvd::forces::VehicleForceElementCollection elements;
+        elements.revolute_spring_dampers = {
+            {"spring", {parent}, {child}, joint, axis, {2.0, 0.1, 1.2, 0.3}},
+            {"bias", {parent}, {child}, joint, axis, {0.0, 0.0, 0.0, -0.4}}};
+        const orvd::forces::VehicleForcePlan springs(model, std::move(elements));
+        const SystemAssemblyDescription description(model, {.vehicle = &springs});
+        const SystemInstance system(description);
+        const CompiledSystemPlan plan(system);
+        auto context = system.CreateDefaultRuntimeContext(0.0);
+        for (double speed : {0.0, 2.0}) {
+            system.SetContinuousState(*context, Eigen::Vector2d(0.5, speed));
+            const double torque = 1.7 - 0.1 * speed - 0.4;
+            const double acceleration = (torque - damping * speed) / 0.38;
+            Eigen::VectorXd derivatives(2);
+            plan.CalcStateTimeDerivatives(*context, derivatives);
+            ExpectNear(derivatives[1], acceleration,
+                       "the arm accelerates under both elements and hinge damping");
+            const auto balance = plan.CalcGeneralizedForceBalance(
+                *context, Eigen::VectorXd::Constant(1, acceleration));
+            ExpectNear(balance.vehicle[0], torque, "parallel elements add their torques");
+            ExpectNear(balance.Residual()[0], 0.0, "the analytical acceleration balances the arm");
+            const auto reactions = plan.CalcJointReactions(*context);
+            ExpectNear(reactions.at(0).torque_in_world_newton_metres.z(), -damping * speed,
+                       "only the hinge's own damping contributes to its axial reaction torque");
+        }
+    }
+}
+
 // An arm hinged to the world about Y, with gravity along +Z. At its tip, 1 m
 // from the hinge, a spring-damper and a series damper reach a world point that
 // the tip coincides with; a torque couple drives the arm about the Y axis of one
@@ -375,6 +414,7 @@ int main() {
     CheckStaticEvaluationAndStatePurity();
     CheckForeignContextRefusal();
     CheckJointReactionAtCurrentSpringForce();
+    CheckJointReactionAtCurrentRevoluteSpringTorque();
     CheckStateDerivativeWithoutBodyWrenches();
     CheckGeneralizedForceBalanceOfASupportedArm();
     if (failure_count != 0) {

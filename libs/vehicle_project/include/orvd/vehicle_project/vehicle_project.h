@@ -110,6 +110,7 @@ enum class ElementKind {
     kPointToPointLinearSpringDamper,
     kPointToPointHystereticSpring,
     kPointPlaneContact,
+    kRevoluteSpringDamper,
     kFramePairConstraint,
     kDistanceConstraint,
     kCoordinateCouplingConstraint,

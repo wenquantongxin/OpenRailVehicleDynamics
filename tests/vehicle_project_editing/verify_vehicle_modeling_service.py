@@ -35,7 +35,7 @@ FORCE_ELEMENT_KINDS = (
     "translational_spring_damper", "roll_spring_damper_couple", "series_spring_viscous_damper",
     "point_to_point_series_spring_bilinear_damper", "saturated_piecewise_linear_damper",
     "reference_frame_linear_bushing", "point_to_point_linear_spring_damper",
-    "point_to_point_hysteretic_spring", "point_plane_contact",
+    "point_to_point_hysteretic_spring", "point_plane_contact", "revolute_spring_damper",
 )
 CONTACT_ELEMENT_KINDS = ("contact_carrier", "contact_interface")
 ELEMENT_KINDS = [
@@ -1231,6 +1231,74 @@ def verify_point_plane_contact(service_command, templates):
         service.accepted("set_property", subject=subject, property=field, value=value)
         require_check_refusal(service, subject, english, chinese=chinese)
         service.accepted("undo")
+    service.finish()
+
+
+def verify_revolute_spring_damper(service_command, mechanisms, directory):
+    service = Service(service_command)
+    source = mechanisms / "geared_pendulum/geared_pendulum.vehicle_project.json"
+    project = json.loads(source.read_text())
+    model = project["model"]
+    model["vehicle_definition"]["constraints"].clear()
+    model["subsystems"] = [dict(name="copy", model=deepcopy(model))]
+    (directory / "springs.vehicle_project.json").write_text(json.dumps(project))
+    service.accepted("open_vehicle_project", directory=str(directory), name="springs")
+    wheel = dict(kind="rigid_body", name="wheel")
+    axle = dict(kind="revolute_joint", name="axle")
+    spring = dict(kind="revolute_spring_damper", name="return")
+    subject = dict(element=spring)
+    parameters = dict(stiffness_newton_meters_per_radian=2,
+                      damping_newton_meter_seconds_per_radian=.1, nominal_angle_radians=1.2,
+                      constant_torque_newton_meters=-.3)
+    service.accepted("add_element", **spring, properties=dict(joint_name="axle", **parameters))
+
+    def reference():
+        fields = service.accepted("get_properties", subject=subject)["result"]["properties"]
+        return next(field for field in fields if field["name"] == "joint_name")
+
+    assert reference()["candidates"] == [dict(kind="revolute_joint", name="pivot"), axle]
+    assert reference()["title"] == {"en": "Revolute joint", "zh": "转动铰"}
+    assert service.accepted("check")["result"]["passed"]
+    drawing, = service.accepted("get_preview")["result"]["preview"]["force_elements"]
+    for end in ("reference", "opposite"):
+        assert near(drawing[end + "_end_in_drawing_frame_meters"], [0.4, 0, 0])
+
+    for name in ("copy/axle", "wheel"):
+        error = service.refused("set_property", subject=subject, property="joint_name", value=name)
+        assert error["subject"] == subject and error["property"] == "joint_name"
+        assert name in error["message"] and "转动铰" in error["message_zh"]
+    for key in ("stiffness_newton_meters_per_radian", "damping_newton_meter_seconds_per_radian"):
+        service.accepted("set_property", subject=subject, property=key, value=-1)
+        require_check_refusal(service, subject, "non-negative stiffness and damping",
+                              chinese="转动铰弹簧阻尼")
+        service.accepted("undo")
+
+    service.accepted("set_property", subject=dict(element=axle), property="name", value="shaft")
+    assert reference()["value"] == "shaft"
+
+    def attachment(kind):
+        return dict(joint=dict(kind=kind, name="mount", properties=dict(
+            parent_frame_name="wheel_center", child_frame_name="wheel")))
+
+    service.accepted("set_attachment", body=wheel, attachment=attachment("revolute_joint"))
+    assert reference()["value"] == "mount"
+    for replacement in (dict(free=True), attachment("prismatic_joint")):
+        error = service.refused("set_attachment", body=wheel, attachment=replacement)
+        assert "return" in error["message"] and "mount" in error["message"]
+    mount = dict(kind="revolute_joint", name="mount")
+    removal = service.accepted("get_removal_consequences", element=mount)["result"]
+    assert spring in removal["removed_elements"]
+    assert service.accepted("remove_element", element=mount)["result"] == removal
+    service.accepted("undo")
+    assert reference()["value"] == "mount"
+    service.accepted("undo")
+    assert reference()["value"] == "shaft"
+
+    model["vehicle_definition"]["force_elements"].append(
+        dict(**spring, joint_name="copy/axle", **parameters))
+    (directory / "bad_joint.vehicle_project.json").write_text(json.dumps(project))
+    service.accepted("open_vehicle_project", directory=str(directory), name="bad_joint")
+    require_check_refusal(service, subject, "copy/axle", "joint_name", "本层的转动铰")
     service.finish()
 
 
@@ -2814,6 +2882,8 @@ def main():
     verify_orientations(service_command, irw, templates)
     verify_saving_and_reopening(service_command, gz18, irw, work_directory)
     verify_constraints(service_command, vehicle_library.parent / "mechanism_library", work_directory)
+    verify_revolute_spring_damper(service_command, vehicle_library.parent / "mechanism_library",
+                                  work_directory)
     verify_couplings(service_command, vehicle_library.parent / "mechanism_library", work_directory)
     assert {path: path.read_bytes() for path in reference_files} == reference_files, (
         "a reference vehicle's file changed")

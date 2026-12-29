@@ -202,6 +202,78 @@ def verify_point_plane_contact(command, reader, template, root, scratch):
                 "zh": f"点端受力 {axis.upper()} 分量（世界系）"}
 
 
+def verify_revolute_spring_damper(command, reader, template, root, scratch):
+    project = read_json(template)
+    model = project["model"]
+    mechanics = model["vehicle_definition"]
+    mechanics["rigid_bodies"][0].update(
+        moves_freely_in_world=False,
+        inertia_moments_about_center_of_mass_kilogram_square_meters=dict(x=.25, y=.25, z=.38))
+    mechanics["revolute_joints"].append(dict(
+        name="hinge", parent_frame_name="world", child_frame_name="body",
+        axis_in_parent_frame=dict(x=0, y=0, z=3), damping_newton_metre_seconds_per_radian=0))
+    mechanics["force_elements"].append(dict(
+        kind="revolute_spring_damper", name="return", joint_name="hinge",
+        stiffness_newton_meters_per_radian=2, damping_newton_meter_seconds_per_radian=.1,
+        nominal_angle_radians=1.2, constant_torque_newton_meters=.3))
+    initial = model["initial_state"]
+    initial["free_bodies"].clear()
+    simulation = project["run"]["simulation"]
+    simulation.update(duration_nanoseconds=100_000_000, sample_period_nanoseconds=5_000_000)
+    simulation["integration"].update(method="cvode_bdf5", relative_tolerance=1e-10,
+                                     generalized_position_absolute_tolerance=1e-11,
+                                     generalized_velocity_absolute_tolerance=1e-11)
+
+    # I q'' + c q' + k(q - 1.35) = 0, released from rest.
+    decay = .1 / (2 * .38)
+    frequency = math.sqrt(2 / .38 - decay**2)
+    table = "revolute_spring_dampers.tsv"
+    for turns in (0, 1):
+        angle = .5 + turns * math.tau
+        initial["revolute_joints"] = [dict(joint_name="hinge", position_radians=angle,
+                                           angular_rate_radians_per_second=0)]
+        if turns:
+            mechanics["force_elements"].append(dict(
+                kind="point_plane_contact", name="ground",
+                reference_frame_name="world", opposite_frame_name="body",
+                normal_stiffness_newtons_per_meter=1e5,
+                normal_damping_newton_seconds_per_meter=5000,
+                damping_transition_depth_meters=.0001, friction_coefficient=1,
+                friction_transition_speed_meters_per_second=.004))
+        source = scratch / f"hinge_{turns}.vehicle_project.json"
+        output = scratch / f"hinge_{turns}"
+        write_json(source, project)
+        simulate(command, source, root, output)
+        with (output / table).open() as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+        assert len(rows) == 21 and list(rows[0]) == [
+            "sample_index", "time_nanoseconds", "time_seconds",
+            "element_name", "torque_newton_metres"]
+        with (output / "continuous_states.tsv").open() as stream:
+            for row, state in zip(rows, csv.DictReader(stream, delimiter="\t"), strict=True):
+                t = float(row["time_seconds"])
+                assert row["element_name"] == "return"
+                assert row["time_seconds"] == state["time_seconds"]
+                scale = (angle - 1.35) * math.exp(-decay * t)
+                sine = math.sin(frequency * t)
+                q = 1.35 + scale * (math.cos(frequency * t) + decay / frequency * sine)
+                speed = -scale * (2 / .38) / frequency * sine
+                assert abs(float(state["q.0"]) - q) < 1e-8
+                assert abs(float(state["v.0"]) - speed) < 1e-8
+                torque = 2 * (1.35 - q) - .1 * speed
+                assert abs(float(row["torque_newton_metres"]) - torque) < 1e-8
+        with result_reader(reader, output) as query:
+            torque, = query("list_channels", table=table)["channels"]
+            assert torque["unit"] == "N·m" and "joint_name" not in torque
+            assert torque["title"] == {"en": "Revolute spring-damper torque",
+                                       "zh": "转动铰弹簧阻尼力矩"}
+        if turns:
+            with (output / "point_plane_contacts.tsv").open() as stream:
+                contacts = list(csv.DictReader(stream, delimiter="\t"))
+            assert [c["time_nanoseconds"] for c in contacts] == [
+                r["time_nanoseconds"] for r in rows]
+
+
 def verify_hanging_spring(command, reader, template, root, scratch):
     # The template has a 1 kg body with its centre of mass at its origin. World +z is down.
     linear = "point_to_point_linear_spring_dampers"
@@ -573,6 +645,8 @@ def verify_vertical_rack(command, reader, template, root, scratch):
             assert load["object"] == unique["object"] == "unit.mesh"
             assert load["joint_name"] == unique["joint_name"] == "unit." + joint
             assert load["title"]["en"] == "Coupling " + quantity.split("_")[0]
+            if joint == "axle":
+                assert load["unit"] == "N·m" and load["title"]["zh"] == "耦合力矩"
             assert unique["quantity"] == "is_unique"
 
     # Permission alone leaves the flags true. With two identical couplings only
@@ -969,6 +1043,7 @@ def main():
         check_free_fall_result(scratch / "free-fall", read_json(template))
         verify_hanging_spring(command, reader, template, root, scratch)
         verify_point_plane_contact(command, reader, template, root, scratch)
+        verify_revolute_spring_damper(command, reader, template, root, scratch)
         verify_integration_methods(command, template, root, scratch)
         verify_refusals(command, template, root, scratch)
         verify_constraints(command, root, scratch)

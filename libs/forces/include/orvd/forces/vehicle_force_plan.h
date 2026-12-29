@@ -75,7 +75,7 @@ class VehicleForcePlan {
      // belong to that model. Either or both ends may belong to the world.
      //
      // Throws ForceElementValidationError with the element's name if that name is
-     // empty or repeated, if any handle is foreign or invalid, if the two ends
+     // empty or repeated, if a frame handle is foreign or invalid, if the two ends
      // name the same frame, if an algebraic stiffness or damping is negative or
      // not finite, if a series element's stiffness or damping is not positive — a
      // series element with either at zero has no time constant and is not this
@@ -93,6 +93,7 @@ class VehicleForcePlan {
      // Point-plane contact requires positive normal stiffness, damping transition
      // depth and friction transition speed, and non-negative normal damping and
      // friction coefficient. All five parameters must be finite.
+     // A revolute spring-damper also requires a finite nominal angle and constant torque.
      // Throws std::logic_error if the model is not finalized.
      VehicleForcePlan(const multibody_model::MultibodyModel& model,
                       VehicleForceElementCollection elements);
@@ -137,6 +138,9 @@ class VehicleForcePlan {
     [[nodiscard]] int point_plane_contact_count() const {
         return static_cast<int>(elements_.point_plane_contacts.size());
     }
+    [[nodiscard]] int revolute_spring_damper_count() const {
+        return static_cast<int>(elements_.revolute_spring_dampers.size());
+    }
 
     /// One force component of continuous state per series element, and none for
     /// any other family. The number of state components is therefore a property
@@ -154,7 +158,7 @@ class VehicleForcePlan {
     /// Maps generalized velocities to rates of bilateral elastic deformation
     /// at the current pose. Each positive stiffness contributes one row.
     /// Rows follow translational elements, bushings, linear and hysteretic
-    /// line springs, then roll couples, in input and axis order.
+    /// line springs, roll couples and revolute springs, in input and axis order.
     /// Series elements use force states (see CalcSteadySeriesForces).
     /// Unilateral contacts contribute no rows. They may open or penetrate further.
     /// Throws std::runtime_error for zero or non-finite length of a line spring
@@ -223,6 +227,12 @@ class VehicleForcePlan {
     void CalcPointPlaneContactObservations(
         const multibody_model::MultibodyEvaluationContext& context,
         std::span<PointPlaneContactObservation> observations) const;
+
+    [[nodiscard]] std::string_view revolute_spring_damper_name(int ordinal) const;
+    /// Gives the signed torque each element applies to the child about the joint axis.
+    void CalcRevoluteSpringDamperTorques(
+        const multibody_model::MultibodyEvaluationContext& context,
+        std::span<double> torques_newton_metres) const;
 
     /// The force a saturated piecewise linear damper produces at one finite
     /// relative velocity. Exposed because it is the whole constitutive content
