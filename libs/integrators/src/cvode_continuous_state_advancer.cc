@@ -137,6 +137,55 @@ void CopyNVectorToEigen(N_Vector source,
                 destination.data());
 }
 
+// The advancer forms the same differences for any number of workers.
+// A provider only evaluates the right-hand side at the requested states.
+class SerialDenseFiniteDifferenceJacobian final
+    : public internal::DenseFiniteDifferenceJacobianProvider {
+   public:
+    SerialDenseFiniteDifferenceJacobian(ContinuousStateRhs& rhs,
+                                        Eigen::Index state_size)
+        : rhs_(rhs), state_(state_size) {}
+
+    [[nodiscard]] int continuous_state_size() const noexcept override {
+        return static_cast<int>(state_.size());
+    }
+
+    [[nodiscard]] int requested_worker_count() const noexcept override {
+        return 1;
+    }
+
+    [[nodiscard]] internal::DenseFiniteDifferenceJacobianBatchResult
+    CalcPerturbedDerivatives(
+        double time_seconds,
+        const Eigen::Ref<const Eigen::VectorXd>& continuous_state,
+        const Eigen::Ref<const Eigen::VectorXd>& increments,
+        Eigen::MatrixXd& perturbed_derivatives) override {
+        internal::DenseFiniteDifferenceJacobianBatchResult result;
+        state_ = continuous_state;
+        try {
+            for (Eigen::Index column = 0; column < state_.size(); ++column) {
+                state_[column] += increments[column];
+                ++result.attempted_right_hand_side_evaluation_count;
+                rhs_.CalcTimeDerivatives(time_seconds, state_,
+                                         perturbed_derivatives.col(column));
+                state_[column] = continuous_state[column];
+            }
+        } catch (...) {
+            result.first_failure = std::current_exception();
+        }
+        return result;
+    }
+
+    [[nodiscard]] bool IsRecoverableFailure(
+        const std::exception_ptr& failure) const noexcept override {
+        return rhs_.IsRecoverableFailure(failure);
+    }
+
+   private:
+    ContinuousStateRhs& rhs_;
+    Eigen::VectorXd state_;
+};
+
 }  // namespace
 
 class CvodeContinuousStateAdvancer::Implementation final {
@@ -151,7 +200,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
           maximum_bdf_order_(
               RequireSupportedMaximumBdfOrder(maximum_bdf_order)),
           public_time_seconds_(initial_time_seconds),
-          public_state_(std::move(initial_continuous_state)) {
+          public_state_(std::move(initial_continuous_state)),
+          serial_jacobian_(rhs, public_state_.size()) {
         ValidateConstruction(tolerances);
         InitializeResources(tolerances);
     }
@@ -173,7 +223,6 @@ class CvodeContinuousStateAdvancer::Implementation final {
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
         long int steps{};
         long int rhs_evaluations{};
-        long int linear_rhs_evaluations{};
         long int error_test_failures{};
         long int nonlinear_iterations{};
         long int nonlinear_convergence_failures{};
@@ -184,10 +233,6 @@ class CvodeContinuousStateAdvancer::Implementation final {
         RequireCvodeSuccess(
             CVodeGetNumRhsEvals(resources_.memory, &rhs_evaluations),
             "CVodeGetNumRhsEvals");
-        RequireCvodeSuccess(
-            CVodeGetNumLinRhsEvals(resources_.memory,
-                                  &linear_rhs_evaluations),
-            "CVodeGetNumLinRhsEvals");
         RequireCvodeSuccess(
             CVodeGetNumErrTestFails(resources_.memory, &error_test_failures),
             "CVodeGetNumErrTestFails");
@@ -210,9 +255,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
             RequireNonnegativeCount(steps, "CVodeGetNumSteps"),
             RequireNonnegativeCount(rhs_evaluations,
                                     "CVodeGetNumRhsEvals"),
-            RequireNonnegativeCount(linear_rhs_evaluations,
-                                    "CVodeGetNumLinRhsEvals") +
-                custom_jacobian_rhs_evaluations_,
+            jacobian_rhs_evaluations_,
             RequireNonnegativeCount(error_test_failures,
                                     "CVodeGetNumErrTestFails"),
             RequireNonnegativeCount(nonlinear_iterations,
@@ -224,14 +267,12 @@ class CvodeContinuousStateAdvancer::Implementation final {
                                     "CVodeGetNumLinSolvSetups"),
             RequireNonnegativeCount(jacobian_evaluations,
                                     "CVodeGetNumJacEvals"),
-            dense_jacobian_provider_ == nullptr
-                ? 1
-                : dense_jacobian_provider_->requested_worker_count()};
+            dense_jacobian_provider_->requested_worker_count()};
     }
 
     void AttachDenseJacobianProvider(
         internal::DenseFiniteDifferenceJacobianProvider& provider) {
-        if (dense_jacobian_provider_ != nullptr) {
+        if (dense_jacobian_provider_ != &serial_jacobian_) {
             throw std::logic_error(
                 "CVODE continuous-state advancer: a dense Jacobian provider "
                 "is already attached");
@@ -243,12 +284,6 @@ class CvodeContinuousStateAdvancer::Implementation final {
                 "does not match this backend");
         }
         dense_jacobian_provider_ = &provider;
-        jacobian_increments_.resize(state_size_);
-        perturbed_derivatives_.resize(state_size_, state_size_);
-        RequireCvodeSuccess(
-            CVodeSetJacFn(resources_.memory,
-                          &Implementation::EvaluateDenseJacobian),
-            "CVodeSetJacFn");
     }
 
     void CopyPublicState(Eigen::Ref<Eigen::VectorXd> output) const {
@@ -379,7 +414,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
 
         public_state_ = committed_continuous_state;
         public_time_seconds_ = committed_time_seconds;
-        custom_jacobian_rhs_evaluations_ = 0;
+        jacobian_rhs_evaluations_ = 0;
         needs_reinitialization_ = false;
     }
 
@@ -467,13 +502,12 @@ class CvodeContinuousStateAdvancer::Implementation final {
         N_Vector, N_Vector) noexcept {
         auto& self = *static_cast<Implementation*>(user_data);
         try {
-            if (self.dense_jacobian_provider_ == nullptr ||
-                jacobian == nullptr ||
+            if (jacobian == nullptr ||
                 SUNMatGetID(jacobian) != SUNMATRIX_DENSE ||
                 SM_ROWS_D(jacobian) != self.state_size_ ||
                 SM_COLUMNS_D(jacobian) != self.state_size_) {
                 throw std::logic_error(
-                    "CVODE continuous-state advancer: the parallel dense "
+                    "CVODE continuous-state advancer: the dense "
                     "Jacobian callback received incompatible storage");
             }
 
@@ -552,7 +586,7 @@ class CvodeContinuousStateAdvancer::Implementation final {
                     "CVODE continuous-state advancer: the dense Jacobian "
                     "provider returned a negative RHS count");
             }
-            self.custom_jacobian_rhs_evaluations_ +=
+            self.jacobian_rhs_evaluations_ +=
                 static_cast<std::uint64_t>(
                     batch.attempted_right_hand_side_evaluation_count);
             if (batch.first_failure != nullptr) {
@@ -586,9 +620,8 @@ class CvodeContinuousStateAdvancer::Implementation final {
             return 0;
         } catch (...) {
             self.backend_exception_ = std::current_exception();
-            return self.dense_jacobian_provider_ != nullptr &&
-                           self.dense_jacobian_provider_->IsRecoverableFailure(
-                               self.backend_exception_)
+            return self.dense_jacobian_provider_->IsRecoverableFailure(
+                       self.backend_exception_)
                        ? 1
                        : -1;
         }
@@ -685,6 +718,12 @@ class CvodeContinuousStateAdvancer::Implementation final {
             CVodeSetLinearSolver(resources_.memory, resources_.linear_solver,
                                  resources_.matrix),
             "CVodeSetLinearSolver");
+        jacobian_increments_.resize(state_size_);
+        perturbed_derivatives_.resize(state_size_, state_size_);
+        RequireCvodeSuccess(
+            CVodeSetJacFn(resources_.memory,
+                          &Implementation::EvaluateDenseJacobian),
+            "CVodeSetJacFn");
         RequireCvodeSuccess(
             CVodeSetMaxOrd(resources_.memory, maximum_bdf_order_),
             "CVodeSetMaxOrd");
@@ -734,11 +773,12 @@ class CvodeContinuousStateAdvancer::Implementation final {
     double public_time_seconds_;
     Eigen::VectorXd public_state_;
     CvodeResources resources_;
+    SerialDenseFiniteDifferenceJacobian serial_jacobian_;
     internal::DenseFiniteDifferenceJacobianProvider*
-        dense_jacobian_provider_{nullptr};
+        dense_jacobian_provider_{&serial_jacobian_};
     Eigen::VectorXd jacobian_increments_;
     Eigen::MatrixXd perturbed_derivatives_;
-    std::uint64_t custom_jacobian_rhs_evaluations_{0};
+    std::uint64_t jacobian_rhs_evaluations_{0};
     std::optional<ContinuousStateDenseOutputInterval> dense_interval_;
     std::exception_ptr backend_exception_;
     bool needs_reinitialization_{false};

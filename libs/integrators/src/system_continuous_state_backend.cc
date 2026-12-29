@@ -66,10 +66,9 @@ using Clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(Clock::now() - begin).count();
 }
 
-// The workers of the system's dense Jacobian, and none where CVODE takes its
-// own differences on the candidate context. A contact theory that solves for
-// finite differences by a method of its own has them taken here whatever the
-// threads, by one worker where there are no more.
+// Zero leaves the columns to the advancer on the candidate context.
+// A distinct contact method for differencing needs its own context
+// even when only one worker evaluates the columns.
 [[nodiscard]] int ResolveParallelJacobianWorkerCount(
     const system_assembly::SystemInstance& system) {
     if (system.wheel_rail_contact_force_plan() == nullptr) {
