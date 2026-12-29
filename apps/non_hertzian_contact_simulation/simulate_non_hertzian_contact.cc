@@ -136,6 +136,7 @@ void Run(const fs::path& project_file, const fs::path& data_root, const fs::path
     const auto scene = cfg::AssembleMechanicalSystem(start);
     const auto& assembled = *scene.vehicle_system;
     auto& context = *scene.initial_context;
+    context.SetCoreCount(settings.core_count);
 
     auto times = clock.MakeSampleTimesSeconds();
     Eigen::VectorXd initial(assembled.system().continuous_state_size());

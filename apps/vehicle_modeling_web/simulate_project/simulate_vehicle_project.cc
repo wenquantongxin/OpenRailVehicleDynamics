@@ -156,9 +156,9 @@ int SimulateProject(const ProjectRunPaths& paths, std::optional<fs::path>& failu
         return 1;
     }
     const auto snapshot = session.checked_assembly();
-    auto context = snapshot->CreateRunContext();
-    const auto& assembled = snapshot->vehicle_system();
     const auto& settings = session.project().simulation;
+    auto context = snapshot->CreateRunContext(settings.core_count);
+    const auto& assembled = snapshot->vehicle_system();
     configuration::SimulationSampleClock clock(settings.duration_nanoseconds,
                                                settings.sample_period_nanoseconds);
     auto samples = vehicle_simulation::MakePlaybackSamplingTimes(

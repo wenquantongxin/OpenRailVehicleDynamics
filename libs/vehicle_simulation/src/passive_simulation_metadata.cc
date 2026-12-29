@@ -30,6 +30,7 @@ nlohmann::json PassiveRunMetadata(const PassiveSimulationInputs& inputs,
          inputs.gravitational_acceleration_meters_per_second_squared},
         {"input_paths", {{"vehicle_project", inputs.project_file.string()},
                          {"orvd_data_root", inputs.data_root.string()}}},
+        {"core_count", inputs.settings.core_count},
         {"terminal_time_nanoseconds", inputs.settings.duration_nanoseconds},
         {"sample_period_nanoseconds", inputs.settings.sample_period_nanoseconds},
         {"numerical_execution_contract", std::move(numerical)}};

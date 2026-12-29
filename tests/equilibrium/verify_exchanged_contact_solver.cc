@@ -291,9 +291,9 @@ void CheckContactTimings(const cfg::AssembledVehicleSystem& assembled,
 // the columns and loads their unmoved wheels from it, whatever the threads. With springs
 // that bear more in the workspaces for differences, the run stays within kPairedAgreement of
 // the plain one, which a difference with one end from each method does not, and two threads
-// give what eight do. The baselines are timed apart from the columns. A solver that takes
-// all wheels at once for its loads may take them one by one for differences: its calls there
-// have one wheel each, and the run ends where it did.
+// match the full team. Baselines are timed separately. A solver that takes all wheels at
+// once for its loads may take them one by one for differences: its calls there have one
+// wheel each, and the run ends where it did.
 void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
                             orvd::system_assembly::SystemRuntimeContext& context,
                             SpringSolver& solver, const std::string& name) {
@@ -318,6 +318,7 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
         std::uint64_t jacobians{};
         std::uint64_t jacobian_evaluations{};
         int workers{};
+        int contact_workers{};
         std::uint64_t finite_difference_solves{};
         std::size_t largest_finite_difference_call{};
         std::size_t largest_load_call{};
@@ -345,7 +346,8 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
         const auto& statistics = integration.ledger().total_statistics();
         result.jacobians = statistics.jacobian_evaluation_count;
         result.jacobian_evaluations = statistics.linear_solver_right_hand_side_evaluation_count;
-        result.workers = statistics.requested_dense_finite_difference_jacobian_worker_count;
+        result.workers = statistics.peak_jacobian_worker_count;
+        result.contact_workers = statistics.peak_contact_worker_count;
         result.finite_difference_solves =
             static_cast<std::uint64_t>(solver.finite_difference_solves);
         result.largest_finite_difference_call = solver.largest_finite_difference_call;
@@ -399,16 +401,18 @@ void CheckPairedDifferences(const cfg::AssembledVehicleSystem& assembled,
            name + ": the baselines and the contact within them are timed apart from the columns");
 
     const Run two = run(2);
-    Expect(!two.failed && two.workers == 1 && two.jacobians > 0 &&
+    Expect(!two.failed && two.workers == 2 && two.jacobians > 0 &&
                two.jacobian_evaluations == two.jacobians * (columns + 1) &&
                same(two.end, more.end),
-           name + ": two threads take the differences that eight take, to the last bit");
+           name + ": two threads match the full team, to the last bit");
 
     if (solver.TakesAllWheelsAtOnce()) {
         solver.finite_differences_one_by_one = true;
         const Run apart = run(threads);
         solver.finite_differences_one_by_one = false;
-        Expect(!apart.failed && apart.largest_load_call == wheels &&
+        const int separate = std::min(threads, static_cast<int>(wheels));
+        Expect(more.contact_workers == 1 && apart.contact_workers == separate &&
+                   !apart.failed && apart.largest_load_call == wheels &&
                    apart.finite_difference_solves > 0 &&
                    apart.largest_finite_difference_call == 1 && same(apart.end, more.end),
                name + ": differences taken wheel by wheel beside loads taken all at once end "

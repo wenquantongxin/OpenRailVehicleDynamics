@@ -157,6 +157,8 @@ void RequireValidSimulationSettings(const SimulationSettings& settings,
     if (settings.frame_period_nanoseconds <= 0)
         throw SimulationSettingsError("frame_period_nanoseconds",
                                       "playback frame interval must be positive");
+    if (settings.core_count == 0)
+        throw SimulationSettingsError("core_count", "core_count must be a positive integer");
     RequireValidIntegrationForStates(settings.integration, states);
     std::visit(
         [&](const auto& method) {

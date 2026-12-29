@@ -659,8 +659,9 @@ VehicleProject EditableProject(ProjectDocument document) {
     VehicleProject project{.vehicle_definition = std::move(model.vehicle_definition),
                            .initial_state =
                                std::move(model.initial_state).value_or(ProjectInitialState{}),
-                           .simulation = document.run ? std::move(document.run->simulation)
-                                                      : configuration::SimulationSettings{0, 0, 0, {}},
+                           .simulation = document.run
+                                             ? std::move(document.run->simulation)
+                                             : configuration::SimulationSettings{0, 0, 0, 0, {}},
                            .element_groups = std::move(model.element_groups),
                            .visual_definition = std::move(model.visual_definition),
                            .file_sources = std::move(document.file_sources),

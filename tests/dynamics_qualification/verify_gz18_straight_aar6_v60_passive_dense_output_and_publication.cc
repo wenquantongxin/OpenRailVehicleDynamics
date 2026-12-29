@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -694,7 +695,7 @@ void CheckRealGz18Run(char** argv, const std::filesystem::path& root) {
     const auto& execution = contract.at("execution_conditions_at_start");
     Require(execution.at("openmp_runtime_maximum_threads") == 1 &&
                 execution.at("openmp_dynamic_teams_enabled") == false &&
-                execution.at("contact_batch_worker_cap") == 8 &&
+                !execution.contains("contact_batch_worker_cap") &&
                 execution.at("contact_batch_requested_worker_count") == 1 &&
                 (execution.at("cpu_affinity_at_start").is_null() ||
                  execution.at("cpu_affinity_at_start").is_array()),
@@ -741,7 +742,7 @@ void CheckRealGz18Run(char** argv, const std::filesystem::path& root) {
                                     recorded_configuration.output_directory,
                                     configuration.duration_nanoseconds,
                                     configuration.sample_period_nanoseconds, false);
-    for (const int requested_threads : {4, 8, 12, 16, 32}) {
+    for (const int requested_threads : {2, 3, 4, 8, 12, 16, 32}) {
         omp_set_num_threads(requested_threads);
         Gz18QualificationRunConfiguration comparison = configuration;
         comparison.output_directory =
@@ -755,7 +756,7 @@ void CheckRealGz18Run(char** argv, const std::filesystem::path& root) {
                     SameTrajectoryWork(summary.integration_work.total_statistics(),
                                        candidate.integration_work.total_statistics()) &&
                     SameTerminalState(summary, candidate),
-                "the 1/4/8/12/16/32-thread dense Jacobian changed the complete "
+                "the multi-thread dense Jacobian changed the complete "
                 "GZ18 trajectory or numerical work");
         Require(ReadWholeFile(comparison.output_directory /
                               "continuous_states.tsv") == serial_states &&
@@ -764,7 +765,7 @@ void CheckRealGz18Run(char** argv, const std::filesystem::path& root) {
                         serial_observations &&
                     ReadWholeFile(comparison.output_directory /
                                   "contact_patches.tsv") == serial_patches,
-                "the 1/4/8/12/16/32-thread dense Jacobian changed a GZ18 "
+                "the multi-thread dense Jacobian changed a GZ18 "
                 "physical artifact");
     }
 

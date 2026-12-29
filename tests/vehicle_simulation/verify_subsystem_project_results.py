@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-from verify_simulate_vehicle_project import editing_session, read_json, result_reader, simulate, write_json
+from verify_simulate_vehicle_project import (
+    compare_integration_work, editing_session, read_json, result_reader, simulate, write_json,
+)
 
 
 def three_car(root):
@@ -48,7 +50,9 @@ def verify_three_car(root, command, service, benchmark, reader, scratch, duratio
     assert {path.name for path in result.glob("*.tsv")} == tables | {"joint_reactions.tsv"}
     for name in sorted(tables | {"COMPLETE"}):
         assert filecmp.cmp(reference / name, result / name, shallow=False), name
-    assert read_json(result / "performance.json")["integration_work"] == read_json(reference / "performance.json")["integration_work"]
+    compare_integration_work(read_json(result / "performance.json")["integration_work"],
+                             read_json(reference / "performance.json")["integration_work"],
+                             run["simulation"]["core_count"], numerical)
     actual = read_json(result / "metadata.json")
     for key in ("completed", "sample_count", "terminal_time_nanoseconds", "sample_period_nanoseconds",
                 "load_condition_identifier", "wheel_profile_identifier", "rail_profile_identifier",

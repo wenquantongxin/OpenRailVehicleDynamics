@@ -93,8 +93,8 @@ AssembledVehicleProject::AssembledVehicleProject(configuration::MechanicalAssemb
       assembled_(WithProjectLocations(input_, configuration::AssembleMechanicalSystem)),
       track_range_(StationRange(line, body_placements())) {}
 
-std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext()
-    const {
+std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::CreateRunContext(
+    std::uint64_t core_count) const {
     const auto& system = vehicle_system().system();
     const auto& initial = initial_context();
     auto run = system.CreateDefaultRuntimeContext(initial.time_seconds());
@@ -103,6 +103,7 @@ std::unique_ptr<system_assembly::SystemRuntimeContext> AssembledVehicleProject::
     system.SetTimeContinuousStateAndWheelRailProjectionHints(
         *run, initial.time_seconds(), state, initial.wheel_rail_projection_station_hints_meters());
     system.CopyContextLocalData(initial, *run);
+    run->SetCoreCount(core_count);
     return run;
 }
 

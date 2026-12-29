@@ -221,6 +221,16 @@ SimulationSettingsProperties() {
          {"Playback frame interval (s)", "回放帧间隔 (s)"},
          Member(IntegerProperty<
                 [](auto& project) -> auto& { return project.simulation.frame_period_nanoseconds; }, true>())},
+        {"core_count",
+         {"Core count", "核心数"},
+         Member(ConvertedText{
+             [](const Record& project) { return std::to_string(project.simulation.core_count); },
+             [](Record& project, const std::string& text) {
+                 constexpr auto reason = "core_count must be a positive integer";
+                 const auto count = DecimalInteger<std::uint64_t>(text, reason);
+                 if (count == 0) throw std::invalid_argument(reason);
+                 project.simulation.core_count = count;
+             }})},
         {"method",
          {"Integration method", "积分方法"},
          Member(SettingsTokenMember<Record, std::string_view, Selection>{

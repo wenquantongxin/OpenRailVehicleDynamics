@@ -20,6 +20,10 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await page.goto(`${origin}/?project=single_body`);
   await page.locator('[data-row="globals"] .row-label').click();
   await page.locator('[data-subject="settings/simulation_settings"] .row-label').click();
+  const cores = page.locator('[data-property="core_count"] input');
+  assert.equal(await cores.inputValue(), '1');
+  await cores.fill('3');
+  await cores.press('Enter');
   const frameInterval = page.locator('[data-property="frame_period_seconds"] input');
   assert.equal(await frameInterval.inputValue(), '0.05');
   await frameInterval.fill('1.000000001');
@@ -28,7 +32,9 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await unsaved.waitFor();
   await page.getByRole('button', { name: 'Save 保存', exact: true }).click();
   await unsaved.waitFor({ state: 'hidden' });
-  assert.equal(JSON.parse(await readFile(join(directory, file), 'utf8')).run.simulation.frame_period_nanoseconds, 1_000_000_001);
+  const saved = JSON.parse(await readFile(join(directory, file), 'utf8')).run.simulation;
+  assert.equal(saved.frame_period_nanoseconds, 1_000_000_001);
+  assert.equal(saved.core_count, 3);
   const method = page.locator('[data-property="method"] select');
   await method.waitFor();
   const rule = page.locator('[data-property="jacobian_increment_rule"] select');
@@ -40,6 +46,7 @@ test('the settings panel saves the frame interval in nanoseconds and locates a m
   await method.selectOption('newmark');
   assert.equal(await page.locator('[data-property="step_size_seconds"] input').inputValue(), '0.0000125');
   assert.equal(await rule.count(), 0);
+  assert.equal(await cores.inputValue(), '3');
   for (const family of ['translation', 'quaternion']) {
     assert.equal(await page.locator(`[data-property^="newton.scales.${family}."] input`).count(), 4);
   }

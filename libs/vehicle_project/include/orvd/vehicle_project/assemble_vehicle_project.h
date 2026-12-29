@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 
@@ -63,7 +64,9 @@ class AssembledVehicleProject {
     [[nodiscard]] const system_assembly::SystemRuntimeContext& initial_context() const {
         return *assembled_.initial_context;
     }
-    [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> CreateRunContext() const;
+    // Simulation settings can change while the checked mechanical assembly is reused.
+    [[nodiscard]] std::unique_ptr<system_assembly::SystemRuntimeContext> CreateRunContext(
+        std::uint64_t core_count) const;
     // As in configuration::AssembledMechanicalSystem.
     [[nodiscard]] const std::optional<configuration::StartOnConstraints>& start_on_constraints()
         const {

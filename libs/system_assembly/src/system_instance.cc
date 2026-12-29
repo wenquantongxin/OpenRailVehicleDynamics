@@ -438,6 +438,7 @@ void SystemInstance::CopyContextLocalData(
         *source.multibody_context_, destination.multibody_context_.get());
     if (constraints_ != nullptr)
         destination.constraint_workspace_->ShareStartFrom(*source.constraint_workspace_);
+    destination.SetAvailableCoreCount(source.core_count());
     destination.nominal_forces_ = source.nominal_forces_;
     destination.nominal_rail_offsets_meters_ = source.nominal_rail_offsets_meters_;
     const auto& inputs = source.held_inputs();

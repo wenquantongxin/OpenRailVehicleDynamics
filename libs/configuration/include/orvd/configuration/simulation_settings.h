@@ -82,15 +82,18 @@ struct IntegrationParameters {
 
 struct SimulationSettings {
     constexpr SimulationSettings(std::int64_t duration, std::int64_t sample_period,
-                                 std::int64_t frame_period, IntegrationParameters parameters)
+                                 std::int64_t frame_period, std::uint64_t cores,
+                                 IntegrationParameters parameters)
         : duration_nanoseconds(duration),
           sample_period_nanoseconds(sample_period),
           frame_period_nanoseconds(frame_period),
+          core_count(cores),
           integration(std::move(parameters)) {}
 
     std::int64_t duration_nanoseconds;
     std::int64_t sample_period_nanoseconds;
     std::int64_t frame_period_nanoseconds;
+    std::uint64_t core_count;
     IntegrationParameters integration;
     bool operator==(const SimulationSettings&) const = default;
 };

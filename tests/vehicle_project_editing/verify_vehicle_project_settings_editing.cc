@@ -69,6 +69,7 @@ const std::set<std::pair<ProjectSettings, std::string>> kEditableSettingsPropert
     {ProjectSettings::kGravity, std::string(kGravity)},
     {ProjectSettings::kSimulationSettings, "duration_seconds"},
     {ProjectSettings::kSimulationSettings, "frame_period_seconds"},
+    {ProjectSettings::kSimulationSettings, "core_count"},
     {ProjectSettings::kSimulationSettings, "method"},
     {ProjectSettings::kSimulationSettings, "jacobian_increment_rule"},
     {ProjectSettings::kSimulationSettings, "maximum_internal_steps_per_advance"},

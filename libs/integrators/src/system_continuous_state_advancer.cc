@@ -183,7 +183,7 @@ class SystemContinuousStateAdvancer::Implementation final {
     }
 
     [[nodiscard]] ContinuousStateIntegrationStatistics Statistics() const {
-        return Backend().integration_statistics();
+        return BackendBundle().integration_statistics();
     }
 
     [[nodiscard]] std::optional<WheelRailContactTimings> ContactTimings() const {

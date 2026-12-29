@@ -162,6 +162,7 @@ Json EncodeSimulationSettings(const SimulationSettings& settings, const std::str
     Json result{{"duration_nanoseconds", settings.duration_nanoseconds},
                 {"sample_period_nanoseconds", settings.sample_period_nanoseconds},
                 {"frame_period_nanoseconds", settings.frame_period_nanoseconds},
+                {"core_count", settings.core_count},
                 {"integration", EncodeIntegrationParameters(settings.integration)}};
     RequireFiniteJsonNumbers(result, path);
     return result;
@@ -170,13 +171,17 @@ Json EncodeSimulationSettings(const SimulationSettings& settings, const std::str
 SimulationSettings DecodeSimulationSettings(const Json& object, const std::string& path) {
     RequireExactKeys(object, path,
                      {"duration_nanoseconds", "sample_period_nanoseconds",
-                      "frame_period_nanoseconds", "integration"});
+                      "frame_period_nanoseconds", "core_count", "integration"});
+    const auto& cores = object.at("core_count");
+    if (!cores.is_number_unsigned() || cores.get<std::uint64_t>() == 0)
+        ThrowExpected(path + ".core_count", "a positive integer");
     return {ReadInteger<std::int64_t>(object.at("duration_nanoseconds"),
                                       path + ".duration_nanoseconds"),
             ReadInteger<std::int64_t>(object.at("sample_period_nanoseconds"),
                                       path + ".sample_period_nanoseconds"),
             ReadInteger<std::int64_t>(object.at("frame_period_nanoseconds"),
                                       path + ".frame_period_nanoseconds"),
+            cores.get<std::uint64_t>(),
             DecodeIntegrationParameters(object.at("integration"), path + ".integration")};
 }
 

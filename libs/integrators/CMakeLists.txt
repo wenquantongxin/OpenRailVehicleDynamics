@@ -29,7 +29,8 @@ target_include_directories(orvd_integrators
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
-        ${PROJECT_SOURCE_DIR}/external/radau5/include)
+        ${PROJECT_SOURCE_DIR}/external/radau5/include
+        ${PROJECT_SOURCE_DIR}/libs/multibody_runtime/internal)
 
 target_link_libraries(orvd_integrators
     PUBLIC Eigen3::Eigen orvd_system_assembly)

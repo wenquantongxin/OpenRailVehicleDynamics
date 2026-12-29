@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +14,7 @@
 
 #include <Eigen/Dense>
 #include <Eigen/Geometry>
+#include <omp.h>
 
 #include "orvd/forces/vehicle_force_plan.h"
 #include "orvd/integrators/system_continuous_state_advancer.h"
@@ -280,6 +282,22 @@ void Unchanged(const SystemFixture& fixture, const SystemRuntimeContext& accepte
                double time, const Eigen::VectorXd& state, const std::string& message) {
     Expect(accepted.time_seconds() == time && Physical(fixture, accepted) == state,
            message);
+}
+
+void CheckColumnCountLimitsWorkers() {
+    SliderMaxwellFixture fixture;
+    auto context = fixture.system->CreateDefaultRuntimeContext(0.0);
+    fixture.system->SetContinuousState(*context, fixture.ExactPhysicalState(0.0));
+    context->SetCoreCount(4);
+    auto advancer = Make(fixture, *context, Configuration{orvd::integrators::CvodeBdf2Configuration{
+        {1e-11, Eigen::Vector3d::Constant(1e-13)}}});
+    advancer->AdvanceTo(0.125);
+    const auto work = advancer->integration_statistics();
+    const int expected = std::min(fixture.system->continuous_state_size(), omp_get_num_procs());
+    Expect(work.requested_dense_finite_difference_jacobian_worker_count == expected &&
+               work.peak_jacobian_worker_count == expected &&
+               work.peak_contact_worker_count == 0,
+           "the three independent columns should use all available cores up to three");
 }
 
 void CheckResetStatistics(const SystemContinuousStateAdvancer& advancer) {
@@ -789,6 +807,7 @@ void CheckReplacedQuaternionReference(Recipe recipe) {
 
 int main() {
     try {
+        CheckColumnCountLimitsWorkers();
         for (const auto recipe : {Recipe::kNewmark, Recipe::kZhai}) {
             const std::string name = recipe == Recipe::kNewmark ? "Newmark" : "Zhai";
             CheckIdentityAndStepHistory(recipe);

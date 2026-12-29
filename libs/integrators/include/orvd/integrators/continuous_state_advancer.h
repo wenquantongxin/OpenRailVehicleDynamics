@@ -155,6 +155,9 @@ struct ContinuousStateIntegrationStatistics final {
     // of one denotes a serial dense finite-difference path; zero denotes a
     // method with no such Jacobian path.
     int requested_dense_finite_difference_jacobian_worker_count{};
+    // Largest teams observed by the system backend. Zero if the operation did not run.
+    int peak_jacobian_worker_count{};
+    int peak_contact_worker_count{};
 };
 
 /// The numerical-backend-independent advancement surface.

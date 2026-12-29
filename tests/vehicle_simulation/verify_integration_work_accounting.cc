@@ -61,6 +61,8 @@ void CheckLedgerDeltasAndIdentity() {
     ledger.Capture(current);
     Require(IntegrationWorkToJson(ledger) == captured, "repeated snapshots add no work");
     current = Counted(8);
+    current.peak_jacobian_worker_count = 3;
+    current.peak_contact_worker_count = 2;
     ledger.Capture(current);
     Require(IntegrationStatisticsToJson(ledger.total_statistics()) ==
                 IntegrationStatisticsToJson(current),
@@ -74,7 +76,13 @@ void CheckLedgerDeltasAndIdentity() {
     auto next = initial;
     next.right_hand_side_evaluation_count = 4;
     next.successful_internal_step_count = 3;
+    next.peak_jacobian_worker_count = 1;
+    next.peak_contact_worker_count = 3;
     ledger.Capture(next);
+    const auto work = IntegrationWorkToJson(ledger).at("integration_statistics");
+    Require(work.at("peak_jacobian_worker_count") == 3 &&
+                work.at("peak_wheel_rail_contact_worker_count") == 3,
+            "each team size is the largest observed across all epochs");
     Require(ledger.total_statistics().successful_internal_step_count == 11 &&
                 ledger.total_statistics().right_hand_side_evaluation_count == 12 &&
                 IntegrationWorkToJson(ledger).at("total_right_hand_side_evaluation_count") == 20,

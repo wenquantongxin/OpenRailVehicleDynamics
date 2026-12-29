@@ -113,6 +113,12 @@ class SystemRuntimeContext {
     [[nodiscard]] std::span<const double>
     wheel_rail_projection_station_hints_meters() const;
 
+    /// Set before constructing the advancer. Without a project, use the OpenMP environment.
+    void SetCoreCount(std::optional<std::uint64_t> core_count);
+    /// The project's request limited to the logical cores available at the start of the run.
+    [[nodiscard]] std::optional<std::uint64_t> core_count() const { return core_count_; }
+    [[nodiscard]] int peak_contact_worker_count() const;
+
     /// Whether SystemInstance::TimeWheelRailContact has this context's
     /// wheel-rail contact evaluations timed.
     [[nodiscard]] bool wheel_rail_contact_is_timed() const {
@@ -143,6 +149,8 @@ class SystemRuntimeContext {
                              contact_force_workspace,
                          const multibody_constraints::MultibodyConstraints* constraints);
 
+    void SetAvailableCoreCount(std::optional<std::uint64_t> core_count);
+
     internal::SystemIdentity issuer_;
     double time_seconds_;
     std::unique_ptr<multibody_model::MultibodyEvaluationContext>
@@ -165,6 +173,7 @@ class SystemRuntimeContext {
     std::vector<multibody_model::AppliedBodyWrench> body_wrenches_;
     std::unique_ptr<forces::WheelRailContactForceWorkspace>
         contact_force_workspace_;
+    std::optional<std::uint64_t> core_count_;
     bool wheel_rail_contact_is_timed_{false};
     double timed_wheel_rail_contact_seconds_{0.0};
     Eigen::VectorXd internal_state_derivatives_;

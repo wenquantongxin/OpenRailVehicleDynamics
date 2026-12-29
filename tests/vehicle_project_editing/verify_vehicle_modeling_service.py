@@ -337,6 +337,7 @@ def require_model_tree(service, vehicle_name):
 def verify_simulation_settings(service_command, templates, gz18, irw, work):
     service = Service(service_command)
     subject = {"settings": "simulation_settings"}
+    cores = "core_count"
     budget = "maximum_internal_steps_per_advance"
     rule = "jacobian_increment_rule"
     step = "step_size_seconds"
@@ -373,7 +374,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
         service.accepted("open_vehicle", **starting_point)
         start = values()
         assert [start[name] for name in tolerances] == expected
-        assert start[rule] == "cvode"
+        assert start[rule] == "cvode" and start[cores] == "8"
         assert (start[duration], start[period], start[frame_period], start[budget], start["method"]) == (
             "1", "0.0005", "0.05", "1000000", "cvode_bdf2")
         edit("method", "newmark")
@@ -383,7 +384,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     service.accepted("new_project_from_template", directory=str(templates), name="single_body")
     cube = values()
     assert tolerances[-1] not in cube
-    assert cube[frame_period] == "0.05"
+    assert cube[frame_period] == "0.05" and cube[cores] == "1"
     assert cube[rule] == "tolerance_ratio"
     edit(rule, "cvode")
     assert values()[rule] == "cvode"
@@ -393,7 +394,17 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     assert "cvode" in refusal["message_zh"] and "tolerance_ratio" in refusal["message_zh"]
 
     invalid = json.loads((templates / "single_body.vehicle_project.json").read_text())
-    integration = invalid["run"]["simulation"]["integration"]
+    settings = invalid["run"]["simulation"]
+    del settings[cores]
+    for value in ("missing", 0, -1, 1.5, "3", None, True, False):
+        if value != "missing":
+            settings[cores] = value
+        (work / "invalid_cores.vehicle_project.json").write_text(json.dumps(invalid))
+        refusal = service.refused("open_vehicle_project", directory=str(work), name="invalid_cores")
+        for text in (refusal["message"], refusal["message_zh"]):
+            assert "run.simulation.core_count" in text, refusal
+    settings[cores] = 1
+    integration = settings["integration"]
     del integration[rule]
 
     def refuse_integration(change):
@@ -479,6 +490,10 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     assert not next(row for row in rows if row["name"] == period)["editable"]
     refusal = service.refused("set_property", subject=subject, property=period, value="0.00025")
     assert refusal["property"] == period and "read-only" in refusal["message"], refusal
+    for invalid in ("0", "-1", "1.5", "many"):
+        refusal = service.refused("set_property", subject=subject, property=cores, value=invalid)
+        assert refusal["property"] == cores and "正整数" in refusal["message_zh"], refusal
+    edit(cores, "9007199254740993")
     edit(frame_period, "1.000000001")
     check()  # May exceed the duration and need not be a multiple of the output interval.
     before_switch = values()
@@ -522,8 +537,10 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     check(budget)
     edit("method", "zhai")
     zhai = values()
-    assert set(zhai) == {duration, period, frame_period, budget, "method", step} and zhai[step] == initial[step]
+    assert set(zhai) == {duration, period, frame_period, cores, budget, "method", step}
+    assert zhai[step] == initial[step]
     assert zhai[frame_period] == "1.000000001"
+    assert zhai[cores] == "9007199254740993"
     assert zhai[period] == before_switch[period]
     assert zhai[duration] == "20" and zhai[budget] == "1600000"
     check()
@@ -574,6 +591,7 @@ def verify_simulation_settings(service_command, templates, gz18, irw, work):
     path = work / "simulation_draft.vehicle_project.json"
     stored = json.loads(path.read_text())
     assert stored["run"]["simulation"]["duration_nanoseconds"] == 9007199254740993
+    assert stored["run"]["simulation"][cores] == 9007199254740993
     assert stored["run"]["simulation"]["frame_period_nanoseconds"] == 1_000_000_001
     assert stored["run"]["simulation"]["integration"]["step_size_nanoseconds"] == 12500
     edit("method", "cvode_bdf2")

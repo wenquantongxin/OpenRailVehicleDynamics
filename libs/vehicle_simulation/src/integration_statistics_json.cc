@@ -16,6 +16,8 @@ nlohmann::json IntegrationStatisticsToJson(const integrators::ContinuousStateInt
         {"nonlinear_solver_convergence_failure_count", value.nonlinear_solver_convergence_failure_count},
         {"linear_solver_setup_count", value.linear_solver_setup_count},
         {"jacobian_evaluation_count", value.jacobian_evaluation_count},
+        {"peak_jacobian_worker_count", value.peak_jacobian_worker_count},
+        {"peak_wheel_rail_contact_worker_count", value.peak_contact_worker_count},
         {"requested_dense_finite_difference_jacobian_worker_count", value.requested_dense_finite_difference_jacobian_worker_count}};
 }
 

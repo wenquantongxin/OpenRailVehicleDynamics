@@ -87,7 +87,7 @@ void CheckWheelResult(const std::filesystem::path& path) {
     const auto run = configuration::AssembleMechanicalSystem(input);
     auto& context = *run.initial_context;
     const auto& assembly = *run.vehicle_system;
-    const configuration::SimulationSettings settings{200'000'000, 10'000'000, 10'000'000,
+    const configuration::SimulationSettings settings{200'000'000, 10'000'000, 10'000'000, 1,
         {configuration::OdeIntegrationParameters{
              configuration::OdeIntegrationMethod::kCvodeBdf5, 1e-12, 1e-13, 1e-13, 1e-10, 1e-11}, 10000}};
     const configuration::SimulationSampleClock clock(settings.duration_nanoseconds, settings.sample_period_nanoseconds);

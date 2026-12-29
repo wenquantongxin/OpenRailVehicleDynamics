@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
             .gravitational_acceleration_meters_per_second_squared = 9.81,
             .initial_state = {.free_bodies = {{.body_name = "carbody"}}},
             .simulation = {
-                1'000'000, 100'000, 50'000'000,
+                1'000'000, 100'000, 50'000'000, 1,
                 {orvd::configuration::ZhaiIntegrationParameters{10'000}, 100}}};
 
         vehicle_project_editing::VehicleProjectEditingSession session(std::move(project), argv[1]);

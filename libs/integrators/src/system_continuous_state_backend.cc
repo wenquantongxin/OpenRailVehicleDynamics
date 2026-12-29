@@ -1,7 +1,6 @@
 #include "system_continuous_state_backend.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <exception>
 #include <memory>
@@ -21,6 +20,7 @@
 #endif
 
 #include "cvode_continuous_state_advancer.h"
+#include "evaluation_worker_count.h"
 #include "orvd/system_assembly/compiled_system_plan.h"
 #include "orvd/system_assembly/system_instance.h"
 
@@ -33,54 +33,10 @@
 namespace orvd::integrators::internal {
 namespace {
 
-constexpr std::array<int, 5> kSupportedParallelJacobianWorkerCounts{
-    4, 8, 12, 16, 32};
-
-[[nodiscard]] constexpr int SelectParallelJacobianWorkerCount(
-    int maximum_threads) noexcept {
-    for (auto index = kSupportedParallelJacobianWorkerCounts.size(); index > 0;
-         --index) {
-        const int supported =
-            kSupportedParallelJacobianWorkerCounts[index - 1];
-        if (maximum_threads >= supported) {
-            return supported;
-        }
-    }
-    return 0;
-}
-
-static_assert(SelectParallelJacobianWorkerCount(3) == 0);
-static_assert(SelectParallelJacobianWorkerCount(4) == 4);
-static_assert(SelectParallelJacobianWorkerCount(7) == 4);
-static_assert(SelectParallelJacobianWorkerCount(8) == 8);
-static_assert(SelectParallelJacobianWorkerCount(11) == 8);
-static_assert(SelectParallelJacobianWorkerCount(12) == 12);
-static_assert(SelectParallelJacobianWorkerCount(15) == 12);
-static_assert(SelectParallelJacobianWorkerCount(16) == 16);
-static_assert(SelectParallelJacobianWorkerCount(31) == 16);
-static_assert(SelectParallelJacobianWorkerCount(32) == 32);
-
 using Clock = std::chrono::steady_clock;
 
 [[nodiscard]] double SecondsSince(Clock::time_point begin) {
     return std::chrono::duration<double>(Clock::now() - begin).count();
-}
-
-// Zero leaves the columns to the advancer on the candidate context.
-// A distinct method for differencing needs its own context
-// even when only one worker evaluates the columns.
-[[nodiscard]] int ResolveParallelJacobianWorkerCount(
-    const system_assembly::SystemInstance& system) {
-    if (system.wheel_rail_contact_force_plan() == nullptr) {
-        return 0;
-    }
-    const int workers =
-        omp_get_dynamic() != 0
-            ? 0
-            : SelectParallelJacobianWorkerCount(omp_get_max_threads());
-    return workers == 0 && system.uses_distinct_finite_difference_method()
-               ? 1
-               : workers;
 }
 
 class SystemDenseFiniteDifferenceJacobian final
@@ -99,16 +55,6 @@ class SystemDenseFiniteDifferenceJacobian final
           worker_count_(worker_count),
           failures_(static_cast<std::size_t>(state_size_)),
           attempted_(static_cast<std::size_t>(state_size_)) {
-        if (worker_count_ != 1 &&
-            std::find(kSupportedParallelJacobianWorkerCounts.cbegin(),
-                      kSupportedParallelJacobianWorkerCounts.cend(),
-                      worker_count_) ==
-                kSupportedParallelJacobianWorkerCounts.cend()) {
-            throw std::invalid_argument(
-                "system dense Jacobian: worker count must be one, four, "
-                "eight, twelve, sixteen, or thirty-two");
-        }
-
         Eigen::VectorXd initial_state(state_size_);
         system_->CopyContinuousState(*source_context_, initial_state);
         const auto make_worker = [&] {
@@ -202,6 +148,8 @@ class SystemDenseFiniteDifferenceJacobian final
 
 #pragma omp parallel num_threads(worker_count_)
         {
+            if (omp_get_thread_num() == 0)
+                peak_worker_count_ = std::max(peak_worker_count_, omp_get_num_threads());
             Worker& worker = *workers_[static_cast<std::size_t>(
                 omp_get_thread_num())];
 #pragma omp for schedule(dynamic, 1)
@@ -240,6 +188,14 @@ class SystemDenseFiniteDifferenceJacobian final
             timed_columns_wall_seconds_ += SecondsSince(begin);
         }
         return result;
+    }
+
+    void IncludeWorkerCounts(ContinuousStateIntegrationStatistics& work) const {
+        work.peak_jacobian_worker_count = peak_worker_count_;
+        // The baseline may split the work differently from a trial evaluation.
+        if (baseline_)
+            work.peak_contact_worker_count = std::max(
+                work.peak_contact_worker_count, baseline_->context->peak_contact_worker_count());
     }
 
     // What its columns took while timed. Each worker adds up its own columns,
@@ -292,6 +248,7 @@ class SystemDenseFiniteDifferenceJacobian final
     system_assembly::SystemRuntimeContext* source_context_;
     int state_size_;
     int worker_count_;
+    int peak_worker_count_{};
     std::vector<std::unique_ptr<Worker>> workers_;
     // Present only when the columns require their own baseline.
     std::unique_ptr<Worker> baseline_;
@@ -313,8 +270,10 @@ struct CvodeRuntime final {
                  NoCallTimeAppliedForces forces)
         : rhs(system, plan, candidate, forces) {
         rhs.SynchronizeContextLocalDataFrom(accepted);
-        const int workers = ResolveParallelJacobianWorkerCount(system);
-        if (workers != 0) {
+        const int workers = multibody_runtime::internal::EvaluationWorkerCount(
+            candidate.core_count(), system.continuous_state_size());
+        // A distinct method needs its own baseline and column context even in serial.
+        if (workers > 1 || system.uses_distinct_finite_difference_method()) {
             jacobian = std::make_unique<SystemDenseFiniteDifferenceJacobian>(
                 system, plan, candidate, workers, forces);
         }
@@ -441,7 +400,8 @@ class SystemContinuousStateBackend::Implementation final {
                    system_assembly::SystemRuntimeContext& candidate,
                    const system_assembly::SystemRuntimeContext& accepted,
                    const Eigen::VectorXd& initial, NoCallTimeAppliedForces forces)
-        : runtime_(MakeRuntime(std::move(configuration), system, plan, candidate,
+        : candidate_(&candidate),
+          runtime_(MakeRuntime(std::move(configuration), system, plan, candidate,
                                accepted, initial, forces)) {}
 
     ContinuousStateAdvancer& advancer() {
@@ -452,6 +412,19 @@ class SystemContinuousStateBackend::Implementation final {
     const ContinuousStateAdvancer& advancer() const {
         return std::visit([](const auto& runtime) -> const ContinuousStateAdvancer& {
             return *runtime->advancer;
+        }, runtime_);
+    }
+    ContinuousStateIntegrationStatistics integration_statistics() const {
+        return std::visit([&](const auto& runtime) {
+            auto work = runtime->advancer->integration_statistics();
+            work.peak_contact_worker_count = candidate_->peak_contact_worker_count();
+            if (work.jacobian_evaluation_count != 0) {
+                work.peak_jacobian_worker_count = 1;
+                if constexpr (requires { runtime->jacobian; }) {
+                    if (runtime->jacobian) runtime->jacobian->IncludeWorkerCounts(work);
+                }
+            }
+            return work;
         }, runtime_);
     }
     std::string_view method_identifier() const noexcept {
@@ -477,6 +450,7 @@ class SystemContinuousStateBackend::Implementation final {
     }
 
    private:
+    const system_assembly::SystemRuntimeContext* candidate_;
     ConcreteRuntime runtime_;
 };
 
@@ -501,6 +475,11 @@ ContinuousStateAdvancer& SystemContinuousStateBackend::advancer() {
 const ContinuousStateAdvancer& SystemContinuousStateBackend::advancer()
     const {
     return implementation_->advancer();
+}
+
+ContinuousStateIntegrationStatistics
+SystemContinuousStateBackend::integration_statistics() const {
+    return implementation_->integration_statistics();
 }
 
 std::string_view SystemContinuousStateBackend::method_identifier() const noexcept {

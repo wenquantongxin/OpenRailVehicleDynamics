@@ -73,6 +73,7 @@ def check_free_fall_result(result, project):
     assert not (result / "point_to_point_linear_spring_dampers.tsv").exists()
     assert not (result / "point_to_point_hysteretic_springs.tsv").exists()
     metadata = read_json(result / "metadata.json")
+    assert metadata["core_count"] == project["run"]["simulation"]["core_count"]
     assert metadata["physical_observation_contract"]["body_names"] == ["body"]
     with (result / "observations.tsv").open() as bodies, (result / "continuous_states.tsv").open() as states:
         for ordinal, (body, state) in enumerate(zip(csv.DictReader(bodies, delimiter="\t"),
@@ -831,6 +832,24 @@ def compare_metadata(expected, actual, project_file):
     assert actual["input_paths"]["orvd_data_root"] == expected["input_paths"]["orvd_data_root"]
 
 
+def compare_integration_work(actual, reference, core_count, numerical):
+    # Each of these runs has enough wheels and Jacobian columns for the full team.
+    def check_team(work):
+        counts = work["integration_statistics"]
+        requested = counts.pop("requested_dense_finite_difference_jacobian_worker_count")
+        assert counts.pop("peak_jacobian_worker_count") == requested
+        assert counts.pop("peak_wheel_rail_contact_worker_count") == requested
+        return requested
+
+    environment = numerical["execution_conditions_at_start"]
+    workers = check_team(actual)
+    assert 1 <= workers <= core_count
+    if affinity := environment["cpu_affinity_at_start"]:
+        assert workers == min(core_count, len(affinity))
+    assert check_team(reference) == environment["openmp_runtime_maximum_threads"]
+    assert actual == reference
+
+
 def verify_contact_case(command, service, reference_cli, root, scratch, vehicle, geometry, dataset, recipe):
     scratch.mkdir()
     assets = root / "vehicle_library" / vehicle
@@ -909,10 +928,14 @@ def verify_contact_case(command, service, reference_cli, root, scratch, vehicle,
         assert filecmp.cmp(reference / filename, actual / filename, shallow=False), (scratch.name, filename)
     # The default contact solver tells nothing of its own beside the patch table.
     assert not (actual / "contact_solver_patches.tsv").exists()
-    compare_metadata(expected, read_json(actual / "metadata.json"), project_file)
+    metadata = read_json(actual / "metadata.json")
+    assert metadata["core_count"] == settings["core_count"]
+    compare_metadata(expected, metadata, project_file)
     performance = read_json(actual / "performance.json")
     reference_performance = read_json(reference / "performance.json")
-    assert performance["integration_work"] == reference_performance["integration_work"]
+    compare_integration_work(performance["integration_work"],
+                             reference_performance["integration_work"],
+                             settings["core_count"], numerical)
     assert performance["integrator_recipe_identifier"] == reference_performance["integrator_recipe_identifier"]
     assert performance["numerical_timings"].keys() == reference_performance["numerical_timings"].keys()
     # Nor is its contact timed.

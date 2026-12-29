@@ -548,7 +548,7 @@ void Vehicle(const std::filesystem::path& vehicle_path, const orvd::configuratio
         }, explicit_result.configuration.method);
     }
     const auto construct_checked = [&](orvd::configuration::IntegrationParameters parameters) {
-        const orvd::configuration::SimulationSettings settings{1'000'000, 10'000, 50'000'000,
+        const orvd::configuration::SimulationSettings settings{1'000'000, 10'000, 50'000'000, 1,
                                                               parameters};
         cfg::RequireValidSimulationSettings(settings, cfg::DescribeIntegrationStates(system));
         auto resolved_method =

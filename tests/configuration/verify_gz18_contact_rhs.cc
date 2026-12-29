@@ -483,8 +483,6 @@ int main(int argc, char** argv) {
     // order rather than an acceptable parallel rounding difference.
     const int original_openmp_dynamic = omp_get_dynamic();
     const int original_openmp_max_threads = omp_get_max_threads();
-    Require(contact_plan->maximum_worker_count() == 8,
-            "the contact plan must expose its actual eight-worker cap");
     omp_set_dynamic(0);
     std::array<AppliedBodyWrench, 8> reference_parallel_wrenches;
     std::array<orvd::forces::WheelRailContactInterfaceObservation, 8>
@@ -494,10 +492,9 @@ int main(int argc, char** argv) {
     for (const int requested_threads : {1, 2, 4, 8, 16}) {
         omp_set_num_threads(requested_threads);
         Require(contact_plan->requested_worker_count() ==
-                    std::min(8, requested_threads) &&
-                    omp_get_max_threads() == requested_threads &&
-                    omp_get_dynamic() == 0,
-                "contact worker queries must respect the cap without changing OpenMP settings");
+                    std::min(contact_plan->interface_count(), requested_threads) &&
+                    omp_get_max_threads() == requested_threads && omp_get_dynamic() == 0,
+                "the contact request must respect the wheel count and leave OpenMP unchanged");
         // Keep every worker-count comparison on a fresh exact-input cache so
         // the real eight-interface contact kernel, rather than eight cache
         // hits left by the preceding request, remains under test.

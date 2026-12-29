@@ -1,5 +1,6 @@
 #include "orvd/vehicle_simulation/vehicle_integration.h"
 
+#include <algorithm>
 #include <array>
 
 namespace orvd::vehicle_simulation {
@@ -32,6 +33,10 @@ void IntegrationWorkLedger::Capture(const Statistics& current) {
     }
     total_.requested_dense_finite_difference_jacobian_worker_count =
         current.requested_dense_finite_difference_jacobian_worker_count;
+    total_.peak_jacobian_worker_count =
+        std::max(total_.peak_jacobian_worker_count, current.peak_jacobian_worker_count);
+    total_.peak_contact_worker_count = std::max(
+        total_.peak_contact_worker_count, current.peak_contact_worker_count);
     accounted_ = current;
 }
 

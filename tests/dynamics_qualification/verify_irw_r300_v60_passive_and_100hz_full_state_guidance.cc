@@ -643,7 +643,7 @@ void CheckPassiveDenseJacobianThreading(
     std::string reference_states;
     std::string reference_observations;
     std::string reference_patches;
-    for (const int requested_threads : {1, 4, 8, 12, 16, 32}) {
+    for (const int requested_threads : {1, 2, 3, 4, 8, 12, 16, 32}) {
         omp_set_num_threads(requested_threads);
         configuration.output_directory =
             root / ("irw-aar5-jacobian-t" +
@@ -656,7 +656,7 @@ void CheckPassiveDenseJacobianThreading(
                             .requested_dense_finite_difference_jacobian_worker_count ==
                         requested_threads &&
                     candidate.terminal_continuous_state.size() == 169,
-                "the passive IRW 1/4/8/12/16/32-thread run did not exercise "
+                "the passive IRW multi-thread run did not exercise "
                 "the requested 169-state dense Jacobian");
         const std::string observations = ReadWholeFile(
             configuration.output_directory / "observations.tsv");
@@ -676,7 +676,7 @@ void CheckPassiveDenseJacobianThreading(
                         states == reference_states &&
                         observations == reference_observations &&
                         patches == reference_patches,
-                    "the passive IRW 1/4/8/12/16/32-thread dense Jacobian "
+                    "the passive IRW multi-thread dense Jacobian "
                     "changed the trajectory, numerical work or contact "
                     "artifacts");
         }
@@ -689,7 +689,7 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
     const int original_openmp_dynamic = omp_get_dynamic();
     const int original_openmp_max_threads = omp_get_max_threads();
     omp_set_dynamic(0);
-    // Keep one all-serial correctness oracle. The 4/8/12/16/32-worker runs
+    // Keep one all-serial correctness oracle. The multi-thread runs
     // below must preserve it exactly; their timing is not part of this CTest.
     omp_set_num_threads(1);
     IrwR300Aar5V60At100HzFullStateGuidanceRunConfiguration configuration;
@@ -892,14 +892,14 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
     const auto serial_numerical_contract =
         nlohmann::json::parse(metadata).at("numerical_execution_contract")
             .at("execution_conditions_at_start");
-    Require(serial_numerical_contract.at("contact_batch_worker_cap") == 8 &&
+    Require(!serial_numerical_contract.contains("contact_batch_worker_cap") &&
                 serial_numerical_contract.at("contact_batch_requested_worker_count") == 1,
-            "the serial controlled artifact lost its contact worker cap or actual request");
+            "the serial controlled artifact has the wrong contact work settings");
 
     const std::array<std::string_view, 4> physical_files{
         "observations.tsv", "contact_patches.tsv", "control_events.tsv",
         "continuous_states.tsv"};
-    for (const int requested_threads : {4, 8, 12, 16, 32}) {
+    for (const int requested_threads : {2, 3, 4, 8, 12, 16, 32}) {
         omp_set_num_threads(requested_threads);
         auto comparison = configuration;
         comparison.output_directory =
@@ -912,9 +912,8 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
                                           .at("numerical_execution_contract")
                                           .at("execution_conditions_at_start");
         const int contact_request = std::min(8, requested_threads);
-        Require(contact_contract.at("contact_batch_worker_cap") == 8 &&
-                    contact_contract.at("contact_batch_requested_worker_count") == contact_request,
-                "the controlled contact worker request did not follow the eight-interface cap");
+        Require(contact_contract.at("contact_batch_requested_worker_count") == contact_request,
+                "the controlled contact request did not respect the thread and wheel counts");
         Require(candidate.maximum_bdf_order == 5 &&
                     candidate.integration_work.total_statistics()
                         .requested_dense_finite_difference_jacobian_worker_count ==
@@ -922,13 +921,13 @@ void CheckControlledIrwRun(char** argv, const std::filesystem::path& root) {
                     SameTrajectoryWork(summary.integration_work.total_statistics(),
                                        candidate.integration_work.total_statistics()) &&
                     SameTerminalState(summary, candidate),
-                "the controlled IRW 1/4/8/12/16/32-thread dense Jacobian "
+                "the controlled IRW multi-thread dense Jacobian "
                 "changed the complete state, event history or numerical "
                 "work");
         for (const std::string_view file : physical_files) {
             Require(ReadWholeFile(configuration.output_directory / file) ==
                         ReadWholeFile(comparison.output_directory / file),
-                    "the controlled IRW 1/4/8/12/16/32-thread dense Jacobian "
+                    "the controlled IRW multi-thread dense Jacobian "
                     "changed a physical or control artifact");
         }
     }

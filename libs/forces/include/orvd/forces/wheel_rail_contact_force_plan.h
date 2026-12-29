@@ -138,6 +138,9 @@ class WheelRailContactForceWorkspace {
    public:
     ~WheelRailContactForceWorkspace();
 
+    void SetCoreCount(std::optional<std::uint64_t> core_count);
+    [[nodiscard]] int peak_worker_count() const { return peak_worker_count_; }
+
     [[nodiscard]] std::span<const double> projection_station_hints_meters() const {
         return projection_station_hints_meters_;
     }
@@ -226,6 +229,8 @@ class WheelRailContactForceWorkspace {
 
     const WheelRailContactForcePlan* issuer_;
     bool is_for_distinct_finite_difference_method_{false};
+    std::optional<std::uint64_t> core_count_;
+    int peak_worker_count_{};
 
     // History changes only on a successful step or a state transfer.
     std::vector<double> projection_station_hints_meters_;
@@ -296,12 +301,8 @@ class WheelRailContactForcePlan {
     }
     [[nodiscard]] int body_wrench_count() const { return interface_count(); }
 
-    // Implementation cap for contact solver calls running side by side.
-    [[nodiscard]] int maximum_worker_count() const noexcept;
-    // Requested count for an evaluation in a workspace of CreateWorkspace, in
-    // the calling thread's current OpenMP environment, including serial
-    // execution inside an existing parallel region. This is not a measurement
-    // of the team size granted by the OpenMP runtime.
+    // Request for a workspace without a project core count, in the calling
+    // thread's OpenMP environment. The runtime may grant a smaller team.
     [[nodiscard]] int requested_worker_count() const noexcept;
     [[nodiscard]] std::string_view carrier_name(int index) const;
     [[nodiscard]] std::string_view interface_name(int index) const;
@@ -460,8 +461,6 @@ class WheelRailContactForcePlan {
     void SolvePrepared(WheelRailContactForceWorkspace& workspace, std::size_t first,
                        std::size_t last,
                        std::span<const WheelRailContactSolverObservation> asked) const;
-    // The count requested for this many solver calls side by side.
-    [[nodiscard]] int RequestedWorkerCount(std::size_t solver_call_count) const noexcept;
 
     void CalcAppliedForcesImpl(
         const multibody_model::MultibodyEvaluationContext& context,

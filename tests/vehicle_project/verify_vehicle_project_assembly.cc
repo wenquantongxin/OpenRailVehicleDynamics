@@ -6,6 +6,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include <omp.h>
+
 #include "../installation/consumer/contact_assembly_input.h"
 #include "orvd/configuration/assemble_vehicle_multibody_model.h"
 #include "orvd/configuration/load_resolved_startup_state.h"
@@ -286,7 +288,7 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
     const auto result = imported.CheckMechanics();
     Require(result.refusals.empty(), result.refusals.empty() ? "" : result.refusals.front().reason);
     const auto snapshot = imported.checked_assembly();
-    auto run = snapshot->CreateRunContext();
+    auto run = snapshot->CreateRunContext(imported.project().simulation.core_count);
     CompareMechanicalState(*run, snapshot->initial_context());
     Require(std::ranges::equal(
                 run->wheel_rail_projection_station_hints_meters(),
@@ -303,6 +305,17 @@ void VerifyCheckedStartup(const VehicleProject& project, const std::filesystem::
             "the initialized contact plan did not use the unsaved samples");
     Require(imported.CheckMechanics().refusals.empty() && imported.checked_assembly() == snapshot,
             "an unchanged checked import was reassembled");
+    const auto first_count = run->core_count();
+    const auto changed = imported.SetSubjectProperty(
+        ProjectSettings::kSimulationSettings, "core_count",
+        vehicle_project_editing::PropertyText{"3"});
+    Require(changed && imported.CheckMechanics().refusals.empty() &&
+                imported.checked_assembly() == snapshot,
+            "a core-count edit rebuilt the mechanical assembly");
+    auto next = snapshot->CreateRunContext(imported.project().simulation.core_count);
+    Require(next->core_count() == std::min(3, omp_get_num_procs()) &&
+                first_count == 1 && run->core_count() == first_count,
+            "only the next run should take the edited core count");
     imported.SelectLibraryIrregularity(std::nullopt);
     Require(!imported.checked_assembly() && field->LateralDisplacementMeters(300) == 0.001,
             "editing the session changed the retained assembly");

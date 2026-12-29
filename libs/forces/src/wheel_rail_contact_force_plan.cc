@@ -17,6 +17,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "evaluation_worker_count.h"
 #include "orvd/forces/track_irregularity_on_line.h"
 
 // The parallel regions below are load-bearing. A toolchain can accept an
@@ -53,8 +54,6 @@ using wheel_rail_contact::WheelContactLoad;
 using wheel_rail_contact::WheelProfileRigidMotion;
 using wheel_rail_contact::WheelRailContactInput;
 using wheel_rail_contact::WheelSide;
-
-constexpr int kMaximumContactWorkerCount = 8;
 
 [[noreturn]] void Reject(const std::string& detail) {
     throw std::invalid_argument("wheel-rail contact force plan: " + detail);
@@ -149,6 +148,11 @@ WheelRailContactForceWorkspace::WheelRailContactForceWorkspace(
 }
 
 WheelRailContactForceWorkspace::~WheelRailContactForceWorkspace() = default;
+
+void WheelRailContactForceWorkspace::SetCoreCount(std::optional<std::uint64_t> core_count) {
+    if (core_count == 0) Reject("core count must be positive");
+    core_count_ = core_count;
+}
 
 void WheelRailContactForceWorkspace::SetProjectionStationHints(
     std::span<const double> stations_meters) {
@@ -354,22 +358,9 @@ WheelRailContactForcePlan::WheelRailContactForcePlan(
     }
 }
 
-int WheelRailContactForcePlan::maximum_worker_count() const noexcept {
-    return kMaximumContactWorkerCount;
-}
-
 int WheelRailContactForcePlan::requested_worker_count() const noexcept {
-    return RequestedWorkerCount(
-        personality_->solver().TakesAllWheelsAtOnce() ? 1 : interfaces_.size());
-}
-
-int WheelRailContactForcePlan::RequestedWorkerCount(
-    std::size_t solver_call_count) const noexcept {
-    return omp_in_parallel() != 0
-               ? 1
-               : std::min({maximum_worker_count(),
-                           static_cast<int>(solver_call_count),
-                           omp_get_max_threads()});
+    return multibody_runtime::internal::EvaluationWorkerCount(
+        std::nullopt, personality_->solver().TakesAllWheelsAtOnce() ? 1 : interfaces_.size());
 }
 
 const WheelRailContactCarrierDefinition&
@@ -1023,8 +1014,10 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
     };
 
     const std::size_t call_count = workspace.solver_workspaces_.size();
-    const int worker_count = RequestedWorkerCount(call_count);
-    if (worker_count <= 1) {
+    const int worker_count =
+        multibody_runtime::internal::EvaluationWorkerCount(workspace.core_count_, call_count);
+    if (worker_count == 1) {
+        workspace.peak_worker_count_ = std::max(workspace.peak_worker_count_, 1);
         // Preserve the true serial path for one-thread qualification runs and
         // avoid paying for an OpenMP team when there is no parallel work.
         for (std::size_t call = 0; call < call_count; ++call) {
@@ -1038,6 +1031,10 @@ void WheelRailContactForcePlan::CalcAppliedForcesImpl(
              signed_call < static_cast<std::ptrdiff_t>(call_count);
              ++signed_call) {
             const std::size_t call = static_cast<std::size_t>(signed_call);
+            if (call == 0) {
+                workspace.peak_worker_count_ =
+                    std::max(workspace.peak_worker_count_, omp_get_num_threads());
+            }
             try {
                 evaluate_call(call);
             } catch (...) {

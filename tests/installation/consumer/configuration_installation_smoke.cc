@@ -209,10 +209,9 @@ int main(int argc, char* argv[]) {
             irw_system.wheel_rail_contact_force_plan() == nullptr ||
             irw_system.wheel_rail_contact_force_plan()->carrier_count() != 4 ||
             irw_system.wheel_rail_contact_force_plan()->interface_count() != 8 ||
-            irw_system.wheel_rail_contact_force_plan()->maximum_worker_count() < 1 ||
             irw_system.wheel_rail_contact_force_plan()->requested_worker_count() < 1 ||
             irw_system.wheel_rail_contact_force_plan()->requested_worker_count() >
-                irw_system.wheel_rail_contact_force_plan()->maximum_worker_count() ||
+                irw_system.wheel_rail_contact_force_plan()->interface_count() ||
             irw_system.active_torque_plan() == nullptr ||
             irw_system.active_torque_plan()->channel_count() != 8 ||
             irw_system.active_torque_plan()->body_wrench_count() != 16 ||

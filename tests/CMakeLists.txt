@@ -1872,7 +1872,8 @@ add_executable(verify_vehicle_project_assembly
     vehicle_project/assemble_vehicle_project_header_self_containment.cc
     configuration/mechanical_initial_state_header_self_containment.cc)
 orvd_configure_first_party_target(verify_vehicle_project_assembly)
-target_link_libraries(verify_vehicle_project_assembly PRIVATE orvd_vehicle_project_editing orvd_integrators)
+target_link_libraries(verify_vehicle_project_assembly
+    PRIVATE orvd_vehicle_project_editing orvd_integrators OpenMP::OpenMP_CXX)
 add_test(NAME verify_vehicle_project_assembly COMMAND verify_vehicle_project_assembly
     ${PROJECT_SOURCE_DIR})
 

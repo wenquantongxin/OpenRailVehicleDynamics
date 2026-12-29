@@ -13,7 +13,8 @@ orvd_configure_first_party_target(orvd_forces)
 target_include_directories(orvd_forces
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/multibody_runtime/internal)
 
 target_link_libraries(orvd_forces
     PUBLIC

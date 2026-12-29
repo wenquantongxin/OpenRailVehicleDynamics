@@ -10,6 +10,7 @@
     "parameters": {"from_contact_record": {"data_file": "vehicle_library/gz18/contact_record.json"}}
   },
   "simulation": {
+    "core_count": 8,
     "duration_nanoseconds": 1000000000,
     "sample_period_nanoseconds": 500000,
     "frame_period_nanoseconds": 50000000,

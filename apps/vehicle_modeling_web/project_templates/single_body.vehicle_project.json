@@ -107,6 +107,7 @@
     "gravitational_acceleration_meters_per_second_squared": 9.81,
     "load_condition_identifier": "",
     "simulation": {
+      "core_count": 1,
       "duration_nanoseconds": 1000000000,
       "frame_period_nanoseconds": 50000000,
       "integration": {

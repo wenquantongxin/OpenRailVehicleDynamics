@@ -1,8 +1,10 @@
 #include "orvd/system_assembly/system_runtime_context.h"
 
 #include <cstddef>
+#include <stdexcept>
 #include <utility>
 
+#include "evaluation_worker_count.h"
 #include "orvd/forces/wheel_rail_contact_force_plan.h"
 #include "orvd/multibody_constraints/multibody_constraints.h"
 #include "orvd/multibody_model/forward_dynamics_workspace.h"
@@ -46,6 +48,20 @@ SystemRuntimeContext::SystemRuntimeContext(
           model.num_generalized_velocities()) {}
 
 SystemRuntimeContext::~SystemRuntimeContext() = default;
+
+void SystemRuntimeContext::SetCoreCount(std::optional<std::uint64_t> core_count) {
+    if (core_count == 0) throw std::invalid_argument("system context: core count must be positive");
+    SetAvailableCoreCount(multibody_runtime::internal::AvailableCoreCount(core_count));
+}
+
+void SystemRuntimeContext::SetAvailableCoreCount(std::optional<std::uint64_t> core_count) {
+    if (contact_force_workspace_) contact_force_workspace_->SetCoreCount(core_count);
+    core_count_ = core_count;
+}
+
+int SystemRuntimeContext::peak_contact_worker_count() const {
+    return contact_force_workspace_ ? contact_force_workspace_->peak_worker_count() : 0;
+}
 
 const Eigen::VectorXd& SystemRuntimeContext::generalized_positions() const {
     return multibody_context_->generalized_positions();

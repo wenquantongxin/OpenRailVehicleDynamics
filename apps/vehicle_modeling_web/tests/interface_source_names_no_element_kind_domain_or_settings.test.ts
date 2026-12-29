@@ -64,8 +64,8 @@ const workerProtocolWords = ['orvd_simulate_project', 'freeze_project', 'accepte
  * come from the service; and the three orientations a project holds, which the service names as rotations.
  */
 const propertyNames = ['speed_meters_per_second', 'duration_seconds', 'sample_period_seconds',
-  'frame_period_seconds', 'jacobian_increment_rule', 'maximum_internal_steps_per_advance',
-  'may_be_redundant',
+  'frame_period_seconds', 'core_count', 'jacobian_increment_rule',
+  'maximum_internal_steps_per_advance', 'may_be_redundant',
   'step_size_seconds', 'relative_tolerance', 'generalized_position_absolute_tolerance',
   'generalized_velocity_absolute_tolerance', 'series_force_absolute_tolerance_newtons',
   'tyre_lateral_force_absolute_tolerance_newtons', 'newton.maximum_iterations',
@@ -117,6 +117,7 @@ const titles = [
   ['Duration (s)', '时长 (s)'],
   ['Output interval (s)', '输出间隔 (s)'],
   ['Playback frame interval (s)', '回放帧间隔 (s)'],
+  ['Core count', '核心数'],
   ['Integration method', '积分方法'],
   ['Jacobian perturbation rule', '雅可比矩阵差分增量规则'],
   ['Internal step budget per run', '每次运行的内部步数预算'],
